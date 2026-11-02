@@ -29,6 +29,7 @@
     <button disabled="@(detail is null)" title="Tableau des coefficients" @onclick='() => OuvrirComplement("coefficients")'>🧮 Coefficients</button>
     <button disabled="@(detail is null)" title="Tableau des prix (toutes les quantités)" @onclick='() => OuvrirComplement("prix")'>💶 Tableau des prix</button>
     <button disabled="@(detail is null)" title="Décomposition analytique et prix remis" @onclick='() => OuvrirComplement("decomposition")'>⚖ Décomposition</button>
+    <button disabled="@(detail is null)" title="Recalcul à blanc du devis et comparaison avec DEV100 (lecture seule)" @onclick='() => OuvrirComplement("controle")'>🔎 Contrôle du calcul</button>
     <button disabled="@(detail is null)" title="Saisie de l'échec du devis" @onclick='() => OuvrirComplement("echec")'>✖ Échec</button>
     <button disabled="@(detail is null)" title="Documents du devis" @onclick='() => OuvrirComplement("documents")'>📎 Documents</button>
     <button disabled="@(detail is null)" title="Tags du devis" @onclick='() => OuvrirComplement("tags")'>🏷 Tags</button>
@@ -56,6 +57,10 @@ else if (complement is { Type: "tags" })
 else if (complement is { Type: "decomposition" })
 {
     <FenetreDecomposition Cle="Cle" OnFermer="FermerDecomposition" />
+}
+else if (complement is { Type: "controle" })
+{
+    <FenetreControleCalcul Cle="Cle" OnFermer="() => complement = null" />
 }
 else if (complement is not null)
 {

@@ -17,6 +17,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public Decimal Coefficient { get; set; }
         public DateTime DateTarif { get; set; }
         public bool AvecGacheVariable { get; set; }
+        // AJOUT prototype (lot S2b) : GCAL ≠ 'N' → le résultat est arrondi à l'unité supérieure (CALM de DEV100)
+        public bool ArrondiUnite { get; set; }
 
         public override String ToString() { return String.Concat(Id, " ", Nom); }
     }

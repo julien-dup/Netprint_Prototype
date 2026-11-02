@@ -67,6 +67,12 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public decimal ResultatMP { get; set; }
 
         public int Sequence { get; set; }
+        // AJOUT prototype : n° de ligne D60002 (DDLIG) du devis chargé, pour comparer au calcul de DEV100 (lot S2)
+        public int NumeroLigne { get; set; }
+        // AJOUT prototype (lot S2b) : gâche progressive de la ligne, calculée par DEV100 (SPGAcetape) et lue par SPPROP
+        public decimal GacheProgressive { get; set; }    // DDPGAV : % de gâche progressif
+        public decimal GacheEtape { get; set; }          // DDPERV : % de gâche variable à cette étape
+        public decimal GacheFixeApresEtape { get; set; } // DDPERF : gâche fixe des étapes suivantes
 
         public virtual void CalculeResultat() { }
         public virtual String GetReference() { return String.Empty; }

@@ -145,3 +145,414 @@ Choix techniques :
 - **Le moteur reste dans l'assemblage Ventes**, dans l'espace de noms `Moteur` et non dans un projet à part. Un projet `NetPrint.Modules.Ventes.Moteur` serait refusé par la règle d'architecture « un module ne référence que les Contrats des autres ».
 
 **S1a livré le 02/11/2026 (à compiler).**
+
+**S1b livré le 02/11/2026 (à compiler).** Fichiers :
+
+- `Moteur/ReferentielDevis.cs` : référentiel d'une société. Il contient les listes et les méthodes `Get…` des repositories Devis2017, sous les mêmes noms et avec le même comportement, ainsi que la liste des **anomalies** (références introuvables, chargements en erreur).
+- `Donnees/ReferentielDevisDb2.cs` : les 14 chargements, dans l'ordre de Devis2017, avec les mêmes requêtes et lectures par position. Il comprend un lecteur `LecteurDb2` qui reproduit la sémantique du pilote IBM : les blancs ne sont pas retirés, et les nombres sont convertis quel que soit le type DB2.
+- `Services/ReferentielsDevis.cs` : cache par société, rechargé après 30 minutes.
+- `tests/.../MoteurDevis/ReferentielDevisDb2Tests.cs` : deux tests d'intégration `[FactDb2]` sur la société d'essai (chargement sans erreur, règle de calcul présente sur chaque ligne modèle).
+
+Écarts avec Devis2017, tous marqués « CORRECTION » dans le code :
+
+- une date de tarif matière invalide n'arrête plus le chargement des matières ;
+- une réponse prédéfinie (E300B) rattachée à une question sans libellé est ignorée, alors que Devis2017 plantait et perdait toutes les réponses suivantes ;
+- `GetTableauRubrique` renvoie null au lieu de lever une exception quand aucun tableau ne correspond.
+
+
+**S1c livré le 02/11/2026 (à compiler).** Fichiers :
+
+- `Donnees/ChargementDevisDb2.cs` : port de `DevisDB.GetDevisById`, `ChargeRubriquesChoisiesElement` et des deux chargements du texte libre (D50004 et D60004). Les requêtes et les lectures par position sont celles de Devis2017, en SQL paramétré. Il renvoie un `DevisCharge`, ou null si le devis n'existe pas.
+- `Moteur/DevisCharge.cs` : le devis chargé, avec deux compléments.
+  - Les **valeurs calculées par DEV100**, qui serviront d'oracle au recalcul à blanc du lot S2 :
+    - en-tête : DEPRA, les frais DEMFG à DEMFMA, DEPR, DEPVM, DEPVC, DEPVR et DEPOIP ;
+    - par élément : DDNTR, DDNTRG, DDNML, DDPDSP et DDPA ;
+    - par ligne : DDRSQT, DDRSMP, DDVALO, DDPRMA et DDPRMO.
+  - La liste des **anomalies** de chargement.
+- `Moteur/Modele/LigneFabrication.cs` : ajout de `NumeroLigne` (DDLIG). Il permet de rapprocher chaque ligne recalculée de la ligne de DEV100.
+- `tests/.../MoteurDevis/ChargementDevisDb2Tests.cs` : deux tests `[FactDb2]`, en lecture seule.
+  - Le premier charge les 10 devis les plus récents de la société 8 qui ont des éléments et des lignes. Il affiche, pour chacun, les éléments, les lignes et les anomalies dans la sortie du test.
+  - Le second vérifie qu'un devis inexistant renvoie null.
+- `VentesModule.cs` : enregistrement de `ChargementDevisDb2`.
+
+Écarts avec Devis2017, tous marqués « CORRECTION » dans le code :
+
+- **Le type de coût du devis est respecté.** Devis2017 ne lisait que RCOUT = 'C'. Les jointures D6001C et D50002 portent aussi sur RCOUT.
+- **Colonnes de D60001 relues.** Elles existaient dans le modèle mais Devis2017 ne les lisait jamais : DDBCK, DDCOUL, DDPROV, DDLRFP/DDHAFP, DDPLI, DDDOUG, DDFOND, DDLOUH, DDFRN, DDUA, DDPA, DDCOMM, DDEPAIS, DDGRAM, DDSORT, DDSSOR et DDOPT1 à DDOP19.
+- **Options DEOPT1 à DEOPT4 de D5000F** recopiées aussi dans Option1 à Option4.
+- **Unité de vente** (DEUNIT) recherchée sans les blancs de fin, comme les codes du référentiel.
+- **Rubrique introuvable** ou rubrique sans lien machine utilisable : Devis2017 plantait (`Single`). Une anomalie est maintenant notée et le chargement continue.
+- **Dates invalides** (création, demande, proposition) ignorées sans exception.
+
+Reportés au lot S4 (écriture) : DDPERF, DDPERV et DDATEL n'ont pas de propriété dans le modèle C#. Ils devront être relus et réécrits tels quels pour ne pas les perdre à la sauvegarde. C'est le bug DDATEL rencontré sur le port WinDev (devis 14262/0/1).
+
+**Point à surveiller au lot S2 :** Devis2017 valorise les opérations avec le taux horaire **actuel** de l'opération machine, et non avec le DDPRMA enregistré. Le recalcul à blanc d'un ancien devis peut donc s'écarter de DEV100 pour cette seule raison. La comparaison distinguera les écarts de taux des écarts de calcul.
+
+## 11. Lot S2a : moteur de calcul et recalcul à blanc
+
+### 11.1 Ce que l'analyse de DEV100 a changé
+
+Les sources RPG sont disponibles dans `Outils/SchemaBase/sources AS400/NP11` (`DEV100`, `PRECALC`, `DEV105`). Je les ai lues pour les zones où « DEV100 fait foi ». Quatre constats :
+
+1. **Précalculs : le RPG est porté directement.** Les Precalculs de Devis2017 étaient incomplets : 12 codes manquaient (NCA, NCC, REG, NFC, NLC, ETU, FOU, POC, FAU, BCO, CBO, NCB). D'autres étaient faux :
+   - NCP vaut 1 en continu et le nombre de feuillets en plat (et non la refente) ;
+   - CAR utilise hauteur + 6, arrondi ;
+   - F01 à F04 suivent les règles continu / plat.
+
+   Le port WinDev contenait aussi des erreurs :
+   - les formules d'emballage reprenaient le commentaire du RPG et non son calcul : ETU = 2 × h + 3e côté + 80, et non « 2b + h + 110 » ;
+   - NPQ / NLA en continu : pour les éléments au-delà du premier, le RPG prend toujours la saisie DDPQDF / DDCLDF, même à 0.
+
+   Enfin, **une boîte n'est remplacée par le précalcul que si elle vaut 0**, alors que Devis2017 écrasait toujours la saisie.
+2. **`*IN13`** vaut « plat » quand le type de produit (TTYPDT) est 4, 5 ou 6, « continu » sinon. Le RPG le confirme (`TTYPDT COMP '4'/'5'/'6' 13`), et le port WinDev l'avait déjà relevé.
+3. **Tableaux de calcul (TABMAC)** : DEV100 enchaîne les tableaux CAD, RED, R01 à R05, SEU, LIM, DIV et QTE pour la cadence des opérations, ce que Devis2017 ne fait pas. Ce n'est pas porté dans S2a : le recalcul à blanc dira si c'est nécessaire.
+4. **Pied du devis** : DEV100 calcule le PRA, les frais et les PV avec les vecteurs `V(…)`. Le pied de Devis2017 n'en est qu'une approximation : il lui manque les frais annexes, la majoration « quantité juste », la seconde formule des frais de stockage, la méthode C, etc. Correspondance des colonnes :
+
+   | Colonne | Vecteur DEV100 | Contenu |
+   |---|---|---|
+   | DEPRA | `V(40)` | port + papier + matières + sous-traitance + ateliers |
+   | DEPR | `V(31)` | prix de revient |
+   | DEPVM | `V(32)` | PV mini |
+   | DEPVC | `V(33)` | PV conseillé |
+   | DEMFG | `V(30)` | frais généraux |
+   | DEMCO | `V(44)` | frais commerciaux |
+
+   **Proposition : porter le pied directement depuis DEV100** (l. 9930 à 10420) au lot S2c. Dans S2a, seuls DEPRA, DEPOIP et DEMFMA sont comparés « pour de vrai » ; le reste est indicatif.
+
+### 11.2 Livré (à compiler)
+
+- `Moteur/Precalculs.cs` : port de PRECALC, avec les 37 codes. Résultats tronqués à 3 décimales comme la zone RPG `PRECAL`. Rang DEV100 de l'élément : 31 → 16 et 32 → 17.
+- `Moteur/CriteresTableau.cs` : critères des tableaux (port de RechercheTableau), avec NF, CA et UC ajoutés. E1 à E3 reprennent les conversions EP1 à EP3.
+- `Moteur/MoteurDevis.cs` : port de `DevisBLL` (TraiteElement, tableaux, précalculs, réponses, ValoriseDevis, méthodes A et B), avec des anomalies au lieu de plantages. Corrections :
+  - les réductions de cadence sont maintenant prises en compte (Devis2017 ignorait le résultat de `Concat`) ;
+  - les lignes de prépresse et de façonnage sont comptées dans la valorisation ;
+  - une rubrique sans lien machine n'arrête plus la gâche automatique.
+- `Moteur/RecalculABlanc.cs` : recalcul et comparaison avec DEV100, en deux modes.
+  - **Lignes** : on garde les boîtes enregistrées et on contrôle les formules et les quantités.
+  - **Complet** : on refait aussi les réponses, les tableaux, les précalculs et la gâche automatique.
+
+  Une opération est valorisée aux taux actuels et aussi aux taux enregistrés (DDPRMA + DDPRMO). Les comparaisons se font à la précision de la base.
+- `Services/ControleCalculDevis.cs` : charge, recalcule et compare, pour le futur écran « Contrôle du calcul ».
+- Modèle et chargement : DDPQDF, DDCLDF et DDVIR (élément) ; TPPERB (perte de bobine, pour NCB) ; DDBASE et les 5 boîtes enregistrées de chaque ligne.
+- Tests :
+  - `PrecalculsTests` (sans base) : formules vérifiées sur le RPG ;
+  - `RecalculABlancDb2Tests` (`[FactDb2]`, lecture seule) : le golden master. Il **mesure** les écarts sur les 10 devis récents de la société 8 et les écrit dans la sortie du test. Il n'échoue que si le recalcul plante.
+
+### 11.3 Suite proposée
+
+- **S2b** : lire la sortie du golden master (modes Lignes puis Complet), classer les écarts et corriger, en confrontant à DEV105 (le calcul RPG des lignes) quand l'écart vient d'une formule.
+- **S2c** : port du pied de DEV100 (PRA, frais, commission, PR et PV, méthodes A, B, C et F).
+- **S2d** : écran « Contrôle du calcul » (fiche devis → recalcul à blanc, écarts surlignés).
+
+### 11.4 Première mesure du golden master (02/11/2026)
+
+Résultat brut : 10 devis, 202 lignes, 63 en écart. Les modes Lignes et Complet donnent **exactement le même résultat** : les réponses, les tableaux et les précalculs retrouvent les boîtes enregistrées. Tous les écarts viennent donc des **formules et des quantités**.
+
+**1. Le jeu de test était faux pour 7 devis sur 10.** Ces devis ont été enregistrés par le port WinDev, pas par DEV100 : DEPRA, DDNML et DDPDSP sont à 0, et les résultats sont arrondis à 2 décimales au lieu de 3. Le golden master ne retient désormais que les devis dont DEPRA est renseigné, soit les 20 plus récents.
+
+**2. Sur les devis calculés par DEV100** (15449 à 15452), les écarts ont quatre causes, toutes expliquées par le RPG :
+
+| Écart observé | Cause | Référence DEV100 |
+|---|---|---|
+| Tours 1312 contre 1313 ; poids élément 210,228 contre 210,324 | Gâche variable **tronquée** dans DEV100 (1250 × 1,05 = 1312,5 → 1312), **arrondie au-dessus** dans Devis2017 | CALNTR : `E4NTR = E4NTRH + GACPRO`, zone entière |
+| Base exemplaires 10 500 contre 10 000 (et 40 950 contre 39 000) | Gâche **progressive par étape** : base = quantité × TNPGAV / 100 + TNPERF, alors que Devis2017 ignore la gâche sur les exemplaires | SPPROP, cas CCQTEX |
+| Matières au poids (E1, E2, SP) : base 415,641 contre 396 | Poids calculé sur les tours **avec gâche variable** (E4NTR), contre les tours utiles dans Devis2017 | SPPROP + CALNTR (poids par format) |
+| DEPOIP 124,69 contre 210,32 | DEPOIP est le poids des tours « quantité » (E4NTR), **sans** la gâche fixe | CALNTR |
+
+Il y a aussi deux sous-traitances **non codées** (S 999) qui ne sont pas calculées : 1 387,50 € sur le devis 15449. Le prix est saisi sur la ligne (DDPXF / DDPXFP) ; il faut les gérer.
+
+Pour le devis 15450, la base est de 4 000 exemplaires pour DEV100 et 15 000 pour le recalcul. La quantité a sans doute été modifiée sans recalcul. Je le vérifierai.
+
+**3. Pied du devis** : DEPVM et DEPVC sont enregistrés **par unité de vente**, pas pour la quantité (PV mini de 1 477 € pour un PR de 11 818 €). Les PV de Devis2017 ne sont donc pas comparables tels quels. À traiter dans S2c.
+
+### 11.5 Plan S2b
+
+Plutôt que de corriger les formules de Devis2017 une par une, **porter les routines DEV100 qui calculent les quantités et les bases** :
+
+1. **CALNTR** : tours (E4NTRH, E4NTR tronqué, mille plus), métrage linéaire, surfaces et poids par format (fini, ouvert, tirage, papier), avec le coefficient de macule.
+2. **SPPROP** : base de chaque ligne selon les drapeaux de la règle (exemplaires, métrage, tours, tours total, métrage en-tête, feuilles, conditionnement), avec la gâche progressive (TNPGAV, TNPERV, TNPERF : à relire dans D60002, DDPGAV / DDPERV / DDPERF), les éléments identiques et la proportion surface ou poids.
+3. **CALO, CALM, CALS** : résultat et valeur des lignes, avec la précision et les arrondis du RPG, et les sous-traitances / matières non codées.
+4. Ensuite seulement, **SPGAcetape** (gâche automatique) si le golden master le demande.
+
+Ces routines remplacent `CalculeBases` et `CalculeResultat` du modèle Devis2017 dans le moteur. Le modèle reste en place pour la saisie.
+
+### 11.6 Lot S2b livré (à compiler)
+
+Mesure de départ, sur les 20 devis récents calculés par DEV100 : 435 lignes, **136 en écart**. Les modes Lignes et Complet donnent le même résultat.
+
+**Port direct de DEV100** dans `Moteur/CalculDev100.cs`, avec la précision des zones RPG (troncature à chaque opération, arrondi seulement avec `(H)`) :
+
+- **CALNTR** : tours, avec la gâche variable tronquée, mille plus, métrage linéaire avec et sans gâche, surfaces et poids par format (fini, ouvert, tirage, papier), macule, poids papier de l'élément. Le cumul **E9** (totaux du devis) sert aux lignes de prépresse et de façonnage.
+- **SPPROP** : base de chaque ligne selon le type de base de la règle, avec :
+  - la gâche progressive par ligne (DDPGAV, DDPERV, DDPERF) ;
+  - les lignes « hors gâche » (section, matière, fournisseur) ;
+  - la gâche fixe des opérations ;
+  - les éléments identiques (DDFFXX) ;
+  - la proportion surface ou poids.
+- **CALO** : temps et cadence standard si la boîte est vide, abattement de cadence sur la première heure (CCABAC), temps minimum, résultat et valeur tronqués.
+- **CALM** : coefficient enregistré (DDCOEF), arrondi à l'unité supérieure si la matière le demande (GCAL), matière non codée.
+- **CALS** : prix fixe et/ou proportionnel, **sous-traitance non codée** au prix saisi.
+
+**Bug corrigé dans le chargement du référentiel** (hérité de Devis2017) : les types de base « métrage de l'élément » (CCMLNT) et « métrage de l'en-tête » (CCMLEX) étaient inversés. Les lignes au métrage étaient calculées sur la hauteur du format fini du devis.
+
+**Ajouts au modèle et au chargement** :
+
+- règle : abattement de cadence (CCABAC) ;
+- matière : arrondi à l'unité (GCAL) ;
+- élément : DDTFON, DDFFXX, DDNTRM ;
+- ligne : DDPGAV, DDPERV, DDPERF, DDCOEF.
+
+**Recalcul à blanc** :
+
+- Les lignes sont calculées par `CalculDev100`.
+- **Mode Lignes** : tours et métrage enregistrés, pour contrôler SPPROP et CALO / CALM / CALS seuls. **Mode Complet** : quantités recalculées par CALNTR.
+- Le rapport compare tours, mille plus, gâche fixe, métrage et poids de chaque élément (DEV100 / CALNTR).
+- DEPOIP est comparé à Σ tours × poids de la feuille.
+
+**Tests sans base** : `CalculDev100Tests` reprend des valeurs DEV100 réelles :
+
+- 1312 tours ;
+- 0,328 h et 82,65 € pour une ligne de roulage ;
+- 14,78 € (troncature) ;
+- base de 10 500 exemplaires avec gâche progressive ;
+- sous-traitance non codée à 900 € et 487,50 €.
+
+**Reste à porter** :
+
+- le prix du papier (V(4)) ;
+- le port (V(29)) ;
+- le pied du devis (S2c) ;
+- SPFMOU (format ouvert non saisi en plat) ;
+- le poids papier quand la gâche fixe est nulle.
+
+### 11.7 Mesure après S2b (02/11/2026)
+
+| | Avant S2b | Après S2b |
+|---|---|---|
+| Lignes en écart (mode Lignes) | 136 / 435 | **24 / 435** |
+| Devis sans aucun écart de ligne | 0 / 20 | **13 / 20** |
+
+Tours, mille plus, gâche fixe, métrage et poids de CALNTR sont identiques à DEV100 sur tous les devis cohérents. Le poids papier DEPOIP l'est au centime près.
+
+Analyse des 24 écarts restants :
+
+1. **Bug de chargement Devis2017** : les lignes **hors rubrique** (rubrique 0, hors impression) étaient perdues, car rattachées à une rubrique jamais ajoutée à l'étape. Exemple : les deux sous-traitances non codées du devis 15449 (1 387,50 €). Corrigé : une rubrique « libre » par étape.
+2. **Devis enregistrés par le port WinDev malgré DEPRA renseigné** (15430, 72380/0/3) : DDNTRM et DDNML à 0, résultats arrondis à 2 décimales. Le golden master exclut maintenant aussi les devis dont un élément a DDNTRM = 0.
+3. **Données incohérentes** (15450, 15427) : les lignes ont été calculées pour une autre quantité que celle de l'en-tête (base 4 000 contre 15 000, 240 contre 1 555). La quantité a dû être modifiée sans recalcul. Ces devis ne peuvent pas être justes et restent signalés.
+4. **Paramétrage modifié depuis le calcul** (15415, ligne 6) : le temps standard de l'opération 251153 vaut 0,15 h aujourd'hui, 0 au moment du calcul.
+5. Corrections mineures :
+   - métrage avec gâche en mode Lignes ;
+   - poids papier d'un élément sans papier (DEV100 le calcule, seul le cumul E9 l'exclut) ;
+   - DEPOIP tronqué.
+
+**PRA (DEPRA)** : même sur les devis sans écart de ligne, il reste des écarts de 37 € à 109 €. Ils viennent de la **valorisation du papier** (encore celle de Devis2017) et du **port**, pas encore portés. C'est l'objet du lot suivant, avec le pied du devis (S2c).
+
+### 11.8 Mesure finale de S2b et plan S2c
+
+**Mesure** : 20 devis, 455 lignes, **15 devis justes au centime sur toutes leurs lignes**. Les 15 lignes en écart viennent toutes de trois devis qui ne relèvent pas du calcul :
+
+- **15450** : lignes calculées pour 4 000 exemplaires, en-tête à 15 000.
+- **15427** : lignes calculées pour 200 exemplaires, en-tête à 1 555. De plus, une ligne T2 vaut 48,33 € alors que DEV100 donne 48,32 € pour la même opération sur 15417 : ce devis a sans doute été réenregistré par le port WinDev (devis d'oracle du sprint 9).
+- **15415** (3 hypothèses) : temps standard de l'opération 251153 modifié dans le paramétrage depuis le calcul.
+
+**Le calcul des lignes est validé.** L'assertion « 0 écart » pourra être posée sur les devis cohérents.
+
+**Plan S2c : pied du devis.** Source DEV100 : `SPPIED` (l. 9165), `SPRECA` (l. 9861), `CALTOX` (l. 10478), `REC250`, `SPCMAJ`.
+
+- **S2c-1 : PRA (DEPRA = V(40))**
+  - **Papier V(4)** : poids utilisé et poids acheté. En feuilles, coefficient d'achat `SPUACH`. En bobine, nombre de bobines entières : même formule que NCB. Prix d'achat DDPA dans l'unité DDUA, converti en kg par le programme `STO141B` (à lire). Fournitures client (provenance C) exclues. Le papier stocké est pris sans gâche.
+  - **Port V(29)** : somme des montants de port des lignes de livraison (D50002 / DEV10018), ou barème transporteur (`SPCLAD`) si le port est à calculer.
+  - **Ateliers V(9) à V(18)** : somme par atelier de résultat × (taux machine + taux main d'œuvre), **non tronquée** (zone 15,6), contrairement à la valeur de ligne DDVALO.
+  - Matières V(5) et sous-traitance V(6) : sommes des valeurs de ligne.
+- **S2c-2 : frais, PR et PV**
+  - frais généraux par poste (méthodes A et C) ;
+  - manutention ;
+  - frais administratifs et frais annexes ;
+  - majorations (escompte, ristourne, frais financiers, stockage selon les deux formules, conditions de règlement, quantité juste) ;
+  - commission (`CALTOX`, `REC250` pour la méthode C) et honoraires ;
+  - PR = V(31) ;
+  - PV mini et conseillé (`TAUPVM` / `TAUPVC`), enregistrés **par unité de vente** ;
+  - méthode B (`SPRECA`).
+- **S2d** : écran « Contrôle du calcul ».
+
+### 11.9 Lot S2c-1 livré (à compiler) : PRA
+
+DEPRA = V(40) de DEV100 = port V(29) + papier V(4) + matières V(5) + sous-traitance V(6) + ateliers V(9) à V(18).
+
+- **Ateliers, matières, sous-traitance** : les zones V de DEV100 sont en 15,2. Chaque addition tronque à 2 décimales, donc la somme d'un atelier est exactement la somme des valeurs de ligne (DDVALO). Une sous-traitance n'est comptée que si son résultat est positif.
+- **Port** : somme des montants de port des lignes de livraison (D50001.DEMTP1). Pour un recalcul à blanc, c'est une donnée d'entrée. Le barème transporteur (SPCLAD) sera porté avec la saisie.
+- **Papier** : port direct de `SPPIED` (l. 9195), dans `CalculDev100.Papier`.
+  - Poids sans gâche R2 = tours × poids de la feuille. Poids avec gâche R1 = R2 × (1 + gâche fixe / tours).
+  - **Poids acheté R3** :
+    - en feuilles, unités de conditionnement entières (`SPUACH`) ;
+    - en bobine, bobines entières : bobines pleines × longueur + reste, rapportés au métrage.
+  - Prix d'achat (DDPA, dans l'unité DDUA) converti depuis le poids acheté par le port de **`STO141B`** : conversions KG → KG, M2, UN, ML, CM, CK, TO, RA, LM, en feuille ou en bobine, selon la table des conversions autorisées.
+  - Valeur achetée V2. Papier stocké (DDHSTK = O, en feuilles) : valorisé sans le surplus d'achat. Fourniture client (provenance C) : non comptée.
+- Chargement : DDHSTK (élément) et le port (D50001).
+- Rapport : le PRA est décomposé (port enregistré, papier calculé, et papier DEV100 déduit du PRA pour localiser un écart).
+
+### 11.10 Mesure S2c-1 et lot S2c-2 livré (à compiler)
+
+**Mesure S2c-1** : le **PRA est juste au centime sur 15 devis sur 20**, port et papier compris (exemples : 15417 de 1 709,59 € à 48 231,41 €, 72380/0/4 à 17 839,47 €). Les écarts restants :
+
+- 15415 : la ligne de paramétrage modifié (10,63 €) ;
+- 15450 et 15427 : données incohérentes ;
+- **15449 : papier −145,90 € (−1,5 %)**. C'est le seul écart réel. Le rapport détaille désormais le papier de chaque élément (feuille ou bobine, conditionnement, unité et prix d'achat, poids, valeurs) pour l'expliquer.
+
+**S2c-2 : pied des méthodes A et F** (méthode de la société d'essai), port direct de SPPIED / SPRECA / CALTOX / PUINI, avec la précision des zones RPG :
+
+- **Frais généraux V(30)** = manutention (poids acheté R(4) × DETFMA) + FG papier (V(3) × DETFG) + FG main d'œuvre, machine, sous-traitance, matière (V(8), V(7), V(6), V(5) × CKFG2 à 5) + frais administratifs (DETFAD). C'est ce que contient DEMFG.
+- **CALTOX** :
+  - taux des frais commerciaux = honoraires + commission (DETXHO + DETCO) ;
+  - taux des majorations = escompte + frais financiers + conditions de règlement + stockage + ristourne ;
+  - taux du PV conseillé = 1 / (1 + marge conseillée) − taux total.
+- **PV conseillé V(33)** = (PRA + frais généraux + honoraires) / taux du PV conseillé. Les majorations V(43) et les frais commerciaux V(44) sont calculés sur ce PV.
+- **Prix de revient V(31)** = PRA + frais généraux + majorations + frais commerciaux.
+- **PV mini V(32)** = prix de revient × (1 + marge mini), en passant par le taux 1 / (1 + marge) tronqué à 4 décimales.
+- **DEPVM / DEPVC** sont les PV **par unité de vente** (PUINI : × diviseur de l'unité / quantité, sauf forfait).
+- Les taux sont ceux **enregistrés dans D5000F** (DETCO, DETFG, DETMGM, DETMGC, DETESC, DETRIS, DETMCR, DETFFI, DETFST, DETFMA, DETFAD, DETXHO, DEMTHO), comme les taux horaires des lignes. Seuls les FG main d'œuvre, machine, sous-traitance et matière viennent du paramétrage actuel (AA000Z).
+- Non porté : méthodes B et C (le rapport reste indicatif pour ces sociétés), PV remis (méthode B), majoration « quantité juste » (B).
+
+### 11.11 Première mesure du pied (S2c-2) et corrections
+
+- **15416 juste au centime sur tout le pied** : frais généraux, ristourne, prix de revient, PV mini et PV conseillé par unité de vente. Son papier est en provenance S, donc hors frais généraux.
+- Sur les autres devis, l'écart des frais généraux vaut **exactement 10 % du papier** : 1 396,12 € pour 13 961,29 € de papier sur 72380/0/4, 3 336,95 € pour 33 369,50 € sur 15417/0/9.
+  - **Cause** : DEV100 ne renseigne jamais DETFG, DETMGM et DETMGC. Les zones `F5TFG`, `F5TMGM` et `F5TMGC` sont déclarées mais jamais alimentées, donc ces colonnes valent 0.
+  - **Correction** : FG papier, PV mini et PV conseillé utilisent les coefficients de la société TFM(1), TFM(6) et TFM(7) (AA000Z), comme le RPG.
+- **15452** : PV mini = PR × 1,25 dans DEV100, mais PV = PR sur 15417 et 72380. Les marges de la société devraient trancher. Le rapport affiche maintenant la quantité, l'unité de vente et son diviseur, les marges TFM(6) / TFM(7) et les taux enregistrés.
+- **15449** : le facteur « par unité de vente » diffère (1/35 dans DEV100), à expliquer avec ce même détail. L'écart papier (−1,5 %) correspond à une gâche fixe d'environ 1 478 tours au lieu des 1 300 enregistrés (DDNTRG). C'est peut-être la gâche automatique (SPGAcetape), qui recalcule la gâche fixe au moment du pied. À confirmer.
+- Les coefficients de marge par poste (F17, écran 23) sont un outil interactif : ils alimentent le PV remis et ne changent pas les PV mini / conseillé de la méthode A.
+
+### 11.12 Mesure du pied après correction (02/11/2026)
+
+- **Frais généraux (DEMFG) justes au centime sur tous les devis cohérents.** Les seuls écarts restants sont 15449 (le papier, voir plus bas), 15415 (le paramétrage modifié) et les devis incohérents (15450, 15427).
+- **15452 et 15451 justes sur tout le pied** : frais généraux, ristourne, prix de revient, PV mini (1 477,27) et PV conseillé (1 571,98) par unité de vente, avec les marges actuelles de la société (TFM(6) = 25 %, TFM(7) = 33 %).
+- **Sur les autres devis, DEV100 a calculé avec des marges à 0 %** : PV mini = PV conseillé = PR. Vérification sur 15417/0/1 :
+  - PRA + FG = 1 709,59 + 320,75 = 2 030,34 € ;
+  - divisé par (1 − 5,5 % de ristourne), cela donne 2 148,50 €, soit exactement le PR et le PV de DEV100 ;
+  - ristourne : 118,16 €.
+
+  Avec une marge à 0, le port donne donc le même résultat. Le moteur prend les marges dans la table société (AA000Z) **au moment du recalcul**, alors que DEV100 les a lues au moment du calcul. Elles ont dû passer de 0 à 25 / 33 % entre-temps, sans doute dans la bibliothèque de test partagée. **Question posée à Julien.**
+- **15449** : quantité de l'en-tête 4 500. Or DEV100 a converti les PV par unité de vente comme pour 35 000 exemplaires (726,99 = PR / 35). Ce devis est donc lui aussi incohérent (quantité modifiée sans recalcul), ce qui explique aussi l'écart papier.
+
+**Bilan S2 à ce stade** : lignes, quantités, PRA, frais généraux, PR et PV sont justes sur tous les devis cohérents dont les paramètres n'ont pas changé depuis le calcul. Restent les méthodes B et C, et l'écran « Contrôle du calcul » (S2d).
+
+## 12. Lot S2d : écran « Contrôle du calcul » (livré, à compiler)
+
+Julien, le 02/11 : les marges sont propres à chaque société. Sur la base de test, elles ont pu changer d'un devis à l'autre. Le calcul du pied est donc considéré comme validé.
+
+- **Bouton « 🔎 Contrôle du calcul »** dans la barre de la fiche devis. Il ouvre une fenêtre qui recalcule le devis à blanc (lecture seule) et le compare au centime avec DEV100.
+- **Bandeau** commun des fenêtres de la fiche (tiers, désignation). Société de la session et **restriction représentant**, comme les autres compléments.
+- **Mode Lignes / Complet**, à choisir dans la fenêtre :
+  - Lignes : boîtes, tours et métrage enregistrés, pour contrôler les formules ;
+  - Complet : réponses, tableaux, précalculs, gâche et quantités recalculés, pour contrôler le paramétrage.
+- **Synthèse** : nombre de lignes en écart, total des écarts, écart du PRA.
+- **Pied du devis** : chaque montant avec sa colonne D5000F, la valeur DEV100, le recalcul et l'écart, surligné s'il y en a un. Les montants « indicatifs » (méthodes B et C non portées, décomposition du PRA) sont en italique.
+- **Quantités des éléments** : tours, tours mille plus, gâche fixe, métrage et poids papier. Une seule valeur si elle est identique, « DEV100 / recalcul » en rouge sinon.
+- **Lignes de fabrication** : base, résultat, valeur et écart, boîtes DEV100 et, en bulle, le détail avec la valeur aux taux actuels. Option « Seulement les écarts », cochée par défaut.
+- **Anomalies et détail du calcul** (papier de chaque élément, paramètres du pied), dans un bloc dépliable.
+- Fichiers :
+  - `Ecrans/Devis/FenetreControleCalcul.razor` (nouveau) ;
+  - `Services/ControleCalculDevis.cs` (société, droits, bandeau) ;
+  - `FicheDevis.razor` (bouton) ;
+  - `app.css` (styles).
+
+## 13. Lot S3a : saisie d'un devis en simulation (livré, à compiler)
+
+Décisions de Julien : S3a d'abord (Éléments, Fabrication, bandeau de prix), page dédiée, Git plus tard.
+
+**Ouverture** : fenêtre Saisie, carte « Modifier » → page `/ventes/devis/{n}/{v}/{h}/{t}/saisie`. Même contrôle d'accès que la fiche (société de la session, représentant imposé). Rien n'est enregistré : l'enregistrement (verrou PRTLCK, transaction) est le lot S4.
+
+**Livré**
+
+| Fichier | Rôle |
+|---|---|
+| `Moteur/MoteurDevis.cs` | Deux crochets : `PrecalculsForces` (équivalent de `*IN31` : une donnée de l'élément lue par PRECALC a changé, les précalculs remplacent les boîtes même non nulles) et `BoiteSaisie` (boîte saisie à la main : ni les tableaux ni les précalculs ne l'écrasent). Sans crochet, comportement inchangé (golden master). |
+| `Moteur/CalculDevis.cs` | Calcul complet en mémoire, même enchaînement que le recalcul « Complet » validé en S2 (TraiteElement, CALNTR, SPPROP, CALO/CALM/CALS, papier, pied A et F), sans comparaison. |
+| `Services/SaisieDevisService.cs` | Ouverture, puis `SessionSaisieDevis` : devis en mémoire, valeurs d'origine (relevées après un premier calcul), boîtes saisies, réponses, taux du devis ou actuels, « Annuler les modifications », recalcul à chaque changement. |
+| `Ecrans/Devis/PageSaisieDevis.razor` | Bandeau de prix fixe (quantité modifiable ; PRA, frais généraux, PR, PV mini et conseillé par unité de vente ; valeur DEV100 et écart avec l'origine), onglet Éléments (quantités, impression, formats, gâche ; tours, métrage, poids, papier en lecture), onglet Fabrication (réponses des rubriques, boîtes N T C Q D ; base, résultat, valeur). Valeurs modifiées surlignées, valeur d'origine en bulle. |
+| `FenetreSaisie.razor`, `VentesModule.cs`, `app.css` | Navigation « Modifier », service scoped, styles. |
+
+**Règles de saisie**
+- Une boîte alimentée par une réponse se modifie par la réponse ; une boîte non utilisée par la règle n'est pas saisissable.
+- Une boîte remise à sa valeur d'origine redevient calculée.
+- Par défaut, les opérations sont valorisées aux taux enregistrés dans le devis (on retrouve DEV100 sans modification) ; la case « Taux horaires actuels » applique le paramétrage du jour.
+
+**À tester** : ouvrir le devis 15452 → sans modification, le bandeau doit afficher les valeurs DEV100 (écart nul) ; changer la quantité, les poses ou une boîte et vérifier le recalcul ; « Annuler les modifications ».
+
+**Limites connues** : celles du moteur (méthodes B et C, SPFMOU, barème du port, multi-cadence, CALCAD) ; changement de papier ou de machine : lot S3c.
+
+## 14. Lot S4 : analyse de l'enregistrement (avant code)
+
+### 14.1 Ce que fait DEV100 (sous-programme SPSOR)
+- **D5000F** et **D50002** : `UPDATE` de l'enregistrement (ou `WRITE` à la création).
+- **Toutes les sous-tables sont supprimées puis réécrites** depuis la mémoire du programme : D50001 (livraisons), D50003, D60001, D60001P, D60001R, D6001C, D60003, D60002, D60004 (textes), D50005 (frais annexes).
+- Numérotation (création, copie) : fonction AS400 `getnum(société, 'ND' | 'DT')` ; nouvelle version / hypothèse : premier numéro libre dans D5000F.
+- **DEV100 ne pose aucun verrou PRTLCK** (aucune référence dans DEV100 ni dans ses CL) : seul le verrou d'enregistrement de l'AS400, le temps de l'`UPDATE`. PRTLCK est utilisé par les dossiers (DOS510 : `PLFIC`, `PLCLE`, `PLPROF`). La convention devis existe dans la doc Devis2017 (§6) : `PLFIC = 'D5000F'`, `PLCLE = SSSSCDDDDDVH` (société sur 4, type, n° sur 5, version, hypothèse), insertion atomique (clé unique), libération seulement de son propre verrou.
+- Conséquence : un utilisateur de DEV100 (5250) peut modifier le même devis sans voir notre verrou. Il faut donc aussi un **contrôle optimiste** au moment d'enregistrer.
+
+### 14.2 Où sont les données modifiées en S3a
+| Table | Colonnes |
+|---|---|
+| D5000F | DEQTED ; résultats DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC, DEPOIP |
+| D60001 | DDQTEE, DDIDEM, DDPOSE, DDPAGE, DDCRO, DDCVO, DDCBAS, DDVIR, DDPQDF, DDCLDF, DDLRFF, DDHAFF, DD3CFF, DDLRFT, DDHAFT, DDGACV, DDNTRG ; résultats DDNTR, DDNTRM, DDNML, DDPDSP |
+| D60002 | DDNBR, DDTPS, DDCADH, DDQTED, DDDIV, DDRES1 à DDRES5 ; taux DDPRMA, DDPRMO ; résultats DDBASE, DDRSQT, DDRSMP, DDVALO |
+
+La saisie S3a n'ajoute ni ne supprime aucune ligne : chaque ligne garde son n° (DDLIG).
+
+### 14.3 Proposition
+- **Découpage** : S4a = enregistrer la modification d'un devis (verrou, contrôle, écriture) ; S4b = Nouvelle version et Copier (copie des lignes par `INSERT … SELECT`, numérotation par `getnum`).
+- **Écriture ciblée** : `UPDATE` des seules colonnes ci-dessus, ligne par ligne (clé devis + RELMT + DDLIG), plutôt que la suppression / réinsertion de DEV100, qui exigerait de connaître toutes les colonnes de 10 tables. Le reste du devis n'est pas touché.
+- **Verrou PRTLCK** à l'ouverture de la page (refus avec le profil détenteur), libéré à l'enregistrement, à l'abandon et à la fermeture du circuit Blazor ; verrou repris si c'est le même profil (plantage précédent).
+- **Contrôle optimiste** : juste avant d'écrire, relecture des valeurs enregistrées (D5000F, D60001, D60002) et comparaison avec celles lues à l'ouverture ; si elles ont changé, enregistrement refusé.
+- **Transaction** si D5000F, D60001 et D60002 sont journalisées (vérifié par `QSYS2.OBJECT_STATISTICS` au premier enregistrement) ; sinon, écriture contrôlée (le nombre de lignes mises à jour doit correspondre) et message clair en cas d'échec partiel.
+- **Garde-fou base partagée** et **quantité du devis** : à décider (questions ci-dessous).
+
+### 14.4 Réponses de Julien et lot S4a livré (à compiler)
+Réponses : UPDATE ciblé ; **aucune restriction** de devis ni de société (base de test) ; enregistrement **bloqué si la quantité du devis a changé** (livraisons) ; S4a puis S4b.
+
+| Fichier | Rôle |
+|---|---|
+| `Donnees/EnregistrementDevisDb2.cs` (nouveau) | Verrou PRTLCK (pose atomique, réentrant pour le même profil, libération de son seul verrou) ; empreinte SHA-256 des colonnes lues ou écrites (D5000F, D60001, D60002) ; enregistrement dans une transaction : verrou toujours détenu, empreinte inchangée, puis UPDATE ligne par ligne (chacun doit toucher exactement une ligne, sinon annulation) ; verrou libéré après validation. |
+| `Services/SaisieDevisService.cs` | Ouverture : verrou, puis empreinte **avant** le chargement ; si un autre profil détient le verrou, la saisie s'ouvre en simulation. `EnregistrerAsync` (message clair en cas de refus), `LibererAsync`. `SessionSaisieDevis.RaisonNonEnregistrable` et `Ecriture()`. |
+| `Moteur/CalculDevis.cs` | Poids papier DEPOIP ajouté au résultat (même formule que le contrôle du calcul). |
+| `PageSaisieDevis.razor` | Badge « En saisie » / « Simulation », alerte « en cours de modification par … », bouton Enregistrer (bulle = raison s'il est grisé), confirmation, retour à la fiche après enregistrement ; verrou libéré au retour et à la fermeture de la page ou du circuit. |
+| `VentesModule.cs`, `app.css` | Service singleton, deux styles. |
+| `EnregistrementDevisDb2Tests.cs` (nouveau) | Format de PLCLE ; verrou refusé à un autre profil, réentrant, libéré (profils fictifs ZZTESTS4A/B, entrée supprimée) ; empreinte stable. Aucun test n'écrit dans les tables du devis. |
+
+**Colonnes écrites**
+- D5000F : DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC (par unité de vente), DEPOIP.
+- D60001 (éléments 1 à 30) : les données saisies et DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP.
+- D60002 : boîtes ; DDRES1 à 5 pour les lignes d'une rubrique ; DDPRMA / DDPRMO pour les opérations ; DDBASE, DDRSQT, DDRSMP, DDVALO pour les lignes calculées.
+
+**Refus d'enregistrer** : verrou détenu par un autre profil, quantité modifiée, méthode de pied non portée (B, C), aucune modification (sauf passage aux taux actuels).
+
+**Rendu préalable (prerendering)** : la page est ouverte deux fois (rendu serveur puis circuit) ; le verrou étant réentrant pour le même profil, c'est sans effet.
+
+**Non repris de DEV100 à l'enregistrement** : textes, livraisons, frais annexes, D60001P / D60001R / D6001C / D60003 (non modifiés par la saisie) ; DEPVR (PV remis) inchangé.
+
+**À tester** : (1) ouvrir 15452, modifier une boîte, Enregistrer → la fiche et le Contrôle du calcul (mode Lignes) doivent montrer les nouvelles valeurs, sans écart ; (2) ouvrir le même devis avec un autre profil → « Simulation », alerte de verrou ; (3) modifier le devis dans DEV100 pendant la saisie → enregistrement refusé ; (4) quitter sans enregistrer → `SELECT * FROM NP11F.PRTLCK WHERE PLFIC = 'D5000F'` ne doit plus contenir le devis.
+
+## 15. Lot S4b : Nouvelle version et Copier (livré, à compiler)
+
+### 15.1 Analyse de DEV100
+- **Nouvelle version** (SPCHVE, option `VE`) : n° = dernière version du devis + 1, refus si la version 9 existe ; seule l'hypothèse ouverte est reprise, elle devient l'hypothèse 1. Remis à zéro : DETAG, date du devis (aujourd'hui), PV remis (DEPVR, DEPVRM), date de prix (DEDTPA/M/J). Les livraisons sont reprises.
+- **Copie** (SPCHCO + FCHCO, option `3`) : destination type, client ou prospect ; n° par `getnum(société, 'ND' | 'DT')` (AXISRV : TNUM + 1 dans AA00082) ; version 0, hypothèse 1. Effacés en plus : contact, honoraires, représentant, dossier (DEDOSP, DECLEP), monnaie, puis rechargés depuis la fiche du destinataire. **Livraisons non reprises** : reconstruites dans l'écran de livraison selon le mode du type de produit, et port recalculé par le barème (SPCLAD, non porté).
+- **Devis en commande** (DETAG = '*') : DEV100 refuse la modification, la nouvelle version et l'hypothèse (sauf forçage par l'appelant) ; la copie reste possible.
+- **Verrou de DEV100** : il lit D5000F en mise à jour pendant toute la saisie (verrou d'enregistrement AS400 ; « devis déjà en mise à jour » s'il est pris). Si DEV100 a le devis ouvert, notre UPDATE attend puis échoue : l'enregistrement est annulé.
+
+### 15.2 Décisions de Julien
+Copier vers le **même client** ; livraisons **comme DEV100**, donc reportées à l'onglet Livraison (S3b) : la copie est créée sans livraison et sa saisie n'est pas enregistrable d'ici là ; règle « en commande » appliquée aussi à Modifier ; après création, **ouverture de la saisie** du nouveau devis.
+
+### 15.3 Livré
+| Fichier | Rôle |
+|---|---|
+| `Donnees/CreationDevisDb2.cs` (nouveau) | Recopie par `INSERT … SELECT` de D5000F (en premier : réserve la clé), D50002, D50003, D50004, D50005, D50007, D50009, D60001, D60001P, D60001R, D6001C, D60003, D60002, D60004 et, pour une version, D50001. Colonnes lues dans `QSYS2.SYSCOLUMNS` (hors identité) : rien n'est perdu. Hypothèse ouverte seulement ; table sans RHYPO recopiée pour la version. Remises à zéro ci-dessus, DEPROF = profil. Copie : n° AA00082 réservé par mise à jour conditionnelle (`… AND TNUM = ?`), n° déjà présent dans D5000F sauté ; AX00F.DNBDEV + 1 pour un prospect. Transaction si les 15 tables sont journalisées (`QSYS2.OBJECT_STATISTICS`), sinon nettoyage de la nouvelle clé en cas d'échec. |
+| `EnregistrementDevisDb2.cs` | `LireEtatAsync` : en commande (DETAG) et nombre de livraisons. |
+| `SaisieDevisService.cs` | `CreerVersionAsync`, `CopierAsync` (contrôle d'accès, refus en commande pour la version) ; à l'ouverture : devis en commande = simulation sans verrou ; devis client sans livraison = non enregistrable. |
+| `FenetreSaisie.razor` | Cartes « Nouvelle version » et « Copier » : création, notification, ouverture de la saisie ; bouton « Création… » pendant l'opération. |
+| `PageSaisieDevis.razor`, `VentesModule.cs` | Message « en commande » / « sans livraison » ; service singleton. |
+
+**Écarts restants (copie)** : représentant, monnaie, contact et règles de livraison du type de produit gardés du devis d'origine (DEV100 les reprend des fiches actuelles) ; colonnes de PV remis en euros (`F5PVRA`, `F5PVRMA` de DEV100) non remises à zéro : leur nom DB2 reste à confirmer ; pas d'appel à l'audit (`typeevt CR`) ni à DEV104.
+
+**À tester** : (1) Saisie > Nouvelle version sur un devis non commandé → la saisie de la version suivante s'ouvre, enregistrable ; la fiche montre la nouvelle version, avec ses livraisons ; (2) même chose sur un devis en commande → refus ; Modifier → « Simulation » ; (3) Copier → nouveau n° (vérifier AA00082 'ND' incrémenté), version 0, sans livraison, saisie non enregistrable ; (4) la 10e version est refusée.

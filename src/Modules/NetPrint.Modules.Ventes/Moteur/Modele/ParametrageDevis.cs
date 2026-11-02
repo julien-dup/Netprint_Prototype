@@ -269,6 +269,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public bool UtilisationDiviseur { get; set; }
 
         public bool UtilisationTableau { get; set; }
+        // AJOUT prototype (lot S2b) : CCABAC, % d'abattement de la cadence sur la première heure (CALO de DEV100)
+        public int AbattementCadence { get; set; }
 
         public String PrecalculNombre { get; set; }
         public String PrecalculTemps { get; set; }

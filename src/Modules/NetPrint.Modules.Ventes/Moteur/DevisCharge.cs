@@ -1,0 +1,78 @@
+using NetPrint.Modules.Ventes.Moteur.Modele;
+
+namespace NetPrint.Modules.Ventes.Moteur;
+
+// =====================================================================
+// Devis chargé depuis DB2 pour le moteur (lot S1c) : le modèle Devis2017 hydraté, et les valeurs telles que
+// DEV100 les a enregistrées (montants, poids, résultats et valeurs des lignes). Ces valeurs servent au
+// « recalcul à blanc » du lot S2 : le moteur recalcule le devis et on compare au centime avec DEV100.
+// =====================================================================
+// PerteBobine : perte de fin de bobine du type de produit (AA0002.TPPERB), utilisée par le précalcul NCB.
+public sealed record DevisCharge(Devis Devis, ValeursEnregistreesDevis Enregistre, IReadOnlyList<string> Anomalies, decimal PerteBobine = 0);
+
+// Montants de D5000F calculés par DEV100
+public sealed record ValeursEnregistreesDevis(
+    decimal Pra,                    // DEPRA
+    decimal FraisGeneraux,          // DEMFG
+    decimal Commission,             // DEMCO
+    decimal Escompte,               // DEMES
+    decimal Ristourne,              // DEMRI
+    decimal MajorationReglement,    // DEMCR
+    decimal FraisFinanciers,        // DEMFF
+    decimal FraisStockage,          // DEMFS
+    decimal FraisAdministratifs,    // DEMFA
+    decimal FraisManutention,       // DEMFMA
+    decimal PrixRevient,            // DEPR
+    decimal PvMini,                 // DEPVM
+    decimal PvConseille,            // DEPVC
+    decimal PvRemis,                // DEPVR
+    decimal PoidsPapier,            // DEPOIP
+    IReadOnlyList<ValeursEnregistreesElement> Elements,
+    IReadOnlyList<ValeursEnregistreesLigne> Lignes,
+    decimal Port = 0,               // Σ D50001.DEMTP1 : port des livraisons (V(29) de DEV100), lot S2c
+    TauxPiedEnregistres? Taux = null);
+
+// Taux du pied enregistrés par DEV100 dans D5000F (lot S2c), en %, sauf la manutention (€ / kg) et les frais
+// administratifs et honoraires (€)
+public sealed record TauxPiedEnregistres(
+    decimal Commission,             // DETCO
+    decimal FraisGeneraux,          // DETFG
+    decimal Ristourne,              // DETRIS
+    decimal MargeMini,              // DETMGM
+    decimal MargeConseillee,        // DETMGC
+    decimal MajorationReglement,    // DETMCR
+    decimal Manutention,            // DETFMA
+    decimal FraisAdministratifs,    // DETFAD
+    decimal FraisStockage,          // DETFST
+    decimal FraisFinanciers,        // DETFFI
+    decimal Escompte,               // DETESC
+    decimal TauxHonoraires,         // DETXHO
+    decimal MontantHonoraires);     // DEMTHO
+
+// Quantités papier d'un élément (D60001) calculées par DEV100
+public sealed record ValeursEnregistreesElement(
+    int Element,                    // RELMT
+    decimal Tours,                  // DDNTR
+    decimal ToursGacheFixe,         // DDNTRG
+    decimal Metrage,                // DDNML
+    decimal PoidsPapier,            // DDPDSP
+    decimal PrixAchat,              // DDPA
+    decimal ToursMillePlus = 0);    // DDNTRM (lot S2b)
+
+// Une ligne de fabrication (D60002) telle que DEV100 l'a calculée
+public sealed record ValeursEnregistreesLigne(
+    int Element,                    // RELMT (31 prépresse, 32 façonnage)
+    int Ligne,                      // DDLIG
+    string Type,                    // DDTYPL : O, M, S
+    string Reference,               // DDREF
+    decimal Resultat,               // DDRSQT
+    decimal ResultatMillePlus,      // DDRSMP
+    decimal Valeur,                 // DDVALO
+    decimal TauxMachine,            // DDPRMA
+    decimal TauxMainOeuvre,         // DDPRMO
+    decimal Base = 0,               // DDBASE (lot S2a : boîtes saisies ou calculées, pour localiser un écart)
+    decimal Nombre = 0,             // DDNBR
+    decimal Temps = 0,              // DDTPS
+    decimal Cadence = 0,            // DDCADH
+    decimal Quantite = 0,           // DDQTED
+    decimal Diviseur = 0);          // DDDIV

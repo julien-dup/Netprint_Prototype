@@ -168,6 +168,14 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public int Grammage { get; set; }  // DDGRAM
         public String Sorte { get; set; }  // DDSORT
         public String SousSorte { get; set; }  // DDSSOR
+        // AJOUT prototype (lot S2a) : zones lues par les précalculs NPQ / NLA / F01 / F02 de DEV100 (PRECALC)
+        public int PlaquesDifferentes { get; set; }  // DDPQDF
+        public int CouleursDifferentes { get; set; }  // DDCLDF
+        public String VersoIdentique { get; set; }  // DDVIR (« N » = verso différent du recto)
+        // AJOUT prototype (lot S2b) : zones lues par CALNTR / SPPROP de DEV100
+        public decimal TailleFondPerdu { get; set; }  // DDTFON
+        public String FraisFixesMultiplies { get; set; }  // DDFFXX (« N » = frais fixes non multipliés par les éléments identiques)
+        public String PapierStocke { get; set; }  // DDHSTK (« O » = papier pris en stock : valorisé sans gâche) — AJOUT lot S2c
         public String Option1 { get; set; }  // DDOPT1
         public String Option2 { get; set; }  // DDOPT2
         public String Option3 { get; set; }  // DDOPT3
@@ -601,6 +609,9 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             cpy.Depassant = _elt.Depassant;
             cpy.FondPerdu = _elt.FondPerdu;
             cpy.SensPoses = _elt.SensPoses;
+            cpy.PlaquesDifferentes = _elt.PlaquesDifferentes;
+            cpy.CouleursDifferentes = _elt.CouleursDifferentes;
+            cpy.VersoIdentique = _elt.VersoIdentique;
             cpy.NbPoseLargeur = _elt.NbPoseLargeur;
             cpy.NbPoseHauteur = _elt.NbPoseHauteur;
             cpy.Fournisseur = _elt.Fournisseur;
