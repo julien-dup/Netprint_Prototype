@@ -44,33 +44,28 @@ internal sealed partial class ComptabilisationDb2
 
     private string BibCompta => BaseDb2.Bibliotheque(string.IsNullOrWhiteSpace(config["Db2:BibliothequeCompta"]) ? "ANA11F" : config["Db2:BibliothequeCompta"]);
 
+    private delegate Task<int> Execution(string sql, IEnumerable<object?> valeurs);
+
+    private static Execution Executeur(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct) => async (sql, v) =>
+    {
+        await using var cmd = cnx.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        foreach (var x in v) cmd.Parameters.Valeur(x is string t && t == "" ? " " : x);
+        return await cmd.ExecuteNonQueryAsync(ct);
+    };
+
     public async Task<List<PieceEcrite>> EcrireAsync(int societe, IReadOnlyList<PieceAEcrire> pieces, bool regeneration, DateTime maintenant,
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
         await cnx.OpenAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        async Task<int> Executer(string sql, IEnumerable<object?> v)
-        {
-            await using var cmd = cnx.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = sql;
-            foreach (var x in v) cmd.Parameters.Valeur(x is string t && t == "" ? " " : x);
-            return await cmd.ExecuteNonQueryAsync(ct);
-        }
+        var executer = Executeur(cnx, tx, ct);
         var valide = false;
         try
         {
-            var societesComptables = pieces.Select(p => p.SocieteComptable).Distinct().Order().ToList();
-            foreach (var s in societesComptables)
-            {
-                try { await Executer($"INSERT INTO {Bib}.PRTLCK (PLFIC, PLCLE, PLPROF) VALUES ('COMPTA', ?, 'NETPRINT')", [$"{s:0000}"]); }
-                // Verrou tenu par une autre comptabilisation (SQL0913 au bout du délai d'attente) ou validé par erreur (clé en double)
-                catch (OdbcException ex) when (ex.Message.Contains("SQL0913") || ex.Errors.Count > 0 && ex.Errors[0].SQLState is "23505" or "23000")
-                {
-                    throw new RegleMetierException($"Une comptabilisation est déjà en cours pour la société comptable {s} : réessayez dans un moment. Rien n'a été écrit.");
-                }
-            }
+            var societesComptables = await VerrouillerAsync(executer, pieces);
             var etats = await EtatsAsync(cnx, tx, pieces, ct);
             EtatEnComptabilite Etat(PieceAEcrire p) => etats.GetValueOrDefault((p.Facture.Numero, p.Facture.Date));
             if (pieces.FirstOrDefault(p => JournalComptable.Ecartee(Etat(p), regeneration)) is { } deja)
@@ -84,25 +79,12 @@ internal sealed partial class ComptabilisationDb2
             var jour = DateOnly.FromDateTime(maintenant);
             foreach (var paquet in pieces.Chunk(Paquet))
             {
-                // Factures du paquet marquées comptabilisées : toutes, sinon rien
-                var cles = string.Join(" OR ", paquet.Select(_ => "(RNFAC = ? AND FDANNE = ? AND FDMOIS = ? AND FDJOUR = ?)"));
-                var facturesPaquet = paquet.SelectMany(p => new object[] { p.Facture.Numero, p.Facture.Date.Year, p.Facture.Date.Month, p.Facture.Date.Day });
-                var marquees = regeneration
-                    ? await Executer($"""
-                        UPDATE {Bib}.FAC080 SET FDCOMP = 'O'
-                        WHERE RSOC = ? AND FDEDT = 'O' AND FDEDIT <> 'S' AND FDCOMP = 'O' AND ({cles})
-                        """, [societe, .. facturesPaquet])
-                    : await Executer($"""
-                        UPDATE {Bib}.FAC080 SET FDCOMP = 'O', FDCODA = ?, FDCODM = ?, FDCODJ = ?
-                        WHERE RSOC = ? AND FDEDT = 'O' AND FDEDIT <> 'S' AND FDCOMP <> 'O' AND ({cles})
-                        """, [jour.Year, jour.Month, jour.Day, societe, .. facturesPaquet]);
-                if (marquees != paquet.Length)
-                    throw new RegleMetierException("Des factures viennent d'être comptabilisées ou modifiées : préparez à nouveau la comptabilisation. Rien n'a été écrit.");
+                await MarquerAsync(executer, societe, paquet, regeneration, jour);
 
                 // Regénération : lignes encore dans le sas de chaque pièce, supprimées avant d'être réécrites ; plus aucune ligne : la
                 // pièce vient d'être intégrée par la comptabilité (qui ne pose pas le verrou), refus
                 foreach (var p in paquet.Where(p => Etat(p) == EtatEnComptabilite.DansLeSas))
-                    if (await Executer($"""
+                    if (await executer($"""
                             DELETE FROM {BibCompta}.ANA230 WHERE RSOC = ? AND RFOLIO = 'PRT' AND RWS = 'EB' AND RPIECE = ?
                             AND RDATA = ? AND RDATM = ? AND RDATJ = ?
                             """, [p.SocieteComptable, p.Piece.Piece, p.Piece.Date.Year, p.Piece.Date.Month, p.Piece.Date.Day]) == 0)
@@ -126,14 +108,13 @@ internal sealed partial class ComptabilisationDb2
                     lignes += e.Ecritures.Count;
                     ecrites.Add(new PieceEcrite(f.Numero, f.Date, p.SocieteComptable, rint, e.Ecritures.Count, Etat(p) == EtatEnComptabilite.DansLeSas));
                 }
-                await Executer($"""
+                await executer($"""
                     INSERT INTO {BibCompta}.ANA230 (RSOC, RDATA, RDATM, RDATJ, RFOLIO, RJAL, RLIGNE, RNUMF, RPIECE, RGEN, RAUX, RLIB, RMONT,
                         RMEUR, RSENS, RDECH, RDATO, RGENC, RAUXC, RTVA, RRGLT, RRELE, RREP, RWS, RINT, RMORI)
                     VALUES {string.Join(", ", Enumerable.Repeat("(?, ?, ?, ?, 'PRT', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'EB', ?, 'E')", lignes))}
                     """, valeurs);
             }
-            foreach (var s in societesComptables)
-                await Executer($"DELETE FROM {Bib}.PRTLCK WHERE PLFIC = 'COMPTA' AND PLCLE = ?", [$"{s:0000}"]);
+            await DeverrouillerAsync(executer, societesComptables);
             await tx.CommitAsync(ct);
             valide = true;
             return ecrites;
@@ -142,6 +123,47 @@ internal sealed partial class ComptabilisationDb2
         {
             if (!valide) try { await tx.RollbackAsync(CancellationToken.None); } catch (OdbcException) { }
         }
+    }
+
+    // Verrou PRTLCK « COMPTA » de chaque société comptable des pièces, dans la transaction (voir l'en-tête)
+    private async Task<List<int>> VerrouillerAsync(Execution executer, IReadOnlyList<PieceAEcrire> pieces)
+    {
+        var societesComptables = pieces.Select(p => p.SocieteComptable).Distinct().Order().ToList();
+        foreach (var s in societesComptables)
+        {
+            try { await executer($"INSERT INTO {Bib}.PRTLCK (PLFIC, PLCLE, PLPROF) VALUES ('COMPTA', ?, 'NETPRINT')", [$"{s:0000}"]); }
+            // Verrou tenu par une autre comptabilisation (SQL0913 au bout du délai d'attente) ou validé par erreur (clé en double)
+            catch (OdbcException ex) when (ex.Message.Contains("SQL0913") || ex.Errors.Count > 0 && ex.Errors[0].SQLState is "23505" or "23000")
+            {
+                throw new RegleMetierException($"Une comptabilisation est déjà en cours pour la société comptable {s} : réessayez dans un moment. Rien n'a été écrit.");
+            }
+        }
+        return societesComptables;
+    }
+
+    private async Task DeverrouillerAsync(Execution executer, IEnumerable<int> societesComptables)
+    {
+        foreach (var s in societesComptables)
+            await executer($"DELETE FROM {Bib}.PRTLCK WHERE PLFIC = 'COMPTA' AND PLCLE = ?", [$"{s:0000}"]);
+    }
+
+    // Factures du paquet marquées comptabilisées (FDCOMP = O et date du jour ; regénération : déjà comptabilisées, date d'origine
+    // gardée) : toutes, sinon refus
+    private async Task MarquerAsync(Execution executer, int societe, IReadOnlyCollection<PieceAEcrire> paquet, bool regeneration, DateOnly jour)
+    {
+        var cles = string.Join(" OR ", paquet.Select(_ => "(RNFAC = ? AND FDANNE = ? AND FDMOIS = ? AND FDJOUR = ?)"));
+        var facturesPaquet = paquet.SelectMany(p => new object[] { p.Facture.Numero, p.Facture.Date.Year, p.Facture.Date.Month, p.Facture.Date.Day });
+        var marquees = regeneration
+            ? await executer($"""
+                UPDATE {Bib}.FAC080 SET FDCOMP = 'O'
+                WHERE RSOC = ? AND FDEDT = 'O' AND FDEDIT <> 'S' AND FDCOMP = 'O' AND ({cles})
+                """, [societe, .. facturesPaquet])
+            : await executer($"""
+                UPDATE {Bib}.FAC080 SET FDCOMP = 'O', FDCODA = ?, FDCODM = ?, FDCODJ = ?
+                WHERE RSOC = ? AND FDEDT = 'O' AND FDEDIT <> 'S' AND FDCOMP <> 'O' AND ({cles})
+                """, [jour.Year, jour.Month, jour.Day, societe, .. facturesPaquet]);
+        if (marquees != paquet.Count)
+            throw new RegleMetierException("Des factures viennent d'être comptabilisées ou modifiées : préparez à nouveau la comptabilisation. Rien n'a été écrit.");
     }
 
     // Pièce de chaque facture en comptabilité (factures absentes du dictionnaire : pièce absente)

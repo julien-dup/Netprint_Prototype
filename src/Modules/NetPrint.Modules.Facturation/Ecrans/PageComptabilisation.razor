@@ -8,11 +8,13 @@
    préparées dans le sas de la comptabilité et les marque comptabilisées, tout ou rien ; il n'est proposé que si aucune facture
    n'a d'anomalie. Une facture dont la pièce est déjà en comptabilité est écartée (signalée, jamais réécrite). Regénération :
    « Regénérer » remplace les pièces encore dans le sas et réécrit les absentes ; les pièces intégrées sont écartées.
-   Rien n'est lu à l'ouverture.
+   Comptabilité Sage (société 55) : le fichier d'import des écritures est téléchargé au lieu d'écrire dans le sas (regénération :
+   fichier refait). Rien n'est lu à l'ouverture.
    ===================================================================== *@
 @inject IComptabilisationFactures Compta
 @inject Notifications Notifications
 @inject Dialogues Dialogues
+@inject Microsoft.JSInterop.IJSRuntime JS
 
 <PageTitle>Comptabilisation des factures · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Facturation/facturation.css" /></HeadContent>
@@ -38,7 +40,7 @@
             @if (journal.Refus is null)
             {
                 <button type="button" class="bouton-principal" disabled="@occupe" @onclick="ComptabiliserAsync"
-                        title="@(journal.Regeneration ? "Réécrire les pièces dans le sas de la comptabilité (celles encore dans le sas sont remplacées)" : "Écrire les pièces dans le sas de la comptabilité et marquer les factures comptabilisées")">@(journal.Regeneration ? "♻️ Regénérer" : "📒 Comptabiliser")</button>
+                        title="@TitreBouton(journal)">@(journal.Regeneration ? "♻️ Regénérer" : "📒 Comptabiliser")</button>
             }
         }
     </div>
@@ -179,8 +181,10 @@
         var verbe = journal.Regeneration ? "Regénérer" : "Comptabiliser";
         var remplacees = lignes.Count(l => l.Etat == EtatEnComptabilite.DansLeSas);
         if (!await Dialogues.ConfirmerAsync($"{verbe} {quoi} ({Montant(journal.Comptes.Sum(c => c.Debit))} au débit) ? "
-                + "Les pièces seront écrites dans le sas de la comptabilité"
-                + (remplacees > 0 ? $" ; {remplacees} pièce(s) encore dans le sas seront remplacées." : ".")
+                + (journal.VersSage
+                    ? journal.Regeneration ? "Le fichier d'import Sage sera refait et téléchargé." : "Le fichier d'import Sage sera téléchargé et les factures marquées comptabilisées."
+                    : "Les pièces seront écrites dans le sas de la comptabilité"
+                      + (remplacees > 0 ? $" ; {remplacees} pièce(s) encore dans le sas seront remplacées." : "."))
                 + (journal.NombreEcartees > 0 ? $" {journal.NombreEcartees} facture(s) déjà en comptabilité sont écartées." : ""),
                 journal.Regeneration ? "Regénération des écritures" : "Comptabilisation", verbe)) return;
         occupe = true;
@@ -190,8 +194,23 @@
             try { r = await Compta.ComptabiliserAsync(criteresJournal, [.. journal.Factures]); }
             catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); return; }
             catch (Exception ex) { Notifications.Erreur($"Comptabilisation impossible, rien n'a été écrit : {ex.Message}"); return; }
-            Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : {r.Ecritures} écritures "
-                + $"({Montant(r.Debit)}) dans le sas de la comptabilité{(r.Remplacees > 0 ? $", dont {r.Remplacees} pièce(s) remplacée(s)" : "")}.");
+            if (r.Fichier is { } fichier)
+            {
+                try
+                {
+                    await JS.TelechargerAsync(fichier.Nom, "text/plain", fichier.Contenu);
+                    Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : fichier Sage "
+                        + $"{fichier.Nom} téléchargé ({r.Ecritures} écritures, {Montant(r.Debit)}).");
+                }
+                catch (Exception ex)
+                {
+                    Notifications.Erreur($"Factures comptabilisées, mais le fichier Sage n'a pas pu être téléchargé ({ex.Message}) : refaites-le avec "
+                        + "« Déjà comptabilisées (regénération) ».");
+                }
+            }
+            else
+                Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : {r.Ecritures} écritures "
+                    + $"({Montant(r.Debit)}) dans le sas de la comptabilité{(r.Remplacees > 0 ? $", dont {r.Remplacees} pièce(s) remplacée(s)" : "")}.");
 
             // Liste relue : les factures comptabilisées en sortent
             ouvertes.Clear();
@@ -201,6 +220,14 @@
         }
         finally { occupe = false; }
     }
+
+    private static string TitreBouton(JournalPartiel j) => (j.VersSage, j.Regeneration) switch
+    {
+        (true, true) => "Refaire le fichier d'import Sage des factures déjà comptabilisées",
+        (true, false) => "Télécharger le fichier d'import Sage et marquer les factures comptabilisées",
+        (false, true) => "Réécrire les pièces dans le sas de la comptabilité (celles encore dans le sas sont remplacées)",
+        _ => "Écrire les pièces dans le sas de la comptabilité et marquer les factures comptabilisées",
+    };
 
     private static string Etat(EtatEnComptabilite e) => e switch
     {

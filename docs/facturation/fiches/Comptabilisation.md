@@ -349,6 +349,23 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
 - **Société 55** : pas la comptabilité Axilog mais **Sage** ; la comptabilisation produit un **fichier texte** (FAC216,
   PTYPEC 10) à reprendre.
 
+### Fichier Sage de la société 55 (fait le 03/11, FAC216)
+
+- « Comptabiliser » d'une société en PTYPEC **10** produit le **fichier d'import Sage Ligne 100 v14** de FAC216
+  (`<nom court>Ventes-JJMMAA-hhmmss.TXT`, Windows-1252, CR LF ; `#FLG 000`, `#VER 14`, `#DEV EUR`, un bloc `#MECG` par
+  écriture + `#MIVA` représentant, `#FIN`) et le **télécharge** dans le navigateur, au lieu de le déposer dans
+  `/Home/NetPrint/SAGE` de l'IBM i ; les factures sont marquées comptabilisées (FDCOMP = O, date du jour) en une transaction,
+  sous le même verrou que le sas. Le fichier est fait **avant** la marque. Regénération : le fichier est refait, rien n'est
+  changé dans FAC080.
+- Contenu repris de FAC216 : journal des ventes PJALV pour les factures **et les avoirs** (FAC216 n'écrit jamais PJALA, « AV »
+  pour la 55 : à confirmer), dates JJMMAA, pièce, compte général, tiers (41… : AA0003.CTIERS, sinon CTELEX ; 43… :
+  auxiliaire), intitulé, n° de règlement FRGEQU (vide pour la 55 ⇒ 0), échéance, sens 0 / 1, montant `000000000123,45`,
+  code taxe FCTVA, représentant B000F.INOM.
+- Corrigé : représentant inconnu ⇒ ligne vide (FAC216 réécrivait « #MIVA ») ; non repris : 410000 → 411000 de la seule
+  société 2, centralisation (PCENT = O), fichier des clients **FAC216CLI** (`#MPCT`, création des comptes tiers dans Sage) et
+  type 11 (même fichier envoyé par FTP).
+- Vérifié sur NP11F : les 4 factures non comptabilisées de la 55 (60001, 70003, 70004, 100003) ; marque puis remise en état.
+
 ## 8. Pistes pour le SaaS
 
 - **Écrire directement dans ANA230** (bibliothèque comptable paramétrée, `BibliothequeCompta`, défaut ANA11F, comme

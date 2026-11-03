@@ -35,7 +35,7 @@ public class ComptabilisationEcritureTests
     public void Refus_avant_ecriture_tout_ou_rien()
     {
         Assert.Null(ComptabilisationService.Refus(Societe, [Piece(1), Piece(2)], 0, false));
-        Assert.Contains("type 10", ComptabilisationService.Refus(Societe with { Type = 10 }, [Piece(1)], 0, false));
+        Assert.Contains("type 11", ComptabilisationService.Refus(Societe with { Type = 11 }, [Piece(1)], 0, false));
         Assert.Contains("affinez", ComptabilisationService.Refus(Societe, [Piece(1)], 0, true));
         Assert.Contains("Aucune", ComptabilisationService.Refus(Societe, [], 0, false));
         Assert.Contains("toutes déjà en comptabilité", ComptabilisationService.Refus(Societe, [], 2, false));

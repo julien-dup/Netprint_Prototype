@@ -18,7 +18,9 @@ public interface IComptabilisationFactures
     Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default);
 
     // Écrit les pièces des factures choisies dans le sas de la comptabilité (ANA230) et les marque comptabilisées, en une
-    // transaction : tout ou rien. Factures dont la pièce est déjà en comptabilité : écartées. Regénération : la pièce encore dans
+    // transaction : tout ou rien. Comptabilité Sage (PTYPEC 10) : fichier d'import des écritures rendu dans le résultat, factures
+    // marquées comptabilisées (regénération : fichier refait seulement ; NetPrint ne sait pas ce qui est déjà importé dans Sage, aucune
+    // facture n'est écartée). Factures dont la pièce est déjà en comptabilité : écartées. Regénération : la pièce encore dans
     // le sas est remplacée. Refusé si une facture a une anomalie, si la liste dépasse la limite, ou si les factures ne sont plus
     // celles de la préparation (preparees : factures du lot montrées à l'utilisateur, avec leur TTC)
     Task<ResultatComptabilisation> ComptabiliserAsync(CriteresComptabilisation criteres, IReadOnlyCollection<FacturePreparee> preparees,
@@ -27,8 +29,9 @@ public interface IComptabilisationFactures
 
 public sealed record FacturePreparee(int Numero, DateOnly Date, decimal Ttc);
 
-// Remplacees : regénération, pièces qui étaient encore dans le sas
-public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0);
+// Remplacees : regénération, pièces qui étaient encore dans le sas ; Fichier : comptabilité Sage, fichier d'import des écritures à
+// remettre à l'utilisateur
+public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0, DocumentGenere? Fichier = null);
 
 public sealed class CriteresComptabilisation
 {
@@ -81,7 +84,7 @@ public sealed record SectionJournal(int SocieteComptable, bool AutreSociete, int
 // plusieurs) ; Tronque : plus de factures que la limite, critères à affiner ; Refus : raison pour laquelle ce lot ne peut pas être
 // comptabilisé (anomalie, liste coupée, société hors comptabilité intégrée…), null s'il peut l'être
 public sealed record JournalPartiel(IReadOnlyList<ErreurLancement> Erreurs, IReadOnlyList<SectionJournal> Sections,
-    IReadOnlyList<TotalCompte> Comptes, bool Tronque, string Societe, bool Regeneration, string? Refus = null)
+    IReadOnlyList<TotalCompte> Comptes, bool Tronque, string Societe, bool Regeneration, string? Refus = null, bool VersSage = false)
 {
     // Factures du lot à écrire (sans les écartées)
     public IEnumerable<FacturePreparee> Factures => Sections.SelectMany(s => s.Lignes).Where(l => !l.Ecartee)

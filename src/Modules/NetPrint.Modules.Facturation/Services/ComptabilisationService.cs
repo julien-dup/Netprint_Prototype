@@ -31,7 +31,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         var journal = JournalComptable.Construire([.. pieces.Select(p => (p.Facture, p.Piece, p.SocieteComptable))], u.Societe, nom,
             criteres.Regeneration, lu.Tronque, etats);
         var lot = Lot(pieces, etats, criteres.Regeneration);
-        return journal with { Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque) };
+        return journal with { Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque), VersSage = lu.Societe.Type == FichierSage.Type };
     }
 
     public async Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
@@ -51,7 +51,16 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         var lot = Lot(pieces, etats, criteres.Regeneration);
         if ((Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque) ?? Changees(lot, preparees)) is { } refus)
             throw new RegleMetierException(refus);
-        var ecrites = await donnees.EcrireAsync(u.Societe, lot, criteres.Regeneration, DateTime.Now, ct);
+        var maintenant = DateTime.Now;
+        if (lu.Societe.Type == FichierSage.Type)
+        {
+            // Fichier fait avant la marque : une erreur de lecture ou de format ne laisse aucune facture marquée sans fichier
+            var (references, nomCourt) = await donnees.ReferencesSageAsync(u.Societe, lot, ct);
+            var fichier = new DocumentGenere(FichierSage.Nom(nomCourt, maintenant), FichierSage.Generer(lot, lu.Societe.Parametres.JournalVentes, references));
+            await donnees.MarquerComptabiliseesAsync(u.Societe, lot, criteres.Regeneration, maintenant, ct);
+            return new ResultatComptabilisation(lot.Count, lot.Sum(p => p.Piece.Ecritures.Count), lot.Sum(p => p.Piece.Debit), Fichier: fichier);
+        }
+        var ecrites = await donnees.EcrireAsync(u.Societe, lot, criteres.Regeneration, maintenant, ct);
         return new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), lot.Sum(p => p.Piece.Debit), ecrites.Count(e => e.Remplacee));
     }
 
@@ -84,14 +93,14 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         return u;
     }
 
-    // Comptabilité intégrée (FAC010.PTYPEC = 15, sas ANA230 d'ANA11F) : seul type repris ; les autres (fichier Sage de la société 55…)
-    // viendront ensuite
+    // Types repris : comptabilité intégrée (FAC010.PTYPEC = 15, sas ANA230 d'ANA11F) et fichier d'import Sage Ligne 100 (10, société
+    // 55) ; les autres (Sage par FTP 11, inter-sociétés FAC450…) ne le sont pas
     public const int ComptaIntegree = 15;
 
     // Raison pour laquelle le lot (factures non écartées) ne peut pas être comptabilisé (tout ou rien), null s'il peut l'être
     public static string? Refus(SocieteComptabilisation societe, IReadOnlyList<PieceAEcrire> pieces, int ecartees, bool tronque)
     {
-        if (societe.Type != ComptaIntegree)
+        if (societe.Type is not (ComptaIntegree or FichierSage.Type))
             return $"La comptabilisation de cette société (type {societe.Type} dans les paramètres de facturation) n'est pas encore reprise.";
         if (tronque) return $"Plus de {Maxi} factures : affinez les critères.";
         if (pieces.Count == 0)
@@ -99,6 +108,9 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         var anomalies = pieces.Count(p => !p.Piece.Comptabilisable);
         if (anomalies > 0)
             return $"{anomalies} facture{(anomalies > 1 ? "s ont" : " a")} une anomalie : corrigez-la ou écartez-la avec les critères.";
+        // Sage : seul le journal des ventes est écrit (FichierSage) ; sas : celui de chaque pièce, 2 caractères (ANA230)
+        if (societe.Type == FichierSage.Type)
+            return societe.Parametres.JournalVentes.Length == 0 ? "Journal des ventes absent des paramètres de facturation." : null;
         if (pieces.Select(p => p.Piece.Journal).FirstOrDefault(j => j.Length is 0 or > 2) is { } journal)
             return $"Journal « {journal} » des paramètres de facturation invalide pour la comptabilité (2 caractères).";
         return null;
