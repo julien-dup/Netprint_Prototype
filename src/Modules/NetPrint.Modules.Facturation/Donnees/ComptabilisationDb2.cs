@@ -53,14 +53,12 @@ internal sealed class ComptabilisationDb2(IConfiguration config)
                    f.FDMTN, f.FDPOT, f.FDPOE, f.FDMES, f.FDTVA, f.FDECHA, f.FDECHM, f.FDECHJ, f.FDRGLT, f.FDRELE, f.FDREP, f.FDENS,
                    (SELECT t.VGENTV FROM {Bib}.FAC030 t WHERE t.RSOC = f.RSOC AND t.RVENTE = f.FDENS || f.FDVEN ORDER BY t.RCAT FETCH FIRST 1 ROW ONLY),
                    (SELECT t.VAUXTV FROM {Bib}.FAC030 t WHERE t.RSOC = f.RSOC AND t.RVENTE = f.FDENS || f.FDVEN ORDER BY t.RCAT FETCH FIRST 1 ROW ONLY),
-                   COALESCE(CASE WHEN v.CTTVA2 <> 0 AND v.CTDAT2 <> 0 AND v.CTDAT2 <= f.FDANNE * 10000 + f.FDMOIS * 100 + f.FDJOUR
-                                 THEN v.CTTVA2 ELSE v.CTXTVA END, 0),
-                   COALESCE(l.LTVA, ''), COALESCE(n.ESOCC, 0)
+                   COALESCE(l.LTVA, ''),
+                   COALESCE((SELECT MAX(n.ESOCC) FROM {Bib}.PRT320F n WHERE n.RSOC = f.RSOC AND n.RENSEI = f.FDENS), 0)
             FROM {Bib}.FAC080 f
-            LEFT OUTER JOIN {Bib}.AA0003 c ON c.RSOC = f.RSOC AND c.RGEN = f.FDGENF AND c.RCLI = f.FDCLIF
+            LEFT OUTER JOIN {Bib}.AA0003 c ON c.RSOC = f.RSOC AND c.RGEN = CASE WHEN f.FDCLIF = 0 THEN f.FDGEND ELSE f.FDGENF END
+                 AND c.RCLI = CASE WHEN f.FDCLIF = 0 THEN f.FDCLID ELSE f.FDCLIF END
             LEFT OUTER JOIN {Bib}.FAC020 l ON l.RSOC = f.RSOC AND l.RLIGNE = f.FDVEN
-            LEFT OUTER JOIN {Bib}.FAC025 v ON v.RSOC = l.RSOC AND v.CTVA = l.LTVA
-            LEFT OUTER JOIN {Bib}.PRT320F n ON n.RSOC = f.RSOC AND n.RENSEI = f.FDENS
             WHERE {filtre}
             ORDER BY f.FDANNE, f.FDMOIS, f.FDJOUR, f.RNFAC
             FETCH FIRST {maxi + 1} ROWS ONLY
@@ -73,14 +71,21 @@ internal sealed class ComptabilisationDb2(IConfiguration config)
                 var entete = new EnteteEcritures(rd.Entier(0), date, rd.Texte(4) == "A", new CompteComptable(rd.Entier(5), rd.Entier(6)),
                     rd.Texte(7), rd.Nombre(8), rd.Nombre(9), rd.Nombre(10), rd.Nombre(11), rd.Nombre(12), echeance, rd.Texte(16).Trim(),
                     rd.Texte(17).Trim(), rd.Entier(18), rd.Nul(20) ? null : new CompteComptable(rd.Entier(20), Auxiliaire(rd.Texte(21))),
-                    rd.Nombre(22), rd.Texte(23).Trim(), s.CompteEscompte);
-                entetes.Add((entete, rd.Texte(19), rd.Entier(24)));
+                    rd.Texte(22).Trim(), s.CompteEscompte);
+                entetes.Add((entete, rd.Texte(19), rd.Entier(23)));
             }
         }
         var tronque = entetes.Count > maxi;
         if (tronque) entetes.RemoveAt(maxi);
+        if (entetes.Count == 0) return ([], false);
 
-        // Lignes des factures retenues, lues avec le même filtre
+        // Lignes des factures retenues : même filtre, borné à la dernière facture gardée si la liste est coupée (tri date, n°)
+        if (tronque)
+        {
+            var dernier = entetes[^1].Entete;
+            filtre += " AND (f.FDANNE * 10000 + f.FDMOIS * 100 + f.FDJOUR < ? OR (f.FDANNE * 10000 + f.FDMOIS * 100 + f.FDJOUR = ? AND f.RNFAC <= ?))";
+            valeurs.AddRange([BaseDb2.AAAAMMJJ(dernier.Date), BaseDb2.AAAAMMJJ(dernier.Date), dernier.Numero]);
+        }
         var lignes = new Dictionary<(int, DateOnly), List<LigneEcritures>>();
         await using (var rd = await Lecteur.ExecuterAsync(cnx, $"""
             SELECT f.RNFAC, f.FDANNE, f.FDMOIS, f.FDJOUR, g.FGNEL, g.FGCDL, COALESCE(t.LTYPE, ''), COALESCE(t.LTVA, ''), g.FGMTN,
@@ -93,15 +98,15 @@ internal sealed class ComptabilisationDb2(IConfiguration config)
                    COALESCE(CASE WHEN v.CTTVA2 <> 0 AND v.CTDAT2 <> 0 AND v.CTDAT2 <= f.FDANNE * 10000 + f.FDMOIS * 100 + f.FDJOUR
                                  THEN v.CTTVA2 ELSE v.CTXTVA END, 0)
             FROM {Bib}.FAC080 f
-            JOIN {Bib}.FAC090 e ON e.RSOC = f.RSOC AND e.RNFAC = f.RNFAC AND e.FEANNE = f.FDANNE AND e.FEMOIS = f.FDMOIS AND e.FEJOUR = f.FDJOUR
-            JOIN {Bib}.FAC100 g ON g.RSOC = e.RSOC AND g.RNFAC = e.RNFAC AND g.FGANNE = e.FEANNE AND g.FGMOIS = e.FEMOIS AND g.FGJOUR = e.FEJOUR
-                 AND g.FGNEL = e.FENUM
+            JOIN {Bib}.FAC100 g ON g.RSOC = f.RSOC AND g.RNFAC = f.RNFAC AND g.FGANNE = f.FDANNE AND g.FGMOIS = f.FDMOIS AND g.FGJOUR = f.FDJOUR
+            LEFT OUTER JOIN {Bib}.FAC090 e ON e.RSOC = g.RSOC AND e.RNFAC = g.RNFAC AND e.FEANNE = g.FGANNE AND e.FEMOIS = g.FGMOIS
+                 AND e.FEJOUR = g.FGJOUR AND e.FENUM = g.FGNEL
             LEFT OUTER JOIN {Bib}.FAC020 t ON t.RSOC = g.RSOC AND t.RLIGNE = g.FGCDL
             LEFT OUTER JOIN {Bib}.FAC025 v ON v.RSOC = t.RSOC AND v.CTVA = t.LTVA
             LEFT OUTER JOIN {Bib}.FAC030 k ON k.RSOC = g.RSOC AND k.RVENTE = f.FDENS || g.FGCDL AND k.RCAT = e.FECAT
             LEFT OUTER JOIN {Bib}.FAC030 d ON d.RSOC = g.RSOC AND d.RVENTE = f.FDENS || g.FGCDL AND d.RCAT = '**'
             WHERE {filtre}
-            ORDER BY f.FDANNE, f.FDMOIS, f.FDJOUR, f.RNFAC, e.FENUM, g.FGNLG
+            ORDER BY f.FDANNE, f.FDMOIS, f.FDJOUR, f.RNFAC, g.FGNEL, g.FGNLG
             """, ct, [.. valeurs]))
         {
             while (await rd.ReadAsync(ct))

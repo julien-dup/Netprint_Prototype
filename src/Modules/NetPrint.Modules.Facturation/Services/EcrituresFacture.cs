@@ -9,11 +9,11 @@ internal readonly record struct CompteComptable(int General, int Auxiliaire)
 // En-tête de la facture (FAC080) et comptes trouvés pour elle :
 //   Client : client facturé (FDGENF / FDCLIF, ou le donneur d'ordre) ; Nom : nom figé FDNOM, sinon AA0003.CNOM ;
 //   Ht, PortTaxable, PortExonere, Escompte, Tva : FDMTN, FDPOT, FDPOE, FDMES, FDTVA (positifs, même pour un avoir) ;
-//   CompteTva / TauxTva / CodeTva : FAC030 (enseigne + code vente FDVEN) et FAC020 / FAC025 du code vente (TVA du HT) ;
+//   CompteTva / CodeTva : FAC030 (enseigne + code vente FDVEN) et FAC020 du code vente (TVA du HT) ;
 //   CompteEscompte : FAC030 « ES » / « ** »
 internal sealed record EnteteEcritures(int Numero, DateOnly Date, bool Avoir, CompteComptable Client, string Nom, decimal Ht, decimal PortTaxable,
     decimal PortExonere, decimal Escompte, decimal Tva, DateOnly Echeance, string Reglement, string Releve, int Representant,
-    CompteComptable? CompteTva, decimal TauxTva, string CodeTva, CompteComptable? CompteEscompte);
+    CompteComptable? CompteTva, string CodeTva, CompteComptable? CompteEscompte);
 
 // Ligne FAC100 : Element FGNEL, CodeLigne FGCDL, Type FAC020.LTYPE ("" si le code est absent de FAC020), CodeTva FAC020.LTVA ;
 // CompteArticle : SPF010.ACPVTE, sinon SPF016.ACCVTE (0 si aucun) ; CompteCodeVente : FAC030 (enseigne + code ligne, catégorie de
@@ -24,9 +24,10 @@ internal sealed record LigneEcritures(int Element, string CodeLigne, string Type
 // Paramètres de comptabilisation de la société (FAC010) : journaux PJALV / PJALA, préfixe de l'année au n° de pièce PPREFX
 internal sealed record ParametresComptabilisation(string JournalVentes, string JournalAvoirs, bool PrefixeAnnee);
 
-internal enum NatureEcriture { Client, Ventes, Port, Tva, Escompte }
+internal enum NatureEcriture { Client, Ventes, Port, Autre, Tva, Escompte }
 
-// Écriture d'une pièce ; CodeTva : code TVA des lignes de produit, blanc sinon (comme le sas ANA230)
+// Écriture d'une pièce ; CodeTva : code TVA des ventes, du port et des autres lignes (FAC020.LTVA), blanc pour le client, la TVA et
+// l'escompte (comme le sas ANA230)
 internal sealed record EcritureComptable(NatureEcriture Nature, CompteComptable Compte, char Sens, decimal Montant, string CodeTva);
 
 internal sealed record PieceComptable(int Numero, DateOnly Date, bool Avoir, string Journal, string Piece, string Libelle, DateOnly Echeance,
@@ -42,12 +43,14 @@ internal sealed record PieceComptable(int Numero, DateOnly Date, bool Avoir, str
 // base. Facture : client au débit, escompte au débit, ventes, port et TVA au crédit ; avoir : sens inversés.
 //   - Ventes et remises cumulées par compte (compte de l'article, sinon du code ligne × catégorie de l'élément, sinon « ** ») ;
 //     une remise s'impute sur le compte de la dernière vente de son élément ; port et autres lignes : une écriture chacune.
-//   - TVA du HT : (HT − escompte) × taux du code vente ; TVA du port : port taxable × taux de la ligne de port (compte de TVA de
-//     son code ligne). Les ventes sont à un seul taux ; seul un port taxable peut avoir un autre taux (décision du 03/11).
+//   - TVA du port : port taxable × taux de la ligne de port (compte de TVA de son code ligne) ; TVA du HT : le reste de la TVA de
+//     la facture, au compte de TVA du code vente. Les ventes sont à un seul taux ; seul un port taxable peut avoir un autre taux
+//     (décision du 03/11).
 //   - Client : TTC de la facture (HT + ports − escompte + TVA enregistrée).
 // Corrigé par rapport au RPG : la TVA écrite est celle de la facture (un écart d'arrondi est reporté sur la TVA du HT, la pièce
 // reste équilibrée) ; une ligne sans compte, un code ligne inconnu ou une remise sans vente ne sont plus ignorés en silence :
-// la pièce porte une anomalie et n'est pas comptabilisable ; un cumul de compte négatif passe dans l'autre sens.
+// la pièce porte une anomalie et n'est pas comptabilisable (de même pour un compte à 0) ; un montant négatif passe dans l'autre
+// sens.
 // =====================================================================
 internal static class EcrituresFacture
 {
@@ -60,7 +63,7 @@ internal static class EcrituresFacture
 
         if (f.Escompte != 0)
         {
-            if (f.CompteEscompte is { } e) ecritures.Add(new(NatureEcriture.Escompte, e, client, f.Escompte, ""));
+            if (f.CompteEscompte is { General: > 0 } e) ecritures.Add(Signe(NatureEcriture.Escompte, e, client, f.Escompte, ""));
             else anomalies.Add("Pas de compte d'escompte (code vente « ES », catégorie « ** »).");
         }
 
@@ -80,7 +83,8 @@ internal static class EcrituresFacture
                     anomalies.Add($"Code ligne « {l.CodeLigne} » inconnu (FAC020) : ligne de {l.Montant:N2} sans compte.");
                     continue;
                 }
-                CompteComptable? compte = l.CompteArticle > 0 ? new CompteComptable(l.CompteArticle, 0) : l.CompteCodeVente;
+                CompteComptable? compte = l.CompteArticle > 0 ? new CompteComptable(l.CompteArticle, 0)
+                    : l.CompteCodeVente is { General: > 0 } c ? c : null;
                 switch (l.Type)
                 {
                     case "V":
@@ -94,7 +98,8 @@ internal static class EcrituresFacture
                         break;
                     default:
                         if (compte is not { } a) { anomalies.Add($"Pas de compte pour le code ligne « {l.CodeLigne} » (FAC030)."); break; }
-                        if (l.Montant != 0) autres.Add(new(NatureEcriture.Port, a, produit, l.Montant, l.CodeTva));
+                        if (l.Montant != 0)
+                            autres.Add(Signe(l.Type is "P" or "E" ? NatureEcriture.Port : NatureEcriture.Autre, a, produit, l.Montant, l.CodeTva));
                         if (l.Type == "P") (comptePort, tauxPort) = (l.CompteTvaCodeVente, l.TauxTva);
                         break;
                 }
@@ -114,7 +119,7 @@ internal static class EcrituresFacture
         ecritures.AddRange(autres);
         if (tvaPort != 0)
         {
-            if (comptePort is { General: > 0 } tp) ecritures.Add(new(NatureEcriture.Tva, tp, produit, tvaPort, ""));
+            if (comptePort is { General: > 0 } tp) ecritures.Add(Signe(NatureEcriture.Tva, tp, produit, tvaPort, ""));
             else anomalies.Add("Pas de compte de TVA pour le port taxable (FAC030 du code ligne du port).");
         }
 
@@ -129,7 +134,7 @@ internal static class EcrituresFacture
         return piece;
     }
 
-    // Montant négatif (remises supérieures aux ventes d'un compte, TVA d'arrondi) : écrit en positif dans l'autre sens
+    // Montant négatif (remises supérieures aux ventes d'un compte, ligne négative, TVA d'arrondi) : écrit en positif dans l'autre sens
     private static EcritureComptable Signe(NatureEcriture nature, CompteComptable compte, char sens, decimal montant, string codeTva) =>
         montant >= 0 ? new(nature, compte, sens, montant, codeTva) : new(nature, compte, sens == 'D' ? 'C' : 'D', -montant, codeTva);
 

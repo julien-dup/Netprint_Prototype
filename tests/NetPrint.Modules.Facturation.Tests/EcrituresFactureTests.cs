@@ -12,7 +12,7 @@ public class EcrituresFactureTests
 
     private static EnteteEcritures F(decimal ht, decimal tva, decimal escompte = 0, decimal portTaxable = 0, bool avoir = false) =>
         new(11316, new DateOnly(2023, 1, 25), avoir, Client, "SERTIP", ht, portTaxable, 0, escompte, tva, new DateOnly(2023, 2, 28), "56", "",
-            4, Tva, 20, "0", Escompte);
+            4, Tva, "0", Escompte);
 
     private static LigneEcritures L(string type, decimal montant, int element = 1, string code = "2", CompteComptable? compte = null,
         decimal taux = 20) => new(element, code, type, "0", montant, 0, compte ?? Ventes, Tva, taux);
@@ -76,6 +76,19 @@ public class EcrituresFactureTests
 
         var remiseSeule = EcrituresFacture.Calculer(F(-10m, -2m), [L("R", 10m)], P);
         Assert.Contains(remiseSeule.Anomalies, a => a.Contains("sans ligne de vente"));
+    }
+
+    [Fact]
+    public void Compte_a_zero_refuse_et_ligne_negative_dans_l_autre_sens()
+    {
+        var zero = EcrituresFacture.Calculer(F(100m, 20m), [L("V", 100m, compte: new CompteComptable(0, 0))], P);
+        Assert.Contains(zero.Anomalies, a => a.Contains("Pas de compte de vente"));
+
+        // Frais négatif (type autre que V, R, T) : écrit au débit d'une facture
+        var frais = new CompteComptable(708800, 0);
+        var p = EcrituresFacture.Calculer(F(100m, 20m) with { PortExonere = -15m }, [L("V", 100m), L("E", -15m, code: "E", compte: frais)], P);
+        Assert.Equal("411100 1116 D 105.00 | 445712 C 20.00 | 701002 C 100.00 | 708800 D 15.00", Texte(p));
+        Assert.True(p.Comptabilisable);
     }
 
     [Fact]
