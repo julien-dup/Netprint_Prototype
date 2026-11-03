@@ -99,44 +99,48 @@ public class EcrituresFactureTests
     }
 }
 
-// Écritures recalculées pour des factures comptabilisées par l'AS400 (société 8, 2023) et comparées à celles intégrées en
-// comptabilité (ANA200 de la bibliothèque ANA11FPPG, qui contient l'exercice 2023 de la société 8) : lecture seule
+// Écritures recalculées et comparées à celles intégrées en comptabilité (ANA200), en lecture seule :
+//   - société 8, factures 2023 comptabilisées par l'AS400 : bibliothèque ANA11FPPG (exercice 2023) ;
+//   - société 31, factures 2025-2026 (non marquées comptabilisées dans NP11F de test) : bibliothèque ANA11FPET.
 public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
 {
-    private const string BibCompta = "ANA11FPPG";
+    [FactDb2]
+    public async Task Societe_8_identique_a_la_comptabilite()
+    {
+        // Quatre mois de 2023 : factures et avoirs, avec et sans escompte
+        var selections = new[] { 1, 4, 7, 11 }.Select(m => new DateOnly(2023, m, 1))
+            .Select(d => new SelectionComptabilisation(d, d.AddMonths(1).AddDays(-1), Comptabilisees: true)).ToList();
+        await ComparerAsync(8, "ANA11FPPG", selections, 300);
+    }
 
     [FactDb2]
-    public async Task Identiques_a_la_comptabilite_sur_des_factures_reelles()
+    public async Task Societe_31_identique_a_la_comptabilite() =>
+        await ComparerAsync(31, "ANA11FPET", [new SelectionComptabilisation(new DateOnly(2025, 1, 1), new DateOnly(2026, 12, 31))], 500);
+
+    private async Task ComparerAsync(int numeroSociete, string bibCompta, IReadOnlyList<SelectionComptabilisation> selections, int maxi)
     {
         var donnees = new ComptabilisationDb2(BaseDeTest.Configuration);
         await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
         await cnx.OpenAsync();
-        var societe = await donnees.SocieteAsync(cnx, 8, default);
+        var societe = await donnees.SocieteAsync(cnx, numeroSociete, default);
         Assert.NotNull(societe);
-        // Quatre mois de 2023 : factures et avoirs, avec et sans escompte, port taxable ou exonéré
-        var (du, au) = (new DateOnly(2023, 1, 1), new DateOnly(2023, 12, 31));
         var factures = new List<FactureAComptabiliser>();
-        foreach (var mois in new[] { 1, 4, 7, 11 })
-        {
-            var debut = new DateOnly(2023, mois, 1);
-            var (lues, _) = await donnees.FacturesAsync(cnx, 8, societe,
-                new SelectionComptabilisation(debut, debut.AddMonths(1).AddDays(-1), Comptabilisees: true), 300, default);
-            factures.AddRange(lues);
-        }
+        foreach (var selection in selections)
+            factures.AddRange((await donnees.FacturesAsync(cnx, numeroSociete, societe, selection, maxi, default)).Factures);
         Assert.NotEmpty(factures);
-        sortie.WriteLine($"dont {factures.Count(f => f.Entete.Avoir)} avoirs, {factures.Count(f => f.Entete.Escompte != 0)} avec escompte, "
+        sortie.WriteLine($"Société {numeroSociete} : {factures.Count(f => f.Entete.Avoir)} avoirs, {factures.Count(f => f.Entete.Escompte != 0)} avec escompte, "
             + $"{factures.Count(f => f.Entete.PortTaxable != 0)} avec port taxable, {factures.Count(f => f.Entete.PortExonere != 0)} avec port exonéré");
 
-        // Écritures de la comptabilité, par n° de pièce
+        // Écritures de la comptabilité sur la période, par n° de pièce
+        var (du, au) = (factures.Min(f => f.Entete.Date), factures.Max(f => f.Entete.Date));
         var compta = new Dictionary<string, List<string>>();
         await using (var cmd = cnx.CreateCommand())
         {
             cmd.CommandText = $"""
-                SELECT MPIEC, MGEN, MAUX, MSENS, MMEUR FROM {BibCompta}.ANA200
-                WHERE RSOC = 8 AND MFOLIO = 'PRT' AND MECR = 'EB' AND MDATO BETWEEN ? AND ?
+                SELECT MPIEC, MGEN, MAUX, MSENS, MMEUR FROM {bibCompta}.ANA200
+                WHERE RSOC = ? AND MFOLIO = 'PRT' AND MECR = 'EB' AND MDATO BETWEEN ? AND ?
                 """;
-            BaseDb2.Valeur(cmd.Parameters, BaseDb2.AAAAMMJJ(du));
-            BaseDb2.Valeur(cmd.Parameters, BaseDb2.AAAAMMJJ(au));
+            foreach (var v in new object[] { factures[0].SocieteComptable, BaseDb2.AAAAMMJJ(du), BaseDb2.AAAAMMJJ(au) }) BaseDb2.Valeur(cmd.Parameters, v);
             await using var rd = await cmd.ExecuteReaderAsync();
             while (await rd.ReadAsync())
             {
@@ -160,6 +164,7 @@ public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
         sortie.WriteLine($"{factures.Count} factures : {identiques} identiques, {absentes} absentes de la compta, {anomalies} avec anomalie, "
             + $"{ecarts.Count - anomalies} différentes");
         foreach (var e in ecarts.Take(30)) sortie.WriteLine(e);
-        Assert.True(identiques >= factures.Count * 0.95, $"{identiques} identiques sur {factures.Count}");
+        var comparees = factures.Count - absentes;
+        Assert.True(comparees > 0 && identiques >= comparees * 0.95, $"{identiques} identiques sur {comparees} comparées");
     }
 }
