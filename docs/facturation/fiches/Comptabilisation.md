@@ -376,16 +376,18 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
   compte 0).
 - Après l'écriture dans le sas, un **message par société acheteuse et compte fournisseur** est téléchargé (.eml « non
   envoyé », jamais d'envoi par le serveur) : destinataire FEMAIL1, copie FEMAIL2, objet « Factures inter-sociétés <raison
-  sociale> », pièces jointes : écritures d'achat en **CSV au format d'ANA230** (60 colonnes, « ; », virgule décimale,
-  CR LF, comme CPYTOIMPF) et le **PDF de chaque facture**. Une erreur de préparation des messages n'annule pas la
+  sociale> », pièces jointes : écritures d'achat en **CSV au format d'ANA230** (60 colonnes, « ; », largeur fixe : textes
+  complétés de blancs, nombres cadrés à gauche sur précision + 2, « ,00 » sans zéro avant la virgule, CR LF ; **identique
+  caractère par caractère** au fichier réel `ana2300008GOUZY-2026-100196-100216.csv` fourni par David le 03/11 ; RWS = « AC »)
+  et le **PDF de chaque facture** (FAC450CLP en faisait un seul PDF pour toutes). Une erreur de préparation des messages n'annule pas la
   comptabilisation (message d'erreur ; refaire par la regénération).
 - Écritures d'achat : chaque écriture de la vente, **sens inversé**, folio **ACH**, société acheteuse, même pièce, date,
   échéance et n° interne que la vente ; client ⇒ compte fournisseur FACCI1 (ligne 1, sans contrepartie) ; autres ⇒ compte
   de charge FACCI2, contrepartie le fournisseur ; libellé : 4 premiers caractères de celui de la vente + raison sociale
   AA0007.SRS du vendeur ; journal FJALA (2 caractères), mode FMODE, code TVA de la vente.
 - Corrigé : plusieurs fournisseurs pour une même acheteuse ⇒ un message chacun (FAC450 recréait le même ANA230<soc>).
-  Pas repris : dépôt FTP (FIP, FAC451) ; textes du CSV sans blancs de fin (**à valider** avec un import réel chez
-  l'acheteuse).
+  Pas repris : dépôt FTP (FIP, FAC451). N° interne : celui de la pièce de vente dans le sas (FAC450 prenait celui de FAC212,
+  que FAC21C ne reprend pas) : il est unique pour chaque pièce chez l'acheteuse.
 - Vérifié sur NP11F avec des lignes d'essai FACCI1 / FACCI2 (société 31 → 8, autorisé par David) : comptabilisation de
   300023 / 300024, message avec le CSV et les 2 PDF ; sas, FAC080 et FACCI remis à l'identique.
 
