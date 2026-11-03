@@ -19,7 +19,7 @@ internal sealed class EditionFacturesService(IConsultationFactures consultation,
     // Programme dont l'interdiction PRT000P1 (AOPT01 = « ** ») empêche l'édition des factures, comme dans FAC400 (R2)
     public const string ProgrammeEdition = "FAC200";
 
-    public static bool EditionInterdite(IReadOnlyList<string>? options) => options is [var total, ..] && total == "**";
+    public static bool EditionInterdite(IReadOnlyList<string>? options) => DroitsFacturationDb2.ToutInterdit(options);
 
     // Même périmètre que la consultation, droit d'édition (FAC200) ; statut contrôlé de nouveau sous verrou par EditionDefinitiveDb2
     public async Task EditerDefinitivementAsync(int numero, DateOnly date, CancellationToken ct = default)

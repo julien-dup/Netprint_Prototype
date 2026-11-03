@@ -67,10 +67,9 @@ internal sealed class DocumentJournalPartiel(JournalPartiel journal, string crit
         foreach (var s in journal.Sections)
             col.Item().Column(bloc =>
             {
-                var mois = new DateOnly(s.Annee, s.Mois, 1).ToString("MMMM yyyy", Fr);
                 bloc.Item().Background(Couleurs.Fond).Padding(4).Text(t =>
                 {
-                    t.Span($"{char.ToUpper(mois[0])}{mois[1..]} — {(s.Avoirs ? "AVOIRS" : "FACTURES")}").Bold();
+                    t.Span(s.Libelle).Bold();
                     t.Span($"  ({s.Lignes.Count})").FontColor(Couleurs.Discret);
                 });
                 bloc.Item().Element(x => Factures(x, s));
@@ -82,9 +81,10 @@ internal sealed class DocumentJournalPartiel(JournalPartiel journal, string crit
                         foreach (var l in anomalies)
                             a.Item().Text($"N° {l.Numero} : {string.Join(" ; ", l.Anomalies)}").FontColor(Colors.Red.Darken3);
                     });
-                bloc.Item().PaddingTop(4).Element(x => Comptes(x, s.Comptes, "Comptes utilisés"));
+                bloc.Item().PaddingTop(4).Element(x => Comptes(x, s.Comptes, anomalies.Count > 0 ? "Comptes utilisés (factures comptabilisables)" : "Comptes utilisés"));
             });
-        col.Item().PaddingTop(6).Element(x => Comptes(x, journal.Comptes, "Récapitulatif général des comptes"));
+        col.Item().PaddingTop(6).Element(x => Comptes(x, journal.Comptes,
+            journal.NombreAnomalies > 0 ? "Récapitulatif général (factures comptabilisables)" : "Récapitulatif général des comptes"));
     });
 
     private static void Factures(IContainer c, SectionJournal s) => c.Table(t =>

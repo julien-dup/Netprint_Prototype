@@ -22,14 +22,15 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
     public async Task<JournalPartiel> PreparerAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (EditionFacturesService.EditionInterdite(await droits.OptionsProgrammeAsync(Programme, u.Profil, ct)))
+        if (DroitsFacturationDb2.ToutInterdit(await droits.OptionsProgrammeAsync(Programme, u.Profil, ct)))
             throw new RegleMetierException($"Vous n'avez pas le droit de comptabiliser les factures ({Programme}).");
+        if (Controler(criteres) is { } erreur) return new JournalPartiel([erreur], [], [], false, "", criteres.Regeneration);
         var nom = await societes.LireNomAsync(u.Societe, ct) ?? $"Société {u.Societe}";
-        if (Controler(criteres) is { } erreur) return new JournalPartiel([erreur], [], [], false, nom, criteres.Regeneration);
         var lu = await donnees.LireAsync(u.Societe, Selection(criteres), Maxi, ct)
                  ?? throw new RegleMetierException($"La société {u.Societe} n'a pas de paramètres de facturation (FAC010).");
-        var pieces = lu.Factures.Select(f => (f.Entete, EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Societe.Parametres))).ToList();
-        return JournalComptable.Construire(pieces, nom, criteres.Regeneration, lu.Tronque);
+        var pieces = lu.Factures.Select(f => (f.Entete, EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Societe.Parametres), f.SocieteComptable))
+            .ToList();
+        return JournalComptable.Construire(pieces, u.Societe, nom, criteres.Regeneration, lu.Tronque);
     }
 
     public async Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
@@ -54,7 +55,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
     }
 
     private static SelectionComptabilisation Selection(CriteresComptabilisation c) =>
-        new(c.Du, c.Au, c.NumeroDu, c.NumeroAu, c.Profil, c.Regeneration, c.Regeneration ? c.ComptabiliseesLe : null);
+        new(c.Du, c.Au, c.NumeroDu, c.NumeroAu, c.Profil, c.Regeneration, c.ComptabiliseesLe);
 
     // Libellé des critères pour le titre du journal
     public static string Periode(CriteresComptabilisation c)

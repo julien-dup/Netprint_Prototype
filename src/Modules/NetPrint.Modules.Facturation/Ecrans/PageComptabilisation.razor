@@ -6,7 +6,6 @@
    manquant, code ligne inconnu…), écritures de chaque facture en dépliant sa ligne, récapitulatif des comptes. Le journal
    partiel (FAC211P2) en PDF reprend les mêmes critères. Rien n'est lu à l'ouverture.
    ===================================================================== *@
-@using System.Globalization
 @inject IComptabilisationFactures Compta
 @inject Notifications Notifications
 @inject Dialogues Dialogues
@@ -69,7 +68,7 @@
                     <tbody>
                         @foreach (var s in journal.Sections)
                         {
-                            <tr class="titre-section"><td colspan="11">@Mois(s) — @(s.Avoirs ? "avoirs" : "factures") (@s.Lignes.Count) · TTC @Montant(s.Totaux.Ttc)</td></tr>
+                            <tr class="titre-section"><td colspan="11">@s.Libelle (@s.Lignes.Count) · TTC @Montant(s.Totaux.Ttc)</td></tr>
                             @foreach (var l in s.Lignes)
                             {
                                 var ouverte = ouvertes.Contains((l.Numero, l.Date));
@@ -109,7 +108,7 @@
                 </table>
             </div>
             <section class="carte recap-comptes">
-                <h3>Comptes utilisés</h3>
+                <h3>Comptes utilisés@(journal.NombreAnomalies > 0 ? " (factures comptabilisables)" : "")</h3>
                 <table class="grille grille-fiche">
                     <thead><tr><th>Compte</th><th class="nombre">Débit</th><th class="nombre">Crédit</th></tr></thead>
                     <tbody>
@@ -127,7 +126,6 @@
 </div>
 
 @code {
-    private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     private CriteresComptabilisation C { get; set; } = new();
     private CriteresComptabilisation? criteresJournal;   // critères de la liste affichée (le PDF reprend exactement ceux-là)
     private JournalPartiel? journal;
@@ -174,17 +172,11 @@
         return $"api/facturation/journal-partiel?{string.Join("&", q)}";
     }
 
-    private static string Mois(SectionJournal s)
-    {
-        var m = new DateOnly(s.Annee, s.Mois, 1).ToString("MMMM yyyy", Fr);
-        return char.ToUpper(m[0]) + m[1..];
-    }
-
     private static string Nature(string n) => n switch
     {
         "Ventes" => "Ventes", "Port" => "Port", "Autre" => "Autre ligne", "Tva" => "TVA", "Escompte" => "Escompte", "Client" => "Client", _ => n,
     };
 
-    private static string Montant(decimal v) => v.ToString("#,##0.00", Fr);
+    private static string Montant(decimal v) => NetPrint.Socle.Documents.DocumentsPdf.Montant(v);
     private static string Vide(decimal v) => v == 0 ? "" : Montant(v);
 }

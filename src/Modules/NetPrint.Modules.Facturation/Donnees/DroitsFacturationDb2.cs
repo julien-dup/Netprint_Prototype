@@ -11,6 +11,9 @@ internal sealed class DroitsFacturationDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
+    // Programme interdit au profil : option « Total » (AOPT01) à « ** »
+    public static bool ToutInterdit(IReadOnlyList<string>? options) => options is [var total, ..] && total == "**";
+
     public async Task<IReadOnlyList<string>?> OptionsProgrammeAsync(string programme, string profil, CancellationToken ct)
     {
         profil = profil.ToUpperInvariant();

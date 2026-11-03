@@ -1,3 +1,4 @@
+using System.Globalization;
 using NetPrint.Socle.Documents;
 
 namespace NetPrint.Modules.Facturation.Contrats;
@@ -28,8 +29,8 @@ public sealed class CriteresComptabilisation
     public DateOnly? ComptabiliseesLe { get; set; }  // regénération : date de la comptabilisation (FDCODA/M/J)
 }
 
-// Écriture : compte « général auxiliaire », nature (Client, Ventes, Port, Autre, Tva, Escompte), sens D / C
-public sealed record EcritureJournal(string Compte, string Nature, char Sens, decimal Montant);
+// Écriture : compte « général auxiliaire » et son général, nature (Client, Ventes, Port, Autre, Tva, Escompte), sens D / C
+public sealed record EcritureJournal(string Compte, int General, string Nature, char Sens, decimal Montant);
 
 // Facture du journal : montants positifs (un avoir est dans une section « avoirs ») ; Base : base de TVA (HT − escompte + port
 // taxable) ; Piece : n° de pièce comptable ; Anomalies : la facture ne peut pas être comptabilisée
@@ -40,13 +41,26 @@ public sealed record LigneJournal(int Numero, DateOnly Date, bool Avoir, string 
 public sealed record TotauxJournal(int Nombre, decimal Ht, decimal PortTaxable, decimal PortExonere, decimal Escompte, decimal Base,
     decimal Tva, decimal Ttc);
 
-// Total d'un compte : débit et crédit cumulés (non compensés)
+// Total d'un compte : débit et crédit cumulés (non compensés) ; auxiliaires regroupés sous leur général
 public sealed record TotalCompte(string Compte, decimal Debit, decimal Credit);
 
-public sealed record SectionJournal(int Annee, int Mois, bool Avoirs, IReadOnlyList<LigneJournal> Lignes, TotauxJournal Totaux,
-    IReadOnlyList<TotalCompte> Comptes);
+// Section : une société comptable (PCRITB, ou celle de l'enseigne), un mois, factures ou avoirs ; Comptes : ceux des factures
+// comptabilisables de la section ; AutreSociete : société comptable différente de celle de la session (montrée dans le titre)
+public sealed record SectionJournal(int SocieteComptable, bool AutreSociete, int Annee, int Mois, bool Avoirs, IReadOnlyList<LigneJournal> Lignes,
+    TotauxJournal Totaux, IReadOnlyList<TotalCompte> Comptes)
+{
+    public string Libelle
+    {
+        get
+        {
+            var m = new DateOnly(Annee, Mois, 1).ToString("MMMM yyyy", CultureInfo.GetCultureInfo("fr-FR"));
+            return $"{char.ToUpper(m[0])}{m[1..]} — {(Avoirs ? "avoirs" : "factures")}{(AutreSociete ? $" (société comptable {SocieteComptable})" : "")}";
+        }
+    }
+}
 
-// Comptes : récapitulatif de toutes les sections ; Tronque : plus de factures que la limite, critères à affiner
+// Comptes : récapitulatif des factures comptabilisables de toutes les sections (préfixé par la société comptable s'il y en a
+// plusieurs) ; Tronque : plus de factures que la limite, critères à affiner
 public sealed record JournalPartiel(IReadOnlyList<ErreurLancement> Erreurs, IReadOnlyList<SectionJournal> Sections,
     IReadOnlyList<TotalCompte> Comptes, bool Tronque, string Societe, bool Regeneration)
 {
