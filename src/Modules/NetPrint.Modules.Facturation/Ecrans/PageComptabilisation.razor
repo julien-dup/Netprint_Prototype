@@ -4,7 +4,9 @@
    déjà comptabilisées (regénération, avec la date de comptabilisation pour retrouver un passage raté). « Préparer » calcule les
    écritures sans rien écrire : liste par mois (factures puis avoirs), anomalies qui empêchent la comptabilisation (compte
    manquant, code ligne inconnu…), écritures de chaque facture en dépliant sa ligne, récapitulatif des comptes. Le journal
-   partiel (FAC211P2) en PDF reprend les mêmes critères. Rien n'est lu à l'ouverture.
+   partiel (FAC211P2) en PDF reprend les mêmes critères. « Comptabiliser » (après confirmation) écrit les pièces des factures
+   préparées dans le sas de la comptabilité et les marque comptabilisées, tout ou rien ; il n'est proposé que si aucune facture
+   n'a d'anomalie. Rien n'est lu à l'ouverture.
    ===================================================================== *@
 @inject IComptabilisationFactures Compta
 @inject Notifications Notifications
@@ -31,6 +33,11 @@
         @if (journal is { Erreurs.Count: 0, NombreFactures: > 0 } && criteresJournal is not null)
         {
             <a class="bouton-ancre" href="@UrlJournal(criteresJournal)" target="_blank" rel="noopener" title="Journal partiel des ventes en PDF (mêmes critères)">📄 Journal partiel</a>
+            @if (journal.Refus is null)
+            {
+                <button type="button" class="bouton-principal" disabled="@occupe" @onclick="ComptabiliserAsync"
+                        title="Écrire les pièces dans le sas de la comptabilité et marquer les factures comptabilisées">📒 Comptabiliser</button>
+            }
         }
     </div>
 </form>
@@ -54,6 +61,10 @@
             @if (journal.NombreAnomalies > 0) {<span class="avertissement"> · @journal.NombreAnomalies non comptabilisable(s)</span>}
             @if (journal.Tronque) {<span class="avertissement"> · liste coupée : réduisez la période</span>}
         </p>
+        @if (journal.Refus is not null && journal.NombreFactures > 0 && !journal.Regeneration)
+        {
+            <p class="avertissement">Comptabilisation impossible : @journal.Refus</p>
+        }
         @if (journal.NombreFactures > 0)
         {
             <div class="compta-corps">
@@ -152,6 +163,34 @@
         catch (Exception ex) { Notifications.Erreur($"Préparation de la comptabilisation impossible : {ex.Message}"); }
         finally { occupe = false; }
     }
+
+    private async Task ComptabiliserAsync()
+    {
+        if (occupe || journal is not { Refus: null } || criteresJournal is null) return;
+        var lignes = journal.Sections.SelectMany(s => s.Lignes).ToList();
+        var (factures, avoirs) = (lignes.Count(l => !l.Avoir), lignes.Count(l => l.Avoir));
+        var quoi = string.Join(" et ", new[] { Pluriel(factures, "facture"), Pluriel(avoirs, "avoir") }.Where(x => x != ""));
+        if (!await Dialogues.ConfirmerAsync($"Comptabiliser {quoi} ({Montant(journal.Comptes.Sum(c => c.Debit))} au débit) ? "
+                + "Les pièces seront écrites dans le sas de la comptabilité.", "Comptabilisation", "Comptabiliser")) return;
+        occupe = true;
+        try
+        {
+            ResultatComptabilisation r;
+            try { r = await Compta.ComptabiliserAsync(criteresJournal, [.. journal.Factures]); }
+            catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); return; }
+            catch (Exception ex) { Notifications.Erreur($"Comptabilisation impossible, rien n'a été écrit : {ex.Message}"); return; }
+            Notifications.Succes($"{r.Factures} facture(s) et avoir(s) comptabilisé(s) : {r.Ecritures} écritures ({Montant(r.Debit)}) dans le sas de la comptabilité.");
+
+            // Liste relue : les factures comptabilisées en sortent
+            ouvertes.Clear();
+            journal = null;
+            try { journal = await Compta.PreparerAsync(criteresJournal); }
+            catch (Exception ex) { Notifications.Erreur($"Comptabilisation faite, mais la liste n'a pas pu être relue : {ex.Message}"); }
+        }
+        finally { occupe = false; }
+    }
+
+    private static string Pluriel(int n, string mot) => n == 0 ? "" : $"{n} {mot}{(n > 1 ? "s" : "")}";
 
     private void Basculer(LigneJournal l)
     {

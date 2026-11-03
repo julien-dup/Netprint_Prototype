@@ -21,16 +21,16 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
 
     public async Task<JournalPartiel> PreparerAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
     {
-        var u = await utilisateur.ExigerAsync();
-        if (DroitsFacturationDb2.ToutInterdit(await droits.OptionsProgrammeAsync(Programme, u.Profil, ct)))
-            throw new RegleMetierException($"Vous n'avez pas le droit de comptabiliser les factures ({Programme}).");
-        if (Controler(criteres) is { } erreur) return new JournalPartiel([erreur], [], [], false, "", criteres.Regeneration);
+        if (Controler(criteres) is { } erreur)
+        {
+            await ProfilAutoriseAsync(ct);
+            return new JournalPartiel([erreur], [], [], false, "", criteres.Regeneration);
+        }
+        var (u, lu, pieces) = await LireAsync(criteres, ct);
         var nom = await societes.LireNomAsync(u.Societe, ct) ?? $"Société {u.Societe}";
-        var lu = await donnees.LireAsync(u.Societe, Selection(criteres), Maxi, ct)
-                 ?? throw new RegleMetierException($"La société {u.Societe} n'a pas de paramètres de facturation (FAC010).");
-        var pieces = lu.Factures.Select(f => (f.Entete, EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Societe.Parametres), f.SocieteComptable))
-            .ToList();
-        return JournalComptable.Construire(pieces, u.Societe, nom, criteres.Regeneration, lu.Tronque);
+        var journal = JournalComptable.Construire([.. pieces.Select(p => (p.Facture, p.Piece, p.SocieteComptable))], u.Societe, nom,
+            criteres.Regeneration, lu.Tronque);
+        return journal with { Refus = Refus(criteres, lu.Societe, pieces, lu.Tronque) };
     }
 
     public async Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
@@ -40,6 +40,66 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         var titre = Periode(criteres);
         return await Task.Run(() => DocumentsPdf.Generer($"Journal partiel des ventes {titre}.pdf".Replace('/', '-'),
             new DocumentJournalPartiel(journal, titre, DateTime.Now)), ct);
+    }
+
+    public async Task<ResultatComptabilisation> ComptabiliserAsync(CriteresComptabilisation criteres, IReadOnlyCollection<FacturePreparee> preparees,
+        CancellationToken ct = default)
+    {
+        if (Controler(criteres) is { } erreur) throw new RegleMetierException(erreur.Message);
+        var (u, lu, pieces) = await LireAsync(criteres, ct, ecriture: true);
+        if ((Refus(criteres, lu.Societe, pieces, lu.Tronque) ?? Changees(pieces, preparees)) is { } refus) throw new RegleMetierException(refus);
+        var ecrites = await donnees.EcrireAsync(u.Societe, pieces, DateTime.Now, ct);
+        return new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), pieces.Sum(p => p.Piece.Debit));
+    }
+
+    // Droit (FAC210 ; pour écrire, option MAJ en plus), puis factures choisies et leurs écritures calculées
+    private async Task<(UtilisateurConnecte U, (SocieteComptabilisation Societe, List<FactureAComptabiliser> Factures, bool Tronque) Lu,
+        List<PieceAEcrire> Pieces)> LireAsync(CriteresComptabilisation criteres, CancellationToken ct, bool ecriture = false)
+    {
+        var u = await ProfilAutoriseAsync(ct, ecriture);
+        var lu = await donnees.LireAsync(u.Societe, Selection(criteres), Maxi, ct)
+                 ?? throw new RegleMetierException($"La société {u.Societe} n'a pas de paramètres de facturation (FAC010).");
+        var pieces = lu.Factures.Select(f => new PieceAEcrire(f.Entete, f.SocieteComptable,
+            EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Societe.Parametres))).ToList();
+        return (u, lu, pieces);
+    }
+
+    private async Task<UtilisateurConnecte> ProfilAutoriseAsync(CancellationToken ct, bool ecriture = false)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var options = await droits.OptionsProgrammeAsync(Programme, u.Profil, ct);
+        if (DroitsFacturationDb2.ToutInterdit(options) || ecriture && DroitsFacturationDb2.MajInterdite(options))
+            throw new RegleMetierException($"Vous n'avez pas le droit de comptabiliser les factures ({Programme}).");
+        return u;
+    }
+
+    // Comptabilité intégrée (FAC010.PTYPEC = 15, sas ANA230 d'ANA11F) : seul type repris ; les autres (fichier Sage de la société 55…)
+    // viendront ensuite
+    public const int ComptaIntegree = 15;
+
+    // Raison pour laquelle le lot ne peut pas être comptabilisé (tout ou rien), null s'il peut l'être
+    public static string? Refus(CriteresComptabilisation criteres, SocieteComptabilisation societe, IReadOnlyList<PieceAEcrire> pieces, bool tronque)
+    {
+        if (criteres.Regeneration) return "La regénération des écritures n'est pas encore disponible.";
+        if (societe.Type != ComptaIntegree)
+            return $"La comptabilisation de cette société (type {societe.Type} dans les paramètres de facturation) n'est pas encore reprise.";
+        if (tronque) return $"Plus de {Maxi} factures : affinez les critères.";
+        if (pieces.Count == 0) return "Aucune facture à comptabiliser avec ces critères.";
+        var anomalies = pieces.Count(p => !p.Piece.Comptabilisable);
+        if (anomalies > 0)
+            return $"{anomalies} facture{(anomalies > 1 ? "s ont" : " a")} une anomalie : corrigez-la ou écartez-la avec les critères.";
+        if (pieces.Select(p => p.Piece.Journal).FirstOrDefault(j => j.Length is 0 or > 2) is { } journal)
+            return $"Journal « {journal} » des paramètres de facturation invalide pour la comptabilité (2 caractères).";
+        return null;
+    }
+
+    // Factures relues différentes de celles montrées à l'utilisateur (n°, date, TTC de l'écriture client)
+    public static string? Changees(IReadOnlyList<PieceAEcrire> pieces, IReadOnlyCollection<FacturePreparee> preparees)
+    {
+        var relues = pieces.Select(p => new FacturePreparee(p.Facture.Numero, p.Facture.Date,
+            p.Piece.Ecritures.First(e => e.Nature == NatureEcriture.Client).Montant)).ToHashSet();
+        return relues.Count == preparees.Count && relues.SetEquals(preparees)
+            ? null : "Les factures ne sont plus celles de la préparation : préparez à nouveau.";
     }
 
     // Une période ou une plage de n° est demandée (sans quoi toutes les factures de la société seraient lues)

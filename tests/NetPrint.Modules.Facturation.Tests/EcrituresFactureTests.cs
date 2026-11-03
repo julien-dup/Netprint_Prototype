@@ -115,11 +115,9 @@ public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
 
     [FactDb2]
     public async Task Societe_31_identique_a_la_comptabilite() =>
-        await ComparerAsync(31, "ANA11FPET", [new SelectionComptabilisation(new DateOnly(2025, 1, 1), new DateOnly(2026, 12, 31))], 500,
-            journalVerifie: false);   // FAC010 de test : PJALV 01, la comptabilité range toutes les ventes dans le 02 (question à David)
+        await ComparerAsync(31, "ANA11FPET", [new SelectionComptabilisation(new DateOnly(2025, 1, 1), new DateOnly(2026, 12, 31))], 500);
 
-    private async Task ComparerAsync(int numeroSociete, string bibCompta, IReadOnlyList<SelectionComptabilisation> selections, int maxi,
-        bool journalVerifie = true)
+    private async Task ComparerAsync(int numeroSociete, string bibCompta, IReadOnlyList<SelectionComptabilisation> selections, int maxi)
     {
         var donnees = new ComptabilisationDb2(BaseDeTest.Configuration);
         await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
@@ -173,6 +171,6 @@ public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
         foreach (var e in ecarts.Take(30)) sortie.WriteLine(e);
         var comparees = factures.Count - absentes;
         Assert.True(comparees > 0 && identiques >= comparees * 0.95, $"{identiques} identiques sur {comparees} comparées");
-        if (journalVerifie) Assert.Empty(autresJournaux);
+        Assert.Empty(autresJournaux);
     }
 }

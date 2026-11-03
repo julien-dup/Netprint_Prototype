@@ -16,7 +16,17 @@ public interface IComptabilisationFactures
 
     // Journal partiel en PDF, mêmes critères
     Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default);
+
+    // Écrit les pièces des factures choisies dans le sas de la comptabilité (ANA230) et les marque comptabilisées, en une
+    // transaction : tout ou rien. Refusé si une facture a une anomalie, si la liste dépasse la limite, ou si les factures ne sont
+    // plus celles de la préparation (preparees : factures montrées à l'utilisateur, avec leur TTC)
+    Task<ResultatComptabilisation> ComptabiliserAsync(CriteresComptabilisation criteres, IReadOnlyCollection<FacturePreparee> preparees,
+        CancellationToken ct = default);
 }
+
+public sealed record FacturePreparee(int Numero, DateOnly Date, decimal Ttc);
+
+public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit);
 
 public sealed class CriteresComptabilisation
 {
@@ -60,10 +70,13 @@ public sealed record SectionJournal(int SocieteComptable, bool AutreSociete, int
 }
 
 // Comptes : récapitulatif des factures comptabilisables de toutes les sections (préfixé par la société comptable s'il y en a
-// plusieurs) ; Tronque : plus de factures que la limite, critères à affiner
+// plusieurs) ; Tronque : plus de factures que la limite, critères à affiner ; Refus : raison pour laquelle ce lot ne peut pas être
+// comptabilisé (anomalie, liste coupée, société hors comptabilité intégrée…), null s'il peut l'être
 public sealed record JournalPartiel(IReadOnlyList<ErreurLancement> Erreurs, IReadOnlyList<SectionJournal> Sections,
-    IReadOnlyList<TotalCompte> Comptes, bool Tronque, string Societe, bool Regeneration)
+    IReadOnlyList<TotalCompte> Comptes, bool Tronque, string Societe, bool Regeneration, string? Refus = null)
 {
+    public IEnumerable<FacturePreparee> Factures => Sections.SelectMany(s => s.Lignes).Select(l => new FacturePreparee(l.Numero, l.Date, l.Ttc));
+
     public int NombreFactures => Sections.Sum(s => s.Lignes.Count);
     public int NombreAnomalies => Sections.Sum(s => s.Lignes.Count(l => l.Anomalies.Count > 0));
 }

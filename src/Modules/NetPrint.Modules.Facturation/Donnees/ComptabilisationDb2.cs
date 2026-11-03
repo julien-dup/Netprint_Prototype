@@ -23,7 +23,7 @@ internal sealed record FactureAComptabiliser(EnteteEcritures Entete, IReadOnlyLi
 // FAC020 (type et code TVA du code ligne), FAC025 (taux daté), SPF010 / SPF016 (compte de l'article), FAC030 (compte du code
 // ligne × catégorie, sinon « ** » ; compte de TVA), AA0003 (nom du client), PRT320F (société comptable de l'enseigne).
 // =====================================================================
-internal sealed class ComptabilisationDb2(IConfiguration config)
+internal sealed partial class ComptabilisationDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 

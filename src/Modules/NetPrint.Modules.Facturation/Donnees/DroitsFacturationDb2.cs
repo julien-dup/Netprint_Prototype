@@ -14,6 +14,9 @@ internal sealed class DroitsFacturationDb2(IConfiguration config)
     // Programme interdit au profil : option « Total » (AOPT01) à « ** »
     public static bool ToutInterdit(IReadOnlyList<string>? options) => options is [var total, ..] && total == "**";
 
+    // Mise à jour interdite au profil : option « MAJ » (AOPT08) à « ** »
+    public static bool MajInterdite(IReadOnlyList<string>? options) => options is { Count: >= 8 } && options[7] == "**";
+
     public async Task<IReadOnlyList<string>?> OptionsProgrammeAsync(string programme, string profil, CancellationToken ct)
     {
         profil = profil.ToUpperInvariant();
