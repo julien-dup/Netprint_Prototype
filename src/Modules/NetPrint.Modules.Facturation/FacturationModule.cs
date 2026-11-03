@@ -35,6 +35,15 @@ public static class FacturationModule
             Assemblage: typeof(FacturationModule).Assembly,
             Description: "Factures et avoirs des BL facturables selon le mode de facturation des clients (FAC400) : simulation, puis génération."));
 
+        services.AddSingleton(new DescriptionModule(
+            Code: "FACTURATION-COMPTA",
+            Nom: "Comptabilisation des factures",
+            Url: "/facturation/comptabilisation",
+            Icone: "📒",
+            Ordre: 10,
+            Assemblage: typeof(FacturationModule).Assembly,
+            Description: "Journal partiel des ventes (FAC210) : écritures des factures éditées, comptes utilisés, anomalies, avant comptabilisation."));
+
         services.AddScoped<FacturationAutoDb2>();
         services.AddScoped<ICompteursFactures, CompteursFacturesService>();       // FAC040 (compteur manquant, créé sur place)
         services.AddScoped<SaisieFacturesDb2>();
@@ -50,6 +59,8 @@ public static class FacturationModule
         services.AddScoped<IEditionFactures, EditionFacturesService>();             // FAC202P5 (PDF)
         services.AddScoped<EnvoiFacturesDb2>();
         services.AddScoped<IEnvoiFactures, EnvoiFacturesService>();                 // EnvoideFactures (mail, PDF)
+        services.AddScoped<ComptabilisationDb2>();
+        services.AddScoped<IComptabilisationFactures, ComptabilisationService>();   // FAC210 → FAC211P2 (journal), FAC212
         return services;
     }
 
@@ -73,6 +84,28 @@ public static class FacturationModule
             catch (System.Data.Odbc.OdbcException ex)
             {
                 return Results.Text($"Édition de la facture impossible : {ex.Message}", "text/plain; charset=utf-8", statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        // Journal partiel des ventes en PDF : GET /api/facturation/journal-partiel?du=2023-01-01&au=2023-01-31&regeneration=true
+        api.MapGet("/journal-partiel", async (HttpContext http, IComptabilisationFactures compta, CancellationToken ct,
+            DateOnly? du, DateOnly? au, int? numeroDu, int? numeroAu, string? profil, bool? regeneration, DateOnly? le) =>
+        {
+            var criteres = new CriteresComptabilisation
+            {
+                Du = du, Au = au, NumeroDu = numeroDu, NumeroAu = numeroAu, Profil = profil, Regeneration = regeneration == true, ComptabiliseesLe = le,
+            };
+            try
+            {
+                return DocumentsPdf.Reponse(http, await compta.EditerJournalAsync(criteres, ct));
+            }
+            catch (RegleMetierException ex)
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
+            }
+            catch (System.Data.Odbc.OdbcException ex)
+            {
+                return Results.Text($"Édition du journal partiel impossible : {ex.Message}", "text/plain; charset=utf-8", statusCode: StatusCodes.Status502BadGateway);
             }
         });
         return app;

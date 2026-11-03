@@ -61,3 +61,11 @@
 .onglets-envoi button { border-radius: 6px 6px 0 0; border-bottom: none; }
 .onglets-envoi button.actif { background: #fff; font-weight: 600; }
 .ligne-ok td:last-child { color: #15803d; } .ligne-ko td:last-child { color: #b91c1c; }
+.grille-compta tr.titre-section td { background: var(--surface-2, #f1f5f9); font-weight: 600; color: var(--texte-2); cursor: default; }
+.grille-compta .ecritures { width: auto; min-width: 420px; }
+.contenu.facturation-auto > .compta-corps { flex: 1 1 auto; min-height: 0; display: flex; gap: 12px; }
+.compta-corps > .zone-defilement-liste { flex: 1; }
+.recap-comptes { flex: 0 0 400px; overflow: auto; }
+.recap-comptes h3 { margin: 0 0 6px; font-size: 13px; }
+.recap-comptes tr.total td { font-weight: 700; border-top: 1px solid var(--bord); }
+input.code10 { width: 110px; }

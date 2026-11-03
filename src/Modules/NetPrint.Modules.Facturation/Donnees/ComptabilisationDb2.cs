@@ -27,6 +27,17 @@ internal sealed class ComptabilisationDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
+    // Paramètres de la société et factures choisies ; null si la société n'a pas de paramètres de facturation (FAC010)
+    public async Task<(SocieteComptabilisation Societe, List<FactureAComptabiliser> Factures, bool Tronque)?> LireAsync(int societe,
+        SelectionComptabilisation selection, int maxi, CancellationToken ct)
+    {
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        if (await SocieteAsync(cnx, societe, ct) is not { } s) return null;
+        var (factures, tronque) = await FacturesAsync(cnx, societe, s, selection, maxi, ct);
+        return (s, factures, tronque);
+    }
+
     public async Task<SocieteComptabilisation?> SocieteAsync(OdbcConnection cnx, int societe, CancellationToken ct)
     {
         await using var rd = await Lecteur.ExecuterAsync(cnx, $"""
