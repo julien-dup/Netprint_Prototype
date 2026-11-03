@@ -115,9 +115,11 @@ public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
 
     [FactDb2]
     public async Task Societe_31_identique_a_la_comptabilite() =>
-        await ComparerAsync(31, "ANA11FPET", [new SelectionComptabilisation(new DateOnly(2025, 1, 1), new DateOnly(2026, 12, 31))], 500);
+        await ComparerAsync(31, "ANA11FPET", [new SelectionComptabilisation(new DateOnly(2025, 1, 1), new DateOnly(2026, 12, 31))], 500,
+            journalVerifie: false);   // FAC010 de test : PJALV 01, la comptabilité range toutes les ventes dans le 02 (question à David)
 
-    private async Task ComparerAsync(int numeroSociete, string bibCompta, IReadOnlyList<SelectionComptabilisation> selections, int maxi)
+    private async Task ComparerAsync(int numeroSociete, string bibCompta, IReadOnlyList<SelectionComptabilisation> selections, int maxi,
+        bool journalVerifie = true)
     {
         var donnees = new ComptabilisationDb2(BaseDeTest.Configuration);
         await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
@@ -131,13 +133,14 @@ public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
         sortie.WriteLine($"Société {numeroSociete} : {factures.Count(f => f.Entete.Avoir)} avoirs, {factures.Count(f => f.Entete.Escompte != 0)} avec escompte, "
             + $"{factures.Count(f => f.Entete.PortTaxable != 0)} avec port taxable, {factures.Count(f => f.Entete.PortExonere != 0)} avec port exonéré");
 
-        // Écritures de la comptabilité sur la période, par n° de pièce
+        // Écritures de la comptabilité sur la période, par n° de pièce (journal compris)
         var (du, au) = (factures.Min(f => f.Entete.Date), factures.Max(f => f.Entete.Date));
         var compta = new Dictionary<string, List<string>>();
+        var journaux = new Dictionary<string, string>();
         await using (var cmd = cnx.CreateCommand())
         {
             cmd.CommandText = $"""
-                SELECT MPIEC, MGEN, MAUX, MSENS, MMEUR FROM {bibCompta}.ANA200
+                SELECT MPIEC, MGEN, MAUX, MSENS, MMEUR, MJAL FROM {bibCompta}.ANA200
                 WHERE RSOC = ? AND MFOLIO = 'PRT' AND MECR = 'EB' AND MDATO BETWEEN ? AND ?
                 """;
             foreach (var v in new object[] { factures[0].SocieteComptable, BaseDb2.AAAAMMJJ(du), BaseDb2.AAAAMMJJ(au) }) BaseDb2.Valeur(cmd.Parameters, v);
@@ -146,25 +149,30 @@ public class EcrituresFactureBaseTests(ITestOutputHelper sortie)
             {
                 var piece = $"{rd.GetValue(0)}".Trim();
                 if (!compta.TryGetValue(piece, out var l)) compta[piece] = l = [];
+                journaux[piece] = $"{rd.GetValue(5)}".Trim();
                 l.Add($"{new CompteComptable(Convert.ToInt32(rd.GetValue(1)), Convert.ToInt32(rd.GetValue(2)))} {$"{rd.GetValue(3)}".Trim()} {Convert.ToDecimal(rd.GetValue(4)):0.00}");
             }
         }
 
         int identiques = 0, absentes = 0, anomalies = 0;
         var ecarts = new List<string>();
+        var autresJournaux = new List<string>();
         foreach (var f in factures)
         {
             var p = EcrituresFacture.Calculer(f.Entete, f.Lignes, societe.Parametres);
             if (!p.Comptabilisable) { anomalies++; ecarts.Add($"{p.Piece} : {string.Join(" ; ", p.Anomalies)}"); continue; }
             if (!compta.TryGetValue(p.Piece, out var attendu)) { absentes++; continue; }
             var calcule = p.Ecritures.Select(e => $"{e.Compte} {e.Sens} {e.Montant:0.00}").Order().ToList();
+            if (journaux[p.Piece] != p.Journal) autresJournaux.Add($"{p.Piece} : journal {p.Journal} ≠ compta {journaux[p.Piece]}");
             if (calcule.SequenceEqual(attendu.Order())) identiques++;
             else ecarts.Add($"{p.Piece} : calculé [{string.Join(" | ", calcule)}] ≠ compta [{string.Join(" | ", attendu.Order())}]");
         }
         sortie.WriteLine($"{factures.Count} factures : {identiques} identiques, {absentes} absentes de la compta, {anomalies} avec anomalie, "
-            + $"{ecarts.Count - anomalies} différentes");
+            + $"{ecarts.Count - anomalies} différentes, {autresJournaux.Count} dans un autre journal");
+        foreach (var e in autresJournaux.Take(5)) sortie.WriteLine(e);
         foreach (var e in ecarts.Take(30)) sortie.WriteLine(e);
         var comparees = factures.Count - absentes;
         Assert.True(comparees > 0 && identiques >= comparees * 0.95, $"{identiques} identiques sur {comparees} comparées");
+        if (journalVerifie) Assert.Empty(autresJournaux);
     }
 }
