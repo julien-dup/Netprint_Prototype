@@ -329,6 +329,24 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
 - Q7 (journal) : PJALV / PJALA valent 02, 01, VE, AV, VT : 2 caractères utiles, la troncature à 2 est sans effet.
 - Q9 : ANA11F.ANA230 est **journalisé** (ANA200 ne l'est pas) : FAC080 et ANA230 peuvent être écrits dans une même transaction.
 
+### Décisions de David (03/11)
+
+- **TVA** : les ventes sont toujours à **un seul taux**. Seul cas de facture à deux taux : un **port taxable** à un taux
+  différent ⇒ une écriture de TVA sur le HT (compte du code ligne de vente) et une écriture de TVA du port (compte du
+  code ligne du port), comme FAC212. La pièce est équilibrée par construction : client TTC = somme des autres écritures.
+- **Escompte** : on garde le fonctionnement de FAC212 (escompte au débit, TVA sur le HT net d'escompte), identique à
+  celui des factures d'achat. Il est correct : débit escompte + client (HT + port − escompte + TVA) = crédit ventes
+  (HT) + port + TVA.
+- **Acompte** : laissé tel quel (pas d'écriture ici) ; le fonctionnement des factures d'acompte sera à revoir en entier.
+- **Inter-sociétés (FAC450)** : fait partie du projet, à reprendre dans F7.
+- **Mois clos** : pas de contrôle côté facturation, le contrôle de la comptabilité rejettera la pièce.
+- **Regénération** : en cas de plantage pendant la comptabilisation ou de fausse manipulation en comptabilité, on doit
+  pouvoir **regénérer les écritures** d'une facture déjà comptabilisée (remplace la « réédition avec génération »,
+  sans doublon : les écritures de la facture encore dans le sas sont remplacées).
+- **Journal partiel** : son édition reste nécessaire, elle sert à **vérifier les comptes comptables** utilisés.
+- **Société 55** : pas la comptabilité Axilog mais **Sage** ; la comptabilisation produit un **fichier texte** (FAC216,
+  PTYPEC 10) à reprendre.
+
 ## 8. Pistes pour le SaaS
 
 - **Écrire directement dans ANA230** (bibliothèque comptable paramétrée, `BibliothequeCompta`, défaut ANA11F, comme
