@@ -205,6 +205,40 @@ internal sealed partial class ComptabilisationDb2
         return etats;
     }
 
+    // N° interne de la pièce de chaque facture déjà en comptabilité (sas, chronologue ANA220 ou historique ANA200 ; le plus récent
+    // si la pièce a été regénérée) : messages inter-sociétés refaits sans réécrire le sas
+    public async Task<Dictionary<(int Numero, DateOnly Date), long>> NumerosInternesDesPiecesAsync(IReadOnlyList<PieceAEcrire> pieces,
+        CancellationToken ct)
+    {
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        var trouves = new Dictionary<(int, string, int), long>();
+        foreach (var g in pieces.GroupBy(p => p.SocieteComptable))
+            foreach (var paquet in g.Select(p => p.Piece.Piece).Distinct().Chunk(100))
+            {
+                var dans = string.Join(", ", paquet.Select(_ => "?"));
+                await using var rd = await Lecteur.ExecuterAsync(cnx, $"""
+                    SELECT DISTINCT RPIECE, RDATA * 10000 + RDATM * 100 + RDATJ, RINT FROM {BibCompta}.ANA230
+                    WHERE RSOC = ? AND RFOLIO = 'PRT' AND RWS = 'EB' AND RPIECE IN ({dans})
+                    UNION SELECT DISTINCT QPIEC, QDATO, QINT FROM {BibCompta}.ANA220
+                    WHERE RSOC = ? AND QFOLIO = 'PRT' AND QECR = 'EB' AND QPIEC IN ({dans})
+                    UNION SELECT DISTINCT MPIEC, MDATO, MINT FROM {BibCompta}.ANA200
+                    WHERE RSOC = ? AND MFOLIO = 'PRT' AND MECR = 'EB' AND MPIEC IN ({dans})
+                    """, ct, [g.Key, .. paquet, g.Key, .. paquet, g.Key, .. paquet]);
+                while (await rd.ReadAsync(ct))
+                {
+                    var cle = (g.Key, rd.Texte(0), rd.Entier(1));
+                    var interne = (long)rd.Nombre(2);
+                    if (!trouves.TryGetValue(cle, out var deja) || interne > deja) trouves[cle] = interne;
+                }
+            }
+        var internes = new Dictionary<(int Numero, DateOnly Date), long>();
+        foreach (var p in pieces)
+            if (trouves.TryGetValue((p.SocieteComptable, p.Piece.Piece, BaseDb2.AAAAMMJJ(p.Piece.Date)), out var interne))
+                internes[(p.Facture.Numero, p.Facture.Date)] = interne;
+        return internes;
+    }
+
     // N° internes libres pour la société comptable (RWS / MECR = « EB »), en remontant le temps à partir de maintenant ; les n° pris
     // sont lus par fenêtre, et la fenêtre suivante est lue tant qu'il en manque
     private async Task<List<long>> NumerosInternesAsync(OdbcConnection cnx, OdbcTransaction tx, int societeComptable, DateTime depart,

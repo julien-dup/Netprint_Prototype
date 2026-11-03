@@ -25,13 +25,19 @@ public interface IComptabilisationFactures
     // celles de la préparation (preparees : factures du lot montrées à l'utilisateur, avec leur TTC)
     Task<ResultatComptabilisation> ComptabiliserAsync(CriteresComptabilisation criteres, IReadOnlyCollection<FacturePreparee> preparees,
         CancellationToken ct = default);
+
+    // Messages inter-sociétés refaits pour des factures déjà comptabilisées (regénération), sans rien réécrire : n° interne de la
+    // pièce relu en comptabilité (sas, chronologue ou historique)
+    Task<IReadOnlyList<DocumentGenere>> MessagesInterSocietesAsync(CriteresComptabilisation criteres, CancellationToken ct = default);
 }
 
 public sealed record FacturePreparee(int Numero, DateOnly Date, decimal Ttc);
 
 // Remplacees : regénération, pièces qui étaient encore dans le sas ; Fichier : comptabilité Sage, fichier d'import des écritures à
-// remettre à l'utilisateur
-public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0, DocumentGenere? Fichier = null);
+// remettre à l'utilisateur ; Echanges : factures inter-sociétés, un message (.eml non envoyé) par société acheteuse avec ses
+// écritures d'achat et les PDF ; ErreurEchanges : comptabilisation faite mais messages pas préparés
+public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0, DocumentGenere? Fichier = null,
+    IReadOnlyList<DocumentGenere>? Echanges = null, string? ErreurEchanges = null);
 
 public sealed class CriteresComptabilisation
 {
@@ -53,11 +59,12 @@ public enum EtatEnComptabilite { Absente, DansLeSas, Integree }
 
 // Facture du journal : montants positifs (un avoir est dans une section « avoirs ») ; Base : base de TVA (HT − escompte + port
 // taxable) ; Piece : n° de pièce comptable ; Anomalies : la facture ne peut pas être comptabilisée ; Ecartee : sa pièce est déjà en
-// comptabilité (intégrée, ou dans le sas hors regénération) : elle ne sera pas écrite, sans empêcher les autres
+// comptabilité (intégrée, ou dans le sas hors regénération) : elle ne sera pas écrite, sans empêcher les autres ; SocieteAcheteuse :
+// client société du groupe (FACCI1), ses écritures d'achat lui seront transmises
 public sealed record LigneJournal(int Numero, DateOnly Date, bool Avoir, string Client, string Nom, decimal Ht, decimal PortTaxable,
     decimal PortExonere, decimal Escompte, decimal Base, decimal Tva, decimal Ttc, string Journal, string Piece,
     IReadOnlyList<EcritureJournal> Ecritures, IReadOnlyList<string> Anomalies, EtatEnComptabilite Etat = EtatEnComptabilite.Absente,
-    bool Ecartee = false);
+    bool Ecartee = false, int SocieteAcheteuse = 0);
 
 public sealed record TotauxJournal(int Nombre, decimal Ht, decimal PortTaxable, decimal PortExonere, decimal Escompte, decimal Base,
     decimal Tva, decimal Ttc);

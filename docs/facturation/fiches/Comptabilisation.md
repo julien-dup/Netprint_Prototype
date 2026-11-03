@@ -366,6 +366,29 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
   type 11 (même fichier envoyé par FTP).
 - Vérifié sur NP11F : les 4 factures non comptabilisées de la 55 (60001, 70003, 70004, 100003) ; marque puis remise en état.
 
+### Factures inter-sociétés (fait le 03/11, FAC450 / FAC450CLP)
+
+- **Décision de David (03/11)** : jamais d'écriture directe dans le sas de la société acheteuse, sa comptabilité peut être
+  sur **un autre serveur** : échange par fichiers, comme FAC450CLP.
+- Comptabilité intégrée (PTYPEC 15) : un client déclaré dans **FACCI1** (société vendeuse + compte client) est une société
+  du groupe. Préparation : la ligne affiche « Inter-sociétés → société N » ; un compte de vente ou de TVA sans compte
+  d'achat dans **FACCI2** (pour cette acheteuse) est une **anomalie** qui bloque la comptabilisation (FAC450 écrivait le
+  compte 0).
+- Après l'écriture dans le sas, un **message par société acheteuse et compte fournisseur** est téléchargé (.eml « non
+  envoyé », jamais d'envoi par le serveur) : destinataire FEMAIL1, copie FEMAIL2, objet « Factures inter-sociétés <raison
+  sociale> », pièces jointes : écritures d'achat en **CSV au format d'ANA230** (60 colonnes, « ; », virgule décimale,
+  CR LF, comme CPYTOIMPF) et le **PDF de chaque facture**. Une erreur de préparation des messages n'annule pas la
+  comptabilisation (message d'erreur ; refaire par la regénération).
+- Écritures d'achat : chaque écriture de la vente, **sens inversé**, folio **ACH**, société acheteuse, même pièce, date,
+  échéance et n° interne que la vente ; client ⇒ compte fournisseur FACCI1 (ligne 1, sans contrepartie) ; autres ⇒ compte
+  de charge FACCI2, contrepartie le fournisseur ; libellé : 4 premiers caractères de celui de la vente + raison sociale
+  AA0007.SRS du vendeur ; journal FJALA (2 caractères), mode FMODE, code TVA de la vente.
+- Corrigé : plusieurs fournisseurs pour une même acheteuse ⇒ un message chacun (FAC450 recréait le même ANA230<soc>).
+  Pas repris : dépôt FTP (FIP, FAC451) ; textes du CSV sans blancs de fin (**à valider** avec un import réel chez
+  l'acheteuse).
+- Vérifié sur NP11F avec des lignes d'essai FACCI1 / FACCI2 (société 31 → 8, autorisé par David) : comptabilisation de
+  300023 / 300024, message avec le CSV et les 2 PDF ; sas, FAC080 et FACCI remis à l'identique.
+
 ## 8. Pistes pour le SaaS
 
 - **Écrire directement dans ANA230** (bibliothèque comptable paramétrée, `BibliothequeCompta`, défaut ANA11F, comme

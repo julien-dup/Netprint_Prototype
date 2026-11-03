@@ -14,7 +14,7 @@ namespace NetPrint.Modules.Facturation.Services;
 // la comptabilisation porte sur toutes les factures de la société.
 // =====================================================================
 internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, DroitsFacturationDb2 droits, ISocietes societes,
-    IUtilisateurCourant utilisateur) : IComptabilisationFactures
+    IUtilisateurCourant utilisateur, IEditionFactures edition) : IComptabilisationFactures
 {
     public const string Programme = "FAC210";
     public const int Maxi = LimitesRecherche.Maximum;
@@ -26,12 +26,15 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
             await ProfilAutoriseAsync(ct);
             return new JournalPartiel([erreur], [], [], false, "", criteres.Regeneration);
         }
-        var (u, lu, pieces, etats) = await LireAsync(criteres, ct);
+        var (u, lu, pieces, etats, inter) = await LireAsync(criteres, ct);
         var nom = await societes.LireNomAsync(u.Societe, ct) ?? $"Société {u.Societe}";
         var journal = JournalComptable.Construire([.. pieces.Select(p => (p.Facture, p.Piece, p.SocieteComptable))], u.Societe, nom,
             criteres.Regeneration, lu.Tronque, etats);
         var lot = Lot(pieces, etats, criteres.Regeneration);
-        return journal with { Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque), VersSage = lu.Societe.Type == FichierSage.Type };
+        return AvecAcheteuses(journal, pieces, inter) with
+        {
+            Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque), VersSage = lu.Societe.Type == FichierSage.Type,
+        };
     }
 
     public async Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
@@ -47,7 +50,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         CancellationToken ct = default)
     {
         if (Controler(criteres) is { } erreur) throw new RegleMetierException(erreur.Message);
-        var (u, lu, pieces, etats) = await LireAsync(criteres, ct, ecriture: true);
+        var (u, lu, pieces, etats, inter) = await LireAsync(criteres, ct, ecriture: true);
         var lot = Lot(pieces, etats, criteres.Regeneration);
         if ((Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque) ?? Changees(lot, preparees)) is { } refus)
             throw new RegleMetierException(refus);
@@ -61,7 +64,79 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
             return new ResultatComptabilisation(lot.Count, lot.Sum(p => p.Piece.Ecritures.Count), lot.Sum(p => p.Piece.Debit), Fichier: fichier);
         }
         var ecrites = await donnees.EcrireAsync(u.Societe, lot, criteres.Regeneration, maintenant, ct);
-        return new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), lot.Sum(p => p.Piece.Debit), ecrites.Count(e => e.Remplacee));
+        var resultat = new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), lot.Sum(p => p.Piece.Debit), ecrites.Count(e => e.Remplacee));
+
+        // Factures inter-sociétés : messages préparés après l'écriture (elle est faite : une erreur, même une annulation, ne l'annule
+        // pas et doit être dite comme telle)
+        if (!lot.Any(p => inter.Client(p.Piece) is not null)) return resultat;
+        var internes = ecrites.ToDictionary(e => (e.Numero, e.Date), e => e.NumeroInterne);
+        try { return resultat with { Echanges = await EchangesAsync(lot, internes, inter, ct) }; }
+        catch (Exception ex) { return resultat with { ErreurEchanges = $"{ex.Message} {RefaireMessages}" }; }
+    }
+
+    public const string RefaireMessages = "Refaites-les avec « Déjà comptabilisées » puis « Messages inter-sociétés » (rien n'est réécrit en comptabilité).";
+
+    public async Task<IReadOnlyList<DocumentGenere>> MessagesInterSocietesAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
+    {
+        if (!criteres.Regeneration) throw new RegleMetierException("Les messages inter-sociétés se refont sur des factures déjà comptabilisées.");
+        if (Controler(criteres) is { } erreur) throw new RegleMetierException(erreur.Message);
+        var (_, lu, pieces, _, inter) = await LireAsync(criteres, ct);
+        if (lu.Tronque) throw new RegleMetierException($"Plus de {Maxi} factures : affinez les critères.");
+        var groupe = pieces.Where(p => inter.Client(p.Piece) is not null).ToList();
+        if (groupe.Count == 0) throw new RegleMetierException("Aucune facture inter-sociétés avec ces critères.");
+        if (groupe.FirstOrDefault(p => !p.Piece.Comptabilisable) is { } ko)
+            throw new RegleMetierException($"La facture {ko.Facture.Numero} a une anomalie : {ko.Piece.Anomalies[0]}");
+        var internes = await donnees.NumerosInternesDesPiecesAsync(groupe, ct);
+        if (groupe.FirstOrDefault(p => !internes.ContainsKey((p.Facture.Numero, p.Facture.Date))) is { } absente)
+            throw new RegleMetierException($"La pièce {absente.Piece.Piece} de la facture {absente.Facture.Numero} n'est pas en comptabilité : regénérez-la.");
+        return await EchangesAsync(groupe, internes, inter, ct);
+    }
+
+    // Un message par société acheteuse et compte fournisseur : écritures d'achat (CSV) et PDF des factures (FAC450CLP)
+    private async Task<List<DocumentGenere>> EchangesAsync(IReadOnlyList<PieceAEcrire> lot, IReadOnlyDictionary<(int, DateOnly), long> internes,
+        ParametresInterSocietes inter, CancellationToken ct)
+    {
+        var messages = new List<DocumentGenere>();
+        foreach (var g in lot.Where(p => inter.Client(p.Piece) is not null).GroupBy(p => inter.Client(p.Piece)!)
+                     .OrderBy(g => g.Key.SocieteAcheteuse).ThenBy(g => g.Key.Fournisseur.General).ThenBy(g => g.Key.Fournisseur.Auxiliaire))
+        {
+            var c = g.Key;
+            var pieces = g.OrderBy(p => p.Facture.Date).ThenBy(p => p.Facture.Numero).ToList();
+            var lignes = pieces.SelectMany(p => InterSocietes.Lignes(p.Piece, internes[(p.Facture.Numero, p.Facture.Date)], c, inter));
+            var (premiere, derniere) = (pieces.Min(p => p.Facture.Numero), pieces.Max(p => p.Facture.Numero));
+            var jointes = new List<PieceJointe>
+            {
+                new($"Achats société {c.SocieteAcheteuse} - factures {premiere} à {derniere}.csv", InterSocietes.Csv(lignes), "text/csv"),
+            };
+            foreach (var p in pieces)
+            {
+                var pdf = await edition.EditerAsync(p.Facture.Numero, p.Facture.Date, ct);
+                jointes.Add(new PieceJointe(pdf.Nom, pdf.Contenu));
+            }
+            var message = new MessageBrouillon(c.Destinataire.Length > 0 ? [c.Destinataire] : [], c.Copie.Length > 0 ? [c.Copie] : [],
+                $"Factures inter-sociétés {inter.RaisonSociale}",
+                $"Bonjour,\r\n\r\nVeuillez trouver ci-joints les fichiers concernant les factures du n° {premiere} au n° {derniere}.\r\n\r\n"
+                + $"Cordialement,\r\n{inter.RaisonSociale}", jointes);
+            var nom = $"Factures inter-sociétés société {c.SocieteAcheteuse} {c.Fournisseur}";
+            var memes = messages.Count(m => m.Nom.StartsWith(nom, StringComparison.Ordinal));   // même acheteuse, autres destinataires
+            messages.Add(message.VersEml($"{nom}{(memes > 0 ? $" ({memes + 1})" : "")}.eml"));
+        }
+        return messages;
+    }
+
+    // Lignes du journal dont le client est une société du groupe : société acheteuse
+    private static JournalPartiel AvecAcheteuses(JournalPartiel journal, IReadOnlyList<PieceAEcrire> pieces, ParametresInterSocietes inter)
+    {
+        var acheteuses = pieces.Where(p => inter.Client(p.Piece) is not null)
+            .ToDictionary(p => (p.Facture.Numero, p.Facture.Date), p => inter.Client(p.Piece)!.SocieteAcheteuse);
+        if (acheteuses.Count == 0) return journal;
+        return journal with
+        {
+            Sections = [.. journal.Sections.Select(s => s with
+            {
+                Lignes = [.. s.Lignes.Select(l => acheteuses.TryGetValue((l.Numero, l.Date), out var a) ? l with { SocieteAcheteuse = a } : l)],
+            })],
+        };
     }
 
     // Factures à écrire : sans celles dont la pièce est déjà en comptabilité (intégrée, ou dans le sas hors regénération)
@@ -69,19 +144,24 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         IReadOnlyDictionary<(int Numero, DateOnly Date), EtatEnComptabilite> etats, bool regeneration) =>
         [.. pieces.Where(p => !JournalComptable.Ecartee(etats.GetValueOrDefault((p.Facture.Numero, p.Facture.Date)), regeneration))];
 
-    // Droit (FAC210 ; pour écrire, option MAJ en plus), puis factures choisies, leurs écritures calculées et l'état de leur pièce en
-    // comptabilité (comptabilité intégrée seulement)
+    // Droit (FAC210 ; pour écrire, option MAJ en plus), puis factures choisies, leurs écritures calculées, l'état de leur pièce en
+    // comptabilité et les paramètres inter-sociétés de leurs clients (comptabilité intégrée seulement ; compte d'achat manquant :
+    // anomalie de la pièce)
     private async Task<(UtilisateurConnecte U, (SocieteComptabilisation Societe, List<FactureAComptabiliser> Factures, bool Tronque) Lu,
-        List<PieceAEcrire> Pieces, Dictionary<(int Numero, DateOnly Date), EtatEnComptabilite> Etats)> LireAsync(CriteresComptabilisation criteres,
-        CancellationToken ct, bool ecriture = false)
+        List<PieceAEcrire> Pieces, Dictionary<(int Numero, DateOnly Date), EtatEnComptabilite> Etats, ParametresInterSocietes Inter)>
+        LireAsync(CriteresComptabilisation criteres, CancellationToken ct, bool ecriture = false)
     {
         var u = await ProfilAutoriseAsync(ct, ecriture);
         var lu = await donnees.LireAsync(u.Societe, Selection(criteres), Maxi, ct)
                  ?? throw new RegleMetierException($"La société {u.Societe} n'a pas de paramètres de facturation (FAC010).");
         var pieces = lu.Factures.Select(f => new PieceAEcrire(f.Entete, f.SocieteComptable,
             EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Societe.Parametres))).ToList();
-        var etats = lu.Societe.Type == ComptaIntegree && pieces.Count > 0 ? await donnees.EtatsAsync(pieces, ct) : [];
-        return (u, lu, pieces, etats);
+        if (lu.Societe.Type != ComptaIntegree || pieces.Count == 0) return (u, lu, pieces, [], ParametresInterSocietes.Aucun);
+        var etats = await donnees.EtatsAsync(pieces, ct);
+        var inter = await donnees.InterSocietesAsync(u.Societe, pieces.Select(p => p.Piece.Client), ct);
+        pieces = [.. pieces.Select(p => InterSocietes.Anomalies(p.Piece, inter) is { Count: > 0 } a
+            ? p with { Piece = p.Piece with { Anomalies = [.. p.Piece.Anomalies, .. a] } } : p)];
+        return (u, lu, pieces, etats, inter);
     }
 
     private async Task<UtilisateurConnecte> ProfilAutoriseAsync(CancellationToken ct, bool ecriture = false)

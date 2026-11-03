@@ -9,7 +9,8 @@
    n'a d'anomalie. Une facture dont la pièce est déjà en comptabilité est écartée (signalée, jamais réécrite). Regénération :
    « Regénérer » remplace les pièces encore dans le sas et réécrit les absentes ; les pièces intégrées sont écartées.
    Comptabilité Sage (société 55) : le fichier d'import des écritures est téléchargé au lieu d'écrire dans le sas (regénération :
-   fichier refait). Rien n'est lu à l'ouverture.
+   fichier refait). Factures inter-sociétés (client société du groupe, FACCI1) : un message par société acheteuse (écritures
+   d'achat en CSV, PDF des factures) est téléchargé, à envoyer depuis la messagerie. Rien n'est lu à l'ouverture.
    ===================================================================== *@
 @inject IComptabilisationFactures Compta
 @inject Notifications Notifications
@@ -37,6 +38,11 @@
         @if (journal is { Erreurs.Count: 0, NombreFactures: > 0 } && criteresJournal is not null)
         {
             <a class="bouton-ancre" href="@UrlJournal(criteresJournal)" target="_blank" rel="noopener" title="Journal partiel des ventes en PDF (mêmes critères)">📄 Journal partiel</a>
+            @if (journal.Regeneration && journal.Sections.Any(s => s.Lignes.Any(l => l.SocieteAcheteuse != 0)))
+            {
+                <button type="button" disabled="@occupe" @onclick="RefaireMessagesAsync"
+                        title="Refaire les messages des factures inter-sociétés (écritures d'achat et PDF), sans rien réécrire en comptabilité">✉ Messages inter-sociétés</button>
+            }
             @if (journal.Refus is null)
             {
                 <button type="button" class="bouton-principal" disabled="@occupe" @onclick="ComptabiliserAsync"
@@ -102,6 +108,7 @@
                                     <td>@if (l.Ecartee) {<span class="avertissement">@Etat(l.Etat) : écartée</span>}
                                         else if (l.Anomalies.Count > 0) {<span class="avertissement" title="@string.Join("\n", l.Anomalies)">⚠ @l.Anomalies[0]</span>}
                                         else if (l.Etat == EtatEnComptabilite.DansLeSas) {<span class="discret">Dans le sas : remplacée</span>}
+                                        else if (l.SocieteAcheteuse != 0) {<span class="discret">Inter-sociétés → société @l.SocieteAcheteuse</span>}
                                         else {<span class="discret">OK</span>}</td>
                                 </tr>
                                 @if (ouverte)
@@ -185,7 +192,8 @@
                     ? journal.Regeneration ? "Le fichier d'import Sage sera refait et téléchargé." : "Le fichier d'import Sage sera téléchargé et les factures marquées comptabilisées."
                     : "Les pièces seront écrites dans le sas de la comptabilité"
                       + (remplacees > 0 ? $" ; {remplacees} pièce(s) encore dans le sas seront remplacées." : "."))
-                + (journal.NombreEcartees > 0 ? $" {journal.NombreEcartees} facture(s) déjà en comptabilité sont écartées." : ""),
+                + (journal.NombreEcartees > 0 ? $" {journal.NombreEcartees} facture(s) déjà en comptabilité sont écartées." : "")
+                + (Acheteuses(lignes) is { Length: > 0 } a ? $" Les factures inter-sociétés seront préparées pour la société {a} (message à envoyer)." : ""),
                 journal.Regeneration ? "Regénération des écritures" : "Comptabilisation", verbe)) return;
         occupe = true;
         try
@@ -193,6 +201,7 @@
             ResultatComptabilisation r;
             try { r = await Compta.ComptabiliserAsync(criteresJournal, [.. journal.Factures]); }
             catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); return; }
+            catch (OperationCanceledException) { Notifications.Erreur("Comptabilisation interrompue : relancez « Préparer » pour voir ce qui a été écrit."); return; }
             catch (Exception ex) { Notifications.Erreur($"Comptabilisation impossible, rien n'a été écrit : {ex.Message}"); return; }
             if (r.Fichier is { } fichier)
             {
@@ -212,12 +221,49 @@
                 Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : {r.Ecritures} écritures "
                     + $"({Montant(r.Debit)}) dans le sas de la comptabilité{(r.Remplacees > 0 ? $", dont {r.Remplacees} pièce(s) remplacée(s)" : "")}.");
 
+            await EchangesAsync(r);
+
             // Liste relue : les factures comptabilisées en sortent
             ouvertes.Clear();
             journal = null;
             try { journal = await Compta.PreparerAsync(criteresJournal); }
             catch (Exception ex) { Notifications.Erreur($"Comptabilisation faite, mais la liste n'a pas pu être relue : {ex.Message}"); }
         }
+        finally { occupe = false; }
+    }
+
+    private static string Acheteuses(IEnumerable<LigneJournal> lignes) =>
+        string.Join(", ", lignes.Where(l => l.SocieteAcheteuse != 0).Select(l => l.SocieteAcheteuse).Distinct().Order());
+
+    // Messages inter-sociétés : téléchargés un par un (Outlook les ouvre comme brouillons)
+    private async Task EchangesAsync(ResultatComptabilisation r)
+    {
+        if (r.ErreurEchanges is { } erreur)
+            Notifications.Erreur($"Comptabilisation faite, mais les messages inter-sociétés n'ont pas pu être préparés : {erreur}");
+        await TelechargerMessagesAsync(r.Echanges ?? []);
+    }
+
+    private async Task TelechargerMessagesAsync(IReadOnlyList<NetPrint.Socle.Documents.DocumentGenere> messages)
+    {
+        var telecharges = 0;
+        foreach (var m in messages)
+        {
+            try { await JS.TelechargerAsync(m.Nom, NetPrint.Socle.Documents.MessageBrouillon.TypeEml, m.Contenu); telecharges++; }
+            catch (Exception ex) { Notifications.Erreur($"Le message « {m.Nom} » n'a pas pu être téléchargé ({ex.Message}). {ComptabilisationMessages}"); }
+        }
+        if (telecharges > 0)
+            Notifications.Succes($"{telecharges} message(s) inter-sociétés téléchargé(s) : à ouvrir et envoyer depuis votre messagerie.");
+    }
+
+    private const string ComptabilisationMessages = "Refaites-le avec « Déjà comptabilisées » puis « Messages inter-sociétés » (rien n'est réécrit en comptabilité).";
+
+    private async Task RefaireMessagesAsync()
+    {
+        if (occupe || criteresJournal is null) return;
+        occupe = true;
+        try { await TelechargerMessagesAsync(await Compta.MessagesInterSocietesAsync(criteresJournal)); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Messages inter-sociétés impossibles : {ex.Message}"); }
         finally { occupe = false; }
     }
 

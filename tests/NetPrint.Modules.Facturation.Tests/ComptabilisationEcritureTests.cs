@@ -79,6 +79,7 @@ public class ComptabilisationEcritureTests
 // Écriture réelle dans le sas ANA11F.ANA230 (autorisée par David le 03/11) sur deux factures d'essai de la société 31 (300024
 // facture, 300023 avoir, septembre 2026, éditées et pas comptabilisées) : comptabilisation, second passage refusé, regénération
 // (pièces du sas remplacées) ; les lignes écrites sont supprimées et FAC080 remis à la fin
+[Collection(FacturesEssai31.Nom)]
 public class ComptabilisationEcritureBaseTests(ITestOutputHelper sortie)
 {
     private const int Soc = 31;
