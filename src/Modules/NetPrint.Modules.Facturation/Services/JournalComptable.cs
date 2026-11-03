@@ -11,10 +11,18 @@ namespace NetPrint.Modules.Facturation.Services;
 // =====================================================================
 internal static class JournalComptable
 {
-    // societe : n° de la société de la session ; les comptes ne cumulent que les factures comptabilisables (sans anomalie)
+    // societe : n° de la société de la session ; etats : pièce de chaque facture en comptabilité (absente si non fourni) ; les comptes
+    // ne cumulent que les factures qui seront écrites (sans anomalie, non écartées)
     public static JournalPartiel Construire(IReadOnlyList<(EnteteEcritures Facture, PieceComptable Piece, int SocieteComptable)> factures,
-        int societe, string nomSociete, bool regeneration, bool tronque)
+        int societe, string nomSociete, bool regeneration, bool tronque,
+        IReadOnlyDictionary<(int Numero, DateOnly Date), EtatEnComptabilite>? etats = null)
     {
+        LigneJournal Ligne(EnteteEcritures f, PieceComptable p)
+        {
+            var etat = etats?.GetValueOrDefault((f.Numero, f.Date)) ?? EtatEnComptabilite.Absente;
+            return LigneSimple(f, p) with { Etat = etat, Ecartee = Ecartee(etat, regeneration) };
+        }
+
         var sections = factures
             .GroupBy(x => (x.SocieteComptable, x.Facture.Date.Year, x.Facture.Date.Month, x.Facture.Avoir))
             .OrderBy(g => g.Key.SocieteComptable).ThenBy(g => g.Key.Year).ThenBy(g => g.Key.Month).ThenBy(g => g.Key.Avoir)
@@ -31,11 +39,15 @@ internal static class JournalComptable
         return new JournalPartiel([], sections, comptes, tronque, nomSociete, regeneration);
     }
 
+    // Pièce déjà en comptabilité : intégrée, ou encore dans le sas hors regénération (la regénération la remplace)
+    public static bool Ecartee(EtatEnComptabilite etat, bool regeneration) =>
+        etat == EtatEnComptabilite.Integree || etat == EtatEnComptabilite.DansLeSas && !regeneration;
+
     private static IEnumerable<EcritureJournal> Comptabilisables(IEnumerable<LigneJournal> lignes) =>
-        lignes.Where(l => l.Anomalies.Count == 0).SelectMany(l => l.Ecritures);
+        lignes.Where(l => l.Anomalies.Count == 0 && !l.Ecartee).SelectMany(l => l.Ecritures);
 
     // TTC : montant de l'écriture client, celui qui partira en comptabilité
-    private static LigneJournal Ligne(EnteteEcritures f, PieceComptable p) => new(f.Numero, f.Date, f.Avoir, f.Client.ToString(), f.Nom.Trim(),
+    private static LigneJournal LigneSimple(EnteteEcritures f, PieceComptable p) => new(f.Numero, f.Date, f.Avoir, f.Client.ToString(), f.Nom.Trim(),
         f.Ht, f.PortTaxable, f.PortExonere, f.Escompte, f.Ht - f.Escompte + f.PortTaxable, f.Tva,
         p.Ecritures.First(e => e.Nature == NatureEcriture.Client).Montant, p.Journal, p.Piece,
         [.. p.Ecritures.Select(e => new EcritureJournal(e.Compte.ToString(), e.Compte.General, e.Nature.ToString(), e.Sens, e.Montant))], p.Anomalies);

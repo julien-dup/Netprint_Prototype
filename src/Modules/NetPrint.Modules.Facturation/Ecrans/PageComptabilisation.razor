@@ -6,7 +6,9 @@
    manquant, code ligne inconnu…), écritures de chaque facture en dépliant sa ligne, récapitulatif des comptes. Le journal
    partiel (FAC211P2) en PDF reprend les mêmes critères. « Comptabiliser » (après confirmation) écrit les pièces des factures
    préparées dans le sas de la comptabilité et les marque comptabilisées, tout ou rien ; il n'est proposé que si aucune facture
-   n'a d'anomalie. Rien n'est lu à l'ouverture.
+   n'a d'anomalie. Une facture dont la pièce est déjà en comptabilité est écartée (signalée, jamais réécrite). Regénération :
+   « Regénérer » remplace les pièces encore dans le sas et réécrit les absentes ; les pièces intégrées sont écartées.
+   Rien n'est lu à l'ouverture.
    ===================================================================== *@
 @inject IComptabilisationFactures Compta
 @inject Notifications Notifications
@@ -36,7 +38,7 @@
             @if (journal.Refus is null)
             {
                 <button type="button" class="bouton-principal" disabled="@occupe" @onclick="ComptabiliserAsync"
-                        title="Écrire les pièces dans le sas de la comptabilité et marquer les factures comptabilisées">📒 Comptabiliser</button>
+                        title="@(journal.Regeneration ? "Réécrire les pièces dans le sas de la comptabilité (celles encore dans le sas sont remplacées)" : "Écrire les pièces dans le sas de la comptabilité et marquer les factures comptabilisées")">@(journal.Regeneration ? "♻️ Regénérer" : "📒 Comptabiliser")</button>
             }
         }
     </div>
@@ -56,12 +58,13 @@
         var debit = journal.Comptes.Sum(c => c.Debit);
         var credit = journal.Comptes.Sum(c => c.Credit);
         <p class="compteur">
-            <strong>@journal.NombreFactures</strong> facture(s) et avoir(s)@(journal.Regeneration ? " déjà comptabilisés" : " à comptabiliser")
+            <strong>@(journal.NombreFactures - journal.NombreEcartees)</strong> facture(s) et avoir(s)@(journal.Regeneration ? " à regénérer" : " à comptabiliser")
             · débit <strong>@Montant(debit)</strong> · crédit <strong>@Montant(credit)</strong>
             @if (journal.NombreAnomalies > 0) {<span class="avertissement"> · @journal.NombreAnomalies non comptabilisable(s)</span>}
+            @if (journal.NombreEcartees > 0) {<span class="avertissement"> · @journal.NombreEcartees écartée(s) : pièce déjà en comptabilité</span>}
             @if (journal.Tronque) {<span class="avertissement"> · liste coupée : réduisez la période</span>}
         </p>
-        @if (journal.Refus is not null && journal.NombreFactures > 0 && !journal.Regeneration)
+        @if (journal.Refus is not null && journal.NombreFactures > 0)
         {
             <p class="avertissement">Comptabilisation impossible : @journal.Refus</p>
         }
@@ -83,7 +86,7 @@
                             @foreach (var l in s.Lignes)
                             {
                                 var ouverte = ouvertes.Contains((l.Numero, l.Date));
-                                <tr class="@(l.Anomalies.Count > 0 ? "refusee" : "") @(l.Avoir ? "avoir" : "")" @onclick="() => Basculer(l)">
+                                <tr class="@(l.Anomalies.Count > 0 || l.Ecartee ? "refusee" : "") @(l.Avoir ? "avoir" : "")" @onclick="() => Basculer(l)">
                                     <td>@l.Date.ToString("dd/MM/yyyy")</td>
                                     <td class="nombre">@l.Numero</td>
                                     <td>@l.Client</td>
@@ -94,7 +97,10 @@
                                     <td class="nombre">@Montant(l.Tva)</td>
                                     <td class="nombre"><b>@Montant(l.Ttc)</b></td>
                                     <td>@l.Journal · @l.Piece</td>
-                                    <td>@if (l.Anomalies.Count > 0) {<span class="avertissement" title="@string.Join("\n", l.Anomalies)">⚠ @l.Anomalies[0]</span>} else {<span class="discret">OK</span>}</td>
+                                    <td>@if (l.Ecartee) {<span class="avertissement">@Etat(l.Etat) : écartée</span>}
+                                        else if (l.Anomalies.Count > 0) {<span class="avertissement" title="@string.Join("\n", l.Anomalies)">⚠ @l.Anomalies[0]</span>}
+                                        else if (l.Etat == EtatEnComptabilite.DansLeSas) {<span class="discret">Dans le sas : remplacée</span>}
+                                        else {<span class="discret">OK</span>}</td>
                                 </tr>
                                 @if (ouverte)
                                 {
@@ -167,11 +173,16 @@
     private async Task ComptabiliserAsync()
     {
         if (occupe || journal is not { Refus: null } || criteresJournal is null) return;
-        var lignes = journal.Sections.SelectMany(s => s.Lignes).ToList();
+        var lignes = journal.Sections.SelectMany(s => s.Lignes).Where(l => !l.Ecartee).ToList();
         var (factures, avoirs) = (lignes.Count(l => !l.Avoir), lignes.Count(l => l.Avoir));
         var quoi = string.Join(" et ", new[] { Pluriel(factures, "facture"), Pluriel(avoirs, "avoir") }.Where(x => x != ""));
-        if (!await Dialogues.ConfirmerAsync($"Comptabiliser {quoi} ({Montant(journal.Comptes.Sum(c => c.Debit))} au débit) ? "
-                + "Les pièces seront écrites dans le sas de la comptabilité.", "Comptabilisation", "Comptabiliser")) return;
+        var verbe = journal.Regeneration ? "Regénérer" : "Comptabiliser";
+        var remplacees = lignes.Count(l => l.Etat == EtatEnComptabilite.DansLeSas);
+        if (!await Dialogues.ConfirmerAsync($"{verbe} {quoi} ({Montant(journal.Comptes.Sum(c => c.Debit))} au débit) ? "
+                + "Les pièces seront écrites dans le sas de la comptabilité"
+                + (remplacees > 0 ? $" ; {remplacees} pièce(s) encore dans le sas seront remplacées." : ".")
+                + (journal.NombreEcartees > 0 ? $" {journal.NombreEcartees} facture(s) déjà en comptabilité sont écartées." : ""),
+                journal.Regeneration ? "Regénération des écritures" : "Comptabilisation", verbe)) return;
         occupe = true;
         try
         {
@@ -179,7 +190,8 @@
             try { r = await Compta.ComptabiliserAsync(criteresJournal, [.. journal.Factures]); }
             catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); return; }
             catch (Exception ex) { Notifications.Erreur($"Comptabilisation impossible, rien n'a été écrit : {ex.Message}"); return; }
-            Notifications.Succes($"{r.Factures} facture(s) et avoir(s) comptabilisé(s) : {r.Ecritures} écritures ({Montant(r.Debit)}) dans le sas de la comptabilité.");
+            Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : {r.Ecritures} écritures "
+                + $"({Montant(r.Debit)}) dans le sas de la comptabilité{(r.Remplacees > 0 ? $", dont {r.Remplacees} pièce(s) remplacée(s)" : "")}.");
 
             // Liste relue : les factures comptabilisées en sortent
             ouvertes.Clear();
@@ -189,6 +201,11 @@
         }
         finally { occupe = false; }
     }
+
+    private static string Etat(EtatEnComptabilite e) => e switch
+    {
+        EtatEnComptabilite.Integree => "Intégrée en comptabilité", EtatEnComptabilite.DansLeSas => "Déjà dans le sas", _ => "",
+    };
 
     private static string Pluriel(int n, string mot) => n == 0 ? "" : $"{n} {mot}{(n > 1 ? "s" : "")}";
 

@@ -18,15 +18,17 @@ public interface IComptabilisationFactures
     Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default);
 
     // Écrit les pièces des factures choisies dans le sas de la comptabilité (ANA230) et les marque comptabilisées, en une
-    // transaction : tout ou rien. Refusé si une facture a une anomalie, si la liste dépasse la limite, ou si les factures ne sont
-    // plus celles de la préparation (preparees : factures montrées à l'utilisateur, avec leur TTC)
+    // transaction : tout ou rien. Factures dont la pièce est déjà en comptabilité : écartées. Regénération : la pièce encore dans
+    // le sas est remplacée. Refusé si une facture a une anomalie, si la liste dépasse la limite, ou si les factures ne sont plus
+    // celles de la préparation (preparees : factures du lot montrées à l'utilisateur, avec leur TTC)
     Task<ResultatComptabilisation> ComptabiliserAsync(CriteresComptabilisation criteres, IReadOnlyCollection<FacturePreparee> preparees,
         CancellationToken ct = default);
 }
 
 public sealed record FacturePreparee(int Numero, DateOnly Date, decimal Ttc);
 
-public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit);
+// Remplacees : regénération, pièces qui étaient encore dans le sas
+public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0);
 
 public sealed class CriteresComptabilisation
 {
@@ -42,11 +44,17 @@ public sealed class CriteresComptabilisation
 // Écriture : compte « général auxiliaire » et son général, nature (Client, Ventes, Port, Autre, Tva, Escompte), sens D / C
 public sealed record EcritureJournal(string Compte, int General, string Nature, char Sens, decimal Montant);
 
+// Pièce de la facture côté comptabilité (société comptable, folio PRT, code EB, journal, n° de pièce, date) : absente, encore
+// dans le sas (ANA230), ou déjà intégrée (chronologue ANA220 ou historique ANA200)
+public enum EtatEnComptabilite { Absente, DansLeSas, Integree }
+
 // Facture du journal : montants positifs (un avoir est dans une section « avoirs ») ; Base : base de TVA (HT − escompte + port
-// taxable) ; Piece : n° de pièce comptable ; Anomalies : la facture ne peut pas être comptabilisée
+// taxable) ; Piece : n° de pièce comptable ; Anomalies : la facture ne peut pas être comptabilisée ; Ecartee : sa pièce est déjà en
+// comptabilité (intégrée, ou dans le sas hors regénération) : elle ne sera pas écrite, sans empêcher les autres
 public sealed record LigneJournal(int Numero, DateOnly Date, bool Avoir, string Client, string Nom, decimal Ht, decimal PortTaxable,
     decimal PortExonere, decimal Escompte, decimal Base, decimal Tva, decimal Ttc, string Journal, string Piece,
-    IReadOnlyList<EcritureJournal> Ecritures, IReadOnlyList<string> Anomalies);
+    IReadOnlyList<EcritureJournal> Ecritures, IReadOnlyList<string> Anomalies, EtatEnComptabilite Etat = EtatEnComptabilite.Absente,
+    bool Ecartee = false);
 
 public sealed record TotauxJournal(int Nombre, decimal Ht, decimal PortTaxable, decimal PortExonere, decimal Escompte, decimal Base,
     decimal Tva, decimal Ttc);
@@ -75,8 +83,11 @@ public sealed record SectionJournal(int SocieteComptable, bool AutreSociete, int
 public sealed record JournalPartiel(IReadOnlyList<ErreurLancement> Erreurs, IReadOnlyList<SectionJournal> Sections,
     IReadOnlyList<TotalCompte> Comptes, bool Tronque, string Societe, bool Regeneration, string? Refus = null)
 {
-    public IEnumerable<FacturePreparee> Factures => Sections.SelectMany(s => s.Lignes).Select(l => new FacturePreparee(l.Numero, l.Date, l.Ttc));
+    // Factures du lot à écrire (sans les écartées)
+    public IEnumerable<FacturePreparee> Factures => Sections.SelectMany(s => s.Lignes).Where(l => !l.Ecartee)
+        .Select(l => new FacturePreparee(l.Numero, l.Date, l.Ttc));
+    public int NombreEcartees => Sections.Sum(s => s.Lignes.Count(l => l.Ecartee));
 
     public int NombreFactures => Sections.Sum(s => s.Lignes.Count);
-    public int NombreAnomalies => Sections.Sum(s => s.Lignes.Count(l => l.Anomalies.Count > 0));
+    public int NombreAnomalies => Sections.Sum(s => s.Lignes.Count(l => l.Anomalies.Count > 0 && !l.Ecartee));
 }

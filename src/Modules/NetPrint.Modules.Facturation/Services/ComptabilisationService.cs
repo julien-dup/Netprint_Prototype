@@ -26,11 +26,12 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
             await ProfilAutoriseAsync(ct);
             return new JournalPartiel([erreur], [], [], false, "", criteres.Regeneration);
         }
-        var (u, lu, pieces) = await LireAsync(criteres, ct);
+        var (u, lu, pieces, etats) = await LireAsync(criteres, ct);
         var nom = await societes.LireNomAsync(u.Societe, ct) ?? $"Société {u.Societe}";
         var journal = JournalComptable.Construire([.. pieces.Select(p => (p.Facture, p.Piece, p.SocieteComptable))], u.Societe, nom,
-            criteres.Regeneration, lu.Tronque);
-        return journal with { Refus = Refus(criteres, lu.Societe, pieces, lu.Tronque) };
+            criteres.Regeneration, lu.Tronque, etats);
+        var lot = Lot(pieces, etats, criteres.Regeneration);
+        return journal with { Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque) };
     }
 
     public async Task<DocumentGenere> EditerJournalAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
@@ -46,22 +47,32 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         CancellationToken ct = default)
     {
         if (Controler(criteres) is { } erreur) throw new RegleMetierException(erreur.Message);
-        var (u, lu, pieces) = await LireAsync(criteres, ct, ecriture: true);
-        if ((Refus(criteres, lu.Societe, pieces, lu.Tronque) ?? Changees(pieces, preparees)) is { } refus) throw new RegleMetierException(refus);
-        var ecrites = await donnees.EcrireAsync(u.Societe, pieces, DateTime.Now, ct);
-        return new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), pieces.Sum(p => p.Piece.Debit));
+        var (u, lu, pieces, etats) = await LireAsync(criteres, ct, ecriture: true);
+        var lot = Lot(pieces, etats, criteres.Regeneration);
+        if ((Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque) ?? Changees(lot, preparees)) is { } refus)
+            throw new RegleMetierException(refus);
+        var ecrites = await donnees.EcrireAsync(u.Societe, lot, criteres.Regeneration, DateTime.Now, ct);
+        return new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), lot.Sum(p => p.Piece.Debit), ecrites.Count(e => e.Remplacee));
     }
 
-    // Droit (FAC210 ; pour écrire, option MAJ en plus), puis factures choisies et leurs écritures calculées
+    // Factures à écrire : sans celles dont la pièce est déjà en comptabilité (intégrée, ou dans le sas hors regénération)
+    public static List<PieceAEcrire> Lot(IReadOnlyList<PieceAEcrire> pieces,
+        IReadOnlyDictionary<(int Numero, DateOnly Date), EtatEnComptabilite> etats, bool regeneration) =>
+        [.. pieces.Where(p => !JournalComptable.Ecartee(etats.GetValueOrDefault((p.Facture.Numero, p.Facture.Date)), regeneration))];
+
+    // Droit (FAC210 ; pour écrire, option MAJ en plus), puis factures choisies, leurs écritures calculées et l'état de leur pièce en
+    // comptabilité (comptabilité intégrée seulement)
     private async Task<(UtilisateurConnecte U, (SocieteComptabilisation Societe, List<FactureAComptabiliser> Factures, bool Tronque) Lu,
-        List<PieceAEcrire> Pieces)> LireAsync(CriteresComptabilisation criteres, CancellationToken ct, bool ecriture = false)
+        List<PieceAEcrire> Pieces, Dictionary<(int Numero, DateOnly Date), EtatEnComptabilite> Etats)> LireAsync(CriteresComptabilisation criteres,
+        CancellationToken ct, bool ecriture = false)
     {
         var u = await ProfilAutoriseAsync(ct, ecriture);
         var lu = await donnees.LireAsync(u.Societe, Selection(criteres), Maxi, ct)
                  ?? throw new RegleMetierException($"La société {u.Societe} n'a pas de paramètres de facturation (FAC010).");
         var pieces = lu.Factures.Select(f => new PieceAEcrire(f.Entete, f.SocieteComptable,
             EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Societe.Parametres))).ToList();
-        return (u, lu, pieces);
+        var etats = lu.Societe.Type == ComptaIntegree && pieces.Count > 0 ? await donnees.EtatsAsync(pieces, ct) : [];
+        return (u, lu, pieces, etats);
     }
 
     private async Task<UtilisateurConnecte> ProfilAutoriseAsync(CancellationToken ct, bool ecriture = false)
@@ -77,14 +88,14 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
     // viendront ensuite
     public const int ComptaIntegree = 15;
 
-    // Raison pour laquelle le lot ne peut pas être comptabilisé (tout ou rien), null s'il peut l'être
-    public static string? Refus(CriteresComptabilisation criteres, SocieteComptabilisation societe, IReadOnlyList<PieceAEcrire> pieces, bool tronque)
+    // Raison pour laquelle le lot (factures non écartées) ne peut pas être comptabilisé (tout ou rien), null s'il peut l'être
+    public static string? Refus(SocieteComptabilisation societe, IReadOnlyList<PieceAEcrire> pieces, int ecartees, bool tronque)
     {
-        if (criteres.Regeneration) return "La regénération des écritures n'est pas encore disponible.";
         if (societe.Type != ComptaIntegree)
             return $"La comptabilisation de cette société (type {societe.Type} dans les paramètres de facturation) n'est pas encore reprise.";
         if (tronque) return $"Plus de {Maxi} factures : affinez les critères.";
-        if (pieces.Count == 0) return "Aucune facture à comptabiliser avec ces critères.";
+        if (pieces.Count == 0)
+            return ecartees > 0 ? "Les factures choisies sont toutes déjà en comptabilité." : "Aucune facture à comptabiliser avec ces critères.";
         var anomalies = pieces.Count(p => !p.Piece.Comptabilisable);
         if (anomalies > 0)
             return $"{anomalies} facture{(anomalies > 1 ? "s ont" : " a")} une anomalie : corrigez-la ou écartez-la avec les critères.";

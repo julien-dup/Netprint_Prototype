@@ -45,7 +45,8 @@ internal sealed class DocumentJournalPartiel(JournalPartiel journal, string crit
             {
                 g.Item().AlignRight().Text(criteres);
                 g.Item().AlignRight().Text($"{journal.NombreFactures} facture(s) et avoir(s)"
-                    + (journal.NombreAnomalies > 0 ? $" · {journal.NombreAnomalies} non comptabilisable(s)" : "")).FontColor(Couleurs.Discret);
+                    + (journal.NombreAnomalies > 0 ? $" · {journal.NombreAnomalies} non comptabilisable(s)" : "")
+                    + (journal.NombreEcartees > 0 ? $" · {journal.NombreEcartees} écartée(s), déjà en comptabilité (C)" : "")).FontColor(Couleurs.Discret);
             });
         });
         if (journal.Tronque)
@@ -73,7 +74,7 @@ internal sealed class DocumentJournalPartiel(JournalPartiel journal, string crit
                     t.Span($"  ({s.Lignes.Count})").FontColor(Couleurs.Discret);
                 });
                 bloc.Item().Element(x => Factures(x, s));
-                var anomalies = s.Lignes.Where(l => l.Anomalies.Count > 0).ToList();
+                var anomalies = s.Lignes.Where(l => l.Anomalies.Count > 0 && !l.Ecartee).ToList();
                 if (anomalies.Count > 0)
                     bloc.Item().PaddingTop(3).Background(Colors.Red.Lighten5).Padding(4).Column(a =>
                     {
@@ -81,10 +82,11 @@ internal sealed class DocumentJournalPartiel(JournalPartiel journal, string crit
                         foreach (var l in anomalies)
                             a.Item().Text($"N° {l.Numero} : {string.Join(" ; ", l.Anomalies)}").FontColor(Colors.Red.Darken3);
                     });
-                bloc.Item().PaddingTop(4).Element(x => Comptes(x, s.Comptes, anomalies.Count > 0 ? "Comptes utilisés (factures comptabilisables)" : "Comptes utilisés"));
+                var exclues = anomalies.Count > 0 || s.Lignes.Any(l => l.Ecartee);
+                bloc.Item().PaddingTop(4).Element(x => Comptes(x, s.Comptes, exclues ? "Comptes utilisés (factures comptabilisables)" : "Comptes utilisés"));
             });
         col.Item().PaddingTop(6).Element(x => Comptes(x, journal.Comptes,
-            journal.NombreAnomalies > 0 ? "Récapitulatif général (factures comptabilisables)" : "Récapitulatif général des comptes"));
+            journal.NombreAnomalies + journal.NombreEcartees > 0 ? "Récapitulatif général (factures comptabilisables)" : "Récapitulatif général des comptes"));
     });
 
     private static void Factures(IContainer c, SectionJournal s) => c.Table(t =>
@@ -108,7 +110,12 @@ internal sealed class DocumentJournalPartiel(JournalPartiel journal, string crit
             var ko = l.Anomalies.Count > 0;
             IContainer Cel() => t.Cell().PaddingVertical(1);
             Cel().Text($"{l.Date.Day:00}");
-            Cel().Text(t2 => { t2.Span($"{l.Numero}"); if (ko) t2.Span(" (!)").Bold().FontColor(Colors.Red.Darken2); });
+            Cel().Text(t2 =>
+            {
+                t2.Span($"{l.Numero}");
+                if (l.Ecartee) t2.Span(" (C)").Bold().FontColor(Colors.Orange.Darken3);
+                else if (ko) t2.Span(" (!)").Bold().FontColor(Colors.Red.Darken2);
+            });
             Cel().Text(l.Client);
             Cel().Text(l.Nom).ClampLines(1);
             foreach (var m in new[] { l.Ht, l.PortTaxable, l.PortExonere, l.Escompte, l.Base, l.Tva, l.Ttc })
