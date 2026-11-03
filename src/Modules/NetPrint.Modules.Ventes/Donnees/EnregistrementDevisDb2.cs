@@ -44,7 +44,48 @@ internal sealed record EcritureLigne(
     decimal[]? Reponses, decimal? TauxMachine, decimal? TauxMainOeuvre,
     decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur);
 
-internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureElement> Elements, IReadOnlyList<EcritureLigne> Lignes);
+// Livraison D50001 (lots S3b-1) : port recalculé, adresse et critères saisis ; Rrn = n° d'enregistrement relatif dans le
+// devis source, 0 = livraison ajoutée par la saisie
+internal sealed record EcritureLivraison(long Rrn, int Transporteur, string UnitePrix, decimal MontantPort, decimal MontantPortMillePlus,
+    decimal PoidsALivrer, decimal PoidsPayantPour)
+{
+    public int Priorite { get; init; }
+    public decimal Quantite { get; init; }
+    public string Departement { get; init; } = "";
+    public int Bareme { get; init; }
+    public string FormeJuridique { get; init; } = "";
+    public string RaisonSociale { get; init; } = "";
+    public string Rue1 { get; init; } = "";
+    public string Rue2 { get; init; } = "";
+    public string CodePostal { get; init; } = "";
+    public string Ville { get; init; } = "";
+    public string Observation1 { get; init; } = "";
+    public string Observation2 { get; init; } = "";
+    public string Observation3 { get; init; } = "";
+
+    // Colonnes D50001 écrites, avec leur valeur (blanc pour une zone caractère vide)
+    public IReadOnlyList<(string Colonne, object? Valeur)> Colonnes() =>
+    [
+        ("DEPRIO", Priorite), ("DEQTEL", Quantite), ("DEDEP", Blanc(Departement)), ("DEBART", Bareme), ("DETRSA", Transporteur),
+        ("DEFJ", Blanc(FormeJuridique)), ("DERS", Blanc(RaisonSociale)), ("DERUE1", Blanc(Rue1)), ("DERUE2", Blanc(Rue2)),
+        ("DEPOST", Blanc(CodePostal)), ("DEVILL", Blanc(Ville)), ("DECOMM", Blanc(Observation1)), ("DECOM2", Blanc(Observation2)),
+        ("DECOM3", Blanc(Observation3)), ("DEUNPX", Blanc(UnitePrix)), ("DEMTP1", MontantPort), ("DEMTPM", MontantPortMillePlus),
+        ("DEPDSL", PoidsALivrer), ("DEPDPP", PoidsPayantPour),
+    ];
+
+    private static string Blanc(string v) => v.Trim() == "" ? " " : v.Trim();
+}
+
+// Conditions de livraison et quantité du devis (D5000F), lot S3b-1b
+internal sealed record EcritureEnteteLivraison(int Quantite, string Enlevement, string TypePort, int Transporteur, int Lieux,
+    string TypeAdresse, int Fractions, int Espacement, string Facturation);
+
+internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureElement> Elements, IReadOnlyList<EcritureLigne> Lignes,
+    IReadOnlyList<EcritureLivraison>? Livraisons = null)
+{
+    public EcritureEnteteLivraison? Entete { get; init; }
+    public IReadOnlyList<long> LivraisonsSupprimees { get; init; } = [];
+}
 
 internal enum IssueEnregistrement { Enregistre, ModifieAilleurs, VerrouPerdu, LigneIntrouvable }
 
@@ -131,12 +172,14 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
     private const string ColonnesElement =
         "RELMT, DDQTEE, DDIDEM, DDPOSE, DDPAGE, DDCRO, DDCVO, DDCBAS, DDVIR, DDPQDF, DDCLDF, DDLRFF, DDHAFF, DD3CFF, DDLRFT, DDHAFT, " +
         "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP";
+    private const string ColonnesLivraison =
+        "RRN(a), DEPRIO, DEBART, DEDEP, DETRSA, DEQTEL, DEPDSL, DEUNPX, DEMTP1, DEMTPM, DEPDPP";
     private const string ColonnesLigne =
         "RELMT, DDLIG, DDNBR, DDTPS, DDCADH, DDQTED, DDDIV, DDRES1, DDRES2, DDRES3, DDRES4, DDRES5, DDPRMA, DDPRMO, " +
         "DDBASE, DDRSQT, DDRSMP, DDVALO";
 
     // SHA-256 des colonnes que l'enregistrement lit ou écrit, dans un ordre stable
-    private async Task<string> EmpreinteAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis cle, CancellationToken ct)
+    internal async Task<string> EmpreinteAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis cle, CancellationToken ct)
     {
         var b = Bib;
         var texte = new StringBuilder();
@@ -145,6 +188,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      $"SELECT {ColonnesEntete} FROM {b}.D5000F WHERE {CleDevisSql}",
                      $"SELECT {ColonnesElement} FROM {b}.D60001 WHERE {CleDevisSql} ORDER BY RELMT",
                      $"SELECT {ColonnesLigne} FROM {b}.D60002 WHERE {CleDevisSql} ORDER BY RELMT, DDLIG",
+                     $"SELECT {ColonnesLivraison} FROM {b}.D50001 a WHERE {CleDevisSql} ORDER BY RRN(a)",
                  })
         {
             await using var cmd = Commande(cnx, tx, sql, Cle(societe, cle));
@@ -166,7 +210,6 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
         EcritureDevis ecriture, CancellationToken ct = default)
     {
         var b = Bib;
-        var devis = Cle(societe, cle);
         await using var cnx = await OuvrirAsync(ct);
         using var tx = cnx.BeginTransaction(IsolationLevel.ReadCommitted);
 
@@ -182,7 +225,31 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
             return IssueEnregistrement.ModifieAilleurs;
         }
 
-        // 2. En-tête : montants du pied et poids papier (la quantité DEQTED n'est pas modifiable au lot S4a)
+        // 2 à 4. Écriture des colonnes modifiées et des résultats
+        if (!await AppliquerAsync(cnx, tx, societe, cle, ecriture, ct))
+        {
+            tx.Rollback();
+            return IssueEnregistrement.LigneIntrouvable;
+        }
+
+        tx.Commit();
+
+        // 5. Saisie terminée : libération du verrou (hors transaction, PRTLCK n'est pas forcément journalisé)
+        await using (var cmd = Commande(cnx, null, $"DELETE FROM {b}.PRTLCK WHERE PLFIC = ? AND PLCLE = ? AND PLPROF = ?",
+                         FichierVerrou, CleVerrou(societe, cle), profil.Trim().ToUpperInvariant()))
+            await cmd.ExecuteNonQueryAsync(ct);
+        return IssueEnregistrement.Enregistre;
+    }
+
+    // UPDATE ciblé des colonnes modifiables et des résultats du calcul (lots S4a et S4b : aussi sur une nouvelle version ou
+    // une copie, juste après la recopie des lignes, dans la même transaction). false si une ligne attendue est absente.
+    // livraisonsParRrn : false pour une nouvelle version (ses livraisons sont écrites à la recopie, CreationDevisDb2)
+    internal async Task<bool> AppliquerAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis cle,
+        EcritureDevis ecriture, CancellationToken ct, bool livraisonsParRrn = true)
+    {
+        var b = Bib;
+        var devis = Cle(societe, cle);
+        // 2. En-tête : montants du pied et poids papier (DEQTED n'est pas modifiable : livraisons)
         var p = ecriture.Pied;
         if (!await ExecuterAsync(cnx, tx, $"""
                 UPDATE {b}.D5000F SET DEPRA = ?, DEMFG = ?, DEMCO = ?, DEMES = ?, DEMRI = ?, DEMCR = ?, DEMFF = ?, DEMFS = ?,
@@ -192,7 +259,16 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 [p.Pra, p.FraisGeneraux, p.Commission, p.Escompte, p.Ristourne, p.MajorationReglement, p.FraisFinanciers,
                  p.FraisStockage, p.FraisAdministratifs, p.FraisManutention, p.PrixRevient, p.PvMini, p.PvConseille, p.PoidsPapier,
                  .. devis], ct))
-            return Abandon(tx);
+            return false;
+
+        // 2 bis. Quantité et conditions de livraison (lot S3b-1b)
+        if (ecriture.Entete is { } en && !await ExecuterAsync(cnx, tx, $"""
+                UPDATE {b}.D5000F SET DEQTED = ?, DECLAL = ?, DEPORT = ?, DETRS = ?, DELIEU = ?, DEFAC = ?, DEFRAC = ?, DEMOIS = ?, DEFATL = ?
+                WHERE {CleDevisSql}
+                """,
+                [en.Quantite, Blanc(en.Enlevement), Blanc(en.TypePort), en.Transporteur, en.Lieux, Blanc(en.TypeAdresse), en.Fractions,
+                 en.Espacement, Blanc(en.Facturation), .. devis], ct))
+            return false;
 
         // 3. Éléments : données saisies et quantités calculées (CALNTR)
         foreach (var e in ecriture.Elements)
@@ -206,7 +282,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      e.VersoIdentique == "" ? " " : e.VersoIdentique, e.PlaquesDifferentes, e.CouleursDifferentes,
                      e.LargeurFini, e.HauteurFini, e.Cote3Fini, e.LargeurTirage, e.HauteurTirage, e.GacheVariable,
                      e.Tours, e.ToursGacheFixe, e.ToursMillePlus, e.Metrage, e.PoidsPapier, .. devis, e.Element], ct))
-                return Abandon(tx);
+                return false;
 
         // 4. Lignes : boîtes, réponses, taux et résultats
         foreach (var l in ecriture.Lignes)
@@ -231,26 +307,35 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
             if (!await ExecuterAsync(cnx, tx,
                     $"UPDATE {b}.D60002 SET {string.Join(", ", colonnes)} WHERE {CleDevisSql} AND RELMT = ? AND DDLIG = ?",
                     [.. valeurs, .. devis, l.Element, l.Ligne], ct))
-                return Abandon(tx);
+                return false;
         }
 
-        tx.Commit();
-
-        // 5. Saisie terminée : libération du verrou (hors transaction, PRTLCK n'est pas forcément journalisé)
-        await using (var cmd = Commande(cnx, null, $"DELETE FROM {b}.PRTLCK WHERE PLFIC = ? AND PLCLE = ? AND PLPROF = ?",
-                         FichierVerrou, CleVerrou(societe, cle), profil.Trim().ToUpperInvariant()))
-            await cmd.ExecuteNonQueryAsync(ct);
-        return IssueEnregistrement.Enregistre;
+        // 5. Livraisons D50001 (enregistrement repéré par son n° relatif) : suppression, mise à jour, ajout
+        if (livraisonsParRrn)
+        {
+            foreach (var rrn in ecriture.LivraisonsSupprimees)
+                if (!await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.D50001 a WHERE {CleDevisSql} AND RRN(a) = ?", [.. devis, rrn], ct))
+                    return false;
+            foreach (var l in ecriture.Livraisons ?? [])
+            {
+                var cols = l.Colonnes();
+                var ok = l.Rrn != 0
+                    ? await ExecuterAsync(cnx, tx,
+                        $"UPDATE {b}.D50001 a SET {string.Join(", ", cols.Select(c => $"{c.Colonne} = ?"))} WHERE {CleDevisSql} AND RRN(a) = ?",
+                        [.. cols.Select(c => c.Valeur), .. devis, l.Rrn], ct)
+                    : await ExecuterAsync(cnx, tx,
+                        $"INSERT INTO {b}.D50001 (RSOC, RCOUT, RDEV, RVERS, RHYPO, {string.Join(", ", cols.Select(c => c.Colonne))}) VALUES (?, ?, ?, ?, ?, {string.Join(", ", cols.Select(_ => "?"))})",
+                        [.. devis, .. cols.Select(c => c.Valeur)], ct);
+                if (!ok) return false;
+            }
+        }
+        return true;
     }
 
-    private static IssueEnregistrement Abandon(OdbcTransaction tx)
-    {
-        tx.Rollback();
-        return IssueEnregistrement.LigneIntrouvable;
-    }
+    private static string Blanc(string v) => v.Trim() == "" ? " " : v.Trim();
 
     // true si exactement une ligne a été mise à jour
-    private static async Task<bool> ExecuterAsync(OdbcConnection cnx, OdbcTransaction tx, string sql, object?[] valeurs, CancellationToken ct)
+    private static async Task<bool> ExecuterAsync(OdbcConnection cnx, OdbcTransaction? tx, string sql, object?[] valeurs, CancellationToken ct)
     {
         await using var cmd = Commande(cnx, tx, sql, valeurs);
         return await cmd.ExecuteNonQueryAsync(ct) == 1;

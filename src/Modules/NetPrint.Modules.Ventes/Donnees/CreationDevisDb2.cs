@@ -10,6 +10,10 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // =====================================================================
 // Nouvelle version et copie d'un devis (lot S4b), d'après DEV100 (SPCHVE, SPCHCO / FCHCO, SPSOR).
 //
+// Création à l'ENREGISTREMENT de la saisie, comme DEV100 (n° provisoire pendant la saisie, écriture dans SPSOR) : la
+// recopie, puis l'écriture des valeurs saisies (EnregistrementDevisDb2.AppliquerAsync), dans la même transaction, si le
+// devis source n'a pas changé depuis l'ouverture (empreinte). Abandon de la saisie = rien n'est créé.
+//
 // DEV100 recharge le devis en mémoire puis le réécrit sous la nouvelle clé. Ici, les lignes de chaque table sont
 // recopiées par INSERT … SELECT, la liste des colonnes étant lue dans QSYS2.SYSCOLUMNS : aucune colonne n'est perdue,
 // même celles que le prototype ne charge pas. Seule l'hypothèse ouverte est recopiée, et devient l'hypothèse 1 ;
@@ -20,8 +24,8 @@ namespace NetPrint.Modules.Ventes.Donnees;
 //   date de prix (DEDTPA / M / J) ; DEPROF = profil (création).
 // Copie vers le même client ou prospect (SPCHCO, décision de Julien) : n° pris dans AA00082 (table 'ND', 'DT' pour un
 //   devis type, comme getnum de AXISRV), version 0, hypothèse 1 ; en plus des remises à zéro de la version, FCHCO
-//   efface les honoraires (DENMHO, DETXHO, DEMTHO) et le dossier (DEDOSP, DECLEP). Livraisons (D50001) NON recopiées
-//   (DEV100 les reconstruit depuis l'adresse du client : onglet Livraison, lot S3b). Prospect : AX00F.DNBDEV + 1.
+//   efface les honoraires (DENMHO, DETXHO, DEMTHO) et le dossier (DEDOSP, DECLEP). Livraisons (D50001) non recopiées
+//   (DEV100 les reconstruit) : ce sont celles saisies dans l'onglet Livraison (lot S3b-1b). Prospect : AX00F.DNBDEV + 1.
 //   ÉCARTS : DEV100 reprend le représentant, la monnaie, le contact par défaut et les règles de livraison du type de
 //   produit dans les fiches actuelles ; ici, ceux du devis d'origine sont conservés (même client).
 // Non recopiés (rattachés au n° de devis, pas à la version) : échec D50006, documents D50008, tags D50010.
@@ -29,7 +33,7 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // Transaction si toutes les tables sont journalisées ; sinon, en cas d'échec, les lignes déjà écrites sous la
 // nouvelle clé sont supprimées (la clé vient d'être réservée par l'insertion dans D5000F, faite en premier).
 // =====================================================================
-internal sealed class CreationDevisDb2(IConfiguration config)
+internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevisDb2 enregistrement)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -42,27 +46,42 @@ internal sealed class CreationDevisDb2(IConfiguration config)
     private static readonly ConcurrentDictionary<string, string> types = new();     // « BIB.TABLE.COLONNE » → type SQL
     private static bool? journalisees;
 
-    public async Task<CleDevis?> CreerVersionAsync(int societe, CleDevis source, string profil, CancellationToken ct = default)
+    // Version qui sera créée (dernière + 1), affichée pendant la saisie ; null si les 9 versions existent
+    public async Task<int?> ProchaineVersionAsync(int societe, CleDevis source, CancellationToken ct = default)
     {
         await using var cnx = await OuvrirAsync(ct);
-        var max = await ScalaireAsync(cnx, null,
-            $"SELECT MAX(RVERS) FROM {Bib}.D5000F WHERE RSOC = ? AND RCOUT = ? AND RDEV = ?", societe, source.TypeCout, source.Numero);
-        var version = (max is null or DBNull ? 0 : Convert.ToInt32(max)) + 1;
-        if (version > 9) throw new InvalidOperationException("Les 9 versions de ce devis existent déjà.");
-        var cible = new CleDevis(source.Numero, version, 1, source.TypeCout);
-        await CopierAsync(cnx, societe, source, cible, profil, copie: false, ct);
-        return cible;
+        var version = await DerniereVersionAsync(cnx, societe, source) + 1;
+        return version > 9 ? null : version;
     }
 
-    public async Task<CleDevis> CopierAsync(int societe, CleDevis source, string profil, int prospect, CancellationToken ct = default)
+    private async Task<int> DerniereVersionAsync(OdbcConnection cnx, int societe, CleDevis source)
+    {
+        var max = await ScalaireAsync(cnx, null,
+            $"SELECT MAX(RVERS) FROM {Bib}.D5000F WHERE RSOC = ? AND RCOUT = ? AND RDEV = ?", societe, source.TypeCout, source.Numero);
+        return max is null or DBNull ? 0 : Convert.ToInt32(max);
+    }
+
+    // Création à l'ENREGISTREMENT de la saisie (comme DEV100 : n° provisoire pendant la saisie, écriture dans SPSOR) :
+    // recopie du devis source sous la nouvelle clé, puis écriture des valeurs saisies, dans la même transaction.
+    // Le devis source doit être inchangé depuis l'ouverture (empreinte). La clé créée est renvoyée si tout est écrit.
+    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerAsync(int societe, CleDevis source, bool copie,
+        string profil, int prospect, string empreinteSource, EcritureDevis ecriture, CancellationToken ct = default)
     {
         await using var cnx = await OuvrirAsync(ct);
-        var numero = await NumeroSuivantAsync(cnx, societe, source.TypeCout, ct);
-        var cible = new CleDevis(numero, 0, 1, source.TypeCout);
-        await CopierAsync(cnx, societe, source, cible, profil, copie: true, ct);
-        if (prospect != 0)
+        CleDevis cible;
+        if (copie)
+            cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, source.TypeCout, ct), 0, 1, source.TypeCout);
+        else
+        {
+            var version = await DerniereVersionAsync(cnx, societe, source) + 1;
+            if (version > 9) throw new InvalidOperationException("Les 9 versions de ce devis existent déjà.");
+            cible = new CleDevis(source.Numero, version, 1, source.TypeCout);
+        }
+        var issue = await CopierAsync(cnx, societe, source, cible, profil, copie, empreinteSource, ecriture, ct);
+        if (issue != IssueEnregistrement.Enregistre) return (null, issue);
+        if (copie && prospect != 0)
             await ExecuterAsync(cnx, null, $"UPDATE {Bib}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
-        return cible;
+        return (cible, issue);
     }
 
     // n° suivant de AA00082 (comme getnum « D » : TNUM + 1), réservé par mise à jour conditionnelle (pas de transaction
@@ -87,8 +106,8 @@ internal sealed class CreationDevisDb2(IConfiguration config)
         throw new InvalidOperationException("Impossible d'obtenir un n° de devis libre.");
     }
 
-    private async Task CopierAsync(OdbcConnection cnx, int societe, CleDevis source, CleDevis cible, string profil, bool copie,
-        CancellationToken ct)
+    private async Task<IssueEnregistrement> CopierAsync(OdbcConnection cnx, int societe, CleDevis source, CleDevis cible,
+        string profil, bool copie, string empreinteSource, EcritureDevis ecriture, CancellationToken ct)
     {
         var b = Bib;
         if (await ScalaireAsync(cnx, null,
@@ -118,10 +137,23 @@ internal sealed class CreationDevisDb2(IConfiguration config)
         var cleReservee = false;
         try
         {
+            // Devis source inchangé depuis l'ouverture de la saisie (rien n'est encore écrit)
+            if (await enregistrement.EmpreinteAsync(cnx, tx, societe, source, ct) != empreinteSource)
+            {
+                tx?.Rollback();
+                return IssueEnregistrement.ModifieAilleurs;
+            }
+
             foreach (var table in Tables)
             {
-                if (copie && table == "D50001") continue;     // livraisons : reconstruites à la saisie (S3b)
                 var cols = colonnesTables[table];
+                if (table == "D50001")
+                {
+                    // Livraisons : celles de la saisie (lots S3b-1) ; nouvelle version : recopie des lignes gardées (colonnes
+                    // de décomposition comprises), zones saisies et port remplacés ; copie : lignes saisies seulement
+                    await CopierLivraisonsAsync(cnx, tx, societe, source, cible, cols, ecriture, copie, ct);
+                    continue;
+                }
                 if (!cols.Contains("RVERS")) continue;
                 var parHypothese = cols.Contains("RHYPO");
                 var valeurs = new List<object?>();
@@ -149,13 +181,62 @@ internal sealed class CreationDevisDb2(IConfiguration config)
                     cleReservee = true;
                 }
             }
+            // Valeurs saisies et résultats du calcul, sur la nouvelle clé
+            if (!await enregistrement.AppliquerAsync(cnx, tx, societe, cible, ecriture, ct, livraisonsParRrn: false))
+                throw new InvalidOperationException("Une ligne recopiée est introuvable : rien n'a été créé.");
+
             tx?.Commit();
+            return IssueEnregistrement.Enregistre;
         }
         catch
         {
             if (tx is not null) tx.Rollback();
             else if (cleReservee) await SupprimerAsync(cnx, societe, cible);
             throw;
+        }
+    }
+
+    // Livraisons D50001 d'une nouvelle version ou d'une copie (lots S3b-1)
+    private async Task CopierLivraisonsAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis source, CleDevis cible,
+        IReadOnlyList<string> cols, EcritureDevis ecriture, bool copie, CancellationToken ct)
+    {
+        var b = Bib;
+        object?[] cleSource = [societe, source.TypeCout, source.Numero, source.Version, source.Hypothese];
+        var livraisons = ecriture.Livraisons ?? [];
+
+        // Lignes gardées du devis source (nouvelle version) : recopiées avec les zones saisies et le port recalculé
+        if (!copie)
+            foreach (var l in livraisons.Where(x => x.Rrn != 0))
+            {
+                var remplacements = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["RDEV"] = cible.Numero, ["RVERS"] = cible.Version, ["RHYPO"] = cible.Hypothese,
+                };
+                foreach (var (colonne, valeur) in l.Colonnes()) remplacements[colonne] = valeur;
+                var valeurs = new List<object?>();
+                var select = string.Join(", ", cols.Select(c =>
+                {
+                    if (!remplacements.TryGetValue(c, out var v)) return c;
+                    valeurs.Add(v);
+                    return Marqueur("D50001", c);
+                }));
+                valeurs.AddRange(cleSource);
+                valeurs.Add(l.Rrn);
+                if (await ExecuterAsync(cnx, tx, $"""
+                        INSERT INTO {b}.D50001 ({string.Join(", ", cols)})
+                        SELECT {select} FROM {b}.D50001 a
+                        WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? AND RHYPO = ? AND RRN(a) = ?
+                        """, ct, [.. valeurs]) != 1)
+                    throw new InvalidOperationException("Une livraison du devis source est introuvable : rien n'a été créé.");
+            }
+
+        // Lignes ajoutées par la saisie (toutes, pour une copie)
+        foreach (var l in livraisons.Where(x => copie || x.Rrn == 0))
+        {
+            var c = l.Colonnes();
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.D50001 (RSOC, RCOUT, RDEV, RVERS, RHYPO, {string.Join(", ", c.Select(x => x.Colonne))}) VALUES (?, ?, ?, ?, ?, {string.Join(", ", c.Select(_ => "?"))})",
+                ct, [societe, cible.TypeCout, cible.Numero, cible.Version, cible.Hypothese, .. c.Select(x => x.Valeur)]);
         }
     }
 

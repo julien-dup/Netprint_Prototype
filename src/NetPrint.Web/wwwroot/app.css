@@ -848,3 +848,12 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .saisie-devis-page .zone-defilement { max-height: 60vh; }
 .badge-saisie { background: var(--accent-clair); color: var(--accent-fonce); border: 1px solid var(--accent); border-radius: var(--rayon); padding: 1px 8px; font-size: 12px; font-weight: 600; }
 .alerte-verrou { margin: 0; padding: 6px 10px; background: var(--orange-clair); border: 1px solid var(--orange); border-radius: var(--rayon); }
+
+/* ===== Saisie du devis : onglet Livraison (lot S3b-1b) ===== */
+.onglets button.avec-erreur { color: var(--danger); }
+.erreurs-livraison { margin: 0; padding: 6px 10px 6px 26px; background: var(--danger-clair); border: 1px solid var(--danger); border-radius: var(--rayon); color: var(--danger); font-size: 12.5px; }
+.tableau-livraisons input, .tableau-livraisons select { width: 100%; min-width: 60px; }
+.tableau-livraisons input.saisie-court { width: 56px; min-width: 0; }
+.tableau-livraisons input.saisie-boite { width: 90px; text-align: right; }
+.tableau-livraisons td { vertical-align: top; }
+.tableau-livraisons tr.ligne-modifiee td { background: var(--jaune-clair); }

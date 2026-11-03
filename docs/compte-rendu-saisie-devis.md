@@ -556,3 +556,74 @@ Copier vers le **même client** ; livraisons **comme DEV100**, donc reportées �
 **Écarts restants (copie)** : représentant, monnaie, contact et règles de livraison du type de produit gardés du devis d'origine (DEV100 les reprend des fiches actuelles) ; colonnes de PV remis en euros (`F5PVRA`, `F5PVRMA` de DEV100) non remises à zéro : leur nom DB2 reste à confirmer ; pas d'appel à l'audit (`typeevt CR`) ni à DEV104.
 
 **À tester** : (1) Saisie > Nouvelle version sur un devis non commandé → la saisie de la version suivante s'ouvre, enregistrable ; la fiche montre la nouvelle version, avec ses livraisons ; (2) même chose sur un devis en commande → refus ; Modifier → « Simulation » ; (3) Copier → nouveau n° (vérifier AA00082 'ND' incrémenté), version 0, sans livraison, saisie non enregistrable ; (4) la 10e version est refusée.
+
+### 15.4 Correction après essai (03/11/2026) : création à l'enregistrement
+Constat de Julien : « Nouvelle version » créait la version dès le Valider de la fenêtre Saisie. DEV100 n'attribue qu'un n° provisoire (SPCHVE) et n'écrit qu'à la sauvegarde (SPSOR) ; un abandon ne crée rien. Décision : **création à l'enregistrement**.
+- La fenêtre Saisie ouvre la saisie **provisoire** : `…/saisie?mode=version` ou `?mode=copie` (titre « Nouvelle version 1 du devis 15452 (à créer) », « Copie du devis … (n° attribué à l'enregistrement) »). Pas de verrou PRTLCK sur le devis source (non modifié ; DEV100 le lit sans le bloquer). Version : refus en commande et au-delà de 9 dès l'ouverture.
+- Bouton « Créer la version » / « Créer la copie » : `CreationDevisDb2.CreerAsync` vérifie l'empreinte du devis source, le recopie sous la nouvelle clé (n° de version recalculé, ou n° AA00082 pris à ce moment), puis applique les valeurs saisies (`EnregistrementDevisDb2.AppliquerAsync`, extrait de l'enregistrement S4a) : une seule transaction. Retour sans créer : rien n'est écrit.
+- Une version ou une copie peut être créée sans modification. La copie reste sans livraison ; sa modification ultérieure attendra l'onglet Livraison.
+- Fenêtre Saisie : retour aux raccourcis de la maquette (double-clic, Entrée), puisqu'elle n'écrit plus rien.
+
+## 16. Renommage et analyse du lot S3b (03/11/2026)
+
+**Renommage** : l'application « Consultation devis » s'appelle désormais **« Devis »** (nom du module, titre de la page de liste, README, décisions, déploiement).
+
+### 16.1 Périmètre S3b (spécifications Devis2017 003, 004, 006, 008, 009 et DEV100)
+| Onglet | Contenu | Effet sur le calcul |
+|---|---|---|
+| **En-tête** | désignations, catégorie, quantité, format fini (+ 3e côté, code hauteur selon le type de produit), gâche %, représentant (B000F) et commission, contact, fabricant (AI00F), norme (NOR010F), adresse d'offre (A500F), quantité juste, dossier | quantité, format, gâche, catégorie : oui ; le reste : non |
+| **Livraison** | enlèvement / à livrer, port (dû, avancé, franco), transporteur (B200F), nombre de lieux, fractions, espacement, facturation (D5000F) ; **lignes de livraison D50001** reconstruites selon le mode (SPCHAL : adresses du client, adresse par défaut, routeur) | **port V(29)** : recalculé par SPCLAD / SPCPOR (barème transporteurs B300F / B400F, moins cher si transporteur non imposé) |
+| **Hypothèses** | création d'hypothèses de quantité (1 à 9, max + 1), automatique (jusqu'à 5 quantités) ou manuelle | nouvelle quantité : recalcul complet |
+| **Récap** | prix remis (unité de vente, prix unitaire ↔ prix total DEPVR, date DEDTPA/M/J) ; pied déjà calculé | non (prix remis) |
+
+### 16.2 Point important trouvé dans DEV100 (concerne aussi S4a)
+Dans le pied (FPIED), DEV100 **recalcule le port** des livraisons (SPCLAD) quand le livraison est « à livrer » (DECLAL = 'A') et que le **poids à transporter** (R(5), arrondi au kg) a changé, ce qui arrive dès qu'une quantité, des poses, un format ou le papier changent. En port franco, le montant de port (D50001.DEMTP1) entre dans le PRA. Le prototype garde aujourd'hui le port enregistré : après une modification qui change le poids, son PRA peut différer de celui que DEV100 aurait calculé.
+
+### 16.3 Proposition de découpage
+1. **S3b-1 Livraison et port** : onglet Livraison, lignes D50001 (SPCHAL), port SPCLAD / SPCPOR (~300 lignes RPG) ; débloque la modification de la quantité, l'enregistrement des copies et corrige le point 16.2.
+2. **S3b-2 En-tête** : champs et recherches ; quantité et format avec recalcul et livraisons.
+3. **S3b-3 Récap et hypothèses** : prix remis ; hypothèses (même mécanisme que la nouvelle version).
+
+### 16.4 Décisions de Julien et lot S3b-1a livré : recalcul du port (à compiler)
+Réponses : **Livraison et port d'abord** ; d'ici là, **recalculer le port comme DEV100** (pas de blocage).
+
+**Port de DEV100** (`Moteur/CalculPort.cs`) :
+- **SPCLAD** : seulement pour un devis « à livrer » (DECLAL = 'A'), sinon V(29) = 0. Recalcul si le poids à transporter arrondi au kg diffère de DEPOIP enregistré (E2PDSP), sinon montants, transporteur et poids enregistrés gardés. Si le devis n'impose pas de transporteur (DETRS = 0), chaque livraison repart à la recherche du moins cher. Port **franco** seulement : en port dû ou avancé, montants à 0. Livraisons à quantité 0 ignorées.
+- **SPCPOR** : poids livré = R × quantité livrée / quantité devisée (/ fractions), au moins 1 kg ; tranche B300F (première ≥ poids) ; transporteur imposé (B400F) ou le moins cher (B400L1 actifs) ; option « payant pour » (AA0007.SOP12) : prix au poids de fin de tranche dans la tranche suivante, puis prix pour 3 tonnes ; transporteur actif (B200L1) sinon port 0 (anomalie 622) ; montant = poids / unité (K, C, T, F) × prix, + frais fixes MFRIMB, × fractions ; mille plus.
+- **SPRCTR** : prix du barème 1, 2 ou 3 de la livraison, le moins cher gardé.
+- Poids : R(5) = Σ poids papier sans gâche (R(2)) ; méthode de poids 1 (AA000Y.PGPRTR, 6e car.) : R(6) = Σ poids format ouvert, majoré du % des 7e-8e car.
+
+**Intégration** :
+- Référentiel : tranches, barèmes, transporteurs actifs, SOP12, PGPRTR (`ReferentielDevisDb2.ChargerPort`).
+- Chargement : livraisons D50001 avec leur n° d'enregistrement relatif (`RRN`), la clé (… + DEPRIO) n'étant pas unique.
+- `CalculDevis` : port recalculé dans le PRA ; DEPOIP = R(5) (comme E2PDSP de DEV100).
+- Enregistrement : DETRSA, DEUNPX, DEMTP1, DEMTPM, DEPDSL, DEPDPP réécrits par `RRN` ; empreinte élargie à D50001. Nouvelle version : livraisons recopiées une par une avec le port recalculé. Copie : pas de livraison, donc pas de port.
+- Page de saisie : tableau « Livraisons et port » (recalculé ou enregistré, poids à transporter).
+- Test `CalculPortDb2Tests` : port recalculé de force sur 20 devis récents franco, comparé à DEMTP1 (rapport `golden-master-Port.txt`). Un barème modifié depuis le devis donne un écart légitime.
+
+**Suite (S3b-1b)** : onglet Livraison (zones de livraison, lignes D50001 selon le mode, SPCHAL), modification de la quantité du devis.
+
+### 16.5 Mesure du port (03/11/2026)
+`CalculPortDb2Tests` : **20 livraisons sur 20 identiques à DEV100** (transporteur, poids livré, unité, port, mille plus), unités C et F, de 10 kg à 16,8 t. Les 20 cas ont un transporteur imposé : la recherche du moins cher et le « payant pour » ne sont couverts que par les tests unitaires `CalculPortTests` (barèmes fictifs, résultats calculés d'après le RPG).
+
+### 16.6 Lot S3b-1b livré : onglet Livraison (à compiler)
+**Analyse DEV100** (écrans DEV10002 et DEV10003, SPCTL3, SPSOR) :
+- DEFAC est le **type d'adresse de livraison** (F facturation, L livraison, R routeur, C combiné), et non une destination de facturation comme l'indiquait la spécification Devis2017 004 ; DEFATL : facture totale (1), à chaque livraison (2), multi-échéance (3).
+- Contrôles de l'écran 2 (devis « à livrer ») : port D/A/F (552), transporteur actif (1032), nombre de lieux (553), type d'adresse (575), routeur seulement si le client a un code routeur (62), fractions (556), espacement selon fractions et production stockée (603), facturation (574) ; plusieurs lieux avec « F » deviennent « C » ; enlèvement (E) : port, transporteur, lieux et type d'adresse effacés.
+- Contrôles des livraisons (lignes non vides avec quantité) : barème 1 à 3 (1077), département de la table DP (1276), nombre d'adresses = nombre de lieux (573), somme des quantités = quantité du devis (572).
+- Quantité du devis modifiée avec une adresse de facturation ou routeur : la première livraison suit (4082).
+- Enregistrement (SPSOR) : seules les livraisons d'un devis « à livrer » avec quantité, département et barème sont réécrites ; les autres lignes sont supprimées.
+
+**Livré** :
+- `Moteur/LivraisonDevis.cs` ; chargement complet des livraisons et du code routeur du client ; référentiel : transporteurs actifs (noms) et départements (AA00083 « DP »).
+- Session : livraisons modifiables (ajout, suppression), conditions de livraison, contrôles ci-dessus (raison de non-enregistrement), SMODIF du port (quantité, type d'adresse, lieux, fractions, critères d'une livraison), annulation.
+- Enregistrement : DEQTED et conditions de livraison (DECLAL, DEPORT, DETRS, DELIEU, DEFAC, DEFRAC, DEMOIS, DEFATL) ; D50001 : suppression, mise à jour et ajout par n° relatif. Nouvelle version : lignes gardées recopiées (colonnes de décomposition comprises) avec les zones saisies, lignes ajoutées insérées. **Copie : livraisons saisies dans l'onglet, la copie devient enregistrable.**
+- **La quantité du devis est désormais modifiable et enregistrable** (si les livraisons sont cohérentes).
+- Page : onglet **Livraison** (conditions, tableau des livraisons éditable avec poids et port recalculés, erreurs) ; tests `CalculPortTests`.
+
+**Reste (S3b-1c)** : rechargement des adresses depuis la fiche client selon le type d'adresse (SPCHAL : adresse par défaut, routeur, adresses de livraison, combiné) ; recherche dans le carnet d'adresses (A500F).
+
+### 16.7 Essais S3b-1b (03/11/2026)
+- Compilation : trois corrections Razor dans la page (nom de variable en double, guillemets doubles dans un attribut, boucles sur une ligne avec déconstruction).
+- Départements : DEV100 contrôle la zone dans AA0008L1, fichier logique sur **AA00080 à AA00083** (lignes actives, TTAG à blanc) ; le prototype ne lisait que AA00083, d'où « département 45 inconnu ». Corrigé.
+- **Essais de Julien concluants** : onglet Livraison, contrôles, quantité, enregistrement.

@@ -44,6 +44,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         Etape(r, "RubriquesImpression", () => ChargerRubriquesImpression(cnx, r));
         Etape(r, "TableauxCalcul", () => ChargerTableauxCalcul(cnx, r));
         Etape(r, "TableauxRubrique", () => ChargerTableauxRubrique(cnx, r));
+        Etape(r, "Port", () => ChargerPort(cnx, r));
         r.ChargeLe = DateTime.Now;
         return r;
     }
@@ -66,6 +67,70 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     {
         using var read = Lire(cnx, $"SELECT trim(SOP13) FROM {Bib}.AA0007 WHERE RSOC = ?", r.Societe);
         if (read.Read()) r.Sop13 = read.GetString(0);
+    }
+
+    // ---------- Port des livraisons (lot S3b-1, DEV100 SPCLAD / SPCPOR) ----------
+    private void ChargerPort(OdbcConnection cnx, ReferentielDevis r)
+    {
+        var b = Bib;
+        var tranches = new int[20];
+        using (var read = Lire(cnx, $"""
+                   SELECT TPCH1, TPCH2, TPCH3, TPCH4, TPCH5, TPCH6, TPCH7, TPCH8, TPCH9, TPCH10,
+                          TPCH11, TPCH12, TPCH13, TPCH14, TPCH15, TPCH16, TPCH17, TPCH18, TPCH19, TPCH20
+                   FROM {b}.B300F WHERE RSOC = ?
+                   """, r.Societe))
+            if (read.Read())
+                for (var i = 0; i < 20; i++) tranches[i] = read.GetInt32(i);
+
+        // Ordre des enregistrements : celui de la lecture séquentielle de DEV100 (B400L1, puis n° relatif)
+        var baremes = new List<BaremeTransport>();
+        using (var read = Lire(cnx, $"""
+                   SELECT RDEP, RTRANS, trim(RDPT), RTRANC, BTBAR1, BTBAR2, BTBAR3, trim(BTUNPX), BTTAG
+                   FROM {b}.B400F a WHERE RSOC = ?
+                   ORDER BY RDEP, RDPT, RTRANC, RRN(a)
+                   """, r.Societe))
+            while (read.Read())
+                baremes.Add(new BaremeTransport(read.GetInt32(0), read.GetInt32(1), read.GetString(2), read.GetInt32(3),
+                    read.GetDecimal(4), read.GetDecimal(5), read.GetDecimal(6), read.GetString(7), read.GetString(8).Trim() == ""));
+
+        // Transporteurs actifs (B200L1 : MTAG = ' ') et leurs frais fixes (MFRIMB)
+        var frais = new Dictionary<int, decimal>();
+        var noms = new Dictionary<int, string>();
+        using (var read = Lire(cnx, $"SELECT RTRANS, MFRIMB, trim(MNOM) FROM {b}.B200F WHERE RSOC = ? AND MTAG = ' ' ORDER BY RTRANS", r.Societe))
+            while (read.Read())
+            {
+                frais[read.GetInt32(0)] = read.GetDecimal(1);
+                noms[read.GetInt32(0)] = read.GetString(2);
+            }
+
+        // Départements / zones géographiques (anomalie 1276) : DEV100 lit AA0008L1 (RTABLE « DP »), fichier logique sur
+        // AA00080, AA00081, AA00082 et AA00083, lignes actives seulement (TTAG à blanc)
+        var zones = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var read = Lire(cnx, $"""
+                   SELECT trim(RARG), trim(TLIB1) FROM {b}.AA00080 WHERE RSOC = ? AND RTABLE = 'DP' AND TTAG = ' '
+                   UNION ALL SELECT trim(RARG), trim(TLIB1) FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'DP' AND TTAG = ' '
+                   UNION ALL SELECT trim(RARG), '' FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = 'DP' AND TTAG = ' '
+                   UNION ALL SELECT trim(RARG), trim(TLIB1) FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'DP' AND TTAG = ' '
+                   """, r.Societe, r.Societe, r.Societe, r.Societe))
+            while (read.Read()) zones.TryAdd(read.GetString(0), read.GetString(1));
+
+        bool payantPour = false;
+        using (var read = Lire(cnx, $"SELECT SOP12 FROM {b}.AA0007 WHERE RSOC = ?", r.Societe))
+            if (read.Read()) payantPour = read.GetString(0).Trim() == "O";
+
+        // AA000Y.PGPRTR : 6e caractère = méthode de poids (PGMETHP), 7e-8e = % de majoration du poids (PGPCMP)
+        char methode = ' ';
+        int majoration = 0;
+        bool majorationRenseignee = false;
+        using (var read = Lire(cnx, $"SELECT PGPRTR FROM {b}.AA000Y WHERE RSOC = ?", r.Societe))
+            if (read.Read())
+            {
+                var prtr = read.GetString(0).PadRight(10);
+                methode = prtr[5];
+                majorationRenseignee = prtr.Substring(6, 2) != "  ";
+                int.TryParse(prtr.Substring(6, 2).Trim(), out majoration);
+            }
+        r.Port = new ReferentielPort(tranches, baremes, frais, payantPour, methode, majoration, majorationRenseignee, noms, zones);
     }
 
     // ---------- ParametrageDevisRepository.LoadParametresGeneraux ----------
@@ -743,6 +808,8 @@ internal sealed class LecteurDb2(DbCommand commande, DbDataReader lecteur) : IDi
         lecteur.IsDBNull(i) ? string.Empty : Convert.ToString(lecteur.GetValue(i), CultureInfo.InvariantCulture) ?? string.Empty;
 
     public int GetInt32(int i) => lecteur.IsDBNull(i) ? 0 : Convert.ToInt32(lecteur.GetValue(i), CultureInfo.InvariantCulture);
+
+    public long GetInt64(int i) => lecteur.IsDBNull(i) ? 0 : Convert.ToInt64(lecteur.GetValue(i), CultureInfo.InvariantCulture);
 
     public decimal GetDecimal(int i) => lecteur.IsDBNull(i) ? 0m : Convert.ToDecimal(lecteur.GetValue(i), CultureInfo.InvariantCulture);
 

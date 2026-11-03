@@ -26,7 +26,7 @@ NetPrint (ERP imprimerie : RPG/DDS sur IBM i + DB2, écrans WinDev, MenuNetprint
 | Ordre | Projet | Module | Applis WinDev | Préfixe URL |
 |---|---|---|---|---|
 | 1 | NetPrint.Noyau | Noyau et référentiels | 7 (Clients, DonnéesDeBase, Parametres, Securite, Sections, Tables, ComposantsExternes) | /referentiels |
-| 2 | NetPrint.Modules.Ventes | Ventes (pilote) — appli affichée : « Consultation devis » | 12 | /ventes |
+| 2 | NetPrint.Modules.Ventes | Ventes (pilote) — appli affichée : « Devis » (ex-« Consultation devis », renommée le 03/11/2026) | 12 | /ventes |
 | 3 | NetPrint.Modules.Production | Production | 27 | /production |
 | 4 | NetPrint.Modules.Logistique | Stocks et logistique | 30 | /logistique |
 | 5 | NetPrint.Modules.Achats | Achats et sous-traitance | 4 | /achats |

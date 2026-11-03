@@ -15,16 +15,20 @@ public sealed record ResultatCalculDevis(
     IReadOnlyDictionary<ElementDevis, PapierElement> Papiers,
     decimal Port, decimal Papier, decimal Matieres, decimal SousTraitance, decimal Ateliers, decimal Pra,
     ResultatPied? Pied, IReadOnlyList<string> Anomalies,
-    decimal PoidsPapier = 0);   // DEPOIP : T2(Σ tours × poids de la feuille), lot S4a
+    decimal PoidsPapier = 0,    // DEPOIP : T2(Σ tours × poids de la feuille), lot S4a
+    ResultatPort? Livraisons = null);   // port recalculé comme DEV100 (lot S3b-1)
 
 // Taux horaires (machine, main d'œuvre) retenus pour valoriser une opération
 public delegate (decimal Machine, decimal MainOeuvre) TauxOperation(LigneFabrication ligne);
 
 public static class CalculDevis
 {
+    private static decimal T(decimal v, int d) => CalculDev100.T(v, d);
+
     public static ResultatCalculDevis Executer(Devis devis, ReferentielDevis referentiel, decimal perteBobine,
         decimal port, TauxPiedEnregistres? taux, TauxOperation tauxOperation,
-        Func<ElementDevis, bool>? precalculsForces = null, Func<LigneFabrication, char, bool>? boiteSaisie = null)
+        Func<ElementDevis, bool>? precalculsForces = null, Func<LigneFabrication, char, bool>? boiteSaisie = null,
+        IReadOnlyList<LivraisonPort>? livraisons = null, decimal poidsEnregistre = 0, bool livraisonsModifiees = false)
     {
         var moteur = new MoteurDevis(referentiel, perteBobine) { PrecalculsForces = precalculsForces, BoiteSaisie = boiteSaisie };
         var anomalies = new List<string>();
@@ -92,15 +96,27 @@ public static class CalculDevis
 
         // 4. Papier (SPPIED)
         var papiers = new Dictionary<ElementDevis, PapierElement>();
-        decimal papier = 0, papierFg = 0, poidsAchete = 0;
+        decimal papier = 0, papierFg = 0, poidsAchete = 0, r5 = 0, r6 = 0;
         foreach (var e in devis.Elements)
         {
             var p = CalculDev100.Papier(e, quantites[e], perteBobine);
             if (p is null) continue;
             papiers[e] = p;
+            r5 += p.PoidsSansGache;            // R(5) : poids pour le port
+            r6 += T(quantites[e].Ptfo, 3);     // R(6) (9,3) : poids format ouvert (méthode de poids 1)
             if (p.Compte) papier += p.ValeurAchetee;
             if (p.Provenance is not ("C" or "S")) papierFg += p.ValeurAchetee;
             poidsAchete += p.PoidsAchete;
+        }
+        // Port des livraisons (SPCLAD), recalculé si le poids à transporter a changé ; sinon port enregistré
+        ResultatPort? resultatPort = null;
+        if (livraisons is not null)
+        {
+            resultatPort = CalculPort.Calculer(new EntreesPort(devis.enlevementAlivrer ?? "", devis.typePort ?? "",
+                devis.transporteur?.Id ?? 0, devis.FractionLivraisons, devis.Quantite, poidsEnregistre, T(r5, 3), T(r6, 3),
+                livraisons, livraisonsModifiees), referentiel.Port);
+            port = resultatPort.Port;
+            anomalies.AddRange(resultatPort.Anomalies);
         }
         decimal pra = port + papier + matieres + sousTraitance + ateliers;
 
@@ -113,8 +129,9 @@ public static class CalculDevis
             taux, devis.Quantite, devis.uniteVente?.DiviseurQuantite ?? 0));
         if (pied is { MethodePortee: false }) anomalies.Add($"Méthode de calcul {par.MethodeCoefficient?.Trim()} : pied non encore porté (seuls A et F le sont)");
 
-        decimal poidsPapier = CalculDev100.T(quantites.Values.Where(q => !q.SansPapier).Sum(q => q.Ntr * q.Pdfp), 2);
+        // DEPOIP = E2PDSP de DEV100 (fin de FPIED) : poids à transporter R(5), ou R(6) majoré en méthode de poids 1
+        decimal poidsPapier = T(resultatPort?.Poids ?? T(r5, 3), 2);
         return new ResultatCalculDevis(quantites, lignes, papiers, port, papier, matieres, sousTraitance, ateliers, pra, pied,
-            moteur.Anomalies.Concat(anomalies).ToList(), poidsPapier);
+            moteur.Anomalies.Concat(anomalies).ToList(), poidsPapier, resultatPort);
     }
 }

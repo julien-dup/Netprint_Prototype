@@ -94,7 +94,10 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         devis.nombreElements = devis.Elements.Count;
         var perteBobine = LirePerteBobine(cnx, societe, devis);
         var port = LirePort(cnx, societe, cle);
-        return new DevisCharge(devis, enregistre with { Elements = elementsEnregistres, Lignes = lignesEnregistrees, Port = port }, anomalies, perteBobine);
+        var livraisons = LireLivraisons(cnx, societe, cle);
+        var routeur = LireRouteurClient(cnx, societe, devis);
+        return new DevisCharge(devis, enregistre with { Elements = elementsEnregistres, Lignes = lignesEnregistrees, Port = port }, anomalies, perteBobine,
+            livraisons, routeur);
     }
 
     // ---------- En-tête D5000F ----------
@@ -545,6 +548,39 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         using var read = Lire(cnx, $"SELECT COALESCE(SUM(DEMTP1), 0) FROM {Bib}.D50001 a WHERE {CleDevisSql}", Cle(societe, cle));
         return read.Read() ? read.GetDecimal(0) : 0;
+    }
+
+    // Livraisons D50001 (lots S3b-1) : adresse, critères et montants du port, avec le n° d'enregistrement relatif pour les
+    // réécrire (la clé RSOC … RHYPO + DEPRIO n'est pas unique)
+    private List<LivraisonDevis> LireLivraisons(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        var liste = new List<LivraisonDevis>();
+        using var read = Lire(cnx, $"""
+            SELECT RRN(a), DEPRIO, DEQTEL, trim(DEDEP), DEBART, DETRSA, trim(DEFJ), trim(DERS), trim(DERUE1), trim(DERUE2),
+                   trim(DEPOST), trim(DEVILL), trim(DECOMM), trim(DECOM2), trim(DECOM3), trim(DEUNPX), DEMTP1, DEMTPM, DEPDSL, DEPDPP
+            FROM {Bib}.D50001 a WHERE {CleDevisSql}
+            ORDER BY DEPRIO, RRN(a)
+            """, Cle(societe, cle));
+        while (read.Read())
+            liste.Add(new LivraisonDevis
+            {
+                Rrn = read.GetInt64(0), Priorite = read.GetInt32(1), Quantite = read.GetDecimal(2), Departement = read.GetString(3),
+                Bareme = read.GetInt32(4), Transporteur = read.GetInt32(5), FormeJuridique = read.GetString(6),
+                RaisonSociale = read.GetString(7), Rue1 = read.GetString(8), Rue2 = read.GetString(9), CodePostal = read.GetString(10),
+                Ville = read.GetString(11), Observation1 = read.GetString(12), Observation2 = read.GetString(13),
+                Observation3 = read.GetString(14), UnitePrix = read.GetString(15), MontantPort = read.GetDecimal(16),
+                MontantPortMillePlus = read.GetDecimal(17), PoidsALivrer = read.GetDecimal(18), PoidsPayantPour = read.GetDecimal(19),
+            });
+        return liste;
+    }
+
+    // Code routeur du client (AA0003.CNROUT) : 0 pour un prospect ou un devis type
+    private int LireRouteurClient(OdbcConnection cnx, int societe, Devis devis)
+    {
+        if (devis.ClientId == 0) return 0;
+        using var read = Lire(cnx, $"SELECT CNROUT FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+            societe, devis.CollectifClient, devis.ClientId);
+        return read.Read() ? read.GetInt32(0) : 0;
     }
 
     // Perte de fin de bobine (AA0002.TPPERB) : type de produit + catégorie, à défaut catégorie à blanc (précalcul NCB)

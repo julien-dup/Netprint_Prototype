@@ -8,7 +8,14 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // « recalcul à blanc » du lot S2 : le moteur recalcule le devis et on compare au centime avec DEV100.
 // =====================================================================
 // PerteBobine : perte de fin de bobine du type de produit (AA0002.TPPERB), utilisée par le précalcul NCB.
-public sealed record DevisCharge(Devis Devis, ValeursEnregistreesDevis Enregistre, IReadOnlyList<string> Anomalies, decimal PerteBobine = 0);
+// Livraisons : lignes D50001 (lots S3b-1), pour l'onglet Livraison et le recalcul du port.
+// RouteurClient : AA0003.CNROUT du client (adresse « routeur » possible seulement s'il est renseigné).
+public sealed record DevisCharge(Devis Devis, ValeursEnregistreesDevis Enregistre, IReadOnlyList<string> Anomalies, decimal PerteBobine = 0,
+    IReadOnlyList<LivraisonDevis>? Livraisons = null, int RouteurClient = 0)
+{
+    public IReadOnlyList<LivraisonDevis> LignesLivraisonDevis => Livraisons ?? [];
+    public IReadOnlyList<LivraisonPort> LignesLivraison => LignesLivraisonDevis.Select(l => l.Port()).ToList();
+}
 
 // Montants de D5000F calculés par DEV100
 public sealed record ValeursEnregistreesDevis(

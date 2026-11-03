@@ -37,6 +37,9 @@ public sealed class ReferentielDevis
     public List<OperationSousTraitance> OperationsSousTraitance { get; internal set; } = [];
     public string Sop13 { get; internal set; } = "";
 
+    // ---------- Port des livraisons (lot S3b-1) : B300F, B400F, B200F, AA0007.SOP12, AA000Y.PGPRTR ----------
+    public ReferentielPort Port { get; internal set; } = ReferentielPort.Vide;
+
     public string? NomSociete => Parametre?.NomSociete;
 
     // ---------- Anomalies (ex-Trace.TraceError de Devis2017) : chargement incomplet, référence introuvable ----------

@@ -24,12 +24,12 @@ public static class VentesModule
     {
         services.AddSingleton(new DescriptionModule(
             Code: "VENTES",
-            Nom: "Consultation devis",
+            Nom: "Devis",
             Url: "/ventes/devis",
             Icone: "📄",
             Ordre: 2,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Consultation des devis. À venir : saisie, offres, commandes clients, ARC, proformas."));
+            Description: "Devis : consultation, saisie (modification, nouvelle version, copie) et contrôle du calcul. À venir : création, offres, ARC, proformas."));
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
         services.AddScoped<ConsultationDevisDb2>();
