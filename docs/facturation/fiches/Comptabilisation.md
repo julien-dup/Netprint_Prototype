@@ -344,6 +344,8 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
   pouvoir **regénérer les écritures** d'une facture déjà comptabilisée (remplace la « réédition avec génération »,
   sans doublon : les écritures de la facture encore dans le sas sont remplacées).
 - **Journal partiel** : son édition reste nécessaire, elle sert à **vérifier les comptes comptables** utilisés.
+- **Journal** : celui de FAC010 (PJALV / PJALA) fait foi. Pour la société 8, le vrai journal des ventes est le **11** :
+  David a corrigé FAC010 de test le 03/11.
 - **Société 55** : pas la comptabilité Axilog mais **Sage** ; la comptabilisation produit un **fichier texte** (FAC216,
   PTYPEC 10) à reprendre.
 
