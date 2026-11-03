@@ -67,32 +67,52 @@ internal static class InterSocietes
         return lignes;
     }
 
-    // CSV au format de CPYTOIMPF d'ANA230 (FAC450CLP) : les 60 colonnes dans l'ordre du fichier, « ; », virgule décimale, textes
-    // sans délimiteur ni blancs de fin, CR LF, Windows-1252
+    // CSV de CPYTOIMPF d'ANA230 (FAC450CLP), vérifié sur un fichier réel (ana2300008GOUZY-2026-100196-100216.csv, 03/11) : les
+    // 60 colonnes dans l'ordre du fichier, « ; », colonnes à largeur fixe : texte complété de blancs à sa longueur, nombre cadré à
+    // gauche sur sa précision + 2 (signe et virgule), décimales avec virgule et sans zéro avant elle (« ,00 », « 769,20 ») ; CR LF,
+    // Windows-1252. RWS = « AC » (« FAC » de FAC212 cadré à droite sur 2 caractères par FAC450).
     public static byte[] Csv(IEnumerable<LigneAchat> lignes) => FichierSage.Encodage.GetBytes(Texte(lignes));
+
+    // Colonnes d'ANA230 : texte (longueur) ou nombre (précision, décimales)
+    private static readonly (bool Texte, int Longueur, int Decimales)[] Colonnes =
+    [
+        N(4), N(4), N(2), T(1), T(3), T(2), N(5), N(5), N(2), N(6), N(7), T(8), N(6), N(7), T(25), N(11, 2), N(11, 2), T(1), N(5), N(8),
+        T(2), T(3), T(8), N(8), N(6), N(7), N(2), T(2), T(1), N(3), T(3), N(7, 5), T(1), T(3), N(9, 2), N(9, 2), T(1), T(1), T(1), N(7),
+        T(8), N(2), T(2), N(12), N(5), N(5), T(11), N(2), T(30), T(15), T(1), T(1), T(1), T(1), T(1), T(1), N(11, 2), T(1), T(11), T(34),
+    ];
+
+    private static (bool, int, int) T(int longueur) => (true, longueur, 0);
+    private static (bool, int, int) N(int precision, int decimales = 0) => (false, precision, decimales);
 
     public static string Texte(IEnumerable<LigneAchat> lignes)
     {
         var sb = new StringBuilder();
         foreach (var l in lignes)
         {
-            object[] colonnes =
+            object[] valeurs =
             [
                 l.Societe, l.Date.Year, l.Date.Month, "", "ACH", l.Journal, l.Ligne, l.Ligne, l.Date.Day, 0, 0, l.Piece,
                 l.Compte.General, l.Compte.Auxiliaire, l.Libelle, 0m, 0m, l.Sens.ToString(), 0, l.Echeance.Year * 10000 + l.Echeance.Month * 100 + l.Echeance.Day, "", "", "",
                 l.Date.Day * 1000000 + l.Date.Month * 10000 + l.Date.Year, l.Contrepartie.General, l.Contrepartie.Auxiliaire, 0, l.Mode, "N",
-                0, "", 0.00000m, "", "", 0m, 0m, l.CodeTva, "", "", 0, "", 0, "EB", l.NumeroInterne, 0, 0, "", 0, "", "", "", "", "", "",
+                0, "", 0m, "", "", 0m, 0m, l.CodeTva, "", "", 0, "", 0, "AC", l.NumeroInterne, 0, 0, "", 0, "", "", "", "", "", "",
                 "", "", l.Montant, "E", "", "",
             ];
-            sb.Append(string.Join(";", colonnes.Select(Valeur))).Append("\r\n");
+            sb.Append(string.Join(";", valeurs.Select((v, i) => Valeur(v, Colonnes[i])))).Append("\r\n");
         }
         return sb.ToString();
     }
 
-    private static string Valeur(object v) => v switch
+    private static string Valeur(object v, (bool Texte, int Longueur, int Decimales) c)
     {
-        decimal d => d.ToString(d.Scale == 5 ? "0.00000" : "0.00", CultureInfo.InvariantCulture).Replace('.', ','),
-        string s => s.ReplaceLineEndings(" ").Replace(';', ',').TrimEnd(),
-        _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "",
-    };
+        if (c.Texte)
+        {
+            var s = ((string)v).ReplaceLineEndings(" ").Replace(';', ',');
+            return s.Length > c.Longueur ? s[..c.Longueur] : s.PadRight(c.Longueur);
+        }
+        var n = Convert.ToDecimal(v, CultureInfo.InvariantCulture);
+        var texte = c.Decimales == 0
+            ? n.ToString("0", CultureInfo.InvariantCulture)
+            : n.ToString("#." + new string('0', c.Decimales), CultureInfo.InvariantCulture).Replace('.', ',');
+        return texte.PadRight(c.Longueur + 2);
+    }
 }

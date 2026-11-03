@@ -63,13 +63,34 @@ public class InterSocietesTests
         var texte = InterSocietes.Texte(InterSocietes.Lignes(Piece(), 260924101500L, Acheteuse, Parametres()));
         var lignes = texte.Split("\r\n");
         Assert.Equal(4, lignes.Length);
-        var c = lignes[0].Split(';');
+        var c = lignes[0].Split(';').Select(x => x.Trim()).ToArray();
         Assert.Equal(60, c.Length);
         Assert.Equal(("8", "2026", "9", "", "ACH", "AC", "1", "1", "24"), (c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]));
-        Assert.Equal(("26300024", "401031", "31", "0,00", "C", "20261031", "24092026"), (c[11], c[12], c[13], c[15], c[17], c[19], c[23]));
-        Assert.Equal(("VR", "N", "0,00000", "EB", "260924101500", "120,00", "E"), (c[27], c[28], c[31], c[42], c[43], c[56], c[57]));
-        var vente = lignes[2].Split(';');
+        Assert.Equal(("26300024", "401031", "31", ",00", "C", "20261031", "24092026"), (c[11], c[12], c[13], c[15], c[17], c[19], c[23]));
+        Assert.Equal(("VR", "N", ",00000", "AC", "260924101500", "120,00", "E"), (c[27], c[28], c[31], c[42], c[43], c[56], c[57]));
+        var vente = lignes[2].Split(';').Select(x => x.Trim()).ToArray();
         Assert.Equal(("601031", "401031", "31", "0", "100,00"), (vente[12], vente[24], vente[25], vente[36], vente[56]));
+    }
+    // Fichier réel produit par FAC450 (ana2300008GOUZY-2026-100196-100216.csv, facture 100196 de GOUZY à la société 8) : les trois
+    // lignes refaites à l'identique, caractère par caractère
+    private const string Gouzy100196 =
+        "8     ;2026  ;10  ; ;ACH;02;1      ;1      ;23  ;0       ;0        ;26100196;401100  ;265      ;Fac GOUZY                ;,00          ;,00          ;C;0      ;20261215  ;  ;   ;        ;23102026  ;0       ;0        ;0   ;56;N;0    ;   ;,00000   ; ;   ;,00        ;,00        ; ; ; ;0        ;        ;0   ;AC;261023094950  ;0      ;0      ;           ;0   ;                              ;               ; ; ; ; ; ; ;769,20       ;E;           ;                                  " + "\r\n"
+        + "8     ;2026  ;10  ; ;ACH;02;2      ;2      ;23  ;0       ;0        ;26100196;445608  ;0        ;Fac GOUZY                ;,00          ;,00          ;D;0      ;20261215  ;  ;   ;        ;23102026  ;401100  ;265      ;0   ;56;N;0    ;   ;,00000   ; ;   ;,00        ;,00        ;0; ; ;0        ;        ;0   ;AC;261023094950  ;0      ;0      ;           ;0   ;                              ;               ; ; ; ; ; ; ;128,20       ;E;           ;                                  " + "\r\n"
+        + "8     ;2026  ;10  ; ;ACH;02;3      ;3      ;23  ;0       ;0        ;26100196;604158  ;0        ;Fac GOUZY                ;,00          ;,00          ;D;0      ;20261215  ;  ;   ;        ;23102026  ;401100  ;265      ;0   ;56;N;0    ;   ;,00000   ; ;   ;,00        ;,00        ;0; ; ;0        ;        ;0   ;AC;261023094950  ;0      ;0      ;           ;0   ;                              ;               ; ; ; ; ; ; ;641,00       ;E;           ;                                  " + "\r\n";
+
+    [Fact]
+    public void Csv_identique_au_fichier_reel_de_FAC450()
+    {
+        var (date, echeance, f) = (new DateOnly(2026, 10, 23), new DateOnly(2026, 12, 15), new CompteComptable(401100, 265));
+        LigneAchat Ligne(int n, CompteComptable compte, char sens, decimal montant, CompteComptable contrepartie, string tva) =>
+            new(8, date, "02", n, "26100196", compte, "Fac GOUZY", montant, sens, echeance, contrepartie, "56", tva, 261023094950L);
+        var texte = InterSocietes.Texte(
+        [
+            Ligne(1, f, 'C', 769.20m, default, ""),
+            Ligne(2, new CompteComptable(445608, 0), 'D', 128.20m, f, "0"),
+            Ligne(3, new CompteComptable(604158, 0), 'D', 641.00m, f, "0"),
+        ]);
+        Assert.Equal(Gouzy100196, texte);
     }
 }
 
