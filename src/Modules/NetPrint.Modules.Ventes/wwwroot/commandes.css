@@ -110,6 +110,11 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 .pied-etape { display: flex; justify-content: flex-end; }
 .formulaire-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; align-items: start; }
 .formulaire-entete .carte { gap: 10px; background: var(--surface); }
+/* Sections étroites (5 par ligne sur grand écran) : les zones passent à la ligne au lieu de déborder */
+.formulaire-entete .carte { min-width: 0; }
+.formulaire-entete .ligne-champs { flex-wrap: wrap; row-gap: 10px; }
+.formulaire-entete .champ { min-width: 0; max-width: 100%; }
+.formulaire-entete select { max-width: 100%; }
 .formulaire-entete .champ.large, .formulaire-entete .champ.large input { width: 100%; }
 .formulaire-entete .champ.large input + input { margin-top: 4px; }
 .formulaire-entete details > summary { cursor: pointer; list-style: none; }

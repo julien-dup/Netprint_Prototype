@@ -180,9 +180,9 @@
                         <div class="champ @Classe(nameof(l.NumeroAdresse))">
                             <span>Adresse de livraison</span>
                             <div class="bascule">
-                                <button type="button" class="@(modeAdresse == ModeAdresse.Client ? "actif" : "")" @onclick="() => ChangerAdresse(ModeAdresse.Client)">Du client</button>
-                                <button type="button" class="@(modeAdresse == ModeAdresse.Enregistree ? "actif" : "")" @onclick="() => ChangerAdresse(ModeAdresse.Enregistree)">Enregistrée</button>
-                                <button type="button" class="@(modeAdresse == ModeAdresse.Saisie ? "actif" : "")" @onclick="() => ChangerAdresse(ModeAdresse.Saisie)">Saisie</button>
+                                <button type="button" class="@(modeAdresse == ModeAdresse.Client ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Client)">Du client</button>
+                                <button type="button" class="@(modeAdresse == ModeAdresse.Enregistree ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Enregistree)">Enregistrée</button>
+                                <button type="button" class="@(modeAdresse == ModeAdresse.Saisie ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Saisie)">Saisie</button>
                             </div>
                         </div>
                         @if (modeAdresse == ModeAdresse.Enregistree)
@@ -341,14 +341,22 @@
 
     // Mode d'adresse : les zones des autres modes sont vidées, sinon une adresse saisie puis cachée serait enregistrée
     // (DNRS… sont écrits dès que la ligne n'a ni siège ni n° d'adresse : voir LignesCommandeDb2)
-    private void ChangerAdresse(ModeAdresse mode)
+    // Le n° et l'adresse saisie des autres modes sont gardés en mémoire : revenir sur un mode les retrouve
+    private int? numeroMemorise;
+    private (string Rs, string Rue1, string Rue2, string Cp, string Ville, string Pays) saisieMemorisee = ("", "", "", "", "", "");
+
+    private async Task ChangerAdresseAsync(ModeAdresse mode)
     {
-        if (l is null) return;
+        if (l is null || mode == modeAdresse) return;
+        if (modeAdresse == ModeAdresse.Enregistree) numeroMemorise = l.NumeroAdresse;
+        if (modeAdresse == ModeAdresse.Saisie)
+            saisieMemorisee = (l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays);
         modeAdresse = mode;
         l.AdresseSiege = mode == ModeAdresse.Client;
-        if (mode != ModeAdresse.Enregistree) (l.NumeroAdresse, adresseChoisie) = (null, "");
-        if (mode != ModeAdresse.Saisie)
-            (l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays) = ("", "", "", "", "", "");
+        l.NumeroAdresse = mode == ModeAdresse.Enregistree ? numeroMemorise : null;
+        (l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays) =
+            mode == ModeAdresse.Saisie ? saisieMemorisee : ("", "", "", "", "", "");
+        await AfficherAdresseAsync();
     }
 
     private void ChoisirAdresse(LigneChoix choix)
