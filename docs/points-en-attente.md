@@ -37,6 +37,7 @@ Légende : 🔴 bloquant ou prioritaire · 🟠 important · ⚪ plus tard.
 | D19 | ARC : ordre des lignes | N° de ligne, regroupées par livraison (adresse, date, à la demande) | Clé adresse / date / statut / article |
 | D20 | ARC : canevas qui place l'adresse du client (`$CRS`) | Il remplace les blocs « références » et « destinataire » du nouvel en-tête | L'overlay et le canevas faisaient tout |
 | D21 | ARC : variables du canevas | Valeur sans blancs de fin (le `§` réaligne) | Longueur fixe, blancs compris (probable) |
+| D22 | Écrans de saisie allégés (remarques de David, 04/11) | Retirés : semaine / année de livraison et édition des étiquettes (en-tête), regroupement OF et emplacement (ligne) ; valeurs existantes gardées en base, emplacement repris de l'article sans contrôle. Recherches : adresse d'envoi de l'ARC (A500F, ALEARC = O), adresse de livraison (ALCONS = O), client facturé de la ligne. Unité : liste de la table UV (arguments de 2 caractères) à côté du prix. Adresse de la ligne en trois modes : du client, enregistrée, saisie | Zones saisies sur l'écran 5250 |
 
 Questions ouvertes :
 

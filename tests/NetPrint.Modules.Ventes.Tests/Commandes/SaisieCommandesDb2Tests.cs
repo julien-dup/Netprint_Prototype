@@ -29,6 +29,10 @@ public class SaisieCommandesDb2Tests(ITestOutputHelper sortie)
         var contexte = await Service().LireContexteAsync();
         Assert.True(contexte.GereEnseignes);
         Assert.NotEmpty(contexte.Enseignes);
+        // Unités de vente (table UV) : arguments de 2 caractères, une seule fois chacun (« LC » est en double dans la table)
+        Assert.Contains(contexte.Unites, u => u.Code == "UN");
+        Assert.DoesNotContain(contexte.Unites, u => u.Code.Length != 2);
+        Assert.Equal(contexte.Unites.Count, contexte.Unites.Select(u => u.Code).Distinct().Count());
         var e = await Service().PreparerAsync(new DebutCommande
         {
             CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",

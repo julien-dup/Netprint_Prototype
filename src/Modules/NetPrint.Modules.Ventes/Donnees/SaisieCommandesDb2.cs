@@ -40,7 +40,8 @@ internal sealed record ParametresSaisie(
     string EditionDetailBl); // EXP005.FEDEBL
 
 internal sealed record ListesSaisie(
-    IReadOnlyList<CodeLibelle> Enseignes, IReadOnlyList<CodeLibelle> ModesReglement, IReadOnlyList<CodeLibelle> CodesVente);
+    IReadOnlyList<CodeLibelle> Enseignes, IReadOnlyList<CodeLibelle> ModesReglement, IReadOnlyList<CodeLibelle> CodesVente,
+    IReadOnlyList<CodeLibelle> Unites);
 
 internal sealed record ClientSaisie(
     string Nom, string Qualite, int DateFermeture, int Representant, decimal TauxCommission, string ModeTransport,
@@ -83,7 +84,14 @@ internal sealed class SaisieCommandesDb2(IConfiguration config) : ISourceSaisieC
         return new ListesSaisie(
             await CodesAsync(cnx, $"SELECT RENSEI, ENRS FROM {b}.PRT320F WHERE RSOC = ? AND ENTAG <> '*' ORDER BY RENSEI", societe, ct),
             await CodesAsync(cnx, $"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'RG' AND TTAG <> '*' ORDER BY RARG", societe, ct),
-            await CodesAsync(cnx, $"SELECT RLIGNE, LLIB FROM {b}.FAC020 WHERE RSOC = ? AND LTYPE = 'V' ORDER BY RLIGNE", societe, ct));
+            await CodesAsync(cnx, $"SELECT RLIGNE, LLIB FROM {b}.FAC020 WHERE RSOC = ? AND LTYPE = 'V' ORDER BY RLIGNE", societe, ct),
+            // Unités de vente : arguments de 2 caractères (les autres, « LM1 », « UN1 », sont les libellés anglais) ;
+            // un argument en double (« LC » : « Le cent » et « Hundred ») ne donne qu'une unité
+            await CodesAsync(cnx, $"""
+                SELECT RARG, MAX(TLIB1) FROM {b}.AA00083
+                WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND LENGTH(RTRIM(RARG)) = 2
+                GROUP BY RARG ORDER BY RARG
+                """, societe, ct));
     }
 
     private static async Task<List<CodeLibelle>> CodesAsync(OdbcConnection cnx, string sql, int societe, CancellationToken ct)

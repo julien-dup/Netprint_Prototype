@@ -419,7 +419,7 @@ public class SaisieCommandesServiceTests
         public EnteteSaisie? Creee { get; private set; }
 
         public Task<ParametresSaisie> ParametresAsync(int societe, CancellationToken ct) => Task.FromResult(Parametres());
-        public Task<ListesSaisie> ListesAsync(int societe, CancellationToken ct) => Task.FromResult(new ListesSaisie([], [], []));
+        public Task<ListesSaisie> ListesAsync(int societe, CancellationToken ct) => Task.FromResult(new ListesSaisie([], [], [], []));
         public Task<ClientSaisie?> ClientAsync(int societe, int g, int c, CancellationToken ct) => Task.FromResult(Client);
         public Task<int?> CompteGeneralEnseigneAsync(int societe, string enseigne, CancellationToken ct) => Task.FromResult(CompteGeneralEnseigne);
         public Task<DefautsSaisie> DefautsAsync(int societe, string profil, ClientSaisie client, int g, int c, string categorie,

@@ -198,6 +198,6 @@ public class AppelsLivraisonTests
 
     private static VerificationsLigne Verifs() => new(
         TypeCodeVente: "V", TnumUnite: 1000, UniteExiste: true, Stock: null, DateAuCalendrier: true, TypeJour: "T", JourSemaine: 4,
-        JoursAutorises: null, AdresseExiste: true, ClientFactureExiste: true, ClientEdi: false, EmplacementExiste: true,
+        JoursAutorises: null, AdresseExiste: true, ClientFactureExiste: true, ClientEdi: false,
         OprNonLivre: null, AppelsExistent: false, ReferenceFournisseurManquante: false);
 }

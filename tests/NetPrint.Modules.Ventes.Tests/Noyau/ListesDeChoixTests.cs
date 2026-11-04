@@ -6,7 +6,7 @@ using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Ventes.Tests.Noyau;
 
-// Listes de choix du Noyau sur NP11F de test (lecture seule) : liste « Article ». Le Noyau n'a pas encore de projet de
+// Listes de choix du Noyau sur NP11F de test (lecture seule) : listes « Article » et adresses du client. Le Noyau n'a pas encore de projet de
 // tests : ses tests d'intégration sont ici (InternalsVisibleTo du Noyau).
 public class ListesDeChoixTests
 {
@@ -62,5 +62,62 @@ public class ListesDeChoixTests
         // Même n° auxiliaire sous un autre compte général : aucun article de ce client
         var autreCompte = await listes.RechercherAsync(ListeChoix.Article, mot, $"{BaseDeTest.CompteGeneral + 1} {BaseDeTest.CompteClient}");
         Assert.Empty(autreCompte.Lignes);
+    }
+
+    [FactDb2]
+    public async Task Adresses_du_client_d_envoi_de_l_arc_ou_de_livraison()
+    {
+        var listes = new ListesDeChoixDb2(BaseDeTest.Configuration, new Utilisateur());
+        // Un client ayant à la fois des adresses de livraison (ALCONS = O) et des adresses qui n'en sont pas
+        int gen, cli;
+        HashSet<string> adressesArc = [], adressesLivraison = [];
+        await using (var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2")))
+        {
+            await cnx.OpenAsync();
+            var b = BaseDb2.Bibliotheque(BaseDeTest.Configuration);
+            await using (var cmd = new OdbcCommand($"""
+                SELECT RGEN, RCLI FROM {b}.A500F WHERE RSOC = ? AND ALTAG <> '*'
+                GROUP BY RGEN, RCLI HAVING SUM(CASE WHEN ALCONS = 'O' THEN 1 ELSE 0 END) > 0
+                   AND SUM(CASE WHEN ALCONS = 'O' THEN 0 ELSE 1 END) > 0 AND COUNT(*) < 50
+                ORDER BY RGEN, RCLI FETCH FIRST 1 ROWS ONLY
+                """, cnx))
+            {
+                cmd.Parameters.AddWithValue("s", BaseDeTest.Societe);
+                await using var rd = await cmd.ExecuteReaderAsync();
+                Assert.True(await rd.ReadAsync());
+                (gen, cli) = (Convert.ToInt32(rd.GetValue(0)), Convert.ToInt32(rd.GetValue(1)));
+            }
+            await using (var cmd = new OdbcCommand($"""
+                SELECT ALNLIG, ALEARC, ALCONS FROM {b}.A500F WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND ALTAG <> '*'
+                """, cnx))
+            {
+                cmd.Parameters.AddWithValue("s", BaseDeTest.Societe);
+                cmd.Parameters.AddWithValue("g", gen);
+                cmd.Parameters.AddWithValue("c", cli);
+                await using var rd = await cmd.ExecuteReaderAsync();
+                while (await rd.ReadAsync())
+                {
+                    var n = Convert.ToString(rd.GetValue(0))!.Trim();
+                    if (rd.GetString(1) == "O") adressesArc.Add(n);
+                    if (rd.GetString(2) == "O") adressesLivraison.Add(n);
+                }
+            }
+        }
+        var client = $"{gen} {cli}";
+
+        // Livraison : les adresses ALCONS = O du client, et elles seules ; ARC : les adresses ALEARC = O
+        var livraison = await listes.RechercherAsync(ListeChoix.AdresseLivraison, "", client);
+        Assert.Equal(adressesLivraison.Order(), livraison.Lignes.Select(l => l.Code).Order());
+        var arc = await listes.RechercherAsync(ListeChoix.AdresseArc, "", client);
+        Assert.Equal(adressesArc.Order(), arc.Lignes.Select(l => l.Code).Order());
+
+        // Recherche par n° d'adresse
+        var premiere = adressesLivraison.First();
+        Assert.Contains((await listes.RechercherAsync(ListeChoix.AdresseLivraison, premiere, client)).Lignes, l => l.Code == premiere);
+
+        // Sans client : rien, avec un message
+        var sansClient = await listes.RechercherAsync(ListeChoix.AdresseLivraison, "", null);
+        Assert.Empty(sansClient.Lignes);
+        Assert.NotNull(sansClient.Message);
     }
 }

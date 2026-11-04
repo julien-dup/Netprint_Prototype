@@ -30,6 +30,7 @@ public sealed record ContexteSaisieCommande(
     IReadOnlyList<CodeLibelle> Enseignes,
     IReadOnlyList<CodeLibelle> ModesReglement,   // table RG
     IReadOnlyList<CodeLibelle> CodesVente,       // FAC020 de type V
+    IReadOnlyList<CodeLibelle> Unites,           // table UV (AA00083), arguments de 2 caractères
     DroitsCommandes Droits);
 
 // Écran 1 (DOS50501)

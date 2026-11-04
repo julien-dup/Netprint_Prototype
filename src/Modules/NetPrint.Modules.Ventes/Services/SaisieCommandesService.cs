@@ -24,7 +24,7 @@ internal sealed class SaisieCommandesService(
         var droits = ConsultationCommandesService.Droits(
             await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
         return new ContexteSaisieCommande(p.Enseignes, p.SousTraitance, listes.Enseignes, listes.ModesReglement,
-            listes.CodesVente, droits);
+            listes.CodesVente, listes.Unites, droits);
     }
 
     // ------------------------------------------------------------------

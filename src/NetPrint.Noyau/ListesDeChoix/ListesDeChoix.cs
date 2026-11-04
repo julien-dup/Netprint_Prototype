@@ -19,13 +19,14 @@ public enum ListeChoix
 {
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
-    OperationSousTraitance, MotifEchec, Article,
+    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison,
 }
 
 public interface IListesDeChoix
 {
     // Parent : catégorie (sous-catégorie), sorte (sous-sorte), section (opération), fournisseur (opération STR),
-    // compte général et compte client séparés par un blanc (article : articles de ce client seulement, facultatif)
+    // compte général et compte client séparés par un blanc (article : articles de ce client seulement, facultatif ;
+    // adresses : adresses de ce client, obligatoire)
     Task<ResultatChoix> RechercherAsync(ListeChoix liste, string? recherche, string? parent = null, CancellationToken ct = default);
 }
 
@@ -62,6 +63,10 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         int? ColonneInactif = null);              // index de la colonne SQL qui marque une ligne inactive (≠ 0)
 
     private sealed record Requete(string Select, bool AvecSociete = true);
+
+    // Avant Definitions, qui s'en sert (initialisation dans l'ordre)
+    private static readonly ColonneChoix[] ColonnesAdresse =
+        [new("N°", true), new("Raison sociale"), new("Rue"), new("CP"), new("Ville"), new("Pays")];
 
     private static readonly Dictionary<ListeChoix, Definition> Definitions = new()
     {
@@ -159,7 +164,22 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
                 WHERE a.RSOC = ?
                 """),
             ["a.AARTIC", "a.ADES", "a.ARFIMP"], null, "a.AARTIC, a.AINDIC", NbCodes: 2, ColonneInactif: 5),
+        // Adresses du client (A500F) : d'envoi de l'ARC (ALEARC = O) ou de livraison (ALCONS = O)
+        [ListeChoix.AdresseArc] = new("Choix d'une adresse d'envoi de l'ARC", ColonnesAdresse, false, b => new(SqlAdresse(b, "ALEARC")),
+            ["ALRS", "ALVILL", "ALPOST"], "ALNLIG", "ALNLIG"),
+        [ListeChoix.AdresseLivraison] = new("Choix d'une adresse de livraison", ColonnesAdresse, false, b => new(SqlAdresse(b, "ALCONS")),
+            ["ALRS", "ALVILL", "ALPOST"], "ALNLIG", "ALNLIG"),
     };
+
+    private static string SqlAdresse(string b, string zoneOui) =>
+        $"SELECT ALNLIG, ALRS, ALRUE1, ALPOST, ALVILL, ALPAY FROM {b}.A500F WHERE RSOC = ? AND ALTAG <> '*' AND {zoneOui} = 'O'";
+
+    private static bool EstAdresse(ListeChoix liste) => liste is ListeChoix.AdresseArc or ListeChoix.AdresseLivraison;
+
+    // « 411100 376 » → compte général et compte client
+    private static (int General, int Client)? Client(string? parent) =>
+        (parent ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var gen, var cli]
+        && int.TryParse(gen, out var g) && int.TryParse(cli, out var c) ? (g, c) : null;
 
     public async Task<ResultatChoix> RechercherAsync(ListeChoix liste, string? recherche, string? parent = null, CancellationToken ct = default)
     {
@@ -176,6 +196,8 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         if (d.ZoneParent is not null && d.ParentNumerique && !int.TryParse(parent, out _))
             return new(d.Titre, d.Colonnes, [], d.RechercheObligatoire, false,
                 "Renseignez d'abord le fournisseur : les opérations de sous-traitance dépendent du fournisseur.");
+        if (EstAdresse(liste) && Client(parent) is null)
+            return new(d.Titre, d.Colonnes, [], false, false, "Renseignez d'abord le client : les adresses sont celles du client.");
 
         var b = BaseDb2.Bibliotheque(config);
         var requete = d.Sql(b);
@@ -192,10 +214,9 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             cmd.Parameters.Valeur(d.ParentNumerique ? int.Parse(parent) : parent.Trim().ToUpperInvariant());
         }
         // Articles d'un client : compte général et compte client (« 411100 376 ») ; sans client, tous les articles
-        if (liste == ListeChoix.Article && (parent ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var gen, var cli]
-            && int.TryParse(gen, out var compteGeneral) && int.TryParse(cli, out var compteClient))
+        if ((liste == ListeChoix.Article || EstAdresse(liste)) && Client(parent) is var (compteGeneral, compteClient))
         {
-            sql.Append(" AND a.AGEN = ? AND a.ACLI = ?");
+            sql.Append(liste == ListeChoix.Article ? " AND a.AGEN = ? AND a.ACLI = ?" : " AND RGEN = ? AND RCLI = ?");
             cmd.Parameters.Valeur(compteGeneral);
             cmd.Parameters.Valeur(compteClient);
         }

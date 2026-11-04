@@ -28,7 +28,7 @@ internal sealed record ArticleLigne(
 internal sealed record VerificationsLigne(
     string? TypeCodeVente, long? TnumUnite, bool UniteExiste, (decimal Entree, decimal Reserve)? Stock,
     bool DateAuCalendrier, string TypeJour, int JourSemaine, string? JoursAutorises, bool AdresseExiste,
-    bool ClientFactureExiste, bool ClientEdi, bool EmplacementExiste, int? OprNonLivre, bool AppelsExistent,
+    bool ClientFactureExiste, bool ClientEdi, int? OprNonLivre, bool AppelsExistent,
     bool ReferenceFournisseurManquante, bool NormeExiste = true);
 
 internal sealed partial class LignesCommandeDb2
@@ -171,8 +171,6 @@ internal sealed partial class LignesCommandeDb2
         // Norme de l'enseigne de la commande (NOR010F, clé RSOC / NOENS / NOCOD comme CTL520)
         var norme = l.Norme == "" || await Existe($"SELECT 1 FROM {b}.NOR010F WHERE RSOC = ? AND NOENS = ? AND NOCOD = ?",
             societe, c.Enseigne, l.Norme);
-        var emplacement = l.Emplacement == "" || await Existe(
-            $"SELECT 1 FROM {b}.STO050 WHERE RSOC = ? AND ESDEP = ? AND ESEMP = ?", societe, c.Depot, l.Emplacement);
 
         int? opr = null;
         var appels = false;
@@ -202,7 +200,7 @@ internal sealed partial class LignesCommandeDb2
         }
 
         return new VerificationsLigne(typeCode, tnum, tnum is not null, stock, auCalendrier, typeJour, jourSemaine, joursAutorises,
-            adresse, facture, edi, emplacement, opr, appels, referenceManquante, norme);
+            adresse, facture, edi, opr, appels, referenceManquante, norme);
     }
 
     // GETTYPSTOC (AXISRV R26-R27) : type de stock d'un article géré en stock, sinon null
