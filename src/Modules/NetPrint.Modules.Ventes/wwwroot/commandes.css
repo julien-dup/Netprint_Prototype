@@ -145,6 +145,10 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 .grille-ligne .ou { align-self: flex-end; padding-bottom: 8px; color: var(--texte-3, #8a94a6); }
 .resume-prix { margin: 0; padding: 6px 10px; border-radius: 6px; background: #f6f8fc; font-variant-numeric: tabular-nums; }
 .actions-ligne { display: flex; gap: 8px; padding: 4px 0 2px; }
+/* Actions de chaque ligne, sans la déplier */
+.grille-fiche .col-actions { white-space: nowrap; text-align: right; width: 1%; }
+.grille-fiche .col-actions .bouton-icone { min-height: 24px; min-width: 24px; padding: 1px 4px; }
+input.indice { width: 44px; text-transform: uppercase; }
 
 /* ---------- ARC : aperçu à côté de la fiche, fenêtre d'édition ---------- */
 .fiche-avec-apercu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 42%); gap: 12px; align-items: start; }
