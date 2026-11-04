@@ -113,7 +113,11 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 /* Sections étroites (5 par ligne sur grand écran) : les zones passent à la ligne au lieu de déborder */
 .formulaire-entete .carte { min-width: 0; }
 .formulaire-entete .ligne-champs { flex-wrap: wrap; row-gap: 10px; }
-.formulaire-entete .champ { min-width: 0; max-width: 100%; }
+/* Entre deux zones libellées, un écart net (libellés plus larges que leur zone : « Nb de lieux », « Escompte % ») */
+.formulaire-entete .ligne-champs:has(> .champ + .champ) { column-gap: 16px; }
+.formulaire-entete .champ { max-width: 100%; }
+/* Une zone ne se tasse pas sous la largeur de son libellé (libellés superposés) : elle passe à la ligne */
+.formulaire-entete .ligne-champs > .champ:not(.large) { flex-shrink: 0; }
 .formulaire-entete select { max-width: 100%; }
 .formulaire-entete .champ.large, .formulaire-entete .champ.large input { width: 100%; }
 .formulaire-entete .champ.large input + input { margin-top: 4px; }
