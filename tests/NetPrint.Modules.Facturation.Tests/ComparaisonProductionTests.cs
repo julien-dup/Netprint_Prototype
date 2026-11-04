@@ -37,7 +37,17 @@ public class ComparaisonProductionTests(ITestOutputHelper sortie)
 
     [FactProduction]
     public async Task Ecritures_de_GOUZY_2026_identiques_a_la_production() =>
-        await ComparerAsync(9, new DateOnly(2026, 1, 1), new DateOnly(2026, 10, 31), EcartsGouzy);
+        await ComparerAsync(9, "NP11F9", "ANA11F9", new DateOnly(2026, 1, 1), new DateOnly(2026, 10, 31), EcartsGouzy);
+
+    // Écarts connus de SMIC : client renommé depuis la facture (20006, 40032, 30001) ; pièce retouchée en comptabilité après
+    // l'intégration (une seule ligne change de compte ou de libellé : 20052, 30104, 70055, 10087, 30070, 30071, 90077) ; avoir 30033
+    // sans code vente, donc sans compte de TVA : anomalie (FAC212 reprenait le compte de la facture précédente, A5)
+    private static readonly HashSet<int> EcartsSmic = [20006, 40032, 30001, 20052, 30104, 70055, 10087, 30070, 30071, 90077, 30033];
+
+    // Société 11 (SMIC, sans gestion code barre des produits finis) copiée par David dans NP11F / ANA11F le 04/11/2026
+    [FactProduction]
+    public async Task Ecritures_de_SMIC_2025_2026_identiques_a_la_production() =>
+        await ComparerAsync(11, "NP11F", "ANA11F", new DateOnly(2025, 1, 1), new DateOnly(2026, 12, 31), EcartsSmic);
 
     // Fichier réel de FAC450 (factures 100196 à 100216 de GOUZY à la société 8, fourni par David le 03/11) : refait depuis les factures
     // de la copie, avec les paramètres FACCI1 / FACCI2 de production (absents de la copie) déduits du fichier (compte fournisseur,
@@ -53,7 +63,7 @@ public class ComparaisonProductionTests(ITestOutputHelper sortie)
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(';')).ToList();
         string Champ(string[] l, int i) => l[i].Trim();
 
-        var config = ConfigurationCopie(9);
+        var config = ConfigurationCopie("NP11F9", "ANA11F9");
         var lu = await new ComptabilisationDb2(config).LireAsync(9, new SelectionComptabilisation(new DateOnly(2026, 10, 23),
             new DateOnly(2026, 10, 23), 100196, 100216, Comptabilisees: true), 100, default);
         Assert.NotNull(lu);
@@ -95,17 +105,17 @@ public class ComparaisonProductionTests(ITestOutputHelper sortie)
         sortie.WriteLine($"{refait.Count} lignes identiques au fichier réel ({pieces.Count} factures, {charges.Count} comptes d'achat)");
     }
 
-    private static IConfiguration ConfigurationCopie(int societe) =>
+    private static IConfiguration ConfigurationCopie(string bibliotheque, string bibliothequeCompta) =>
         new ConfigurationBuilder().AddConfiguration(BaseDeTest.Configuration)
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Db2:Bibliotheque"] = $"NP11F{societe}",
-                ["Db2:BibliothequeCompta"] = $"ANA11F{societe}",
+                ["Db2:Bibliotheque"] = bibliotheque,
+                ["Db2:BibliothequeCompta"] = bibliothequeCompta,
             }).Build();
 
-    private async Task ComparerAsync(int societe, DateOnly du, DateOnly au, HashSet<int> ecartsConnus)
+    private async Task ComparerAsync(int societe, string bibliotheque, string bibliothequeCompta, DateOnly du, DateOnly au, HashSet<int> ecartsConnus)
     {
-        var config = ConfigurationCopie(societe);
+        var config = ConfigurationCopie(bibliotheque, bibliothequeCompta);
         var lu = await new ComptabilisationDb2(config).LireAsync(societe, new SelectionComptabilisation(du, au, Comptabilisees: true), 10000, default);
         Assert.NotNull(lu);
         Assert.False(lu.Value.Tronque);
@@ -121,11 +131,11 @@ public class ComparaisonProductionTests(ITestOutputHelper sortie)
                 {
                     var dans = string.Join(", ", paquet.Select(_ => "?"));
                     await using var rd = await Lecteur.ExecuterAsync(cnx, $"""
-                        SELECT MPIEC, MDATO, MGEN, MAUX, MSENS, MMEUR, MTVA, MECH, MRGLT, MJAL, MLIB FROM ANA11F{societe}.ANA200
+                        SELECT MPIEC, MDATO, MGEN, MAUX, MSENS, MMEUR, MTVA, MECH, MRGLT, MJAL, MLIB FROM {bibliothequeCompta}.ANA200
                         WHERE RSOC = ? AND MFOLIO = 'PRT' AND MECR = 'EB' AND MPIEC IN ({dans})
                         UNION ALL
                         SELECT RPIECE, RDATA * 10000 + RDATM * 100 + RDATJ, RGEN, RAUX, RSENS, RMEUR, RTVA, RDECH, RRGLT, RJAL, RLIB
-                        FROM ANA11F{societe}.ANA230 WHERE RSOC = ? AND RFOLIO = 'PRT' AND RWS = 'EB' AND RPIECE IN ({dans})
+                        FROM {bibliothequeCompta}.ANA230 WHERE RSOC = ? AND RFOLIO = 'PRT' AND RWS = 'EB' AND RPIECE IN ({dans})
                         """, default, [g.Key, .. paquet, g.Key, .. paquet]);
                     while (await rd.ReadAsync(default))
                     {
@@ -150,6 +160,7 @@ public class ComparaisonProductionTests(ITestOutputHelper sortie)
         {
             if (!p.Comptabilisable)
             {
+                if (ecartsConnus.Contains(f.Numero)) { connus++; continue; }
                 anomalies++;
                 differentes.Add($"{f.Numero} du {f.Date:dd/MM/yyyy} : anomalies {string.Join(" ; ", p.Anomalies)}");
                 continue;

@@ -396,7 +396,7 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
 ### Comparaison avec la production de GOUZY (04/11)
 
 David a copié la production de la société 9 (GOUZY) sur l'AS400 de test : **NP11F9** (gestion commerciale) et **ANA11F9**
-(comptabilité) ; la société 11 suit (NP11F11 / ANA11F11). Tests à la demande, en lecture seule
+(comptabilité) ; puis la société 11 (SMIC) directement dans NP11F / ANA11F. Tests à la demande, en lecture seule
 (`ComparaisonProductionTests`, `NETPRINT_COMPARAISON_PRODUCTION=1`) :
 - **Écritures** des 3 918 factures de janvier à octobre 2026, recalculées et comparées pièce par pièce à celles passées par
   FAC212 (ANA200 / ANA230, folio PRT) : compte, auxiliaire, sens, montant, code TVA, échéance, règlement, journal et libellé.
@@ -411,6 +411,11 @@ David a copié la production de la société 9 (GOUZY) sur l'AS400 de test : **N
 - **CSV inter-sociétés** refait depuis les vraies factures 100196 à 100216 (GOUZY → société 8) : **63 lignes identiques**
   au fichier réel de FAC450, sauf le n° interne (paramètres FACCI1 / FACCI2 de production, absents de la copie, déduits du
   fichier : fournisseur 401100 / 265, journal 02, mode 56, 445712 → 445608, 701182 → 604158).
+- **Société 11 (SMIC)**, 1 549 factures comptabilisées de 2025 et 2026 : **1 538 identiques**. 11 écarts expliqués : client
+  renommé depuis (20006, 40032 de 2025, 30001 de 2026) ; pièce retouchée à la main en comptabilité après l'intégration (une
+  seule ligne change de compte ou de libellé, ex. « RFA 2025 », « 01/26 » : 20052, 30104, 70055, 10087, 30070, 30071,
+  90077) ; avoir 30033 sans code vente, donc sans compte de TVA : **anomalie** chez nous (FAC212 reprenait le compte de la
+  facture précédente, A5).
 
 ## 8. Pistes pour le SaaS
 
