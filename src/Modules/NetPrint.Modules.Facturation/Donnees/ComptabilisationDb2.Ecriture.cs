@@ -41,6 +41,7 @@ internal sealed record PieceEcrite(int Numero, DateOnly Date, int SocieteComptab
 internal sealed partial class ComptabilisationDb2
 {
     private const int Paquet = 50;
+    private const int ValeursParLigne = 20, LignesParInsert = 200;
 
     private string BibCompta => BaseDb2.Bibliotheque(string.IsNullOrWhiteSpace(config["Db2:BibliothequeCompta"]) ? "ANA11F" : config["Db2:BibliothequeCompta"]);
 
@@ -92,7 +93,6 @@ internal sealed partial class ComptabilisationDb2
                             + "préparez à nouveau. Rien n'a été écrit.");
 
                 var valeurs = new List<object?>();
-                var lignes = 0;
                 foreach (var p in paquet)
                 {
                     var (f, e) = (p.Facture, p.Piece);
@@ -105,14 +105,15 @@ internal sealed partial class ComptabilisationDb2
                             e.Date.Day * 1000000 + e.Date.Month * 10000 + e.Date.Year, l.CodeTva, f.Reglement, f.Releve,
                             f.Representant.ToString("D3"), rint]);
                     }
-                    lignes += e.Ecritures.Count;
                     ecrites.Add(new PieceEcrite(f.Numero, f.Date, p.SocieteComptable, rint, e.Ecritures.Count, Etat(p) == EtatEnComptabilite.DansLeSas));
                 }
-                await executer($"""
-                    INSERT INTO {BibCompta}.ANA230 (RSOC, RDATA, RDATM, RDATJ, RFOLIO, RJAL, RLIGNE, RNUMF, RPIECE, RGEN, RAUX, RLIB, RMONT,
-                        RMEUR, RSENS, RDECH, RDATO, RGENC, RAUXC, RTVA, RRGLT, RRELE, RREP, RWS, RINT, RMORI)
-                    VALUES {string.Join(", ", Enumerable.Repeat("(?, ?, ?, ?, 'PRT', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'EB', ?, 'E')", lignes))}
-                    """, valeurs);
+                // Au plus LignesParInsert lignes par INSERT (nombre de marqueurs borné, quelle que soit la taille des factures)
+                foreach (var bloc in valeurs.Chunk(ValeursParLigne * LignesParInsert))
+                    await executer($"""
+                        INSERT INTO {BibCompta}.ANA230 (RSOC, RDATA, RDATM, RDATJ, RFOLIO, RJAL, RLIGNE, RNUMF, RPIECE, RGEN, RAUX, RLIB, RMONT,
+                            RMEUR, RSENS, RDECH, RDATO, RGENC, RAUXC, RTVA, RRGLT, RRELE, RREP, RWS, RINT, RMORI)
+                        VALUES {string.Join(", ", Enumerable.Repeat("(?, ?, ?, ?, 'PRT', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'EB', ?, 'E')", bloc.Length / ValeursParLigne))}
+                        """, bloc);
             }
             await DeverrouillerAsync(executer, societesComptables);
             await tx.CommitAsync(ct);

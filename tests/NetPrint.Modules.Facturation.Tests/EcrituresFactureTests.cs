@@ -40,6 +40,15 @@ public class EcrituresFactureTests
     }
 
     [Fact]
+    public void Facture_negative_client_au_credit_en_positif()
+    {
+        // Remise plus forte que la vente : HT −50, TVA −10 ⇒ client 60 au crédit, ventes et TVA au débit
+        var p = EcrituresFacture.Calculer(F(-50m, -10m), [L("V", 100m), L("R", 150m)], P);
+        Assert.Equal("411100 1116 C 60.00 | 445712 D 10.00 | 701002 D 50.00", Texte(p));
+        Assert.True(p.Comptabilisable);
+    }
+
+    [Fact]
     public void Ventes_cumulees_par_compte_remise_sur_la_derniere_vente_de_l_element()
     {
         var autre = new CompteComptable(701182, 0);

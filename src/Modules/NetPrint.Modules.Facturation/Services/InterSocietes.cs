@@ -33,7 +33,7 @@ internal sealed record LigneAchat(int Societe, DateOnly Date, string Journal, in
 // Écritures (FAC450 SPANA230) : chaque écriture de la vente, sens inversé, folio ACH, société acheteuse, même pièce, date et n°
 // interne que la vente ; client ⇒ compte fournisseur FACCI1 (sans contrepartie) ; autres ⇒ compte de charge FACCI2 du compte de
 // vente, contrepartie le fournisseur ; libellé : 4 premiers caractères de celui de la vente + raison sociale du vendeur ; journal
-// FJALA (2 caractères du sas), mode FMODE.
+// FJALA coupé à 2 caractères comme FAC450 (FACCI1 a des journaux de 3 caractères, ex. « SFK »), mode FMODE.
 // Corrigé par rapport au RPG : compte de charge absent de FACCI2 ⇒ anomalie qui empêche la comptabilisation (FAC450 écrivait le
 // compte 0, A15) ; plusieurs fournisseurs pour une même acheteuse : un fichier chacun (FAC450 recréait le même ANA230<soc> et
 // perdait le précédent) ; ligne 1 = fournisseur, puis les autres dans l'ordre. Pas repris : dépôt FTP (FIP, FAC451).

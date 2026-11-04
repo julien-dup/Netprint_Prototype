@@ -42,7 +42,7 @@ public static class FacturationModule
             Icone: "📒",
             Ordre: 10,
             Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Journal partiel des ventes (FAC210) : écritures des factures éditées, comptes utilisés, anomalies, avant comptabilisation."));
+            Description: "Comptabilisation des factures éditées (FAC210) : journal partiel, écritures dans le sas ou fichier Sage, messages inter-sociétés."));
 
         services.AddScoped<FacturationAutoDb2>();
         services.AddScoped<ICompteursFactures, CompteursFacturesService>();       // FAC040 (compteur manquant, créé sur place)

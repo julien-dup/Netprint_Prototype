@@ -124,7 +124,7 @@ internal static class EcrituresFacture
         }
 
         var ttc = f.Ht + f.PortTaxable + f.PortExonere - f.Escompte + f.Tva;
-        ecritures.Insert(0, new(NatureEcriture.Client, f.Client, client, ttc, ""));
+        ecritures.Insert(0, Signe(NatureEcriture.Client, f.Client, client, ttc, ""));
         if (f.Client.General == 0) anomalies.Add("Pas de compte client.");
 
         var piece = new PieceComptable(f.Numero, f.Date, f.Avoir, f.Avoir ? p.JournalAvoirs : p.JournalVentes, Piece(f, p), Libelle(f),
