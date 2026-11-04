@@ -1,0 +1,152 @@
+@* =====================================================================
+   Recherche d'un article pour la ligne de commande (SPF010), à plusieurs critères : les grosses sociétés ont des
+   dizaines de milliers d'articles. Client de la commande proposé (modifiable ou à vider), début du code article,
+   mots de la désignation et de la référence imprimée, format fini (largeur × hauteur × 3e cote, valeurs exactes).
+   Rien n'est chargé à l'ouverture ; double-clic ou « Choisir » renvoie l'article et son indice.
+   ===================================================================== *@
+@using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
+@inject ISaisieLignesCommande Lignes
+@inject Notifications Notifications
+
+<div class="voile" @onclick="Annuler">
+    <div class="fenetre fenetre-recherche-article" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="titre-fenetre">🔍 Rechercher un article</div>
+        <div class="corps-fenetre">
+            <form class="criteres-article" @onsubmit="ChercherAsync">
+                <div class="champ">
+                    <span>Client</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="compteGeneral" aria-label="Compte général" />
+                        <input type="number" class="num7" @bind="compteClient" aria-label="Compte client" />
+                        <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client" OnChoix="ChoisirClient" />
+                    </div>
+                </div>
+                <label class="champ"><span>Article (commence par)</span><input class="court" maxlength="15" @bind="article" autofocus /></label>
+                <label class="champ"><span>Désignation (mots)</span><input class="moyen" @bind="designation" /></label>
+                <label class="champ"><span>Réf. imprimée (mots)</span><input class="court" @bind="referenceImprime" /></label>
+                <div class="champ">
+                    <span>Format fini (largeur × hauteur × 3e cote)</span>
+                    <div class="ligne-champs">
+                        <input type="number" step="0.01" class="num6" @bind="largeur" aria-label="Largeur" />
+                        <span class="ou">×</span>
+                        <input type="number" step="0.01" class="num6" @bind="hauteur" aria-label="Hauteur" />
+                        <span class="ou">×</span>
+                        <input type="number" step="0.01" class="num6" @bind="troisiemeCote" aria-label="3e cote" />
+                    </div>
+                </div>
+                <label class="champ-case"><input type="checkbox" @bind="avecRemplaces" /> <span>Avec les articles remplacés</span></label>
+                <button type="submit" class="bouton-principal" disabled="@enCours">🔍 Rechercher</button>
+            </form>
+
+            @if (resultat is null)
+            {
+                <p class="aide">@(enCours ? "Recherche…" : "Le client de la commande est proposé : videz-le pour chercher dans tous les articles. Au moins un critère.")</p>
+            }
+            else if (resultat.Lignes.Count == 0)
+            {
+                <p class="aide">Aucun article ne correspond.</p>
+            }
+            else
+            {
+                @if (resultat.Tronque)
+                {
+                    <p class="avertissement-saisie">Seuls les @resultat.Lignes.Count premiers articles sont affichés : précisez la recherche.</p>
+                }
+                <div class="zone-defilement">
+                    <table class="grille grille-fiche grille-articles">
+                        <thead>
+                            <tr><th></th><th>Article</th><th>Ind.</th><th>Désignation</th><th>Réf. imprimée</th><th>Format</th><th>Client</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in resultat.Lignes)
+                            {
+                                <tr class="selectionnable @(a.Remplace ? "ligne-soldee" : "")" @ondblclick="() => Choisir(a)"
+                                    title="@(a.Remplace ? "Article remplacé" : null)">
+                                    <td><button type="button" class="bouton-ligne" @onclick="() => Choisir(a)">Choisir</button></td>
+                                    <td><b>@a.Article</b></td>
+                                    <td>@a.Indice</td>
+                                    <td>@a.Designation</td>
+                                    <td>@a.ReferenceImprime</td>
+                                    <td>@Format(a)</td>
+                                    <td>@(a.CompteClient > 0 ? $"{a.CompteGeneral} {a.CompteClient} · {a.NomClient}" : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="aide">@resultat.Lignes.Count article@(resultat.Lignes.Count > 1 ? "s" : "") · double-clic pour choisir.</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button type="button" @onclick="Annuler">Annuler</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CleCommande Commande { get; set; } = default!;
+    // Client de la commande, « 411100 376 » : proposé comme critère
+    [Parameter] public string? Client { get; set; }
+    // Article choisi, ou null si annulé
+    [Parameter] public EventCallback<ArticleTrouve?> OnFermer { get; set; }
+
+    private int? compteGeneral, compteClient;
+    private string? article, designation, referenceImprime;
+    private decimal? largeur, hauteur, troisiemeCote;
+    private bool avecRemplaces, enCours;
+    private ResultatRecherche<ArticleTrouve>? resultat;
+
+    protected override void OnInitialized()
+    {
+        var parties = (Client ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parties.Length == 2 && int.TryParse(parties[0], out var g) && int.TryParse(parties[1], out var c))
+            (compteGeneral, compteClient) = (g, c);
+    }
+
+    private void ChoisirClient(LigneChoix choix)
+    {
+        compteGeneral = int.TryParse(choix.Codes[0], out var g) ? g : null;
+        compteClient = choix.Codes.Count > 1 && int.TryParse(choix.Codes[1], out var c) ? c : null;
+    }
+
+    private async Task ChercherAsync()
+    {
+        if (enCours) return;
+        enCours = true;
+        try
+        {
+            resultat = await Lignes.RechercherArticlesAsync(Commande, new CriteresArticles(compteGeneral, compteClient, article,
+                designation, referenceImprime, largeur, hauteur, troisiemeCote, avecRemplaces));
+        }
+        catch (RegleMetierException ex)
+        {
+            resultat = null;
+            Notifications.Erreur(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            resultat = null;
+            Notifications.Erreur($"Recherche des articles impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    // « 210 × 297 × 40 » (cotes à 0 omises)
+    private static string Format(ArticleTrouve a) =>
+        string.Join(" × ", new[] { a.Largeur, a.Hauteur, a.TroisiemeCote }.Where(v => v != 0).Select(v => v.ToString("0.##")));
+
+    // Un seul choix : le double-clic sur « Choisir » déclencherait sinon clic, clic et double-clic
+    private bool choisi;
+
+    private Task Choisir(ArticleTrouve a)
+    {
+        if (choisi) return Task.CompletedTask;
+        choisi = true;
+        return OnFermer.InvokeAsync(a);
+    }
+    private Task Annuler() => OnFermer.InvokeAsync(null);
+}

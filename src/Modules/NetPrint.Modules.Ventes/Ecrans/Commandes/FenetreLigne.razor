@@ -56,8 +56,8 @@
                                 <div class="ligne-champs">
                                     <input class="court" maxlength="15" @bind="l.Article" @bind:after="CompleterAsync" autofocus="@(NumeroLigne == 0 && !Appel)" disabled="@Appel" />
                                     <input class="indice" maxlength="2" title="Indice" aria-label="Indice" @bind="l.Indice" @bind:after="CompleterAsync" disabled="@Appel" />
-                                    <BoutonRecherche Liste="ListeChoix.Article" Parent="@ClientArticles" Titre="Rechercher un article du client" Disabled="@Appel"
-                                                     OnChoix="ChoisirArticleAsync" />
+                                    <button type="button" class="bouton-liste" title="Rechercher un article (client, désignation, réf. imprimée, format) (F4)"
+                                            disabled="@Appel" @onclick="() => rechercheArticle = true">⋯</button>
                                 </div>
                             </div>
                             <label class="champ @Classe(nameof(l.Statut))">
@@ -182,6 +182,10 @@
                                 <button type="button" class="@(modeAdresse == ModeAdresse.Saisie ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Saisie)">Saisie</button>
                             </div>
                         </div>
+                        @if (modeAdresse == ModeAdresse.AChoisir)
+                        {
+                            <p class="aide">Choisissez où livrer : à l'adresse du client, à une adresse enregistrée ou à une adresse saisie.</p>
+                        }
                         @if (modeAdresse == ModeAdresse.Enregistree)
                         {
                             <div class="champ">
@@ -267,6 +271,12 @@
     </form>
 </div>
 
+@* En dehors du formulaire de la ligne : la fenêtre de recherche a son propre formulaire *@
+@if (rechercheArticle)
+{
+    <FenetreRechercheArticle Commande="Commande" Client="@ClientArticles" OnFermer="ChoisirArticleAsync" />
+}
+
 @code {
     [Parameter, EditorRequired] public CleCommande Commande { get; set; } = default!;
     [Parameter] public int NumeroLigne { get; set; }
@@ -286,7 +296,7 @@
     private bool enCours;
     private string prixInitial = "";
 
-    private enum ModeAdresse { Client, Enregistree, Saisie }
+    private enum ModeAdresse { AChoisir, Client, Enregistree, Saisie }
     private ModeAdresse modeAdresse;
     private string adresseChoisie = "";
 
@@ -312,7 +322,12 @@
             if (l is not null)
             {
                 prixInitial = Prix(l);
-                modeAdresse = l.AdresseSiege ? ModeAdresse.Client : l.NumeroAdresse is > 0 ? ModeAdresse.Enregistree : ModeAdresse.Saisie;
+                // Nouvelle ligne sans siège, ni n°, ni adresse saisie (pas d'adresse par défaut) : aucun mode, l'adresse est à
+                // choisir (CTL520 l'exige, comme la case « siège » du 5250 non cochée par défaut) ; ligne existante : « Saisie »
+                var saisie = new[] { l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays }
+                    .Any(v => !string.IsNullOrWhiteSpace(v));
+                modeAdresse = l.AdresseSiege ? ModeAdresse.Client : l.NumeroAdresse is > 0 ? ModeAdresse.Enregistree
+                    : saisie || NumeroLigne > 0 ? ModeAdresse.Saisie : ModeAdresse.AChoisir;
                 await AfficherAdresseAsync();
             }
             if (l is null)
@@ -329,10 +344,13 @@
     }
 
     // Article choisi dans la recherche (F4) : article et indice, puis la ligne est complétée
-    private async Task ChoisirArticleAsync(LigneChoix choix)
+    private bool rechercheArticle;
+
+    private async Task ChoisirArticleAsync(ArticleTrouve? choix)
     {
-        if (l is null) return;
-        (l.Article, l.Indice) = (choix.Codes[0], choix.Codes.Count > 1 ? choix.Codes[1] : "");
+        rechercheArticle = false;
+        if (l is null || choix is null) return;
+        (l.Article, l.Indice) = (choix.Article, choix.Indice);
         await CompleterAsync();
     }
 

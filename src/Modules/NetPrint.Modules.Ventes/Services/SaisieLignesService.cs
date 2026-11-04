@@ -533,6 +533,8 @@ internal static class MessagesLigne
     public static string LigneDansOpr(int opr) => $"La ligne fait partie de l'OPR n° {opr}.";                          // OPR0013
     public const string DevisInexistant = "Ce N° de Devis n'existe pas.";                                                    // DEV0024
     public const string AdresseDevisAChoisir = "Choisissez l'adresse de livraison du devis.";
+    public const string CritereArticleManquant = "Saisissez au moins un critère : client, article, désignation, référence imprimée ou format.";
+    public const string ClientArticleIncomplet = "Saisissez le compte général et le compte client, ou aucun des deux.";
     public const string ArticleAvecAppels = "Changement d'article impossible, il existe des appels de livraison.";
     public const string OrigineModifiee = "La ligne d'origine a été modifiée par un autre utilisateur depuis l'ouverture de l'appel : " +
         "rechargez la commande.";
