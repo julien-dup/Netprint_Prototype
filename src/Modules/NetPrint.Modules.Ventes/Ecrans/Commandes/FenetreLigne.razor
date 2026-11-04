@@ -9,6 +9,7 @@
 @using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
 @inject ISaisieLignesCommande Lignes
 @inject IAppelsLivraison Appels
+@inject IListesDeChoix ListesDeChoix
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
@@ -189,7 +190,7 @@
                             <div class="champ">
                                 <span>N° d'adresse</span>
                                 <div class="ligne-champs">
-                                    <input type="number" class="num6" @bind="l.NumeroAdresse" @bind:after='() => adresseChoisie = ""' />
+                                    <input type="number" class="num6" @bind="l.NumeroAdresse" @bind:after="AfficherAdresseAsync" />
                                     <BoutonRecherche Liste="ListeChoix.AdresseLivraison" Parent="@ClientArticles" Titre="Rechercher une adresse de livraison du client"
                                                      OnChoix="ChoisirAdresse" />
                                     @if (adresseChoisie != "")
@@ -315,6 +316,7 @@
             {
                 prixInitial = Prix(l);
                 modeAdresse = l.AdresseSiege ? ModeAdresse.Client : l.NumeroAdresse is > 0 ? ModeAdresse.Enregistree : ModeAdresse.Saisie;
+                await AfficherAdresseAsync();
             }
             if (l is null)
             {
@@ -353,8 +355,24 @@
     {
         if (l is null) return;
         l.NumeroAdresse = int.TryParse(choix.Code, out var n) ? n : null;
-        adresseChoisie = string.Join(" · ", choix.Valeurs.Skip(1).Where(v => v != ""));
+        adresseChoisie = LibelleAdresse(choix);
     }
+
+    // Raison sociale · CP ville de l'adresse enregistrée (un n° seul n'est pas parlant)
+    private async Task AfficherAdresseAsync()
+    {
+        adresseChoisie = "";
+        if (l?.NumeroAdresse is not int numero || numero <= 0) return;
+        var code = numero.ToString();
+        var resultat = await ListesDeChoix.RechercherAsync(ListeChoix.AdresseLivraison, code, ClientArticles);
+        if (l?.NumeroAdresse?.ToString() != code) return;   // n° changé pendant la lecture
+        adresseChoisie = resultat.Lignes.FirstOrDefault(a => a.Code == code) is { } adresse
+            ? LibelleAdresse(adresse) : "Pas une adresse de livraison de ce client";
+    }
+
+    // Colonnes : n°, raison sociale, rue, CP, ville, pays
+    private static string LibelleAdresse(LigneChoix a) =>
+        string.Join(" · ", new[] { a.Valeurs[1], $"{a.Valeurs[3]} {a.Valeurs[4]}".Trim() }.Where(v => v != ""));
 
     private void ChoisirClientFacture(LigneChoix choix)
     {
