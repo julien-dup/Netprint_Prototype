@@ -155,8 +155,10 @@ internal sealed class ConsultationCommandesService(ISourceCommandes donnees, IUt
 
     private static LigneFiche VersLigneFiche(CleCommande cle, LigneCommandeBrute l, ComplementLigneBrut x)
     {
-        var adresse = string.Join(" ", new[] { x.Dnrs, x.Dnpost, x.Dnvill }.Where(s => s != ""));
-        if (adresse == "" && x.Dnliga != 0) adresse = $"Adresse n° {x.Dnliga}";
+        // Adresse enregistrée (A500F n° DNLIGA) ou saisie sur la ligne : raison sociale · ville ; vide = adresse du client
+        var adresse = x.Dnliga != 0
+            ? string.Join(" · ", new[] { x.RsAdresse, x.VilleAdresse }.Where(s => s != "")) is { Length: > 0 } a ? a : $"Adresse n° {x.Dnliga}"
+            : string.Join(" · ", new[] { x.Dnrs, x.Dnvill }.Where(s => s != ""));
         return new LigneFiche(
             Ligne: VersLigne(cle, l),
             AdresseLivraison: adresse,
