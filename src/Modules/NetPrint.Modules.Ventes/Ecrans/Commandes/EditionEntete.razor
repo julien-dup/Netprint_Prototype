@@ -8,6 +8,7 @@
    ===================================================================== *@
 @using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
 @inject ISaisieCommandes Saisie
+@inject EtatListeCommandes Etat
 @inject NetPrint.Socle.Session.IUtilisateurCourant UtilisateurCourant
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
@@ -482,12 +483,14 @@
             if (Creation)
             {
                 var cle = await Saisie.CreerAsync(entete);
+                Etat.APerimer = true;
                 Notifications.Succes($"Commande {cle.Libelle} créée.");
                 Navigation.NavigateTo(Adresse(cle));
             }
             else
             {
                 await Saisie.ModifierAsync(CleCourante, entete);
+                Etat.APerimer = true;
                 Notifications.Succes($"En-tête de la commande {CleCourante.Libelle} enregistré.");
                 Retour();
             }

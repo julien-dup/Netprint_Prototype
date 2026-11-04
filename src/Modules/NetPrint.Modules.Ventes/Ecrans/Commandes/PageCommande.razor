@@ -68,7 +68,8 @@
             @onclick="OuvrirEditionArc">🖨 ARC</button>
 </fieldset>
 
-<div class="@(apercuArc && fiche is not null ? "fiche-avec-apercu" : "")">
+@* Enveloppe de la fiche (et de l'aperçu de l'ARC à côté) : prend la hauteur de l'écran, la fiche défile dedans *@
+<div class="zone-fiche @(apercuArc && fiche is not null ? "fiche-avec-apercu" : "")">
 <div class="contenu contenu-detail fiche-commande">
     @if (chargement)
     {
@@ -257,6 +258,8 @@
     {
         var cle = CleCourante;
         var numeroLecture = ++lecture;
+        // Relecture après une modification de la commande (la première lecture a déjà eu lieu)
+        if (fiche is not null) Etat.APerimer = true;
         chargement = true;
         lignesOuvertes.Clear();
         FicheCommande? lue = null;

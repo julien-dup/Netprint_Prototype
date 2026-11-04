@@ -68,6 +68,11 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 
 /* ---------- Fiche d'une commande ---------- */
 .fiche-commande .discret { color: var(--texte-3, #8a94a6); font-weight: normal; }
+/* Fenêtre basse (portable) : l'en-tête de la fiche est haut, la fiche entière défile et les onglets gardent
+   une hauteur utile avec leur propre ascenseur (10 lignes, 8 BL… restaient cachés sous le bas de l'écran) */
+.fiche-commande { overflow-y: auto; }
+.fiche-commande > .entete-commande, .fiche-commande > .onglets-detail { flex-shrink: 0; }
+.fiche-commande > .zone-detail { min-height: 300px; }
 .entete-commande { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
 .entete-commande .titre-designation { flex: 1 1 100%; color: var(--texte-2, #5b6475); font-size: 14px; }
 .badge-alerte { background: var(--danger-clair); color: var(--danger); }
@@ -151,7 +156,10 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 input.indice { width: 44px; text-transform: uppercase; }
 
 /* ---------- ARC : aperçu à côté de la fiche, fenêtre d'édition ---------- */
-.fiche-avec-apercu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 42%); gap: 12px; align-items: start; }
+/* Sans hauteur limitée, la fiche s'allongeait sous le bas de l'écran : lignes et BL au-delà étaient inaccessibles */
+.zone-fiche { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.zone-fiche.fiche-avec-apercu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 42%); grid-template-rows: minmax(0, 1fr); gap: 12px; }
+.fiche-avec-apercu > .panneau-apercu { align-self: start; }
 .panneau-apercu { position: sticky; top: 8px; display: flex; flex-direction: column; height: calc(100vh - 140px);
     border: 1px solid #d5dbe3; border-radius: 8px; background: #fff; overflow: hidden; }
 .panneau-apercu .titre-apercu { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid #e6eaf0; background: #f6f8fb; }
