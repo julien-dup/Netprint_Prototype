@@ -1,0 +1,646 @@
+@page "/ventes/devis/{Numero:int}/{Version:int}/{Hypothese:int}/{TypeCout}/saisie"
+@* =====================================================================
+   Saisie d'un devis existant, en SIMULATION (lot S3a) : ouverte par la carte « Modifier » de la fenêtre Saisie.
+   Bandeau de prix fixe (simulation et valeurs DEV100), onglets Éléments et Fabrication ; chaque modification relance
+   le moteur porté de DEV100 (validé au lot S2). Les valeurs modifiées sont surlignées, la valeur d'origine est en bulle.
+   Enregistrement (lot S4a) : verrou PRTLCK posé à l'ouverture, UPDATE ciblé des colonnes modifiées et des résultats,
+   contrôle que le devis n'a pas changé ailleurs ; verrou libéré à l'enregistrement, au retour ou à la fermeture.
+   En-tête, livraison, hypothèses et récapitulatif : lot S3b ; rubriques, papier et machine : lot S3c.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Moteur.Modele
+@using NetPrint.Modules.Ventes.Services
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+@implements IAsyncDisposable
+
+<PageTitle>@TitreSaisie · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick="RetourAsync" title="Retour à la fiche du devis">← Fiche du devis</button>
+    <span class="separateur-vertical"></span>
+    @if (s is not null)
+    {
+        @if (s.Mode != ModeSaisie.Modifier)
+        {
+            <span class="badge-saisie" title="Rien n'est créé avant l'enregistrement (comme DEV100) ; Retour = rien n'est créé">✨ @TitreSaisie</span>
+        }
+        else if (s.VerrouDetenu)
+        {
+            <span class="badge-saisie" title="Devis verrouillé pour vous (PRTLCK) jusqu'à l'enregistrement ou au retour">✏️ En saisie</span>
+        }
+        else
+        {
+            <span class="badge-simulation" title="@s.RaisonNonEnregistrable">Simulation</span>
+        }
+        <span class="aide">@(s.NombreModifications == 0 ? "Aucune modification" : $"{s.NombreModifications} modification(s)")</span>
+        <span class="separateur-vertical"></span>
+        <label class="interrupteur" title="Taux horaires des opérations : ceux enregistrés dans le devis, ou ceux du paramétrage actuel (comme DEV100 lorsqu'il recalcule un devis)">
+            <input type="checkbox" checked="@s.TauxActuels" @onchange="e => s.ChangerTaux(e.Value is true)" /> Taux horaires actuels
+        </label>
+        <span class="espace"></span>
+        <button disabled="@(s.NombreModifications == 0)" @onclick="AnnulerAsync" title="Revenir aux valeurs du devis">↺ Annuler les modifications</button>
+        <button class="bouton-principal" disabled="@(s.RaisonNonEnregistrable is not null || enregistrement)"
+                title="@(s.RaisonNonEnregistrable ?? (s.Mode == ModeSaisie.Modifier ? "Enregistrer les modifications et les résultats du calcul dans le devis" : "Créer le devis avec les valeurs saisies"))"
+                @onclick="EnregistrerAsync">@(enregistrement ? "Enregistrement…" : s.Mode == ModeSaisie.NouvelleVersion ? "💾 Créer la version" : s.Mode == ModeSaisie.Copie ? "💾 Créer la copie" : "💾 Enregistrer")</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail saisie-devis-page">
+    @if (chargement)
+    {
+        <p class="chargement">Chargement du devis…</p>
+    }
+    else if (erreur is not null)
+    {
+        <p class="erreur" role="alert">⚠ @erreur</p>
+    }
+    else if (s is null)
+    {
+        <p>Le devis @Cle.Libelle n'existe pas ou ne vous est pas accessible.</p>
+    }
+    else
+    {
+        var r = s.Resultat;
+        var o = s.Origine;
+        <BandeauComplement Entete="s.Entete" />
+        @if (s.EnCommande || s.SansLivraison)
+        {
+            <p class="alerte-verrou" role="status">ℹ @s.RaisonNonEnregistrable.</p>
+        }
+        @if (s.DetenteurVerrou is not null)
+        {
+            <p class="alerte-verrou" role="status">🔒 Ce devis est en cours de modification par <b>@s.DetenteurVerrou</b> : vous pouvez simuler, pas enregistrer.</p>
+        }
+
+        @* ---------- Bandeau de prix (fixe) ---------- *@
+        <div class="bandeau-prix" role="region" aria-label="Prix du devis">
+            <label class="prix-quantite @(s.QuantiteModifiee ? "modifie" : "")" title="@(s.QuantiteModifiee ? $"Quantité d'origine : {s.QuantiteOrigine:N0}" : "Quantité du devis")">
+                <span>Quantité</span>
+                <input type="number" min="1" step="1" value="@s.Devis.Quantite" @onchange="ev => s.ModifierQuantite(Entier(ev.Value))" />
+            </label>
+            @Prix("PRA", r.Pra, o.Pra, s.Enregistre.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
+            @Prix("Frais généraux", r.Pied?.FraisGeneraux, o.Pied?.FraisGeneraux, s.Enregistre.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs")
+            @Prix("Prix de revient", r.Pied?.PrixRevient, o.Pied?.PrixRevient, s.Enregistre.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
+            @Prix($"PV mini / {UniteVente}", r.Pied?.PvMiniUv, o.Pied?.PvMiniUv, s.Enregistre.PvMini, "Prix de vente minimum par unité de vente")
+            @Prix($"PV conseillé / {UniteVente}", r.Pied?.PvConseilleUv, o.Pied?.PvConseilleUv, s.Enregistre.PvConseille, "Prix de vente conseillé par unité de vente")
+        </div>
+
+        <nav class="onglets" role="tablist">
+            <button role="tab" class="@(onglet == "elements" ? "actif" : "")" @onclick="AllerAuxElements">Éléments</button>
+            <button role="tab" class="@(onglet == "fabrication" ? "actif" : "")" @onclick='() => onglet = "fabrication"'>Fabrication</button>
+            <button role="tab" class="@(onglet == "livraison" ? "actif" : "") @(s.ErreursLivraison.Count > 0 ? "avec-erreur" : "")"
+                    @onclick='() => onglet = "livraison"'>Livraison @(s.ErreursLivraison.Count > 0 ? "⚠" : "")</button>
+        </nav>
+
+        @if (onglet != "livraison")
+        {
+            <div class="selecteur-elements">
+                @foreach (var e in s.Elements.Where(x => onglet == "fabrication" || x.Id < 31))
+                {
+                    <button class="@(e == element ? "actif" : "") @(Modifie(e) ? "avec-modification" : "")" @onclick="() => element = e">
+                        @NomElement(e)
+                    </button>
+                }
+            </div>
+        }
+
+        @if (element is not null && onglet == "elements" && element.Id < 31)
+        {
+            var e = element;
+            var oe = s.OrigineElement(e);
+            var q = r.Quantites.GetValueOrDefault(e);
+            var p = r.Papiers.GetValueOrDefault(e);
+            <div class="grille-saisie">
+                <fieldset>
+                    <legend>Quantités</legend>
+                    @Champ("Quantité de l'élément", e.Quantite, oe.Quantite, v => e.Quantite = (int)v, "0 = quantité du devis")
+                    @Champ("Éléments identiques", e.ElementsIdentiques, oe.ElementsIdentiques, v => e.ElementsIdentiques = (int)v)
+                    @Champ("Poses", e.Poses, oe.Poses, v => e.Poses = (int)v)
+                    @Champ("Pages", e.Pages, oe.Pages, v => e.Pages = (int)v)
+                </fieldset>
+                <fieldset>
+                    <legend>Impression <span class="aide">@(e.machineImpression?.Id) @(e.machineImpression?.Nom)</span></legend>
+                    @Champ("Couleurs recto", e.CouleursRecto, oe.CouleursRecto, v => e.CouleursRecto = (int)v)
+                    @Champ("Couleurs verso", e.CouleursVerso, oe.CouleursVerso, v => e.CouleursVerso = (int)v)
+                    @Champ("Couleurs basculées", e.CouleursBascule, oe.CouleursBascule, v => e.CouleursBascule = (int)v)
+                    <label class="champ-saisie @((e.VersoIdentique ?? "") != oe.VersoIdentique ? "modifie" : "")" title="Valeur d'origine : @(oe.VersoIdentique == "" ? "non renseigné" : oe.VersoIdentique)">
+                        <span>Verso identique au recto</span>
+                        <select value="@(e.VersoIdentique ?? "")" @onchange="ev => ChangerVersoIdentique(e, ev.Value as string)">
+                            <option value="">—</option>
+                            <option value="O">Oui</option>
+                            <option value="N">Non</option>
+                        </select>
+                    </label>
+                    @Champ("Plaques différentes", e.PlaquesDifferentes, oe.PlaquesDifferentes, v => e.PlaquesDifferentes = (int)v)
+                    @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v)
+                </fieldset>
+                <fieldset>
+                    <legend>Formats (mm)</legend>
+                    @if (e.formatFini is not null)
+                    {
+                        @Champ("Fini : largeur", e.formatFini.Largeur, oe.LargeurFini, v => e.formatFini.Largeur = v)
+                        @Champ("Fini : hauteur", e.formatFini.Hauteur, oe.HauteurFini, v => e.formatFini.Hauteur = v)
+                        @Champ("Fini : 3e côté", e.formatFini.Cote3, oe.Cote3Fini, v => e.formatFini.Cote3 = v)
+                    }
+                    @if (e.formatTirage is not null)
+                    {
+                        @Champ("Tirage : largeur", e.formatTirage.Largeur, oe.LargeurTirage, v => e.formatTirage.Largeur = v)
+                        @Champ("Tirage : hauteur", e.formatTirage.Hauteur, oe.HauteurTirage, v => e.formatTirage.Hauteur = v)
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend>Gâche</legend>
+                    @Champ("Gâche variable (%)", e.GacheVariable, oe.GacheVariable, v => e.GacheVariable = v, "0 = taux de gâche du devis")
+                    @Champ("Gâche fixe (tours)", e.ToursGacheFixe, oe.ToursGacheFixe, v => e.ToursGacheFixe = (int)v)
+                </fieldset>
+                <fieldset class="resultats-element">
+                    <legend>Calcul</legend>
+                    @if (q is not null)
+                    {
+                        <dl>
+                            <dt>Tours (sans / avec gâche variable)</dt><dd>@q.Ntrh.ToString("N0") / @q.Ntr.ToString("N0")</dd>
+                            <dt>Tours mille plus</dt><dd>@q.Ntrm.ToString("N0")</dd>
+                            <dt>Métrage (sans / avec gâche)</dt><dd>@q.Nml.ToString("N0") / @q.Nmla.ToString("N0") m</dd>
+                            <dt>Poids de la feuille</dt><dd>@q.Pdfp.ToString("N6") kg</dd>
+                            <dt>Poids papier de l'élément</dt><dd>@q.Pdsp.ToString("N3") kg</dd>
+                        </dl>
+                    }
+                    @if (p is not null)
+                    {
+                        <dl>
+                            <dt>Papier acheté</dt><dd>@p.PoidsAchete.ToString("N3") kg</dd>
+                            <dt>Valeur du papier</dt><dd>@p.ValeurAchetee.ToString("N2") €@(p.Compte ? "" : " (fourni par le client)")</dd>
+                            <dt>Papier</dt><dd>@e.support?.sousSorte?.nom @e.support?.grammage g · @e.PrixAchat.ToString("N2") € / @e.UniteAchat</dd>
+                        </dl>
+                    }
+                </fieldset>
+            </div>
+        }
+        else if (element is not null && onglet == "fabrication")
+        {
+            var e = element;
+            <div class="zone-defilement">
+                <table class="grille grille-complement tableau-fabrication">
+                    <thead>
+                        <tr>
+                            <th>Type</th><th>Référence</th><th>Désignation</th><th>Règle</th>
+                            <th class="nombre" title="Nombre">N</th><th class="nombre" title="Temps unitaire (h)">Temps</th>
+                            <th class="nombre" title="Cadence">Cadence</th><th class="nombre" title="Quantité">Quantité</th>
+                            <th class="nombre" title="Diviseur">Diviseur</th>
+                            <th class="nombre">Base</th><th class="nombre">Résultat</th><th class="nombre">Valeur</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (e.LignesImpression.Count > 0)
+                        {
+                            <tr class="ligne-groupe"><td colspan="12">Impression</td></tr>
+                            @foreach (var l in e.LignesImpression)
+                            {
+                                @LigneFab(l, null)
+                            }
+                        }
+                        @foreach (var etape in e.EtapesProcess.OrderBy(x => x.Ordre))
+                        {
+                            @foreach (var rubc in etape.RubriquesChoisies)
+                            {
+                                <tr class="ligne-groupe">
+                                    <td colspan="12">
+                                        <span class="titre-rubrique">@(rubc.rubrique is null ? "Lignes hors rubrique" : $"{rubc.rubrique.Id} {rubc.rubrique.Nom}")</span>
+                                        <span class="aide">étape @etape.Etape</span>
+                                        @foreach (var (question, i) in Questions(rubc))
+                                        {
+                                            var origine = s.ReponseOrigine(rubc, i);
+                                            <label class="reponse-rubrique @(rubc.Reponses[i] != origine ? "modifie" : "")" title="@(rubc.Reponses[i] != origine ? $"Réponse d'origine : {origine:0.##}" : question)">
+                                                <span>@question</span>
+                                                <input type="number" step="any" value="@rubc.Reponses[i].ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                       @onchange="ev => s.SaisirReponse(rubc, i, Decimal(ev.Value))" />
+                                            </label>
+                                        }
+                                    </td>
+                                </tr>
+                                @foreach (var l in rubc.LignesFabrication)
+                                {
+                                    @LigneFab(l, rubc)
+                                }
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="aide">Une boîte saisie à la main n'est plus remplacée par les tableaux ni par les précalculs ; remise à sa valeur d'origine, elle redevient calculée. Une boîte alimentée par une réponse se modifie par la réponse.</p>
+        }
+        else if (onglet == "livraison")
+        {
+            var d = s.Devis;
+            var ol = s.OrigineEnteteLivraison;
+            var etat = EtatLivraison.De(d);
+            var port = r.Livraisons;
+            var rp = s.ReferentielPort;
+            <div class="grille-saisie">
+                <fieldset>
+                    <legend>Conditions de livraison</legend>
+                    <label class="champ-saisie @(etat.Enlevement != ol.Enlevement ? "modifie" : "")" title="Valeur d'origine : @ol.Enlevement">
+                        <span>Enlèvement / à livrer</span>
+                        <select value="@etat.Enlevement" @onchange='ev => s.ChangerEnlevement(ev.Value as string ?? "")'>
+                            <option value="">—</option><option value="A">À livrer</option><option value="E">Enlèvement client</option>
+                        </select>
+                    </label>
+                    @if (etat.Enlevement == "A")
+                    {
+                        <label class="champ-saisie @(etat.TypePort != ol.TypePort ? "modifie" : "")" title="Valeur d'origine : @ol.TypePort">
+                            <span>Port</span>
+                            <select value="@etat.TypePort" @onchange='ev => Entete(x => x.typePort = ev.Value as string ?? "")'>
+                                <option value="">—</option><option value="D">Dû</option><option value="A">Avancé</option><option value="F">Franco (port calculé)</option>
+                            </select>
+                        </label>
+                        <label class="champ-saisie @(etat.Transporteur != ol.Transporteur ? "modifie" : "")" title="Valeur d'origine : @ol.Transporteur ; aucun = le moins cher pour chaque livraison">
+                            <span>Transporteur</span>
+                            <select value="@etat.Transporteur" @onchange="ev => ChangerTransporteur(ev.Value)">
+                                <option value="0">Aucun (le moins cher)</option>
+                                @foreach (var t in rp.Transporteurs)
+                                {
+                                    <option value="@t.Key">@t.Key · @t.Value</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="champ-saisie @(etat.Lieux != ol.Lieux ? "modifie" : "")" title="Valeur d'origine : @ol.Lieux">
+                            <span>Nombre de lieux</span>
+                            <input type="number" min="0" step="1" value="@etat.Lieux" @onchange="ev => Entete(x => x.nombreLieuxLivraison = Entier(ev.Value))" />
+                        </label>
+                        <label class="champ-saisie @(etat.TypeAdresse != ol.TypeAdresse ? "modifie" : "")" title="Valeur d'origine : @ol.TypeAdresse">
+                            <span>Adresse</span>
+                            <select value="@etat.TypeAdresse" @onchange='ev => Entete(x => x.DestinationFacturation = ev.Value as string ?? "")'>
+                                <option value="">—</option><option value="F">Facturation</option><option value="L">Livraison</option>
+                                <option value="R">Routeur</option><option value="C">Combiné</option>
+                            </select>
+                        </label>
+                        <label class="champ-saisie @(etat.Fractions != ol.Fractions ? "modifie" : "")" title="Valeur d'origine : @ol.Fractions">
+                            <span>Nombre de fractions</span>
+                            <input type="number" min="0" step="1" value="@etat.Fractions" @onchange="ev => Entete(x => x.FractionLivraisons = Entier(ev.Value))" />
+                        </label>
+                        <label class="champ-saisie @(etat.Espacement != ol.Espacement ? "modifie" : "")" title="Valeur d'origine : @ol.Espacement">
+                            <span>Espacement (mois)</span>
+                            <input type="number" min="0" step="1" value="@etat.Espacement" @onchange="ev => Entete(x => x.EspacementMois = Entier(ev.Value))" />
+                        </label>
+                        <label class="champ-saisie @(etat.Facturation != ol.Facturation ? "modifie" : "")" title="Valeur d'origine : @ol.Facturation">
+                            <span>Facturation</span>
+                            <select value="@etat.Facturation" @onchange='ev => Entete(x => x.ModeFacturation = ev.Value as string ?? "")'>
+                                <option value="">—</option><option value="1">Totale</option><option value="2">À chaque livraison</option><option value="3">Multi-échéance</option>
+                            </select>
+                        </label>
+                    }
+                </fieldset>
+                <fieldset class="resultats-element">
+                    <legend>Port (V(29) du pied)</legend>
+                    <dl>
+                        <dt>Port du devis</dt><dd>@(port?.Port.ToString("N2") ?? "0,00") €</dd>
+                        <dt>Port mille plus</dt><dd>@(port?.PortMillePlus.ToString("N2") ?? "0,00") €</dd>
+                        <dt>Poids à transporter</dt><dd>@(port?.Poids.ToString("N0") ?? "–") kg</dd>
+                        <dt>Calcul</dt><dd>@(port is null || etat.Enlevement != "A" ? "sans port (enlèvement)" : port.Recalcule ? "recalculé (poids ou livraisons modifiés)" : "port enregistré gardé")</dd>
+                    </dl>
+                </fieldset>
+            </div>
+
+            @if (s.ErreursLivraison.Count > 0)
+            {
+                <ul class="erreurs-livraison" role="alert">
+                    @foreach (var err in s.ErreursLivraison)
+                    {
+                        <li>⚠ @err</li>
+                    }
+                </ul>
+            }
+
+            @if (etat.Enlevement == "A")
+            {
+                <datalist id="zones-livraison">
+                    @foreach (var z in rp.Zones)
+                    {
+                        <option value="@z.Key">@z.Value</option>
+                    }
+                </datalist>
+                <div class="zone-defilement">
+                    <table class="grille grille-complement tableau-livraisons">
+                        <thead>
+                            <tr>
+                                <th class="nombre">Quantité</th><th>Dépt</th><th class="nombre">Barème</th><th>Transporteur</th>
+                                <th>Raison sociale</th><th>Adresse</th><th>CP</th><th>Ville</th><th>Observation</th>
+                                <th class="nombre">Poids</th><th class="nombre">Port</th><th class="nombre">Mille +</th><th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < s.Livraisons.Count; i++)
+                            {
+                                var l = s.Livraisons[i];
+                                var calc = port is not null && i < port.Livraisons.Count ? port.Livraisons[i] : l.Port();
+                                <tr class="@(s.LivraisonModifiee(l) ? "ligne-modifiee" : "")" title="@(l.Rrn == 0 ? "Livraison ajoutée" : l.Priorite > 0 ? $"Adresse n° {l.Priorite} du client" : "Adresse saisie")">
+                                    <td><input class="saisie-boite" type="number" min="0" step="1" value="@l.Quantite" @onchange="ev => { l.Quantite = Decimal(ev.Value); s.LivraisonChange(); }" /></td>
+                                    <td><input class="saisie-court" list="zones-livraison" maxlength="2" value="@l.Departement" @onchange='ev => { l.Departement = (ev.Value as string ?? "").Trim(); s.LivraisonChange(); }' /></td>
+                                    <td>
+                                        <select value="@l.Bareme" @onchange="ev => { l.Bareme = Entier(ev.Value); s.LivraisonChange(); }">
+                                            <option value="0">—</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select value="@l.Transporteur" @onchange="ev => { l.Transporteur = Entier(ev.Value); s.LivraisonChange(); }">
+                                            <option value="0">—</option>
+                                            @foreach (var t in rp.Transporteurs)
+                                            {
+                                                <option value="@t.Key">@t.Key · @t.Value</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td><input maxlength="34" value="@l.RaisonSociale" @onchange='ev => { l.RaisonSociale = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td>
+                                        <input maxlength="38" value="@l.Rue1" @onchange='ev => { l.Rue1 = ev.Value as string ?? ""; s.LivraisonChange(); }' />
+                                        <input maxlength="38" value="@l.Rue2" @onchange='ev => { l.Rue2 = ev.Value as string ?? ""; s.LivraisonChange(); }' />
+                                    </td>
+                                    <td><input class="saisie-court" maxlength="10" value="@l.CodePostal" @onchange='ev => { l.CodePostal = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td><input maxlength="38" value="@l.Ville" @onchange='ev => { l.Ville = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td><input maxlength="40" value="@l.Observation1" @onchange='ev => { l.Observation1 = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td class="nombre">@calc.PoidsALivrer.ToString("N0")</td>
+                                    <td class="nombre">@calc.MontantPort.ToString("N2")</td>
+                                    <td class="nombre">@calc.MontantPortMillePlus.ToString("N2")</td>
+                                    <td><button type="button" title="Supprimer cette livraison" @onclick="() => s.SupprimerLivraison(l)">✕</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p><button type="button" @onclick="s.AjouterLivraison">＋ Ajouter une livraison</button></p>
+                <p class="aide">Comme DEV100 : seules les livraisons avec quantité, département et barème sont enregistrées ; le port est recalculé quand le poids ou une livraison change, en port franco seulement.</p>
+            }
+        }
+
+        @if (r.Anomalies.Count > 0)
+        {
+            <details class="details-controle">
+                <summary>Anomalies du calcul (@r.Anomalies.Count)</summary>
+                <ul>@foreach (var a in r.Anomalies) { <li class="anomalie">⚠ @a</li> }</ul>
+            </details>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public int Version { get; set; }
+    [Parameter] public int Hypothese { get; set; }
+    [Parameter] public string TypeCout { get; set; } = "C";
+
+    // ?mode=version | copie : saisie provisoire d'une nouvelle version ou d'une copie (lot S4b), créée à l'enregistrement
+    [SupplyParameterFromQuery(Name = "mode")] public string? ModeUrl { get; set; }
+
+    private ModeSaisie ModeDemande => ModeUrl?.ToLowerInvariant() switch
+    {
+        "version" => ModeSaisie.NouvelleVersion,
+        "copie" => ModeSaisie.Copie,
+        _ => ModeSaisie.Modifier,
+    };
+
+    private string TitreSaisie => s?.Mode switch
+    {
+        ModeSaisie.NouvelleVersion => $"Nouvelle version {s.VersionPrevue} du devis {Numero:00000} (à créer)",
+        ModeSaisie.Copie => $"Copie du devis {Cle.Libelle} (n° attribué à l'enregistrement)",
+        _ => $"Saisie du devis {Cle.Libelle}",
+    };
+
+    [Inject] private SaisieDevisService Saisie { get; set; } = default!;
+
+    private CleDevis Cle => new(Numero, Version, Hypothese, TypeCout.ToUpperInvariant());
+
+    private SessionSaisieDevis? s;
+    private bool chargement = true;
+    private string? erreur;
+    private string onglet = "elements";
+    private ElementDevis? element;
+    private bool enregistrement;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        erreur = null;
+        try
+        {
+            if (s is not null) await Saisie.LibererAsync(s);   // changement de devis sans quitter la page
+            s = await Saisie.OuvrirAsync(Cle, ModeDemande);
+            element = s?.Elements.FirstOrDefault();
+        }
+        catch (InvalidOperationException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            erreur = $"L'ouverture du devis a échoué : {ex.Message}";
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    // Pré-presse et Façonnage n'ont pas de données d'élément : retour au premier élément
+    private void AllerAuxElements()
+    {
+        onglet = "elements";
+        if (element is null || element.Id >= 31) element = s?.Elements.FirstOrDefault(x => x.Id < 31);
+    }
+
+    private string UniteVente => s?.Devis.uniteVente?.Id?.Trim() is { Length: > 0 } u ? u : "UV";
+
+    private static string NomElement(ElementDevis e) => e.Id switch
+    {
+        31 => "Pré-presse",
+        32 => "Façonnage",
+        _ => $"{e.Id} · {(e.Designation ?? "").Trim()}",
+    };
+
+    private bool Modifie(ElementDevis e) =>
+        s is not null && (s.ElementModifie(e) || MoteurDevis.Lignes(e).Any(l => "NTCQD".Any(b => s.BoiteModifiee(l, b))));
+
+    private static IEnumerable<(string Question, int Indice)> Questions(RubriqueChoisie r)
+    {
+        var q = r.rubrique;
+        if (q is null) yield break;
+        var questions = new[] { q.Question1, q.Question2, q.Question3, q.Question4, q.Question5 };
+        for (var i = 0; i < 5; i++)
+            if (!string.IsNullOrWhiteSpace(questions[i]?.Libelle)) yield return (questions[i]!.Libelle.Trim(), i);
+    }
+
+    // ---------- Champs ----------
+    private RenderFragment Champ(string libelle, decimal valeur, decimal origine, Action<decimal> affecter, string? aide = null) => __builder =>
+    {
+        var modifie = valeur != origine;
+        <label class="champ-saisie @(modifie ? "modifie" : "")" title="@(modifie ? $"Valeur d'origine : {origine:0.###}" : aide)">
+            <span>@libelle</span>
+            <input type="number" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                   @onchange="ev => { affecter(Decimal(ev.Value)); s!.ElementChange(); }" />
+        </label>
+    };
+
+    private RenderFragment Prix(string libelle, decimal? simulation, decimal? origine, decimal dev100, string bulle) => __builder =>
+    {
+        var ecart = (simulation ?? 0) - (origine ?? 0);
+        <div class="carte-prix" title="@bulle">
+            <span class="libelle-prix">@libelle</span>
+            <span class="valeur-prix">@(simulation?.ToString("N2") ?? "–")</span>
+            <span class="detail-prix">
+                DEV100 @dev100.ToString("N2")
+                @if (ecart != 0)
+                {
+                    <b class="@(ecart > 0 ? "hausse" : "baisse")"> · @(ecart > 0 ? "+" : "")@ecart.ToString("N2")</b>
+                }
+            </span>
+        </div>
+    };
+
+    private RenderFragment LigneFab(LigneFabrication l, RubriqueChoisie? rubc) => __builder =>
+    {
+        var res = s!.Resultat.Lignes.GetValueOrDefault(l);
+        <tr class="@(MoteurDevis.ReferenceManquante(l) && l is not LigneFabricationSousTraitance ? "ligne-inactive" : "")">
+            <td>@TypeLigne(l)</td>
+            <td class="code">@Reference(l)</td>
+            <td>@Designation(l)</td>
+            <td class="code">@l.regle?.Id</td>
+            @Boite(l, 'N', l.Nombre, l.regle?.UtilisationNombre == true, l.ReponseNombre)
+            @Boite(l, 'T', l.TempsUnitaire, l.regle?.UtilisationTemps == true, l.ReponseTemps)
+            @Boite(l, 'C', l.Cadence, l.regle?.UtilisationCadence == true, l.ReponseCadence)
+            @Boite(l, 'Q', l.Quantite, l.regle?.UtilisationQuantite == true, l.ReponseQuantite)
+            @Boite(l, 'D', l.Diviseur, l.regle?.UtilisationDiviseur == true, l.ReponseDiviseur)
+            <td class="nombre">@(res?.Base.ToString("N3"))</td>
+            <td class="nombre">@(res?.Resultat.ToString("N3"))</td>
+            <td class="nombre">@(res?.Valeur.ToString("N2"))</td>
+        </tr>
+    };
+
+    private RenderFragment Boite(LigneFabrication l, char b, decimal valeur, bool utilisee, int reponse) => __builder =>
+    {
+        if (!utilisee)
+        {
+            <td class="nombre boite-inutile">—</td>
+        }
+        else if (reponse > 0)
+        {
+            <td class="nombre boite-reponse" title="Donnée par la réponse @reponse de la rubrique">@valeur.ToString("0.###")</td>
+        }
+        else
+        {
+            var modifie = s!.BoiteModifiee(l, b);
+            var origine = s.OrigineLigne(l)?.Boite(b);
+            <td class="nombre @(modifie ? "modifie" : "")" title="@(modifie ? $"Valeur d'origine : {origine:0.###}{(s.BoiteSaisie(l, b) ? " (saisie)" : " (recalculée)")}" : null)">
+                <input class="saisie-boite" type="number" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                       @onchange="ev => s.SaisirBoite(l, b, Decimal(ev.Value))" />
+            </td>
+        }
+    };
+
+    private static string TypeLigne(LigneFabrication l) => l switch
+    {
+        LigneFabricationOperation => "Opération",
+        LigneFabricationMatiere => "Matière",
+        LigneFabricationSousTraitance => "Sous-traitance",
+        _ => "",
+    };
+
+    private static string Reference(LigneFabrication l)
+    {
+        try { return l.GetReference(); } catch (NullReferenceException) { return "?"; }
+    }
+
+    private static string Designation(LigneFabrication l)
+    {
+        try { return l.GetDesignationReference(); } catch (NullReferenceException) { return "(non codée)"; }
+    }
+
+    private void ChangerVersoIdentique(ElementDevis e, string? valeur)
+    {
+        e.VersoIdentique = valeur ?? "";
+        e.RectoVersoIdentique = e.VersoIdentique == "O";
+        s!.ElementChange();
+    }
+
+    // Changement d'une condition de livraison de l'en-tête, puis contrôle et nouveau calcul
+    private void Entete(Action<Devis> modifier)
+    {
+        modifier(s!.Devis);
+        s.LivraisonChange();
+    }
+
+    private void ChangerTransporteur(object? valeur)
+    {
+        var d = s!.Devis;
+        d.transporteur ??= new Transporteur();
+        d.transporteur.Id = Entier(valeur);
+        s.LivraisonChange();
+    }
+
+    private static decimal Decimal(object? valeur) =>
+        decimal.TryParse(Convert.ToString(valeur, System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static int Entier(object? valeur) => (int)Math.Truncate(Decimal(valeur));
+
+    private async Task AnnulerAsync()
+    {
+        if (s is null) return;
+        if (!await Dialogues.ConfirmerAsync("Revenir aux valeurs du devis et abandonner toutes les modifications ?", "Saisie du devis", "Annuler les modifications")) return;
+        s.Annuler();
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (s is null || s.RaisonNonEnregistrable is not null) return;
+        var anomalies = s.Resultat.Anomalies.Count;
+        var quoi = s.Mode switch
+        {
+            ModeSaisie.NouvelleVersion => $"Créer la version {s.VersionPrevue} du devis {Numero:00000}",
+            ModeSaisie.Copie => $"Créer la copie du devis {Cle.Libelle} (nouveau n°, sans livraison)",
+            _ => $"Enregistrer le devis {Cle.Libelle}",
+        };
+        var message = $"{quoi} ? PRA {s.Resultat.Pra:N2} €, PV conseillé {s.Resultat.Pied?.PvConseilleUv:N2} € / {UniteVente}."
+            + (anomalies > 0 ? $" Attention : {anomalies} anomalie(s) de calcul (voir en bas de page)." : "");
+        if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", s.Mode == ModeSaisie.Modifier ? "Enregistrer" : "Créer")) return;
+        enregistrement = true;
+        try
+        {
+            var erreurEnregistrement = await Saisie.EnregistrerAsync(s);
+            if (erreurEnregistrement is not null)
+            {
+                Notifications.Erreur(erreurEnregistrement);
+                return;
+            }
+            var c = s.CleCreee ?? Cle;
+            Notifications.Succes(s.Mode == ModeSaisie.Modifier ? $"Devis {Cle.Libelle} enregistré." : $"Devis {c.Libelle} créé.");
+            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"L'enregistrement a échoué, rien n'a été écrit : {ex.Message}");
+        }
+        finally
+        {
+            enregistrement = false;
+        }
+    }
+
+    private async Task RetourAsync()
+    {
+        if (s is { EstEnregistre: false, Mode: not ModeSaisie.Modifier } &&
+            !await Dialogues.ConfirmerAsync("Le devis n'a pas été créé. Quitter sans le créer ?", "Saisie du devis", "Quitter")) return;
+        if (s is { NombreModifications: > 0, EstEnregistre: false, Mode: ModeSaisie.Modifier } &&
+            !await Dialogues.ConfirmerAsync("Les modifications ne sont pas enregistrées. Quitter la saisie ?", "Saisie du devis", "Quitter")) return;
+        if (s is not null) await Saisie.LibererAsync(s);
+        Navigation.NavigateTo($"ventes/devis/{Numero}/{Version}/{Hypothese}/{TypeCout}");
+    }
+
+    // Fermeture de la page ou du circuit (onglet fermé, navigation) : libération du verrou
+    public async ValueTask DisposeAsync()
+    {
+        if (s is null) return;
+        try { await Saisie.LibererAsync(s); }
+        catch { /* base indisponible : le verrou sera repris à la prochaine ouverture par le même profil */ }
+    }
+}

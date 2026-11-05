@@ -1,0 +1,240 @@
+@* =====================================================================
+   Contrôle du calcul (lot S2d) : recalcul « à blanc » du devis par le moteur porté de DEV100 et comparaison, au
+   centime, avec ce que DEV100 a enregistré. Lecture seule : rien n'est écrit.
+   Mode Lignes : boîtes, tours et métrage enregistrés (contrôle des formules) ; mode Complet : réponses, tableaux,
+   précalculs, gâche et quantités recalculés (contrôle du paramétrage).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Services
+
+<div class="voile">
+    <div class="fenetre complement tres-large controle-calcul" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre" @onkeydown="Clavier">
+        <div class="titre-fenetre">🔎 Contrôle du calcul</div>
+        <div class="corps-fenetre">
+            @if (chargement)
+            {
+                <p class="chargement">Recalcul du devis…</p>
+            }
+            else if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+            else if (controle is null)
+            {
+                <p>Le devis @Cle.Libelle n'existe pas ou ne vous est pas accessible.</p>
+            }
+            else
+            {
+                var r = controle.Rapport;
+                <BandeauComplement Entete="controle.Entete" />
+                <div class="barre-controle">
+                    <span class="choix-mode" role="radiogroup" aria-label="Mode de recalcul">
+                        <label title="Boîtes, tours et métrage enregistrés : contrôle des formules de calcul">
+                            <input type="radio" name="mode-controle" checked="@(mode == ModeRecalcul.Lignes)" @onchange="() => ChangerMode(ModeRecalcul.Lignes)" /> Lignes
+                        </label>
+                        <label title="Réponses, tableaux, précalculs, gâche et quantités recalculés : contrôle du paramétrage">
+                            <input type="radio" name="mode-controle" checked="@(mode == ModeRecalcul.Complet)" @onchange="() => ChangerMode(ModeRecalcul.Complet)" /> Complet
+                        </label>
+                    </span>
+                    <span class="separateur-vertical"></span>
+                    <span class="synthese-controle @(r.LignesEnEcart == 0 ? "juste" : "en-ecart")">
+                        @if (r.LignesEnEcart == 0)
+                        {
+                            <text>✔ @r.Lignes.Count lignes, toutes identiques à DEV100</text>
+                        }
+                        else
+                        {
+                            <text>⚠ @r.LignesEnEcart ligne(s) en écart sur @r.Lignes.Count (@r.SommeEcartsValeur.ToString("N2") €)</text>
+                        }
+                    </span>
+                    <span class="synthese-controle @(Pra(r)?.Ecart == 0 ? "juste" : "en-ecart")">PRA : écart @(Pra(r)?.Ecart.ToString("N2") ?? "–") €</span>
+                    <span class="espace"></span>
+                    <span class="aide">Méthode @r.Methode</span>
+                </div>
+
+                <h3 class="titre-section">Pied du devis</h3>
+                <table class="grille grille-complement tableau-controle">
+                    <thead>
+                        <tr><th>Montant</th><th>Colonne</th><th class="nombre">DEV100</th><th class="nombre">Recalcul</th><th class="nombre">Écart</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in r.Montants)
+                        {
+                            <tr class="@(m.Indicatif ? "indicatif" : "") @(m.Ecart != 0 && !m.Indicatif ? "ligne-ecart" : "")"
+                                title="@(m.Indicatif ? "Indicatif : détail ou montant non encore porté de DEV100" : null)">
+                                <td>@m.Libelle</td>
+                                <td class="code">@m.Colonne</td>
+                                <td class="nombre">@m.Dev100.ToString("N2")</td>
+                                <td class="nombre">@m.Calcule.ToString("N2")</td>
+                                <td class="nombre ecart">@(m.Ecart == 0 ? "" : m.Ecart.ToString("N2"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                @if (r.Elements.Count > 0)
+                {
+                    <h3 class="titre-section">Quantités des éléments <span class="aide">(DEV100 / recalcul)</span></h3>
+                    <table class="grille grille-complement tableau-controle">
+                        <thead>
+                            <tr><th>Élément</th><th class="nombre">Tours</th><th class="nombre">Tours mille plus</th><th class="nombre">Gâche fixe</th><th class="nombre">Métrage</th><th class="nombre">Poids papier</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var e in r.Elements)
+                            {
+                                <tr>
+                                    <td>@e.Element</td>
+                                    @Paire(e.ToursDev100, e.Tours, "N0")
+                                    @Paire(e.ToursMillePlusDev100, e.ToursMillePlus, "N0")
+                                    @Paire(e.GacheFixeDev100, e.GacheFixe, "N0")
+                                    @Paire(e.MetrageDev100, e.Metrage, "N0")
+                                    @Paire(e.PoidsDev100, e.Poids, "N3")
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <h3 class="titre-section">
+                    Lignes de fabrication
+                    <label class="interrupteur">
+                        <input type="checkbox" @bind="ecartsSeulement" /> Seulement les écarts
+                    </label>
+                </h3>
+                var lignes = ecartsSeulement ? r.Lignes.Where(l => l.EnEcart).ToList() : r.Lignes.ToList();
+                @if (lignes.Count == 0)
+                {
+                    <p class="aide">Aucune ligne en écart.</p>
+                }
+                else
+                {
+                    <div class="zone-defilement">
+                        <table class="grille grille-complement tableau-controle">
+                            <thead>
+                                <tr>
+                                    <th class="nombre">Élt</th><th class="nombre">Ligne</th><th>Type</th><th>Référence</th><th>Règle</th>
+                                    <th class="nombre">Base</th><th class="nombre">Résultat</th><th class="nombre">Valeur</th><th class="nombre">Écart</th>
+                                    <th>Boîtes DEV100</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var l in lignes)
+                                {
+                                    <tr class="@(l.EnEcart ? "ligne-ecart" : "")" title="@BulleLigne(l)">
+                                        <td class="nombre">@NomElement(l.Element)</td>
+                                        <td class="nombre">@l.Ligne</td>
+                                        <td>@l.Type</td>
+                                        <td class="code">@l.Reference</td>
+                                        <td class="code">@l.Regle</td>
+                                        @Paire(l.BaseDev100, l.Base, "N3")
+                                        @Paire(l.ResultatDev100, l.Resultat, "N3")
+                                        @Paire(l.ValeurDev100, l.ValeurTauxEnregistres, "N2")
+                                        <td class="nombre ecart">@(l.Calculee ? (l.EcartValeurTauxEnregistres == 0 ? "" : l.EcartValeurTauxEnregistres.ToString("N2")) : "non calculée")</td>
+                                        <td class="code boites">@l.BoitesDev100</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (r.Anomalies.Count > 0 || (r.Details?.Count ?? 0) > 0)
+                {
+                    <details class="details-controle">
+                        <summary>Anomalies et détail du calcul (@(r.Anomalies.Count) anomalie(s))</summary>
+                        <ul>
+                            @foreach (var a in r.Anomalies)
+                            {
+                                <li class="anomalie">⚠ @a</li>
+                            }
+                            @foreach (var d in r.Details ?? [])
+                            {
+                                <li>@d</li>
+                            }
+                        </ul>
+                    </details>
+                }
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="aide">Recalcul à blanc en lecture seule : rien n'est enregistré. Les opérations sont valorisées aux taux horaires enregistrés dans le devis.</span>
+            <span class="espace"></span>
+            <button type="button" class="bouton-principal" @onclick="FermerAsync">Fermer</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CleDevis Cle { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    [Inject] private ControleCalculDevis Controle { get; set; } = default!;
+
+    private ControleCalcul? controle;
+    private ModeRecalcul mode = ModeRecalcul.Lignes;
+    private bool chargement = true;
+    private bool ecartsSeulement = true;
+    private string? erreur;
+    private ElementReference fenetre;
+
+    protected override Task OnInitializedAsync() => ChargerAsync();
+
+    protected override async Task OnAfterRenderAsync(bool premierRendu)
+    {
+        if (premierRendu) await fenetre.FocusAsync();
+    }
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        erreur = null;
+        try
+        {
+            controle = await Controle.ControlerAsync(Cle, mode);
+        }
+        catch (Exception ex)
+        {
+            erreur = $"Le recalcul du devis a échoué : {ex.Message}";
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    private async Task ChangerMode(ModeRecalcul nouveau)
+    {
+        if (nouveau == mode) return;
+        mode = nouveau;
+        await ChargerAsync();
+    }
+
+    private static EcartMontant? Pra(RapportControle r) => r.Montants.FirstOrDefault(m => m.Colonne == "DEPRA");
+
+    private static string NomElement(int element) => element switch { 31 => "Pré", 32 => "Faç", _ => element.ToString() };
+
+    private static string BulleLigne(EcartLigne l) =>
+        $"DEV100 : base {l.BaseDev100:N3}, résultat {l.ResultatDev100:N3}, valeur {l.ValeurDev100:N2}\n" +
+        $"Recalcul : base {l.Base:N3}, résultat {l.Resultat:N3}, valeur {l.ValeurTauxEnregistres:N2} (aux taux actuels {l.Valeur:N2})\n" +
+        $"Boîtes recalculées : {l.Boites}";
+
+    // Cellule « DEV100 / recalcul » : une seule valeur si elles sont égales, les deux et surlignées sinon
+    private static RenderFragment Paire(decimal dev100, decimal calcul, string format) => __builder =>
+    {
+        if (dev100 == calcul)
+        {
+            <td class="nombre">@dev100.ToString(format)</td>
+        }
+        else
+        {
+            <td class="nombre cellule-ecart" title="DEV100 / recalcul">@dev100.ToString(format) / @calcul.ToString(format)</td>
+        }
+    };
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+}

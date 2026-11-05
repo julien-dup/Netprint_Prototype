@@ -51,7 +51,7 @@ src/
   NetPrint.Socle/           technique : session, utilisateur courant, accès DB2 / PostgreSQL
   NetPrint.Noyau/           métier partagé : sociétés, tiers, utilisateurs, référentiels
   Modules/
-    NetPrint.Modules.Ventes/            module Ventes (pilote) : appli « Consultation devis » (ex-ConsultationDevis WinDev)
+    NetPrint.Modules.Ventes/            module Ventes (pilote) : appli « Devis » (ex-ConsultationDevis WinDev, plus la saisie)
       Ecrans/  Services/  Donnees/  (Api/  Impressions/  au besoin)
     NetPrint.Modules.Ventes.Contrats/   ce que les autres modules ont le droit d'utiliser
   NetPrint.AppHost/         lanceur Aspire (développement)

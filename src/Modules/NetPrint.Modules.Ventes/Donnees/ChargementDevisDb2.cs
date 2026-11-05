@@ -1,0 +1,638 @@
+using System.Data.Odbc;
+using System.Globalization;
+using Microsoft.Extensions.Configuration;
+using NetPrint.Modules.Ventes.Moteur;
+using NetPrint.Modules.Ventes.Moteur.Modele;
+using NetPrint.Socle.Donnees;
+using CleDevis = NetPrint.Modules.Ventes.Contrats.CleDevis;
+using Devis = NetPrint.Modules.Ventes.Moteur.Modele.Devis;
+
+namespace NetPrint.Modules.Ventes.Donnees;
+
+// =====================================================================
+// Chargement complet d'un devis dans le modèle du moteur (lot S1c).
+// Port de Devis2017 DevisDB.GetDevisById + ChargeRubriquesChoisiesElement + TexteLibreRepository.Load… :
+// mêmes requêtes et mêmes lectures par position, en SQL paramétré.
+// CORRECTIONS (port WinDev 2026 et relecture) :
+//   - le type de coût du devis est respecté (Devis2017 ne lisait que RCOUT = 'C', les devis types étaient introuvables) ;
+//   - jointures D6001C et D50002 aussi sur RCOUT (clés de ces tables) ;
+//   - colonnes D60001 présentes dans le modèle mais jamais relues par Devis2017 (perdues à la resauvegarde) :
+//     DDBCK, DDCOUL, DDPROV, DDPAPI, DDLRFP / DDHAFP, DDPLI, DDDOUG, DDFOND, DDLOUH, DDFRN, DDUA, DDPA, DDCOMM,
+//     DDNBFT, DDEPAIS, DDGRAM, DDSORT, DDSSOR, DDOPT1 à DDOP19 ;
+//   - D5000F : DEOPT1 à DEOPT4 relues aussi dans Option1 à Option4 (Devis2017 ne les lisait que dans
+//     quantiteJuste / productionStockee / sensEnroulement / enseigne) ;
+//   - unité de vente (DEUNIT) recherchée sans les blancs de fin, comme les codes du référentiel ;
+//   - une rubrique introuvable ou sans lien machine ne fait plus planter le chargement (anomalie notée).
+// En plus du modèle, on relève les valeurs calculées par DEV100 (montants, poids, valeurs des lignes) pour le
+// recalcul à blanc du lot S2.
+// =====================================================================
+internal sealed class ChargementDevisDb2(IConfiguration config)
+{
+    private string Bib => BaseDb2.Bibliotheque(config);
+
+    private const string CleDevisSql = "a.rsoc = ? AND a.RCOUT = ? AND a.rdev = ? AND a.rvers = ? AND a.rhypo = ?";
+
+    private static object[] Cle(int societe, CleDevis cle) => [societe, cle.TypeCout, cle.Numero, cle.Version, cle.Hypothese];
+
+    // null si le devis n'existe pas
+    public DevisCharge? Charger(int societe, CleDevis cle, ReferentielDevis r)
+    {
+        var anomalies = new List<string>();
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+
+        var devis = new Devis { IsNew = false, TypeDevis = cle.TypeCout };
+        ValeursEnregistreesDevis enregistre;
+        using (var read = Lire(cnx, RequeteEntete(), Cle(societe, cle)))
+        {
+            if (!read.Read()) return null;
+            LireEntete(read, devis, cle, r);
+            enregistre = new ValeursEnregistreesDevis(
+                Pra: read.GetDecimal(94), FraisGeneraux: read.GetDecimal(95), Commission: read.GetDecimal(96),
+                Escompte: read.GetDecimal(97), Ristourne: read.GetDecimal(98), MajorationReglement: read.GetDecimal(99),
+                FraisFinanciers: read.GetDecimal(100), FraisStockage: read.GetDecimal(101), FraisAdministratifs: read.GetDecimal(102),
+                FraisManutention: read.GetDecimal(103), PrixRevient: read.GetDecimal(104), PvMini: read.GetDecimal(105),
+                PvConseille: read.GetDecimal(106), PvRemis: read.GetDecimal(26), PoidsPapier: read.GetDecimal(107),
+                Elements: [], Lignes: [],
+                Taux: new TauxPiedEnregistres(
+                    Commission: read.GetDecimal(112), FraisGeneraux: read.GetDecimal(113), Ristourne: read.GetDecimal(114),
+                    MargeMini: read.GetDecimal(115), MargeConseillee: read.GetDecimal(116), MajorationReglement: read.GetDecimal(117),
+                    Manutention: read.GetDecimal(118), FraisAdministratifs: read.GetDecimal(119), FraisStockage: read.GetDecimal(120),
+                    FraisFinanciers: read.GetDecimal(121), Escompte: read.GetDecimal(122), TauxHonoraires: read.GetDecimal(123),
+                    MontantHonoraires: read.GetDecimal(124)));
+        }
+
+        devis.TexteLibre = LireTexteLibre(cnx, societe, cle, null);
+
+        // Éléments (hors pseudo-éléments 31 / 32)
+        var elementsEnregistres = new List<ValeursEnregistreesElement>();
+        var lignesEnregistrees = new List<ValeursEnregistreesLigne>();
+        using (var read = Lire(cnx, RequeteElements(), Cle(societe, cle)))
+        {
+            while (read.Read())
+            {
+                var element = LireElement(read, devis, r);
+                elementsEnregistres.Add(new ValeursEnregistreesElement(element.Id, read.GetDecimal(44), read.GetDecimal(31),
+                    read.GetDecimal(45), read.GetDecimal(46), read.GetDecimal(32), read.GetDecimal(78)));
+                devis.Elements.Add(element);
+            }
+        }
+        foreach (var element in devis.Elements)
+        {
+            ChargerRubriquesChoisies(cnx, societe, cle, element, r, anomalies, lignesEnregistrees);
+            element.TexteLibre = LireTexteLibre(cnx, societe, cle, element.Id);
+        }
+
+        // Pseudo-éléments Prépresse (31) et Façonnage (32) : pas de ligne D60001, seulement des lignes D60002
+        var prepresse = new ElementDevis(devis, 31, "Pre-presse");
+        ChargerRubriquesChoisies(cnx, societe, cle, prepresse, r, anomalies, lignesEnregistrees);
+        devis.Prepresse = prepresse;
+        var faconnage = new ElementDevis(devis, 32, "Façonnage");
+        ChargerRubriquesChoisies(cnx, societe, cle, faconnage, r, anomalies, lignesEnregistrees);
+        devis.Faconnage = faconnage;
+
+        devis.nombreElements = devis.Elements.Count;
+        var perteBobine = LirePerteBobine(cnx, societe, devis);
+        var port = LirePort(cnx, societe, cle);
+        var livraisons = LireLivraisons(cnx, societe, cle);
+        var routeur = LireRouteurClient(cnx, societe, devis);
+        return new DevisCharge(devis, enregistre with { Elements = elementsEnregistres, Lignes = lignesEnregistrees, Port = port }, anomalies, perteBobine,
+            livraisons, routeur);
+    }
+
+    // ---------- En-tête D5000F ----------
+    // Colonnes 0 à 93 : celles de Devis2017, dans le même ordre ; 94 à 107 : montants calculés par DEV100 ;
+    // 108 à 111 : DEOPT1 à DEOPT4 ; 112 à 124 : taux du pied enregistrés par DEV100 (lot S2c).
+    private string RequeteEntete()
+    {
+        var b = Bib;
+        return $"""
+            SELECT A.RGEN, A.RCLI, A.RPROSP,
+                   CAST(digits(DEDATJ) CONCAT '/' CONCAT digits(DEDATM) CONCAT '/' CONCAT digits(DEDATA) AS char(10) CCSID 1147) AS DATEDEV,
+                   A.DECAT, trim(A.DEDES1), trim(A.DEDES2), A.DELRFF, A.DEHAFF, A.DE3CFF,
+                   A.DETXGA, B.CMODIR, B.CNOM, B.CTELEP, C.DMODIR, C.DRS, C.DTELEP, trim(d.tlib1), d.ttypdt, DEEMBP, DEQTED,
+                   CRIST, CESCOM, CNBJOU, CJOULE, DEUNIT, DEPVR, DEPVRM, defrac, demois, defatl, descat, trim(e.tlib1), decont,
+                   DEREPR, Inom, deopt1, deopt2, deopt3, deopt4, denorm, derfim, detrs, mnom, cast(deddem as char(8)), dencar,
+                   delrfa, dehafa, trim(detxt), dencah, deinat, deetud, deport, delieu, declal,
+                   decodh, denrca, delipc, depli, deppli, decagl, decadl, defrdo, deoffr, deqtbm,
+                   detxrp, denmho, dedosp, dedsds, dedsda, dedscs, dedsca, dechef, dechep, deobsp,
+                   deopt5, deopt6, deopt7, deopt8, deopt9, deop10, deop11, deop12, deop13, deop14, deop15, deop16, deop17, deop18, deop19, defac,
+                   DEDTPA, DEDTPM, DEDTPJ,
+                   DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC, DEPOIP,
+                   deopt1, deopt2, deopt3, deopt4,
+                   DETCO, DETFG, DETRIS, DETMGM, DETMGC, DETMCR, DETFMA, DETFAD, DETFST, DETFFI, DETESC, DETXHO, DEMTHO
+            FROM {b}.d5000f a
+            LEFT OUTER JOIN {b}.aa0003 b ON a.rsoc = b.rsoc AND a.rgen = b.rgen AND a.rcli = b.rcli
+            LEFT OUTER JOIN {b}.ax00f c ON a.rsoc = c.rsoc AND a.rprosp = c.rprosp
+            LEFT OUTER JOIN {b}.aa0009 d ON a.rsoc = d.rsoc AND a.decat = d.rcat
+            LEFT OUTER JOIN {b}.ae0003 e ON a.rsoc = e.rsoc AND a.decat = e.rcat AND a.descat = e.rscat
+            LEFT OUTER JOIN {b}.b000f f ON a.rsoc = f.rsoc AND a.derepr = f.rrepr
+            LEFT OUTER JOIN {b}.b200f g ON a.rsoc = g.rsoc AND a.detrs = g.rtrans
+            LEFT OUTER JOIN {b}.d50002 h ON a.rsoc = h.rsoc AND a.rcout = h.rcout AND a.rdev = h.rdev AND a.rvers = h.rvers AND a.rhypo = h.rhypo
+            WHERE {CleDevisSql}
+            """;
+    }
+
+    private static void LireEntete(LecteurDb2 read, Devis devis, CleDevis cle, ReferentielDevis r)
+    {
+        devis.Id = cle.Numero;
+        devis.Version = cle.Version;
+        devis.Hypothese = cle.Hypothese;
+        devis.Designation = read.GetString(5);
+        devis.Designation2 = read.GetString(6);
+        devis.CollectifClient = read.GetInt32(0);
+        devis.ClientId = read.GetInt32(1);
+        devis.ProspectId = read.GetInt32(2);
+
+        devis.Categorie = new CategorieProduit { Id = read.GetString(4), Designation = read.GetString(17), produit = read.GetString(18).Trim() };
+        devis.souscategorie = new SousCategorieProduit { Id = read.GetString(31), Designation = read.GetString(32), categorie = devis.Categorie };
+        if (devis.Categorie.produit != "")
+            devis.typeProduit = r.GetTypeProduit(devis.Categorie.produit, devis.Categorie.Id);
+        devis.representant = new Representant(read.GetInt32(34), read.GetString(35));
+        devis.InitialeAgentTech = read.GetString(50);
+        devis.etude = read.GetInt32(51);
+        devis.typePort = read.GetString(52);
+        devis.nombreLieuxLivraison = read.GetInt32(53);
+        devis.enlevementAlivrer = read.GetString(54);
+        devis.contact = new Contact(read.GetString(33));
+        devis.ContactNom = read.GetString(33);
+
+        if (devis.ProspectId > 0)
+        {
+            devis.tiers = new Prospect
+            {
+                Id = devis.ProspectId, MotDirecteur = read.GetString(14), RaisonSociale = read.GetString(15), Telephone = read.GetString(16),
+                TauxEscompte = 0, TauxRistourne = 0,
+                Reglement = new ConditionsReglement { NombreDeJours = 0, JourEcheance = 0, FinDeMois = false, JourArrete = 0 },
+            };
+        }
+        if (devis.ClientId > 0)
+        {
+            devis.tiers = new Client
+            {
+                Id = devis.ClientId, Collectif = devis.CollectifClient, MotDirecteur = read.GetString(11), RaisonSociale = read.GetString(12),
+                Telephone = read.GetString(13), TauxEscompte = read.GetDecimal(22), TauxRistourne = read.GetDecimal(21),
+                Reglement = new ConditionsReglement { NombreDeJours = read.GetInt32(23), JourEcheance = read.GetInt32(24), FinDeMois = false, JourArrete = 0 },
+            };
+        }
+
+        if (DateTime.TryParseExact(read.GetString(3), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var creation))
+            devis.DateCreation = creation;
+        var dateDemande = read.GetString(44).Trim();
+        if (DateTime.TryParseExact(dateDemande, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var demande))
+            devis.DateDemande = demande;
+
+        devis.NombreCarbones = read.GetInt32(45);
+        devis.NombreCahiers = read.GetInt32(49);
+        devis.formatFini = new FormatFini(read.GetDecimal(7), read.GetDecimal(8), read.GetDecimal(9));
+        devis.formatOuvert = new FormatFini(read.GetDecimal(46), read.GetDecimal(47));
+        devis.GacheVariable = read.GetInt32(10);
+        devis.EmballagePar = read.GetInt32(19);
+        devis.Quantite = read.GetInt32(20);
+        devis.uniteVente = r.GetUniteVente(read.GetString(25).Trim());
+        devis.PVRemisEnUV = read.GetDecimal(26);
+        devis.FractionLivraisons = read.GetInt32(28);
+        devis.EspacementMois = read.GetInt32(29);
+        devis.ModeFacturation = read.GetString(30);
+        devis.transporteur = new Transporteur { Id = read.GetInt32(42), RaisonSociale = read.GetString(43) };
+
+        devis.quantiteJuste = read.GetString(36).Trim() == "O";
+        devis.productionStockee = read.GetString(37).Trim() == "O";
+        devis.sensEnroulement = read.GetString(38);
+        devis.enseigne = read.GetString(39);
+        devis.norme = new Norme { code = read.GetString(40), nom = read.GetString(40) };
+        devis.refImprime = read.GetString(41);
+        devis.texteTechnique = read.GetString(48);
+
+        devis.CodeHauteur = read.GetString(55);
+        devis.NbCahierAssembler = read.GetInt32(56);
+        devis.LiasseParCarnet = read.GetInt32(57);
+        devis.NbPli = read.GetDecimal(58);
+        devis.TypePli = read.GetString(59);
+        devis.CarollGauche = read.GetInt32(60);
+        devis.CarollDroite = read.GetInt32(61);
+        devis.FraisDossier = read.GetString(62);
+        devis.OffreAEditer = read.GetString(63);
+        devis.QteSupOuMille = read.GetString(64);
+        devis.TauxCommRep = read.GetDecimal(65);
+        devis.NomHonoraire = read.GetString(66);
+        devis.DossierPrecedent = read.GetInt32(67);
+        devis.DelaiDemandeSemaines = read.GetInt32(68);
+        devis.DelaiDemandeJours = read.GetInt32(69);
+        devis.DelaiConfirmeSemaines = read.GetInt32(70);
+        devis.DelaiConfirmeJours = read.GetInt32(71);
+        devis.CheminFaconnage = read.GetString(72);
+        devis.CheminPrepresse = read.GetString(73);
+        devis.ObservationPrix = read.GetString(74);
+        devis.Option1 = read.GetString(108);
+        devis.Option2 = read.GetString(109);
+        devis.Option3 = read.GetString(110);
+        devis.Option4 = read.GetString(111);
+        devis.Option5 = read.GetString(75);
+        devis.Option6 = read.GetString(76);
+        devis.Option7 = read.GetString(77);
+        devis.Option8 = read.GetString(78);
+        devis.Option9 = read.GetString(79);
+        devis.Option10 = read.GetString(80);
+        devis.Option11 = read.GetString(81);
+        devis.Option12 = read.GetString(82);
+        devis.Option13 = read.GetString(83);
+        devis.Option14 = read.GetString(84);
+        devis.Option15 = read.GetString(85);
+        devis.Option16 = read.GetString(86);
+        devis.Option17 = read.GetString(87);
+        devis.Option18 = read.GetString(88);
+        devis.Option19 = read.GetString(89);
+        devis.DestinationFacturation = read.GetString(90);
+
+        // Date de proposition des prix (DEDTPA / DEDTPM / DEDTPJ)
+        int a = read.GetInt32(91), m = read.GetInt32(92), j = read.GetInt32(93);
+        if (a is > 0 and <= 9999 && m is >= 1 and <= 12 && j >= 1 && j <= DateTime.DaysInMonth(a, m))
+            devis.DateProposition = new DateTime(a, m, j);
+    }
+
+    // ---------- Éléments D60001 (+ outils D6001C) ----------
+    // Colonnes 0 à 43 : celles de Devis2017 ; 44 à 46 : DDNTR, DDNML, DDPDSP (valeurs DEV100) ;
+    // 47 à 72 : colonnes jamais relues par Devis2017 ; 73 à 75 : zones des précalculs DEV100 (lot S2a) ;
+    // 76 à 78 : zones de CALNTR / SPPROP (lot S2b) ; 79 : DDHSTK (valorisation du papier, lot S2c).
+    private string RequeteElements()
+    {
+        var b = Bib;
+        return $"""
+            SELECT A.RELMT, DDDESI, trim(DDSORT), trim(DDSSOR), DDFOUB, DDGRAM, trim(DDCOUL),
+                   DDPROV, DDPAPI, DDLRFP, DDHAFP, DDCRO, DDCVO, DDCBAS, trim(DDSECT),
+                   DDPOSE, DDLRFT, DDHAFT, DDIDEM, DDPAGE, DDLRFO, DDHAFO, DDLRFF,
+                   DDHAFF, DD3CFF, DDEPAIS, DDUNEPAI, DDQTEE, DDNBFT, DDGACV, DDNTR,
+                   DDNTRG, DDPA, DDCON, DDUA, DDPROV, DDSENS, DDNOUT, DDNOU1, DDNOU2, DDLRFA, DDHAFA, DDPOSL, DDPOSH,
+                   DDNTR, DDNML, DDPDSP,
+                   DDBCK, DDPLI, DDDOUG, DDFOND, DDLOUH, DDFRN, DDCOMM,
+                   DDOPT1, DDOPT2, DDOPT3, DDOPT4, DDOPT5, DDOPT6, DDOPT7, DDOPT8, DDOPT9,
+                   DDOP10, DDOP11, DDOP12, DDOP13, DDOP14, DDOP15, DDOP16, DDOP17, DDOP18, DDOP19,
+                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK
+            FROM {b}.d60001 a
+            LEFT OUTER JOIN {b}.d6001C b ON a.rsoc = b.rsoc AND a.rcout = b.rcout AND a.rdev = b.rdev AND a.rvers = b.rvers
+                 AND a.rhypo = b.rhypo AND a.relmt = b.relmt
+            WHERE {CleDevisSql} AND a.relmt NOT IN (31, 32)
+            ORDER BY a.relmt
+            """;
+    }
+
+    private static ElementDevis LireElement(LecteurDb2 read, Devis devis, ReferentielDevis r)
+    {
+        var element = new ElementDevis(devis);
+        element.Id = read.GetInt32(0);
+        element.Designation = read.GetString(1);
+        element.CouleursRecto = read.GetInt32(11);
+        element.CouleursVerso = read.GetInt32(12);
+        element.CouleursBascule = read.GetInt32(13);
+        element.ElementsIdentiques = read.GetInt32(18);
+        element.Pages = read.GetInt32(19);
+        element.Poses = read.GetInt32(15);
+
+        element.support = new SupportDevis();
+        element.support.Format = new FormatBase(read.GetDecimal(9), read.GetDecimal(10), FormatBase.UNITEMM);
+        var codeSorte = read.GetString(2).Trim();
+        var codeSousSorte = read.GetString(3).Trim();
+        element.SansPapier = codeSorte == "*";
+        if (!element.SansPapier && codeSorte != "")
+            element.support.sousSorte = r.GetSousSorte(codeSorte, codeSousSorte);
+        element.support.grammage = read.GetInt32(5);
+        element.support.coloris = read.GetString(6);
+        element.support.epaisseur = new Epaisseur { Longueur = read.GetDecimal(25), Unite = read.GetString(26) };
+        element.CodePapier = read.GetInt32(8);
+        element.support.NonCode = element.CodePapier == 999999;
+        element.support.PrixAchat = read.GetDecimal(32);
+        element.support.UniteAchat = read.GetString(34);
+        element.support.ConditionnePar = read.GetInt32(33);
+        element.support.Provenance = read.GetString(35);
+
+        element.typeElement = read.GetString(36);   // DDSENS = type d'élément métier (CL, IN, JA…), pas le sens de fibre
+        element.codeOutil = read.GetInt32(37);
+        element.codeOutil1 = read.GetInt32(38);
+        element.codeOutil2 = read.GetInt32(39);
+
+        element.formatDeveloppe = new FormatBase(read.GetDecimal(40), read.GetDecimal(41), FormatBase.UNITEMM);
+        element.FeuilleOuBobine = read.GetString(4).Trim();
+        element.NbPoseLargeur = read.GetInt32(42);
+        element.NbPoseHauteur = read.GetInt32(43);
+
+        element.formatTirage = new FormatBase(read.GetDecimal(16), read.GetDecimal(17), FormatBase.UNITEMM);
+        element.formatOuvert = new FormatBase(read.GetDecimal(20), read.GetDecimal(21), FormatBase.UNITEMM);
+        element.formatFini = new FormatFini(read.GetDecimal(22), read.GetDecimal(23), read.GetDecimal(24));
+
+        element.machineImpression = r.GetMachineImpression(read.GetString(14));
+        element.SansImpression = read.GetString(14) == "***";
+
+        element.Quantite = read.GetInt32(27);
+        element.NbFeuilles = read.GetInt32(28);
+        element.GacheVariable = read.GetInt32(29);
+        element.ToursGacheFixe = read.GetInt32(31);
+
+        element.ImpressionAConstituer = false;
+        element.ImpressionAValoriser = false;
+        if (!element.SansImpression)
+            element.rubriqueImpression = r.GetRubriqueImpression(element.machineImpression.Id, element.CouleursRecto,
+                element.CouleursVerso, element.CouleursBascule);
+
+        // CORRECTION : colonnes présentes dans le modèle Devis2017 mais jamais relues
+        element.BlancCoulCarbone = read.GetString(47);
+        element.Coloris = read.GetString(6);
+        element.Provenance = read.GetString(7);
+        element.FormatPapier = new FormatBase(read.GetDecimal(9), read.GetDecimal(10), FormatBase.UNITEMM);
+        element.TypePli = read.GetString(48);
+        element.Depassant = read.GetString(49);
+        element.FondPerdu = read.GetString(50);
+        element.SensPoses = read.GetString(51);
+        element.Fournisseur = read.GetInt32(52);
+        element.UniteAchat = read.GetString(34);
+        element.PrixAchat = read.GetDecimal(32);
+        element.Commentaire = read.GetString(53);
+        element.Epaisseur = read.GetInt32(25);
+        element.Grammage = read.GetInt32(5);
+        element.Sorte = codeSorte;
+        element.SousSorte = codeSousSorte;
+        element.Option1 = read.GetString(54);
+        element.Option2 = read.GetString(55);
+        element.Option3 = read.GetString(56);
+        element.Option4 = read.GetString(57);
+        element.Option5 = read.GetString(58);
+        element.Option6 = read.GetString(59);
+        element.Option7 = read.GetString(60);
+        element.Option8 = read.GetString(61);
+        element.Option9 = read.GetString(62);
+        element.Option10 = read.GetString(63);
+        element.Option11 = read.GetString(64);
+        element.Option12 = read.GetString(65);
+        element.Option13 = read.GetString(66);
+        element.Option14 = read.GetString(67);
+        element.Option15 = read.GetString(68);
+        element.Option16 = read.GetString(69);
+        element.Option17 = read.GetString(70);
+        element.Option18 = read.GetString(71);
+        element.Option19 = read.GetString(72);
+
+        // AJOUT lot S2a : zones lues par les précalculs NPQ / NLA / F01 / F02 (PRECALC de DEV100)
+        element.PlaquesDifferentes = read.GetInt32(73);
+        element.CouleursDifferentes = read.GetInt32(74);
+        element.VersoIdentique = read.GetString(75).Trim();
+        element.RectoVersoIdentique = element.VersoIdentique == "O";
+        // AJOUT lot S2b : zones lues par CALNTR / SPPROP de DEV100
+        element.TailleFondPerdu = read.GetDecimal(76);
+        element.FraisFixesMultiplies = read.GetString(77).Trim();
+        element.PapierStocke = read.GetString(79).Trim();   // AJOUT lot S2c
+        return element;
+    }
+
+    // ---------- Étapes, rubriques choisies et lignes de fabrication D60002 (+ étapes D60001P) ----------
+    // Colonnes 0 à 36 : celles de Devis2017 ; 37 : DDVALO (valeur DEV100) ; 38 : DDCOEF (coefficient matière, lot S2b).
+    private void ChargerRubriquesChoisies(OdbcConnection cnx, int societe, CleDevis cle, ElementDevis element, ReferentielDevis r,
+        List<string> anomalies, List<ValeursEnregistreesLigne> enregistrees)
+    {
+        var b = Bib;
+        using var read = Lire(cnx, $"""
+            SELECT DDLIG, DDTYPL, DDREF, DDREGL, DDNBR, DDTPS, DDCADH, DDQTED,
+                   DDDIV, DDCOMF, DDPXFP, DDPXF, DDQP, DDPRMA, DDPRMO, DDBASE, DDRSQT,
+                   DDRSMP, DDRUBF, DDRES1, DDRES2, DDRES3, DDRES4, DDRES5, DDPGAV,
+                   DDNSEQ, DDPERF, DDPERV, trim(substr(DDTREP, 1, 1)), trim(substr(DDTREP, 2, 1)), trim(substr(DDTREP, 3, 1)),
+                   trim(substr(DDTREP, 4, 1)), trim(substr(DDTREP, 5, 1)), DDAP, DDSEQ,
+                   CASE WHEN b.dpord IS NULL THEN 0 ELSE b.dpord END AS dpord,
+                   CASE WHEN dpopep IS NULL THEN '9999' ELSE trim(dpopep) END AS dpopep,
+                   DDVALO, DDCOEF
+            FROM {b}.d60002 a
+            LEFT OUTER JOIN {b}.d60001p b ON a.rsoc = b.rsoc AND a.rdev = b.rdev AND a.rcout = b.rcout AND a.rvers = b.rvers
+                 AND a.rhypo = b.rhypo AND a.relmt = b.relmt AND ddordp = dpord
+            WHERE {CleDevisSql} AND a.relmt = ?
+            ORDER BY a.relmt, dpord, ddrubf
+            """, [.. Cle(societe, cle), element.Id]);
+
+        var ordre = 0;
+        var rubc = new RubriqueChoisie();
+        var fin = !read.Read();
+        while (!fin)
+        {
+            var etape = new EtapeProcess(element);
+            etape.Etape = read.GetString(36);
+            ordre += 10;                       // Devis2017 renumérote les étapes de 10 en 10
+            etape.Ordre = ordre;
+            var savOrd = read.GetInt32(35);
+            var savRub = 0;
+            RubriqueChoisie? rubLibre = null;   // lignes hors rubrique de l'étape (lot S2b)
+
+            while (!fin && read.GetInt32(35) == savOrd)
+            {
+                var tmpRub = read.GetInt32(18);
+                if (tmpRub != savRub)
+                {
+                    rubc = new RubriqueChoisie(etape);
+                    rubc.rubrique = r.GetRubrique(tmpRub);
+                    rubc.Reponses[0] = read.GetDecimal(19);
+                    rubc.Reponses[1] = read.GetDecimal(20);
+                    rubc.Reponses[2] = read.GetDecimal(21);
+                    rubc.Reponses[3] = read.GetDecimal(22);
+                    rubc.Reponses[4] = read.GetDecimal(23);
+                    rubc.SequenceGache = read.GetInt32(25);
+                    rubc.TauxGacheVariable = read.GetDecimal(24);
+
+                    // Lien machine (cadence, gâche) : celui de la machine d'impression de l'élément, sinon le lien non lié
+                    if (tmpRub != 0)
+                    {
+                        if (rubc.rubrique is null)
+                        {
+                            anomalies.Add($"Élément {element.Id} : rubrique {tmpRub} introuvable dans le paramétrage");
+                        }
+                        else
+                        {
+                            rubc.lienMachineUtilise =
+                                Seul(rubc.rubrique.LiensMachine.Where(x => x.LieMachine && x.machine == element.machineImpression))
+                                ?? Seul(rubc.rubrique.LiensMachine.Where(x => !x.LieMachine));
+                            if (rubc.lienMachineUtilise != null)
+                            {
+                                rubc.ReductionCadence = rubc.lienMachineUtilise.ReductionCadence;
+                                rubc.typeReductionCadence = rubc.lienMachineUtilise.TypeReductionCadence;
+                                rubc.LieMachine = rubc.lienMachineUtilise.LieMachine;
+                            }
+                            else
+                            {
+                                anomalies.Add($"Élément {element.Id} : rubrique {tmpRub} sans lien machine utilisable");
+                            }
+                        }
+                        etape.RubriquesChoisies.Add(rubc);
+                    }
+                    savRub = tmpRub;
+                }
+
+                while (!fin && read.GetInt32(35) == savOrd && read.GetInt32(18) == savRub)
+                {
+                    enregistrees.Add(new ValeursEnregistreesLigne(element.Id, read.GetInt32(0), read.GetString(1), read.GetString(2),
+                        read.GetDecimal(16), read.GetDecimal(17), read.GetDecimal(37), read.GetDecimal(13), read.GetDecimal(14),
+                        read.GetDecimal(15), read.GetDecimal(4), read.GetDecimal(5), read.GetDecimal(6), read.GetDecimal(7), read.GetDecimal(8)));
+
+                    var ligne = LigneFabricationFactory.CreateLigneFabrication(element, read.GetString(1));
+                    if (ligne != null)
+                    {
+                        ligne.NumeroLigne = read.GetInt32(0);
+                        // AJOUT lot S2b : gâche progressive de la ligne (SPGAcetape de DEV100), lue par SPPROP
+                        ligne.GacheProgressive = read.GetDecimal(24);
+                        ligne.GacheFixeApresEtape = read.GetDecimal(26);
+                        ligne.GacheEtape = read.GetDecimal(27);
+                        ligne.BaseCalcul = read.GetDecimal(15);
+                        ligne.BaseCalculMP = 0.0M;
+                        ligne.Nombre = read.GetDecimal(4);
+                        ligne.TempsUnitaire = read.GetDecimal(5);
+                        ligne.Cadence = read.GetDecimal(6);
+                        ligne.Quantite = read.GetDecimal(7);
+                        ligne.Diviseur = read.GetDecimal(8);
+                        ligne.Commentaire = read.GetString(9);
+                        ligne.Resultat = read.GetDecimal(16);
+                        ligne.ResultatMP = read.GetDecimal(17);
+                        ligne.regle = r.GetRegle(read.GetString(3));
+                        if (ligne.regle == null)
+                        {
+                            anomalies.Add($"Élément {element.Id}, ligne {ligne.NumeroLigne} : règle de calcul « {read.GetString(3).Trim()} » introuvable (ligne ignorée)");
+                        }
+                        else
+                        {
+                            ligne.ReponseNombre = Reponse(read.GetString(28));
+                            ligne.ReponseTemps = Reponse(read.GetString(29));
+                            ligne.ReponseCadence = Reponse(read.GetString(30));
+                            ligne.ReponseQuantite = Reponse(read.GetString(31));
+                            ligne.ReponseDiviseur = Reponse(read.GetString(32));
+
+                            switch (ligne)
+                            {
+                                case LigneFabricationOperation o:
+                                    o.operationMachine = r.GetOperationMachine(read.GetString(2));
+                                    break;
+                                case LigneFabricationMatiere m:
+                                    m.matiere = r.GetMatiere(read.GetString(2).Trim());
+                                    m.PrixAchat = read.GetDecimal(10);
+                                    // CORRECTION (lot S2b) : coefficient enregistré dans la ligne (DDCOEF), comme le prix (DDPXFP)
+                                    m.Coefficient = read.GetDecimal(38) > 0 ? read.GetDecimal(38) : m.matiere == null ? 1 : m.matiere.Coefficient;
+                                    break;
+                                case LigneFabricationSousTraitance s:
+                                    s.operationSousTraitance = r.GetOperationSousTraitance(read.GetString(2));
+                                    s.PrixFixe = read.GetDecimal(10);
+                                    s.PrixProp = read.GetDecimal(11);
+                                    s.QuantiteProp = read.GetDecimal(12);
+                                    break;
+                            }
+
+                            ligne.Sequence = read.GetInt32(34);
+                            if (ligne.regle.DependantQuantite || ligne.regle.DependantFormat)
+                                element.PropertyChanged += ligne.ElementDevis_PropertyChanged;
+
+                            // Lignes d'impression : rubrique 0 et DDAP = « I »
+                            if (tmpRub == 0 && read.GetString(33) == "I") element.LignesImpression.Add(ligne);
+                            else
+                            {
+                                // CORRECTION (lot S2b) : une ligne hors rubrique (rubrique 0, hors impression) était ajoutée à une
+                                // rubrique jamais rattachée à l'étape, donc perdue (ex. sous-traitance non codée saisie à la main)
+                                if (tmpRub == 0)
+                                {
+                                    if (rubLibre is null) { rubLibre = new RubriqueChoisie(etape); etape.RubriquesChoisies.Add(rubLibre); }
+                                    rubLibre.LignesFabrication.Add(ligne);
+                                }
+                                else rubc.LignesFabrication.Add(ligne);
+                            }
+                        }
+                    }
+                    fin = !read.Read();
+                }
+            }
+            element.EtapesProcess.Add(etape);
+        }
+    }
+
+    // Port du devis : somme des montants de port des lignes de livraison (D50001.DEMTP1 = V(29) de DEV100), lot S2c
+    private decimal LirePort(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        using var read = Lire(cnx, $"SELECT COALESCE(SUM(DEMTP1), 0) FROM {Bib}.D50001 a WHERE {CleDevisSql}", Cle(societe, cle));
+        return read.Read() ? read.GetDecimal(0) : 0;
+    }
+
+    // Livraisons D50001 (lots S3b-1) : adresse, critères et montants du port, avec le n° d'enregistrement relatif pour les
+    // réécrire (la clé RSOC … RHYPO + DEPRIO n'est pas unique)
+    private List<LivraisonDevis> LireLivraisons(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        var liste = new List<LivraisonDevis>();
+        using var read = Lire(cnx, $"""
+            SELECT RRN(a), DEPRIO, DEQTEL, trim(DEDEP), DEBART, DETRSA, trim(DEFJ), trim(DERS), trim(DERUE1), trim(DERUE2),
+                   trim(DEPOST), trim(DEVILL), trim(DECOMM), trim(DECOM2), trim(DECOM3), trim(DEUNPX), DEMTP1, DEMTPM, DEPDSL, DEPDPP
+            FROM {Bib}.D50001 a WHERE {CleDevisSql}
+            ORDER BY DEPRIO, RRN(a)
+            """, Cle(societe, cle));
+        while (read.Read())
+            liste.Add(new LivraisonDevis
+            {
+                Rrn = read.GetInt64(0), Priorite = read.GetInt32(1), Quantite = read.GetDecimal(2), Departement = read.GetString(3),
+                Bareme = read.GetInt32(4), Transporteur = read.GetInt32(5), FormeJuridique = read.GetString(6),
+                RaisonSociale = read.GetString(7), Rue1 = read.GetString(8), Rue2 = read.GetString(9), CodePostal = read.GetString(10),
+                Ville = read.GetString(11), Observation1 = read.GetString(12), Observation2 = read.GetString(13),
+                Observation3 = read.GetString(14), UnitePrix = read.GetString(15), MontantPort = read.GetDecimal(16),
+                MontantPortMillePlus = read.GetDecimal(17), PoidsALivrer = read.GetDecimal(18), PoidsPayantPour = read.GetDecimal(19),
+            });
+        return liste;
+    }
+
+    // Code routeur du client (AA0003.CNROUT) : 0 pour un prospect ou un devis type
+    private int LireRouteurClient(OdbcConnection cnx, int societe, Devis devis)
+    {
+        if (devis.ClientId == 0) return 0;
+        using var read = Lire(cnx, $"SELECT CNROUT FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+            societe, devis.CollectifClient, devis.ClientId);
+        return read.Read() ? read.GetInt32(0) : 0;
+    }
+
+    // Perte de fin de bobine (AA0002.TPPERB) : type de produit + catégorie, à défaut catégorie à blanc (précalcul NCB)
+    private decimal LirePerteBobine(OdbcConnection cnx, int societe, Devis devis)
+    {
+        var typeProduit = devis.Categorie?.produit ?? "";
+        if (typeProduit == "") return 0;
+        var b = Bib;
+        using var read = Lire(cnx, $"""
+            SELECT TPPERB FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ?
+            UNION ALL
+            SELECT TPPERB FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ' '
+            """, societe, typeProduit, devis.Categorie!.Id, societe, typeProduit);
+        while (read.Read())
+        {
+            var p = read.GetDecimal(0);
+            if (p > 0) return p;
+        }
+        return 0;
+    }
+
+    // Réponse 1 à 5 utilisée par une boîte de la ligne (DDTREP), 0 si aucune
+    private static int Reponse(string valeur) => int.TryParse(valeur, out var n) ? n : 0;
+
+    private static T? Seul<T>(IEnumerable<T> source) where T : class
+    {
+        var deux = source.Take(2).ToList();
+        return deux.Count == 1 ? deux[0] : null;
+    }
+
+    // ---------- Texte libre : devis (D50004) ou élément (D60004) ----------
+    private List<LigneTexteLibre> LireTexteLibre(OdbcConnection cnx, int societe, CleDevis cle, int? element)
+    {
+        var b = Bib;
+        using var read = element is null
+            ? Lire(cnx, $"""
+                SELECT F14LIG, trim(F14TXT), F14DB FROM {b}.D50004 a WHERE {CleDevisSql} ORDER BY F14LIG
+                """, Cle(societe, cle))
+            : Lire(cnx, $"""
+                SELECT F24LIG, trim(F24TXT), F24DB FROM {b}.D60004 a WHERE {CleDevisSql} AND a.RELMT = ? ORDER BY F24LIG
+                """, [.. Cle(societe, cle), element.Value]);
+        var lignes = new List<LigneTexteLibre>();
+        while (read.Read())
+            lignes.Add(new LigneTexteLibre(read.GetInt32(0), read.GetString(1), read.GetString(2).Trim() == "O"));
+        return lignes;
+    }
+
+    private static LecteurDb2 Lire(OdbcConnection cnx, string sql, params object?[] valeurs)
+    {
+        var cmd = cnx.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var v in valeurs) cmd.Parameters.Valeur(v);
+        return new LecteurDb2(cmd, cmd.ExecuteReader());
+    }
+}

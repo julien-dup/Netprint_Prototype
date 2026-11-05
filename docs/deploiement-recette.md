@@ -6,7 +6,7 @@
 
 | | Portail (avant) | NetPrint.Web (maintenant) |
 |---|---|---|
-| Racine du site `/` | NetPrint.Portail.Api (React) | **NetPrint.Web** (Blazor) : connexion, accueil, Consultation devis |
+| Racine du site `/` | NetPrint.Portail.Api (React) | **NetPrint.Web** (Blazor) : connexion, accueil, Devis |
 | `/gestionoutils` | sous-application | **inchangée** |
 | Connexion unique | cookie `NetPrint.Session`, clés `C:\SAAS\ClesSession` | **identique** : même cookie, mêmes informations de session, même nom de clés `NetPrint` |
 | Pool IIS de la racine | `NetPrintPortail` | on **garde ce pool** (et sa chaîne de connexion DB2) |
@@ -70,8 +70,8 @@ Contrôle : le dossier contient `NetPrint.Web.dll`, `web.config`, `appsettings.j
 
 ## 5. Recette
 
-1. `https://<AXI-SAAS>/` → écran de connexion NetPrint → accueil avec deux tuiles : **Consultation devis** et **Gestion des outils plats**.
-2. Tuile Consultation devis : recherche, détail, compléments (tableau des prix, récapitulatif PDF, documents, décomposition…).
+1. `https://<AXI-SAAS>/` → écran de connexion NetPrint → accueil avec deux tuiles : **Devis** et **Gestion des outils plats**.
+2. Tuile Devis : recherche, détail, compléments (tableau des prix, récapitulatif PDF, documents, décomposition…).
 3. Tuile Gestion des outils plats : GestionOutils s'ouvre **sans nouvelle connexion**.
 4. Ouvrir directement `https://<AXI-SAAS>/gestionoutils/` dans une fenêtre privée → écran de connexion NetPrint → après connexion, retour dans GestionOutils.
 5. « Se déconnecter » dans l'une des applis ferme la session dans les deux.

@@ -24,12 +24,12 @@ public static class VentesModule
     {
         services.AddSingleton(new DescriptionModule(
             Code: "VENTES",
-            Nom: "Consultation devis",
+            Nom: "Devis",
             Url: "/ventes/devis",
             Icone: "📄",
             Ordre: 2,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Consultation des devis. À venir : saisie, offres, commandes clients, ARC, proformas."));
+            Description: "Devis : consultation, saisie (modification, nouvelle version, copie) et contrôle du calcul. À venir : création, offres, ARC, proformas."));
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
         services.AddScoped<ConsultationDevisDb2>();
@@ -37,6 +37,14 @@ public static class VentesModule
         services.AddScoped<ComplementsDevisDb2>();
         services.AddScoped<IDecompositionDevis, DecompositionDevisService>();   // décomposition analytique, prix remis (lot E)
         services.AddScoped<DecompositionDevisDb2>();
+        services.AddSingleton<ReferentielDevisDb2>();   // moteur de devis : chargement du référentiel de calcul (S1b)
+        services.AddSingleton<ReferentielsDevis>();     // cache des référentiels, un par société
+        services.AddSingleton<ChargementDevisDb2>();    // chargement complet d'un devis dans le modèle du moteur (S1c)
+        services.AddScoped<ControleCalculDevis>();      // recalcul à blanc et comparaison avec DEV100 (S2a, écran S2d) : scoped (session, droits)
+        services.AddSingleton<EnregistrementDevisDb2>(); // enregistrement de la saisie : verrou PRTLCK, empreinte, UPDATE ciblé (S4a)
+        services.AddSingleton<CreationDevisDb2>();      // nouvelle version et copie d'un devis (S4b)
+        services.AddScoped<SaisieDevisService>();       // saisie d'un devis (S3a), enregistrement (S4a)
+        services.AddSingleton<NetPrint.Web.Commun.ISourceGlossaire, GlossaireDevis>();   // textes des bulles ⓘ du devis
         services.AddScoped<EtatConsultationDevis>();   // critères et liste conservés pendant la session (retour du détail)
 
         // Commandes clients (négoce et produit fini) : entrée de menu et tuile d'accueil propres
