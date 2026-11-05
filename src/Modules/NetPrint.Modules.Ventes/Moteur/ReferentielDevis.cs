@@ -129,11 +129,19 @@ public sealed class ReferentielDevis
         return Un(cat, machine) ?? Un(string.Empty, machine) ?? Un(cat, string.Empty) ?? Un(string.Empty, string.Empty);
     }
 
-    public RubriqueImpression? GetRubriqueImpression(string codeMachine, int recto, int verso, int basculee)
+    // Rubrique C50002 (SPDFAB) : couleurs exactes ; sinon, si plus d'un passage (CALPAS), la rubrique « > » ;
+    // sinon le cas général « ** » (lot S3c-5 : rubrique « > »)
+    public RubriqueImpression? GetRubriqueImpression(string codeMachine, int recto, int verso, int basculee, int passages = 1)
     {
-        var exacte = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && e.CouleursRecto == recto
+        var exacte = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && !e.CasGeneral && !e.MultiPassage
+                                                    && e.CouleursRecto == recto
                                                     && e.CouleursVerso == verso && e.CouleursBasculees == basculee).Take(2).ToList();
         if (exacte.Count == 1) return exacte[0];
+        if (passages > 1)
+        {
+            var multi = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && e.MultiPassage).Take(2).ToList();
+            if (multi.Count == 1) return multi[0];
+        }
         var generale = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && e.CasGeneral).Take(2).ToList();
         return generale.Count == 1 ? generale[0] : null;
     }

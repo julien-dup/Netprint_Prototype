@@ -220,6 +220,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             }
         }
 
+        // Formule Devis2017, plus utilisée depuis le lot S3c-5 : voir ImpressionDevis.Calpas (CALPAS de DEV100)
         public int NombreDePassagesImpression
         {
             get

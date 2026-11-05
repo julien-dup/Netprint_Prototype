@@ -328,7 +328,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    MTqte1, MTqte2, MTqte3, MTqte4, MTqte5, MTqte6,
                    mtpc1, mtpc2, mtpc3, mtpc4, mtpc5, mtpc6, mtpc7, mtpc8, mtpc9, mtpc10,
                    mtpc11, mtpc12, mtpc13, mtpc14, mtpc15, mtpc16, mtpc17, mtpc18, mtpc19, mtpc20,
-                   mtpc21, mtpc22, mtpc23, mtpc24, mtpc25, MTROVO, MTGRX, MTPASS, MTDVLT
+                   mtpc21, mtpc22, mtpc23, mtpc24, mtpc25, MTROVO, MTGRX, MTPASS, MTDVLT,
+                   MTDVA1, MTDVA2, MTDVA3, MTDVA4, MTDVA5, MTDVA6, MTDVA7, MTDVA8,
+                   MTGRX1, MTGRX2, MTGRX3, MTGRX4, MTGRX5, MTGRX6, MTGRX7, MTGRX8
             FROM {b}.c800f a JOIN {b}.aa000j b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND mttype <> ' '
             WHERE a.rsoc = ? AND A.RSMCHT = 'O' AND A.RSTAG = ' '
             ORDER BY rsect
@@ -352,6 +354,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             machine.NombreDeGroupes = read.GetInt32(53);
             machine.PlusieursPassages = read.GetString(54).Trim() != "N";
             machine.Developpement = read.GetInt32(55);
+            machine.DeveloppementsAuto = [.. Enumerable.Range(56, 8).Select(read.GetInt32)];          // lot S3c-5
+            machine.GroupesMaxiDeveloppement = [.. Enumerable.Range(64, 8).Select(read.GetInt32)];
             machine.grammages = [.. Enumerable.Range(15, 6).Select(read.GetInt32)];
             machine.quantites = [.. Enumerable.Range(21, 6).Select(read.GetInt32)];
             machine.abattements = [.. Enumerable.Range(27, 25).Select(read.GetInt32)];
@@ -702,7 +706,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             var rubI = new RubriqueImpression();
             rubI.machine = r.GetMachineImpression(read.GetString(0));
             rubI.CasGeneral = read.GetString(1) == "**";
-            if (!rubI.CasGeneral)
+            // Lot S3c-5 : rubrique « > » (plusieurs passages), choisie par SPDFAB quand CALPAS donne plus d'un passage
+            rubI.MultiPassage = read.GetString(1).Trim() == ">";
+            if (!rubI.CasGeneral && !rubI.MultiPassage)
             {
                 rubI.CouleursRecto = int.Parse(read.GetString(1));
                 rubI.CouleursVerso = int.Parse(read.GetString(2));

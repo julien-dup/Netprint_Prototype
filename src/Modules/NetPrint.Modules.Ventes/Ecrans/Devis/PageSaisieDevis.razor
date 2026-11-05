@@ -8,6 +8,7 @@
    En-tête, livraison, hypothèses et récapitulatif : lot S3b ; rubriques et éléments : lot S3c.
    Lot S3c-3 : copie (F8) et suppression d'un élément (renumérotés à l'enregistrement), désignation, texte libre du
    devis et des éléments (FenetreTexteLibre), frais annexes (FenetreFraisAnnexes, D50005).
+   Lot S3c-5 : texte libre de la pré-presse et du façonnage (onglet Fabrication), recherche F4 des articles des frais.
    Lot S3c-2 : rubriques de l'élément (onglet Fabrication, fenêtre FenetreRubriques : tableau AA000O, questionnaire),
    réponses contrôlées (bornes, obligatoire, valeurs possibles, code matière).
    Lot S3c-1 : papier de l'élément (fenêtre FenetrePapier, fichier B7000F, prix repris de la fiche) et machine
@@ -253,6 +254,10 @@
             var e = element;
             <div class="barre-fabrication">
                 <button @onclick="() => fenetreRubriques = e" title="Ajouter ou retirer des rubriques (tableau des rubriques de DEV100)">🧩 Rubriques…</button>
+                @if (e.Id >= 31)
+                {
+                    <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (D60004, 50 lignes), lot S3c-5">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
+                }
                 @if (s.RubriquesModifiees(e) > 0)
                 {
                     <span class="aide">@s.RubriquesModifiees(e) rubrique(s) ajoutée(s) ou retirée(s) : lignes de l'élément réécrites à l'enregistrement</span>
@@ -693,7 +698,8 @@
         }
         @if (fenetreFrais)
         {
-            <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" OnFermer="() => fenetreFrais = false" />
+            <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" RechercherArticles="RechercherArticlesAsync"
+                                 OnFermer="() => fenetreFrais = false" />
         }
         @if (fenetrePapier is not null)
         {
@@ -979,6 +985,8 @@
     private void ValiderTexte(List<LigneTexteLibre> lignes) => s!.ModifierTexte(texteElement, lignes);
 
     private Task<string?> ValiderFraisAsync(List<LigneFrais> lignes) => Saisie.AppliquerFraisAsync(s!, lignes);
+
+    private Task<List<ArticleFrais>> RechercherArticlesAsync(string texte) => Saisie.ArticlesAsync(s!, texte);
 
     private static string TitrePapier(EtatPapier origine, EtatPapier actuel) =>
         actuel.MemePapier(origine) ? "Papier de l'élément (fichier papier B7000F)" : $"Papier d'origine : {LibellePapier(origine)}";

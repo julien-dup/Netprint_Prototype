@@ -181,6 +181,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public int CouleursVerso { get; set; }
         public int CouleursBasculees { get; set; }
         public bool CasGeneral { get; set; }
+        public bool MultiPassage { get; set; }   // LICRO = '> ' : plusieurs passages (SPDFAB, CALPAS) — lot S3c-5
 
         public int GacheFixeInitiale { get; set; }
         public int GacheFixeParGroupe { get; set; }

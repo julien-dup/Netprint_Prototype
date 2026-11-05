@@ -91,9 +91,11 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         // Pseudo-éléments Prépresse (31) et Façonnage (32) : pas de ligne D60001, seulement des lignes D60002
         var prepresse = new ElementDevis(devis, 31, "Pre-presse");
         ChargerRubriquesChoisies(cnx, societe, cle, prepresse, r, anomalies, lignesEnregistrees);
+        prepresse.TexteLibre = LireTexteLibre(cnx, societe, cle, 31);      // lot S3c-5 : texte libre D60004 RELMT 31
         devis.Prepresse = prepresse;
         var faconnage = new ElementDevis(devis, 32, "Façonnage");
         ChargerRubriquesChoisies(cnx, societe, cle, faconnage, r, anomalies, lignesEnregistrees);
+        faconnage.TexteLibre = LireTexteLibre(cnx, societe, cle, 32);      // RELMT 32
         devis.Faconnage = faconnage;
 
         devis.nombreElements = devis.Elements.Count;
@@ -409,8 +411,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         element.ImpressionAConstituer = false;
         element.ImpressionAValoriser = false;
         if (!element.SansImpression)
-            element.rubriqueImpression = r.GetRubriqueImpression(element.machineImpression.Id, element.CouleursRecto,
-                element.CouleursVerso, element.CouleursBascule);
+            element.rubriqueImpression = ImpressionDevis.RubriqueImpression(r, element, element.machineImpression);
 
         // CORRECTION : colonnes présentes dans le modèle Devis2017 mais jamais relues
         element.BlancCoulCarbone = read.GetString(47);
@@ -775,6 +776,26 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             if (read.Read()) resultat[article] = read.GetString(0);
         }
         return resultat;
+    }
+
+    // Recherche des articles (F4 des frais annexes : SPF010R de DEV100, appelé avec stocké = 'N'), lot S3c-5 :
+    // articles non stockés de la société dont le code commence par le texte ou dont la désignation le contient ;
+    // 201 lignes au plus (la fenêtre en affiche 200).
+    public List<ArticleFrais> RechercherArticles(int societe, string texte)
+    {
+        var t = (texte ?? "").Trim().ToUpperInvariant();
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = Lire(cnx, $"""
+            SELECT trim(AARTIC), trim(ADES), APRVT
+            FROM {Bib}.SPF010
+            WHERE RSOC = ? AND ASTK = 'N' AND (AARTIC LIKE ? OR UPPER(ADES) LIKE ?)
+            ORDER BY AARTIC
+            FETCH FIRST 201 ROWS ONLY
+            """, societe, t + "%", "%" + t + "%");
+        var liste = new List<ArticleFrais>();
+        while (read.Read()) liste.Add(new ArticleFrais(read.GetString(0), read.GetString(1), read.GetDecimal(2)));
+        return liste;
     }
 
     // ---------- Texte libre : devis (D50004) ou élément (D60004) ----------

@@ -248,6 +248,12 @@ public static class RubriquesDevis
     public static int Gache(ElementDevis e, LienRubriqueMachine? lien, decimal[] reponses, int sens)
     {
         if (lien is null) return e.ToursGacheFixe;
+        return (int)Math.Max(0, decimal.Truncate(e.ToursGacheFixe + sens * GacheRubrique(e, lien, reponses)));
+    }
+
+    // Gâche fixe d'une rubrique (WLCGACH de SPDFAB), en tours, avant troncature
+    public static decimal GacheRubrique(ElementDevis e, LienRubriqueMachine lien, decimal[] reponses)
+    {
         var option = Z(lien.ReponseMultiplieLaGacheFixe);
         decimal gache = lien.GacheFixeEtape;
         if (Z(e.FraisFixesMultiplies) == "O" && option == "") gache *= Math.Max(1, e.ElementsIdentiques);
@@ -259,8 +265,7 @@ public static class RubriquesDevis
             case "2" when e.Poses > 0: w /= e.Poses; break;
             case "3" when hauteurTirage > 0: w = w * 1000 / hauteurTirage; break;
         }
-        w = decimal.Round(w, 4, MidpointRounding.ToZero);
-        return (int)Math.Max(0, decimal.Truncate(e.ToursGacheFixe + sens * w));
+        return decimal.Round(w, 4, MidpointRounding.ToZero);
     }
 }
 

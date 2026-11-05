@@ -2,6 +2,8 @@
    Frais annexes du devis (lot S3c-3), comme l'écran DEV100D9 de DEV100 (F18, Spfrais / Spctl19) : 10 lignes,
    article SPF010 ou désignation libre, quantité, prix unitaire, % de marge ; prix de vente = (1 + marge / 100) × PU
    × quantité, tronqué au centime. Hors prix du devis. D50005 est par version : toutes les hypothèses la partagent.
+   Lot S3c-5 : recherche F4 des articles (SPF010R : articles non stockés, par début de code ou mot de la désignation) ;
+   l'article choisi remplit le code et la désignation de la ligne.
    ===================================================================== *@
 @using System.Globalization
 @using NetPrint.Modules.Ventes.Moteur
@@ -21,7 +23,11 @@
                     {
                         var lf = ligneFrais;
                         <tr>
-                            <td><input class="article" maxlength="15" value="@lf.Article" @onchange="ev => lf.Article = Texte(ev.Value)" /></td>
+                            <td class="cellule-article">
+                                <input class="article" maxlength="15" value="@lf.Article" @onchange="ev => lf.Article = Texte(ev.Value)"
+                                       @onkeydown="ev => ToucheArticle(ev, lf)" />
+                                <button class="bouton-icone" title="Rechercher un article (F4)" @onclick="() => OuvrirRecherche(lf)">🔍</button>
+                            </td>
                             <td><input class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
                             <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = (int)Math.Truncate(Nombre(ev.Value))" /></td>
                             <td><input type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
@@ -38,6 +44,44 @@
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
             }
+            @if (ligneRecherche is not null)
+            {
+                <fieldset class="recherche-articles">
+                    <legend>Recherche d'un article (SPF010, non stocké)</legend>
+                    <label>Code ou désignation
+                        <input @bind="texteRecherche" @bind:event="oninput" @onkeydown="ToucheRecherche" placeholder="début du code ou mot de la désignation" />
+                    </label>
+                    <button @onclick="RechercherAsync" disabled="@recherche">Rechercher</button>
+                    <button @onclick="FermerRecherche">Fermer</button>
+                    @if (recherche)
+                    {
+                        <p class="aide">Recherche…</p>
+                    }
+                    else if (articles is { Count: 0 })
+                    {
+                        <p class="aide">Aucun article trouvé.</p>
+                    }
+                    else if (articles is not null)
+                    {
+                        <div class="zone-defilement liste-articles">
+                            <table class="grille">
+                                <thead><tr><th>Code</th><th>Désignation</th><th class="nombre">Prix de revient</th></tr></thead>
+                                <tbody>
+                                    @foreach (var articleTrouve in articles.Take(LimiteArticles))
+                                    {
+                                        var at = articleTrouve;
+                                        <tr class="cliquable" @onclick="() => ChoisirArticle(at)" title="Choisir cet article"><td>@at.Code</td><td>@at.Designation</td><td class="nombre">@at.PrixRevient.ToString("N2")</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        @if (articles.Count > LimiteArticles)
+                        {
+                            <p class="aide">Plus de @LimiteArticles articles : précisez la recherche.</p>
+                        }
+                    }
+                </fieldset>
+            }
         </div>
         <div class="pied-fenetre">
             <span class="espace"></span>
@@ -52,6 +96,14 @@
     // Contrôle et application : null si appliqué (la fenêtre se ferme), sinon le message
     [Parameter, EditorRequired] public Func<List<LigneFrais>, Task<string?>> OnValider { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
+    // Recherche F4 des articles (lot S3c-5) : null = pas de recherche
+    [Parameter] public Func<string, Task<List<ArticleFrais>>>? RechercherArticles { get; set; }
+
+    private const int LimiteArticles = 200;
+    private LigneFrais? ligneRecherche;
+    private string texteRecherche = "";
+    private List<ArticleFrais>? articles;
+    private bool recherche;
 
     private ElementReference fenetre;
     private List<LigneFrais> lignes = [];
@@ -90,7 +142,50 @@
 
     private async Task Clavier(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape") await FermerAsync();
+        if (e.Key != "Escape") return;
+        if (ligneRecherche is not null) FermerRecherche();
+        else await FermerAsync();
+    }
+
+    private void ToucheArticle(KeyboardEventArgs e, LigneFrais lf)
+    {
+        if (e.Key == "F4") OuvrirRecherche(lf);
+    }
+
+    private void OuvrirRecherche(LigneFrais lf)
+    {
+        if (RechercherArticles is null) return;
+        ligneRecherche = lf;
+        texteRecherche = lf.Article.Trim();
+        articles = null;
+    }
+
+    private void FermerRecherche()
+    {
+        ligneRecherche = null;
+        articles = null;
+    }
+
+    private async Task ToucheRecherche(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await RechercherAsync();
+    }
+
+    private async Task RechercherAsync()
+    {
+        if (RechercherArticles is null || recherche) return;
+        recherche = true;
+        try { articles = await RechercherArticles(texteRecherche); }
+        catch (Exception ex) { erreur = $"Recherche des articles impossible : {ex.Message}"; articles = null; }
+        finally { recherche = false; }
+    }
+
+    private void ChoisirArticle(ArticleFrais a)
+    {
+        if (ligneRecherche is null) return;
+        ligneRecherche.Article = a.Code;
+        ligneRecherche.Designation = a.Designation;
+        FermerRecherche();
     }
 
     private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;
