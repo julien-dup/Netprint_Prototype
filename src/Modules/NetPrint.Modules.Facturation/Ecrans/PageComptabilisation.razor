@@ -1,0 +1,311 @@
+@page "/facturation/comptabilisation"
+@* =====================================================================
+   Comptabilisation des factures (FAC210) : période ou plage de n°, utilisateur ; factures éditées pas encore comptabilisées, ou
+   déjà comptabilisées (regénération, avec la date de comptabilisation pour retrouver un passage raté). « Préparer » calcule les
+   écritures sans rien écrire : liste par mois (factures puis avoirs), anomalies qui empêchent la comptabilisation (compte
+   manquant, code ligne inconnu…), écritures de chaque facture en dépliant sa ligne, récapitulatif des comptes. Le journal
+   partiel (FAC211P2) en PDF reprend les mêmes critères. « Comptabiliser » (après confirmation) écrit les pièces des factures
+   préparées dans le sas de la comptabilité et les marque comptabilisées, tout ou rien ; il n'est proposé que si aucune facture
+   n'a d'anomalie. Une facture dont la pièce est déjà en comptabilité est écartée (signalée, jamais réécrite). Regénération :
+   « Regénérer » remplace les pièces encore dans le sas et réécrit les absentes ; les pièces intégrées sont écartées.
+   Comptabilité Sage (société 55) : le fichier d'import des écritures est téléchargé au lieu d'écrire dans le sas (regénération :
+   fichier refait). Factures inter-sociétés (client société du groupe, FACCI1) : un message par société acheteuse (écritures
+   d'achat en CSV, PDF des factures) est téléchargé, à envoyer depuis la messagerie. Rien n'est lu à l'ouverture.
+   ===================================================================== *@
+@inject IComptabilisationFactures Compta
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Comptabilisation des factures · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Facturation/facturation.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="PreparerAsync">
+    <label class="champ"><span>Factures du</span><input type="date" class="@Err(nameof(C.Du))" @bind="C.Du" /></label>
+    <label class="champ"><span>au</span><input type="date" @bind="C.Au" /></label>
+    <label class="champ"><span>N° du</span><input type="number" class="num6 @Err(nameof(C.NumeroDu))" @bind="C.NumeroDu" /></label>
+    <label class="champ"><span>au</span><input type="number" class="num6" @bind="C.NumeroAu" /></label>
+    <label class="champ"><span>Utilisateur</span><input type="text" maxlength="10" class="code10" @bind="C.Profil" /></label>
+    <label class="champ-case" title="Factures déjà comptabilisées : écritures à regénérer (plantage, fausse manipulation en comptabilité)">
+        <input type="checkbox" @bind="C.Regeneration" /> <span>Déjà comptabilisées (regénération)</span>
+    </label>
+    @if (C.Regeneration)
+    {
+        <label class="champ"><span>Comptabilisées le</span><input type="date" class="@Err(nameof(C.ComptabiliseesLe))" @bind="C.ComptabiliseesLe" /></label>
+    }
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@occupe">🔍 Préparer</button>
+        @if (journal is { Erreurs.Count: 0, NombreFactures: > 0 } && criteresJournal is not null)
+        {
+            <a class="bouton-ancre" href="@UrlJournal(criteresJournal)" target="_blank" rel="noopener" title="Journal partiel des ventes en PDF (mêmes critères)">📄 Journal partiel</a>
+            @if (journal.Regeneration && journal.Sections.Any(s => s.Lignes.Any(l => l.SocieteAcheteuse != 0)))
+            {
+                <button type="button" disabled="@occupe" @onclick="RefaireMessagesAsync"
+                        title="Refaire les messages des factures inter-sociétés (écritures d'achat et PDF), sans rien réécrire en comptabilité">✉ Messages inter-sociétés</button>
+            }
+            @if (journal.Refus is null)
+            {
+                <button type="button" class="bouton-principal" disabled="@occupe" @onclick="ComptabiliserAsync"
+                        title="@TitreBouton(journal)">@(journal.Regeneration ? "♻️ Regénérer" : "📒 Comptabiliser")</button>
+            }
+        }
+    </div>
+</form>
+
+<div class="contenu facturation-auto">
+    @if (journal is null)
+    {
+        <p class="discret">@(occupe ? "Calcul des écritures…" : "Les factures éditées et pas encore comptabilisées seront listées avec leurs écritures et les comptes utilisés. Rien n'est écrit en comptabilité.")</p>
+    }
+    else if (journal.Erreurs.Count > 0)
+    {
+        <ul class="erreurs-saisie">@foreach (var e in journal.Erreurs) {<li>@e.Message</li>}</ul>
+    }
+    else
+    {
+        var debit = journal.Comptes.Sum(c => c.Debit);
+        var credit = journal.Comptes.Sum(c => c.Credit);
+        <p class="compteur">
+            <strong>@(journal.NombreFactures - journal.NombreEcartees)</strong> facture(s) et avoir(s)@(journal.Regeneration ? " à regénérer" : " à comptabiliser")
+            · débit <strong>@Montant(debit)</strong> · crédit <strong>@Montant(credit)</strong>
+            @if (journal.NombreAnomalies > 0) {<span class="avertissement"> · @journal.NombreAnomalies non comptabilisable(s)</span>}
+            @if (journal.NombreEcartees > 0) {<span class="avertissement"> · @journal.NombreEcartees écartée(s) : pièce déjà en comptabilité</span>}
+            @if (journal.Tronque) {<span class="avertissement"> · liste coupée : réduisez la période</span>}
+        </p>
+        @if (journal.Refus is not null && journal.NombreFactures > 0)
+        {
+            <p class="avertissement">Comptabilisation impossible : @journal.Refus</p>
+        }
+        @if (journal.NombreFactures > 0)
+        {
+            <div class="compta-corps">
+            <div class="zone-defilement-liste">
+                <table class="grille grille-factures grille-compta">
+                    <thead>
+                        <tr>
+                            <th>Date</th><th class="nombre">N°</th><th>Client</th><th>Nom</th><th class="nombre">HT</th><th class="nombre">Escompte</th>
+                            <th class="nombre">Port</th><th class="nombre">TVA</th><th class="nombre">TTC</th><th>Pièce</th><th>État</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in journal.Sections)
+                        {
+                            <tr class="titre-section"><td colspan="11">@s.Libelle (@s.Lignes.Count) · TTC @Montant(s.Totaux.Ttc)</td></tr>
+                            @foreach (var l in s.Lignes)
+                            {
+                                var ouverte = ouvertes.Contains((l.Numero, l.Date));
+                                <tr class="@(l.Anomalies.Count > 0 || l.Ecartee ? "refusee" : "") @(l.Avoir ? "avoir" : "")" @onclick="() => Basculer(l)">
+                                    <td>@l.Date.ToString("dd/MM/yyyy")</td>
+                                    <td class="nombre">@l.Numero</td>
+                                    <td>@l.Client</td>
+                                    <td>@l.Nom</td>
+                                    <td class="nombre">@Montant(l.Ht)</td>
+                                    <td class="nombre">@Vide(l.Escompte)</td>
+                                    <td class="nombre">@Vide(l.PortTaxable + l.PortExonere)</td>
+                                    <td class="nombre">@Montant(l.Tva)</td>
+                                    <td class="nombre"><b>@Montant(l.Ttc)</b></td>
+                                    <td>@l.Journal · @l.Piece</td>
+                                    <td>@if (l.Ecartee) {<span class="avertissement">@Etat(l.Etat) : écartée</span>}
+                                        else if (l.Anomalies.Count > 0) {<span class="avertissement" title="@string.Join("\n", l.Anomalies)">⚠ @l.Anomalies[0]</span>}
+                                        else if (l.Etat == EtatEnComptabilite.DansLeSas) {<span class="discret">Dans le sas : remplacée</span>}
+                                        else if (l.SocieteAcheteuse != 0) {<span class="discret">Inter-sociétés → société @l.SocieteAcheteuse</span>}
+                                        else {<span class="discret">OK</span>}</td>
+                                </tr>
+                                @if (ouverte)
+                                {
+                                    <tr class="detail-facture-auto">
+                                        <td colspan="11">
+                                            @foreach (var a in l.Anomalies) {<p class="erreurs-saisie">⚠ @a</p>}
+                                            <table class="grille grille-fiche ecritures">
+                                                <thead><tr><th>Compte</th><th>Nature</th><th class="nombre">Débit</th><th class="nombre">Crédit</th></tr></thead>
+                                                <tbody>
+                                                    @foreach (var e in l.Ecritures)
+                                                    {
+                                                        <tr><td>@e.Compte</td><td>@Nature(e.Nature)</td><td class="nombre">@(e.Sens == 'D' ? Montant(e.Montant) : "")</td><td class="nombre">@(e.Sens == 'C' ? Montant(e.Montant) : "")</td></tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <section class="carte recap-comptes">
+                <h3>Comptes utilisés@(journal.NombreAnomalies > 0 ? " (factures comptabilisables)" : "")</h3>
+                <table class="grille grille-fiche">
+                    <thead><tr><th>Compte</th><th class="nombre">Débit</th><th class="nombre">Crédit</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in journal.Comptes)
+                        {
+                            <tr><td>@c.Compte</td><td class="nombre">@Vide(c.Debit)</td><td class="nombre">@Vide(c.Credit)</td></tr>
+                        }
+                        <tr class="total"><td>@(debit == credit ? "Total (équilibré)" : "Total (déséquilibré)")</td><td class="nombre">@Montant(debit)</td><td class="nombre">@Montant(credit)</td></tr>
+                    </tbody>
+                </table>
+            </section>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private CriteresComptabilisation C { get; set; } = new();
+    private CriteresComptabilisation? criteresJournal;   // critères de la liste affichée (le PDF reprend exactement ceux-là)
+    private JournalPartiel? journal;
+    private readonly HashSet<(int, DateOnly)> ouvertes = [];
+    private bool occupe;
+
+    private string Err(string champ) => journal?.Erreurs.Any(e => e.Champ == champ) == true ? "en-erreur" : "";
+
+    private async Task PreparerAsync()
+    {
+        if (occupe) return;
+        occupe = true;
+        try
+        {
+            criteresJournal = new CriteresComptabilisation
+            {
+                Du = C.Du, Au = C.Au, NumeroDu = C.NumeroDu, NumeroAu = C.NumeroAu, Profil = C.Profil, Regeneration = C.Regeneration,
+                ComptabiliseesLe = C.Regeneration ? C.ComptabiliseesLe : null,
+            };
+            ouvertes.Clear();
+            journal = await Compta.PreparerAsync(criteresJournal);
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Préparation de la comptabilisation impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task ComptabiliserAsync()
+    {
+        if (occupe || journal is not { Refus: null } || criteresJournal is null) return;
+        var lignes = journal.Sections.SelectMany(s => s.Lignes).Where(l => !l.Ecartee).ToList();
+        var (factures, avoirs) = (lignes.Count(l => !l.Avoir), lignes.Count(l => l.Avoir));
+        var quoi = string.Join(" et ", new[] { Pluriel(factures, "facture"), Pluriel(avoirs, "avoir") }.Where(x => x != ""));
+        var verbe = journal.Regeneration ? "Regénérer" : "Comptabiliser";
+        var remplacees = lignes.Count(l => l.Etat == EtatEnComptabilite.DansLeSas);
+        if (!await Dialogues.ConfirmerAsync($"{verbe} {quoi} ({Montant(journal.Comptes.Sum(c => c.Debit))} au débit) ? "
+                + (journal.VersSage
+                    ? journal.Regeneration ? "Le fichier d'import Sage sera refait et téléchargé." : "Le fichier d'import Sage sera téléchargé et les factures marquées comptabilisées."
+                    : "Les pièces seront écrites dans le sas de la comptabilité"
+                      + (remplacees > 0 ? $" ; {remplacees} pièce(s) encore dans le sas seront remplacées." : "."))
+                + (journal.NombreEcartees > 0 ? $" {journal.NombreEcartees} facture(s) déjà en comptabilité sont écartées." : "")
+                + (Acheteuses(lignes) is { Length: > 0 } a ? $" Les factures inter-sociétés seront préparées pour la société {a} (message à envoyer)." : ""),
+                journal.Regeneration ? "Regénération des écritures" : "Comptabilisation", verbe)) return;
+        occupe = true;
+        try
+        {
+            ResultatComptabilisation r;
+            try { r = await Compta.ComptabiliserAsync(criteresJournal, [.. journal.Factures]); }
+            catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); return; }
+            catch (OperationCanceledException) { Notifications.Erreur("Comptabilisation interrompue : relancez « Préparer » pour voir ce qui a été écrit."); return; }
+            catch (Exception ex) { Notifications.Erreur($"Comptabilisation impossible, rien n'a été écrit : {ex.Message}"); return; }
+            if (r.Fichier is { } fichier)
+            {
+                try
+                {
+                    await JS.TelechargerAsync(fichier.Nom, "text/plain", fichier.Contenu);
+                    Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : fichier Sage "
+                        + $"{fichier.Nom} téléchargé ({r.Ecritures} écritures, {Montant(r.Debit)}).");
+                }
+                catch (Exception ex)
+                {
+                    Notifications.Erreur($"Factures comptabilisées, mais le fichier Sage n'a pas pu être téléchargé ({ex.Message}) : refaites-le avec "
+                        + "« Déjà comptabilisées (regénération) ».");
+                }
+            }
+            else
+                Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : {r.Ecritures} écritures "
+                    + $"({Montant(r.Debit)}) dans le sas de la comptabilité{(r.Remplacees > 0 ? $", dont {r.Remplacees} pièce(s) remplacée(s)" : "")}.");
+
+            await EchangesAsync(r);
+
+            // Liste relue : les factures comptabilisées en sortent
+            ouvertes.Clear();
+            journal = null;
+            try { journal = await Compta.PreparerAsync(criteresJournal); }
+            catch (Exception ex) { Notifications.Erreur($"Comptabilisation faite, mais la liste n'a pas pu être relue : {ex.Message}"); }
+        }
+        finally { occupe = false; }
+    }
+
+    private static string Acheteuses(IEnumerable<LigneJournal> lignes) =>
+        string.Join(", ", lignes.Where(l => l.SocieteAcheteuse != 0).Select(l => l.SocieteAcheteuse).Distinct().Order());
+
+    // Messages inter-sociétés : téléchargés un par un (Outlook les ouvre comme brouillons)
+    private async Task EchangesAsync(ResultatComptabilisation r)
+    {
+        if (r.ErreurEchanges is { } erreur)
+            Notifications.Erreur($"Comptabilisation faite, mais les messages inter-sociétés n'ont pas pu être préparés : {erreur}");
+        await TelechargerMessagesAsync(r.Echanges ?? []);
+    }
+
+    private async Task TelechargerMessagesAsync(IReadOnlyList<NetPrint.Socle.Documents.DocumentGenere> messages)
+    {
+        var telecharges = 0;
+        foreach (var m in messages)
+        {
+            try { await JS.TelechargerAsync(m.Nom, NetPrint.Socle.Documents.MessageBrouillon.TypeEml, m.Contenu); telecharges++; }
+            catch (Exception ex) { Notifications.Erreur($"Le message « {m.Nom} » n'a pas pu être téléchargé ({ex.Message}). {ComptabilisationMessages}"); }
+        }
+        if (telecharges > 0)
+            Notifications.Succes($"{telecharges} message(s) inter-sociétés téléchargé(s) : à ouvrir et envoyer depuis votre messagerie.");
+    }
+
+    private const string ComptabilisationMessages = "Refaites-le avec « Déjà comptabilisées » puis « Messages inter-sociétés » (rien n'est réécrit en comptabilité).";
+
+    private async Task RefaireMessagesAsync()
+    {
+        if (occupe || criteresJournal is null) return;
+        occupe = true;
+        try { await TelechargerMessagesAsync(await Compta.MessagesInterSocietesAsync(criteresJournal)); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Messages inter-sociétés impossibles : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private static string TitreBouton(JournalPartiel j) => (j.VersSage, j.Regeneration) switch
+    {
+        (true, true) => "Refaire le fichier d'import Sage des factures déjà comptabilisées",
+        (true, false) => "Télécharger le fichier d'import Sage et marquer les factures comptabilisées",
+        (false, true) => "Réécrire les pièces dans le sas de la comptabilité (celles encore dans le sas sont remplacées)",
+        _ => "Écrire les pièces dans le sas de la comptabilité et marquer les factures comptabilisées",
+    };
+
+    private static string Etat(EtatEnComptabilite e) => e switch
+    {
+        EtatEnComptabilite.Integree => "Intégrée en comptabilité", EtatEnComptabilite.DansLeSas => "Déjà dans le sas", _ => "",
+    };
+
+    private static string Pluriel(int n, string mot) => n == 0 ? "" : $"{n} {mot}{(n > 1 ? "s" : "")}";
+
+    private void Basculer(LigneJournal l)
+    {
+        if (!ouvertes.Remove((l.Numero, l.Date))) ouvertes.Add((l.Numero, l.Date));
+    }
+
+    private static string UrlJournal(CriteresComptabilisation c)
+    {
+        var q = new List<string>();
+        void Ajouter(string nom, string? valeur) { if (!string.IsNullOrWhiteSpace(valeur)) q.Add($"{nom}={Uri.EscapeDataString(valeur)}"); }
+        Ajouter("du", c.Du?.ToString("yyyy-MM-dd"));
+        Ajouter("au", c.Au?.ToString("yyyy-MM-dd"));
+        Ajouter("numeroDu", c.NumeroDu?.ToString());
+        Ajouter("numeroAu", c.NumeroAu?.ToString());
+        Ajouter("profil", c.Profil);
+        if (c.Regeneration) Ajouter("regeneration", "true");
+        Ajouter("le", c.ComptabiliseesLe?.ToString("yyyy-MM-dd"));
+        return $"api/facturation/journal-partiel?{string.Join("&", q)}";
+    }
+
+    private static string Nature(string n) => n switch
+    {
+        "Ventes" => "Ventes", "Port" => "Port", "Autre" => "Autre ligne", "Tva" => "TVA", "Escompte" => "Escompte", "Client" => "Client", _ => n,
+    };
+
+    private static string Montant(decimal v) => NetPrint.Socle.Documents.DocumentsPdf.Montant(v);
+    private static string Vide(decimal v) => v == 0 ? "" : Montant(v);
+}

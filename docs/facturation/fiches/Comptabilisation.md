@@ -296,6 +296,7 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
 | A15 | FAC450 : ANA230<soc> **supprimé et recréé** à chaque passage (fichier non intégré perdu) ; compte FACCI2 absent ⇒ compte 0 ; RMONT = DMT (toujours 0). | FAC450 l. 330-354, 270-278, 374 |
 | A16 | Acompte (FDACPT…) jamais comptabilisé ici. | — (à confirmer, Q5) |
 | A17 | Sélection sur **une seule année** de facture : une plage de n° à cheval sur deux années demande deux passages. | CL l. 333 |
+| A18 | Code TVA (RTVA) de la ligne de TVA du HT jamais remis à blanc : il vaut le code TVA du code vente pour la **première facture d'une série**, puis blanc (vu sur la production de GOUZY : 187 factures sur 3 918 en 2026). Repris : toujours blanc, comme la TVA du port et le client. | FAC212 l. 353, 501-512, 624, 669 |
 
 ---
 
@@ -328,6 +329,93 @@ Ne sont **pas** touchés : FDJALM (journal mensuel FAC220/FAC221, l. 572), FDTRA
 - Q2 : FAC010.PCENT = **N** partout : pas de centralisation, seulement le mode pièce par pièce.
 - Q7 (journal) : PJALV / PJALA valent 02, 01, VE, AV, VT : 2 caractères utiles, la troncature à 2 est sans effet.
 - Q9 : ANA11F.ANA230 est **journalisé** (ANA200 ne l'est pas) : FAC080 et ANA230 peuvent être écrits dans une même transaction.
+
+### Décisions de David (03/11)
+
+- **TVA** : les ventes sont toujours à **un seul taux**. Seul cas de facture à deux taux : un **port taxable** à un taux
+  différent ⇒ une écriture de TVA sur le HT (compte du code ligne de vente) et une écriture de TVA du port (compte du
+  code ligne du port), comme FAC212. La pièce est équilibrée par construction : client TTC = somme des autres écritures.
+- **Escompte** : on garde le fonctionnement de FAC212 (escompte au débit, TVA sur le HT net d'escompte), identique à
+  celui des factures d'achat. Il est correct : débit escompte + client (HT + port − escompte + TVA) = crédit ventes
+  (HT) + port + TVA.
+- **Acompte** : laissé tel quel (pas d'écriture ici) ; le fonctionnement des factures d'acompte sera à revoir en entier.
+- **Inter-sociétés (FAC450)** : fait partie du projet, à reprendre dans F7.
+- **Mois clos** : pas de contrôle côté facturation, le contrôle de la comptabilité rejettera la pièce.
+- **Regénération** : en cas de plantage pendant la comptabilisation ou de fausse manipulation en comptabilité, on doit
+  pouvoir **regénérer les écritures** d'une facture déjà comptabilisée (remplace la « réédition avec génération »,
+  sans doublon : les écritures de la facture encore dans le sas sont remplacées).
+- **Journal partiel** : son édition reste nécessaire, elle sert à **vérifier les comptes comptables** utilisés.
+- **Journal** : celui de FAC010 (PJALV / PJALA) fait foi. Pour la société 8, le vrai journal des ventes est le **11** :
+  David a corrigé FAC010 de test le 03/11.
+- **Société 55** : pas la comptabilité Axilog mais **Sage** ; la comptabilisation produit un **fichier texte** (FAC216,
+  PTYPEC 10) à reprendre.
+
+### Fichier Sage de la société 55 (fait le 03/11, FAC216)
+
+- « Comptabiliser » d'une société en PTYPEC **10** produit le **fichier d'import Sage Ligne 100 v14** de FAC216
+  (`<nom court>Ventes-JJMMAA-hhmmss.TXT`, Windows-1252, CR LF ; `#FLG 000`, `#VER 14`, `#DEV EUR`, un bloc `#MECG` par
+  écriture + `#MIVA` représentant, `#FIN`) et le **télécharge** dans le navigateur, au lieu de le déposer dans
+  `/Home/NetPrint/SAGE` de l'IBM i ; les factures sont marquées comptabilisées (FDCOMP = O, date du jour) en une transaction,
+  sous le même verrou que le sas. Le fichier est fait **avant** la marque. Regénération : le fichier est refait, rien n'est
+  changé dans FAC080.
+- Contenu repris de FAC216 : journal des ventes PJALV pour les factures **et les avoirs** (FAC216 n'écrit jamais PJALA, « AV »
+  pour la 55 : à confirmer), dates JJMMAA, pièce, compte général, tiers (41… : AA0003.CTIERS, sinon CTELEX ; 43… :
+  auxiliaire), intitulé, n° de règlement FRGEQU (vide pour la 55 ⇒ 0), échéance, sens 0 / 1, montant `000000000123,45`,
+  code taxe FCTVA, représentant B000F.INOM.
+- Corrigé : représentant inconnu ⇒ ligne vide (FAC216 réécrivait « #MIVA ») ; non repris : 410000 → 411000 de la seule
+  société 2, centralisation (PCENT = O), fichier des clients **FAC216CLI** (`#MPCT`, création des comptes tiers dans Sage) et
+  type 11 (même fichier envoyé par FTP).
+- Vérifié sur NP11F : les 4 factures non comptabilisées de la 55 (60001, 70003, 70004, 100003) ; marque puis remise en état.
+
+### Factures inter-sociétés (fait le 03/11, FAC450 / FAC450CLP)
+
+- **Décision de David (03/11)** : jamais d'écriture directe dans le sas de la société acheteuse, sa comptabilité peut être
+  sur **un autre serveur** : échange par fichiers, comme FAC450CLP.
+- Comptabilité intégrée (PTYPEC 15) : un client déclaré dans **FACCI1** (société vendeuse + compte client) est une société
+  du groupe. Préparation : la ligne affiche « Inter-sociétés → société N » ; un compte de vente ou de TVA sans compte
+  d'achat dans **FACCI2** (pour cette acheteuse) est une **anomalie** qui bloque la comptabilisation (FAC450 écrivait le
+  compte 0).
+- Après l'écriture dans le sas, un **message par société acheteuse et compte fournisseur** est téléchargé (.eml « non
+  envoyé », jamais d'envoi par le serveur) : destinataire FEMAIL1, copie FEMAIL2, objet « Factures inter-sociétés <raison
+  sociale> », pièces jointes : écritures d'achat en **CSV au format d'ANA230** (60 colonnes, « ; », largeur fixe : textes
+  complétés de blancs, nombres cadrés à gauche sur précision + 2, « ,00 » sans zéro avant la virgule, CR LF ; **identique
+  caractère par caractère** au fichier réel `ana2300008GOUZY-2026-100196-100216.csv` fourni par David le 03/11 ; RWS = « AC »)
+  et le **PDF de chaque facture** (FAC450CLP en faisait un seul PDF pour toutes). Une erreur de préparation des messages n'annule pas la
+  comptabilisation (message d'erreur ; bouton « ✉ Messages inter-sociétés » en regénération pour les refaire sans réécrire
+  le sas).
+- Écritures d'achat : chaque écriture de la vente, **sens inversé**, folio **ACH**, société acheteuse, même pièce, date,
+  échéance et n° interne que la vente ; client ⇒ compte fournisseur FACCI1 (ligne 1, sans contrepartie) ; autres ⇒ compte
+  de charge FACCI2, contrepartie le fournisseur ; libellé : 4 premiers caractères de celui de la vente + raison sociale
+  AA0007.SRS du vendeur ; journal FJALA (2 caractères), mode FMODE, code TVA de la vente.
+- Corrigé : plusieurs fournisseurs pour une même acheteuse ⇒ un message chacun (FAC450 recréait le même ANA230<soc>).
+  Pas repris : dépôt FTP (FIP, FAC451). N° interne : celui de la pièce de vente dans le sas (FAC450 prenait celui de FAC212,
+  que FAC21C ne reprend pas) : il est unique pour chaque pièce chez l'acheteuse.
+- Vérifié sur NP11F avec des lignes d'essai FACCI1 / FACCI2 (société 31 → 8, autorisé par David) : comptabilisation de
+  300023 / 300024, message avec le CSV et les 2 PDF ; sas, FAC080 et FACCI remis à l'identique.
+
+### Comparaison avec la production de GOUZY (04/11)
+
+David a copié la production de la société 9 (GOUZY) sur l'AS400 de test : **NP11F9** (gestion commerciale) et **ANA11F9**
+(comptabilité) ; puis la société 11 (SMIC) directement dans NP11F / ANA11F. Tests à la demande, en lecture seule
+(`ComparaisonProductionTests`, `NETPRINT_COMPARAISON_PRODUCTION=1`) :
+- **Écritures** des 3 918 factures de janvier à octobre 2026, recalculées et comparées pièce par pièce à celles passées par
+  FAC212 (ANA200 / ANA230, folio PRT) : compte, auxiliaire, sens, montant, code TVA, échéance, règlement, journal et libellé.
+  **3 907 identiques**. Différences admises : code TVA de la ligne de TVA (A18) ; deux ventes d'un même compte parfois en
+  deux lignes dans FAC212 (même total). **11 écarts**, tous des paramètres ou des noms changés depuis la facture, **à
+  confirmer par David** :
+  - code ligne « 4 » (8 factures : 50217, 50219, 70215, 80027, 90069, 90143, 100141, 100173) : 701002 en production,
+    701022 aujourd'hui dans FAC030 ;
+  - code vente « Q » (70118, 70120) : TVA au 445712 en production, compte de TVA **999999** aujourd'hui dans FAC030
+    (nous écririons 999999) ;
+  - 40291 : client renommé depuis (libellé « DOLCE&GABBANA S.R.L » devenu « … BEAUTY »).
+- **CSV inter-sociétés** refait depuis les vraies factures 100196 à 100216 (GOUZY → société 8) : **63 lignes identiques**
+  au fichier réel de FAC450, sauf le n° interne (paramètres FACCI1 / FACCI2 de production, absents de la copie, déduits du
+  fichier : fournisseur 401100 / 265, journal 02, mode 56, 445712 → 445608, 701182 → 604158).
+- **Société 11 (SMIC)**, 1 549 factures comptabilisées de 2025 et 2026 : **1 538 identiques**. 11 écarts expliqués : client
+  renommé depuis (20006, 40032 de 2025, 30001 de 2026) ; pièce retouchée à la main en comptabilité après l'intégration (une
+  seule ligne change de compte ou de libellé, ex. « RFA 2025 », « 01/26 » : 20052, 30104, 70055, 10087, 30070, 30071,
+  90077) ; avoir 30033 sans code vente, donc sans compte de TVA : **anomalie** chez nous (FAC212 reprenait le compte de la
+  facture précédente, A5).
 
 ## 8. Pistes pour le SaaS
 
