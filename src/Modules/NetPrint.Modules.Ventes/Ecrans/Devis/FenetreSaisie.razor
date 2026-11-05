@@ -86,6 +86,8 @@
             l => $"Reprendre la saisie du devis {l.Numero} lui-même : caractéristiques, éléments, fabrication, puis nouveau calcul. Le n°, la version et l'hypothèse ne changent pas."),
         new("version", "🗂", "Nouvelle version",
             l => $"Saisir la version suivante du devis n° {l.Cle.Numero:00000} à partir de celle-ci ; elle est créée à l'enregistrement. La version {l.Cle.Version} est conservée telle quelle."),
+        new("hypothese", "🔀", "Nouvelle hypothèse",
+            l => $"Saisir une nouvelle hypothèse (par exemple une autre quantité) de la version {l.Cle.Version} du devis n° {l.Cle.Numero:00000} à partir de celle-ci ; elle est créée à l'enregistrement (n° = dernière hypothèse + 1, 9 au plus). Le PV remis est à ressaisir."),
         new("copier", "⧉", "Copier",
             l => $"Saisir un nouveau devis (nouveau n°, version 0) à partir du devis {l.Numero}, pour le même client ; il est créé à l'enregistrement. Les livraisons ne sont pas recopiées : elles se saisiront dans l'onglet Livraison (à venir). Le devis d'origine n'est pas modifié."),
         // Glossaire DEV100 : renouvellement = nouveau devis à partir d'un devis déjà commandé (ou d'un modèle) ;
@@ -113,12 +115,12 @@
             OuvrirSaisie(Ligne.Cle);
             return;
         }
-        if (action.Code is "version" or "copier")
+        if (action.Code is "version" or "copier" or "hypothese")
         {
             // Lot S4b : saisie PROVISOIRE de la nouvelle version ou de la copie ; rien n'est créé avant « Créer » dans la
             // saisie (comme DEV100 : n° provisoire, écriture à la sauvegarde)
             var c = Ligne.Cle;
-            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode={(action.Code == "version" ? "version" : "copie")}");
+            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode={(action.Code == "copier" ? "copie" : action.Code)}");
             return;
         }
         Notifications.Info($"« {action.Titre} » : disponible à l'étape suivante (analyse du WinDev en cours).");

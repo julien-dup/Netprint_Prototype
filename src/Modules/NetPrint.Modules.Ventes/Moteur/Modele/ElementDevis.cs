@@ -168,6 +168,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public int Grammage { get; set; }  // DDGRAM
         public String Sorte { get; set; }  // DDSORT
         public String SousSorte { get; set; }  // DDSSOR
+        public int DateAchat { get; set; }  // DDDA (date d'achat du papier) — AJOUT lot S3c-1
+        public String Conditionnement { get; set; }  // DDCO (conditionnement du papier) — AJOUT lot S3c-1
         // AJOUT prototype (lot S2a) : zones lues par les précalculs NPQ / NLA / F01 / F02 de DEV100 (PRECALC)
         public int PlaquesDifferentes { get; set; }  // DDPQDF
         public int CouleursDifferentes { get; set; }  // DDCLDF

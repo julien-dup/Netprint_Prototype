@@ -515,6 +515,9 @@ input.code { width: 90px; text-transform: uppercase; }
   flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px;
   background: var(--surface); border: 1px solid var(--bord); border-radius: 0 0 var(--rayon) var(--rayon); box-shadow: var(--ombre);
 }
+/* Ascenseurs : dans une colonne flex qui défile, les blocs gardent leur hauteur (sinon ils sont écrasés et coupés
+   au lieu de faire apparaître l'ascenseur : BL de la commande, hypothèses de la saisie du devis…) */
+.zone-detail > *, .saisie-devis-page > *, .corps-panneau > *, .corps-fenetre > * { flex-shrink: 0; }
 .grille-detail { width: auto; min-width: 100%; }
 .grille-detail th, .grille-detail td { height: 32px; }
 .grille-detail td { max-width: none; }
@@ -813,7 +816,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 
 /* ===== Saisie du devis en simulation (lot S3a) : bandeau de prix fixe, onglets Éléments et Fabrication ===== */
 .badge-simulation { background: var(--orange-clair); color: var(--orange); border: 1px solid var(--orange); border-radius: var(--rayon); padding: 1px 8px; font-size: 12px; font-weight: 600; }
-.saisie-devis-page { display: flex; flex-direction: column; gap: 10px; }
+.saisie-devis-page { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
 .bandeau-prix { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; padding: 8px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre); }
 .carte-prix { display: flex; flex-direction: column; min-width: 140px; padding: 4px 10px; border-left: 3px solid var(--accent-clair); }
 .carte-prix .libelle-prix { font-size: 12px; color: var(--texte-2); }
@@ -857,3 +860,30 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .tableau-livraisons input.saisie-boite { width: 90px; text-align: right; }
 .tableau-livraisons td { vertical-align: top; }
 .tableau-livraisons tr.ligne-modifiee td { background: var(--jaune-clair); }
+/* Saisie des devis : papier et machine d'un élément (lot S3c-1) */
+.erreur-impression { margin: 4px 0 0; padding: 4px 8px; background: var(--danger-clair); border: 1px solid var(--danger); border-radius: var(--rayon); color: var(--danger); font-size: 12.5px; }
+.champ-saisie select.choix-large { width: 190px; text-align: left; }
+.champ-saisie.papier-element span { color: var(--texte); }
+.champ-saisie.papier-element button { flex: none; }
+.fenetre-papier .filtres-papier { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 8px; }
+.fenetre-papier .zone-defilement { max-height: 340px; }
+.fenetre-papier .grille-papiers tbody tr { cursor: pointer; }
+.fenetre-papier details { margin-top: 10px; }
+/* Saisie des devis : rubriques d'un élément (lot S3c-2) */
+.barre-fabrication { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* Lot S3c-3 : barre de l'élément, texte libre, frais annexes */
+.barre-fabrication { flex-wrap: wrap; }
+.barre-fabrication label.modifie input, .barre-fabrication button.modifie { background: var(--modifie, #fff3c4); }
+.saisie-texte-libre input.texte-ligne { width: 76ch; max-width: 100%; font-family: ui-monospace, Consolas, monospace; }
+.saisie-texte-libre td.actions-ligne { white-space: nowrap; }
+.saisie-frais-annexes input.article { width: 16ch; }
+.saisie-frais-annexes input.designation { width: 40ch; max-width: 100%; }
+.saisie-frais-annexes input.nombre { width: 11ch; text-align: right; }
+.fenetre-rubriques .cases-rubriques { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 14px; max-height: 380px; overflow: auto; }
+.fenetre-rubriques .case-rubrique { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: var(--rayon); cursor: pointer; font-size: 13px; }
+.fenetre-rubriques .case-rubrique .code { color: var(--texte-2); font-variant-numeric: tabular-nums; min-width: 34px; }
+.fenetre-rubriques .case-rubrique .defaut { color: var(--orange); }
+.fenetre-rubriques .case-rubrique.hors-tableau { font-style: italic; color: var(--texte-2); }
+.fenetre-rubriques .case-rubrique.modifie { background: var(--jaune-clair); }
+.fenetre-rubriques .questionnaire-rubrique { margin-bottom: 10px; }
+.fenetre-rubriques .champ-saisie.en-erreur input, .fenetre-rubriques .champ-saisie.en-erreur select { border-color: var(--danger); }

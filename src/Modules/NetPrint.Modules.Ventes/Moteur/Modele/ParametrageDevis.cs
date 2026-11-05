@@ -88,6 +88,13 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public bool AfficheGacheVariable { get; set; }
 
+        // Lot S3b-2 (SPPROD de DEV100) : zones de l'écran 1 affichées selon le type de produit
+        public bool AfficheExemplairePli { get; set; }   // ONEXPL
+        public bool AfficheCaroll { get; set; }          // ONCARO
+        public bool AfficheLiassesCarnet { get; set; }   // ONNLC
+        public String libelleLiasses { get; set; }       // TPLBNL
+        public bool SansControleElements { get; set; }   // TPPROD (7e car. de TPOPT1) = '7'
+
         public String FeuilleOuBobineDefaut { get; set; }  // VDFOUB : "F" ou "B"
     }
     
@@ -104,6 +111,12 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public QuestionDefinition Question5 { get; set; }
 
         public String OperationProcess { get; set; }
+
+        // Bornes du format de tirage (E300F TRLRMI, TRHAMI, TRLRMX, TRHAMX), contrôles 2501 / 2502 — AJOUT lot S3c-2
+        public decimal LargeurMiniTirage { get; set; }
+        public decimal HauteurMiniTirage { get; set; }
+        public decimal LargeurMaxiTirage { get; set; }
+        public decimal HauteurMaxiTirage { get; set; }
 
         public String Commentaire { get; set; }
         public List<LienRubriqueMachine> LiensMachine { get; set; }
@@ -151,6 +164,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public String CodeRechercheTableauGacheFixe { get; set; }
         public String CodeRechercheTableauGacheVariable { get; set; }
         public String ReponseMultiplieLaGacheFixe { get; set; }
+        public String ExpressionGacheFixe { get; set; }   // LCEXPG : 2 = par pose, 3 = au mille — AJOUT lot S3c-2
 
         public List<ModeleLigneRubrique> LignesDetail { get; set; }
 
@@ -170,6 +184,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public int GacheFixeInitiale { get; set; }
         public int GacheFixeParGroupe { get; set; }
+        public String ExpressionGacheFixe { get; set; }   // LIEXPG : 2 = par pose, 3 = au mille (MULGACFIX) — AJOUT lot S3c-1
 
         public int SequenceGache { get; set; }
         
@@ -202,6 +217,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public int ReponseDiviseur { get; set; }
 
         public String Commentaire { get; set; }
+
+        public int NumeroLigne { get; set; }   // LINLIG du détail d'impression C50021 (DDRULI) — AJOUT lot S3c-1
 
         public override String ToString()
         {
@@ -413,12 +430,32 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public String typeProduit { get; set; }
         public String typeTableau { get; set; }
         public String catégorie { get; set; }
+        public String sousCategorie { get; set; }   // RSCAT — AJOUT lot S3c-2
         public String machine { get; set; }
+        public String chemin { get; set; }          // TBCHEM (chemin de façonnage, tableau F) — AJOUT lot S3c-2
 
         public int[] rubriques = new int[68];
         public String[] libelles = new String[68];
         public bool[] dft=new bool[68];
 
+    }
+
+    // Contrôle inter-rubriques DEV075E (SPCIR de DEV100) — AJOUT lot S3c-2
+    //   type 1 : une rubrique de la liste 1 présente dans le tableau doit être choisie (557) ;
+    //   type 2 : une rubrique de la liste 1 choisie impose une rubrique de la liste 2 (911) ;
+    //   type 3 : rubriques de la liste 1 et de la liste 2 incompatibles (911).
+    public class ControleInterRubriques
+    {
+        public String TypeProduit { get; set; } = "";
+        public String TypeTableau { get; set; } = "";
+        public String Categorie { get; set; } = "";
+        public String SousCategorie { get; set; } = "";
+        public String Section { get; set; } = "";
+        public int Ligne { get; set; }
+        public String TypeControle { get; set; } = "";
+        public int[] Liste1 { get; set; } = new int[68];
+        public int[] Liste2 { get; set; } = new int[68];
+        public String Observation { get; set; } = "";
     }
 
     public static class ModeleFactory

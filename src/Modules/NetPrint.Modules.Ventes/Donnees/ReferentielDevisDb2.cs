@@ -44,7 +44,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         Etape(r, "RubriquesImpression", () => ChargerRubriquesImpression(cnx, r));
         Etape(r, "TableauxCalcul", () => ChargerTableauxCalcul(cnx, r));
         Etape(r, "TableauxRubrique", () => ChargerTableauxRubrique(cnx, r));
+        Etape(r, "ControlesInterRubriques", () => ChargerControlesInterRubriques(cnx, r));
         Etape(r, "Port", () => ChargerPort(cnx, r));
+        Etape(r, "Entete", () => ChargerEntete(cnx, r));
         r.ChargeLe = DateTime.Now;
         return r;
     }
@@ -67,6 +69,27 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     {
         using var read = Lire(cnx, $"SELECT trim(SOP13) FROM {Bib}.AA0007 WHERE RSOC = ?", r.Societe);
         if (read.Read()) r.Sop13 = read.GetString(0);
+    }
+
+    // ---------- En-tête du devis (lot S3b-2, écran 1 de DEV100) ----------
+    private void ChargerEntete(OdbcConnection cnx, ReferentielDevis r)
+    {
+        var b = Bib;
+        var representants = new Dictionary<int, RepresentantDevis>();
+        using (var read = Lire(cnx, $"SELECT RREPR, trim(INOM), ITXCOM, ICOEF FROM {b}.B000F WHERE RSOC = ? AND ITAG = ' ' ORDER BY RREPR", r.Societe))
+            while (read.Read())
+                representants[read.GetInt32(0)] = new RepresentantDevis(read.GetInt32(0), read.GetString(1), read.GetDecimal(2), read.GetDecimal(3));
+
+        // AI00L2 : fichier logique sur ACINI, fabricants seulement (ACFAB = 'O')
+        var fabricants = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var read = Lire(cnx, $"SELECT trim(ACINI), trim(ACNOM) FROM {b}.AI00F WHERE ACFAB = 'O' AND ACINI <> ' ' ORDER BY ACINI"))
+            while (read.Read()) fabricants.TryAdd(read.GetString(0), read.GetString(1));
+
+        // NOR010F (clé société, enseigne, code, dates de validité) : un libellé par code
+        var normes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var read = Lire(cnx, $"SELECT trim(NOCOD), trim(NODES) FROM {b}.NOR010F WHERE RSOC = ? AND NOCOD <> ' ' ORDER BY NOCOD, NODATE DESC", r.Societe))
+            while (read.Read()) normes.TryAdd(read.GetString(0), read.GetString(1));
+        r.Entete = new ReferentielEntete(representants, fabricants, normes);
     }
 
     // ---------- Port des livraisons (lot S3b-1, DEV100 SPCLAD / SPCPOR) ----------
@@ -210,7 +233,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    substr(tpopt1, 4, 1), substr(tpopt1, 5, 1),
                    VDFFXM, TPMILL,
                    TPMACU, TPLBFF, TPLBNC, substr(tpopt1, 2, 1), substr(tpopt1, 1, 1), ONCODH, VDCODH, ONNCAH, ONNCAR, substr(tpopt1, 3, 1),
-                   vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub
+                   vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub,
+                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1)
             FROM {Bib}.aa0002
             WHERE rsoc = ?
             ORDER BY Rtypd, RCAT
@@ -254,6 +278,11 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tp.NombreMoisDefaut = read.GetInt32(30);
             tp.AfficheGacheVariable = read.GetString(31) == "O";
             tp.FeuilleOuBobineDefaut = read.GetString(32).Trim();
+            tp.AfficheExemplairePli = read.GetString(33) != "N";   // DEV100 : protégé seulement si 'N'
+            tp.AfficheCaroll = read.GetString(34) != "N";
+            tp.AfficheLiassesCarnet = read.GetString(35) != "N";
+            tp.libelleLiasses = read.GetString(36);
+            tp.SansControleElements = read.GetString(37) == "7";
             liste.Add(tp);
         }
         r.TypesProduit = liste;
@@ -299,7 +328,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    MTqte1, MTqte2, MTqte3, MTqte4, MTqte5, MTqte6,
                    mtpc1, mtpc2, mtpc3, mtpc4, mtpc5, mtpc6, mtpc7, mtpc8, mtpc9, mtpc10,
                    mtpc11, mtpc12, mtpc13, mtpc14, mtpc15, mtpc16, mtpc17, mtpc18, mtpc19, mtpc20,
-                   mtpc21, mtpc22, mtpc23, mtpc24, mtpc25, MTROVO, MTGRX
+                   mtpc21, mtpc22, mtpc23, mtpc24, mtpc25, MTROVO, MTGRX, MTPASS, MTDVLT
             FROM {b}.c800f a JOIN {b}.aa000j b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND mttype <> ' '
             WHERE a.rsoc = ? AND A.RSMCHT = 'O' AND A.RSTAG = ' '
             ORDER BY rsect
@@ -321,6 +350,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             machine.BordDeFeuille = read.GetInt32(14);
             machine.RectoVersoEnUnPassage = read.GetString(52) == "O";
             machine.NombreDeGroupes = read.GetInt32(53);
+            machine.PlusieursPassages = read.GetString(54).Trim() != "N";
+            machine.Developpement = read.GetInt32(55);
             machine.grammages = [.. Enumerable.Range(15, 6).Select(read.GetInt32)];
             machine.quantites = [.. Enumerable.Range(21, 6).Select(read.GetInt32)];
             machine.abattements = [.. Enumerable.Range(27, 25).Select(read.GetInt32)];
@@ -369,6 +400,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             ope.Commentaire = read.GetString(13);
             ope.AvecGacheFixe = read.GetString(15) == "N";
             ope.AvecGacheVariable = read.GetString(14) == "N";
+            ope.CadenceSurToursNets = read.GetString(14).Trim() == "O";
             ope.Sequence = read.GetInt32(16);
             liste.Add(ope);
         }
@@ -512,7 +544,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    B.LCLIEE, B.LCMACH, B.LCGACH, trim(B.LCCTABV), trim(B.LCCTABF), B.LCCAD, trim(substr(B.LCOPT1, 1, 1)), B.LCNSEQ, B.LCPGAV,
                    C.LCTYPL, C.LCREF, C.LCREGL, C.LCNBR, C.LCTPS, C.LCCAD, C.LCQTE,
                    C.LCDIV, trim(C.LCCOM), trim(C.LCNBRR), trim(C.LCTPSR),
-                   trim(C.LCCADR), trim(C.LCQTER), trim(C.LCDIVR), trim(LCPOUL), trim(TROPEP)
+                   trim(C.LCCADR), trim(C.LCQTER), trim(C.LCDIVR), trim(LCPOUL), trim(TROPEP),
+                   trim(B.LCEXPG), A.TRLRMI, A.TRHAMI, A.TRLRMX, A.TRHAMX
             FROM {b}.e300f a
             JOIN {b}.c50001 b ON a.rsoc = b.rsoc AND a.rrub = b.rrub
             JOIN {b}.c50011 c ON b.rsoc = c.rsoc AND b.rrub = c.rrub AND b.lcliee = c.lcliee AND b.lcmach = c.lcmach
@@ -527,6 +560,10 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                 rub.Id = read.GetInt32(0);
                 rub.Nom = read.GetString(1);
                 rub.OperationProcess = read.GetString(56);
+                rub.LargeurMiniTirage = read.GetDecimal(58);
+                rub.HauteurMiniTirage = read.GetDecimal(59);
+                rub.LargeurMaxiTirage = read.GetDecimal(60);
+                rub.HauteurMaxiTirage = read.GetDecimal(61);
                 rub.Question1 = Question(read, 2, 27);
                 rub.Question2 = Question(read, 7, 28);
                 rub.Question3 = Question(read, 12, 29);
@@ -543,6 +580,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                     lien.CodeRechercheTableauGacheVariable = read.GetString(35);
                     lien.CodeRechercheTableauGacheFixe = read.GetString(36);
                     lien.ReponseMultiplieLaGacheFixe = read.GetString(38);
+                    lien.ExpressionGacheFixe = read.GetString(57);
                     lien.SequenceGache = read.GetInt32(39);
                     lien.GacheVariableEtape = read.GetDecimal(40);
                     lien.TypeReductionCadence = read.GetString(55);
@@ -650,7 +688,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         using var read = Lire(cnx, $"""
             SELECT a.RSECT, a.LICRO, a.LICVO, a.LICBA, LIGACH, LIGACG, LINSEQ,
                    B.LITYPL, B.LIREF, B.LIREGL, B.LINBR, B.LITPS, B.LICAD, B.LIQTE,
-                   B.LIDIV, B.LICOM, B.LINBRR, B.LITPSR, B.LICADR, B.LIQTER, B.LIDIVR, LIPGAV, trim(LICTABV), trim(LICTABF), B.LINLIG
+                   B.LIDIV, B.LICOM, B.LINBRR, B.LITPSR, B.LICADR, B.LIQTER, B.LIDIVR, LIPGAV, trim(LICTABV), trim(LICTABF), B.LINLIG,
+                   trim(LIEXPG)
             FROM {b}.c50002 a
             JOIN {b}.c50021 b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND a.licro = b.licro AND a.licvo = b.licvo AND a.licba = b.licba
             WHERE a.rsoc = ?
@@ -675,6 +714,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             rubI.GacheVariableEtape = read.GetDecimal(21);
             rubI.CodeRechercheTableauGacheVariable = read.GetString(22);
             rubI.CodeRechercheTableauGacheFixe = read.GetString(23);
+            rubI.ExpressionGacheFixe = read.GetString(25);   // lot S3c-1 (gâche fixe au changement de machine)
             var savMach = read.GetString(0);
             var savCro = read.GetString(1);
             var savCvo = read.GetString(2);
@@ -697,6 +737,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                             ligne.Quantite = read.GetDecimal(13);
                             ligne.Diviseur = read.GetDecimal(14);
                             ligne.Commentaire = read.GetString(15);
+                            ligne.NumeroLigne = read.GetInt32(24);
                             AffecterReference(r, ligne, read.GetString(7), read.GetString(8), reponseMatiere: false);
                             rubI.LignesDetail.Add(ligne);
                         }
@@ -754,7 +795,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     private void ChargerTableauxRubrique(OdbcConnection cnx, ReferentielDevis r)
     {
         using var read = Lire(cnx, $"""
-            SELECT RTYPD, RTYPR, trim(RCAT), trim(RSCAT), trim(RSECT), TBCR, TBLR, TBON FROM {Bib}.AA000O WHERE rsoc = ?
+            SELECT RTYPD, RTYPR, trim(RCAT), trim(RSCAT), trim(RSECT), TBCR, TBLR, TBON, trim(TBCHEM) FROM {Bib}.AA000O WHERE rsoc = ?
             """, r.Societe);
         var liste = new List<TableauRubrique>();
         while (read.Read())
@@ -763,7 +804,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tab.typeProduit = read.GetString(0);
             tab.typeTableau = read.GetString(1);
             tab.catégorie = read.GetString(2);
+            tab.sousCategorie = read.GetString(3);
             tab.machine = read.GetString(4);
+            tab.chemin = read.GetString(8);
             var rub = read.GetString(5);
             var lib = read.GetString(6);
             var ouinon = read.GetString(7);
@@ -783,6 +826,34 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             }
         }
         r.TableauxRubriques = liste;
+    }
+
+    // ---------- Contrôles inter-rubriques DEV075E (SPCIR de DEV100), lot S3c-2 ----------
+    private void ChargerControlesInterRubriques(OdbcConnection cnx, ReferentielDevis r)
+    {
+        using var read = Lire(cnx, $"""
+            SELECT RTYPD, RTYPR, trim(RCAT), trim(RSCAT), trim(RSECT), RNLIG, TBTCTL, TBCT1, TBCT2, trim(TBOBS)
+            FROM {Bib}.DEV075E WHERE rsoc = ? ORDER BY RTYPD, RTYPR, RCAT, RSCAT, RSECT, RNLIG
+            """, r.Societe);
+        var liste = new List<ControleInterRubriques>();
+        while (read.Read())
+        {
+            var c = new ControleInterRubriques
+            {
+                TypeProduit = read.GetString(0).Trim(), TypeTableau = read.GetString(1).Trim(), Categorie = read.GetString(2),
+                SousCategorie = read.GetString(3), Section = read.GetString(4), Ligne = read.GetInt32(5),
+                TypeControle = read.GetString(6).Trim(), Observation = read.GetString(9),
+            };
+            var l1 = read.GetString(7).PadRight(272);
+            var l2 = read.GetString(8).PadRight(272);
+            for (var i = 0; i < 68; i++)
+            {
+                c.Liste1[i] = int.TryParse(l1.Substring(i * 4, 4).Trim(), out var a) ? a : 0;
+                c.Liste2[i] = int.TryParse(l2.Substring(i * 4, 4).Trim(), out var b) ? b : 0;
+            }
+            liste.Add(c);
+        }
+        r.ControlesInterRubriques = liste;
     }
 
     // ---------- Outils ----------

@@ -28,6 +28,7 @@ public sealed class ReferentielDevis
     public List<RubriqueImpression> RubriquesImpression { get; internal set; } = [];
     public List<TableauCalcul> TableauxCalcul { get; internal set; } = [];
     public List<TableauRubrique> TableauxRubriques { get; internal set; } = [];
+    public List<ControleInterRubriques> ControlesInterRubriques { get; internal set; } = [];   // DEV075E (lot S3c-2)
 
     // ---------- SupportRepository, MachineRepository, MatiereRepository, SousTraitanceRepository, SocieteDB ----------
     public List<SousSorte> SousSortes { get; internal set; } = [];
@@ -39,6 +40,9 @@ public sealed class ReferentielDevis
 
     // ---------- Port des livraisons (lot S3b-1) : B300F, B400F, B200F, AA0007.SOP12, AA000Y.PGPRTR ----------
     public ReferentielPort Port { get; internal set; } = ReferentielPort.Vide;
+
+    // ---------- En-tête (lot S3b-2) : représentants B000L1, fabricants AI00L2, normes NOR010F ----------
+    public ReferentielEntete Entete { get; internal set; } = ReferentielEntete.Vide;
 
     public string? NomSociete => Parametre?.NomSociete;
 

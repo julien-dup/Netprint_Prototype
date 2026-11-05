@@ -43,10 +43,15 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
 
         var devis = new Devis { IsNew = false, TypeDevis = cle.TypeCout };
         ValeursEnregistreesDevis enregistre;
+        DefautsEnteteClient defauts;
         using (var read = Lire(cnx, RequeteEntete(), Cle(societe, cle)))
         {
             if (!read.Read()) return null;
             LireEntete(read, devis, cle, r);
+            var prospect = devis.ClientId == 0 && devis.ProspectId != 0;
+            defauts = prospect
+                ? new DefautsEnteteClient(true, read.GetInt32(132), 0, read.GetString(133), "")
+                : new DefautsEnteteClient(false, read.GetInt32(128), read.GetDecimal(129), read.GetString(130), read.GetString(131));
             enregistre = new ValeursEnregistreesDevis(
                 Pra: read.GetDecimal(94), FraisGeneraux: read.GetDecimal(95), Commission: read.GetDecimal(96),
                 Escompte: read.GetDecimal(97), Ristourne: read.GetDecimal(98), MajorationReglement: read.GetDecimal(99),
@@ -95,14 +100,81 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         var perteBobine = LirePerteBobine(cnx, societe, devis);
         var port = LirePort(cnx, societe, cle);
         var livraisons = LireLivraisons(cnx, societe, cle);
-        var routeur = LireRouteurClient(cnx, societe, devis);
+        var adresses = LireAdresses(cnx, societe, cle, devis);
+        foreach (var l in livraisons) AdressesLivraison.Completer(l, adresses);   // comme le chargement de DEV100
         return new DevisCharge(devis, enregistre with { Elements = elementsEnregistres, Lignes = lignesEnregistrees, Port = port }, anomalies, perteBobine,
-            livraisons, routeur);
+            livraisons, adresses.Routeur, adresses)
+        {
+            Contacts = LireContacts(cnx, societe, cle, devis), DefautsClient = defauts,
+            FraisAnnexes = LireFraisAnnexes(cnx, societe, cle),
+        };
+    }
+
+    // Initiales du profil utilisateur (AI00F, clé RPRF) : fabricant d'une copie si SOP13 = 2 ou 3 (lot S3b-2)
+    public string? InitialesProfil(string profil)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = Lire(cnx, $"SELECT trim(ACINI) FROM {Bib}.AI00F WHERE RPRF = ?", profil.Trim().ToUpperInvariant());
+        return read.Read() ? read.GetString(0) : null;
+    }
+
+    // Fichier papier B7000F d'une sorte / sous-sorte (fenêtre B7000FR de DEV100), fournisseur 1, lot S3c-1.
+    // Garde-fou : 10 001 lignes au plus (la fenêtre en affiche 10 000).
+    public List<PapierCatalogue> LirePapiers(int societe, string sorte, string sousSorte)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = Lire(cnx, $"""
+            SELECT RPAPIE, trim(FSORTE), trim(FSSORT), trim(FBCK), trim(FEUBOB), FGRAMM, trim(FCOLOR), FLAIZE, FHAUT,
+                   FFRN1, trim(FUA1), FDA1, FPA1, trim(FCO1), FCON1, trim(FLI1), trim(FSSTOK), FEPAIS, trim(FUNEPAI), trim(FUTILD)
+            FROM {Bib}.B7000F
+            WHERE RSOC = ? AND FSORTE = ? AND FSSORT = ? AND FTAG = ' '
+            ORDER BY FGRAMM, FLAIZE, FHAUT, RPAPIE
+            FETCH FIRST 10001 ROWS ONLY
+            """, societe, sorte, sousSorte);
+        var liste = new List<PapierCatalogue>();
+        while (read.Read())
+            liste.Add(new PapierCatalogue(read.GetInt32(0), read.GetString(1), read.GetString(2), read.GetString(3), read.GetString(4),
+                read.GetInt32(5), read.GetString(6), read.GetInt32(7), read.GetInt32(8), read.GetInt32(9), read.GetString(10),
+                read.GetInt32(11), read.GetDecimal(12), read.GetString(13), read.GetInt32(14), read.GetString(15), read.GetString(16),
+                read.GetInt32(17), read.GetString(18), read.GetString(19)));
+        return liste;
+    }
+
+    // Étude d'imposition (ETU010E) : null si inconnue (contrôle 2500 de DEV100, lot S3b-2)
+    public EtudeDevis? LireEtude(int societe, int etude)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = Lire(cnx, $"SELECT ETDOSS, ETSOLD FROM {Bib}.ETU010E WHERE RSOC = ? AND RETUDE = ?", societe, etude);
+        return read.Read() ? new EtudeDevis(read.GetInt32(0), read.GetString(1)) : null;
+    }
+
+    // Interlocuteurs du client ou du prospect (PRT051L3 : CNTAG différent de '*', par n° d'ordre), lot S3b-2.
+    // Nom affiché comme DEV100 : civilité + nom.
+    private List<ContactClient> LireContacts(OdbcConnection cnx, int societe, CleDevis cle, Devis devis)
+    {
+        var liste = new List<ContactClient>();
+        if (cle.TypeCout == "T" || devis.ClientId == 0 && devis.ProspectId == 0) return liste;
+        var prospect = devis.ClientId == 0;
+        using var read = Lire(cnx, $"""
+            SELECT CNLIG, trim(CNCIV), trim(CNNOM), CNOFFRED FROM {Bib}.PRT051F
+            WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND RPROSP = ? AND CNTAG <> '*'
+            ORDER BY CNLIG
+            """, societe, prospect ? 0 : devis.CollectifClient, prospect ? 0 : devis.ClientId, prospect ? devis.ProspectId : 0);
+        while (read.Read())
+        {
+            var nom = read.GetString(1) != "" ? $"{read.GetString(1)} {read.GetString(2)}" : read.GetString(2);
+            liste.Add(new ContactClient(read.GetInt32(0), nom, read.GetString(3).Trim() == "O"));
+        }
+        return liste;
     }
 
     // ---------- En-tête D5000F ----------
     // Colonnes 0 à 93 : celles de Devis2017, dans le même ordre ; 94 à 107 : montants calculés par DEV100 ;
-    // 108 à 111 : DEOPT1 à DEOPT4 ; 112 à 124 : taux du pied enregistrés par DEV100 (lot S2c).
+    // 108 à 111 : DEOPT1 à DEOPT4 ; 112 à 124 : taux du pied enregistrés par DEV100 (lot S2c) ;
+    // 125 à 127 : DECAGD, DECADD, DENAEO ; 128 à 133 : fiche client (CREPRE, CTXCO, CINAT, CDOPT4) et prospect (DREPR, DINAT) (lot S3b-2).
     private string RequeteEntete()
     {
         var b = Bib;
@@ -120,7 +192,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    DEDTPA, DEDTPM, DEDTPJ,
                    DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC, DEPOIP,
                    deopt1, deopt2, deopt3, deopt4,
-                   DETCO, DETFG, DETRIS, DETMGM, DETMGC, DETMCR, DETFMA, DETFAD, DETFST, DETFFI, DETESC, DETXHO, DEMTHO
+                   DETCO, DETFG, DETRIS, DETMGM, DETMGC, DETMCR, DETFMA, DETFAD, DETFST, DETFFI, DETESC, DETXHO, DEMTHO,
+                   DECAGD, DECADD, DENAEO, B.CREPRE, B.CTXCO, trim(B.CINAT), trim(B.CDOPT4), C.DREPR, trim(C.DINAT)
             FROM {b}.d5000f a
             LEFT OUTER JOIN {b}.aa0003 b ON a.rsoc = b.rsoc AND a.rgen = b.rgen AND a.rcli = b.rcli
             LEFT OUTER JOIN {b}.ax00f c ON a.rsoc = c.rsoc AND a.rprosp = c.rprosp
@@ -191,6 +264,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         devis.Quantite = read.GetInt32(20);
         devis.uniteVente = r.GetUniteVente(read.GetString(25).Trim());
         devis.PVRemisEnUV = read.GetDecimal(26);
+        devis.PVRemisMillePlus = read.GetDecimal(27);
         devis.FractionLivraisons = read.GetInt32(28);
         devis.EspacementMois = read.GetInt32(29);
         devis.ModeFacturation = read.GetString(30);
@@ -244,6 +318,9 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         devis.Option18 = read.GetString(88);
         devis.Option19 = read.GetString(89);
         devis.DestinationFacturation = read.GetString(90);
+        devis.CarollGaucheDT = read.GetString(125);
+        devis.CarollDroiteDT = read.GetString(126);
+        devis.AdresseOffre = read.GetInt32(127);
 
         // Date de proposition des prix (DEDTPA / DEDTPM / DEDTPJ)
         int a = read.GetInt32(91), m = read.GetInt32(92), j = read.GetInt32(93);
@@ -254,7 +331,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     // ---------- Éléments D60001 (+ outils D6001C) ----------
     // Colonnes 0 à 43 : celles de Devis2017 ; 44 à 46 : DDNTR, DDNML, DDPDSP (valeurs DEV100) ;
     // 47 à 72 : colonnes jamais relues par Devis2017 ; 73 à 75 : zones des précalculs DEV100 (lot S2a) ;
-    // 76 à 78 : zones de CALNTR / SPPROP (lot S2b) ; 79 : DDHSTK (valorisation du papier, lot S2c).
+    // 76 à 78 : zones de CALNTR / SPPROP (lot S2b) ; 79 : DDHSTK (valorisation du papier, lot S2c) ;
+    // 80, 81 : DDDA, DDCO (papier, lot S3c-1).
     private string RequeteElements()
     {
         var b = Bib;
@@ -268,7 +346,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    DDBCK, DDPLI, DDDOUG, DDFOND, DDLOUH, DDFRN, DDCOMM,
                    DDOPT1, DDOPT2, DDOPT3, DDOPT4, DDOPT5, DDOPT6, DDOPT7, DDOPT8, DDOPT9,
                    DDOP10, DDOP11, DDOP12, DDOP13, DDOP14, DDOP15, DDOP16, DDOP17, DDOP18, DDOP19,
-                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK
+                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK, DDDA, DDCO
             FROM {b}.d60001 a
             LEFT OUTER JOIN {b}.d6001C b ON a.rsoc = b.rsoc AND a.rcout = b.rcout AND a.rdev = b.rdev AND a.rvers = b.rvers
                  AND a.rhypo = b.rhypo AND a.relmt = b.relmt
@@ -380,6 +458,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         element.TailleFondPerdu = read.GetDecimal(76);
         element.FraisFixesMultiplies = read.GetString(77).Trim();
         element.PapierStocke = read.GetString(79).Trim();   // AJOUT lot S2c
+        element.DateAchat = read.GetInt32(80);              // AJOUT lot S3c-1
+        element.Conditionnement = read.GetString(81).Trim();
         return element;
     }
 
@@ -574,13 +654,68 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return liste;
     }
 
-    // Code routeur du client (AA0003.CNROUT) : 0 pour un prospect ou un devis type
-    private int LireRouteurClient(OdbcConnection cnx, int societe, Devis devis)
+    // Adresses de livraison possibles (lot S3b-1c) : facturation et carnet du client (AA0003, A500L1), routeur (PRT090L1),
+    // ou adresse du prospect (AX00F). Devis type : aucune.
+    private AdressesClient LireAdresses(OdbcConnection cnx, int societe, CleDevis cle, Devis devis)
     {
-        if (devis.ClientId == 0) return 0;
-        using var read = Lire(cnx, $"SELECT CNROUT FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
-            societe, devis.CollectifClient, devis.ClientId);
-        return read.Read() ? read.GetInt32(0) : 0;
+        var b = Bib;
+        if (cle.TypeCout != "T" && devis.ClientId == 0 && devis.ProspectId != 0)
+        {
+            using var rp = Lire(cnx, $"""
+                SELECT trim(DFJ), trim(DRS), trim(DRUE1), trim(DRUE2), trim(DPOSTA), trim(DVILLE), trim(DBAR), trim(DDEPT)
+                FROM {b}.AX00F WHERE RSOC = ? AND RPROSP = ?
+                """, societe, devis.ProspectId);
+            if (!rp.Read()) return AdressesClient.Vide with { Prospect = true };
+            int.TryParse(rp.GetString(6), out var bareme);
+            return AdressesClient.Vide with
+            {
+                Prospect = true,
+                Facturation = new AdresseLivraison(0, rp.GetString(0), rp.GetString(1), rp.GetString(2), rp.GetString(3),
+                    rp.GetString(4), rp.GetString(5), bareme, rp.GetString(7)),
+            };
+        }
+        if (devis.ClientId == 0) return AdressesClient.Vide;
+
+        AdresseLivraison facturation;
+        int defaut, routeur;
+        using (var rc = Lire(cnx, $"""
+                   SELECT trim(CFJ), trim(CNOM), trim(CRUE1), trim(CRUE2), trim(CPOSTA), trim(CVILLE), CODBAR, trim(CDEPT),
+                          trim(CCOMTR), trim(CCOMT2), trim(CCOMT3), CDNAL, CNROUT
+                   FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?
+                   """, societe, devis.CollectifClient, devis.ClientId))
+        {
+            if (!rc.Read()) return AdressesClient.Vide;
+            var cp = rc.GetString(4);
+            var dept = rc.GetString(7) != "" ? rc.GetString(7) : (cp.Length >= 2 ? cp[..2] : cp);   // MOVEL CPOSTA dans 2 car.
+            facturation = new AdresseLivraison(0, rc.GetString(0), rc.GetString(1), rc.GetString(2), rc.GetString(3), cp,
+                rc.GetString(5), rc.GetInt32(6) != 0 ? rc.GetInt32(6) : 1, dept, rc.GetString(8), rc.GetString(9), rc.GetString(10));
+            defaut = rc.GetInt32(11);
+            routeur = rc.GetInt32(12);
+        }
+
+        var carnet = new List<AdresseLivraison>();
+        using (var ra = Lire(cnx, $"""
+                   SELECT ALNLIG, trim(ALFJ), trim(ALRS), trim(ALRUE1), trim(ALRUE2), trim(ALPOST), trim(ALVILL), ALBART, trim(ALDEP),
+                          trim(ALCOMM), trim(ALCOM2), trim(ALCOM3)
+                   FROM {b}.A500F WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND ALTAG = ' '
+                   ORDER BY ALNLIG
+                   """, societe, devis.CollectifClient, devis.ClientId))
+            while (ra.Read())
+                carnet.Add(new AdresseLivraison(ra.GetInt32(0), ra.GetString(1), ra.GetString(2), ra.GetString(3), ra.GetString(4),
+                    ra.GetString(5), ra.GetString(6), ra.GetInt32(7), ra.GetString(8), ra.GetString(9), ra.GetString(10), ra.GetString(11)));
+
+        AdresseLivraison? adresseRouteur = null;
+        if (routeur > 0)
+        {
+            using var rr = Lire(cnx, $"""
+                SELECT trim(RTFJ), trim(RTRS), trim(RTRUE1), trim(RTRUE2), trim(RTPOST), trim(RTVILL), RTBART, trim(RTDEP), trim(RTCOMM)
+                FROM {b}.PRT090F WHERE RSOC = ? AND RRTR = ? AND RTTAG = ' '
+                """, societe, routeur);
+            if (rr.Read())
+                adresseRouteur = new AdresseLivraison(0, rr.GetString(0), rr.GetString(1), rr.GetString(2), rr.GetString(3),
+                    rr.GetString(4), rr.GetString(5), rr.GetInt32(6) != 0 ? rr.GetInt32(6) : 1, rr.GetString(7), rr.GetString(8));
+        }
+        return new AdressesClient(false, facturation, defaut, routeur, adresseRouteur, carnet);
     }
 
     // Perte de fin de bobine (AA0002.TPPERB) : type de produit + catégorie, à défaut catégorie à blanc (précalcul NCB)
@@ -609,6 +744,37 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         var deux = source.Take(2).ToList();
         return deux.Count == 1 ? deux[0] : null;
+    }
+
+    // ---------- Frais annexes D50005 : par devis et version, sans hypothèse (lot S3c-3) ----------
+    private List<LigneFrais> LireFraisAnnexes(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        using var read = Lire(cnx, $"""
+            SELECT trim(F15ART), trim(F15DES), F15QTE, F15PRU, F15PMA, F15PVT FROM {Bib}.D50005
+            WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? ORDER BY F15LIG
+            """, societe, cle.TypeCout, cle.Numero, cle.Version);
+        var liste = new List<LigneFrais>();
+        while (read.Read())
+            liste.Add(new LigneFrais
+            {
+                Article = read.GetString(0), Designation = read.GetString(1), Quantite = read.GetInt32(2),
+                PrixUnitaire = read.GetDecimal(3), Marge = read.GetDecimal(4), PrixVente = read.GetDecimal(5),
+            });
+        return liste;
+    }
+
+    // Désignations des articles SPF010 (contrôle Spctl19 des frais annexes), lot S3c-3
+    public Dictionary<string, string> LireArticles(int societe, IEnumerable<string> codes)
+    {
+        var resultat = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        foreach (var article in codes.Distinct())
+        {
+            using var read = Lire(cnx, $"SELECT trim(ADES) FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? FETCH FIRST 1 ROW ONLY", societe, article);
+            if (read.Read()) resultat[article] = read.GetString(0);
+        }
+        return resultat;
     }
 
     // ---------- Texte libre : devis (D50004) ou élément (D60004) ----------

@@ -68,6 +68,9 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public FormatBase formatOuvert { get; set; }
         public int GacheVariable { get; set; }
         public String sensEnroulement { get; set; }
+        public String CarollGaucheDT { get; set; }  // DECAGD (lot S3b-2)
+        public String CarollDroiteDT { get; set; }  // DECADD (lot S3b-2)
+        public int AdresseOffre { get; set; }  // DENAEO : n° d'adresse du carnet pour l'envoi de l'offre (lot S3b-2)
         public int EmballagePar { get; set; }
         public String refImprime { get; set; }
 
@@ -205,6 +208,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public decimal PVMini { get; set; }
         public decimal PVConseille { get; set; }
         public decimal PVRemisEnUV { get; set; }
+        public decimal PVRemisMillePlus { get; set; }   // DEPVRM (lot S3b-3)
         public decimal PVRemisQuantite
         {
             get
@@ -408,6 +412,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             cpy.PVMini = _dev.PVMini;
             cpy.PVConseille = _dev.PVConseille;
             cpy.PVRemisEnUV = _dev.PVRemisEnUV;
+            cpy.PVRemisMillePlus = _dev.PVRemisMillePlus;
             cpy.uniteVente = _dev.uniteVente;
 
             // Deep-clone éléments (passer cpy pour que les éléments référencent le clone, pas la source)
