@@ -37,6 +37,7 @@ public static class EtatsBl
     };
 }
 
+// Non facturés : BL facturables pas encore facturés (HFACTU = O, HNOFAC = 0), la liste de travail de la facturation
 public enum FiltreFacturation { Tous, NonFactures, Factures, NonFacturables }
 
 public sealed class CriteresBl
@@ -60,7 +61,8 @@ public sealed class CriteresBl
     public bool SousTraitances { get; set; } = true;
     public bool Retours { get; set; } = true;
 
-    public bool AucunCritere => NumeroBl is null && NumeroCommande is null && CompteClient is null && CompteGeneral is null
+    // « Non facturés » suffit : la liste est courte (rien d'autre à saisir pour la voir en entier)
+    public bool AucunCritere => Facturation != FiltreFacturation.NonFactures && NumeroBl is null && NumeroCommande is null && CompteClient is null && CompteGeneral is null
         && string.IsNullOrWhiteSpace(ReferenceCommande)
         && Du is null && Au is null && string.IsNullOrWhiteSpace(Article) && NumeroFacture is null && Transporteur is null
         && string.IsNullOrWhiteSpace(Ville) && string.IsNullOrWhiteSpace(Profil);

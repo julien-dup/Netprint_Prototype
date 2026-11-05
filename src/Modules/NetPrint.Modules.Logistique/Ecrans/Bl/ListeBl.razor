@@ -16,6 +16,7 @@
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("logistique/bl/nouveau")' title="Créer un BL à partir des lignes de commande d'un dossier">➕ Nouveau BL</button>
     <button @onclick='() => Navigation.NavigateTo("logistique/bl/divers")' title="BL divers : client, dossier ou fournisseur, sans stock ni commande">➕ BL divers</button>
+    <button disabled="@chargement" title="Tous les BL facturables pas encore facturés, sans autre critère" @onclick="NonFacturesAsync">🧾 BL non facturés</button>
     <span class="espace"></span>
     <button class="bouton-principal" disabled="@(Selection is null)" title="Fiche du BL sélectionné (double-clic)" @onclick="() => Ouvrir(Selection)">🔎 Ouvrir le BL</button>
 </fieldset>
@@ -38,7 +39,7 @@
         <span>Facturation</span>
         <select @bind="C.Facturation">
             <option value="@FiltreFacturation.Tous">Tous les BL</option>
-            <option value="@FiltreFacturation.NonFactures">Non facturés</option>
+            <option value="@FiltreFacturation.NonFactures">Non facturés (à facturer)</option>
             <option value="@FiltreFacturation.Factures">Facturés</option>
             <option value="@FiltreFacturation.NonFacturables">Non facturables</option>
         </select>
@@ -78,7 +79,7 @@
         <p class="compteur">
             @if (Etat.Resultat is not { } r)
             {
-                <span>Saisissez au moins un critère puis cliquez sur Rechercher.</span>
+                <span>Saisissez au moins un critère puis cliquez sur Rechercher, ou affichez directement les BL non facturés.</span>
             }
             else
             {
@@ -168,6 +169,14 @@
         {
             chargement = false;
         }
+    }
+
+    // Liste de travail de la facturation : tous les BL non facturés, critères remis à zéro
+    private async Task NonFacturesAsync()
+    {
+        if (chargement) return;
+        Etat.Criteres = new() { Facturation = FiltreFacturation.NonFactures };
+        await RechercherAsync();
     }
 
     private void Effacer()

@@ -92,7 +92,7 @@ internal sealed class ConsultationBlDb2(IConfiguration config)
         if (Texte(c.Profil) is { } profil) Et("h.HPROF = ?", profil);
         switch (c.Facturation)
         {
-            case FiltreFacturation.NonFactures: Et("e.HNOFAC = 0"); break;
+            case FiltreFacturation.NonFactures: Et("e.HFACTU = 'O' AND e.HNOFAC = 0"); break;
             case FiltreFacturation.Factures: Et("e.HNOFAC <> 0"); break;
             case FiltreFacturation.NonFacturables: Et("e.HFACTU <> 'O'"); break;
         }

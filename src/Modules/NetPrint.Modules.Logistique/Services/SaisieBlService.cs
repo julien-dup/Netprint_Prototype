@@ -328,13 +328,14 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             [.. saisie.Lignes.Where(l => !l.Texte && l.NumeroLigneCommande > 0).Select(l => l.NumeroLigneCommande).Distinct()], ct))
             .ToDictionary(x => x.Ligne, x => x.Article);
 
-        // Lignes à quantité 0 retirées du BL ; lignes de texte gardées derrière leur article
+        // Lignes à quantité 0 retirées du BL ; lignes de texte gardées derrière leur article, sauf si leurs trois lignes sont vidées
         var lignes = new List<LigneEcriteBl>();
         var garder = true;
         foreach (var l in saisie.Lignes)
         {
+            (l.Designation, l.Designation2, l.Designation3) = ((l.Designation ?? "").TrimEnd(), (l.Designation2 ?? "").TrimEnd(), (l.Designation3 ?? "").TrimEnd());
             if (!l.Texte) garder = l.Quantite > 0;
-            if (!garder) continue;
+            if (!garder || l.Texte && l.Designation == "" && l.Designation2 == "" && l.Designation3 == "") continue;
             var article = l.Texte ? null : articles.GetValueOrDefault(l.NumeroLigneCommande);
             lignes.Add(new LigneEcriteBl(l.NumeroLigneBl, l.Texte ? 0 : l.NumeroLigneCommande, l.Texte ? "" : l.CodeLigne, l.Texte ? "" : l.Article,
                 l.Texte ? "" : l.Indice, l.Designation, l.Designation2, l.Designation3, l.Texte ? 0 : l.Quantite, l.Colis, l.EmballagePar,

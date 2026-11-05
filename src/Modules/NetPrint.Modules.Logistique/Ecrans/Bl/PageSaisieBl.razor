@@ -151,7 +151,14 @@
                                 <option value="A">A · Affrètement</option><option value="I">I · International</option><option value="P">P · Multi-palettes</option>
                             </select>
                         </label>
-                        <label class="champ"><span>Transporteur</span><input type="number" class="num3" @bind="s.Transporteur" /></label>
+                        <div class="champ">
+                            <span>Transporteur</span>
+                            <div class="ligne-champs">
+                                <input type="number" class="num3" @bind="s.Transporteur" @bind:after="() => nomTransporteur = null" />
+                                <BoutonRecherche Liste="ListeChoix.Transporteur" Titre="Rechercher le transporteur" OnChoix="ChoisirTransporteur" />
+                                @if (nomTransporteur is not null) {<span class="discret">@nomTransporteur</span>}
+                            </div>
+                        </div>
                         <label class="champ">
                             <span>Barème</span>
                             <select @bind="s.Bareme"><option value="0"></option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
@@ -183,15 +190,24 @@
                     <div class="champ">
                         <span>Client facturé</span>
                         <div class="ligne-champs">
-                            <input type="number" class="num6" @bind="s.CompteGeneralFacture" />
-                            <input type="number" class="num7" @bind="s.CompteClientFacture" />
+                            <input type="number" class="num6" @bind="s.CompteGeneralFacture" @bind:after="() => nomClientFacture = null" />
+                            <input type="number" class="num7" @bind="s.CompteClientFacture" @bind:after="() => nomClientFacture = null" />
+                            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client facturé" OnChoix="ChoisirClientFacture" />
                         </div>
+                        @if (nomClientFacture is not null) {<span class="discret">@nomClientFacture</span>}
                     </div>
                     <div class="ligne-champs">
                         <label class="champ"><span>Réf. commande</span><input class="court" maxlength="15" @bind="s.ReferenceCommande" /></label>
                         <label class="champ"><span>du</span><input type="date" @bind="s.DateCommande" /></label>
                     </div>
-                    <label class="champ"><span>Représentant</span><input type="number" class="num3" @bind="s.Representant" /></label>
+                    <div class="champ">
+                        <span>Représentant</span>
+                        <div class="ligne-champs">
+                            <input type="number" class="num3" @bind="s.Representant" @bind:after="() => nomRepresentant = null" />
+                            <BoutonRecherche Liste="ListeChoix.Representant" Titre="Rechercher le représentant" OnChoix="ChoisirRepresentant" />
+                            @if (nomRepresentant is not null) {<span class="discret">@nomRepresentant</span>}
+                        </div>
+                    </div>
                     <label class="champ large"><span>Mention BL / facture</span><input maxlength="40" @bind="s.Mention" /></label>
                     <label class="champ large"><span>Incoterm</span><input maxlength="30" @bind="s.Incoterm" /></label>
                 </div>
@@ -211,12 +227,12 @@
                     {
                         if (l.Texte)
                         {
-                            <tr class="ligne-texte"><td></td><td colspan="12">@string.Join(" ", new[] { l.Designation, l.Designation2, l.Designation3 }.Where(x => x != ""))</td></tr>
+                            <tr class="ligne-texte"><td class="discret">Texte</td><td colspan="12">@Designations(l)</td></tr>
                             continue;
                         }
                         <tr class="@(l == ligneLots ? "selection" : "")">
                             <td><b>@l.Article</b> @l.Indice</td>
-                            <td>@l.Designation</td>
+                            <td>@Designations(l)</td>
                             <td class="nombre"><input type="number" class="num7" min="0" value="@l.Quantite" @onchange="e => Quantite(l, e)" /></td>
                             <td class="nombre">@l.Reste.ToString("N0")</td>
                             <td>
@@ -362,6 +378,7 @@
     private void Reinitialiser()
     {
         (numeroCree, saisie, preparation, controle, ligneLots, dossier, cle) = (null, null, null, null, null, null, "");
+        (nomTransporteur, nomRepresentant, nomClientFacture) = (null, null, null);
         choisies.Clear();
     }
 
@@ -377,6 +394,40 @@
     private string textePied = "";
     private int? numeroCree;
     private bool occupe;
+
+    // Les trois lignes de désignation d'une ligne de BL (EXP015 DDES, DDES2, DDES3), toutes modifiables
+    private RenderFragment Designations(LigneSaisieBl l) => __builder =>
+    {
+        <div class="designations-bl">
+            <input maxlength="40" aria-label="Désignation" @bind="l.Designation" />
+            <input maxlength="40" aria-label="Désignation, 2e ligne" @bind="l.Designation2" />
+            <input maxlength="40" aria-label="Désignation, 3e ligne" @bind="l.Designation3" />
+        </div>
+    };
+
+    // Libellés des recherches, affichés après un choix (effacés si le code est retapé)
+    private string? nomTransporteur, nomRepresentant, nomClientFacture;
+
+    private void ChoisirTransporteur(LigneChoix l)
+    {
+        if (saisie is null || !int.TryParse(l.Code, out var n)) return;
+        saisie.Transporteur = n;
+        nomTransporteur = l.Valeurs.Count > 1 ? l.Valeurs[1] : null;
+    }
+
+    private void ChoisirRepresentant(LigneChoix l)
+    {
+        if (saisie is null || !int.TryParse(l.Code, out var n)) return;
+        saisie.Representant = n;
+        nomRepresentant = l.Valeurs.Count > 1 ? l.Valeurs[1] : null;
+    }
+
+    private void ChoisirClientFacture(LigneChoix l)
+    {
+        if (saisie is null || l.Codes.Count < 2 || !int.TryParse(l.Codes[0], out var g) || !int.TryParse(l.Codes[1], out var c)) return;
+        (saisie.CompteGeneralFacture, saisie.CompteClientFacture) = (g, c);
+        nomClientFacture = l.Valeurs.Count > 3 ? l.Valeurs[3] : null;
+    }
 
     private static readonly (string Code, string Libelle)[] Emballages =
         [("B", "Bobine"), ("C", "Carton"), ("F", "Filtainer"), ("P", "Paquet"), ("Q", "Palette"), ("R", "Rouleau"), ("S", "Sans"), ("T", "Barquette")];

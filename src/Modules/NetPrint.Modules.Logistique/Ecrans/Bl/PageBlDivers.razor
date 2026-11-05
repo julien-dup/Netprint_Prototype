@@ -115,7 +115,14 @@
                         <label class="champ"><span>Mode de livraison</span>
                             <select @bind="s.TypeLivraison"><option value=""></option><option value="M">M · Messagerie</option><option value="E">E · Express</option>
                                 <option value="A">A · Affrètement</option><option value="I">I · International</option><option value="P">P · Multi-palettes</option></select></label>
-                        <label class="champ"><span>Transporteur</span><input type="number" class="num3" @bind="s.Transporteur" /></label>
+                        <div class="champ">
+                            <span>Transporteur</span>
+                            <div class="ligne-champs">
+                                <input type="number" class="num3" @bind="s.Transporteur" @bind:after="() => nomTransporteur = null" />
+                                <BoutonRecherche Liste="ListeChoix.Transporteur" Titre="Rechercher le transporteur" OnChoix="ChoisirTransporteur" />
+                                @if (nomTransporteur is not null) {<span class="discret">@nomTransporteur</span>}
+                            </div>
+                        </div>
                         <label class="champ"><span>Barème</span>
                             <select @bind="s.Bareme"><option value="0"></option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
                     }
@@ -217,6 +224,16 @@
         designations = string.Join(Environment.NewLine, s.Designations);
         textePied = string.Join(Environment.NewLine, s.TextePied);
         erreurs = null;
+    }
+
+    // Libellé du transporteur, affiché après un choix dans la recherche (effacé si le n° est retapé)
+    private string? nomTransporteur;
+
+    private void ChoisirTransporteur(LigneChoix l)
+    {
+        if (saisie is null || !int.TryParse(l.Code, out var n)) return;
+        saisie.Transporteur = n;
+        nomTransporteur = l.Valeurs.Count > 1 ? l.Valeurs[1] : null;
     }
 
     private void ChoisirClient(LigneChoix l)

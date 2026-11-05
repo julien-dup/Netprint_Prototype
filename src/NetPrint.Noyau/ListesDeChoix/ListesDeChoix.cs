@@ -19,7 +19,7 @@ public enum ListeChoix
 {
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
-    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison,
+    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Transporteur,
 }
 
 public interface IListesDeChoix
@@ -98,6 +98,10 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             [new("N°", true), new("Nom")],
             false, b => new($"SELECT RREPR, INOM FROM {b}.B000F WHERE RSOC = ? AND ITAG <> '*'"),
             ["INOM"], "RREPR", "RREPR"),
+        [ListeChoix.Transporteur] = new("Choix d'un transporteur",
+            [new("N°", true), new("Nom"), new("Ville")],
+            false, b => new($"SELECT RTRANS, MNOM, MVILLE FROM {b}.B200F WHERE RSOC = ? AND MTAG <> '*'"),
+            ["MNOM", "MVILLE"], "RTRANS", "RTRANS"),
         [ListeChoix.Norme] = new("Choix d'une norme",
             [new("Norme"), new("Désignation")],
             false, b => new($"SELECT DISTINCT NOCOD, NODES FROM {b}.NOR010F WHERE RSOC = ?"),
