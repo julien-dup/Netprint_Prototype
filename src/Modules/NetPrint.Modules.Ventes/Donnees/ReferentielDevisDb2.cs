@@ -45,6 +45,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         Etape(r, "TableauxCalcul", () => ChargerTableauxCalcul(cnx, r));
         Etape(r, "TableauxRubrique", () => ChargerTableauxRubrique(cnx, r));
         Etape(r, "Port", () => ChargerPort(cnx, r));
+        Etape(r, "Entete", () => ChargerEntete(cnx, r));
         r.ChargeLe = DateTime.Now;
         return r;
     }
@@ -67,6 +68,27 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     {
         using var read = Lire(cnx, $"SELECT trim(SOP13) FROM {Bib}.AA0007 WHERE RSOC = ?", r.Societe);
         if (read.Read()) r.Sop13 = read.GetString(0);
+    }
+
+    // ---------- En-tête du devis (lot S3b-2, écran 1 de DEV100) ----------
+    private void ChargerEntete(OdbcConnection cnx, ReferentielDevis r)
+    {
+        var b = Bib;
+        var representants = new Dictionary<int, RepresentantDevis>();
+        using (var read = Lire(cnx, $"SELECT RREPR, trim(INOM), ITXCOM, ICOEF FROM {b}.B000F WHERE RSOC = ? AND ITAG = ' ' ORDER BY RREPR", r.Societe))
+            while (read.Read())
+                representants[read.GetInt32(0)] = new RepresentantDevis(read.GetInt32(0), read.GetString(1), read.GetDecimal(2), read.GetDecimal(3));
+
+        // AI00L2 : fichier logique sur ACINI, fabricants seulement (ACFAB = 'O')
+        var fabricants = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var read = Lire(cnx, $"SELECT trim(ACINI), trim(ACNOM) FROM {b}.AI00F WHERE ACFAB = 'O' AND ACINI <> ' ' ORDER BY ACINI"))
+            while (read.Read()) fabricants.TryAdd(read.GetString(0), read.GetString(1));
+
+        // NOR010F (clé société, enseigne, code, dates de validité) : un libellé par code
+        var normes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var read = Lire(cnx, $"SELECT trim(NOCOD), trim(NODES) FROM {b}.NOR010F WHERE RSOC = ? AND NOCOD <> ' ' ORDER BY NOCOD, NODATE DESC", r.Societe))
+            while (read.Read()) normes.TryAdd(read.GetString(0), read.GetString(1));
+        r.Entete = new ReferentielEntete(representants, fabricants, normes);
     }
 
     // ---------- Port des livraisons (lot S3b-1, DEV100 SPCLAD / SPCPOR) ----------
@@ -210,7 +232,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    substr(tpopt1, 4, 1), substr(tpopt1, 5, 1),
                    VDFFXM, TPMILL,
                    TPMACU, TPLBFF, TPLBNC, substr(tpopt1, 2, 1), substr(tpopt1, 1, 1), ONCODH, VDCODH, ONNCAH, ONNCAR, substr(tpopt1, 3, 1),
-                   vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub
+                   vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub,
+                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1)
             FROM {Bib}.aa0002
             WHERE rsoc = ?
             ORDER BY Rtypd, RCAT
@@ -254,6 +277,11 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tp.NombreMoisDefaut = read.GetInt32(30);
             tp.AfficheGacheVariable = read.GetString(31) == "O";
             tp.FeuilleOuBobineDefaut = read.GetString(32).Trim();
+            tp.AfficheExemplairePli = read.GetString(33) != "N";   // DEV100 : protégé seulement si 'N'
+            tp.AfficheCaroll = read.GetString(34) != "N";
+            tp.AfficheLiassesCarnet = read.GetString(35) != "N";
+            tp.libelleLiasses = read.GetString(36);
+            tp.SansControleElements = read.GetString(37) == "7";
             liste.Add(tp);
         }
         r.TypesProduit = liste;

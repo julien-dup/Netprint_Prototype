@@ -88,6 +88,13 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public bool AfficheGacheVariable { get; set; }
 
+        // Lot S3b-2 (SPPROD de DEV100) : zones de l'écran 1 affichées selon le type de produit
+        public bool AfficheExemplairePli { get; set; }   // ONEXPL
+        public bool AfficheCaroll { get; set; }          // ONCARO
+        public bool AfficheLiassesCarnet { get; set; }   // ONNLC
+        public String libelleLiasses { get; set; }       // TPLBNL
+        public bool SansControleElements { get; set; }   // TPPROD (7e car. de TPOPT1) = '7'
+
         public String FeuilleOuBobineDefaut { get; set; }  // VDFOUB : "F" ou "B"
     }
     

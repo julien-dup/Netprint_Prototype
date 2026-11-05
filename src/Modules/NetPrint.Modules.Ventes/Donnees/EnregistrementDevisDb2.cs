@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Socle.Donnees;
 using CleDevis = NetPrint.Modules.Ventes.Contrats.CleDevis;
 
@@ -80,10 +81,15 @@ internal sealed record EcritureLivraison(long Rrn, int Transporteur, string Unit
 internal sealed record EcritureEnteteLivraison(int Quantite, string Enlevement, string TypePort, int Transporteur, int Lieux,
     string TypeAdresse, int Fractions, int Espacement, string Facturation);
 
+// Zones de l'écran 1 de DEV100 (D5000F) et taux de commission du pied DETCO, lot S3b-2
+internal sealed record EcritureEnteteDevis(EtatEntete Valeurs, decimal TauxCommissionPied);
+
 internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureElement> Elements, IReadOnlyList<EcritureLigne> Lignes,
     IReadOnlyList<EcritureLivraison>? Livraisons = null)
 {
     public EcritureEnteteLivraison? Entete { get; init; }
+    public EcritureEnteteDevis? EnteteDevis { get; init; }
+    public EcritureRecap? Recap { get; init; }               // unité de vente, prix remis, date, observation (lot S3b-3)
     public IReadOnlyList<long> LivraisonsSupprimees { get; init; } = [];
 }
 
@@ -168,7 +174,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
     }
 
     private const string ColonnesEntete =
-        "DEQTED, DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC, DEPOIP, DEPVR";
+        "DEQTED, DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC, DEPOIP, DEPVR, " +
+        "DEUNIT, DEPVRM, DEDTPA, DEDTPM, DEDTPJ, DEOBSP, " +
+        "DECLAL, DEPORT, DETRS, DELIEU, DEFAC, DEFRAC, DEMOIS, DEFATL, " +
+        "DEDES1, DEDES2, DEDDEM, DEOPT1, DEOPT3, DEETUD, DECONT, DENORM, DERFIM, DENAEO, DEREPR, DETXRP, DETCO, DEINAT, " +
+        "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA";
     private const string ColonnesElement =
         "RELMT, DDQTEE, DDIDEM, DDPOSE, DDPAGE, DDCRO, DDCVO, DDCBAS, DDVIR, DDPQDF, DDCLDF, DDLRFF, DDHAFF, DD3CFF, DDLRFT, DDHAFT, " +
         "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP";
@@ -270,6 +280,35 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                  en.Espacement, Blanc(en.Facturation), .. devis], ct))
             return false;
 
+        // 2 ter. Zones de l'en-tête (écran 1 de DEV100) et taux de commission du pied (lot S3b-2)
+        if (ecriture.EnteteDevis is { } ed)
+        {
+            var v = ed.Valeurs;
+            if (!await ExecuterAsync(cnx, tx, $"""
+                    UPDATE {b}.D5000F SET DEDES1 = ?, DEDES2 = ?, DEDDEM = ?, DEOPT1 = ?, DEOPT3 = ?, DEETUD = ?, DECONT = ?, DENORM = ?,
+                           DERFIM = ?, DENAEO = ?, DEREPR = ?, DETXRP = ?, DETCO = ?, DEINAT = ?, DELRFF = ?, DEHAFF = ?, DE3CFF = ?,
+                           DECODH = ?, DELRFA = ?, DEHAFA = ?, DENCAH = ?, DENCAR = ?, DELIPC = ?, DEPPLI = ?, DEPLI = ?,
+                           DECAGL = ?, DECAGD = ?, DECADL = ?, DECADD = ?, DETXGA = ?
+                    WHERE {CleDevisSql}
+                    """,
+                    [Zone(v.Designation1, 40), Zone(v.Designation2, 40), v.DateDemande, Zone(v.QuantiteJuste, 1), Zone(v.SensEnroulement, 1),
+                     v.Etude, Zone(v.Contact, 39), Zone(v.Norme, 4), Zone(v.RefImprime, 15), v.AdresseOffre, v.Representant,
+                     v.TauxCommission, ed.TauxCommissionPied, Zone(v.Fabricant, 3), v.LargeurFini, v.HauteurFini, v.Cote3,
+                     Zone(v.CodeHauteur, 1), v.LargeurOuvert, v.HauteurOuvert, v.Cahiers, v.Carbones, v.LiassesParCarnet,
+                     Zone(v.TypePli, 1), v.NbPli, v.CarollGauche, Zone(v.CarollGaucheOn, 1), v.CarollDroite, Zone(v.CarollDroiteOn, 1),
+                     v.Gache, .. devis], ct))
+                return false;
+        }
+
+        // 2 quater. Récap : unité de vente, prix remis par unité et mille plus, date et observation du prix (lot S3b-3)
+        if (ecriture.Recap is { } rc && !await ExecuterAsync(cnx, tx, $"""
+                UPDATE {b}.D5000F SET DEUNIT = ?, DEPVR = ?, DEPVRM = ?, DEDTPA = ?, DEDTPM = ?, DEDTPJ = ?, DEOBSP = ?
+                WHERE {CleDevisSql}
+                """,
+                [Zone(rc.Unite, 2), rc.PvRemis, rc.PvRemisMillePlus, rc.DatePrix / 10000, rc.DatePrix / 100 % 100, rc.DatePrix % 100,
+                 Zone(rc.Observation, 40), .. devis], ct))
+            return false;
+
         // 3. Éléments : données saisies et quantités calculées (CALNTR)
         foreach (var e in ecriture.Elements)
             if (!await ExecuterAsync(cnx, tx, $"""
@@ -333,6 +372,9 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
     }
 
     private static string Blanc(string v) => v.Trim() == "" ? " " : v.Trim();
+
+    // Zone alphanumérique de longueur fixe (texte saisi tronqué à la longueur de la colonne)
+    private static string Zone(string v, int longueur) => Blanc(v.Length > longueur ? v[..longueur] : v);
 
     // true si exactement une ligne a été mise à jour
     private static async Task<bool> ExecuterAsync(OdbcConnection cnx, OdbcTransaction? tx, string sql, object?[] valeurs, CancellationToken ct)

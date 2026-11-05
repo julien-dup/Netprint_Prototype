@@ -29,10 +29,15 @@ namespace NetPrint.Modules.Ventes.Donnees;
 //   ÉCARTS : DEV100 reprend le représentant, la monnaie, le contact par défaut et les règles de livraison du type de
 //   produit dans les fiches actuelles ; ici, ceux du devis d'origine sont conservés (même client).
 // Non recopiés (rattachés au n° de devis, pas à la version) : échec D50006, documents D50008, tags D50010.
+// Nouvelle hypothèse (SPCHHY, lot S3b-3) : même version, n° = dernière hypothèse + 1, refusée si l'hypothèse 9 existe ou si le
+//   devis est en commande ; mêmes remises à zéro que la nouvelle version ; seules les tables avec RHYPO sont recopiées
+//   (D50005 et D50009, de niveau version, existent déjà).
 //
 // Transaction si toutes les tables sont journalisées ; sinon, en cas d'échec, les lignes déjà écrites sous la
 // nouvelle clé sont supprimées (la clé vient d'être réservée par l'insertion dans D5000F, faite en premier).
 // =====================================================================
+internal enum TypeCreation { Version, Hypothese, Copie }
+
 internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevisDb2 enregistrement)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
@@ -54,6 +59,22 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         return version > 9 ? null : version;
     }
 
+    // Hypothèse qui sera créée (dernière + 1) dans la version du devis source ; null si l'hypothèse 9 existe (SPCHHY)
+    public async Task<int?> ProchaineHypotheseAsync(int societe, CleDevis source, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        var hypothese = await DerniereHypotheseAsync(cnx, societe, source) + 1;
+        return hypothese > 9 ? null : hypothese;
+    }
+
+    private async Task<int> DerniereHypotheseAsync(OdbcConnection cnx, int societe, CleDevis source)
+    {
+        var max = await ScalaireAsync(cnx, null,
+            $"SELECT MAX(RHYPO) FROM {Bib}.D5000F WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?",
+            societe, source.TypeCout, source.Numero, source.Version);
+        return max is null or DBNull ? 0 : Convert.ToInt32(max);
+    }
+
     private async Task<int> DerniereVersionAsync(OdbcConnection cnx, int societe, CleDevis source)
     {
         var max = await ScalaireAsync(cnx, null,
@@ -64,20 +85,28 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
     // Création à l'ENREGISTREMENT de la saisie (comme DEV100 : n° provisoire pendant la saisie, écriture dans SPSOR) :
     // recopie du devis source sous la nouvelle clé, puis écriture des valeurs saisies, dans la même transaction.
     // Le devis source doit être inchangé depuis l'ouverture (empreinte). La clé créée est renvoyée si tout est écrit.
-    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerAsync(int societe, CleDevis source, bool copie,
+    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerAsync(int societe, CleDevis source, TypeCreation type,
         string profil, int prospect, string empreinteSource, EcritureDevis ecriture, CancellationToken ct = default)
     {
         await using var cnx = await OuvrirAsync(ct);
+        var copie = type == TypeCreation.Copie;
+        var hypothese = type == TypeCreation.Hypothese;
         CleDevis cible;
         if (copie)
             cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, source.TypeCout, ct), 0, 1, source.TypeCout);
+        else if (hypothese)
+        {
+            var n = await DerniereHypotheseAsync(cnx, societe, source) + 1;
+            if (n > 9) throw new InvalidOperationException("Les 9 hypothèses de cette version existent déjà.");
+            cible = new CleDevis(source.Numero, source.Version, n, source.TypeCout);
+        }
         else
         {
             var version = await DerniereVersionAsync(cnx, societe, source) + 1;
             if (version > 9) throw new InvalidOperationException("Les 9 versions de ce devis existent déjà.");
             cible = new CleDevis(source.Numero, version, 1, source.TypeCout);
         }
-        var issue = await CopierAsync(cnx, societe, source, cible, profil, copie, empreinteSource, ecriture, ct);
+        var issue = await CopierAsync(cnx, societe, source, cible, profil, copie, hypothese, empreinteSource, ecriture, ct);
         if (issue != IssueEnregistrement.Enregistre) return (null, issue);
         if (copie && prospect != 0)
             await ExecuterAsync(cnx, null, $"UPDATE {Bib}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
@@ -107,7 +136,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
     }
 
     private async Task<IssueEnregistrement> CopierAsync(OdbcConnection cnx, int societe, CleDevis source, CleDevis cible,
-        string profil, bool copie, string empreinteSource, EcritureDevis ecriture, CancellationToken ct)
+        string profil, bool copie, bool hypothese, string empreinteSource, EcritureDevis ecriture, CancellationToken ct)
     {
         var b = Bib;
         if (await ScalaireAsync(cnx, null,
@@ -156,6 +185,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 }
                 if (!cols.Contains("RVERS")) continue;
                 var parHypothese = cols.Contains("RHYPO");
+                if (hypothese && !parHypothese) continue;      // table de la version : déjà présente
                 var valeurs = new List<object?>();
                 var select = string.Join(", ", cols.Select(c =>
                 {
@@ -191,7 +221,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         catch
         {
             if (tx is not null) tx.Rollback();
-            else if (cleReservee) await SupprimerAsync(cnx, societe, cible);
+            else if (cleReservee) await SupprimerAsync(cnx, societe, cible, hypothese);
             throw;
         }
     }
@@ -241,7 +271,8 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
     }
 
     // Nettoyage sans transaction : suppression de tout ce qui a été écrit sous la nouvelle clé (D5000F en dernier)
-    private async Task SupprimerAsync(OdbcConnection cnx, int societe, CleDevis cle)
+    // hypothese : les tables de niveau version (sans RHYPO) appartiennent aussi aux autres hypothèses : non touchées
+    private async Task SupprimerAsync(OdbcConnection cnx, int societe, CleDevis cle, bool hypothese)
     {
         foreach (var table in Enumerable.Reverse(Tables))
         {
@@ -250,6 +281,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 var cols = await ColonnesAsync(cnx, table, CancellationToken.None);
                 if (!cols.Contains("RVERS")) continue;
                 var parHypothese = cols.Contains("RHYPO");
+                if (hypothese && !parHypothese) continue;
                 object?[] valeurs = parHypothese
                     ? [societe, cle.TypeCout, cle.Numero, cle.Version, cle.Hypothese]
                     : [societe, cle.TypeCout, cle.Numero, cle.Version];
