@@ -21,6 +21,11 @@ public interface ISaisieLignesCommande
     Task<IReadOnlyList<AdresseDevis>> AdressesDevisAsync(CleCommande commande, ReferenceDevis devis, CancellationToken ct = default);
     Task<LigneSaisie> NouvelleDepuisDevisAsync(CleCommande commande, ReferenceDevis devis, AdresseDevis? adresse = null, CancellationToken ct = default);
 
+    // Recherche d'articles (SPF010) pour la ligne : client, début du code article, mots de la désignation et de la
+    // référence imprimée, format fini (largeur, hauteur, 3e cote : valeurs exactes). Au moins un critère ; les articles
+    // remplacés (AREMPL C ou O) seulement sur demande. Garde-fou de LimitesRecherche.Maximum lignes.
+    Task<ResultatRecherche<ArticleTrouve>> RechercherArticlesAsync(CleCommande commande, CriteresArticles criteres, CancellationToken ct = default);
+
     // « Entrée » du 5250 : reprend les valeurs de l'article (désignation, unité, emballage, norme, emplacement, textes)
     // quand l'article change, propose le prix (cascade de tarifs) tant qu'aucun prix n'a été saisi, recalcule montant,
     // commission et maxi livrable. Ne contrôle pas et n'écrit rien.
@@ -76,6 +81,18 @@ public sealed record AdresseDevis(int Priorite, string RaisonSociale, string Rue
 {
     public bool Vide => RaisonSociale == "" && Rue1 == "" && Rue2 == "" && CodePostal == "" && Ville == "";
 }
+
+// Critères de la recherche d'articles ; client : compte général et auxiliaire (les deux, ou aucun)
+public sealed record CriteresArticles(int? CompteGeneral = null, int? CompteClient = null, string? Article = null,
+    string? Designation = null, string? ReferenceImprime = null, decimal? Largeur = null, decimal? Hauteur = null,
+    decimal? TroisiemeCote = null, bool AvecRemplaces = false)
+{
+    public bool Vide => CompteGeneral is not > 0 && CompteClient is not > 0 && string.IsNullOrWhiteSpace(Article) && string.IsNullOrWhiteSpace(Designation)
+        && string.IsNullOrWhiteSpace(ReferenceImprime) && Largeur is not > 0 && Hauteur is not > 0 && TroisiemeCote is not > 0;
+}
+
+public sealed record ArticleTrouve(string Article, string Indice, string Designation, string ReferenceImprime,
+    decimal Largeur, decimal Hauteur, decimal TroisiemeCote, int CompteGeneral, int CompteClient, string NomClient, bool Remplace);
 
 public static class StatutsLigne
 {

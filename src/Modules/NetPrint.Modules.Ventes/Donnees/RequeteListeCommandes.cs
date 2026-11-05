@@ -56,7 +56,7 @@ internal static class RequeteListeCommandes
         a.CCMOD, rg.TLIB1, a.CCECH, a.CCLE, a.CCART, a.CCCDEV, a.CCOP11, a.CCOP10, a.CGENF, a.CCLIF, f2.CNOM,
         b.DNRS, b.DNPOST, b.DNVILL, b.DNLIGA, b.DNDATB, b.DNCOMM, b.DNCOM2, b.DNCOM3, b.DNTXCO, b.DNTXRE,
         b.DNQTEA, b.DNQMAX, b.DNPXCE, b.DNDEV, b.DNVERS, b.DNHYPO, b.DNGENF, b.DNCLIF, f1.CNOM, b.DEMP,
-        a.CCTYPV, a.CCNAEA, a.CTXRM, a.CCRCVD
+        a.CCTYPV, a.CCNAEA, a.CTXRM, a.CCRCVD, ad.ALRS, ad.ALVILL
         """;
 
     // Fiche : une commande de type 3 ou 4, toutes ses lignes fermes et « à la demande », dans l'ordre des n° de ligne ;
@@ -69,6 +69,7 @@ internal static class RequeteListeCommandes
             {ColonnesFiche}
             {Source(b, toutesLesLignes: true)}
             LEFT OUTER JOIN {b}.AA00081 rg ON rg.RSOC = a.RSOC AND rg.RTABLE = 'RG' AND rg.RARG = a.CCMOD AND rg.TTAG <> '*'
+            LEFT OUTER JOIN {b}.A500F ad ON ad.RSOC = a.RSOC AND ad.RGEN = a.RGEN AND ad.RCLI = a.RCLI AND ad.ALNLIG = b.DNLIGA AND b.DNLIGA <> 0
             WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ? AND a.CCTYPC IN ('3', '4'){(representant is null ? "" : " AND a.CCREP = ?")}
             ORDER BY b.DNNLIG
             """;

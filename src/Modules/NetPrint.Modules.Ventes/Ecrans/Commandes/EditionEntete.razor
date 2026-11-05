@@ -8,6 +8,7 @@
    ===================================================================== *@
 @using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
 @inject ISaisieCommandes Saisie
+@inject EtatListeCommandes Etat
 @inject NetPrint.Socle.Session.IUtilisateurCourant UtilisateurCourant
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
@@ -150,19 +151,16 @@
 
             <div class="carte">
                 <h3>Livraison</h3>
+                @* Semaine et année de livraison retirées de l'écran (demande de David, 04/11) : la semaine est celle de la date ;
+                   celle d'une ancienne commande sans date est gardée *@
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.DateLivraison))">
                         <span>Date de livraison</span>
                         <input type="date" @bind="e.DateLivraison" @bind:format="yyyy-MM-dd" />
-                    </label>
-                    <span class="ou">ou</span>
-                    <label class="champ @Classe(nameof(e.SemaineLivraison))">
-                        <span>Semaine</span>
-                        <input type="number" class="num3" min="1" max="53" @bind="e.SemaineLivraison" disabled="@(e.DateLivraison is not null)" />
-                    </label>
-                    <label class="champ @Classe(nameof(e.AnneeLivraison))">
-                        <span>Année</span>
-                        <input type="number" class="num6" @bind="e.AnneeLivraison" disabled="@(e.DateLivraison is not null)" />
+                        @if (e.DateLivraison is null && e.SemaineLivraison is > 0)
+                        {
+                            <span class="aide">Semaine @e.SemaineLivraison/@e.AnneeLivraison</span>
+                        }
                     </label>
                 </div>
                 @Message(nameof(e.DateLivraison))
@@ -202,11 +200,15 @@
                     </div>
                     @Message(nameof(e.NbLieux))
                 }
-                <label class="champ @Classe(nameof(e.AdresseArc))">
+                <div class="champ @Classe(nameof(e.AdresseArc))">
                     <span>N° d'adresse d'envoi de l'ARC</span>
-                    <input type="number" class="num6" @bind="e.AdresseArc" />
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="e.AdresseArc" />
+                        <BoutonRecherche Liste="ListeChoix.AdresseArc" Parent="@($"{e.CompteGeneral} {e.CompteClient}")"
+                                         Titre="Rechercher une adresse d'envoi de l'ARC du client" OnChoix='l => e.AdresseArc = EntierCode(l.Code)' />
+                    </div>
                     @Message(nameof(e.AdresseArc))
-                </label>
+                </div>
             </div>
 
             <div class="carte">
@@ -263,7 +265,6 @@
                     {
                         <label class="champ-case"><input type="checkbox" @bind="e.SousTraitee" /> <span>Sous-traitée</span></label>
                     }
-                    <label class="champ-case"><input type="checkbox" @bind="e.EditionEtiquettes" /> <span>Édition des étiquettes</span></label>
                 </div>
             </div>
 
@@ -482,12 +483,14 @@
             if (Creation)
             {
                 var cle = await Saisie.CreerAsync(entete);
+                Etat.APerimer = true;
                 Notifications.Succes($"Commande {cle.Libelle} créée.");
                 Navigation.NavigateTo(Adresse(cle));
             }
             else
             {
                 await Saisie.ModifierAsync(CleCourante, entete);
+                Etat.APerimer = true;
                 Notifications.Succes($"En-tête de la commande {CleCourante.Libelle} enregistré.");
                 Retour();
             }

@@ -453,7 +453,27 @@
         {
             Notifications.Erreur($"Lecture des paramètres impossible : {ex.Message}");
         }
+        // Retour d'une commande modifiée : même recherche relue, vue, dépliage, sélection et filtre gardés
+        if (Etat.APerimer && Etat.Resultat is not null) await RelireAsync();
+        Etat.APerimer = false;
         Actualiser();
+    }
+
+    private async Task RelireAsync()
+    {
+        chargement = true;
+        try
+        {
+            Etat.Resultat = await Consultation.RechercherAsync(C);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Relecture de la liste impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
     }
 
     // La largeur des colonnes se règle à la souris (grille.js) : à réactiver quand la vue change de tableau

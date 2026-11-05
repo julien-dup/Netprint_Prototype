@@ -68,7 +68,8 @@
             @onclick="OuvrirEditionArc">🖨 ARC</button>
 </fieldset>
 
-<div class="@(apercuArc && fiche is not null ? "fiche-avec-apercu" : "")">
+@* Enveloppe de la fiche (et de l'aperçu de l'ARC à côté) : prend la hauteur de l'écran, la fiche défile dedans *@
+<div class="zone-fiche @(apercuArc && fiche is not null ? "fiche-avec-apercu" : "")">
 <div class="contenu contenu-detail fiche-commande">
     @if (chargement)
     {
@@ -215,7 +216,7 @@
 
 @if (ligneOuverte is { } numeroLigne && fiche is not null)
 {
-    <FenetreLigne Commande="CleCourante" NumeroLigne="numeroLigne" LigneOrigine="origineAppel" Initiale="ligneInitiale" CodesVente="codesVente"
+    <FenetreLigne Commande="CleCourante" NumeroLigne="numeroLigne" LigneOrigine="origineAppel" Initiale="ligneInitiale" CodesVente="codesVente" Unites="unites"
                   ClientArticles="@fiche.Entete.Client"
                   OnFermer="FermerLigneAsync" />
 }
@@ -257,6 +258,8 @@
     {
         var cle = CleCourante;
         var numeroLecture = ++lecture;
+        // Relecture après une modification de la commande (la première lecture a déjà eu lieu)
+        if (fiche is not null) Etat.APerimer = true;
         chargement = true;
         lignesOuvertes.Clear();
         FicheCommande? lue = null;
@@ -396,7 +399,7 @@
     // ---------- Lignes (NEG520) ----------
     private int? ligneOuverte;
     private int origineAppel;
-    private IReadOnlyList<CodeLibelle> codesVente = [];
+    private IReadOnlyList<CodeLibelle> codesVente = [], unites = [];
 
     // Nouvel appel de livraison sur une ligne « à la demande »
     private Task OuvrirAppelAsync(int origine) => OuvrirLigneAsync(0, origine);
@@ -440,13 +443,17 @@
         if (ligne is not null) await OuvrirLigneAsync(0, initiale: ligne);
     }
 
+    // Double-clic sur une ligne : modification (comme le bouton ✏️), si la commande et la ligne le permettent
+    private Task ModifierParDoubleClicAsync(LigneCommandeListe l) =>
+        PeutModifier && !l.Soldee ? OuvrirLigneAsync(l.NumeroLigne) : Task.CompletedTask;
+
     private async Task OuvrirLigneAsync(int numero, int origine = 0, LigneSaisie? initiale = null)
     {
         origineAppel = origine;
         ligneInitiale = initiale;
         if (codesVente.Count == 0)
         {
-            try { codesVente = (await Saisie.LireContexteAsync()).CodesVente; }
+            try { var contexte = await Saisie.LireContexteAsync(); (codesVente, unites) = (contexte.CodesVente, contexte.Unites); }
             catch (Exception ex) { Notifications.Erreur($"Lecture des codes vente impossible : {ex.Message}"); return; }
         }
         ligneOuverte = numero;
@@ -523,6 +530,7 @@
                     <th class="nombre">L.</th><th>Article</th><th>Désignation</th><th>Statut</th><th>Livraison</th>
                     <th class="nombre">Quantité</th><th class="nombre">Livrée</th><th class="nombre">Facturée</th><th class="nombre">Reste</th>
                     <th class="nombre">Prix</th><th class="centre">UV</th><th class="nombre">Valeur</th><th>Adresse de livraison</th>
+                    <th class="col-actions"></th>
                 </tr>
             </thead>
             <tbody>
@@ -530,7 +538,8 @@
                 {
                     var l = lf.Ligne;
                     var ouverte = lignesOuvertes.Contains(l.NumeroLigne);
-                    <tr class="@(l.Soldee ? "ligne-soldee" : "")" @onclick="() => BasculerLigne(l.NumeroLigne)">
+                    <tr class="@(l.Soldee ? "ligne-soldee" : "")" @onclick="() => BasculerLigne(l.NumeroLigne)"
+                        @ondblclick="() => ModifierParDoubleClicAsync(l)" title="@(PeutModifier && !l.Soldee ? "Double-clic : modifier la ligne" : null)">
                         <td class="col-chevron"><button type="button" class="chevron @(ouverte ? "ouvert" : "")" title="Détail de la ligne">▸</button></td>
                         <td class="nombre">@l.NumeroLigne</td>
                         <td><b>@ArticleIndice(l)</b>@if (l.ReferenceImprime != "") {<span class="discret"> · @l.ReferenceImprime</span>}</td>
@@ -549,12 +558,31 @@
                         <td class="centre">@l.Unite</td>
                         <td class="nombre"><b>@Montant(l.Valeur)</b></td>
                         <td title="@lf.AdresseLivraison">@lf.AdresseLivraison</td>
+                        <td class="col-actions" @onclick:stopPropagation="true" @ondblclick:stopPropagation="true">
+                            @if (PeutModifier)
+                            {
+                                @if (l.ALaDemande)
+                                {
+                                    <button type="button" class="bouton-icone" title="Nouvel appel de livraison sur cette ligne (option DE)" @onclick="() => OuvrirAppelAsync(l.NumeroLigne)">📦</button>
+                                }
+                                @if (!l.Soldee)
+                                {
+                                    <button type="button" class="bouton-icone" title="Modifier la ligne" @onclick="() => OuvrirLigneAsync(l.NumeroLigne)">✏️</button>
+                                    <button type="button" class="bouton-icone" title="Solder la ligne" @onclick="() => SolderLigneAsync(l)">✔</button>
+                                }
+                                <button type="button" class="bouton-icone bouton-danger-discret" title="Supprimer la ligne" @onclick="() => SupprimerLigneAsync(l)">🗑</button>
+                            }
+                            @if (l.Soldee && fiche.Droits.Modifier && !fiche.Entete.NonModifiable)
+                            {
+                                <button type="button" class="bouton-icone" title="Réactiver la ligne" @onclick="() => ReactiverLigneAsync(l)">↺</button>
+                            }
+                        </td>
                     </tr>
                     @if (ouverte)
                     {
                         <tr class="detail-ligne">
                             <td></td>
-                            <td colspan="13">
+                            <td colspan="14">
                                 <div class="champs-detail">
                                     @Info("Texte", l.Texte)
                                     @Info("Commentaires", lf.Commentaires)
@@ -573,35 +601,13 @@
                                     @Info("Emplacement", lf.Emplacement)
                                     @Info("Commentaires (évts)", l.NbCommentaires == 0 ? "" : l.NbCommentaires.ToString())
                                 </div>
-                                @if (PeutModifier)
-                                {
-                                    <div class="actions-ligne">
-                                        @if (l.ALaDemande)
-                                        {
-                                            <button type="button" title="Créer un appel de livraison sur cette ligne (option DE)"
-                                                    @onclick="() => OuvrirAppelAsync(l.NumeroLigne)" @onclick:stopPropagation="true">📦 Nouvel appel</button>
-                                        }
-                                        @if (!l.Soldee)
-                                        {
-                                            <button type="button" @onclick="() => OuvrirLigneAsync(l.NumeroLigne)" @onclick:stopPropagation="true">✏️ Modifier</button>
-                                            <button type="button" @onclick="() => SolderLigneAsync(l)" @onclick:stopPropagation="true">✔ Solder</button>
-                                        }
-                                        <button type="button" class="bouton-danger" @onclick="() => SupprimerLigneAsync(l)" @onclick:stopPropagation="true">🗑 Supprimer</button>
-                                    </div>
-                                }
-                                @if (l.Soldee && fiche.Droits.Modifier && !fiche.Entete.NonModifiable)
-                                {
-                                    <div class="actions-ligne">
-                                        <button type="button" @onclick="() => ReactiverLigneAsync(l)" @onclick:stopPropagation="true">↺ Réactiver</button>
-                                    </div>
-                                }
                             </td>
                         </tr>
                     }
                 }
                 @if (fiche.Lignes.Count == 0)
                 {
-                    <tr class="ligne-vide"><td colspan="14">Cette commande n'a pas encore de ligne.</td></tr>
+                    <tr class="ligne-vide"><td colspan="15">Cette commande n'a pas encore de ligne.</td></tr>
                 }
             </tbody>
             @if (fiche.Lignes.Count > 1)
@@ -615,7 +621,7 @@
                         <td class="nombre">@Entier(fiche.Lignes.Sum(l => l.Ligne.ResteALivrer))</td>
                         <td colspan="2"></td>
                         <td class="nombre">@Montant(fiche.Entete.Valeur)</td>
-                        <td></td>
+                        <td colspan="2"></td>
                     </tr>
                 </tfoot>
             }

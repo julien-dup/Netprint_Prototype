@@ -68,6 +68,11 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 
 /* ---------- Fiche d'une commande ---------- */
 .fiche-commande .discret { color: var(--texte-3, #8a94a6); font-weight: normal; }
+/* Fenêtre basse (portable) : l'en-tête de la fiche est haut, la fiche entière défile et les onglets gardent
+   une hauteur utile avec leur propre ascenseur (10 lignes, 8 BL… restaient cachés sous le bas de l'écran) */
+.fiche-commande { overflow-y: auto; }
+.fiche-commande > .entete-commande, .fiche-commande > .onglets-detail { flex-shrink: 0; }
+.fiche-commande > .zone-detail { min-height: 300px; }
 .entete-commande { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
 .entete-commande .titre-designation { flex: 1 1 100%; color: var(--texte-2, #5b6475); font-size: 14px; }
 .badge-alerte { background: var(--danger-clair); color: var(--danger); }
@@ -110,6 +115,15 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 .pied-etape { display: flex; justify-content: flex-end; }
 .formulaire-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; align-items: start; }
 .formulaire-entete .carte { gap: 10px; background: var(--surface); }
+/* Sections étroites (5 par ligne sur grand écran) : les zones passent à la ligne au lieu de déborder */
+.formulaire-entete .carte { min-width: 0; }
+.formulaire-entete .ligne-champs { flex-wrap: wrap; row-gap: 10px; }
+/* Entre deux zones libellées, un écart net (libellés plus larges que leur zone : « Nb de lieux », « Escompte % ») */
+.formulaire-entete .ligne-champs:has(> .champ + .champ) { column-gap: 16px; }
+.formulaire-entete .champ { max-width: 100%; }
+/* Une zone ne se tasse pas sous la largeur de son libellé (libellés superposés) : elle passe à la ligne */
+.formulaire-entete .ligne-champs > .champ:not(.large) { flex-shrink: 0; }
+.formulaire-entete select { max-width: 100%; }
 .formulaire-entete .champ.large, .formulaire-entete .champ.large input { width: 100%; }
 .formulaire-entete .champ.large input + input { margin-top: 4px; }
 .formulaire-entete details > summary { cursor: pointer; list-style: none; }
@@ -136,9 +150,16 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 .grille-ligne .ou { align-self: flex-end; padding-bottom: 8px; color: var(--texte-3, #8a94a6); }
 .resume-prix { margin: 0; padding: 6px 10px; border-radius: 6px; background: #f6f8fc; font-variant-numeric: tabular-nums; }
 .actions-ligne { display: flex; gap: 8px; padding: 4px 0 2px; }
+/* Actions de chaque ligne, sans la déplier */
+.grille-fiche .col-actions { white-space: nowrap; text-align: right; width: 1%; }
+.grille-fiche .col-actions .bouton-icone { min-height: 24px; min-width: 24px; padding: 1px 4px; }
+input.indice { width: 44px; text-transform: uppercase; }
 
 /* ---------- ARC : aperçu à côté de la fiche, fenêtre d'édition ---------- */
-.fiche-avec-apercu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 42%); gap: 12px; align-items: start; }
+/* Sans hauteur limitée, la fiche s'allongeait sous le bas de l'écran : lignes et BL au-delà étaient inaccessibles */
+.zone-fiche { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.zone-fiche.fiche-avec-apercu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 42%); grid-template-rows: minmax(0, 1fr); gap: 12px; }
+.fiche-avec-apercu > .panneau-apercu { align-self: start; }
 .panneau-apercu { position: sticky; top: 8px; display: flex; flex-direction: column; height: calc(100vh - 140px);
     border: 1px solid #d5dbe3; border-radius: 8px; background: #fff; overflow: hidden; }
 .panneau-apercu .titre-apercu { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid #e6eaf0; background: #f6f8fb; }
@@ -180,6 +201,10 @@ input.num9 { width: 110px; }
 
 /* Ligne d'après un devis (NEG520 F10) */
 .fenetre.fenetre-reprise-devis { width: 1100px; }
+.fenetre.fenetre-recherche-article { width: 1200px; max-width: 96vw; }
+.criteres-article { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 10px; }
+.criteres-article input.moyen { width: 240px; }
+.grille-articles tr.selectionnable { cursor: pointer; }
 .grille-devis tr.selectionnable { cursor: pointer; }
 .fenetre.fenetre-report-dates { width: 560px; }
 .fenetre.fenetre-facturation-auto { width: 760px; }

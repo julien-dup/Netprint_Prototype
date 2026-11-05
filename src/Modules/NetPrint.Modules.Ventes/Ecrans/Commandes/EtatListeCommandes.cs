@@ -17,6 +17,9 @@ public sealed class EtatListeCommandes
     public EtatCommande? FiltreEtat { get; set; }
 
     public HashSet<CleCommande> Depliees { get; } = [];
+
+    // Une commande a été modifiée (ligne, appel, en-tête…) : la liste gardée est à relire en y revenant
+    public bool APerimer { get; set; }
     public CleCommande? Selection { get; set; }
 
     internal EtatGrille GrilleCommandes { get; } = new("ventes.commandes");

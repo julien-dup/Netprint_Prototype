@@ -15,6 +15,17 @@ internal sealed partial class SaisieLignesService
         return await donnees.DevisDuClientAsync(u.Societe, c.CompteGeneral, c.CompteClient, recherche, ct);
     }
 
+    // Recherche d'articles de la fenêtre de ligne (voir ISaisieLignesCommande) ; la commande vérifie l'accès (représentant)
+    public async Task<ResultatRecherche<ArticleTrouve>> RechercherArticlesAsync(CleCommande commande, CriteresArticles criteres,
+        CancellationToken ct = default)
+    {
+        if (criteres.Vide) throw new RegleMetierException(MessagesLigne.CritereArticleManquant);
+        if ((criteres.CompteGeneral is > 0) != (criteres.CompteClient is > 0))
+            throw new RegleMetierException(MessagesLigne.ClientArticleIncomplet);
+        var (u, _) = await ContexteAsync(commande, false, ct);
+        return await donnees.RechercherArticlesAsync(u.Societe, criteres, ct);
+    }
+
     public async Task<IReadOnlyList<AdresseDevis>> AdressesDevisAsync(CleCommande commande, ReferenceDevis devis, CancellationToken ct = default)
     {
         var (u, c) = await ContexteAsync(commande, false, ct);

@@ -9,6 +9,7 @@
 @using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
 @inject ISaisieLignesCommande Lignes
 @inject IAppelsLivraison Appels
+@inject IListesDeChoix ListesDeChoix
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
@@ -51,17 +52,14 @@
                                 </select>
                             </label>
                             <div class="champ @Classe(nameof(l.Article))">
-                                <span>Article</span>
+                                <span>Article · indice</span>
                                 <div class="ligne-champs">
                                     <input class="court" maxlength="15" @bind="l.Article" @bind:after="CompleterAsync" autofocus="@(NumeroLigne == 0 && !Appel)" disabled="@Appel" />
-                                    <BoutonRecherche Liste="ListeChoix.Article" Parent="@ClientArticles" Titre="Rechercher un article du client" Disabled="@Appel"
-                                                     OnChoix="ChoisirArticleAsync" />
+                                    <input class="indice" maxlength="2" title="Indice" aria-label="Indice" @bind="l.Indice" @bind:after="CompleterAsync" disabled="@Appel" />
+                                    <button type="button" class="bouton-liste" title="Rechercher un article (client, désignation, réf. imprimée, format) (F4)"
+                                            disabled="@Appel" @onclick="() => rechercheArticle = true">⋯</button>
                                 </div>
                             </div>
-                            <label class="champ">
-                                <span>Indice</span>
-                                <input class="code" maxlength="2" @bind="l.Indice" @bind:after="CompleterAsync" disabled="@Appel" />
-                            </label>
                             <label class="champ @Classe(nameof(l.Statut))">
                                 <span>Statut</span>
                                 <select @bind="l.Statut" disabled="@Appel">
@@ -93,10 +91,6 @@
                                     <input type="number" class="num6" @bind="l.QuantiteUc" @bind:after="CompleterAsync" />
                                 </label>
                             }
-                            <label class="champ @Classe(nameof(l.Unite))">
-                                <span>Unité</span>
-                                <input class="code" maxlength="2" @bind="l.Unite" @bind:after="CompleterAsync" disabled="@Appel" />
-                            </label>
                             <label class="champ">
                                 <span>Maxi livrable</span>
                                 <input type="number" class="num7" @bind="l.MaxiLivrable" @bind:after="() => l.MaxiSaisi = l.MaxiLivrable is > 0" />
@@ -109,12 +103,25 @@
                         </div>
                         @Message(nameof(l.Quantite))
                         @Message(nameof(l.QuantiteUc))
-                        @Message(nameof(l.Unite))
                         <div class="ligne-champs">
                             <label class="champ @Classe(nameof(l.PrixBrut))">
                                 <span>Prix</span>
                                 <input type="number" step="0.01" class="num7" @bind="l.PrixBrut" @bind:after="PrixTapeAsync"
                                        disabled="@(l.Gratuite || l.PrixADefinir || Appel)" />
+                            </label>
+                            <label class="champ @Classe(nameof(l.Unite))">
+                                <span>Unité</span>
+                                <select @bind="l.Unite" @bind:after="CompleterAsync" disabled="@Appel">
+                                    <option value=""></option>
+                                    @foreach (var u in Unites)
+                                    {
+                                        <option value="@u.Code">@u.Code · @u.Libelle</option>
+                                    }
+                                    @if (!string.IsNullOrEmpty(l.Unite) && Unites.All(u => u.Code != l.Unite))
+                                    {
+                                        <option value="@l.Unite">@l.Unite</option>
+                                    }
+                                </select>
                             </label>
                             <label class="champ @Classe(nameof(l.Remise))">
                                 <span>Remise %</span>
@@ -130,12 +137,12 @@
                             </label>
                         </div>
                         @Message(nameof(l.PrixBrut))
+                        @Message(nameof(l.Unite))
                         @Message(nameof(l.Remise))
                         @Message(nameof(l.PrixCession))
                         <div class="ligne-cases">
                             <label class="champ-case"><input type="checkbox" @bind="l.Gratuite" @bind:after="CompleterAsync" disabled="@Appel" /> <span>Gratuite</span></label>
                             <label class="champ-case"><input type="checkbox" @bind="l.PrixADefinir" @bind:after="CompleterAsync" disabled="@Appel" /> <span>Prix à définir</span></label>
-                            <label class="champ-case"><input type="checkbox" @bind="l.RegroupementOf" /> <span>Regroupement OF</span></label>
                         </div>
                         @Message(nameof(l.Gratuite))
                         @Message(nameof(l.PrixADefinir))
@@ -163,6 +170,58 @@
                                 <span>Date confirmée</span>
                                 <input type="date" @bind="l.DateConfirmee" @bind:format="yyyy-MM-dd" disabled="@(l.Statut == StatutsLigne.ALaDemande)" />
                             </label>
+                        </div>
+                        @Message(nameof(l.DateLivraison))
+                        @Message(nameof(l.DateConfirmee))
+                        @* Trois façons de livrer : à l'adresse du client, à une adresse enregistrée (A500F, ALCONS = O), à une adresse saisie *@
+                        <div class="champ @Classe(nameof(l.NumeroAdresse))">
+                            <span>Adresse de livraison</span>
+                            <div class="bascule">
+                                <button type="button" class="@(modeAdresse == ModeAdresse.Client ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Client)">Du client</button>
+                                <button type="button" class="@(modeAdresse == ModeAdresse.Enregistree ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Enregistree)">Enregistrée</button>
+                                <button type="button" class="@(modeAdresse == ModeAdresse.Saisie ? "actif" : "")" @onclick="() => ChangerAdresseAsync(ModeAdresse.Saisie)">Saisie</button>
+                            </div>
+                        </div>
+                        @if (modeAdresse == ModeAdresse.AChoisir)
+                        {
+                            <p class="aide">Choisissez où livrer : à l'adresse du client, à une adresse enregistrée ou à une adresse saisie.</p>
+                        }
+                        @if (modeAdresse == ModeAdresse.Enregistree)
+                        {
+                            <div class="champ">
+                                <span>N° d'adresse</span>
+                                <div class="ligne-champs">
+                                    <input type="number" class="num6" @bind="l.NumeroAdresse" @bind:after="AfficherAdresseAsync" />
+                                    <BoutonRecherche Liste="ListeChoix.AdresseLivraison" Parent="@ClientArticles" Titre="Rechercher une adresse de livraison du client"
+                                                     OnChoix="ChoisirAdresse" />
+                                    @if (adresseChoisie != "")
+                                    {
+                                        <span class="discret">@adresseChoisie</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else if (modeAdresse == ModeAdresse.Saisie)
+                        {
+                            <div class="ligne-champs">
+                                <label class="champ large"><span>Raison sociale</span><input maxlength="34" @bind="l.AdresseRaisonSociale" /></label>
+                            </div>
+                            <div class="ligne-champs">
+                                <label class="champ large"><span>Rue</span><input maxlength="38" @bind="l.AdresseRue1" /></label>
+                                <label class="champ large"><span>Complément</span><input maxlength="38" @bind="l.AdresseRue2" /></label>
+                            </div>
+                            <div class="ligne-champs">
+                                <label class="champ"><span>Code postal</span><input class="court" maxlength="10" @bind="l.AdresseCodePostal" /></label>
+                                <label class="champ large"><span>Ville</span><input maxlength="38" @bind="l.AdresseVille" /></label>
+                                <label class="champ"><span>Pays</span><input class="code" maxlength="3" @bind="l.AdressePays" /></label>
+                            </div>
+                        }
+                        @Message(nameof(l.NumeroAdresse))
+                    </section>
+
+                    <section>
+                        <h3>Compléments</h3>
+                        <div class="ligne-champs">
                             <label class="champ @Classe(nameof(l.NumeroAppel))">
                                 <span>N° d'appel</span>
                                 <input class="court" maxlength="15" @bind="l.NumeroAppel" />
@@ -172,40 +231,7 @@
                                 <input type="date" @bind="l.DateAppel" @bind:format="yyyy-MM-dd" />
                             </label>
                         </div>
-                        @Message(nameof(l.DateLivraison))
-                        @Message(nameof(l.DateConfirmee))
                         @Message(nameof(l.NumeroAppel))
-                        <div class="ligne-cases">
-                            <label class="champ-case"><input type="checkbox" @bind="l.AdresseSiege" /> <span>Adresse du siège du client</span></label>
-                        </div>
-                        @if (!l.AdresseSiege)
-                        {
-                            <div class="ligne-champs">
-                                <label class="champ @Classe(nameof(l.NumeroAdresse))">
-                                    <span>N° d'adresse</span>
-                                    <input type="number" class="num6" @bind="l.NumeroAdresse" />
-                                </label>
-                                <span class="ou">ou</span>
-                                <label class="champ large"><span>Raison sociale</span><input maxlength="34" @bind="l.AdresseRaisonSociale" disabled="@(l.NumeroAdresse is > 0)" /></label>
-                            </div>
-                            @if (l.NumeroAdresse is not > 0)
-                            {
-                                <div class="ligne-champs">
-                                    <label class="champ large"><span>Rue</span><input maxlength="38" @bind="l.AdresseRue1" /></label>
-                                    <label class="champ large"><span>Complément</span><input maxlength="38" @bind="l.AdresseRue2" /></label>
-                                </div>
-                                <div class="ligne-champs">
-                                    <label class="champ"><span>Code postal</span><input class="court" maxlength="10" @bind="l.AdresseCodePostal" /></label>
-                                    <label class="champ large"><span>Ville</span><input maxlength="38" @bind="l.AdresseVille" /></label>
-                                    <label class="champ"><span>Pays</span><input class="code" maxlength="3" @bind="l.AdressePays" /></label>
-                                </div>
-                            }
-                            @Message(nameof(l.NumeroAdresse))
-                        }
-                    </section>
-
-                    <section>
-                        <h3>Compléments</h3>
                         <label class="champ large"><span>Commentaires</span>
                             <input maxlength="40" @bind="l.Commentaire1" />
                             <input maxlength="40" @bind="l.Commentaire2" />
@@ -221,17 +247,16 @@
                                     <BoutonRecherche Liste="ListeChoix.Norme" Titre="Rechercher une norme" OnChoix="c => l.Norme = c.Code" />
                                 </div>
                             </div>
-                            <label class="champ @Classe(nameof(l.Emplacement))"><span>Emplacement</span><input class="court" maxlength="8" @bind="l.Emplacement" /></label>
                             <div class="champ @Classe(nameof(l.CompteClientFacture))">
                                 <span>Client facturé</span>
                                 <div class="ligne-champs">
                                     <input type="number" class="num6" @bind="l.CompteGeneralFacture" />
                                     <input type="number" class="num7" @bind="l.CompteClientFacture" />
+                                    <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client facturé" OnChoix="ChoisirClientFacture" />
                                 </div>
                             </div>
                         </div>
                         @Message(nameof(l.Norme))
-                        @Message(nameof(l.Emplacement))
                         @Message(nameof(l.CompteClientFacture))
                         @Message(nameof(l.NouvelleApplication))
                     </section>
@@ -246,6 +271,12 @@
     </form>
 </div>
 
+@* En dehors du formulaire de la ligne : la fenêtre de recherche a son propre formulaire *@
+@if (rechercheArticle)
+{
+    <FenetreRechercheArticle Commande="Commande" Client="@ClientArticles" OnFermer="ChoisirArticleAsync" />
+}
+
 @code {
     [Parameter, EditorRequired] public CleCommande Commande { get; set; } = default!;
     [Parameter] public int NumeroLigne { get; set; }
@@ -256,6 +287,7 @@
     // Nouvelle ligne déjà pré-remplie (reprise d'un devis)
     [Parameter] public LigneSaisie? Initiale { get; set; }
     [Parameter] public IReadOnlyList<CodeLibelle> CodesVente { get; set; } = [];
+    [Parameter] public IReadOnlyList<CodeLibelle> Unites { get; set; } = [];
     // Résultat : n° de la ligne enregistrée, ou null si annulé
     [Parameter] public EventCallback<int?> OnFermer { get; set; }
 
@@ -263,6 +295,10 @@
     private List<ErreurSaisie> erreurs = [];
     private bool enCours;
     private string prixInitial = "";
+
+    private enum ModeAdresse { AChoisir, Client, Enregistree, Saisie }
+    private ModeAdresse modeAdresse;
+    private string adresseChoisie = "";
 
     private bool Appel => l?.EstAppel == true;
 
@@ -283,7 +319,17 @@
                 : Initiale is not null ? Initiale
                 : LigneOrigine > 0 ? await Appels.NouvelAsync(Commande, LigneOrigine)
                 : await Lignes.NouvelleAsync(Commande);
-            if (l is not null) prixInitial = Prix(l);
+            if (l is not null)
+            {
+                prixInitial = Prix(l);
+                // Nouvelle ligne sans siège, ni n°, ni adresse saisie (pas d'adresse par défaut) : aucun mode, l'adresse est à
+                // choisir (CTL520 l'exige, comme la case « siège » du 5250 non cochée par défaut) ; ligne existante : « Saisie »
+                var saisie = new[] { l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays }
+                    .Any(v => !string.IsNullOrWhiteSpace(v));
+                modeAdresse = l.AdresseSiege ? ModeAdresse.Client : l.NumeroAdresse is > 0 ? ModeAdresse.Enregistree
+                    : saisie || NumeroLigne > 0 ? ModeAdresse.Saisie : ModeAdresse.AChoisir;
+                await AfficherAdresseAsync();
+            }
             if (l is null)
             {
                 await Dialogues.AlerterAsync("Cette ligne n'existe plus.");
@@ -298,11 +344,64 @@
     }
 
     // Article choisi dans la recherche (F4) : article et indice, puis la ligne est complétée
-    private async Task ChoisirArticleAsync(LigneChoix choix)
+    private bool rechercheArticle;
+
+    private async Task ChoisirArticleAsync(ArticleTrouve? choix)
+    {
+        rechercheArticle = false;
+        if (l is null || choix is null) return;
+        (l.Article, l.Indice) = (choix.Article, choix.Indice);
+        await CompleterAsync();
+    }
+
+    // Mode d'adresse : les zones des autres modes sont vidées, sinon une adresse saisie puis cachée serait enregistrée
+    // (DNRS… sont écrits dès que la ligne n'a ni siège ni n° d'adresse : voir LignesCommandeDb2)
+    // Le n° et l'adresse saisie des autres modes sont gardés en mémoire : revenir sur un mode les retrouve
+    private int? numeroMemorise;
+    private (string Rs, string Rue1, string Rue2, string Cp, string Ville, string Pays) saisieMemorisee = ("", "", "", "", "", "");
+
+    private async Task ChangerAdresseAsync(ModeAdresse mode)
+    {
+        if (l is null || mode == modeAdresse) return;
+        if (modeAdresse == ModeAdresse.Enregistree) numeroMemorise = l.NumeroAdresse;
+        if (modeAdresse == ModeAdresse.Saisie)
+            saisieMemorisee = (l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays);
+        modeAdresse = mode;
+        l.AdresseSiege = mode == ModeAdresse.Client;
+        l.NumeroAdresse = mode == ModeAdresse.Enregistree ? numeroMemorise : null;
+        (l.AdresseRaisonSociale, l.AdresseRue1, l.AdresseRue2, l.AdresseCodePostal, l.AdresseVille, l.AdressePays) =
+            mode == ModeAdresse.Saisie ? saisieMemorisee : ("", "", "", "", "", "");
+        await AfficherAdresseAsync();
+    }
+
+    private void ChoisirAdresse(LigneChoix choix)
     {
         if (l is null) return;
-        (l.Article, l.Indice) = (choix.Codes[0], choix.Codes.Count > 1 ? choix.Codes[1] : "");
-        await CompleterAsync();
+        l.NumeroAdresse = int.TryParse(choix.Code, out var n) ? n : null;
+        adresseChoisie = LibelleAdresse(choix);
+    }
+
+    // Raison sociale · CP ville de l'adresse enregistrée (un n° seul n'est pas parlant)
+    private async Task AfficherAdresseAsync()
+    {
+        adresseChoisie = "";
+        if (l?.NumeroAdresse is not int numero || numero <= 0) return;
+        var code = numero.ToString();
+        var resultat = await ListesDeChoix.RechercherAsync(ListeChoix.AdresseLivraison, code, ClientArticles);
+        if (l?.NumeroAdresse?.ToString() != code) return;   // n° changé pendant la lecture
+        adresseChoisie = resultat.Lignes.FirstOrDefault(a => a.Code == code) is { } adresse
+            ? LibelleAdresse(adresse) : "Pas une adresse de livraison de ce client";
+    }
+
+    // Colonnes : n°, raison sociale, rue, CP, ville, pays
+    private static string LibelleAdresse(LigneChoix a) =>
+        string.Join(" · ", new[] { a.Valeurs[1], $"{a.Valeurs[3]} {a.Valeurs[4]}".Trim() }.Where(v => v != ""));
+
+    private void ChoisirClientFacture(LigneChoix choix)
+    {
+        if (l is null) return;
+        l.CompteGeneralFacture = int.TryParse(choix.Codes[0], out var g) ? g : null;
+        l.CompteClientFacture = choix.Codes.Count > 1 && int.TryParse(choix.Codes[1], out var c) ? c : null;
     }
 
     // Article, quantité, unité, remise : la ligne est complétée (valeurs de l'article, prix proposé, montant)
