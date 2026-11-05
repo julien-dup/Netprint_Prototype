@@ -118,6 +118,29 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return read.Read() ? read.GetString(0) : null;
     }
 
+    // Fichier papier B7000F d'une sorte / sous-sorte (fenêtre B7000FR de DEV100), fournisseur 1, lot S3c-1.
+    // Garde-fou : 10 001 lignes au plus (la fenêtre en affiche 10 000).
+    public List<PapierCatalogue> LirePapiers(int societe, string sorte, string sousSorte)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = Lire(cnx, $"""
+            SELECT RPAPIE, trim(FSORTE), trim(FSSORT), trim(FBCK), trim(FEUBOB), FGRAMM, trim(FCOLOR), FLAIZE, FHAUT,
+                   FFRN1, trim(FUA1), FDA1, FPA1, trim(FCO1), FCON1, trim(FLI1), trim(FSSTOK), FEPAIS, trim(FUNEPAI), trim(FUTILD)
+            FROM {Bib}.B7000F
+            WHERE RSOC = ? AND FSORTE = ? AND FSSORT = ? AND FTAG = ' '
+            ORDER BY FGRAMM, FLAIZE, FHAUT, RPAPIE
+            FETCH FIRST 10001 ROWS ONLY
+            """, societe, sorte, sousSorte);
+        var liste = new List<PapierCatalogue>();
+        while (read.Read())
+            liste.Add(new PapierCatalogue(read.GetInt32(0), read.GetString(1), read.GetString(2), read.GetString(3), read.GetString(4),
+                read.GetInt32(5), read.GetString(6), read.GetInt32(7), read.GetInt32(8), read.GetInt32(9), read.GetString(10),
+                read.GetInt32(11), read.GetDecimal(12), read.GetString(13), read.GetInt32(14), read.GetString(15), read.GetString(16),
+                read.GetInt32(17), read.GetString(18), read.GetString(19)));
+        return liste;
+    }
+
     // Étude d'imposition (ETU010E) : null si inconnue (contrôle 2500 de DEV100, lot S3b-2)
     public EtudeDevis? LireEtude(int societe, int etude)
     {
@@ -307,7 +330,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     // ---------- Éléments D60001 (+ outils D6001C) ----------
     // Colonnes 0 à 43 : celles de Devis2017 ; 44 à 46 : DDNTR, DDNML, DDPDSP (valeurs DEV100) ;
     // 47 à 72 : colonnes jamais relues par Devis2017 ; 73 à 75 : zones des précalculs DEV100 (lot S2a) ;
-    // 76 à 78 : zones de CALNTR / SPPROP (lot S2b) ; 79 : DDHSTK (valorisation du papier, lot S2c).
+    // 76 à 78 : zones de CALNTR / SPPROP (lot S2b) ; 79 : DDHSTK (valorisation du papier, lot S2c) ;
+    // 80, 81 : DDDA, DDCO (papier, lot S3c-1).
     private string RequeteElements()
     {
         var b = Bib;
@@ -321,7 +345,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    DDBCK, DDPLI, DDDOUG, DDFOND, DDLOUH, DDFRN, DDCOMM,
                    DDOPT1, DDOPT2, DDOPT3, DDOPT4, DDOPT5, DDOPT6, DDOPT7, DDOPT8, DDOPT9,
                    DDOP10, DDOP11, DDOP12, DDOP13, DDOP14, DDOP15, DDOP16, DDOP17, DDOP18, DDOP19,
-                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK
+                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK, DDDA, DDCO
             FROM {b}.d60001 a
             LEFT OUTER JOIN {b}.d6001C b ON a.rsoc = b.rsoc AND a.rcout = b.rcout AND a.rdev = b.rdev AND a.rvers = b.rvers
                  AND a.rhypo = b.rhypo AND a.relmt = b.relmt
@@ -433,6 +457,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         element.TailleFondPerdu = read.GetDecimal(76);
         element.FraisFixesMultiplies = read.GetString(77).Trim();
         element.PapierStocke = read.GetString(79).Trim();   // AJOUT lot S2c
+        element.DateAchat = read.GetInt32(80);              // AJOUT lot S3c-1
+        element.Conditionnement = read.GetString(81).Trim();
         return element;
     }
 

@@ -100,6 +100,10 @@ internal sealed class SaisieDevisService(
         s.EnteteChange();
     }
 
+    // Fichier papier d'une sorte / sous-sorte (fenêtre du papier, lot S3c-1)
+    public Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte) =>
+        Task.Run(() => chargement.LirePapiers(s.Societe, sorte, sousSorte));
+
     // Abandon de la saisie (retour, fermeture de la page ou du circuit) : libère le verrou s'il est détenu
     public async Task LibererAsync(SessionSaisieDevis s)
     {
@@ -173,19 +177,19 @@ internal sealed class SaisieDevisService(
 
 internal sealed record ResultatHypotheseAuto(int Quantite, CleDevis? Cle, string? Erreur);
 
-// Valeurs d'origine d'un élément (celles qu'on peut modifier au lot S3a)
+// Valeurs d'origine d'un élément (celles qu'on peut modifier : lot S3a ; machine et papier : lot S3c-1)
 internal sealed record EtatElement(
     int Quantite, int ElementsIdentiques, int Poses, int Pages,
     int CouleursRecto, int CouleursVerso, int CouleursBascule, string VersoIdentique, int PlaquesDifferentes, int CouleursDifferentes,
     decimal LargeurFini, decimal HauteurFini, decimal Cote3Fini, decimal LargeurTirage, decimal HauteurTirage,
-    decimal GacheVariable, int ToursGacheFixe)
+    decimal GacheVariable, int ToursGacheFixe, string Machine, EtatPapier Papier)
 {
     public static EtatElement De(ElementDevis e) => new(
         e.Quantite, e.ElementsIdentiques, e.Poses, e.Pages,
         e.CouleursRecto, e.CouleursVerso, e.CouleursBascule, e.VersoIdentique ?? "", e.PlaquesDifferentes, e.CouleursDifferentes,
         e.formatFini?.Largeur ?? 0, e.formatFini?.Hauteur ?? 0, e.formatFini?.Cote3 ?? 0,
         e.formatTirage?.Largeur ?? 0, e.formatTirage?.Hauteur ?? 0,
-        e.GacheVariable, e.ToursGacheFixe);
+        e.GacheVariable, e.ToursGacheFixe, (e.machineImpression?.Id ?? "").Trim(), EtatPapier.De(e));
 
     // Données lues par les précalculs (PRECALC) : leur modification les fait recalculer (indicateur *IN31 de DEV100)
     public bool PrecalculsAModifier(EtatElement autre) =>
@@ -193,7 +197,9 @@ internal sealed record EtatElement(
         || CouleursBascule != autre.CouleursBascule || VersoIdentique != autre.VersoIdentique
         || PlaquesDifferentes != autre.PlaquesDifferentes || CouleursDifferentes != autre.CouleursDifferentes
         || LargeurFini != autre.LargeurFini || HauteurFini != autre.HauteurFini || Cote3Fini != autre.Cote3Fini
-        || LargeurTirage != autre.LargeurTirage || HauteurTirage != autre.HauteurTirage;
+        || LargeurTirage != autre.LargeurTirage || HauteurTirage != autre.HauteurTirage
+        || Machine != autre.Machine || Papier.Grammage != autre.Papier.Grammage || Papier.Laize != autre.Papier.Laize
+        || Papier.Hauteur != autre.Papier.Hauteur;
 }
 
 // Conditions de livraison du devis (écran 2 de DEV100, D5000F), lot S3b-1b
@@ -224,6 +230,42 @@ internal sealed record EtatLigne(decimal Nombre, decimal Temps, decimal Cadence,
 // Saisie d'un devis existant, ou saisie provisoire d'une nouvelle version / d'une copie (créée à l'enregistrement)
 internal enum ModeSaisie { Modifier, NouvelleVersion, Copie, Hypothese }
 
+// Impression d'origine d'un élément dont la machine change (lot S3c-1) : machine, rubrique et lignes d'impression,
+// détail des rubriques liées à la machine ; Restaurer = retour à l'origine (Annuler)
+internal sealed class StructureImpression
+{
+    private MachineImpression? machine;
+    private RubriqueImpression? rubrique;
+    private List<LigneFabrication> impression = [];
+    private List<(RubriqueChoisie Rubrique, LienRubriqueMachine? Lien, bool Lie, int Reduction, string? TypeReduction, List<LigneFabrication> Lignes)> rubriques = [];
+
+    public static StructureImpression De(ElementDevis e) => new()
+    {
+        machine = e.machineImpression,
+        rubrique = e.rubriqueImpression,
+        impression = [.. e.LignesImpression],
+        rubriques = [.. e.EtapesProcess.SelectMany(x => x.RubriquesChoisies)
+            .Select(x => (x, x.lienMachineUtilise, x.LieMachine, x.ReductionCadence, x.typeReductionCadence, x.LignesFabrication.ToList()))],
+    };
+
+    public void Restaurer(ElementDevis e)
+    {
+        e.machineImpression = machine;
+        e.rubriqueImpression = rubrique;
+        e.LignesImpression.Clear();
+        e.LignesImpression.AddRange(impression);
+        foreach (var (rub, lien, lie, reduction, type, lignes) in rubriques)
+        {
+            rub.lienMachineUtilise = lien;
+            rub.LieMachine = lie;
+            rub.ReductionCadence = reduction;
+            rub.typeReductionCadence = type;
+            rub.LignesFabrication.Clear();
+            rub.LignesFabrication.AddRange(lignes);
+        }
+    }
+}
+
 internal sealed class SessionSaisieDevis
 {
     private readonly ReferentielDevis referentiel;
@@ -239,6 +281,8 @@ internal sealed class SessionSaisieDevis
     private readonly EtatRecap origineRecap;           // récap : unité de vente, prix remis (lot S3b-3)
     private readonly EtatEntete origineEnteteDevis;     // valeurs de départ de la saisie (copie : valeurs par défaut du client)
     private readonly Dictionary<int, EtudeDevis?> etudes = [];
+    // Lot S3c-1 : éléments dont la machine a changé (lignes recréées) et leur impression d'origine (pour Annuler)
+    private readonly Dictionary<ElementDevis, StructureImpression> origineStructures = [];
 
     public SessionSaisieDevis(CleDevis cle, EnteteComplement entete, DevisCharge charge, ReferentielDevis referentiel,
         ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null)
@@ -535,15 +579,28 @@ internal sealed class SessionSaisieDevis
         {
             var q = r.Quantites.TryGetValue(e, out var qe) ? qe : QuantitesElement.Vide;
             var o = EtatElement.De(e);
+            var oe = origineElements.GetValueOrDefault(e);
             return new EcritureElement(e.Id, o.Quantite, o.ElementsIdentiques, o.Poses, o.Pages, o.CouleursRecto, o.CouleursVerso,
                 o.CouleursBascule, o.VersoIdentique, o.PlaquesDifferentes, o.CouleursDifferentes,
                 o.LargeurFini, o.HauteurFini, o.Cote3Fini, o.LargeurTirage, o.HauteurTirage, o.GacheVariable,
-                q.Ntr, q.Ntrg, q.Ntrm, q.Nml, q.Pdsp);
+                q.Ntr, q.Ntrg, q.Ntrm, q.Nml, q.Pdsp)
+            {
+                // Lot S3c-1 : papier et machine, écrits seulement s'ils ont changé
+                Papier = oe is not null && oe.Papier != o.Papier ? o.Papier : null,
+                Machine = oe is not null && oe.Machine != o.Machine ? o.Machine : null,
+            };
         }).ToList();
 
         var lignes = new List<EcritureLigne>();
+        var reecrites = new List<ReecritureLignes>();
         foreach (var e in MoteurDevis.TousLesElements(Devis))
         {
+            // Lot S3c-1 : machine changée, lignes recréées : toutes les lignes de l'élément sont réécrites (SPSOR de DEV100)
+            if (origineStructures.ContainsKey(e))
+            {
+                reecrites.Add(new ReecritureLignes(e.Id, LignesReecrites(e)));
+                continue;
+            }
             // Réponses : celles de la rubrique de la ligne (DDRES1 à DDRES5 sont répétées sur chaque ligne de la rubrique)
             var reponses = new Dictionary<LigneFabrication, decimal[]>();
             foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.rubrique is not null))
@@ -587,7 +644,7 @@ internal sealed class SessionSaisieDevis
             etat.TypeAdresse, etat.Fractions, etat.Espacement, etat.Facturation);
         return new EcritureDevis(pied, elements, lignes, livraisons)
         {
-            Entete = entete, LivraisonsSupprimees = supprimees,
+            Entete = entete, LivraisonsSupprimees = supprimees, LignesReecrites = reecrites,
             EnteteDevis = new EcritureEnteteDevis(EtatEntete.De(Devis), TauxCommissionPied),
             Recap = RecapDevis.Ecriture(EtatRecap.De(Devis), DateTime.Today),
         };
@@ -683,7 +740,11 @@ internal sealed class SessionSaisieDevis
             if (e.formatFini is not null) { e.formatFini.Largeur = o.LargeurFini; e.formatFini.Hauteur = o.HauteurFini; e.formatFini.Cote3 = o.Cote3Fini; }
             if (e.formatTirage is not null) { e.formatTirage.Largeur = o.LargeurTirage; e.formatTirage.Hauteur = o.HauteurTirage; }
             e.GacheVariable = o.GacheVariable; e.ToursGacheFixe = o.ToursGacheFixe;
+            if (EtatPapier.De(e) != o.Papier) o.Papier.Appliquer(e, referentiel);
         }
+        // Lot S3c-1 : machine et lignes d'origine (impression et rubriques liées à la machine)
+        foreach (var (e, st) in origineStructures) st.Restaurer(e);
+        origineStructures.Clear();
         foreach (var (l, o) in origineLignes)
         {
             l.Nombre = o.Nombre; l.TempsUnitaire = o.Temps; l.Cadence = o.Cadence; l.Quantite = o.Quantite; l.Diviseur = o.Diviseur;
@@ -697,6 +758,113 @@ internal sealed class SessionSaisieDevis
         Livraisons.Clear();
         Livraisons.AddRange(origineLivraisons.Select(l => l.Copie()));
         Recalculer();
+    }
+
+    // ---------- Papier et machine d'impression (lot S3c-1) ----------
+    public IReadOnlyList<MachineImpression> MachinesImpression => referentiel.MachinesImpression;
+    public IReadOnlyList<SousSorte> SousSortes => referentiel.SousSortes;
+    public bool ImpressionReconstituee(ElementDevis e) => origineStructures.ContainsKey(e);
+
+    // Choix fait dans la fenêtre du papier : null si appliqué (nouveau calcul), sinon le message
+    public string? ChoisirPapier(ElementDevis e, ChoixPapier choix)
+    {
+        var actuel = EtatPapier.De(e);
+        var provenance = e.support?.Provenance ?? "";
+        EtatPapier nouveau;
+        if (choix.SansPapier) nouveau = PapierMachineDevis.SansPapier(actuel);
+        else if (choix.Code is { } p) nouveau = PapierMachineDevis.PapierCode(actuel, p, provenance);
+        else if (choix.NonCode is { } n)
+        {
+            var (papier, erreur) = PapierMachineDevis.PapierNonCode(actuel, referentiel, n.Sorte, n.SousSorte, n.Grammage, n.Coloris,
+                n.Laize, n.Hauteur, n.Prix, n.Unite, provenance);
+            if (papier is null) return erreur;
+            nouveau = papier;
+        }
+        else return "Aucun papier choisi";
+        nouveau.Appliquer(e, referentiel);
+        Recalculer();
+        return null;
+    }
+
+    // Prix et unité d'achat du papier, modifiables après le choix (la page relance le calcul)
+    public void AffecterPrixPapier(ElementDevis e, decimal prix, string unite) =>
+        (EtatPapier.De(e) with { PrixAchat = prix, UniteAchat = unite.Trim().ToUpperInvariant() }).Appliquer(e, referentiel);
+
+    // Changement de machine d'impression : null si fait (impression reconstituée, nouveau calcul), sinon le message
+    public string? ChangerMachine(ElementDevis e, string code)
+    {
+        code = code.Trim();
+        if ((e.machineImpression?.Id ?? "").Trim() == code) return null;
+        var erreur = PapierMachineDevis.ControlerMachine(e, referentiel, code, out var machine, out _, out var liens);
+        if (erreur is not null) return erreur;
+        if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
+        PapierMachineDevis.ChangerMachine(e, referentiel, Charge.PerteBobine, machine!, liens);
+        // Boîtes saisies sur des lignes qui n'existent plus
+        var lignes = MoteurDevis.Lignes(e).ToHashSet();
+        boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));
+        Recalculer();
+        return null;
+    }
+
+    // Lignes d'un élément réécrites (machine changée) : ordre de DEV100 (CLASTN : séquence, type, référence), renumérotées
+    private List<EcritureLigneComplete> LignesReecrites(ElementDevis e)
+    {
+        var r = Resultat;
+        var ri = e.rubriqueImpression;
+        var lignes = new List<(LigneFabrication L, int Rubrique, string Ap, decimal[]? Reponses, int RubriqueLigne)>();
+        foreach (var l in e.LignesImpression) lignes.Add((l, 0, "I", null, l.modele?.NumeroLigne ?? 0));
+        foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
+            foreach (var l in rubc.LignesFabrication)
+                lignes.Add((l, rubc.rubrique?.Id ?? 0, rubc.rubrique is null ? "" : "P", rubc.rubrique is null ? null : rubc.Reponses, 0));
+        return lignes.Select((x, i) => (x, i))
+            .OrderBy(t => t.x.L.Sequence).ThenBy(t => t.x.L.GetTypeLigne(), StringComparer.Ordinal)
+            .ThenBy(t => ReferenceLigne(t.x.L), StringComparer.Ordinal).ThenBy(t => t.i)
+            .Select((t, rang) =>
+            {
+                var (l, rub, ap, rep, rubLigne) = t.x;
+                (decimal Machine, decimal MainOeuvre)? taux = l is LigneFabricationOperation { operationMachine: not null } ? Taux(l) : null;
+                var res = r.Lignes.GetValueOrDefault(l);
+                return new EcritureLigneComplete(l.NumeroLigne, rang + 1, l.GetTypeLigne(), ReferenceLigne(l), l.regle?.Id ?? "",
+                    l.Nombre, l.TempsUnitaire, l.Cadence, l.Quantite, l.Diviseur, rep, taux?.Machine, taux?.MainOeuvre,
+                    res?.Base, res?.Resultat, res?.ResultatMp, res?.Valeur)
+                {
+                    Rubrique = rub, Ap = ap, RubriqueLigne = rubLigne, Sequence = l.Sequence, Commentaire = l.Commentaire ?? "",
+                    TypeReponses = string.Concat(new[] { l.ReponseNombre, l.ReponseTemps, l.ReponseCadence, l.ReponseQuantite, l.ReponseDiviseur }
+                        .Select(n => n is >= 1 and <= 9 ? (char)('0' + n) : ' ')),
+                    Libelle = l switch
+                    {
+                        LigneFabricationOperation { operationMachine: { } op } => $"{op.section?.NomCourt?.Trim()} {op.Nom?.Trim()}".Trim(),
+                        LigneFabricationMatiere { matiere: { } m } => (m.Nom ?? "").Trim(),
+                        LigneFabricationSousTraitance { operationSousTraitance: { } st } => (st.Nom ?? "").Trim(),
+                        _ => "",
+                    },
+                    Atelier = l switch
+                    {
+                        LigneFabricationOperation { operationMachine: { } op } => (op.section?.Atelier ?? "").Trim(),
+                        LigneFabricationMatiere => "M",
+                        LigneFabricationSousTraitance => "S",
+                        _ => "",
+                    },
+                    TypePrix = l is LigneFabricationOperation { operationMachine: { } o2 } ? (o2.TypeFrais ?? "").Trim() : "",
+                    PrixBase = l switch
+                    {
+                        LigneFabricationOperation => (taux?.Machine ?? 0) + (taux?.MainOeuvre ?? 0),
+                        LigneFabricationMatiere m => m.PrixAchat,
+                        LigneFabricationSousTraitance s => s.PrixFixe,
+                        _ => 0,
+                    },
+                    PrixProportionnel = l is LigneFabricationSousTraitance s2 ? s2.PrixProp : 0,
+                    QuantiteProportionnelle = l is LigneFabricationSousTraitance s3 ? s3.QuantiteProp : 0,
+                    Coefficient = l is LigneFabricationMatiere m2 ? m2.Coefficient : 1,
+                    SequenceGache = ap == "I" ? ri?.SequenceGache : null,
+                    GacheProgressive = ap == "I" ? ri?.GacheVariableEtape : null,
+                };
+            }).ToList();
+    }
+
+    private static string ReferenceLigne(LigneFabrication l)
+    {
+        try { return l.GetReference(); } catch (NullReferenceException) { return ""; }
     }
 
     // ---------- Calcul ----------

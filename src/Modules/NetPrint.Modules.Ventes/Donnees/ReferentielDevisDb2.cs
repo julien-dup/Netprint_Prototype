@@ -678,7 +678,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         using var read = Lire(cnx, $"""
             SELECT a.RSECT, a.LICRO, a.LICVO, a.LICBA, LIGACH, LIGACG, LINSEQ,
                    B.LITYPL, B.LIREF, B.LIREGL, B.LINBR, B.LITPS, B.LICAD, B.LIQTE,
-                   B.LIDIV, B.LICOM, B.LINBRR, B.LITPSR, B.LICADR, B.LIQTER, B.LIDIVR, LIPGAV, trim(LICTABV), trim(LICTABF), B.LINLIG
+                   B.LIDIV, B.LICOM, B.LINBRR, B.LITPSR, B.LICADR, B.LIQTER, B.LIDIVR, LIPGAV, trim(LICTABV), trim(LICTABF), B.LINLIG,
+                   trim(LIEXPG)
             FROM {b}.c50002 a
             JOIN {b}.c50021 b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND a.licro = b.licro AND a.licvo = b.licvo AND a.licba = b.licba
             WHERE a.rsoc = ?
@@ -703,6 +704,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             rubI.GacheVariableEtape = read.GetDecimal(21);
             rubI.CodeRechercheTableauGacheVariable = read.GetString(22);
             rubI.CodeRechercheTableauGacheFixe = read.GetString(23);
+            rubI.ExpressionGacheFixe = read.GetString(25);   // lot S3c-1 (gâche fixe au changement de machine)
             var savMach = read.GetString(0);
             var savCro = read.GetString(1);
             var savCvo = read.GetString(2);
@@ -725,6 +727,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                             ligne.Quantite = read.GetDecimal(13);
                             ligne.Diviseur = read.GetDecimal(14);
                             ligne.Commentaire = read.GetString(15);
+                            ligne.NumeroLigne = read.GetInt32(24);
                             AffecterReference(r, ligne, read.GetString(7), read.GetString(8), reponseMatiere: false);
                             rubI.LignesDetail.Add(ligne);
                         }

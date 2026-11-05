@@ -857,3 +857,11 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .tableau-livraisons input.saisie-boite { width: 90px; text-align: right; }
 .tableau-livraisons td { vertical-align: top; }
 .tableau-livraisons tr.ligne-modifiee td { background: var(--jaune-clair); }
+/* Saisie des devis : papier et machine d'un élément (lot S3c-1) */
+.champ-saisie select.choix-large { width: 190px; text-align: left; }
+.champ-saisie.papier-element span { color: var(--texte); }
+.champ-saisie.papier-element button { flex: none; }
+.fenetre-papier .filtres-papier { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 8px; }
+.fenetre-papier .zone-defilement { max-height: 340px; }
+.fenetre-papier .grille-papiers tbody tr { cursor: pointer; }
+.fenetre-papier details { margin-top: 10px; }

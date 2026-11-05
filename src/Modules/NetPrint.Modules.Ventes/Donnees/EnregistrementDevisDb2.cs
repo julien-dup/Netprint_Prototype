@@ -16,7 +16,8 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // DEV100 (sous-programme SPSOR) supprime puis réécrit toutes les sous-tables du devis depuis sa mémoire. Ici, décision
 // de Julien (02/11/2026) : UPDATE ciblé des seules colonnes que la saisie peut modifier et des résultats du calcul,
 // dans D5000F, D60001 et D60002, ligne par ligne. Le reste du devis n'est pas touché ; aucune ligne n'est ajoutée ni
-// supprimée.
+// supprimée, sauf (lot S3c-1) pour un élément dont la machine d'impression a changé : ses lignes D60002 sont supprimées
+// puis réécrites comme SPSOR (lignes gardées : toutes leurs colonnes d'origine ; lignes recréées : colonnes du détail).
 //
 // Accès concurrents :
 //   - verrou applicatif PRTLCK (PLFIC = 'D5000F', PLCLE = SSSSCDDDDDVH, PLPROF = profil), convention de la doc
@@ -35,7 +36,37 @@ internal sealed record EcritureElement(
     int Element, int Quantite, int Identiques, int Poses, int Pages, int CouleursRecto, int CouleursVerso, int CouleursBascule,
     string VersoIdentique, int PlaquesDifferentes, int CouleursDifferentes,
     decimal LargeurFini, decimal HauteurFini, decimal Cote3Fini, decimal LargeurTirage, decimal HauteurTirage, decimal GacheVariable,
-    decimal Tours, decimal ToursGacheFixe, decimal ToursMillePlus, decimal Metrage, decimal PoidsPapier);
+    decimal Tours, decimal ToursGacheFixe, decimal ToursMillePlus, decimal Metrage, decimal PoidsPapier)
+{
+    public EtatPapier? Papier { get; init; }   // lot S3c-1 : zones papier, écrites si le papier a changé
+    public string? Machine { get; init; }      // lot S3c-1 : DDSECT, écrite si la machine a changé
+}
+
+// Ligne D60002 réécrite (lot S3c-1, machine changée) : Ancienne = DDLIG d'origine (0 = ligne recréée), Ligne = nouveau DDLIG
+internal sealed record EcritureLigneComplete(
+    int Ancienne, int Ligne, string Type, string Reference, string Regle,
+    decimal Nombre, decimal Temps, decimal Cadence, decimal Quantite, decimal Diviseur,
+    decimal[]? Reponses, decimal? TauxMachine, decimal? TauxMainOeuvre,
+    decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur)
+{
+    public int Rubrique { get; init; }
+    public string Ap { get; init; } = "";             // DDAP : I = impression, P = rubrique
+    public int RubriqueLigne { get; init; }           // DDRULI
+    public int Sequence { get; init; }
+    public string Commentaire { get; init; } = "";
+    public string TypeReponses { get; init; } = "";   // DDTREP
+    public string Libelle { get; init; } = "";        // DDLBRF
+    public string Atelier { get; init; } = "";        // DDATEL
+    public string TypePrix { get; init; } = "";       // DDTYPX
+    public decimal PrixBase { get; init; }            // DDPXFP
+    public decimal PrixProportionnel { get; init; }   // DDPXF
+    public decimal QuantiteProportionnelle { get; init; }   // DDQP
+    public decimal Coefficient { get; init; }         // DDCOEF
+    public int? SequenceGache { get; init; }          // DDNSEQ (impression : LINSEQ)
+    public decimal? GacheProgressive { get; init; }   // DDPGAV (impression : LIPGAV)
+}
+
+internal sealed record ReecritureLignes(int Element, IReadOnlyList<EcritureLigneComplete> Lignes);
 
 // Reponses : null pour une ligne d'impression ou hors rubrique (DDRES1 à DDRES5 inchangés).
 // TauxMachine null : ligne autre qu'une opération (DDPRMA, DDPRMO inchangés).
@@ -91,6 +122,7 @@ internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureEl
     public EcritureEnteteDevis? EnteteDevis { get; init; }
     public EcritureRecap? Recap { get; init; }               // unité de vente, prix remis, date, observation (lot S3b-3)
     public IReadOnlyList<long> LivraisonsSupprimees { get; init; } = [];
+    public IReadOnlyList<ReecritureLignes> LignesReecrites { get; init; } = [];   // lot S3c-1
 }
 
 internal enum IssueEnregistrement { Enregistre, ModifieAilleurs, VerrouPerdu, LigneIntrouvable }
@@ -181,7 +213,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
         "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA";
     private const string ColonnesElement =
         "RELMT, DDQTEE, DDIDEM, DDPOSE, DDPAGE, DDCRO, DDCVO, DDCBAS, DDVIR, DDPQDF, DDCLDF, DDLRFF, DDHAFF, DD3CFF, DDLRFT, DDHAFT, " +
-        "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP";
+        "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP, DDSECT, DDSORT, DDSSOR, DDGRAM, DDPAPI, DDPA";
     private const string ColonnesLivraison =
         "RRN(a), DEPRIO, DEBART, DEDEP, DETRSA, DEQTEL, DEPDSL, DEUNPX, DEMTP1, DEMTPM, DEPDPP";
     private const string ColonnesLigne =
@@ -323,6 +355,25 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      e.Tours, e.ToursGacheFixe, e.ToursMillePlus, e.Metrage, e.PoidsPapier, .. devis, e.Element], ct))
                 return false;
 
+        // 3 bis. Machine et papier (lot S3c-1)
+        foreach (var e in ecriture.Elements)
+        {
+            if (e.Machine is { } machine && !await ExecuterAsync(cnx, tx,
+                    $"UPDATE {b}.D60001 SET DDSECT = ? WHERE {CleDevisSql} AND RELMT = ?", [Zone(machine, 3), .. devis, e.Element], ct))
+                return false;
+            if (e.Papier is { } pa && !await ExecuterAsync(cnx, tx, $"""
+                    UPDATE {b}.D60001 SET DDSORT = ?, DDSSOR = ?, DDBCK = ?, DDFOUB = ?, DDGRAM = ?, DDCOUL = ?, DDPAPI = ?, DDLRFP = ?,
+                           DDHAFP = ?, DDEPAIS = ?, DDUNEPAI = ?, DDFRN = ?, DDUA = ?, DDDA = ?, DDPA = ?, DDCO = ?, DDCON = ?,
+                           DDCOMM = ?, DDHSTK = ?
+                    WHERE {CleDevisSql} AND RELMT = ?
+                    """,
+                    [Zone(pa.Sorte, 6), Zone(pa.SousSorte, 3), Zone(pa.Bck, 1), Zone(pa.FeuilleOuBobine, 1), pa.Grammage, Zone(pa.Coloris, 3),
+                     pa.CodePapier, pa.Laize, pa.Hauteur, (int)pa.Epaisseur, Zone(pa.UniteEpaisseur, 3), pa.Fournisseur, Zone(pa.UniteAchat, 2),
+                     pa.DateAchat, pa.PrixAchat, Zone(pa.Conditionnement, 1), pa.ConditionnementNumerique, Zone(pa.Commentaire, 25),
+                     Zone(pa.Stocke, 1), .. devis, e.Element], ct))
+                return false;
+        }
+
         // 4. Lignes : boîtes, réponses, taux et résultats
         foreach (var l in ecriture.Lignes)
         {
@@ -349,6 +400,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 return false;
         }
 
+        // 4 bis. Éléments dont la machine a changé : lignes D60002 supprimées puis réécrites (lot S3c-1)
+        foreach (var re in ecriture.LignesReecrites)
+            if (!await ReecrireLignesAsync(cnx, tx, devis, re, ct))
+                return false;
+
         // 5. Livraisons D50001 (enregistrement repéré par son n° relatif) : suppression, mise à jour, ajout
         if (livraisonsParRrn)
         {
@@ -367,6 +423,96 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                         [.. devis, .. cols.Select(c => c.Valeur)], ct);
                 if (!ok) return false;
             }
+        }
+        return true;
+    }
+
+    // Réécriture des lignes D60002 d'un élément (SPSOR de DEV100 : suppression puis écriture du tableau de l'élément).
+    // Ligne gardée : toutes ses colonnes d'origine, avec les boîtes, réponses, taux et résultats du calcul ; ligne recréée
+    // (détail de la nouvelle machine) : colonnes du détail, ordre de process et gâche de l'étape repris d'une ligne
+    // d'origine de la même rubrique, décompositions à zéro (comme DSFAB remis à blanc). false si l'élément n'a pas de ligne.
+    private async Task<bool> ReecrireLignesAsync(OdbcConnection cnx, OdbcTransaction? tx, object[] devis, ReecritureLignes re,
+        CancellationToken ct)
+    {
+        var b = Bib;
+        var colonnes = new List<(string Nom, bool Texte)>();
+        var anciennes = new List<Dictionary<string, object?>>();
+        await using (var cmd = Commande(cnx, tx, $"SELECT * FROM {b}.D60002 WHERE {CleDevisSql} AND RELMT = ? ORDER BY DDLIG", [.. devis, re.Element]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+        {
+            for (var i = 0; i < rd.FieldCount; i++) colonnes.Add((rd.GetName(i).Trim().ToUpperInvariant(), rd.GetFieldType(i) == typeof(string)));
+            while (await rd.ReadAsync(ct))
+            {
+                var ligne = new Dictionary<string, object?>(StringComparer.Ordinal);
+                for (var i = 0; i < rd.FieldCount; i++) ligne[colonnes[i].Nom] = rd.IsDBNull(i) ? null : rd.GetValue(i);
+                anciennes.Add(ligne);
+            }
+        }
+        if (anciennes.Count == 0) return false;
+        var parNumero = anciennes.ToDictionary(x => Convert.ToInt32(x["DDLIG"], CultureInfo.InvariantCulture));
+
+        await using (var cmd = Commande(cnx, tx, $"DELETE FROM {b}.D60002 WHERE {CleDevisSql} AND RELMT = ?", [.. devis, re.Element]))
+            if (await cmd.ExecuteNonQueryAsync(ct) != anciennes.Count) return false;
+
+        var sql = $"INSERT INTO {b}.D60002 ({string.Join(", ", colonnes.Select(c => c.Nom))}) VALUES ({string.Join(", ", colonnes.Select(_ => "?"))})";
+        foreach (var l in re.Lignes)
+        {
+            Dictionary<string, object?> v;
+            if (l.Ancienne > 0 && parNumero.TryGetValue(l.Ancienne, out var origine))
+                v = new Dictionary<string, object?>(origine, StringComparer.Ordinal);
+            else
+            {
+                v = colonnes.ToDictionary(c => c.Nom, c => c.Texte ? (object?)" " : 0m, StringComparer.Ordinal);
+                // Clé du devis et de l'élément : celles d'une ligne d'origine
+                foreach (var cle in new[] { "RSOC", "RCOUT", "RDEV", "RVERS", "RHYPO", "RELMT" }) v[cle] = anciennes[0][cle];
+                // Étape (ordre de process) et gâche de l'étape : d'une ligne d'origine de la même rubrique
+                var modele = anciennes.FirstOrDefault(x => Convert.ToInt32(x["DDRUBF"], CultureInfo.InvariantCulture) == l.Rubrique
+                                                            && Convert.ToString(x["DDAP"], CultureInfo.InvariantCulture)?.Trim() == l.Ap);
+                if (modele is not null)
+                    foreach (var c in new[] { "DDORDP", "DDPGAV", "DDNSEQ", "DDPERF", "DDPERV" }) v[c] = modele[c];
+                v["DDTYPL"] = Zone(l.Type, 1);
+                v["DDREF"] = Zone(l.Reference, 6);
+                v["DDREGL"] = Zone(l.Regle, 2);
+                v["DDCOMF"] = Zone(l.Commentaire, 10);
+                v["DDAP"] = Zone(l.Ap, 1);
+                v["DDPXFP"] = l.PrixBase;
+                v["DDTYPX"] = Zone(l.TypePrix, 1);
+                v["DDPXF"] = l.PrixProportionnel;
+                v["DDQP"] = l.QuantiteProportionnelle;
+                v["DDLBRF"] = Zone(l.Libelle, 30);
+                v["DDSEQ"] = l.Sequence;
+                v["DDCOEF"] = l.Coefficient;
+                v["DDATEL"] = Zone(l.Atelier, 1);
+                v["DDMDIF"] = " ";
+                v["DDRULI"] = l.RubriqueLigne;
+                v["DDRUBF"] = l.Rubrique;
+                v["DDTREP"] = l.TypeReponses.Trim() == "" ? " " : l.TypeReponses;
+                if (l.SequenceGache is { } sg) v["DDNSEQ"] = sg;
+                if (l.GacheProgressive is { } gp) v["DDPGAV"] = gp;
+            }
+            v["DDLIG"] = l.Ligne;
+            v["DDNBR"] = l.Nombre;
+            v["DDTPS"] = l.Temps;
+            v["DDCADH"] = l.Cadence;
+            v["DDQTED"] = l.Quantite;
+            v["DDDIV"] = l.Diviseur;
+            if (l.Reponses is { } rp)
+            {
+                v["DDRES1"] = rp[0]; v["DDRES2"] = rp[1]; v["DDRES3"] = rp[2]; v["DDRES4"] = rp[3]; v["DDRES5"] = rp[4];
+            }
+            if (l.TauxMachine is not null)
+            {
+                v["DDPRMA"] = l.TauxMachine;
+                v["DDPRMO"] = l.TauxMainOeuvre;
+            }
+            if (l.Resultat is not null)
+            {
+                v["DDBASE"] = l.Base;
+                v["DDRSQT"] = l.Resultat;
+                v["DDRSMP"] = l.ResultatMp;
+                v["DDVALO"] = l.Valeur;
+            }
+            if (!await ExecuterAsync(cnx, tx, sql, [.. colonnes.Select(c => v.GetValueOrDefault(c.Nom))], ct)) return false;
         }
         return true;
     }

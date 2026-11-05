@@ -177,6 +177,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public int GacheFixeInitiale { get; set; }
         public int GacheFixeParGroupe { get; set; }
+        public String ExpressionGacheFixe { get; set; }   // LIEXPG : 2 = par pose, 3 = au mille (MULGACFIX) — AJOUT lot S3c-1
 
         public int SequenceGache { get; set; }
         
@@ -209,6 +210,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public int ReponseDiviseur { get; set; }
 
         public String Commentaire { get; set; }
+
+        public int NumeroLigne { get; set; }   // LINLIG du détail d'impression C50021 (DDRULI) — AJOUT lot S3c-1
 
         public override String ToString()
         {
