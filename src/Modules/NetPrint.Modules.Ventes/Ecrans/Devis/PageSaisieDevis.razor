@@ -146,7 +146,7 @@
                     <legend>Quantités</legend>
                     @Champ("Quantité de l'élément", e.Quantite, oe.Quantite, v => e.Quantite = (int)v, "0 = quantité du devis")
                     @Champ("Éléments identiques", e.ElementsIdentiques, oe.ElementsIdentiques, v => e.ElementsIdentiques = (int)v)
-                    @Champ("Poses", e.Poses, oe.Poses, v => e.Poses = (int)v)
+                    @Champ("Poses", e.Poses, oe.Poses, v => e.Poses = (int)v, "0 = poses calculées par l'imposition")
                     @Champ("Pages", e.Pages, oe.Pages, v => e.Pages = (int)v)
                 </fieldset>
                 <fieldset>
@@ -198,9 +198,22 @@
                     }
                     @if (e.formatTirage is not null)
                     {
-                        @Champ("Tirage : largeur", e.formatTirage.Largeur, oe.LargeurTirage, v => e.formatTirage.Largeur = v)
+                        @Champ("Tirage : largeur", e.formatTirage.Largeur, oe.LargeurTirage, v => e.formatTirage.Largeur = v, "0 = format de tirage calculé par l'imposition")
                         @Champ("Tirage : hauteur", e.formatTirage.Hauteur, oe.HauteurTirage, v => e.formatTirage.Hauteur = v)
                     }
+                    @if (e.formatOuvert is not null)
+                    {
+                        @Champ("Ouvert : largeur", e.formatOuvert.Largeur, oe.Imposition.LargeurOuvert, v => e.formatOuvert.Largeur = v, "Format ouvert (produit plat) ; format fini sinon")
+                        @Champ("Ouvert : hauteur", e.formatOuvert.Hauteur, oe.Imposition.HauteurOuvert, v => e.formatOuvert.Hauteur = v)
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend>Imposition</legend>
+                    <p class="aide">@TexteImposition(e)</p>
+                    @Champ("Feuilles au format de tirage", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Refente : feuilles au format de tirage dans une feuille de papier")
+                    @Champ("Bord de feuille", e.BordFeuille, oe.Imposition.BordFeuille, v => e.BordFeuille = (int)v, "Les trois contraintes à 0 = celles de la machine")
+                    @Champ("Prise de pince", e.PrisePince, oe.Imposition.PrisePince, v => e.PrisePince = (int)v)
+                    @Champ("Fin de pression", e.FinPression, oe.Imposition.FinPression, v => e.FinPression = (int)v)
                 </fieldset>
                 <fieldset>
                     <legend>Gâche</legend>
@@ -1142,6 +1155,19 @@
     };
 
     private static string ValeurInconnue(string v) => string.IsNullOrEmpty(v) ? "—" : $"{v} (inconnu)";
+
+    // Lot S3c-7 : poses en largeur × hauteur, sens et bascule calculés par l'imposition
+    private static string TexteImposition(ElementDevis e)
+    {
+        var sens = (e.SensPoses ?? "").Trim() switch
+        {
+            "L" => "largeur ouverte dans la largeur de tirage",
+            "H" => "largeur ouverte dans la hauteur de tirage",
+            _ => "placement non calculé",
+        };
+        var bascule = (e.TypeBascule ?? "").Trim() is { Length: > 0 } tb ? $" · bascule {tb}" : "";
+        return $"Poses {e.NbPoseLargeur} × {e.NbPoseHauteur} ({sens}){bascule}";
+    }
 
     private void ChangerVersoIdentique(ElementDevis e, string? valeur)
     {

@@ -177,6 +177,10 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         // AJOUT prototype (lot S2b) : zones lues par CALNTR / SPPROP de DEV100
         public decimal TailleFondPerdu { get; set; }  // DDTFON
         public String FraisFixesMultiplies { get; set; }  // DDFFXX (« N » = frais fixes non multipliés par les éléments identiques)
+        public String TypeBascule { get; set; }  // DDTYBA (1 ou 2) — AJOUT lot S3c-7 (imposition)
+        public int BordFeuille { get; set; }  // DDBOFL
+        public int PrisePince { get; set; }  // DDPRPI
+        public int FinPression { get; set; }  // DDFIPR
         public String PapierStocke { get; set; }  // DDHSTK (« O » = papier pris en stock : valorisé sans gâche) — AJOUT lot S2c
         public String Option1 { get; set; }  // DDOPT1
         public String Option2 { get; set; }  // DDOPT2

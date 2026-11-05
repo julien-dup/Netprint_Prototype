@@ -77,6 +77,9 @@ internal sealed class SaisieDevisService(
                 EnCommande = mode == ModeSaisie.Modifier && enCommande,
                 SansLivraison = mode == ModeSaisie.Modifier && cle.TypeCout == "C" && livraisons == 0,
             };
+            // Lot S3c-7 : papiers des sortes des éléments, pour l'imposition
+            foreach (var (so, ss) in session.SortesPapier)
+                session.NoterPapiers(so, ss, await Task.Run(() => chargement.LirePapiers(u.Societe, so, ss), ct));
             // N° d'étude : contrôlé comme DEV100 (2500), même s'il n'est pas modifié
             if (charge.Devis.etude != 0)
             {
@@ -101,8 +104,13 @@ internal sealed class SaisieDevisService(
     }
 
     // Fichier papier d'une sorte / sous-sorte (fenêtre du papier, lot S3c-1)
-    public Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte) =>
-        Task.Run(() => chargement.LirePapiers(s.Societe, sorte, sousSorte));
+    // Lot S3c-7 : gardé dans la session pour l'imposition (recherche du papier le plus adéquat, SPRCPA)
+    public async Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte)
+    {
+        var liste = await Task.Run(() => chargement.LirePapiers(s.Societe, sorte, sousSorte));
+        s.NoterPapiers(sorte, sousSorte, liste);
+        return liste;
+    }
 
     // Abandon de la saisie (retour, fermeture de la page ou du circuit) : libère le verrou s'il est détenu
     public async Task LibererAsync(SessionSaisieDevis s)
@@ -203,7 +211,12 @@ internal sealed record EtatElement(
         e.formatFini?.Largeur ?? 0, e.formatFini?.Hauteur ?? 0, e.formatFini?.Cote3 ?? 0,
         e.formatTirage?.Largeur ?? 0, e.formatTirage?.Hauteur ?? 0,
         e.GacheVariable, e.ToursGacheFixe,
-        e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim(), EtatPapier.De(e));
+        e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim(), EtatPapier.De(e))
+    {
+        Imposition = ImpositionDevis.Zones(e),
+    };
+
+    public ZonesImposition Imposition { get; init; } = new();   // lot S3c-7
 
     // Données lues par les précalculs (PRECALC) : leur modification les fait recalculer (indicateur *IN31 de DEV100)
     public bool PrecalculsAModifier(EtatElement autre) =>
@@ -313,6 +326,10 @@ internal sealed class SessionSaisieDevis
     // Lot S3c-4 : couleurs et données de cadence au dernier calcul (SPMODR), erreurs d'impression (9010, 44)
     private readonly Dictionary<ElementDevis, (int[] Couleurs, object Cadence, int Identiques)> etatsImpression = [];
     private readonly Dictionary<ElementDevis, string> erreursImpression = [];
+    // Lot S3c-7 : imposition (E4 = zones au dernier contrôle réussi), dernier essai refusé, papiers par sorte
+    private readonly Dictionary<ElementDevis, ZonesImposition> etatsImposition = [];
+    private readonly Dictionary<ElementDevis, (ZonesImposition Zones, string Message)> erreursImposition = [];
+    private readonly Dictionary<(string, string), IReadOnlyList<PapierCatalogue>> papiersSorte = [];
     private (int Quantite, decimal Gache) enteteCadence;
     private bool hypotheseAuto;
     // Lot S3c-3 : éléments à l'ouverture (dans l'ordre), copies (→ n° de l'élément enregistré recopié), désignations,
@@ -645,6 +662,9 @@ internal sealed class SessionSaisieDevis
                 Papier = copie || oe is not null && oe.Papier != o.Papier ? o.Papier : null,
                 Machine = copie || oe is not null && oe.Machine != o.Machine ? o.Machine : null,
                 Designation = copie || DesignationModifiee(e) ? e.Designation ?? "" : null,
+                // Lot S3c-7 : zones de l'imposition écrites si changées (toujours pour une copie)
+                Imposition = copie || oe is not null && ImpositionEcrite(oe.Imposition) != ImpositionEcrite(o.Imposition)
+                    ? ImpositionEcrite(o.Imposition) : null,
             };
         }).ToList();
 
@@ -829,6 +849,7 @@ internal sealed class SessionSaisieDevis
             if (e.formatTirage is not null) { e.formatTirage.Largeur = o.LargeurTirage; e.formatTirage.Hauteur = o.HauteurTirage; }
             e.GacheVariable = o.GacheVariable; e.ToursGacheFixe = o.ToursGacheFixe;
             if (EtatPapier.De(e) != o.Papier) o.Papier.Appliquer(e, referentiel);
+            ImpositionDevis.Appliquer(o.Imposition, e);   // lot S3c-7
         }
         // Lot S3c-1 : machine et lignes d'origine (impression et rubriques liées à la machine)
         foreach (var (e, st) in origineStructures) st.Restaurer(e);
@@ -907,7 +928,10 @@ internal sealed class SessionSaisieDevis
     {
         etatsImpression.Clear();
         erreursImpression.Clear();
+        etatsImposition.Clear();
+        erreursImposition.Clear();
         foreach (var e in Devis.Elements) etatsImpression[e] = EtatImpression(e);
+        foreach (var e in Devis.Elements) etatsImposition[e] = ImpositionDevis.Zones(e);
         enteteCadence = (Devis.Quantite, Devis.GacheVariable);
     }
 
@@ -962,9 +986,49 @@ internal sealed class SessionSaisieDevis
         }
     }
 
-    // Erreur d'impression d'un élément : couleurs refusées (9010, 44) ou formats hors de la machine (SPMACH), bloquante
+    // ---------- Imposition (lot S3c-7, SPCTR4 / SPIMPF de DEV100) ----------
+    private static EcritureImposition ImpositionEcrite(ZonesImposition z) => new(z.PosesLargeur, z.PosesHauteur, z.Sens,
+        z.TypeBascule, z.NbFeuilles, z.LargeurOuvert, z.HauteurOuvert, z.BordFeuille, z.PrisePince, z.FinPression);
+
+    internal void NoterPapiers(string sorte, string sousSorte, IReadOnlyList<PapierCatalogue> papiers) =>
+        papiersSorte[(sorte.Trim(), sousSorte.Trim())] = papiers;
+
+    internal IReadOnlyList<(string Sorte, string SousSorte)> SortesPapier =>
+        [.. Devis.Elements.Select(x => ((x.Sorte ?? "").Trim(), (x.SousSorte ?? "").Trim()))
+            .Where(x => x.Item1 is not ("" or "*") && !papiersSorte.ContainsKey(x)).Distinct()];
+
+    private IReadOnlyList<PapierCatalogue> PapiersSorte(string sorte, string sousSorte) =>
+        papiersSorte.GetValueOrDefault((sorte, sousSorte)) ?? [];
+
+    // Imposition refaite quand une zone lue par l'imposition a changé depuis le dernier contrôle (comme l'entrée de
+    // l'écran 4 de DEV100) ; un élément refusé garde son message jusqu'à la prochaine modification de ses zones.
+    private void Imposer()
+    {
+        foreach (var e in Devis.Elements.Where(x => x.Id < 31))
+        {
+            var zones = ImpositionDevis.Zones(e);
+            if (!etatsImposition.TryGetValue(e, out var avant)) { etatsImposition[e] = zones; continue; }
+            if (zones == avant) { erreursImposition.Remove(e); continue; }
+            if (erreursImposition.TryGetValue(e, out var refus) && refus.Zones == zones) continue;
+            var resultat = ImpositionDevis.Imposer(zones, avant, ImpositionDevis.Contexte(e, PapiersSorte));
+            ImpositionDevis.Appliquer(zones, e);
+            // Papier codé trouvé : fiche reprise (prix, fournisseur…), comme SPRPAP
+            if (resultat.Papier is { } p)
+                PapierMachineDevis.PapierCode(EtatPapier.De(e), p, e.support?.Provenance ?? "").Appliquer(e, referentiel);
+            if (resultat.Ok)
+            {
+                erreursImposition.Remove(e);
+                etatsImposition[e] = ImpositionDevis.Zones(e);
+            }
+            else erreursImposition[e] = (ImpositionDevis.Zones(e), resultat.Message!);
+        }
+    }
+
+    // Erreur d'impression d'un élément : couleurs refusées (9010, 44) ou formats hors de la machine (SPMACH), bloquante ;
+    // lot S3c-7 : imposition refusée
     public string? ErreurImpression(ElementDevis e) =>
-        erreursImpression.TryGetValue(e, out var m) ? m
+        erreursImposition.TryGetValue(e, out var mi) ? mi.Message
+        : erreursImpression.TryGetValue(e, out var m) ? m
         : e.SansImpression ? null
         : ImpressionDevis.ControlerFormats(e, e.machineImpression);
 
@@ -1179,6 +1243,7 @@ internal sealed class SessionSaisieDevis
     // ---------- Calcul ----------
     public void Recalculer()
     {
+        Imposer();
         ReconstituerImpression();
         // Zones de l'en-tête lues par les précalculs (format fini, cahiers, carbones, liasses) : précalculs de tous les éléments
         var precalculsEntete = EtatEntete.De(Devis).PrecalculsAModifier(sourceEnteteDevis);

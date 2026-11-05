@@ -36,6 +36,10 @@ internal static class ElementsDevis
         c.PapierStocke = source.PapierStocke;
         c.DateAchat = source.DateAchat;
         c.Conditionnement = source.Conditionnement;
+        c.TypeBascule = source.TypeBascule;       // lot S3c-7
+        c.BordFeuille = source.BordFeuille;
+        c.PrisePince = source.PrisePince;
+        c.FinPression = source.FinPression;
         c.TexteLibre = CopierTexte(source.TexteLibre);
         CompleterLignes(source.LignesImpression, c.LignesImpression);
         if (source.EtapesProcess.Count != c.EtapesProcess.Count) throw new InvalidOperationException("Copie de l'élément : étapes différentes");

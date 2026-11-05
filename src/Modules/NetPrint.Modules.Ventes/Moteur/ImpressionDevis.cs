@@ -15,8 +15,8 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //   - SPDFAB : réductions des rubriques liées (P perte en tours, R % en cumul, S % limite, L limite en tours) ;
 //   - SPMACH : contrôle des formats de la machine (420, 421, 41) et du nombre de passages (44).
 //   - lot S3c-5 : CALPAS (nombre de passages : lignes de roulage sans nombre au modèle, choix de la rubrique « > »).
-// Écarts connus : formats en pouces non convertis ; le format de tirage n'est pas recalculé (format maxi pour une
-// feuille sans format, développement pour une roto fixe : seulement pour le contrôle).
+// Écarts connus : formats en pouces non convertis. Lot S3c-7 : format de tirage et poses calculés par l'imposition
+// (ImpositionDevis) ; ici, contrôle seul.
 // =====================================================================
 public static class ImpressionDevis
 {
