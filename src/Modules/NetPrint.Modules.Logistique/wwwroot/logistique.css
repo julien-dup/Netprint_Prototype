@@ -38,6 +38,9 @@
 .lignes-saisie-bl td { vertical-align: middle; }
 .lignes-saisie-bl .designations-bl { display: flex; flex-direction: column; gap: 2px; }
 .lignes-saisie-bl .designations-bl input { width: 36ch; font-style: normal; }
+.lignes-en-plus td { vertical-align: middle; }
+.lignes-en-plus input.designation-en-plus { width: 36ch; }
+.lignes-en-plus input.indice { width: 44px; }
 .lignes-saisie-bl button.reparti { color: #15803d; }
 .lignes-saisie-bl button.a-repartir { color: var(--orange); }
 .repartition-lots h3 { margin: 0; }

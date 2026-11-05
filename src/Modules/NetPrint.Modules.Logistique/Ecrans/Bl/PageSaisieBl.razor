@@ -266,6 +266,59 @@
             </table>
         </section>
 
+        @* Éléments à facturer en plus (EXP011) : la fenêtre F10 de l'écran EXP010 *@
+        <section class="carte en-plus-bl">
+            <div class="titre-element">
+                <h3>Éléments à facturer en plus</h3>
+                <span class="discret">port, frais, prestations… facturés avec ce dossier, sans sortie de stock</span>
+                <span class="espace"></span>
+                <button type="button" disabled="@occupe" @onclick="AjouterEnPlusAsync">➕ Ajouter une ligne</button>
+            </div>
+            @if (s.EnPlus.Count > 0)
+            {
+                <table class="grille grille-fiche lignes-en-plus">
+                    <thead>
+                        <tr><th>Code ligne</th><th>Article</th><th>Ind.</th><th class="nombre">Quantité</th><th>Désignation</th><th>Unité</th>
+                            <th class="nombre">Prix unitaire</th><th class="nombre">Tx com.</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var x in s.EnPlus)
+                        {
+                            <tr>
+                                <td>
+                                    <select @bind="x.CodeLigne" aria-label="Code ligne">
+                                        <option value=""></option>
+                                        @foreach (var cl in CodesEnPlus(x)) {<option value="@cl.Code">@cl.Code · @cl.Libelle</option>}
+                                    </select>
+                                </td>
+                                <td>
+                                    <div class="ligne-champs">
+                                        <input class="court" maxlength="15" aria-label="Article" @bind="x.Article" />
+                                        <BoutonRecherche Liste="ListeChoix.Article" Parent="@($"{s.CompteGeneral} {s.CompteClient}")" Titre="Rechercher l'article"
+                                                         OnChoix="l => ChoisirArticleEnPlus(x, l)" />
+                                    </div>
+                                </td>
+                                <td><input class="indice" maxlength="2" aria-label="Indice" @bind="x.Indice" /></td>
+                                <td class="nombre"><input type="number" class="num7" min="0" aria-label="Quantité" @bind="x.Quantite" /></td>
+                                <td><input maxlength="40" class="designation-en-plus" aria-label="Désignation" @bind="x.Designation" /></td>
+                                <td>
+                                    <select @bind="x.Unite" aria-label="Unité">
+                                        <option value=""></option>
+                                        @foreach (var u in UnitesEnPlus(x)) {<option value="@u.Code">@u.Code · @u.Libelle</option>}
+                                    </select>
+                                </td>
+                                <td class="nombre"><input type="number" class="num7" step="0.01" aria-label="Prix unitaire" @bind="x.PrixUnitaire" /></td>
+                                <td class="nombre"><input type="number" class="num3" step="0.01" min="0" max="99.99" aria-label="Taux de commission" @bind="x.TauxCommission" /></td>
+                                <td><button type="button" class="bouton-icone" title="Retirer la ligne" @onclick="() => s.EnPlus.Remove(x)">🗑</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="legende">Code ligne vide : code de vente du dossier. Vente : article non stocké (999999999999999 = divers), unité, quantité et prix ;
+                    port : prix seul ; texte : code ligne 9, désignation seule. « Contrôler » vérifie les lignes.</p>
+            }
+        </section>
+
         @if (ligneLots is { } ll)
         {
             <section class="carte repartition-lots">
@@ -365,6 +418,7 @@
             {
                 saisie = await Saisies.OuvrirElementAsync(NumeroBl, Element);
                 textePied = string.Join(Environment.NewLine, saisie.TextePied);
+                if (saisie.EnPlus.Count > 0) await ChargerReferentielsEnPlusAsync();
             });
     }
 
@@ -404,6 +458,51 @@
             <input maxlength="40" aria-label="Désignation, 3e ligne" @bind="l.Designation3" />
         </div>
     };
+
+    // ---------- Éléments à facturer en plus : codes lignes et unités lus à la première ligne ----------
+    private ReferentielsEnPlus? referentielsEnPlus;
+
+    private async Task ChargerReferentielsEnPlusAsync()
+    {
+        if (referentielsEnPlus is not null) return;
+        try
+        {
+            referentielsEnPlus = await Saisies.ReferentielsEnPlusAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des codes lignes impossible : {ex.Message}");
+        }
+    }
+
+    private async Task AjouterEnPlusAsync()
+    {
+        if (saisie is null) return;
+        await ChargerReferentielsEnPlusAsync();
+        saisie.EnPlus.Add(new ElementEnPlus { CodeLigne = saisie.CodeVente.Trim() });
+    }
+
+    // Codes proposés : tous sauf les remises (refusées), et le code de la ligne s'il n'est plus dans la liste
+    private IEnumerable<CodeLigneFacture> CodesEnPlus(ElementEnPlus x)
+    {
+        var codes = (referentielsEnPlus?.CodesLigne ?? []).Where(c => c.Type != "R").ToList();
+        if (x.CodeLigne != "" && codes.All(c => c.Code != x.CodeLigne)) codes.Insert(0, new(x.CodeLigne, "", "code inconnu"));
+        return codes;
+    }
+
+    private IEnumerable<UniteVente> UnitesEnPlus(ElementEnPlus x)
+    {
+        var unites = (referentielsEnPlus?.Unites ?? []).ToList();
+        if (x.Unite != "" && unites.All(u => u.Code != x.Unite)) unites.Insert(0, new(x.Unite, "unité inconnue"));
+        return unites;
+    }
+
+    private static void ChoisirArticleEnPlus(ElementEnPlus x, LigneChoix l)
+    {
+        x.Article = l.Code;
+        x.Indice = l.Codes.Count > 1 ? l.Codes[1] : "";
+        if (l.Valeurs.Count > 2 && string.IsNullOrWhiteSpace(x.Designation)) x.Designation = l.Valeurs[2];
+    }
 
     // Libellés des recherches, affichés après un choix (effacés si le code est retapé)
     private string? nomTransporteur, nomRepresentant, nomClientFacture;

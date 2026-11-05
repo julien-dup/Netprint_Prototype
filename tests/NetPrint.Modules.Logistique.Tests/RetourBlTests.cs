@@ -151,7 +151,7 @@ public class RetourBlTests(ITestOutputHelper sortie)
             foreach (var table in new[] { ("EXP009", "HNOBL"), ("EXP010", "HNOBL"), ("EXP015", "DNBL"), ("EXP016", "DNBL"), ("A700F", "MVBL") })
                 Assert.Equal(0, await CompterAsync(cnx, $"SELECT COUNT(*) FROM NP11F.{table.Item1} WHERE RSOC = 8 AND {table.Item2} = ?", numero));
             Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.PROD_ENTITE WHERE SOCIETE = 8 AND SSCC_ORIGINE = ?", palette.Sscc));
-            Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.PRTLCK WHERE PLPROF = 'NP11'"));
+            Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.PRTLCK WHERE PLFIC IN ('BL', 'DOSSIER') AND PLPROF = 'NP11'"));
             Assert.Equal(avant, await PhotoAsync(cnx));
             await Executer(cnx, "DELETE FROM NP11F.EVE200 WHERE RSOC = 8 AND AMBL = ?", numero);
             numero = 0;

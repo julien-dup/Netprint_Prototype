@@ -19,7 +19,7 @@ internal sealed record LigneEcriteBl(
 // Soldes : lignes de commande soldées sans être livrées (quantité 0, « soldé » coché)
 internal sealed record BlAEcrire(
     SaisieBl Saisie, DossierBl Dossier, ParametresBl Parametres, string TypeBl, IReadOnlyList<LigneEcriteBl> Lignes, int Poids, int Colis,
-    IReadOnlyList<int> Soldes, bool DepassementAccepte);
+    IReadOnlyList<int> Soldes, bool DepassementAccepte, IReadOnlyList<ElementEnPlus>? EnPlus = null);
 
 internal sealed partial class SaisieBlDb2
 {
@@ -102,6 +102,7 @@ internal sealed partial class SaisieBlDb2
                     }
                     await EcrireTextePiedAsync(cnx, tx, societe, numero, s.TextePied, ct);
                     await EcrireLignesAsync(cnx, tx, societe, profil, numero, element, bl, ct);
+                    await EcrireEnPlusAsync(cnx, tx, societe, numero, element, bl.EnPlus ?? [], ct);
                     await MettreAJourCommandeAsync(cnx, tx, societe, profil, numero, bl, ct, soldeAvant);
                     await RecalculerTotauxAsync(cnx, tx, societe, numero, ct);
                     await ImputerPortAsync(cnx, tx, societe, numero, bl.Parametres.CalculPort, ct);

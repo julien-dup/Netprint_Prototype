@@ -139,6 +139,7 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             Representant = d.Representant, ReferenceCommande = d.ReferenceCommande, DateCommande = d.DateCommande,
             Facturable = !(d.Type == "4" && d.Facturation is "2" or "3"),
             FacturationAutomatique = d.FacturationAuto != "" ? d.FacturationAuto == "O" : d.OptionFacturationClient is [>= '1' and <= '8'],
+            CodeVente = d.CodeVente,
         };
         s.TypeLivraison = s.TypePort == "E" ? "" : p.TypeLivraisonDefaut;
         if (s.TypePort == "E") s.Transporteur = 0;
@@ -201,7 +202,25 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             ReglesSaisieBl.Coliser(ligne);
             s.Lignes.Add(ligne);
         }
+        s.EnPlus = await donnees.EnPlusAsync(u.Societe, numeroBl, element, ct);
         return s;
+    }
+
+    public async Task<ReferentielsEnPlus> ReferentielsEnPlusAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.ReferentielsEnPlusAsync(u.Societe, ct);
+    }
+
+    // Éléments à facturer en plus : normalisés (lignes vides retirées, code de vente du dossier par défaut) puis contrôlés
+    private async Task<List<string>> ControlerEnPlusAsync(int societe, SaisieBl s, DossierBl d, CancellationToken ct)
+    {
+        s.EnPlus = ReglesEnPlus.Normaliser(s.EnPlus ?? [], d.CodeVente);
+        if (s.EnPlus.Count == 0) return [];
+        var referentiels = await donnees.ReferentielsEnPlusAsync(societe, ct);
+        var codes = referentiels.CodesLigne.ToDictionary(c => c.Code);
+        var articles = await donnees.ArticlesEnPlusAsync(societe, ReglesEnPlus.ArticlesALire(s.EnPlus, codes), ct);
+        return ReglesEnPlus.Controler(s.EnPlus, codes, referentiels.Unites.Select(u => u.Code).ToHashSet(), articles);
     }
 
     public async Task<IReadOnlyList<PositionStock>> PositionsAsync(SaisieBl saisie, LigneSaisieBl ligne, CancellationToken ct = default)
@@ -245,6 +264,9 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
         var (d, p) = await DossierControleAsync(societe, s.Dossier, s.Cle, ct);
         foreach (var l in s.Lignes) ReglesSaisieBl.Coliser(l);
         var (erreurs, avertissements) = ReglesSaisieBl.Controler(s);
+        erreurs.AddRange(await ControlerEnPlusAsync(societe, s, d, ct));
+        if (s.EnPlus.Count > 0 && !s.Facturable)
+            avertissements.Add("Élément non facturable : les éléments à facturer en plus ne seront pas facturés.");
 
         // Date d'expédition : période de stock ouverte ou mois suivant, pour chaque type de stock du BL ; pas d'inventaire
         foreach (var typeStock in s.Lignes.Where(l => l.GereEnStock && l.Quantite > 0).Select(l => l.TypeStock).Distinct())
@@ -345,7 +367,7 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
         }
         var soldes = saisie.Lignes.Where(l => !l.Texte && l.Quantite == 0 && l.Solder && l.NumeroLigneCommande > 0)
             .Select(l => l.NumeroLigneCommande).ToList();
-        var bl = new BlAEcrire(saisie, d, p, d.Type == "3" ? "3" : "2", lignes, c.Poids, c.Colis, soldes, depassementAccepte);
+        var bl = new BlAEcrire(saisie, d, p, d.Type == "3" ? "3" : "2", lignes, c.Poids, c.Colis, soldes, depassementAccepte, saisie.EnPlus);
         return await donnees.EnregistrerAsync(u.Societe, u.Profil, bl, ct);
     }
 }

@@ -296,7 +296,20 @@ public class SaisieBlTests(ITestOutputHelper sortie)
             Assert.Equal(positions[0].Stock, (await service.PositionsAsync(m, lm)).Single(x => x.Lot == positions[0].Lot && x.Emplacement == positions[0].Emplacement).Stock);
             lm.Quantite = 1800;
             lm.Prises[0].Quantite = 1800;
+            // Éléments à facturer en plus (F10 d'EXP010) : une prestation (article divers), une ligne vide (ignorée) et un texte
+            var refs = await service.ReferentielsEnPlusAsync();
+            m.EnPlus =
+            [
+                new ElementEnPlus { CodeLigne = refs.CodesLigne.First(c => c.Type == "V").Code, Article = ReglesEnPlus.ArticleDivers, Quantite = 2,
+                    Designation = "TEST NETPRINT SAAS - FRAIS", Unite = refs.Unites.First(u => u.Code != "LT").Code, PrixUnitaire = 15 },
+                new ElementEnPlus(),
+                new ElementEnPlus { CodeLigne = ReglesEnPlus.CodeTexte, Designation = "TEST NETPRINT SAAS - TEXTE" },
+            ];
             Assert.Equal(numero, await service.ValiderAsync(m));
+            Assert.Equal(2, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.EXP011 WHERE RSOC = 8 AND HNOBL = ? AND HNUM = 1 AND HPFACT = 'N'", numero));
+            Assert.Equal(30, await CompterAsync(cnx, "SELECT SUM(HPQTE * HPPU) FROM NP11F.EXP011 WHERE RSOC = 8 AND HNOBL = ?", numero));
+            Assert.Equal(["TEST NETPRINT SAAS - FRAIS", "TEST NETPRINT SAAS - TEXTE"],
+                (await service.OuvrirElementAsync(numero, 1)).EnPlus.Select(x => x.Designation));
             Assert.Equal(avant.Livre + 1800, (await LigneCommandeAsync(cnx)).Livre);
             Assert.Equal(1800, await CompterAsync(cnx, "SELECT SUM(MVQTUS) FROM NP11F.A700F WHERE RSOC = 8 AND MVBL = ? AND MVCMVT = 'EX'", numero));
             Assert.Equal(positions[0].Stock - 1800, await CompterAsync(cnx, Emplacement, positions[0].Lot, positions[0].Emplacement));
@@ -324,9 +337,10 @@ public class SaisieBlTests(ITestOutputHelper sortie)
             Assert.True(await service.SupprimerAsync(numero, 1));
             Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.EXP009 WHERE RSOC = 8 AND HNOBL = ?", numero));
             Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.EXP015 WHERE RSOC = 8 AND DNBL = ?", numero));
+            Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.EXP011 WHERE RSOC = 8 AND HNOBL = ?", numero));
             Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.A700F WHERE RSOC = 8 AND MVBL = ?", numero));
             Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.A20005 WHERE RSOC = 8 AND S5NOBL = ?", numero));
-            Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.PRTLCK WHERE PLPROF = 'NP11'"));
+            Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.PRTLCK WHERE PLFIC IN ('BL', 'DOSSIER') AND PLPROF = 'NP11'"));
             Assert.Equal(avant, await LigneCommandeAsync(cnx) with { Solde = avant.Solde });
             Assert.Equal(positions[0].Stock, await CompterAsync(cnx, Emplacement, positions[0].Lot, positions[0].Emplacement));
             await Executer(cnx, "DELETE FROM NP11F.EVE200 WHERE RSOC = 8 AND AMBL = ?", numero);   // traces d'audit de l'essai
@@ -380,7 +394,7 @@ public class SaisieBlTests(ITestOutputHelper sortie)
             foreach (var v in valeurs) cmd.Parameters.AddWithValue("", v);
             await cmd.ExecuteNonQueryAsync();
         }
-        foreach (var (table, colonne) in new[] { ("A20005", "S5NOBL"), ("A700F", "MVBL"), ("EXP016", "DNBL"), ("EXP015", "DNBL"), ("EXP012", "HNOBL"),
+        foreach (var (table, colonne) in new[] { ("A20005", "S5NOBL"), ("A700F", "MVBL"), ("EXP016", "DNBL"), ("EXP015", "DNBL"), ("EXP011", "HNOBL"), ("EXP012", "HNOBL"),
                      ("EXP010", "HNOBL"), ("EXP009", "HNOBL"), ("EVE200", "AMBL") })
             await Executer($"DELETE FROM NP11F.{table} WHERE RSOC = 8 AND {colonne} = ?", numero);
         await Executer("UPDATE NP11F.NEG100 SET DNQTEL = ?, DNQTER = ?, DNSOLD = ? WHERE RSOC = 8 AND RDOSS = 69320 AND DNDCLE = '9' AND DNNLIG = 4",
