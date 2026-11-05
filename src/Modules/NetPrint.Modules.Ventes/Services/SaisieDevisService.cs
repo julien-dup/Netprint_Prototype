@@ -198,7 +198,8 @@ internal sealed record EtatElement(
         e.CouleursRecto, e.CouleursVerso, e.CouleursBascule, e.VersoIdentique ?? "", e.PlaquesDifferentes, e.CouleursDifferentes,
         e.formatFini?.Largeur ?? 0, e.formatFini?.Hauteur ?? 0, e.formatFini?.Cote3 ?? 0,
         e.formatTirage?.Largeur ?? 0, e.formatTirage?.Hauteur ?? 0,
-        e.GacheVariable, e.ToursGacheFixe, (e.machineImpression?.Id ?? "").Trim(), EtatPapier.De(e));
+        e.GacheVariable, e.ToursGacheFixe,
+        e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim(), EtatPapier.De(e));
 
     // Données lues par les précalculs (PRECALC) : leur modification les fait recalculer (indicateur *IN31 de DEV100)
     public bool PrecalculsAModifier(EtatElement autre) =>
@@ -305,6 +306,11 @@ internal sealed class SessionSaisieDevis
     private readonly Dictionary<int, EtudeDevis?> etudes = [];
     // Lot S3c-1 : éléments dont la machine a changé (lignes recréées) et leur impression d'origine (pour Annuler)
     private readonly Dictionary<ElementDevis, StructureImpression> origineStructures = [];
+    // Lot S3c-4 : couleurs et données de cadence au dernier calcul (SPMODR), erreurs d'impression (9010, 44)
+    private readonly Dictionary<ElementDevis, (int[] Couleurs, object Cadence)> etatsImpression = [];
+    private readonly Dictionary<ElementDevis, string> erreursImpression = [];
+    private (int Quantite, decimal Gache) enteteCadence;
+    private bool hypotheseAuto;
     // Lot S3c-3 : éléments à l'ouverture (dans l'ordre), copies (→ n° de l'élément enregistré recopié), désignations,
     // textes libres et frais annexes d'origine, dernier n° d'élément attribué
     private readonly List<ElementDevis> origineOrdre;
@@ -360,6 +366,7 @@ internal sealed class SessionSaisieDevis
         origineTexteDevis = ElementsDevis.CopierTexte(Devis.TexteLibre);
         origineFrais = charge.FraisAnnexes.Select(x => x.Copie()).ToList();
         FraisAnnexes = origineFrais.Select(x => x.Copie()).ToList();
+        NoterImpression();
     }
 
     // ---------- Enregistrement (lot S4a) ----------
@@ -572,6 +579,7 @@ internal sealed class SessionSaisieDevis
     // ÉCART : une livraison unique suit la nouvelle quantité ; plusieurs livraisons : répartition à refaire (572).
     internal string? PreparerHypotheseAuto(HypotheseAuto h)
     {
+        hypotheseAuto = true;
         var livrees = Livraisons.Where(x => !x.Vide && x.Quantite != 0).ToList();
         if (h.Gache != 0 && Devis.GacheVariable > 0) Devis.GacheVariable = h.Gache;
         ModifierQuantite(h.Quantite);
@@ -599,6 +607,7 @@ internal sealed class SessionSaisieDevis
         : ErreursLivraison.FirstOrDefault() is { } erreur ? $"Livraison : {erreur}"
         : ErreursRecap.FirstOrDefault() is { } erreurRecap ? $"Récap : {erreurRecap}"
         : ErreursHypotheses.FirstOrDefault() is { } erreurHypothese ? $"Hypothèses automatiques : {erreurHypothese}"
+        : ErreursElements.FirstOrDefault() is { } erreurElement ? $"Éléments : {erreurElement}"
         : (Devis.CodeHauteur ?? "").Trim().ToUpperInvariant() == "P" ? "Format en pouces : non porté dans le moteur, enregistrement impossible"
         : Resultat.Pied is not { MethodePortee: true } ? "Méthode de calcul non encore portée : enregistrement impossible"
         : Mode == ModeSaisie.Modifier && NombreModifications == 0 && !TauxActuels && HypothesesAuto.Count == 0 ? "Aucune modification à enregistrer"
@@ -827,6 +836,7 @@ internal sealed class SessionSaisieDevis
         origineEnteteDevis.Appliquer(Devis);
         origineRecap.Appliquer(Devis, referentiel.UnitesVente);
         ForcerElements = false;
+        NoterImpression();
         Livraisons.Clear();
         Livraisons.AddRange(origineLivraisons.Select(l => l.Copie()));
         Recalculer();
@@ -863,20 +873,83 @@ internal sealed class SessionSaisieDevis
         (EtatPapier.De(e) with { PrixAchat = prix, UniteAchat = unite.Trim().ToUpperInvariant() }).Appliquer(e, referentiel);
 
     // Changement de machine d'impression : null si fait (impression reconstituée, nouveau calcul), sinon le message
+    // Lot S3c-4 : « *** » = élément sans impression ; formats de la machine contrôlés (SPMACH)
     public string? ChangerMachine(ElementDevis e, string code)
     {
         code = code.Trim();
-        if ((e.machineImpression?.Id ?? "").Trim() == code) return null;
+        var actuelle = e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim();
+        if (actuelle == code) return null;
         var erreur = PapierMachineDevis.ControlerMachine(e, referentiel, code, out var machine, out _, out var liens);
         if (erreur is not null) return erreur;
         if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
-        PapierMachineDevis.ChangerMachine(e, referentiel, Charge.PerteBobine, machine!, liens);
-        // Boîtes saisies sur des lignes qui n'existent plus
+        PapierMachineDevis.ChangerMachine(e, referentiel, Charge.PerteBobine, machine, liens);
+        // Boîtes saisies sur des lignes qui n'existent plus ; cadence de roulage recalculée (saisie écrasée)
         var lignes = MoteurDevis.Lignes(e).ToHashSet();
-        boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));
+        boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && (!lignes.Contains(x.Ligne) || x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne)));
+        erreursImpression.Remove(e);
+        etatsImpression[e] = EtatImpression(e);
         Recalculer();
         return null;
     }
+
+    // ---------- Impression : couleurs, cadence, formats (lot S3c-4) ----------
+    private static (int[] Couleurs, object Cadence) EtatImpression(ElementDevis e) =>
+        (ImpressionDevis.Couleurs(e), ImpressionDevis.CleCadence(e));
+
+    private void NoterImpression()
+    {
+        etatsImpression.Clear();
+        erreursImpression.Clear();
+        foreach (var e in Devis.Elements) etatsImpression[e] = EtatImpression(e);
+        enteteCadence = (Devis.Quantite, Devis.GacheVariable);
+    }
+
+    // SPMODR : couleurs changées depuis le dernier calcul : impression reconstituée (IMPIMP = 'C') ; données de cadence
+    // changées (élément, quantité ou gâche du devis) : cadence des lignes de roulage recalculée (IMPIMP = 'R').
+    // Une cadence saisie à la main sur une ligne de roulage est alors écrasée, comme dans DEV100.
+    private void ReconstituerImpression()
+    {
+        // Hypothèses automatiques : pas de recalcul des cadences (cRecCad de DEV100 non porté)
+        if (hypotheseAuto) { NoterImpression(); return; }
+        var entete = (Devis.Quantite, Devis.GacheVariable);
+        var enteteChange = entete != enteteCadence;
+        enteteCadence = entete;
+        foreach (var e in Devis.Elements.Where(x => x.Id < 31).ToList())
+        {
+            var etat = EtatImpression(e);
+            if (!etatsImpression.TryGetValue(e, out var prec)) { etatsImpression[e] = etat; continue; }
+            var couleurs = ImpressionDevis.CouleursDifferentes(prec.Couleurs, etat.Couleurs);
+            if (!couleurs) erreursImpression.Remove(e);
+            var cadence = enteteChange || !prec.Cadence.Equals(etat.Cadence);
+            if (!couleurs && !cadence) continue;
+            if (e.SansImpression || e.machineImpression is null) { etatsImpression[e] = etat; continue; }
+            if (couleurs)
+            {
+                if (PapierMachineDevis.ControlerCouleurs(e, referentiel) is { } erreur)
+                {
+                    erreursImpression[e] = erreur;      // état non noté : nouvel essai au prochain calcul
+                    continue;
+                }
+                erreursImpression.Remove(e);
+                if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
+                PapierMachineDevis.ReconstituerCouleurs(e, referentiel, Charge.PerteBobine, prec.Couleurs);
+                var lignes = MoteurDevis.Lignes(e).ToHashSet();
+                boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));
+            }
+            else new MoteurDevis(referentiel, Charge.PerteBobine).RecalculerCadence(e);
+            boitesSaisies.RemoveWhere(x => x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne));
+            etatsImpression[e] = etat;
+        }
+    }
+
+    // Erreur d'impression d'un élément : couleurs refusées (9010, 44) ou formats hors de la machine (SPMACH), bloquante
+    public string? ErreurImpression(ElementDevis e) =>
+        erreursImpression.TryGetValue(e, out var m) ? m
+        : e.SansImpression ? null
+        : ImpressionDevis.ControlerFormats(e, e.machineImpression);
+
+    public IReadOnlyList<string> ErreursElements =>
+        [.. Devis.Elements.Where(x => x.Id < 31).Select(x => ErreurImpression(x) is { } m ? $"élément {x.Id} : {m}" : null).OfType<string>()];
 
     // ---------- Rubriques d'un élément (lot S3c-2) ----------
     public IReadOnlyList<CaseRubrique> CasesRubriques(ElementDevis e) => RubriquesDevis.Cases(Devis, e, referentiel);
@@ -1083,6 +1156,7 @@ internal sealed class SessionSaisieDevis
     // ---------- Calcul ----------
     public void Recalculer()
     {
+        ReconstituerImpression();
         // Zones de l'en-tête lues par les précalculs (format fini, cahiers, carbones, liasses) : précalculs de tous les éléments
         var precalculsEntete = EtatEntete.De(Devis).PrecalculsAModifier(sourceEnteteDevis);
         Resultat = CalculDevis.Executer(Devis, referentiel, Charge.PerteBobine, Enregistre.Port, TauxPied, Taux,

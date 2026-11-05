@@ -62,6 +62,9 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public bool RectoVersoEnUnPassage { get; set; }
         public int NombreDeGroupes { get; set; }
+        // Lot S3c-4 (SPMACH) : MTPASS (plusieurs passages possibles) et MTDVLT (développement d'une roto fixe)
+        public bool PlusieursPassages { get; set; } = true;
+        public int Developpement { get; set; }
 
         //public DataTable TableauCadence { get; set; }
 
@@ -123,6 +126,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public bool AvecGacheVariable { get; set; }
 
         public int Sequence { get; set; }
+        // Lot S3c-4 (CALCAD) : SOGACH = 'O' : l'abattement de cadence se lit sur les tours sans gâche
+        public bool CadenceSurToursNets { get; set; }
 
         public override String ToString() { return String.Concat(section.NomCourt, " ", Nom); }
 

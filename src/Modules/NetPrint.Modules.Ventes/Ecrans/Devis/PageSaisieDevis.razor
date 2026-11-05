@@ -98,7 +98,7 @@
         <nav class="onglets" role="tablist">
             <button role="tab" class="@(onglet == "entete" ? "actif" : "") @(s.ErreursEntete.Count > 0 ? "avec-erreur" : "")"
                     @onclick='() => onglet = "entete"'>En-tête @(s.ErreursEntete.Count > 0 ? "⚠" : "")</button>
-            <button role="tab" class="@(onglet == "elements" ? "actif" : "")" @onclick="AllerAuxElements">Éléments</button>
+            <button role="tab" class="@(onglet == "elements" ? "actif" : "") @(s.ErreursElements.Count > 0 ? "avec-erreur" : "")" @onclick="AllerAuxElements">Éléments @(s.ErreursElements.Count > 0 ? "⚠" : "")</button>
             <button role="tab" class="@(onglet == "fabrication" ? "actif" : "")" @onclick='() => onglet = "fabrication"'>Fabrication</button>
             <button role="tab" class="@(onglet == "livraison" ? "actif" : "") @(s.ErreursLivraison.Count > 0 ? "avec-erreur" : "")"
                     @onclick='() => onglet = "livraison"'>Livraison @(s.ErreursLivraison.Count > 0 ? "⚠" : "")</button>
@@ -150,27 +150,28 @@
                 </fieldset>
                 <fieldset>
                     <legend>Impression <span class="aide">@(s.ImpressionReconstituee(e) ? "lignes recréées" : "")</span></legend>
-                    @if (e.SansImpression)
-                    {
-                        <p class="aide">Sans impression</p>
-                    }
-                    else
-                    {
+                    @{
                         var machineOrigine = oe.Machine;
-                        var machineActuelle = (e.machineImpression?.Id ?? "").Trim();
-                        <label class="champ-saisie @ClasseModifie(machineActuelle != machineOrigine)" title="@TitreMachine(machineOrigine, machineActuelle)">
-                            <span>Machine</span>
-                            <select class="choix-large" @key="cleMachine" value="@machineActuelle" @onchange="ev => ChangerMachine(e, ev.Value as string)">
-                                @if (s.MachinesImpression.All(x => x.Id.Trim() != machineActuelle))
-                                {
-                                    <option value="@machineActuelle">@machineActuelle (inconnue)</option>
-                                }
-                                @foreach (var mi in s.MachinesImpression)
-                                {
-                                    <option value="@mi.Id.Trim()">@mi.Id.Trim() · @mi.Nom</option>
-                                }
-                            </select>
-                        </label>
+                        var machineActuelle = e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim();
+                        var erreurImpression = s.ErreurImpression(e);
+                    }
+                    <label class="champ-saisie @ClasseModifie(machineActuelle != machineOrigine)" title="@TitreMachine(machineOrigine, machineActuelle)">
+                        <span>Machine</span>
+                        <select class="choix-large" @key="cleMachine" value="@machineActuelle" @onchange="ev => ChangerMachine(e, ev.Value as string)">
+                            <option value="@PapierMachineDevis.SansImpression">*** · sans impression</option>
+                            @if (MachineInconnue(machineActuelle))
+                            {
+                                <option value="@machineActuelle">@machineActuelle (inconnue)</option>
+                            }
+                            @foreach (var mi in s.MachinesImpression)
+                            {
+                                <option value="@mi.Id.Trim()">@mi.Id.Trim() · @mi.Nom</option>
+                            }
+                        </select>
+                    </label>
+                    @if (erreurImpression is not null)
+                    {
+                        <p class="erreur-impression" role="alert">⚠ @erreurImpression</p>
                     }
                     @Champ("Couleurs recto", e.CouleursRecto, oe.CouleursRecto, v => e.CouleursRecto = (int)v)
                     @Champ("Couleurs verso", e.CouleursVerso, oe.CouleursVerso, v => e.CouleursVerso = (int)v)
@@ -900,6 +901,9 @@
     }
 
     // ---------- Papier et machine d'impression (lot S3c-1) ----------
+    private bool MachineInconnue(string code) =>
+        code != PapierMachineDevis.SansImpression && s!.MachinesImpression.All(x => x.Id.Trim() != code);
+
     private void ChangerMachine(ElementDevis e, string? code)
     {
         var erreurMachine = s!.ChangerMachine(e, code ?? string.Empty);

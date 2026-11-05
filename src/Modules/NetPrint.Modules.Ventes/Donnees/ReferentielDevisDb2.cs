@@ -328,7 +328,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    MTqte1, MTqte2, MTqte3, MTqte4, MTqte5, MTqte6,
                    mtpc1, mtpc2, mtpc3, mtpc4, mtpc5, mtpc6, mtpc7, mtpc8, mtpc9, mtpc10,
                    mtpc11, mtpc12, mtpc13, mtpc14, mtpc15, mtpc16, mtpc17, mtpc18, mtpc19, mtpc20,
-                   mtpc21, mtpc22, mtpc23, mtpc24, mtpc25, MTROVO, MTGRX
+                   mtpc21, mtpc22, mtpc23, mtpc24, mtpc25, MTROVO, MTGRX, MTPASS, MTDVLT
             FROM {b}.c800f a JOIN {b}.aa000j b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND mttype <> ' '
             WHERE a.rsoc = ? AND A.RSMCHT = 'O' AND A.RSTAG = ' '
             ORDER BY rsect
@@ -350,6 +350,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             machine.BordDeFeuille = read.GetInt32(14);
             machine.RectoVersoEnUnPassage = read.GetString(52) == "O";
             machine.NombreDeGroupes = read.GetInt32(53);
+            machine.PlusieursPassages = read.GetString(54).Trim() != "N";
+            machine.Developpement = read.GetInt32(55);
             machine.grammages = [.. Enumerable.Range(15, 6).Select(read.GetInt32)];
             machine.quantites = [.. Enumerable.Range(21, 6).Select(read.GetInt32)];
             machine.abattements = [.. Enumerable.Range(27, 25).Select(read.GetInt32)];
@@ -398,6 +400,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             ope.Commentaire = read.GetString(13);
             ope.AvecGacheFixe = read.GetString(15) == "N";
             ope.AvecGacheVariable = read.GetString(14) == "N";
+            ope.CadenceSurToursNets = read.GetString(14).Trim() == "O";
             ope.Sequence = read.GetInt32(16);
             liste.Add(ope);
         }

@@ -153,34 +153,17 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         }
     }
 
-    private void RecalculerCadence(ElementDevis elmt)
+    // Lot S3c-4 : formule de DEV100 (CALCAD et réductions de SPDFAB, voir ImpressionDevis) au lieu de celle de
+    // Devis2017 (cadence standard × abattement) ; puis tableau CAD de la section, comme avant
+    public void RecalculerCadence(ElementDevis elmt)
     {
-        int perte = 0;
-        decimal pourcentCumul = 100.0M, pourcentLimite = 0.0M;
-        int cadenceMaxi = 999999;
-
-        // CORRECTION : Devis2017 appelait Concat sans garder le résultat, les réductions étaient toujours ignorées
-        var reductions = elmt.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.ReductionCadence > 0).ToList();
-        foreach (var item in reductions)
-        {
-            switch (item.typeReductionCadence)
-            {
-                case "P": perte += item.ReductionCadence; break;
-                case "R": pourcentCumul = pourcentCumul * item.ReductionCadence / 100.0M; break;
-                case "S": if (pourcentLimite < item.ReductionCadence) pourcentLimite = item.ReductionCadence; break;
-                case "L": if (item.ReductionCadence < cadenceMaxi) cadenceMaxi = item.ReductionCadence; break;
-            }
-        }
-
+        if (elmt.SansImpression || elmt.machineImpression is null) return;
+        var reductions = ImpressionDevis.ReductionsDe(elmt);
+        var quantites = CalculDev100.Calntr(elmt);
         foreach (var item in elmt.LignesImpression.OfType<LigneFabricationOperation>()
                      .Where(l => l.regle != null && l.operationMachine != null && Array.IndexOf(RegleCalcul.ReglesDeRoulage, l.regle.Id) >= 0))
         {
-            int cadenceDeBase = item.operationMachine.CadenceStandard;
-            int abattement = elmt.machineImpression.GetAbattementCadence(elmt.support.grammage, elmt.ToursUtiles);
-            decimal cad0 = cadenceDeBase * abattement / 100.0M;
-            decimal cad1 = (cad0 * pourcentCumul / 100.0M) - perte;
-            decimal cad2 = cad0 * (100 - pourcentLimite) / 100.0M;
-            item.Cadence = (int)Math.Min(Math.Min(cad1, cad2), cadenceMaxi);
+            item.Cadence = ImpressionDevis.CadenceRoulage(elmt, item, quantites, reductions);
 
             // Tableau CAD de la section
             var tableaux = referentiel.GetTableauCalcul(item.regle.Id, string.Concat(item.operationMachine.section.Id, "CAD"));

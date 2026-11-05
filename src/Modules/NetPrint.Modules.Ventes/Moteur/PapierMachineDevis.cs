@@ -23,9 +23,8 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //     fixes sont multipliés, retiration en feuille déduite), divisés par les poses (LIEXPG = 2) ou ramenés au mille
 //     (LIEXPG = 3) ; ici on retire la gâche de l'ancienne rubrique d'impression et on ajoute celle de la nouvelle,
 //     la gâche des autres rubriques est gardée.
-// Écarts connus : la cadence est recalculée par la formule du port Devis2017 (cadence standard × abattement, puis
-// réductions des rubriques et tableau CAD), pas par CALCAD / TABMAC de DEV100 ; le contrôle des formats de la machine
-// (formats mini / maxi, 420 et suivants de SPMACH) n'est pas porté.
+// Lot S3c-4 : cadence par CALCAD (ImpressionDevis), contrôle des formats de la machine (SPMACH 420, 421, 41, 44),
+// élément sans impression (machine « *** »), reconstitution de l'impression au changement de couleurs (IMPIMP = 'C').
 // =====================================================================
 
 // Fiche papier B7000F (fournisseur 1)
@@ -144,16 +143,31 @@ public static class PapierMachineDevis
         actuel.SansPrix() with { Sorte = "*", SousSorte = "", CodePapier = 0, Coloris = "", Bck = "" };
 
     // Contrôle du changement de machine : null si possible, sinon le message (rien n'est modifié)
+    public const string SansImpression = "***";
+
     public static string? ControlerMachine(ElementDevis e, ReferentielDevis r, string code, out MachineImpression? machine,
         out RubriqueImpression? rubrique, out Dictionary<RubriqueChoisie, LienRubriqueMachine> liens)
     {
         liens = [];
         rubrique = null;
+        machine = null;
+        // Lot S3c-4 : élément sans impression : les rubriques liées prennent leur détail non lié à une machine
+        if (code == SansImpression)
+        {
+            foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.LieMachine && x.rubrique is not null))
+            {
+                var lienNonLie = Seul(rubc.rubrique.LiensMachine.Where(x => !x.LieMachine));
+                if (lienNonLie is null) return $"La rubrique {rubc.rubrique.Id} {rubc.rubrique.Nom?.Trim()} n'a pas de détail sans machine d'impression";
+                liens[rubc] = lienNonLie;
+            }
+            return null;
+        }
         machine = r.MachinesImpression.FirstOrDefault(x => x.Id == code);
         if (machine is null) return $"Machine {code} inexistante ou n'est pas une machine de tirage (1678)";
         rubrique = r.GetRubriqueImpression(code, e.CouleursRecto, e.CouleursVerso, e.CouleursBascule);
         if (rubrique is null)
             return $"Aucune rubrique d'impression pour la machine {code} en {e.CouleursRecto} / {e.CouleursVerso} / {e.CouleursBascule} couleurs (9010)";
+        if (ImpressionDevis.ControlerFormats(e, machine) is { } erreurFormat) return erreurFormat;
         foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.LieMachine && x.rubrique is not null))
         {
             var m = machine;
@@ -193,11 +207,21 @@ public static class PapierMachineDevis
     }
 
     // Reconstitution de l'impression après le changement de machine (contrôlé par ControlerMachine)
-    public static void ChangerMachine(ElementDevis e, ReferentielDevis r, decimal perteBobine, MachineImpression machine,
+    // machine null : élément sans impression (lot S3c-4)
+    public static void ChangerMachine(ElementDevis e, ReferentielDevis r, decimal perteBobine, MachineImpression? machine,
         Dictionary<RubriqueChoisie, LienRubriqueMachine> liens)
     {
-        var gacheAvant = GacheImpression(e, e.rubriqueImpression, perteBobine);
-        e.machineImpression = machine;        // marque l'impression à reconstituer et la cadence à recalculer
+        var gacheAvant = e.SansImpression ? 0 : GacheImpression(e, e.rubriqueImpression, perteBobine);
+        if (machine is null)
+        {
+            e.SansImpression = true;          // machine retirée
+            e.rubriqueImpression = null;
+        }
+        else
+        {
+            e.SansImpression = false;
+            e.machineImpression = machine;    // marque l'impression à reconstituer et la cadence à recalculer
+        }
         // Rubriques liées : détail de la nouvelle machine (lien lié, sinon lien non lié, comme au chargement)
         foreach (var (rubc, lien) in liens)
         {
@@ -214,7 +238,37 @@ public static class PapierMachineDevis
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
+        e.ToursGacheFixe = Math.Max(0, e.ToursGacheFixe - gacheAvant
+            + (e.SansImpression ? 0 : GacheImpression(e, e.rubriqueImpression, perteBobine)));
+    }
+
+    // ---------- Changement de couleurs (lot S3c-4, IMPIMP = 'C' de SPMODR) ----------
+    // null si les nouvelles couleurs sont possibles sur la machine, sinon le message (9010, 44)
+    public static string? ControlerCouleurs(ElementDevis e, ReferentielDevis r)
+    {
+        if (e.SansImpression || e.machineImpression is null) return null;
+        if (r.GetRubriqueImpression(e.machineImpression.Id, e.CouleursRecto, e.CouleursVerso, e.CouleursBascule) is null)
+            return $"Aucune rubrique d'impression pour la machine {e.machineImpression.Id.Trim()} en {e.CouleursRecto} / {e.CouleursVerso} / {e.CouleursBascule} couleurs (9010)";
+        return ImpressionDevis.ControlerFormats(e, e.machineImpression);
+    }
+
+    // Lignes d'impression recréées depuis C50021 pour les nouvelles couleurs, cadence recalculée, gâche fixe de
+    // l'impression remplacée (l'ancienne est calculée avec les couleurs d'avant). Les rubriques liées gardent leur détail.
+    public static void ReconstituerCouleurs(ElementDevis e, ReferentielDevis r, decimal perteBobine, int[] couleursAvant)
+    {
+        var couleursApres = ImpressionDevis.Couleurs(e);
+        AffecterCouleurs(e, couleursAvant);
+        var gacheAvant = GacheImpression(e, e.rubriqueImpression, perteBobine);
+        AffecterCouleurs(e, couleursApres);
+        e.ImpressionAConstituer = true;
+        e.CadenceARecalculer = true;
+        new MoteurDevis(r, perteBobine).TraiteElement(e);
         e.ToursGacheFixe = Math.Max(0, e.ToursGacheFixe - gacheAvant + GacheImpression(e, e.rubriqueImpression, perteBobine));
+    }
+
+    private static void AffecterCouleurs(ElementDevis e, int[] c)
+    {
+        e.CouleursRecto = c[0]; e.CouleursVerso = c[1]; e.CouleursBascule = c[2]; e.PlaquesDifferentes = c[3]; e.CouleursDifferentes = c[4];
     }
 
     private static T? Seul<T>(IEnumerable<T> source) where T : class
