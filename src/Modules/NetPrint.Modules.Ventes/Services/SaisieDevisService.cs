@@ -238,9 +238,15 @@ internal sealed class StructureImpression
     private RubriqueImpression? rubrique;
     private List<LigneFabrication> impression = [];
     private List<(RubriqueChoisie Rubrique, LienRubriqueMachine? Lien, bool Lie, int Reduction, string? TypeReduction, List<LigneFabrication> Lignes)> rubriques = [];
+    // Lot S3c-2 : étapes et rubriques choisies d'origine (rubriques ajoutées ou retirées)
+    private List<(EtapeProcess Etape, List<RubriqueChoisie> Rubriques)> etapes = [];
+
+    public IReadOnlySet<int> CodesRubriques { get; private init; } = new HashSet<int>();
 
     public static StructureImpression De(ElementDevis e) => new()
     {
+        etapes = [.. e.EtapesProcess.Select(x => (x, x.RubriquesChoisies.ToList()))],
+        CodesRubriques = RubriquesDevis.Choisies(e).Select(x => x.rubrique.Id).ToHashSet(),
         machine = e.machineImpression,
         rubrique = e.rubriqueImpression,
         impression = [.. e.LignesImpression],
@@ -250,6 +256,13 @@ internal sealed class StructureImpression
 
     public void Restaurer(ElementDevis e)
     {
+        e.EtapesProcess.Clear();
+        foreach (var (etape, rubs) in etapes)
+        {
+            etape.RubriquesChoisies.Clear();
+            etape.RubriquesChoisies.AddRange(rubs);
+            e.EtapesProcess.Add(etape);
+        }
         e.machineImpression = machine;
         e.rubriqueImpression = rubrique;
         e.LignesImpression.Clear();
@@ -642,9 +655,14 @@ internal sealed class SessionSaisieDevis
         var etat = EtatLivraison.De(Devis);
         var entete = new EcritureEnteteLivraison(Devis.Quantite, etat.Enlevement, etat.TypePort, etat.Transporteur, etat.Lieux,
             etat.TypeAdresse, etat.Fractions, etat.Espacement, etat.Facturation);
+        // Lot S3c-2 : D60001P / D60001R régénérés pour les éléments réécrits et ceux dont une réponse a changé (SaveEtape)
+        var etapes = reecrites.Select(x => x.Element)
+            .Concat(origineReponses.Where(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Any())
+                .Select(x => x.Key.etape?.element?.Id ?? 0))
+            .Where(x => x > 0).Distinct().ToList();
         return new EcritureDevis(pied, elements, lignes, livraisons)
         {
-            Entete = entete, LivraisonsSupprimees = supprimees, LignesReecrites = reecrites,
+            Entete = entete, LivraisonsSupprimees = supprimees, LignesReecrites = reecrites, EtapesRegenerees = etapes,
             EnteteDevis = new EcritureEnteteDevis(EtatEntete.De(Devis), TauxCommissionPied),
             Recap = RecapDevis.Ecriture(EtatRecap.De(Devis), DateTime.Today),
         };
@@ -684,7 +702,8 @@ internal sealed class SessionSaisieDevis
         + origineElements.Count(x => x.Value != EtatElement.De(x.Key))
         + boitesSaisies.Count
         + origineReponses.Sum(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Count())
-        + EtatRecap.De(Devis).Differences(origineRecap);
+        + EtatRecap.De(Devis).Differences(origineRecap)
+        + origineStructures.Keys.Sum(RubriquesModifiees);
 
     public void ModifierQuantite(int quantite)
     {
@@ -715,10 +734,13 @@ internal sealed class SessionSaisieDevis
         Recalculer();
     }
 
-    public void SaisirReponse(RubriqueChoisie r, int i, decimal valeur)
+    // Réponse d'une rubrique : null si acceptée (nouveau calcul), sinon le message (contrôles du questionnaire DEV10007)
+    public string? SaisirReponse(RubriqueChoisie r, int i, decimal valeur)
     {
+        if (r.rubrique is not null && ControlerReponse(r.rubrique, i, valeur) is { } erreur) return erreur;
         r.Reponses[i] = valeur;
         Recalculer();
+        return null;
     }
 
     public void ChangerTaux(bool actuels)
@@ -806,16 +828,57 @@ internal sealed class SessionSaisieDevis
         return null;
     }
 
+    // ---------- Rubriques d'un élément (lot S3c-2) ----------
+    public IReadOnlyList<CaseRubrique> CasesRubriques(ElementDevis e) => RubriquesDevis.Cases(Devis, e, referentiel);
+
+    public string? ControlerChoixRubriques(ElementDevis e, IReadOnlyCollection<int> choisies) =>
+        RubriquesDevis.ControlerChoix(Devis, e, referentiel, choisies, CasesRubriques(e));
+
+    public string? ControlerReponse(Rubrique rub, int i, decimal valeur) =>
+        i is < 0 or > 4 ? null : RubriquesDevis.ControlerReponse(RubriquesDevis.Questions(rub)[i], valeur, code => referentiel.GetMatiere(code));
+
+    // Rubriques ajoutées ou retirées (avec les réponses des ajoutées) : null si appliqué (nouveau calcul), sinon le message
+    public string? AppliquerRubriques(ElementDevis e, IReadOnlyCollection<int> choisies, IReadOnlyList<RubriqueAjoutee> ajoutees)
+    {
+        if (ControlerChoixRubriques(e, choisies) is { } erreur) return erreur;
+        foreach (var a in ajoutees)
+            if (referentiel.Rubriques.FirstOrDefault(x => x.Id == a.Code) is { } rub)
+                for (var i = 0; i < 5; i++)
+                    if (ControlerReponse(rub, i, a.Reponses[i]) is { } erreurReponse) return $"Rubrique {a.Code} : {erreurReponse}";
+        var actuelles = RubriquesDevis.Choisies(e).Select(x => x.rubrique.Id).ToHashSet();
+        if (actuelles.SetEquals(choisies)) return null;
+        if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
+        RubriquesDevis.Appliquer(e, referentiel, Charge.PerteBobine, choisies, ajoutees);
+        // Boîtes saisies sur des lignes qui n'existent plus
+        var lignes = MoteurDevis.Lignes(e).ToHashSet();
+        boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));
+        Recalculer();
+        return null;
+    }
+
+    // Nombre de rubriques ajoutées ou retirées depuis l'ouverture
+    public int RubriquesModifiees(ElementDevis e)
+    {
+        if (!origineStructures.TryGetValue(e, out var st)) return 0;
+        var actuelles = RubriquesDevis.Choisies(e).Select(x => x.rubrique.Id).ToHashSet();
+        actuelles.SymmetricExceptWith(st.CodesRubriques);
+        return actuelles.Count;
+    }
+
     // Lignes d'un élément réécrites (machine changée) : ordre de DEV100 (CLASTN : séquence, type, référence), renumérotées
     private List<EcritureLigneComplete> LignesReecrites(ElementDevis e)
     {
         var r = Resultat;
         var ri = e.rubriqueImpression;
         var lignes = new List<(LigneFabrication L, int Rubrique, string Ap, decimal[]? Reponses, int RubriqueLigne)>();
+        var liens = new Dictionary<LigneFabrication, LienRubriqueMachine>();   // lot S3c-2 : séquence et gâche de l'étape
         foreach (var l in e.LignesImpression) lignes.Add((l, 0, "I", null, l.modele?.NumeroLigne ?? 0));
         foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
             foreach (var l in rubc.LignesFabrication)
+            {
                 lignes.Add((l, rubc.rubrique?.Id ?? 0, rubc.rubrique is null ? "" : "P", rubc.rubrique is null ? null : rubc.Reponses, 0));
+                if (rubc.rubrique is not null && rubc.lienMachineUtilise is { } lien) liens[l] = lien;
+            }
         return lignes.Select((x, i) => (x, i))
             .OrderBy(t => t.x.L.Sequence).ThenBy(t => t.x.L.GetTypeLigne(), StringComparer.Ordinal)
             .ThenBy(t => ReferenceLigne(t.x.L), StringComparer.Ordinal).ThenBy(t => t.i)
@@ -856,8 +919,8 @@ internal sealed class SessionSaisieDevis
                     PrixProportionnel = l is LigneFabricationSousTraitance s2 ? s2.PrixProp : 0,
                     QuantiteProportionnelle = l is LigneFabricationSousTraitance s3 ? s3.QuantiteProp : 0,
                     Coefficient = l is LigneFabricationMatiere m2 ? m2.Coefficient : 1,
-                    SequenceGache = ap == "I" ? ri?.SequenceGache : null,
-                    GacheProgressive = ap == "I" ? ri?.GacheVariableEtape : null,
+                    SequenceGache = ap == "I" ? ri?.SequenceGache : liens.GetValueOrDefault(l)?.SequenceGache,
+                    GacheProgressive = ap == "I" ? ri?.GacheVariableEtape : liens.GetValueOrDefault(l)?.GacheVariableEtape,
                 };
             }).ToList();
     }

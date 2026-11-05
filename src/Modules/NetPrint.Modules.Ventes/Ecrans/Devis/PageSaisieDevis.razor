@@ -6,6 +6,8 @@
    Enregistrement (lot S4a) : verrou PRTLCK posé à l'ouverture, UPDATE ciblé des colonnes modifiées et des résultats,
    contrôle que le devis n'a pas changé ailleurs ; verrou libéré à l'enregistrement, au retour ou à la fermeture.
    En-tête, livraison, hypothèses et récapitulatif : lot S3b ; rubriques et éléments : lot S3c.
+   Lot S3c-2 : rubriques de l'élément (onglet Fabrication, fenêtre FenetreRubriques : tableau AA000O, questionnaire),
+   réponses contrôlées (bornes, obligatoire, valeurs possibles, code matière).
    Lot S3c-1 : papier de l'élément (fenêtre FenetrePapier, fichier B7000F, prix repris de la fiche) et machine
    d'impression (lignes d'impression et rubriques liées recréées, cadence recalculée, lignes réécrites à l'enregistrement).
    Lot S3b-3 : onglet Récap (pied, unité de vente, prix remis, date et observation du prix : écran DEV10016), nouvelle
@@ -230,6 +232,13 @@
         else if (element is not null && onglet == "fabrication")
         {
             var e = element;
+            <div class="barre-fabrication">
+                <button @onclick="() => fenetreRubriques = e" title="Ajouter ou retirer des rubriques (tableau des rubriques de DEV100)">🧩 Rubriques…</button>
+                @if (s.RubriquesModifiees(e) > 0)
+                {
+                    <span class="aide">@s.RubriquesModifiees(e) rubrique(s) ajoutée(s) ou retirée(s) : lignes de l'élément réécrites à l'enregistrement</span>
+                }
+            </div>
             <div class="zone-defilement">
                 <table class="grille grille-complement tableau-fabrication">
                     <thead>
@@ -264,7 +273,7 @@
                                             <label class="reponse-rubrique @(rubc.Reponses[i] != origine ? "modifie" : "")" title="@(rubc.Reponses[i] != origine ? $"Réponse d'origine : {origine:0.##}" : question)">
                                                 <span>@question</span>
                                                 <input type="number" step="any" value="@rubc.Reponses[i].ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                                                       @onchange="ev => s.SaisirReponse(rubc, i, Decimal(ev.Value))" />
+                                                       @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponse(rubc, i, ev.Value)" />
                                             </label>
                                         }
                                     </td>
@@ -647,6 +656,12 @@
                 <ul>@foreach (var a in r.Anomalies) { <li class="anomalie">⚠ @a</li> }</ul>
             </details>
         }
+        @if (fenetreRubriques is not null)
+        {
+            <FenetreRubriques Titre="@NomElement(fenetreRubriques)" Cases="s.CasesRubriques(fenetreRubriques)"
+                              ControlerChoix="ControlerChoixRubriques" ControlerReponse="ControlerReponse" OnValider="AppliquerRubriques"
+                              OnFermer="() => fenetreRubriques = null" />
+        }
         @if (fenetrePapier is not null)
         {
             <FenetrePapier Element="fenetrePapier" SousSortes="s.SousSortes" LirePapiers="LirePapiersAsync" OnChoisir="ChoisirPapier"
@@ -692,6 +707,8 @@
     private bool enregistrement;
     private ElementDevis? fenetrePapier;   // élément dont on choisit le papier (lot S3c-1)
     private int cleMachine;                // relance l'affichage de la machine après un refus
+    private ElementDevis? fenetreRubriques; // élément dont on choisit les rubriques (lot S3c-2)
+    private int cleReponses;               // relance l'affichage des réponses après un refus
 
     protected override async Task OnParametersSetAsync()
     {
@@ -734,7 +751,7 @@
     };
 
     private bool Modifie(ElementDevis e) =>
-        s is not null && (s.ElementModifie(e) || MoteurDevis.Lignes(e).Any(l => "NTCQD".Any(b => s.BoiteModifiee(l, b))));
+        s is not null && (s.ElementModifie(e) || s.RubriquesModifiees(e) > 0 || MoteurDevis.Lignes(e).Any(l => "NTCQD".Any(b => s.BoiteModifiee(l, b))));
 
     private static IEnumerable<(string Question, int Indice)> Questions(RubriqueChoisie r)
     {
@@ -828,6 +845,23 @@
     private static string Designation(LigneFabrication l)
     {
         try { return l.GetDesignationReference(); } catch (NullReferenceException) { return "(non codée)"; }
+    }
+
+    // ---------- Rubriques (lot S3c-2) ----------
+    private string? ControlerChoixRubriques(IReadOnlyCollection<int> choisies) =>
+        fenetreRubriques is null ? null : s!.ControlerChoixRubriques(fenetreRubriques, choisies);
+
+    private string? ControlerReponse(Rubrique rub, int i, decimal valeur) => s!.ControlerReponse(rub, i, valeur);
+
+    private string? AppliquerRubriques(IReadOnlyCollection<int> choisies, IReadOnlyList<RubriqueAjoutee> ajoutees) =>
+        fenetreRubriques is null ? null : s!.AppliquerRubriques(fenetreRubriques, choisies, ajoutees);
+
+    private void SaisirReponse(RubriqueChoisie rubc, int i, object? valeur)
+    {
+        var erreurReponse = s!.SaisirReponse(rubc, i, Decimal(valeur));
+        if (erreurReponse is null) return;
+        Notifications.Erreur(erreurReponse);
+        cleReponses++;
     }
 
     // ---------- Papier et machine d'impression (lot S3c-1) ----------

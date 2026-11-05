@@ -28,6 +28,7 @@ public sealed class ReferentielDevis
     public List<RubriqueImpression> RubriquesImpression { get; internal set; } = [];
     public List<TableauCalcul> TableauxCalcul { get; internal set; } = [];
     public List<TableauRubrique> TableauxRubriques { get; internal set; } = [];
+    public List<ControleInterRubriques> ControlesInterRubriques { get; internal set; } = [];   // DEV075E (lot S3c-2)
 
     // ---------- SupportRepository, MachineRepository, MatiereRepository, SousTraitanceRepository, SocieteDB ----------
     public List<SousSorte> SousSortes { get; internal set; } = [];

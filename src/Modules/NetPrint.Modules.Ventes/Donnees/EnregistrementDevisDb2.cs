@@ -123,6 +123,8 @@ internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureEl
     public EcritureRecap? Recap { get; init; }               // unité de vente, prix remis, date, observation (lot S3b-3)
     public IReadOnlyList<long> LivraisonsSupprimees { get; init; } = [];
     public IReadOnlyList<ReecritureLignes> LignesReecrites { get; init; } = [];   // lot S3c-1
+    // Éléments dont les étapes et rubriques (D60001P, D60001R) sont régénérées depuis les lignes (SaveEtape), lot S3c-2
+    public IReadOnlyList<int> EtapesRegenerees { get; init; } = [];
 }
 
 internal enum IssueEnregistrement { Enregistre, ModifieAilleurs, VerrouPerdu, LigneIntrouvable }
@@ -405,6 +407,10 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
             if (!await ReecrireLignesAsync(cnx, tx, devis, re, ct))
                 return false;
 
+        // 4 ter. Étapes process et rubriques (D60001P, D60001R) régénérées depuis les lignes D60002 (SaveEtape), lot S3c-2
+        foreach (var el in ecriture.EtapesRegenerees)
+            await SauverEtapesAsync(cnx, tx, devis, el, ct);
+
         // 5. Livraisons D50001 (enregistrement repéré par son n° relatif) : suppression, mise à jour, ajout
         if (livraisonsParRrn)
         {
@@ -448,13 +454,17 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 anciennes.Add(ligne);
             }
         }
-        if (anciennes.Count == 0) return false;
+        // Lot S3c-2 : un élément sans ligne (pré-presse ou façonnage vide) peut recevoir ses premières rubriques
         var parNumero = anciennes.ToDictionary(x => Convert.ToInt32(x["DDLIG"], CultureInfo.InvariantCulture));
 
         await using (var cmd = Commande(cnx, tx, $"DELETE FROM {b}.D60002 WHERE {CleDevisSql} AND RELMT = ?", [.. devis, re.Element]))
             if (await cmd.ExecuteNonQueryAsync(ct) != anciennes.Count) return false;
 
         var sql = $"INSERT INTO {b}.D60002 ({string.Join(", ", colonnes.Select(c => c.Nom))}) VALUES ({string.Join(", ", colonnes.Select(_ => "?"))})";
+        // Lot S3c-2 : ordre de process DDORDP renuméroté comme SPSOR (de 10 en 10 à chaque changement de rubrique, 0 pour
+        // l'impression et les lignes hors rubrique)
+        var ordreProcess = 0;
+        var rubriquePrecedente = 0;
         foreach (var l in re.Lignes)
         {
             Dictionary<string, object?> v;
@@ -463,8 +473,10 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
             else
             {
                 v = colonnes.ToDictionary(c => c.Nom, c => c.Texte ? (object?)" " : 0m, StringComparer.Ordinal);
-                // Clé du devis et de l'élément : celles d'une ligne d'origine
-                foreach (var cle in new[] { "RSOC", "RCOUT", "RDEV", "RVERS", "RHYPO", "RELMT" }) v[cle] = anciennes[0][cle];
+                // Clé du devis et de l'élément
+                var cles = new[] { "RSOC", "RCOUT", "RDEV", "RVERS", "RHYPO" };
+                for (var k = 0; k < cles.Length; k++) v[cles[k]] = devis[k];
+                v["RELMT"] = re.Element;
                 // Étape (ordre de process) et gâche de l'étape : d'une ligne d'origine de la même rubrique
                 var modele = anciennes.FirstOrDefault(x => Convert.ToInt32(x["DDRUBF"], CultureInfo.InvariantCulture) == l.Rubrique
                                                             && Convert.ToString(x["DDAP"], CultureInfo.InvariantCulture)?.Trim() == l.Ap);
@@ -491,6 +503,12 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 if (l.GacheProgressive is { } gp) v["DDPGAV"] = gp;
             }
             v["DDLIG"] = l.Ligne;
+            if (l.Rubrique != rubriquePrecedente && l.Rubrique > 0)
+            {
+                rubriquePrecedente = l.Rubrique;
+                ordreProcess += 10;
+            }
+            v["DDORDP"] = l.Rubrique > 0 && l.Ap != "I" ? ordreProcess : 0;
             v["DDNBR"] = l.Nombre;
             v["DDTPS"] = l.Temps;
             v["DDCADH"] = l.Cadence;
@@ -518,6 +536,36 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
     }
 
     private static string Blanc(string v) => v.Trim() == "" ? " " : v.Trim();
+
+    // SaveEtape de DEV100 : étapes process (D60001P) et rubriques avec réponses (D60001R) de l'élément supprimées puis
+    // recréées depuis ses lignes D60002 (rubriques dont l'opération process TROPEP est renseignée)
+    private async Task SauverEtapesAsync(OdbcConnection cnx, OdbcTransaction? tx, object[] devis, int element, CancellationToken ct)
+    {
+        var b = Bib;
+        const string cle = "a.RSOC = ? AND a.RCOUT = ? AND a.RDEV = ? AND a.RVERS = ? AND a.RHYPO = ? AND a.RELMT = ?";
+        foreach (var sql in new[]
+                 {
+                     $"DELETE FROM {b}.D60001P a WHERE {cle}",
+                     $"DELETE FROM {b}.D60001R a WHERE {cle}",
+                     $"""
+                     INSERT INTO {b}.D60001P (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT, DPORD, DPOPEP, DPCOM, DPMACP)
+                     SELECT DISTINCT a.RSOC, a.RCOUT, a.RDEV, a.RVERS, a.RHYPO, a.RELMT, a.DDORDP, b.TROPEP, ' ', ' '
+                     FROM {b}.D60002 a JOIN {b}.E300F b ON a.RSOC = b.RSOC AND a.DDRUBF = b.RRUB
+                     WHERE {cle} AND b.TROPEP <> ' ' AND a.DDRUBF > 0
+                     """,
+                     $"""
+                     INSERT INTO {b}.D60001R (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT, DPORD, DDRUBF, DDRES1, DDRES2, DDRES3, DDRES4, DDRES5)
+                     SELECT DISTINCT a.RSOC, a.RCOUT, a.RDEV, a.RVERS, a.RHYPO, a.RELMT, a.DDORDP, a.DDRUBF,
+                            a.DDRES1, a.DDRES2, a.DDRES3, a.DDRES4, a.DDRES5
+                     FROM {b}.D60002 a JOIN {b}.E300F b ON a.RSOC = b.RSOC AND a.DDRUBF = b.RRUB
+                     WHERE {cle} AND b.TROPEP <> ' ' AND a.DDRUBF > 0
+                     """,
+                 })
+        {
+            await using var cmd = Commande(cnx, tx, sql, [.. devis, element]);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+    }
 
     // Zone alphanumérique de longueur fixe (texte saisi tronqué à la longueur de la colonne)
     private static string Zone(string v, int longueur) => Blanc(v.Length > longueur ? v[..longueur] : v);
