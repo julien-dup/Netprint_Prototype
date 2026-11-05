@@ -1,0 +1,101 @@
+@* =====================================================================
+   Texte libre du devis ou d'un élément (lot S3c-3), comme SPTEXTE de DEV100 (F19, F18 de l'écran 4) : 300 lignes
+   pour le devis (D50004), 50 pour un élément (D60004), 74 caractères, double brillance (gras) par ligne. La fenêtre
+   travaille sur une copie des lignes ; la page applique le texte validé (écrit à l'enregistrement du devis).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Moteur.Modele
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre complement large saisie-texte-libre" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">📝 Texte libre · @Titre</div>
+        <div class="corps-fenetre">
+            <p class="aide">@Maximum lignes au plus, @ElementsDevis.LongueurTexte caractères par ligne ; G = double brillance (gras à l'impression). Les lignes vides de la fin ne sont pas enregistrées.</p>
+            <table class="grille">
+                <thead>
+                    <tr><th class="nombre">N°</th><th>Texte</th><th title="Double brillance">G</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @for (var n = 0; n < lignes.Count; n++)
+                    {
+                        var rang = n;
+                        var ligneTexte = lignes[rang];
+                        <tr>
+                            <td class="nombre">@(rang + 1)</td>
+                            <td><input class="texte-ligne" maxlength="@ElementsDevis.LongueurTexte" value="@ligneTexte.Texte" @onchange="ev => SaisirTexte(ligneTexte, ev.Value)" /></td>
+                            <td><input type="checkbox" checked="@ligneTexte.Gras" @onchange="ev => ligneTexte.Gras = ev.Value is true" /></td>
+                            <td class="actions-ligne">
+                                <button type="button" title="Insérer une ligne au-dessus" disabled="@(lignes.Count >= Maximum)" @onclick="() => Inserer(rang)">＋</button>
+                                <button type="button" title="Supprimer la ligne" @onclick="() => lignes.RemoveAt(rang)">✕</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <button type="button" disabled="@(lignes.Count >= Maximum)" @onclick="Ajouter">＋ 5 lignes</button>
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" @onclick="ValiderAsync">Valider</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Titre { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<LigneTexteLibre> Lignes { get; set; } = [];
+    [Parameter] public int Maximum { get; set; } = 50;
+    // Lignes validées (la fenêtre se ferme ensuite)
+    [Parameter, EditorRequired] public Action<List<LigneTexteLibre>> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private List<LigneTexteLibre> lignes = [];
+
+    protected override void OnInitialized()
+    {
+        lignes = ElementsDevis.CopierTexte(Lignes);
+        // Quelques lignes vides à la suite du texte
+        var cible = Math.Min(Maximum, Math.Max(10, lignes.Count + 3));
+        while (lignes.Count < cible) lignes.Add(new LigneTexteLibre());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private static void SaisirTexte(LigneTexteLibre l, object? valeur)
+    {
+        var t = Convert.ToString(valeur, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        l.Texte = ElementsDevis.Tronquer(t, ElementsDevis.LongueurTexte);
+    }
+
+    private void Ajouter()
+    {
+        for (var k = 0; k < 5 && lignes.Count < Maximum; k++) lignes.Add(new LigneTexteLibre());
+    }
+
+    private void Inserer(int rang)
+    {
+        if (lignes.Count < Maximum) lignes.Insert(rang, new LigneTexteLibre());
+    }
+
+    private async Task ValiderAsync()
+    {
+        OnValider(lignes);
+        await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+}

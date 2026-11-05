@@ -16,6 +16,8 @@ public sealed record DevisCharge(Devis Devis, ValeursEnregistreesDevis Enregistr
     // En-tête (lot S3b-2) : interlocuteurs du client ou du prospect, valeurs de sa fiche (copie)
     public IReadOnlyList<ContactClient> Contacts { get; init; } = [];
     public DefautsEnteteClient DefautsClient { get; init; } = DefautsEnteteClient.Vide;
+    // Frais annexes D50005 (par devis et version), lot S3c-3
+    public IReadOnlyList<LigneFrais> FraisAnnexes { get; init; } = [];
 
     public AdressesClient Adresses => AdressesDuClient ?? AdressesClient.Vide;
     public IReadOnlyList<LivraisonDevis> LignesLivraisonDevis => Livraisons ?? [];

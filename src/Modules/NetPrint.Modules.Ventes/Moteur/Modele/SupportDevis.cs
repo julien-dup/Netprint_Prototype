@@ -10,6 +10,9 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 {
     public class SupportDevis : Support
     {
+        // AJOUT lot S3c-3 : copie d'un élément (le choix du papier modifie le support en place)
+        public SupportDevis Copie() => (SupportDevis)MemberwiseClone();
+
         public bool NonCode { get; set; }
         public String Provenance { get; set; }
         public decimal PrixAchat { get; set; }

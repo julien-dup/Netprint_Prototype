@@ -106,6 +106,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             livraisons, adresses.Routeur, adresses)
         {
             Contacts = LireContacts(cnx, societe, cle, devis), DefautsClient = defauts,
+            FraisAnnexes = LireFraisAnnexes(cnx, societe, cle),
         };
     }
 
@@ -743,6 +744,37 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         var deux = source.Take(2).ToList();
         return deux.Count == 1 ? deux[0] : null;
+    }
+
+    // ---------- Frais annexes D50005 : par devis et version, sans hypothèse (lot S3c-3) ----------
+    private List<LigneFrais> LireFraisAnnexes(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        using var read = Lire(cnx, $"""
+            SELECT trim(F15ART), trim(F15DES), F15QTE, F15PRU, F15PMA, F15PVT FROM {Bib}.D50005
+            WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? ORDER BY F15LIG
+            """, societe, cle.TypeCout, cle.Numero, cle.Version);
+        var liste = new List<LigneFrais>();
+        while (read.Read())
+            liste.Add(new LigneFrais
+            {
+                Article = read.GetString(0), Designation = read.GetString(1), Quantite = read.GetInt32(2),
+                PrixUnitaire = read.GetDecimal(3), Marge = read.GetDecimal(4), PrixVente = read.GetDecimal(5),
+            });
+        return liste;
+    }
+
+    // Désignations des articles SPF010 (contrôle Spctl19 des frais annexes), lot S3c-3
+    public Dictionary<string, string> LireArticles(int societe, IEnumerable<string> codes)
+    {
+        var resultat = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        foreach (var article in codes.Distinct())
+        {
+            using var read = Lire(cnx, $"SELECT trim(ADES) FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? FETCH FIRST 1 ROW ONLY", societe, article);
+            if (read.Read()) resultat[article] = read.GetString(0);
+        }
+        return resultat;
     }
 
     // ---------- Texte libre : devis (D50004) ou élément (D60004) ----------

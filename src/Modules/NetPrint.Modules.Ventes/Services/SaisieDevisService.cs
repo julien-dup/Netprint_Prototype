@@ -112,6 +112,15 @@ internal sealed class SaisieDevisService(
         await enregistrement.LibererVerrouAsync(s.Societe, s.Cle, s.Profil, CancellationToken.None);
     }
 
+    // Frais annexes (F18 de DEV100, lot S3c-3) : désignations des articles lues dans SPF010, contrôle Spctl19 ;
+    // null si appliqués à la session, sinon le message
+    public async Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes)
+    {
+        var codes = lignes.Select(x => x.Article.Trim().ToUpperInvariant()).Where(x => x != "").ToList();
+        var designations = codes.Count == 0 ? new Dictionary<string, string>() : await Task.Run(() => chargement.LireArticles(s.Societe, codes));
+        return s.AppliquerFrais(lignes, designations);
+    }
+
     // null si le devis est enregistré, sinon le message à afficher (rien n'a été écrit)
     public async Task<string?> EnregistrerAsync(SessionSaisieDevis s, CancellationToken ct = default)
     {
@@ -296,6 +305,15 @@ internal sealed class SessionSaisieDevis
     private readonly Dictionary<int, EtudeDevis?> etudes = [];
     // Lot S3c-1 : éléments dont la machine a changé (lignes recréées) et leur impression d'origine (pour Annuler)
     private readonly Dictionary<ElementDevis, StructureImpression> origineStructures = [];
+    // Lot S3c-3 : éléments à l'ouverture (dans l'ordre), copies (→ n° de l'élément enregistré recopié), désignations,
+    // textes libres et frais annexes d'origine, dernier n° d'élément attribué
+    private readonly List<ElementDevis> origineOrdre;
+    private readonly Dictionary<ElementDevis, int> sources = [];
+    private readonly Dictionary<ElementDevis, string> origineDesignations = [];
+    private readonly Dictionary<ElementDevis, List<LigneTexteLibre>> origineTextes = [];
+    private readonly List<LigneTexteLibre> origineTexteDevis;
+    private readonly List<LigneFrais> origineFrais;
+    private int dernierElement;
 
     public SessionSaisieDevis(CleDevis cle, EnteteComplement entete, DevisCharge charge, ReferentielDevis referentiel,
         ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null)
@@ -335,6 +353,13 @@ internal sealed class SessionSaisieDevis
             foreach (var l in MoteurDevis.Lignes(e)) origineLignes[l] = EtatLigne.De(l);
             foreach (var r in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
         }
+        // Lot S3c-3
+        origineOrdre = [.. Devis.Elements];
+        dernierElement = Devis.Elements.Select(x => x.Id).DefaultIfEmpty(0).Max();
+        foreach (var e in Devis.Elements) NoterOrigine(e);
+        origineTexteDevis = ElementsDevis.CopierTexte(Devis.TexteLibre);
+        origineFrais = charge.FraisAnnexes.Select(x => x.Copie()).ToList();
+        FraisAnnexes = origineFrais.Select(x => x.Copie()).ToList();
     }
 
     // ---------- Enregistrement (lot S4a) ----------
@@ -593,14 +618,17 @@ internal sealed class SessionSaisieDevis
             var q = r.Quantites.TryGetValue(e, out var qe) ? qe : QuantitesElement.Vide;
             var o = EtatElement.De(e);
             var oe = origineElements.GetValueOrDefault(e);
+            var copie = sources.ContainsKey(e);
             return new EcritureElement(e.Id, o.Quantite, o.ElementsIdentiques, o.Poses, o.Pages, o.CouleursRecto, o.CouleursVerso,
                 o.CouleursBascule, o.VersoIdentique, o.PlaquesDifferentes, o.CouleursDifferentes,
                 o.LargeurFini, o.HauteurFini, o.Cote3Fini, o.LargeurTirage, o.HauteurTirage, o.GacheVariable,
                 q.Ntr, q.Ntrg, q.Ntrm, q.Nml, q.Pdsp)
             {
                 // Lot S3c-1 : papier et machine, écrits seulement s'ils ont changé
-                Papier = oe is not null && oe.Papier != o.Papier ? o.Papier : null,
-                Machine = oe is not null && oe.Machine != o.Machine ? o.Machine : null,
+                // Lot S3c-3 : copie : papier, machine et désignation toujours écrits
+                Papier = copie || oe is not null && oe.Papier != o.Papier ? o.Papier : null,
+                Machine = copie || oe is not null && oe.Machine != o.Machine ? o.Machine : null,
+                Designation = copie || DesignationModifiee(e) ? e.Designation ?? "" : null,
             };
         }).ToList();
 
@@ -609,7 +637,8 @@ internal sealed class SessionSaisieDevis
         foreach (var e in MoteurDevis.TousLesElements(Devis))
         {
             // Lot S3c-1 : machine changée, lignes recréées : toutes les lignes de l'élément sont réécrites (SPSOR de DEV100)
-            if (origineStructures.ContainsKey(e))
+            // Lot S3c-3 : copie : toutes ses lignes réécrites (elles viennent de l'élément recopié en base)
+            if (origineStructures.ContainsKey(e) || sources.ContainsKey(e))
             {
                 reecrites.Add(new ReecritureLignes(e.Id, LignesReecrites(e)));
                 continue;
@@ -659,9 +688,19 @@ internal sealed class SessionSaisieDevis
         var etapes = reecrites.Select(x => x.Element)
             .Concat(origineReponses.Where(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Any())
                 .Select(x => x.Key.etape?.element?.Id ?? 0))
-            .Where(x => x > 0).Distinct().ToList();
+            .Where(x => x > 0 && (x >= 31 || Devis.Elements.Any(y => y.Id == x))).Distinct().ToList();
+        // Lot S3c-3 : texte libre du devis et des éléments (copie : toujours), frais annexes, copies, suppressions, n°
+        var textes = new List<EcritureTexte>();
+        if (TexteModifie(null)) textes.Add(new EcritureTexte(0, ElementsDevis.Normaliser(Devis.TexteLibre, ElementsDevis.LignesTexteDevis)));
+        foreach (var el in Devis.Elements.Where(x => sources.ContainsKey(x) || TexteModifie(x)))
+            textes.Add(new EcritureTexte(el.Id, ElementsDevis.Normaliser(el.TexteLibre, ElementsDevis.LignesTexteElement)));
         return new EcritureDevis(pied, elements, lignes, livraisons)
         {
+            Copies = sources.Where(x => Devis.Elements.Contains(x.Key)).Select(x => new ElementCopie(x.Key.Id, x.Value)).ToList(),
+            ElementsSupprimes = origineOrdre.Where(x => !Devis.Elements.Contains(x)).Select(x => x.Id).ToList(),
+            Textes = textes,
+            Frais = FraisModifies ? FraisAnnexes : null,
+            Numerotation = Devis.Elements.Select((x, i) => (Ancien: x.Id, Nouveau: i + 1)).Where(x => x.Ancien != x.Nouveau).ToList(),
             Entete = entete, LivraisonsSupprimees = supprimees, LignesReecrites = reecrites, EtapesRegenerees = etapes,
             EnteteDevis = new EcritureEnteteDevis(EtatEntete.De(Devis), TauxCommissionPied),
             Recap = RecapDevis.Ecriture(EtatRecap.De(Devis), DateTime.Today),
@@ -703,7 +742,8 @@ internal sealed class SessionSaisieDevis
         + boitesSaisies.Count
         + origineReponses.Sum(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Count())
         + EtatRecap.De(Devis).Differences(origineRecap)
-        + origineStructures.Keys.Sum(RubriquesModifiees);
+        + origineStructures.Keys.Sum(RubriquesModifiees)
+        + ModificationsElements;
 
     public void ModifierQuantite(int quantite)
     {
@@ -752,6 +792,16 @@ internal sealed class SessionSaisieDevis
     // Retour aux valeurs d'origine (sans relire la base)
     public void Annuler()
     {
+        // Lot S3c-3 : copies retirées, éléments supprimés rétablis, désignations, textes et frais d'origine
+        foreach (var c in sources.Keys) Oublier(c);
+        sources.Clear();
+        Devis.Elements.Clear();
+        Devis.Elements.AddRange(origineOrdre);
+        dernierElement = Devis.Elements.Select(x => x.Id).DefaultIfEmpty(0).Max();
+        foreach (var (e, d) in origineDesignations) e.Designation = d;
+        foreach (var (e, t) in origineTextes) e.TexteLibre = ElementsDevis.CopierTexte(t);
+        Devis.TexteLibre = ElementsDevis.CopierTexte(origineTexteDevis);
+        FraisAnnexes = origineFrais.Select(x => x.Copie()).ToList();
         Devis.Quantite = quantiteOrigine;
         foreach (var (e, o) in origineElements)
         {
@@ -930,6 +980,106 @@ internal sealed class SessionSaisieDevis
         try { return l.GetReference(); } catch (NullReferenceException) { return ""; }
     }
 
+    // ---------- Copie et suppression d'éléments, texte libre, frais annexes (lot S3c-3) ----------
+    public bool EstCopie(ElementDevis e) => sources.ContainsKey(e);
+    public int ElementsCopies => sources.Count;
+    public int ElementsSupprimes => origineOrdre.Count(x => !Devis.Elements.Contains(x));
+    // Éléments renumérotés de 1 à n à l'enregistrement (SPSOR)
+    public bool ElementsARenumeroter => Devis.Elements.Where((x, i) => x.Id != i + 1).Any();
+
+    public int ModificationsElements =>
+        ElementsCopies + ElementsSupprimes
+        + Devis.Elements.Count(x => DesignationModifiee(x) || TexteModifie(x))
+        + (TexteModifie(null) ? 1 : 0) + (FraisModifies ? 1 : 0);
+
+    // Copie, désignation ou texte modifiés (élément signalé dans la page)
+    public bool ElementAjouteOuModifie(ElementDevis e) => EstCopie(e) || DesignationModifiee(e) || TexteModifie(e);
+
+    // F8 de DEV100 : copie complète de l'élément (modifications comprises, boîtes saisies gardées), ajoutée en fin de
+    // liste, sous le n° suivant (renuméroté à l'enregistrement) ; Erreur renseignée si refusée
+    public (ElementDevis? Copie, string? Erreur) CopierElement(ElementDevis e)
+    {
+        if (e.Id >= 31 || !Devis.Elements.Contains(e)) return (null, "Seul un élément du devis se copie (ni pré-presse ni façonnage)");
+        if (Devis.Elements.Count >= ElementsDevis.Maximum) return (null, $"{ElementsDevis.Maximum} éléments au plus, comme DEV100");
+        if (dernierElement >= ElementsDevis.Maximum)
+            return (null, "Plus de n° d'élément libre avant la renumérotation : enregistrez le devis, puis recommencez la copie");
+        ElementDevis c;
+        try { c = ElementsDevis.Copier(e, dernierElement + 1); }
+        catch (InvalidOperationException ex) { return (null, ex.Message); }
+        dernierElement++;
+        sources[c] = sources.TryGetValue(e, out var source) ? source : e.Id;
+        origineElements[c] = EtatElement.De(c);
+        foreach (var l in MoteurDevis.Lignes(c)) origineLignes[l] = EtatLigne.De(l);
+        foreach (var r in c.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
+        foreach (var (ls, lc) in MoteurDevis.Lignes(e).Zip(MoteurDevis.Lignes(c)))
+            foreach (var b in "NTCQD")
+                if (boitesSaisies.Contains((ls, b))) boitesSaisies.Add((lc, b));
+        NoterOrigine(c);
+        Devis.Elements.Add(c);
+        Recalculer();
+        return (c, null);
+    }
+
+    // Option 3 de l'écran 4 de DEV100 : suppression de l'élément (toutes ses lignes) ; null si faite, sinon le message
+    public string? SupprimerElement(ElementDevis e)
+    {
+        if (e.Id >= 31 || !Devis.Elements.Contains(e)) return "Seul un élément du devis se supprime (ni pré-presse ni façonnage)";
+        if (Devis.Elements.Count <= 1) return "Le devis doit garder au moins un élément";
+        Devis.Elements.Remove(e);
+        if (sources.Remove(e)) Oublier(e);      // copie non enregistrée : elle disparaît simplement
+        else boitesSaisies.RemoveWhere(x => x.Ligne.Element == e);
+        Recalculer();
+        return null;
+    }
+
+    private void Oublier(ElementDevis c)
+    {
+        origineElements.Remove(c);
+        origineStructures.Remove(c);
+        origineDesignations.Remove(c);
+        origineTextes.Remove(c);
+        foreach (var l in origineLignes.Keys.Where(x => x.Element == c).ToList()) origineLignes.Remove(l);
+        foreach (var r in origineReponses.Keys.Where(x => x.etape?.element == c).ToList()) origineReponses.Remove(r);
+        boitesSaisies.RemoveWhere(x => x.Ligne.Element == c);
+    }
+
+    private void NoterOrigine(ElementDevis e)
+    {
+        origineDesignations[e] = e.Designation ?? "";
+        origineTextes[e] = ElementsDevis.CopierTexte(e.TexteLibre);
+    }
+
+    // N° de l'élément enregistré : celui de l'élément recopié pour une copie (taux horaires enregistrés de ses lignes)
+    private int IdEnregistre(ElementDevis? e) => e is null ? 0 : sources.TryGetValue(e, out var source) ? source : e.Id;
+
+    public string DesignationOrigine(ElementDevis e) => origineDesignations.GetValueOrDefault(e) ?? "";
+    public bool DesignationModifiee(ElementDevis e) => origineDesignations.TryGetValue(e, out var d) && d != (e.Designation ?? "");
+    public void SaisirDesignation(ElementDevis e, string designation) =>
+        e.Designation = ElementsDevis.Tronquer(designation.Trim(), ElementsDevis.LongueurDesignation);
+
+    // Texte libre du devis (e null) ou d'un élément
+    public bool TexteModifie(ElementDevis? e) => e is null
+        ? !ElementsDevis.TextesIdentiques(Devis.TexteLibre, origineTexteDevis, ElementsDevis.LignesTexteDevis)
+        : origineTextes.TryGetValue(e, out var t) && !ElementsDevis.TextesIdentiques(e.TexteLibre, t, ElementsDevis.LignesTexteElement);
+
+    public void ModifierTexte(ElementDevis? e, IEnumerable<LigneTexteLibre> lignes)
+    {
+        if (e is null) Devis.TexteLibre = ElementsDevis.Normaliser(lignes, ElementsDevis.LignesTexteDevis);
+        else e.TexteLibre = ElementsDevis.Normaliser(lignes, ElementsDevis.LignesTexteElement);
+    }
+
+    // Frais annexes (F18 de DEV100) : hors prix du devis, pas de nouveau calcul
+    public List<LigneFrais> FraisAnnexes { get; private set; } = [];
+    public bool FraisModifies => !FraisAnnexesDevis.Identiques(FraisAnnexes, origineFrais);
+
+    internal string? AppliquerFrais(IEnumerable<LigneFrais> lignes, IReadOnlyDictionary<string, string> designations)
+    {
+        var copie = lignes.Select(x => x.Copie()).ToList();
+        if (FraisAnnexesDevis.Controler(copie, designations) is { } erreur) return erreur;
+        FraisAnnexes = copie.Where(x => !x.Vide).ToList();
+        return null;
+    }
+
     // ---------- Calcul ----------
     public void Recalculer()
     {
@@ -944,7 +1094,7 @@ internal sealed class SessionSaisieDevis
     private (decimal Machine, decimal MainOeuvre) Taux(LigneFabrication l)
     {
         if (l is not LigneFabricationOperation { operationMachine: { } op }) return (0, 0);
-        if (!TauxActuels && tauxEnregistres.TryGetValue((l.Element?.Id ?? 0, l.NumeroLigne), out var en) && l.NumeroLigne > 0)
+        if (!TauxActuels && tauxEnregistres.TryGetValue((IdEnregistre(l.Element), l.NumeroLigne), out var en) && l.NumeroLigne > 0)
             return (en.TauxMachine, en.TauxMainOeuvre);
         return (op.TauxHoraireMachine, op.TauxHoraireMO);
     }
