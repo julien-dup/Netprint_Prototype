@@ -65,6 +65,9 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         // Lot S3c-4 (SPMACH) : MTPASS (plusieurs passages possibles) et MTDVLT (développement d'une roto fixe)
         public bool PlusieursPassages { get; set; } = true;
         public int Developpement { get; set; }
+        // Lot S3c-5 (CALPAS, roto à développement variable) : développements MTDVA1-8 et groupes maxi MTGRX1-8
+        public int[] DeveloppementsAuto { get; set; } = [];
+        public int[] GroupesMaxiDeveloppement { get; set; } = [];
 
         //public DataTable TableauCadence { get; set; }
 

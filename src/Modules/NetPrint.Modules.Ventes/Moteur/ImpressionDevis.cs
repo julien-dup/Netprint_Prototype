@@ -14,6 +14,7 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //     tours = tours sans gâche si SOGACH = 'O', sinon tours avec gâche ;
 //   - SPDFAB : réductions des rubriques liées (P perte en tours, R % en cumul, S % limite, L limite en tours) ;
 //   - SPMACH : contrôle des formats de la machine (420, 421, 41) et du nombre de passages (44).
+//   - lot S3c-5 : CALPAS (nombre de passages : lignes de roulage sans nombre au modèle, choix de la rubrique « > »).
 // Écarts connus : formats en pouces non convertis ; le format de tirage n'est pas recalculé (format maxi pour une
 // feuille sans format, développement pour une roto fixe : seulement pour le contrôle).
 // =====================================================================
@@ -87,6 +88,54 @@ public static class ImpressionDevis
         licad = T(Math.Min(Math.Min(wcad1, wcad2), red.Maxi), 0);
         return licad <= 0 ? 1 : licad;
     }
+
+    // ---------- CALPAS (lot S3c-5) ----------
+    // Nombre de passages d'impression de l'élément sur la machine ; 0 si non calculé (nombre de groupes nul, ou
+    // machine feuille sans couleurs) : DEV100 garde alors le nombre du modèle.
+    public static int Calpas(ElementDevis e, MachineImpression? m)
+    {
+        if (m is null) return 0;
+        int r = e.CouleursRecto, v = e.CouleursVerso, g = m.NombreDeGroupes;
+        // DIV + MVR de DEV100 : quotient augmenté de 1 s'il y a un reste
+        static int Plafond(int a, int b) => a / b + (a % b != 0 ? 1 : 0);
+        if (m.Type == TypeMachineImpression.plat)
+        {
+            if (g <= 0) return 0;
+            if (!m.RectoVersoEnUnPassage)
+            {
+                // Sans retiration : basculée = le côté le plus chargé deux fois ; sinon recto puis verso
+                if (e.CouleursBascule != 0) return Plafond(Math.Max(r, v), g) * 2;
+                return Plafond(r, g) + Plafond(v, g);
+            }
+            // Retiration : un passage si recto + verso tiennent dans les groupes ; sinon demi-passages (2 × couleurs),
+            // un de plus s'il y a un reste ou si le quotient est nul, total divisé par 2 (arrondi au-dessus)
+            if (r + v <= g) return 1;
+            static int Demi(int c, int groupes)
+            {
+                var q = 2 * c / groupes;
+                return 2 * c % groupes != 0 || q == 0 ? q + 1 : q;
+            }
+            return Plafond(Demi(r, g) + Demi(v, g), 2);
+        }
+        // Machines en continu : roto à développement variable = groupes maxi du développement égal à la hauteur
+        // de tirage (MTDVA / MTGRX)
+        if (m.Type == TypeMachineImpression.rotoVariable)
+        {
+            var hauteur = e.formatTirage?.Hauteur ?? 0;
+            for (var k = 0; k < m.DeveloppementsAuto.Length && k < m.GroupesMaxiDeveloppement.Length; k++)
+                if (m.DeveloppementsAuto[k] == hauteur) { g = m.GroupesMaxiDeveloppement[k]; break; }
+        }
+        if (r == 0 && v == 0) return 1;            // sans impression
+        if (!m.PlusieursPassages) return 1;        // MTPASS = 'N'
+        if (g <= 0) return 0;
+        // Sans barre de retournement : recto puis verso ; avec : recto + verso ensemble
+        return !m.RectoVersoEnUnPassage ? Plafond(r, g) + Plafond(v, g) : Plafond(r + v, g);
+    }
+
+    // Rubrique d'impression C50002 de l'élément sur la machine (couleurs exactes, « > » si plusieurs passages, « ** »)
+    public static RubriqueImpression? RubriqueImpression(ReferentielDevis r, ElementDevis e, MachineImpression? m) =>
+        m is null ? null
+        : r.GetRubriqueImpression(m.Id, e.CouleursRecto, e.CouleursVerso, e.CouleursBascule, Calpas(e, m));
 
     // ---------- SPMACH : formats et passages ----------
     // null si la machine convient à l'élément, sinon le message (bloquant)

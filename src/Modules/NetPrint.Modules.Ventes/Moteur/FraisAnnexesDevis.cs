@@ -20,6 +20,9 @@ public sealed class LigneFrais
     public LigneFrais Copie() => (LigneFrais)MemberwiseClone();
 }
 
+// Article trouvé par la recherche F4 (SPF010R), lot S3c-5
+public sealed record ArticleFrais(string Code, string Designation, decimal PrixRevient);
+
 internal static class FraisAnnexesDevis
 {
     public const int Lignes = 10;

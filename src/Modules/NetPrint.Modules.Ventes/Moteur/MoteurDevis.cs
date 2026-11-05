@@ -68,12 +68,20 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
             elmt.LignesImpression.Clear();
             if (!elmt.SansImpression)
             {
-                elmt.rubriqueImpression = referentiel.GetRubriqueImpression(elmt.machineImpression.Id, elmt.CouleursRecto,
-                    elmt.CouleursVerso, elmt.CouleursBascule);
+                elmt.rubriqueImpression = ImpressionDevis.RubriqueImpression(referentiel, elmt, elmt.machineImpression);
                 if (elmt.rubriqueImpression != null)
                 {
+                    // Lot S3c-5 (CALCAD de DEV100) : ligne de roulage sans nombre au modèle C50021 (LINBR = 0) :
+                    // nombre de passages calculé (CALPAS), à la création de la ligne seulement
+                    var passages = ImpressionDevis.Calpas(elmt, elmt.machineImpression);
                     foreach (var modele in elmt.rubriqueImpression.LignesDetail)
-                        elmt.LignesImpression.Add(LigneFabricationFactory.CreateLigneFabrication(elmt, modele));
+                    {
+                        var ligneImpression = LigneFabricationFactory.CreateLigneFabrication(elmt, modele);
+                        if (ligneImpression?.regle is { } regleImpression && passages != 0 && modele.Nombre == 0
+                            && Array.IndexOf(RegleCalcul.ReglesDeRoulage, regleImpression.Id) >= 0)
+                            ligneImpression.Nombre = passages;
+                        elmt.LignesImpression.Add(ligneImpression);
+                    }
                     elmt.ImpressionAValoriser = true;
                 }
             }
@@ -98,9 +106,8 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
                 if (!Calculable(elmt, ligne)) continue;
                 if (ligne.regle.UtilisationTableau) TraitementTableaux(elmt, ligne, null);
                 TraitementPrecalculs(elmt, ligne, null);
-                // Lignes de roulage (RO, RM, RP) : nombre = nombre de passages d'impression
-                if (Array.IndexOf(RegleCalcul.ReglesDeRoulage, ligne.regle.Id) >= 0)
-                    ligne.Nombre = elmt.NombreDePassagesImpression;
+                // Lot S3c-5 : le nombre des lignes de roulage n'est plus remplacé à chaque calcul (DEV100 ne le
+                // recalcule qu'à la création de la ligne, CALPAS si LINBR = 0) : celui de la ligne est gardé
                 Calculer(elmt, ligne, "d'impression");
             }
         }

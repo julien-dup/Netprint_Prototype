@@ -112,6 +112,10 @@ internal sealed class SaisieDevisService(
         await enregistrement.LibererVerrouAsync(s.Societe, s.Cle, s.Profil, CancellationToken.None);
     }
 
+    // Recherche F4 des articles des frais annexes (SPF010R), lot S3c-5
+    public Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, string texte) =>
+        Task.Run(() => chargement.RechercherArticles(s.Societe, texte));
+
     // Frais annexes (F18 de DEV100, lot S3c-3) : désignations des articles lues dans SPF010, contrôle Spctl19 ;
     // null si appliqués à la session, sinon le message
     public async Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes)
@@ -307,7 +311,7 @@ internal sealed class SessionSaisieDevis
     // Lot S3c-1 : éléments dont la machine a changé (lignes recréées) et leur impression d'origine (pour Annuler)
     private readonly Dictionary<ElementDevis, StructureImpression> origineStructures = [];
     // Lot S3c-4 : couleurs et données de cadence au dernier calcul (SPMODR), erreurs d'impression (9010, 44)
-    private readonly Dictionary<ElementDevis, (int[] Couleurs, object Cadence)> etatsImpression = [];
+    private readonly Dictionary<ElementDevis, (int[] Couleurs, object Cadence, int Identiques)> etatsImpression = [];
     private readonly Dictionary<ElementDevis, string> erreursImpression = [];
     private (int Quantite, decimal Gache) enteteCadence;
     private bool hypotheseAuto;
@@ -363,6 +367,7 @@ internal sealed class SessionSaisieDevis
         origineOrdre = [.. Devis.Elements];
         dernierElement = Devis.Elements.Select(x => x.Id).DefaultIfEmpty(0).Max();
         foreach (var e in Devis.Elements) NoterOrigine(e);
+        foreach (var e in PrepresseFaconnage) origineTextes[e] = ElementsDevis.CopierTexte(e.TexteLibre);   // lot S3c-5
         origineTexteDevis = ElementsDevis.CopierTexte(Devis.TexteLibre);
         origineFrais = charge.FraisAnnexes.Select(x => x.Copie()).ToList();
         FraisAnnexes = origineFrais.Select(x => x.Copie()).ToList();
@@ -701,7 +706,7 @@ internal sealed class SessionSaisieDevis
         // Lot S3c-3 : texte libre du devis et des éléments (copie : toujours), frais annexes, copies, suppressions, n°
         var textes = new List<EcritureTexte>();
         if (TexteModifie(null)) textes.Add(new EcritureTexte(0, ElementsDevis.Normaliser(Devis.TexteLibre, ElementsDevis.LignesTexteDevis)));
-        foreach (var el in Devis.Elements.Where(x => sources.ContainsKey(x) || TexteModifie(x)))
+        foreach (var el in Devis.Elements.Where(x => sources.ContainsKey(x) || TexteModifie(x)).Concat(PrepresseFaconnage.Where(TexteModifie)))
             textes.Add(new EcritureTexte(el.Id, ElementsDevis.Normaliser(el.TexteLibre, ElementsDevis.LignesTexteElement)));
         return new EcritureDevis(pied, elements, lignes, livraisons)
         {
@@ -893,8 +898,8 @@ internal sealed class SessionSaisieDevis
     }
 
     // ---------- Impression : couleurs, cadence, formats (lot S3c-4) ----------
-    private static (int[] Couleurs, object Cadence) EtatImpression(ElementDevis e) =>
-        (ImpressionDevis.Couleurs(e), ImpressionDevis.CleCadence(e));
+    private static (int[] Couleurs, object Cadence, int Identiques) EtatImpression(ElementDevis e) =>
+        (ImpressionDevis.Couleurs(e), ImpressionDevis.CleCadence(e), e.ElementsIdentiques);
 
     private void NoterImpression()
     {
@@ -937,6 +942,9 @@ internal sealed class SessionSaisieDevis
                 boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));
             }
             else new MoteurDevis(referentiel, Charge.PerteBobine).RecalculerCadence(e);
+            // Lot S3c-5 : gâche fixe reconstituée (IMPIMP 'C' / 'R'), × éléments identiques / ancien nombre si les
+            // frais fixes ne sont pas multipliés
+            PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques);
             boitesSaisies.RemoveWhere(x => x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne));
             etatsImpression[e] = etat;
         }
@@ -1062,8 +1070,11 @@ internal sealed class SessionSaisieDevis
 
     public int ModificationsElements =>
         ElementsCopies + ElementsSupprimes
-        + Devis.Elements.Count(x => DesignationModifiee(x) || TexteModifie(x))
+        + Devis.Elements.Count(x => DesignationModifiee(x) || TexteModifie(x)) + PrepresseFaconnage.Count(TexteModifie)
         + (TexteModifie(null) ? 1 : 0) + (FraisModifies ? 1 : 0);
+
+    // Pré-presse (31) et façonnage (32) : seul leur texte libre se modifie ici (D60004 RELMT 31 / 32), lot S3c-5
+    private IEnumerable<ElementDevis> PrepresseFaconnage => new[] { Devis.Prepresse, Devis.Faconnage }.Where(x => x is not null);
 
     // Copie, désignation ou texte modifiés (élément signalé dans la page)
     public bool ElementAjouteOuModifie(ElementDevis e) => EstCopie(e) || DesignationModifiee(e) || TexteModifie(e);

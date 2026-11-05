@@ -25,6 +25,10 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //     la gâche des autres rubriques est gardée.
 // Lot S3c-4 : cadence par CALCAD (ImpressionDevis), contrôle des formats de la machine (SPMACH 420, 421, 41, 44),
 // élément sans impression (machine « *** »), reconstitution de l'impression au changement de couleurs (IMPIMP = 'C').
+// Lot S3c-5 : au changement de couleurs, rubriques liées à la machine ou portant une gâche fixe recréées depuis leur
+// détail (RUM 'U') ; gâche fixe reconstituée à chaque reconstitution ou recalcul (IMPIMP 'C' / 'R' : E4NTRG remis à
+// zéro puis somme des gâches des rubriques et de l'impression), puis proportionnelle aux éléments identiques si les
+// frais fixes ne sont pas multipliés (CDET10) ; rubrique « > » si plusieurs passages (CALPAS).
 // =====================================================================
 
 // Fiche papier B7000F (fournisseur 1)
@@ -164,7 +168,7 @@ public static class PapierMachineDevis
         }
         machine = r.MachinesImpression.FirstOrDefault(x => x.Id == code);
         if (machine is null) return $"Machine {code} inexistante ou n'est pas une machine de tirage (1678)";
-        rubrique = r.GetRubriqueImpression(code, e.CouleursRecto, e.CouleursVerso, e.CouleursBascule);
+        rubrique = ImpressionDevis.RubriqueImpression(r, e, machine);
         if (rubrique is null)
             return $"Aucune rubrique d'impression pour la machine {code} en {e.CouleursRecto} / {e.CouleursVerso} / {e.CouleursBascule} couleurs (9010)";
         if (ImpressionDevis.ControlerFormats(e, machine) is { } erreurFormat) return erreurFormat;
@@ -211,7 +215,6 @@ public static class PapierMachineDevis
     public static void ChangerMachine(ElementDevis e, ReferentielDevis r, decimal perteBobine, MachineImpression? machine,
         Dictionary<RubriqueChoisie, LienRubriqueMachine> liens)
     {
-        var gacheAvant = e.SansImpression ? 0 : GacheImpression(e, e.rubriqueImpression, perteBobine);
         if (machine is null)
         {
             e.SansImpression = true;          // machine retirée
@@ -223,23 +226,41 @@ public static class PapierMachineDevis
             e.machineImpression = machine;    // marque l'impression à reconstituer et la cadence à recalculer
         }
         // Rubriques liées : détail de la nouvelle machine (lien lié, sinon lien non lié, comme au chargement)
-        foreach (var (rubc, lien) in liens)
-        {
-            rubc.DetailAConstituer = false;
-            rubc.lienMachineUtilise = lien;
-            rubc.LieMachine = lien.LieMachine;
-            rubc.ReductionCadence = lien.ReductionCadence;
-            rubc.typeReductionCadence = lien.TypeReductionCadence;
-            rubc.LignesFabrication.Clear();
-            foreach (var modele in lien.LignesDetail)
-                if (LigneFabricationFactory.CreateLigneFabrication(e, modele) is { } l) rubc.LignesFabrication.Add(l);
-            rubc.AValoriser = true;
-        }
+        foreach (var (rubc, lien) in liens) RecreerDetail(e, rubc, lien);
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
-        e.ToursGacheFixe = Math.Max(0, e.ToursGacheFixe - gacheAvant
-            + (e.SansImpression ? 0 : GacheImpression(e, e.rubriqueImpression, perteBobine)));
+        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques);
+    }
+
+    // Détail d'une rubrique recréé depuis son lien C50001 (réponses gardées)
+    private static void RecreerDetail(ElementDevis e, RubriqueChoisie rubc, LienRubriqueMachine lien)
+    {
+        rubc.DetailAConstituer = false;
+        rubc.lienMachineUtilise = lien;
+        rubc.LieMachine = lien.LieMachine;
+        rubc.ReductionCadence = lien.ReductionCadence;
+        rubc.typeReductionCadence = lien.TypeReductionCadence;
+        rubc.LignesFabrication.Clear();
+        foreach (var modele in lien.LignesDetail)
+            if (LigneFabricationFactory.CreateLigneFabrication(e, modele) is { } l) rubc.LignesFabrication.Add(l);
+        rubc.AValoriser = true;
+    }
+
+    // Gâche fixe reconstituée (SPDFAB, IMPIMP 'C' ou 'R') : somme des gâches des rubriques choisies (LCGACH × coefficient,
+    // tronquée par rubrique) et de la gâche de l'impression (MULGACFIX) ; puis, si les frais fixes ne sont pas
+    // multipliés, × éléments identiques / ancien nombre (CDET10). Gâche automatique : inchangée (calculée par le moteur).
+    public static void ReconstituerGacheFixe(ElementDevis e, decimal perteBobine, int identiquesAvant)
+    {
+        if (e.devis?.typeProduit?.CalculGacheAutomatique == true) return;
+        decimal total = 0;
+        foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
+            if (rubc.lienMachineUtilise is { } lien)
+                total += decimal.Truncate(RubriquesDevis.GacheRubrique(e, lien, rubc.Reponses));
+        if (!e.SansImpression) total += GacheImpression(e, e.rubriqueImpression, perteBobine);
+        if ((e.FraisFixesMultiplies ?? "").Trim() != "O" && identiquesAvant != 0 && identiquesAvant != e.ElementsIdentiques)
+            total = decimal.Truncate(total * e.ElementsIdentiques / identiquesAvant);
+        e.ToursGacheFixe = (int)Math.Max(0, total);
     }
 
     // ---------- Changement de couleurs (lot S3c-4, IMPIMP = 'C' de SPMODR) ----------
@@ -247,28 +268,26 @@ public static class PapierMachineDevis
     public static string? ControlerCouleurs(ElementDevis e, ReferentielDevis r)
     {
         if (e.SansImpression || e.machineImpression is null) return null;
-        if (r.GetRubriqueImpression(e.machineImpression.Id, e.CouleursRecto, e.CouleursVerso, e.CouleursBascule) is null)
+        if (ImpressionDevis.RubriqueImpression(r, e, e.machineImpression) is null)
             return $"Aucune rubrique d'impression pour la machine {e.machineImpression.Id.Trim()} en {e.CouleursRecto} / {e.CouleursVerso} / {e.CouleursBascule} couleurs (9010)";
         return ImpressionDevis.ControlerFormats(e, e.machineImpression);
     }
 
-    // Lignes d'impression recréées depuis C50021 pour les nouvelles couleurs, cadence recalculée, gâche fixe de
-    // l'impression remplacée (l'ancienne est calculée avec les couleurs d'avant). Les rubriques liées gardent leur détail.
+    // Lignes d'impression recréées depuis C50021 pour les nouvelles couleurs, cadence recalculée. Lot S3c-5 (RUM 'U') :
+    // rubriques liées à la machine, ou non liées portant une gâche fixe, recréées depuis leur détail (réponses gardées) ;
+    // gâche fixe reconstituée (rubriques + impression). couleursAvant : gardé pour l'appelant (couleurs du dernier calcul).
     public static void ReconstituerCouleurs(ElementDevis e, ReferentielDevis r, decimal perteBobine, int[] couleursAvant)
     {
-        var couleursApres = ImpressionDevis.Couleurs(e);
-        AffecterCouleurs(e, couleursAvant);
-        var gacheAvant = GacheImpression(e, e.rubriqueImpression, perteBobine);
-        AffecterCouleurs(e, couleursApres);
+        foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).ToList())
+        {
+            if (rubc.rubrique is null || rubc.lienMachineUtilise is not { } actuel) continue;
+            if (!actuel.LieMachine && !rubc.LieMachine && actuel.GacheFixeEtape <= 0) continue;
+            RecreerDetail(e, rubc, RubriquesDevis.Lien(rubc.rubrique, e) ?? actuel);
+        }
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
-        e.ToursGacheFixe = Math.Max(0, e.ToursGacheFixe - gacheAvant + GacheImpression(e, e.rubriqueImpression, perteBobine));
-    }
-
-    private static void AffecterCouleurs(ElementDevis e, int[] c)
-    {
-        e.CouleursRecto = c[0]; e.CouleursVerso = c[1]; e.CouleursBascule = c[2]; e.PlaquesDifferentes = c[3]; e.CouleursDifferentes = c[4];
+        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques);
     }
 
     private static T? Seul<T>(IEnumerable<T> source) where T : class
