@@ -17,9 +17,15 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // 73 (valeur hors des réponses prédéfinies E300B).
 //
 // Application (SPMODR / SPDFAB) : rubrique ajoutée = détail du lien (lié à la machine, sinon non lié) ; rubrique
-// retirée = ses lignes supprimées ; gâche fixe de l'élément (E4NTRG) augmentée / diminuée de LCGACH × coefficient
-// (réponse LCOPT1, éléments identiques si frais fixes multipliés), par pose (LCEXPG 2) ou au mille (3), sauf gâche
-// automatique (recalculée par le moteur) ; cadence recalculée si la rubrique porte une réduction de cadence.
+// retirée = ses lignes supprimées. Gâche fixe (lot S3c-6, comme DEV100) : gâche d'une rubrique = LCGACH × coefficient
+// (réponse LCOPT1, éléments identiques si frais fixes multipliés), par pose (LCEXPG 2) ou au mille (3) ;
+// - aucune rubrique liée à la machine ajoutée ni retirée (IMPIMP à blanc) : gâche des ajoutées ajoutée, rien de retiré
+//   pour les retirées (DEV100 ne soustrait pas dans ce cas) ;
+// - une rubrique liée ajoutée ou retirée (*IN33 → IMPIMP 'R') : gâche remise à 0, − retirées (anciennes réponses),
+//   + ajoutées, + rubriques liées gardées (RUM 'R'), + gâche de l'impression ; les rubriques non liées gardées ne sont
+//   pas recomptées (comme DEV100) ; cadence recalculée ;
+// - hypothèse (*IN26) : gâche inchangée ; gâche automatique : recalculée par le moteur.
+// Cadence recalculée aussi si la rubrique porte une réduction de cadence.
 // =====================================================================
 public static class RubriquesDevis
 {
@@ -194,17 +200,21 @@ public static class RubriquesDevis
 
     // Application du choix (contrôlé) : rubriques retirées, rubriques ajoutées avec leurs réponses, gâche, cadence
     public static void Appliquer(ElementDevis e, ReferentielDevis r, decimal perteBobine, IReadOnlyCollection<int> choisies,
-        IReadOnlyList<RubriqueAjoutee> ajoutees)
+        IReadOnlyList<RubriqueAjoutee> ajoutees, bool hypothese = false)
     {
         var gacheAuto = e.devis?.typeProduit?.CalculGacheAutomatique == true;
         var cadence = false;
+        var liee = false;                                   // *IN33 : rubrique liée à la machine ajoutée ou retirée
+        var retirees = new List<decimal>();                 // gâche des rubriques retirées (RUM 'S')
+        var ajouteesGache = new List<RubriqueChoisie>();    // rubriques ajoutées (RUM 'A')
 
         // Rubriques retirées (RUM 'S') : lignes supprimées, gâche fixe de la rubrique retirée (anciennes réponses)
         foreach (var etape in e.EtapesProcess.ToList())
         {
             foreach (var rubc in etape.RubriquesChoisies.Where(x => x.rubrique is not null && !choisies.Contains(x.rubrique.Id)).ToList())
             {
-                if (!gacheAuto) e.ToursGacheFixe = Gache(e, rubc.lienMachineUtilise, rubc.Reponses, -1);
+                if (rubc.lienMachineUtilise is { } ancien) retirees.Add(GacheRubrique(e, ancien, rubc.Reponses));
+                liee |= rubc.LieMachine;
                 cadence |= rubc.ReductionCadence != 0;
                 etape.RubriquesChoisies.Remove(rubc);
             }
@@ -236,12 +246,40 @@ public static class RubriquesDevis
             etape.RubriquesChoisies.Add(rubc);
             e.EtapesProcess.Add(etape);
             presentes.Add(a.Code);
-            if (!gacheAuto) e.ToursGacheFixe = Gache(e, lien, rubc.Reponses, 1);
+            ajouteesGache.Add(rubc);
+            liee |= lien.LieMachine;
             cadence |= rubc.ReductionCadence != 0;
         }
 
+        if (!gacheAuto && !hypothese)
+        {
+            var impression = liee && !e.SansImpression ? PapierMachineDevis.GacheImpression(e, e.rubriqueImpression, perteBobine) : 0;
+            e.ToursGacheFixe = GacheApresChoix(e, retirees, ajouteesGache, liee, impression);
+        }
+        if (liee) cadence = true;
+
         if (cadence && e.LignesImpression.Count > 0) e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
+    }
+
+    // Gâche fixe après ajout / retrait de rubriques (SPMODR / SPDFAB, lot S3c-6, voir l'en-tête) : retirees = gâches des
+    // rubriques retirées (anciennes réponses) ; ajoutees = rubriques ajoutées (déjà dans l'élément) ; liee = *IN33 ;
+    // gacheImpression = MULGACFIX (comptée seulement si liee). Additions tronquées une à une, comme E4NTRG.
+    public static int GacheApresChoix(ElementDevis e, IReadOnlyList<decimal> retirees, IReadOnlyList<RubriqueChoisie> ajoutees,
+        bool liee, decimal gacheImpression)
+    {
+        decimal total = liee ? 0 : e.ToursGacheFixe;
+        if (liee)
+            foreach (var g in retirees) total = decimal.Truncate(total - g);
+        foreach (var rubc in ajoutees)
+            if (rubc.lienMachineUtilise is { } l) total = decimal.Truncate(total + GacheRubrique(e, l, rubc.Reponses));
+        if (liee)
+        {
+            foreach (var rubc in Choisies(e).Where(x => x.LieMachine && !ajoutees.Contains(x)))
+                if (rubc.lienMachineUtilise is { } l) total = decimal.Truncate(total + GacheRubrique(e, l, rubc.Reponses));
+            total += gacheImpression;
+        }
+        return (int)Math.Max(0, total);
     }
 
     // Gâche fixe de l'élément après ajout (sens 1) ou retrait (sens -1) de la gâche d'une rubrique (SPDFAB)

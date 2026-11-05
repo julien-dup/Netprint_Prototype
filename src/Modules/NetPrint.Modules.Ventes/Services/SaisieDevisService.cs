@@ -598,6 +598,8 @@ internal sealed class SessionSaisieDevis
 
     // ---------- Nouvelle version et copie (lot S4b) ----------
     public ModeSaisie Mode { get; }
+    // Option HY de DEV100 (*IN26) : nouvelle hypothèse et hypothèses automatiques (ouvertes en mode Hypothese)
+    private bool Hypothese => Mode == ModeSaisie.Hypothese;
     public int? HypothesePrevue { get; init; }      // nouvelle hypothèse : n° qui sera créé (recalculé à l'enregistrement)
     public int? VersionPrevue { get; init; }        // nouvelle version : n° qui sera créé (recalculé à l'enregistrement)
     public int Prospect { get; init; }              // copie d'un devis prospect : AX00F.DNBDEV + 1
@@ -887,7 +889,7 @@ internal sealed class SessionSaisieDevis
         var erreur = PapierMachineDevis.ControlerMachine(e, referentiel, code, out var machine, out _, out var liens);
         if (erreur is not null) return erreur;
         if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
-        PapierMachineDevis.ChangerMachine(e, referentiel, Charge.PerteBobine, machine, liens);
+        PapierMachineDevis.ChangerMachine(e, referentiel, Charge.PerteBobine, machine, liens, Hypothese);
         // Boîtes saisies sur des lignes qui n'existent plus ; cadence de roulage recalculée (saisie écrasée)
         var lignes = MoteurDevis.Lignes(e).ToHashSet();
         boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && (!lignes.Contains(x.Ligne) || x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne)));
@@ -927,7 +929,16 @@ internal sealed class SessionSaisieDevis
             if (!couleurs) erreursImpression.Remove(e);
             var cadence = enteteChange || !prec.Cadence.Equals(etat.Cadence);
             if (!couleurs && !cadence) continue;
-            if (e.SansImpression || e.machineImpression is null) { etatsImpression[e] = etat; continue; }
+            // Lot S3c-6 : élément sans impression : gâche des rubriques reconstituée (IMPIMP 'R'), remise à 0 au changement
+            // de couleurs (IMPIMP 'C', bilan nul des rubriques 'U'), comme DEV100 ; CDET10
+            if (e.SansImpression)
+            {
+                PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques, rubriques: !couleurs, Hypothese);
+                erreursImpression.Remove(e);
+                etatsImpression[e] = etat;
+                continue;
+            }
+            if (e.machineImpression is null) { etatsImpression[e] = etat; continue; }
             if (couleurs)
             {
                 if (PapierMachineDevis.ControlerCouleurs(e, referentiel) is { } erreur)
@@ -937,14 +948,15 @@ internal sealed class SessionSaisieDevis
                 }
                 erreursImpression.Remove(e);
                 if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
-                PapierMachineDevis.ReconstituerCouleurs(e, referentiel, Charge.PerteBobine, prec.Couleurs);
+                PapierMachineDevis.ReconstituerCouleurs(e, referentiel, Charge.PerteBobine, prec.Couleurs, Hypothese);
                 var lignes = MoteurDevis.Lignes(e).ToHashSet();
                 boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));
             }
             else new MoteurDevis(referentiel, Charge.PerteBobine).RecalculerCadence(e);
             // Lot S3c-5 : gâche fixe reconstituée (IMPIMP 'C' / 'R'), × éléments identiques / ancien nombre si les
-            // frais fixes ne sont pas multipliés
-            PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques);
+            // frais fixes ne sont pas multipliés ; lot S3c-6 : changement de couleurs = gâche de l'impression seule,
+            // hypothèse = gâche gardée (CDET10 seul), comme DEV100
+            PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques, rubriques: !couleurs, Hypothese);
             boitesSaisies.RemoveWhere(x => x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne));
             etatsImpression[e] = etat;
         }
@@ -979,7 +991,7 @@ internal sealed class SessionSaisieDevis
         var actuelles = RubriquesDevis.Choisies(e).Select(x => x.rubrique.Id).ToHashSet();
         if (actuelles.SetEquals(choisies)) return null;
         if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
-        RubriquesDevis.Appliquer(e, referentiel, Charge.PerteBobine, choisies, ajoutees);
+        RubriquesDevis.Appliquer(e, referentiel, Charge.PerteBobine, choisies, ajoutees, Hypothese);
         // Boîtes saisies sur des lignes qui n'existent plus
         var lignes = MoteurDevis.Lignes(e).ToHashSet();
         boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && !lignes.Contains(x.Ligne));

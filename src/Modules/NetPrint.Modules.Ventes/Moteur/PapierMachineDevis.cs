@@ -213,7 +213,7 @@ public static class PapierMachineDevis
     // Reconstitution de l'impression après le changement de machine (contrôlé par ControlerMachine)
     // machine null : élément sans impression (lot S3c-4)
     public static void ChangerMachine(ElementDevis e, ReferentielDevis r, decimal perteBobine, MachineImpression? machine,
-        Dictionary<RubriqueChoisie, LienRubriqueMachine> liens)
+        Dictionary<RubriqueChoisie, LienRubriqueMachine> liens, bool hypothese = false)
     {
         if (machine is null)
         {
@@ -230,7 +230,7 @@ public static class PapierMachineDevis
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
-        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques);
+        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques, rubriques: true, hypothese);
     }
 
     // Détail d'une rubrique recréé depuis son lien C50001 (réponses gardées)
@@ -247,20 +247,37 @@ public static class PapierMachineDevis
         rubc.AValoriser = true;
     }
 
-    // Gâche fixe reconstituée (SPDFAB, IMPIMP 'C' ou 'R') : somme des gâches des rubriques choisies (LCGACH × coefficient,
-    // tronquée par rubrique) et de la gâche de l'impression (MULGACFIX) ; puis, si les frais fixes ne sont pas
-    // multipliés, × éléments identiques / ancien nombre (CDET10). Gâche automatique : inchangée (calculée par le moteur).
-    public static void ReconstituerGacheFixe(ElementDevis e, decimal perteBobine, int identiquesAvant)
+    // Gâche fixe reconstituée (SPDFAB, IMPIMP 'C' ou 'R') : E4NTRG remis à 0, puis gâche des rubriques choisies
+    // (LCGACH × coefficient, ajoutée et tronquée rubrique par rubrique) si rubriques = true, et gâche de l'impression
+    // (MULGACFIX) ; puis, si les frais fixes ne sont pas multipliés, × éléments identiques / ancien nombre (CDET10).
+    // Lot S3c-6, comme DEV100 :
+    // - changement de couleurs sans changement de machine (rubriques = false) : les rubriques sont en RUM 'U' (gâche
+    //   retirée puis rajoutée après la remise à 0, bilan nul) : seule la gâche de l'impression reste ;
+    // - hypothèse (option HY, *IN26 : nouvelle hypothèse, hypothèses automatiques) : gâche ni remise à 0 ni ajoutée,
+    //   seul CDET10 s'applique.
+    // Gâche automatique : inchangée (calculée par le moteur).
+    public static void ReconstituerGacheFixe(ElementDevis e, decimal perteBobine, int identiquesAvant, bool rubriques = true,
+        bool hypothese = false)
     {
         if (e.devis?.typeProduit?.CalculGacheAutomatique == true) return;
-        decimal total = 0;
-        foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
-            if (rubc.lienMachineUtilise is { } lien)
-                total += decimal.Truncate(RubriquesDevis.GacheRubrique(e, lien, rubc.Reponses));
-        if (!e.SansImpression) total += GacheImpression(e, e.rubriqueImpression, perteBobine);
-        if ((e.FraisFixesMultiplies ?? "").Trim() != "O" && identiquesAvant != 0 && identiquesAvant != e.ElementsIdentiques)
-            total = decimal.Truncate(total * e.ElementsIdentiques / identiquesAvant);
-        e.ToursGacheFixe = (int)Math.Max(0, total);
+        decimal total = e.ToursGacheFixe;
+        if (!hypothese)
+        {
+            total = 0;
+            if (rubriques)
+                foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
+                    if (rubc.lienMachineUtilise is { } lien)
+                        total = decimal.Truncate(total + RubriquesDevis.GacheRubrique(e, lien, rubc.Reponses));
+            if (!e.SansImpression) total += GacheImpression(e, e.rubriqueImpression, perteBobine);
+        }
+        e.ToursGacheFixe = (int)Math.Max(0, ElementsIdentiquesGache(e, total, identiquesAvant));
+    }
+
+    // CDET10 : gâche fixe × éléments identiques / ancien nombre si les frais fixes ne sont pas multipliés
+    public static decimal ElementsIdentiquesGache(ElementDevis e, decimal gache, int identiquesAvant)
+    {
+        if ((e.FraisFixesMultiplies ?? "").Trim() == "O" || identiquesAvant == 0 || identiquesAvant == e.ElementsIdentiques) return gache;
+        return decimal.Truncate(gache * e.ElementsIdentiques / identiquesAvant);
     }
 
     // ---------- Changement de couleurs (lot S3c-4, IMPIMP = 'C' de SPMODR) ----------
@@ -275,8 +292,10 @@ public static class PapierMachineDevis
 
     // Lignes d'impression recréées depuis C50021 pour les nouvelles couleurs, cadence recalculée. Lot S3c-5 (RUM 'U') :
     // rubriques liées à la machine, ou non liées portant une gâche fixe, recréées depuis leur détail (réponses gardées) ;
-    // gâche fixe reconstituée (rubriques + impression). couleursAvant : gardé pour l'appelant (couleurs du dernier calcul).
-    public static void ReconstituerCouleurs(ElementDevis e, ReferentielDevis r, decimal perteBobine, int[] couleursAvant)
+    // lot S3c-6 : gâche fixe = gâche de l'impression seule (bilan nul des rubriques 'U', comme DEV100), inchangée en
+    // hypothèse. couleursAvant : gardé pour l'appelant (couleurs du dernier calcul).
+    public static void ReconstituerCouleurs(ElementDevis e, ReferentielDevis r, decimal perteBobine, int[] couleursAvant,
+        bool hypothese = false)
     {
         foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).ToList())
         {
@@ -287,7 +306,7 @@ public static class PapierMachineDevis
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
-        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques);
+        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques, rubriques: false, hypothese);
     }
 
     private static T? Seul<T>(IEnumerable<T> source) where T : class
