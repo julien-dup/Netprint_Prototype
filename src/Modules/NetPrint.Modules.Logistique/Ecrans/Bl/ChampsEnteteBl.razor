@@ -1,0 +1,79 @@
+@* =====================================================================
+   Zones de l'en-tête du BL (EXP009), communes à tous ses éléments : expédition (date, port, transport, mention, incoterm) et
+   destinataire. Saisie d'un BL (création, ajout d'un dossier, BL d'un seul dossier) et modification de l'en-tête seul.
+   ===================================================================== *@
+
+<div class="info">
+    <h3>Expédition</h3>
+    <label class="champ">
+        <span>Date d'expédition</span>
+        <input type="date" @bind="Entete.DateExpedition" disabled="@(!DateModifiable)"
+               title="@(DateModifiable ? "" : "La date se change en modifiant l'élément d'un BL d'un seul dossier (les sorties de stock portent cette date)")" />
+    </label>
+    <label class="champ">
+        <span>Port</span>
+        <select @bind="Entete.TypePort">
+            <option value="F">F · Franco</option><option value="D">D · Dû</option><option value="A">A · Avancé</option>
+            <option value="E">E · Enlèvement</option>
+        </select>
+    </label>
+    @if (Entete.TypePort != "E")
+    {
+        <label class="champ">
+            <span>Mode de livraison</span>
+            <select @bind="Entete.TypeLivraison">
+                <option value=""></option><option value="M">M · Messagerie</option><option value="E">E · Express</option>
+                <option value="A">A · Affrètement</option><option value="I">I · International</option><option value="P">P · Multi-palettes</option>
+            </select>
+        </label>
+        <div class="champ">
+            <span>Transporteur</span>
+            <div class="ligne-champs">
+                <input type="number" class="num3" @bind="Entete.Transporteur" @bind:after="() => nomTransporteur = null" />
+                <BoutonRecherche Liste="ListeChoix.Transporteur" Titre="Rechercher le transporteur" OnChoix="ChoisirTransporteur" />
+                @if (nomTransporteur is not null) {<span class="discret">@nomTransporteur</span>}
+            </div>
+        </div>
+        <label class="champ">
+            <span>Barème</span>
+            <select @bind="Entete.Bareme"><option value="0"></option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+        </label>
+    }
+    <label class="champ large"><span>Mention BL / facture</span><input maxlength="40" @bind="Entete.Mention" /></label>
+    <label class="champ large"><span>Incoterm</span><input maxlength="30" @bind="Entete.Incoterm" /></label>
+</div>
+<div class="info">
+    <h3>Destinataire @(Entete.Adresse.Numero > 0 ? $"(adresse n° {Entete.Adresse.Numero})" : "")</h3>
+    <label class="champ large"><span>Raison sociale</span><input maxlength="34" value="@Entete.Adresse.RaisonSociale" @onchange='e => Adresse(a => a with { RaisonSociale = Texte(e) })' /></label>
+    <label class="champ large"><span>Rue</span><input maxlength="38" value="@Entete.Adresse.Rue1" @onchange='e => Adresse(a => a with { Rue1 = Texte(e) })' /></label>
+    <label class="champ large"><span>Rue (suite)</span><input maxlength="38" value="@Entete.Adresse.Rue2" @onchange='e => Adresse(a => a with { Rue2 = Texte(e) })' /></label>
+    <div class="ligne-champs">
+        <label class="champ"><span>Code postal</span><input class="court" maxlength="10" value="@Entete.Adresse.CodePostal" @onchange='e => Adresse(a => a with { CodePostal = Texte(e) })' /></label>
+        <label class="champ"><span>Ville</span><input maxlength="38" value="@Entete.Adresse.Ville" @onchange='e => Adresse(a => a with { Ville = Texte(e) })' /></label>
+    </div>
+    <div class="ligne-champs">
+        <label class="champ"><span>Dépt</span><input class="code" maxlength="2" value="@Entete.Adresse.Departement" @onchange='e => Adresse(a => a with { Departement = Texte(e) })' /></label>
+        <label class="champ"><span>Pays</span><input class="code" maxlength="3" value="@Entete.Adresse.Pays" @onchange='e => Adresse(a => a with { Pays = Texte(e) })' /></label>
+    </div>
+    <label class="champ large"><span>Observations</span><input maxlength="40" @bind="Entete.Observation1" /></label>
+    <label class="champ large"><input maxlength="40" @bind="Entete.Observation2" /></label>
+    <label class="champ large"><input maxlength="40" @bind="Entete.Observation3" /></label>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnteteBl Entete { get; set; } = default!;
+    [Parameter] public bool DateModifiable { get; set; } = true;
+
+    // Nom du transporteur affiché après un choix (effacé si le n° est retapé)
+    private string? nomTransporteur;
+
+    private void ChoisirTransporteur(LigneChoix l)
+    {
+        if (!int.TryParse(l.Code, out var n)) return;
+        Entete.Transporteur = n;
+        nomTransporteur = l.Valeurs.Count > 1 ? l.Valeurs[1] : null;
+    }
+
+    private void Adresse(Func<AdresseBl, AdresseBl> modifier) => Entete.Adresse = modifier(Entete.Adresse);
+    private static string Texte(ChangeEventArgs e) => (e.Value?.ToString() ?? "").Trim();
+}

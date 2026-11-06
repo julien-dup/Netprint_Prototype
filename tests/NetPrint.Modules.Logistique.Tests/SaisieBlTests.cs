@@ -326,6 +326,26 @@ public class SaisieBlTests(ITestOutputHelper sortie)
             var complete = await LigneCommandeAsync(cnx);
             Assert.Equal((complete.Commande, "O"), (complete.Livre, complete.Solde));
 
+            // En-tête modifié seul, pour les deux dossiers : observations et texte de pied ; la date d'expédition n'est pas écrite
+            var entete = await service.OuvrirEnteteAsync(numero);
+            Assert.Equal((2, s.DateExpedition), (entete.NombreElements, entete.DateExpedition));
+            entete.Adresse = entete.Adresse with { RaisonSociale = "" };
+            Assert.NotEmpty(await service.EnregistrerEnteteAsync(entete));   // destinataire incomplet : rien n'est écrit
+            entete = await service.OuvrirEnteteAsync(numero);
+            (entete.Observation1, entete.TextePied, entete.DateExpedition) = ("TEST NETPRINT SAAS - EN-TETE", ["TEST NETPRINT SAAS - PIED"], s.DateExpedition.AddDays(1));
+            Assert.Empty(await service.ControlerEnteteAsync(entete));
+            Assert.Empty(await service.EnregistrerEnteteAsync(entete));
+            Assert.Equal(1, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.EXP009 WHERE RSOC = 8 AND HNOBL = ? AND HDEXJJ = ?", numero, s.DateExpedition.Day));
+            const string Observation = "SELECT COUNT(*) FROM NP11F.EXP009 WHERE RSOC = 8 AND HNOBL = ? AND HOBS = 'TEST NETPRINT SAAS - EN-TETE'";
+            Assert.Equal(1, await CompterAsync(cnx, Observation, numero));
+            Assert.Equal(1, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.EXP012 WHERE RSOC = 8 AND HNOBL = ? AND HTTXT = 'TEST NETPRINT SAAS - PIED'", numero));
+            // Modification d'un élément d'un BL à deux dossiers : l'en-tête, seulement rappelé, n'est pas réécrit
+            var m2 = await service.OuvrirElementAsync(numero, 1);
+            Assert.True(m2.EnteteCommune);
+            m2.Observation1 = "AUTRE";
+            Assert.Equal(numero, await service.ValiderAsync(m2));
+            Assert.Equal(1, await CompterAsync(cnx, Observation, numero));
+
             // Suppression du second élément : le BL reste, ses totaux sont recalculés
             var imputations = controle.Port is > 0 ? 1 : 0;   // un même dossier sur deux éléments : une seule imputation
             Assert.Equal(imputations, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.A20005 WHERE RSOC = 8 AND RDOSS = 69320 AND S5DCLE = '9' AND S5NOBL = ?", numero));

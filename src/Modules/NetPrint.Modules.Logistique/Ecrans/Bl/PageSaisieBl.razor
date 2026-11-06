@@ -5,7 +5,8 @@
    existant (?bl=n°) ou modification d'un élément. Création et ajout en trois temps :
    1. dossier et lignes de commande à livrer (lignes à la demande en rouge, lignes d'OPR signalées) ;
    2. saisie : expédition, destinataire, facturation, lignes (quantité, colisage, soldé), répartition par lot / emplacement,
-      texte de pied ; « Contrôler » recalcule colis, poids et vérifie le stock de tout le BL ;
+      texte de pied ; « Contrôler » recalcule colis, poids et vérifie le stock de tout le BL. Modification d'un élément d'un BL
+      à plusieurs dossiers : en-tête commun seulement rappelé (« Modifier l'en-tête » : PageEnteteBl), zones du dossier compactes ;
    3. fin : n° de BL attribué, fiche, impression, nouveau BL sur le dossier.
    ===================================================================== *@
 @inject ISaisieBl Saisies
@@ -131,87 +132,35 @@
                 <b>Dossier @s.Dossier/@s.Cle</b>
                 <span class="discret">@s.CompteGeneral @s.CompteClient · @s.NomClient@(s.Enseigne == "" ? "" : $" · enseigne {s.Enseigne}")</span>
             </div>
-            <div class="cartes-saisie">
-                <div class="info">
-                    <h3>Expédition</h3>
-                    <label class="champ"><span>Date d'expédition</span><input type="date" @bind="s.DateExpedition" /></label>
-                    <label class="champ">
-                        <span>Port</span>
-                        <select @bind="s.TypePort">
-                            <option value="F">F · Franco</option><option value="D">D · Dû</option><option value="A">A · Avancé</option>
-                            <option value="E">E · Enlèvement</option>
-                        </select>
-                    </label>
-                    @if (s.TypePort != "E")
-                    {
-                        <label class="champ">
-                            <span>Mode de livraison</span>
-                            <select @bind="s.TypeLivraison">
-                                <option value=""></option><option value="M">M · Messagerie</option><option value="E">E · Express</option>
-                                <option value="A">A · Affrètement</option><option value="I">I · International</option><option value="P">P · Multi-palettes</option>
-                            </select>
-                        </label>
-                        <div class="champ">
-                            <span>Transporteur</span>
-                            <div class="ligne-champs">
-                                <input type="number" class="num3" @bind="s.Transporteur" @bind:after="() => nomTransporteur = null" />
-                                <BoutonRecherche Liste="ListeChoix.Transporteur" Titre="Rechercher le transporteur" OnChoix="ChoisirTransporteur" />
-                                @if (nomTransporteur is not null) {<span class="discret">@nomTransporteur</span>}
-                            </div>
-                        </div>
-                        <label class="champ">
-                            <span>Barème</span>
-                            <select @bind="s.Bareme"><option value="0"></option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
-                        </label>
-                    }
-                    <label class="champ"><span>Palettes</span><input type="number" class="num3" min="0" max="99" @bind="s.Palettes" /></label>
+            @if (s.EnteteCommune)
+            {
+                @* BL à plusieurs dossiers : en-tête commun rappelé, modifié une fois pour tout le BL depuis sa fiche *@
+                <div class="rappel-entete-bl">
+                    <span>Expédié le <b>@s.DateExpedition.ToString("dd/MM/yyyy")</b> · port @Rappel(s)</span>
+                    <span>→ <b>@s.Adresse.RaisonSociale</b> @s.Adresse.Rue1 @s.Adresse.CodePostal @s.Adresse.Ville @s.Adresse.Pays</span>
+                    @if (s.Observation1 != "" || s.Mention != "") {<span class="discret">@string.Join(" · ", new[] { s.Observation1, s.Mention }.Where(x => x != ""))</span>}
+                    <span class="espace"></span>
+                    <button type="button" disabled="@occupe" @onclick="ModifierEnteteAsync"
+                            title="En-tête commun aux @s.NombreElements dossiers du BL : transport, destinataire, observations, mention, texte de pied">✏ Modifier l'en-tête</button>
                 </div>
-                <div class="info">
-                    <h3>Destinataire @(s.Adresse.Numero > 0 ? $"(adresse n° {s.Adresse.Numero})" : "")</h3>
-                    <label class="champ large"><span>Raison sociale</span><input maxlength="34" value="@s.Adresse.RaisonSociale" @onchange='e => Adresse(a => a with { RaisonSociale = Texte(e) })' /></label>
-                    <label class="champ large"><span>Rue</span><input maxlength="38" value="@s.Adresse.Rue1" @onchange='e => Adresse(a => a with { Rue1 = Texte(e) })' /></label>
-                    <label class="champ large"><span>Rue (suite)</span><input maxlength="38" value="@s.Adresse.Rue2" @onchange='e => Adresse(a => a with { Rue2 = Texte(e) })' /></label>
-                    <div class="ligne-champs">
-                        <label class="champ"><span>Code postal</span><input class="court" maxlength="10" value="@s.Adresse.CodePostal" @onchange='e => Adresse(a => a with { CodePostal = Texte(e) })' /></label>
-                        <label class="champ"><span>Ville</span><input maxlength="38" value="@s.Adresse.Ville" @onchange='e => Adresse(a => a with { Ville = Texte(e) })' /></label>
-                    </div>
-                    <div class="ligne-champs">
-                        <label class="champ"><span>Dépt</span><input class="code" maxlength="2" value="@s.Adresse.Departement" @onchange='e => Adresse(a => a with { Departement = Texte(e) })' /></label>
-                        <label class="champ"><span>Pays</span><input class="code" maxlength="3" value="@s.Adresse.Pays" @onchange='e => Adresse(a => a with { Pays = Texte(e) })' /></label>
-                    </div>
-                    <label class="champ large"><span>Observations</span><input maxlength="40" @bind="s.Observation1" /></label>
-                    <label class="champ large"><input maxlength="40" @bind="s.Observation2" /></label>
-                    <label class="champ large"><input maxlength="40" @bind="s.Observation3" /></label>
+                <div class="zones-element-bl">
+                    <label class="champ-case"><input type="checkbox" @bind="s.Facturable" /> Facturable</label>
+                    <label class="champ-case"><input type="checkbox" @bind="s.FacturationAutomatique" /> Facturation automatique</label>
+                    @ZonesElement(s)
                 </div>
-                <div class="info">
-                    <h3>Facturation</h3>
-                    <label class="champ champ-case"><input type="checkbox" @bind="s.Facturable" /> Facturable</label>
-                    <label class="champ champ-case"><input type="checkbox" @bind="s.FacturationAutomatique" /> Facturation automatique</label>
-                    <div class="champ">
-                        <span>Client facturé</span>
-                        <div class="ligne-champs">
-                            <input type="number" class="num6" @bind="s.CompteGeneralFacture" @bind:after="() => nomClientFacture = null" />
-                            <input type="number" class="num7" @bind="s.CompteClientFacture" @bind:after="() => nomClientFacture = null" />
-                            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client facturé" OnChoix="ChoisirClientFacture" />
-                        </div>
-                        @if (nomClientFacture is not null) {<span class="discret">@nomClientFacture</span>}
+            }
+            else
+            {
+                <div class="cartes-saisie">
+                    <ChampsEnteteBl Entete="s" DateModifiable="@(!s.Ajout)" />
+                    <div class="info">
+                        <h3>Dossier sur ce BL</h3>
+                        <label class="champ champ-case"><input type="checkbox" @bind="s.Facturable" /> Facturable</label>
+                        <label class="champ champ-case"><input type="checkbox" @bind="s.FacturationAutomatique" /> Facturation automatique</label>
+                        @ZonesElement(s)
                     </div>
-                    <div class="ligne-champs">
-                        <label class="champ"><span>Réf. commande</span><input class="court" maxlength="15" @bind="s.ReferenceCommande" /></label>
-                        <label class="champ"><span>du</span><input type="date" @bind="s.DateCommande" /></label>
-                    </div>
-                    <div class="champ">
-                        <span>Représentant</span>
-                        <div class="ligne-champs">
-                            <input type="number" class="num3" @bind="s.Representant" @bind:after="() => nomRepresentant = null" />
-                            <BoutonRecherche Liste="ListeChoix.Representant" Titre="Rechercher le représentant" OnChoix="ChoisirRepresentant" />
-                            @if (nomRepresentant is not null) {<span class="discret">@nomRepresentant</span>}
-                        </div>
-                    </div>
-                    <label class="champ large"><span>Mention BL / facture</span><input maxlength="40" @bind="s.Mention" /></label>
-                    <label class="champ large"><span>Incoterm</span><input maxlength="30" @bind="s.Incoterm" /></label>
                 </div>
-            </div>
+            }
         </section>
 
         <section class="carte">
@@ -355,10 +304,13 @@
 
         <section class="carte pied-saisie-bl">
             <div class="cartes-saisie">
-                <div class="info">
-                    <h3>Texte de pied</h3>
-                    <textarea rows="4" maxlength="400" placeholder="40 caractères par ligne" @bind="textePied"></textarea>
-                </div>
+                @if (!s.EnteteCommune)
+                {
+                    <div class="info">
+                        <h3>Texte de pied</h3>
+                        <textarea rows="4" maxlength="400" placeholder="40 caractères par ligne" @bind="textePied"></textarea>
+                    </div>
+                }
                 <div class="info">
                     <h3>Totaux</h3>
                     @if (controle is { } c)
@@ -432,7 +384,7 @@
     private void Reinitialiser()
     {
         (numeroCree, saisie, preparation, controle, ligneLots, dossier, cle) = (null, null, null, null, null, null, "");
-        (nomTransporteur, nomRepresentant, nomClientFacture) = (null, null, null);
+        (nomRepresentant, nomClientFacture) = (null, null);
         choisies.Clear();
     }
 
@@ -504,15 +456,52 @@
         if (l.Valeurs.Count > 2 && string.IsNullOrWhiteSpace(x.Designation)) x.Designation = l.Valeurs[2];
     }
 
-    // Libellés des recherches, affichés après un choix (effacés si le code est retapé)
-    private string? nomTransporteur, nomRepresentant, nomClientFacture;
-
-    private void ChoisirTransporteur(LigneChoix l)
+    // Zones propres au dossier sur ce BL (EXP010) : client facturé, référence de commande, représentant, palettes
+    private RenderFragment ZonesElement(SaisieBl s) => __builder =>
     {
-        if (saisie is null || !int.TryParse(l.Code, out var n)) return;
-        saisie.Transporteur = n;
-        nomTransporteur = l.Valeurs.Count > 1 ? l.Valeurs[1] : null;
+        <div class="champ">
+            <span>Client facturé</span>
+            <div class="ligne-champs">
+                <input type="number" class="num6" @bind="s.CompteGeneralFacture" @bind:after="() => nomClientFacture = null" />
+                <input type="number" class="num7" @bind="s.CompteClientFacture" @bind:after="() => nomClientFacture = null" />
+                <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client facturé" OnChoix="ChoisirClientFacture" />
+                @if (nomClientFacture is not null) {<span class="discret">@nomClientFacture</span>}
+            </div>
+        </div>
+        <div class="ligne-champs">
+            <label class="champ"><span>Réf. commande</span><input class="court" maxlength="15" @bind="s.ReferenceCommande" /></label>
+            <label class="champ"><span>du</span><input type="date" @bind="s.DateCommande" /></label>
+        </div>
+        <div class="champ">
+            <span>Représentant</span>
+            <div class="ligne-champs">
+                <input type="number" class="num3" @bind="s.Representant" @bind:after="() => nomRepresentant = null" />
+                <BoutonRecherche Liste="ListeChoix.Representant" Titre="Rechercher le représentant" OnChoix="ChoisirRepresentant" />
+                @if (nomRepresentant is not null) {<span class="discret">@nomRepresentant</span>}
+            </div>
+        </div>
+        <label class="champ"><span>Palettes</span><input type="number" class="num3" min="0" max="99" @bind="s.Palettes" /></label>
+    };
+
+    // Port, mode de livraison, transporteur et barème du rappel (zones vides omises), libellés de l'édition du BL
+    private static string Rappel(SaisieBl s) => string.Join(" · ", new[]
+    {
+        NetPrint.Modules.Logistique.Services.BonLivraison.TypePort(s.TypePort).ToLowerInvariant(),
+        s.TypePort == "E" || s.TypeLivraison == "" ? "" : NetPrint.Modules.Logistique.Services.BonLivraison.TypeLivraison(s.TypeLivraison).ToLowerInvariant(),
+        s.TypePort == "E" || s.Transporteur == 0 ? "" : $"transporteur {s.Transporteur}",
+        s.TypePort == "E" || s.Bareme == 0 ? "" : $"barème {s.Bareme}",
+    }.Where(x => x != ""));
+
+    // Quitte la modification de l'élément pour l'en-tête du BL (les changements de l'élément non validés sont perdus)
+    private async Task ModifierEnteteAsync()
+    {
+        if (await Dialogues.ConfirmerAsync("Quitter la modification de l'élément pour modifier l'en-tête du BL ? Les changements non validés de l'élément seront perdus.",
+                "En-tête du BL", "Modifier l'en-tête"))
+            Navigation.NavigateTo($"logistique/bl/{NumeroBl}/entete");
     }
+
+    // Libellés des recherches, affichés après un choix (effacés si le code est retapé)
+    private string? nomRepresentant, nomClientFacture;
 
     private void ChoisirRepresentant(LigneChoix l)
     {
@@ -582,8 +571,6 @@
         });
     }
 
-    private void Adresse(Func<AdresseBl, AdresseBl> modifier) => saisie!.Adresse = modifier(saisie.Adresse);
-    private static string Texte(ChangeEventArgs e) => (e.Value?.ToString() ?? "").Trim();
     private static int Entier(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var n) ? n : 0;
 
     private void Quantite(LigneSaisieBl l, ChangeEventArgs e)

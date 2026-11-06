@@ -1,0 +1,107 @@
+@page "/logistique/bl/{NumeroBl:int}/entete"
+@* =====================================================================
+   En-tête d'un BL (EXP009, texte de pied EXP012), commun à tous ses dossiers : transport, destinataire, observations,
+   mention, incoterm, texte de pied, modifiés une fois pour tout le BL. Ni lignes ni stock ; date d'expédition affichée, non
+   modifiable ici. Le port franco est recalculé et réimputé aux dossiers à la validation.
+   ===================================================================== *@
+@inject ISaisieBl Saisies
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>En-tête du BL @NumeroBl · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Logistique/logistique.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="RetourFiche" title="Retour à la fiche du BL">← BL @NumeroBl</button>
+    <span class="espace"></span>
+    @if (entete is not null)
+    {
+        <button disabled="@occupe" @onclick="ControlerAsync" title="Vérifie le destinataire et le transport">✔ Contrôler</button>
+        <button class="bouton-principal" disabled="@occupe" @onclick="ValiderAsync">💾 Valider l'en-tête</button>
+        <button disabled="@occupe" @onclick="AbandonnerAsync">Abandonner</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail saisie-bl">
+    @if (entete is { } e)
+    {
+        <section class="carte entete-saisie-bl">
+            <div class="titre-fiche">
+                <span class="type-fiche">BL @e.NumeroBl · EN-TÊTE</span>
+                <span class="discret">commun aux @e.NombreElements dossier@(e.NombreElements > 1 ? "s" : "") du BL</span>
+            </div>
+            <div class="cartes-saisie">
+                <ChampsEnteteBl Entete="e" DateModifiable="false" />
+                <div class="info">
+                    <h3>Texte de pied</h3>
+                    <textarea rows="6" maxlength="400" placeholder="40 caractères par ligne" @bind="textePied"></textarea>
+                    @if (erreurs is { } liste)
+                    {
+                        @foreach (var x in liste) {<p class="erreur-saisie">⛔ @x</p>}
+                        @if (liste.Count == 0) {<p class="ok">✓ En-tête prêt à être validé.</p>}
+                    }
+                    <p class="legende">Le port franco du BL est recalculé à la validation (transporteur, barème, département).</p>
+                </div>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public int NumeroBl { get; set; }
+
+    private SaisieEnteteBl? entete;
+    private string textePied = "";
+    private IReadOnlyList<string>? erreurs;
+    private bool occupe;
+    private int? charge;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (charge == NumeroBl) return;
+        charge = NumeroBl;
+        (entete, erreurs) = (null, null);
+        await Executer(async () =>
+        {
+            entete = await Saisies.OuvrirEnteteAsync(NumeroBl);
+            textePied = string.Join(Environment.NewLine, entete.TextePied);
+        });
+    }
+
+    private void RetourFiche() => Navigation.NavigateTo($"logistique/bl/{NumeroBl}");
+
+    private void Pied() => entete!.TextePied = [.. textePied.Replace("\r", "").Split('\n')];
+
+    private async Task ControlerAsync()
+    {
+        Pied();
+        await Executer(async () => erreurs = await Saisies.ControlerEnteteAsync(entete!));
+    }
+
+    private async Task ValiderAsync()
+    {
+        Pied();
+        await Executer(async () =>
+        {
+            erreurs = await Saisies.EnregistrerEnteteAsync(entete!);
+            if (erreurs.Count > 0) { Notifications.Erreur("L'en-tête n'est pas validé : corrigez les erreurs signalées."); return; }
+            Notifications.Succes($"En-tête du BL n° {NumeroBl} enregistré.");
+            RetourFiche();
+        });
+    }
+
+    private async Task AbandonnerAsync()
+    {
+        if (await Dialogues.ConfirmerAsync("Abandonner la modification de l'en-tête ?", "Abandon", "Abandonner")) RetourFiche();
+    }
+
+    private async Task Executer(Func<Task> action)
+    {
+        occupe = true;
+        try { await action(); }
+        catch (RegleMetierException ex) { Notifications.Erreur(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Erreur : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+}

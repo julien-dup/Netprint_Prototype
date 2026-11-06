@@ -48,6 +48,12 @@
 .ok { color: #15803d; }
 .fin-bl h2 { margin: 0 0 6px; }
 .cartes-saisie .champ-case { align-self: flex-start; min-height: 0; }
+/* Modification d'un élément d'un BL à plusieurs dossiers : en-tête commun rappelé sur une ligne, zones du dossier en ligne */
+.rappel-entete-bl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 6px 10px; border: 1px solid var(--bord);
+    border-radius: var(--rayon); background: var(--fond); }
+.rappel-entete-bl .espace { flex: 1; }
+.zones-element-bl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 18px; margin-top: 8px; }
+.zones-element-bl > .ligne-champs { gap: 8px; }
 
 /* Livraisons à effectuer */
 .grille-livraisons td { white-space: nowrap; }
