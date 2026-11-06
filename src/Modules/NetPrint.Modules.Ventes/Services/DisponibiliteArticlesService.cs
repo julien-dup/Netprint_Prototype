@@ -90,9 +90,27 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
         };
     }
 
+    public async Task<ListesDisponibilite> LireListesAsync(int? compteGeneral, int? compteClient, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var general = compteGeneral is > 0 ? compteGeneral.Value : u.CompteGeneral;
+        var client = compteClient ?? 0;
+        // Approvisionneurs seulement pour un client existant et dans le périmètre du représentant (comme la recherche)
+        if (client != 0 && (await donnees.LireClientAsync(u.Societe, general, client, ct) is not { } fiche
+            || await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose && fiche.Representant != impose))
+            client = 0;
+        return await donnees.LireListesAsync(u.Societe, general, client, ct);
+    }
+
     private static CriteresDisponibilite Normaliser(CriteresDisponibilite criteres)
     {
         var c = criteres.Copier();
+        // Codes statistiques tels que stockés (un blanc de tête peut faire partie du code)
+        c.CodeStat1 = c.CodeStat1.TrimEnd();
+        c.CodeStat2 = c.CodeStat2.TrimEnd();
+        c.CodeStat3 = c.CodeStat3.TrimEnd();
+        c.Approvisionneur = c.Approvisionneur.Trim().ToUpperInvariant();
+        c.Fabricant = c.Fabricant.Trim().ToUpperInvariant();
         c.Article = c.Article.Trim().ToUpperInvariant();
         c.ReferenceImprimee = c.ReferenceImprimee.Trim();
         c.Onglet = c.Onglet.Trim().ToUpperInvariant();

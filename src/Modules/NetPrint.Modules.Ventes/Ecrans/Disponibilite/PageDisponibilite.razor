@@ -65,7 +65,38 @@
         <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
             <img src="gomme.png" alt="" /> Effacer
         </button>
+        <button type="button" class="bouton-lien" @onclick="BasculerCriteresAsync">
+            @(plusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")@(NbCriteresSecondaires > 0 ? $" ({NbCriteresSecondaires})" : "")
+        </button>
     </div>
+
+    @if (plusDeCriteres)
+    {
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Article</span>
+            @CodeStat("Code stat. 1", listes?.CodesStat1, () => C.CodeStat1, v => C.CodeStat1 = v)
+            @CodeStat("Code stat. 2", listes?.CodesStat2, () => C.CodeStat2, v => C.CodeStat2 = v)
+            @CodeStat("Code stat. 3", listes?.CodesStat3, () => C.CodeStat3, v => C.CodeStat3 = v)
+            <label class="champ">
+                <span>Approvisionneur</span>
+                <input class="code" maxlength="3" list="approvisionneurs-dispo" title="Initiales de l'approvisionneur de l'article (AINIAP) ; liste : ceux des articles du client"
+                       @bind="C.Approvisionneur" />
+                <datalist id="approvisionneurs-dispo">
+                    @foreach (var a in listes?.Approvisionneurs ?? [])
+                    {
+                        <option value="@a"></option>
+                    }
+                </datalist>
+            </label>
+            <div class="champ">
+                <span>Fabricant</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="3" title="Fabricant de l'article ou de son produit" @bind="C.Fabricant" />
+                    <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => C.Fabricant = l.Code" />
+                </div>
+            </div>
+        </div>
+    }
 </form>
 
 @if (resultat is { Articles.Count: > 0 })
@@ -316,6 +347,7 @@
             C.CompteGeneral = resultat.CompteGeneral;
             C.CompteClient = resultat.CompteClient;
             criteresAffiches = C.Copier();
+            await LireListesAsync();
         }
         catch (RegleMetierException ex)
         {
@@ -330,6 +362,61 @@
             chargement = false;
         }
     }
+
+    // Critères secondaires : listes lues à la première ouverture (approvisionneurs : relus si le client change)
+    private bool plusDeCriteres;
+    private ListesDisponibilite? listes;
+    private (int?, int?) clientDesListes;
+
+    private int NbCriteresSecondaires =>
+        new[] { C.CodeStat1, C.CodeStat2, C.CodeStat3, C.Approvisionneur, C.Fabricant }.Count(x => !string.IsNullOrWhiteSpace(x));
+
+    private async Task BasculerCriteresAsync()
+    {
+        plusDeCriteres = !plusDeCriteres;
+        await LireListesAsync();
+    }
+
+    // Listes relues à l'ouverture du panneau et quand le client change (saisi, choisi ou déduit par la recherche)
+    private async Task LireListesAsync()
+    {
+        if (!plusDeCriteres || (listes is not null && clientDesListes == (C.CompteGeneral, C.CompteClient))) return;
+        try
+        {
+            listes = await Disponibilite.LireListesAsync(C.CompteGeneral, C.CompteClient);
+            clientDesListes = (C.CompteGeneral, C.CompteClient);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des codes statistiques impossible : {ex.Message}");
+        }
+    }
+
+    private RenderFragment CodeStat(string libelle, IReadOnlyList<CodeLibelle>? codes, Func<string> lire, Action<string> ecrire) => __builder =>
+    {
+        <label class="champ">
+            <span>@libelle</span>
+            @if (codes is null)
+            {
+                @* Liste non lue : saisie libre du code *@
+                <input class="code" maxlength="3" value="@lire()" @onchange="e => ecrire(e.Value?.ToString() ?? string.Empty)" />
+            }
+            else
+            {
+                <select value="@lire()" @onchange="e => ecrire(e.Value?.ToString() ?? string.Empty)">
+                    <option value=""></option>
+                    @if (lire() is { Length: > 0 } actuel && codes.All(c => c.Code != actuel))
+                    {
+                        <option value="@actuel">@actuel · (code inconnu)</option>
+                    }
+                    @foreach (var c in codes)
+                    {
+                        <option value="@c.Code">@c.Code · @c.Libelle</option>
+                    }
+                </select>
+            }
+        </label>
+    };
 
     private void Effacer()
     {
@@ -405,6 +492,8 @@
             {
                 CompteGeneral = resultat.CompteGeneral, CompteClient = resultat.CompteClient, Article = a.Article, Archive = criteresAffiches.Archive,
                 AvecMouvements = criteresAffiches.AvecMouvements,
+                CodeStat1 = criteresAffiches.CodeStat1, CodeStat2 = criteresAffiches.CodeStat2, CodeStat3 = criteresAffiches.CodeStat3,
+                Approvisionneur = criteresAffiches.Approvisionneur, Fabricant = criteresAffiches.Fabricant,
                 // La présentation affichée, pas celle du client
                 Presentation = resultat.CommandeFerme ? PresentationDisponibilite.CommandeFerme : PresentationDisponibilite.CommandeOuverte,
             };

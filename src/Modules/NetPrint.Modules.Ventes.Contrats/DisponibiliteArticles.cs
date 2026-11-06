@@ -11,6 +11,10 @@ public interface IDisponibiliteArticles
     // RegleMetierException : critères incohérents (mêmes messages que le navigateur), client inconnu ou hors périmètre
     Task<ResultatDisponibilite> RechercherAsync(CriteresDisponibilite criteres, CancellationToken ct = default);
 
+    // Listes des critères secondaires : codes statistiques 1 à 3 de la société (AA00081 A1, A2, A3) et approvisionneurs des
+    // articles du client (FEN_RecApprovisionneur ; vide sans client)
+    Task<ListesDisponibilite> LireListesAsync(int? compteGeneral, int? compteClient, CancellationToken ct = default);
+
     // Analyses du navigateur sur les articles chargés (AppelNonCouvert, StockAlerte, AnalyseReappro) : seuls les articles
     // concernés restent. RegleMetierException si la date d'arrêté manque pour les appels non couverts.
     // avecSurplus (option StockSurplus du navigateur) : le stock des dépôts surplus compte comme disponible.
@@ -32,6 +36,13 @@ public sealed class CriteresDisponibilite
     public int? Commande { get; set; }
     public string NumeroAppel { get; set; } = "";
     public string ReferenceCommande { get; set; } = "";
+    // Critères secondaires : codes statistiques de l'article (ASTA1 à 3), approvisionneur (AINIAP), fabricant de l'article
+    // ou de son produit (AINIT, MOD010.MINIT)
+    public string CodeStat1 { get; set; } = "";
+    public string CodeStat2 { get; set; } = "";
+    public string CodeStat3 { get; set; } = "";
+    public string Approvisionneur { get; set; } = "";
+    public string Fabricant { get; set; } = "";
     // Archive : tous les OF de l'article, soldés compris (sinon : OF non soldés, avec du stock ou servant une commande ouverte)
     public bool Archive { get; set; }
     // Mouvements de stock des lots des OF (sorties, retours, ajustements) : lus seulement sur demande (A700F, par lot)
@@ -41,6 +52,10 @@ public sealed class CriteresDisponibilite
 
     public CriteresDisponibilite Copier() => (CriteresDisponibilite)MemberwiseClone();
 }
+
+public sealed record ListesDisponibilite(
+    IReadOnlyList<CodeLibelle> CodesStat1, IReadOnlyList<CodeLibelle> CodesStat2, IReadOnlyList<CodeLibelle> CodesStat3,
+    IReadOnlyList<string> Approvisionneurs);
 
 public enum PresentationDisponibilite { SelonClient, CommandeOuverte, CommandeFerme }
 

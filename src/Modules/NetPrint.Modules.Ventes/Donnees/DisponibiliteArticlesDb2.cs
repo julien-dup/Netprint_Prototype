@@ -17,6 +17,8 @@ internal interface ISourceDisponibilite
     Task<IReadOnlyList<(int General, int Client)>> DeduireClientsAsync(int societe, CriteresDisponibilite criteres, CancellationToken ct);
 
     Task<DonneesDisponibilite> LireAsync(int societe, CriteresDisponibilite criteres, CancellationToken ct);
+
+    Task<ListesDisponibilite> LireListesAsync(int societe, int general, int client, CancellationToken ct);
 }
 
 internal sealed record DonneesDisponibilite(
@@ -115,6 +117,31 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
         while (await rd.ReadAsync(ct))
             if (rd.Entier(1) != 0) clients.Add((rd.Entier(0), rd.Entier(1)));
         return clients;
+    }
+
+    public async Task<ListesDisponibilite> LireListesAsync(int societe, int general, int client, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        var codes = new Dictionary<string, List<CodeLibelle>> { ["A1"] = [], ["A2"] = [], ["A3"] = [] };
+        await using (var cmd = Commande(cnx, $"SELECT RTABLE, RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE IN ('A1', 'A2', 'A3') AND TTAG <> '*' ORDER BY RTABLE, RARG", societe))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                codes[rd.Texte(0)].Add(new(rd.Texte(1), rd.Texte(2)));
+        var appros = new List<string>();
+        if (client != 0)
+            // Approvisionneurs des articles actifs du client (un OF non soldé ou une ligne de commande ouverte)
+            await using (var cmd = Commande(cnx, $"""
+                SELECT DISTINCT A.AINIAP FROM {b}.SPF010 A
+                WHERE A.RSOC = ? AND A.AGEN = ? AND A.ACLI = ? AND A.AINIAP <> '' AND A.AREMPL <> 'C'
+                  AND (EXISTS (SELECT 1 FROM {b}.AB0020 E WHERE E.RSOC = A.RSOC AND E.LAART = A.AARTIC AND E.LAIND = A.AINDIC AND E.LASOLD <> 'O')
+                       OR EXISTS (SELECT 1 FROM {b}.NEG100 N WHERE N.RSOC = A.RSOC AND N.DNART = A.AARTIC AND N.DNIND = A.AINDIC
+                                    AND N.DNSOLD <> 'O' AND N.DNQTEC > N.DNQTEL))
+                ORDER BY A.AINIAP
+                """, societe, general, client))
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (await rd.ReadAsync(ct)) appros.Add(rd.Texte(0));
+        return new(codes["A1"], codes["A2"], codes["A3"], appros);
     }
 
     public async Task<DonneesDisponibilite> LireAsync(int societe, CriteresDisponibilite c, CancellationToken ct)
@@ -331,7 +358,7 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
     {
         var w = new List<string> { "A.RSOC = ?", "A.AREMPL <> 'C'" };
         var v = new List<object?> { societe };
-        void Filtre(string condition, object? valeur) { w.Add(condition); v.Add(valeur); }
+        void Filtre(string condition, params object?[] valeurs) { w.Add(condition); v.AddRange(valeurs); }
 
         // Toujours les articles du client (P_NAV1C ne filtrait pas le client pour un OF ou une commande : un même n° de dossier
         // peut porter les OF de deux clients, 66414/2 et 66414/Z en société 8)
@@ -341,6 +368,16 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
         if (c.Produit is > 0) Filtre("A.AMODEL = ?", c.Produit);
         if (c.ReferenceImprimee != "") Filtre("A.ARFIMP = ?", c.ReferenceImprimee);
         if (c.Onglet != "") Filtre("A.ARFONG = ?", c.Onglet);
+        if (c.CodeStat1 != "") Filtre("A.ASTA1 = ?", c.CodeStat1);
+        if (c.CodeStat2 != "") Filtre("A.ASTA2 = ?", c.CodeStat2);
+        if (c.CodeStat3 != "") Filtre("A.ASTA3 = ?", c.CodeStat3);
+        if (c.Approvisionneur != "") Filtre("A.AINIAP = ?", c.Approvisionneur);
+        if (c.Fabricant != "")
+        {
+            // Fabricant de l'article ou de son produit
+            Filtre($"(A.AINIT = ? OR EXISTS (SELECT 1 FROM {b}.MOD010 P WHERE P.RSOC = A.RSOC AND P.RMODEL = A.AMODEL AND P.MINIT = ?))",
+                c.Fabricant, c.Fabricant);
+        }
 
         if (c.Of is > 0)
         {

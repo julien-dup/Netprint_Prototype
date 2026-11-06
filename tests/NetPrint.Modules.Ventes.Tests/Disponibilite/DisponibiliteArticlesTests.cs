@@ -357,6 +357,24 @@ public class DisponibiliteArticlesTests
         Assert.Empty(a.RecapitulatifOfs);
     }
 
+    // ---------- Critères secondaires (P_NAV1C : PSTAT1-3, PINIAP, PINITFAB) ----------
+    [Fact]
+    public void Criteres_secondaires_dans_la_selection_des_articles()
+    {
+        var c = new CriteresDisponibilite
+        {
+            CompteGeneral = 411100, CompteClient = 20, CodeStat1 = "01", CodeStat3 = "ARM", Approvisionneur = "VP", Fabricant = "SG",
+        };
+        var (sql, valeurs) = DisponibiliteArticlesDb2.Articles("NP11F", 8, c);
+        Assert.Contains("A.ASTA1 = ?", sql);
+        Assert.DoesNotContain("A.ASTA2", sql);
+        Assert.Contains("A.ASTA3 = ?", sql);
+        Assert.Contains("A.AINIAP = ?", sql);
+        Assert.Contains("A.AINIT = ? OR EXISTS (SELECT 1 FROM NP11F.MOD010 P", sql);
+        Assert.Equal([8, 411100, 20, "01", "ARM", "VP", "SG", "SG"], valeurs);
+        Assert.Equal(sql.Count(x => x == '?'), valeurs.Length);
+    }
+
     [Fact]
     public void Garde_fou_de_10_000_lignes()
     {
@@ -434,6 +452,20 @@ public class DisponibiliteArticlesDb2Tests(ITestOutputHelper sortie)
         Assert.NotEmpty(articles);
         Assert.All(articles, a => Assert.Empty(a.Ofs));
         Assert.Contains(articles, a => a.Commandes.Count > 0);
+    }
+
+    [FactDb2]
+    public async Task Listes_et_recherche_par_approvisionneur()
+    {
+        var listes = await Donnees.LireListesAsync(BaseDeTest.Societe, 411100, 20, default);
+        Assert.NotEmpty(listes.CodesStat1);
+        Assert.NotEmpty(listes.Approvisionneurs);
+        var appro = listes.Approvisionneurs[0];
+        var tous = await Donnees.LireAsync(BaseDeTest.Societe, new() { CompteGeneral = 411100, CompteClient = 20 }, default);
+        var filtres = await Donnees.LireAsync(BaseDeTest.Societe, new() { CompteGeneral = 411100, CompteClient = 20, Approvisionneur = appro }, default);
+        sortie.WriteLine($"{listes.CodesStat1.Count}/{listes.CodesStat2.Count}/{listes.CodesStat3.Count} codes stat., approvisionneurs " +
+            $"{string.Join(", ", listes.Approvisionneurs)} ; {appro} : {filtres.Articles.Count} articles sur {tous.Articles.Count}");
+        Assert.True(filtres.Articles.Count <= tous.Articles.Count);
     }
 
     [FactDb2]
