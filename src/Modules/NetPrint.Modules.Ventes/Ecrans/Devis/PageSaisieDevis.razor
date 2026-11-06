@@ -741,6 +741,7 @@
         @if (fenetreFrais)
         {
             <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" RechercherArticles="RechercherArticlesAsync"
+                                 ClientGeneral="s.CompteClientDevis.General" ClientCompte="s.CompteClientDevis.Client"
                                  OnFermer="() => fenetreFrais = false" />
         }
         @if (fenetreCoefficients)
@@ -1108,7 +1109,7 @@
 
     private string? ValiderMarges(List<LigneMarge> lignes) => s!.ValiderMarges(lignes);
 
-    private Task<List<ArticleFrais>> RechercherArticlesAsync(string texte) => Saisie.ArticlesAsync(s!, texte);
+    private Task<List<ArticleFrais>> RechercherArticlesAsync(CriteresArticleFrais criteres) => Saisie.ArticlesAsync(s!, criteres);
 
     private static string TitrePapier(EtatPapier origine, EtatPapier actuel) =>
         actuel.MemePapier(origine) ? "Papier de l'élément (fichier papier B7000F)" : $"Papier d'origine : {LibellePapier(origine)}";

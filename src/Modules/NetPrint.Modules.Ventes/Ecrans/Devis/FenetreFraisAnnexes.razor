@@ -2,8 +2,10 @@
    Frais annexes du devis (lot S3c-3), comme l'écran DEV100D9 de DEV100 (F18, Spfrais / Spctl19) : 10 lignes,
    article SPF010 ou désignation libre, quantité, prix unitaire, % de marge ; prix de vente = (1 + marge / 100) × PU
    × quantité, tronqué au centime. Hors prix du devis. D50005 est par version : toutes les hypothèses la partagent.
-   Lot S3c-5 : recherche F4 des articles (SPF010R : articles non stockés, par début de code ou mot de la désignation) ;
-   l'article choisi remplit le code et la désignation de la ligne.
+   Lot S3c-5 : recherche F4 des articles (SPF010R : articles non stockés) ; l'article choisi remplit le code et la
+   désignation de la ligne. Lot S5e : critères complets de SPF010R (famille / sous-famille, article, client, réf. imprimé,
+   n° de produit, mots de la désignation et des descriptifs, format fini), combinés ; colonnes de l'écran SPF01001 ;
+   articles remplacés (AREMPL = 'O') signalés. La liste est chargée dès l'ouverture, à partir du code de la ligne.
    ===================================================================== *@
 @using System.Globalization
 @using NetPrint.Modules.Ventes.Moteur
@@ -48,11 +50,43 @@
             {
                 <fieldset class="recherche-articles">
                     <legend>Recherche d'un article (SPF010, non stocké)</legend>
-                    <label>Code ou désignation
-                        <input @bind="texteRecherche" @bind:event="oninput" @onkeydown="ToucheRecherche" placeholder="début du code ou mot de la désignation" />
-                    </label>
-                    <button @onclick="RechercherAsync" disabled="@recherche">Rechercher</button>
-                    <button @onclick="FermerRecherche">Fermer</button>
+                    <form class="criteres-article" @onsubmit="RechercherAsync">
+                        <div class="champ">
+                            <span>Famille / sous-fam.</span>
+                            <div class="ligne-champs">
+                                <input class="code2" maxlength="2" @bind="rFamille" aria-label="Famille" />
+                                <input class="code2" maxlength="2" @bind="rSousFamille" aria-label="Sous-famille" />
+                            </div>
+                        </div>
+                        <label class="champ"><span>Article (commence par)</span><input class="article" maxlength="15" @bind="rArticle" /></label>
+                        <div class="champ">
+                            <span>Client</span>
+                            <div class="ligne-champs">
+                                <input type="number" class="num6" @bind="rGeneral" aria-label="Compte général" />
+                                <input type="number" class="num7" @bind="rClient" aria-label="Compte client" />
+                                @if (ClientCompte > 0)
+                                {
+                                    <button type="button" title="Client du devis : @ClientGeneral @ClientCompte" @onclick="ClientDuDevis">Client du devis</button>
+                                }
+                            </div>
+                        </div>
+                        <label class="champ"><span>Réf. imprimée (commence par)</span><input class="article" maxlength="15" @bind="rReference" /></label>
+                        <label class="champ"><span>N° produit</span><input type="number" class="num6" @bind="rModele" /></label>
+                        <label class="champ"><span>Désignation (mots ; mot* = commence par)</span><input class="designation" maxlength="30" @bind="rDesignation" /></label>
+                        <div class="champ">
+                            <span>Format fini (largeur × hauteur × 3e cote)</span>
+                            <div class="ligne-champs">
+                                <input type="number" step="0.01" class="num6" @bind="rLargeur" aria-label="Largeur" />
+                                <span class="ou">×</span>
+                                <input type="number" step="0.01" class="num6" @bind="rHauteur" aria-label="Hauteur" />
+                                <span class="ou">×</span>
+                                <input type="number" step="0.01" class="num6" @bind="rTroisieme" aria-label="3e cote" />
+                            </div>
+                        </div>
+                        <button type="submit" class="bouton-principal" disabled="@recherche">🔍 Rechercher</button>
+                        <button type="button" @onclick="EffacerCriteres">Effacer</button>
+                        <button type="button" @onclick="FermerRecherche">Fermer</button>
+                    </form>
                     @if (recherche)
                     {
                         <p class="aide">Recherche…</p>
@@ -65,12 +99,22 @@
                     {
                         <div class="zone-defilement liste-articles">
                             <table class="grille">
-                                <thead><tr><th>Code</th><th>Désignation</th><th class="nombre">Prix de revient</th></tr></thead>
+                                <thead><tr><th>Article</th><th>Ind.</th><th>Désignation</th><th>Client</th><th>Fam.</th><th>Ss-fam.</th><th class="nombre">N° produit</th><th>Réf. imprimée</th><th class="nombre">Prix de revient</th></tr></thead>
                                 <tbody>
                                     @foreach (var articleTrouve in articles.Take(LimiteArticles))
                                     {
                                         var at = articleTrouve;
-                                        <tr class="cliquable" @onclick="() => ChoisirArticle(at)" title="Choisir cet article"><td>@at.Code</td><td>@at.Designation</td><td class="nombre">@at.PrixRevient.ToString("N2")</td></tr>
+                                        <tr class="cliquable @(at.Remplace ? "ligne-soldee" : "")" @onclick="() => ChoisirArticle(at)" title="@TitreArticle(at)">
+                                            <td><b>@at.Code</b></td>
+                                            <td>@at.Indice</td>
+                                            <td>@at.Designation</td>
+                                            <td>@ClientArticle(at)</td>
+                                            <td>@at.Famille</td>
+                                            <td>@at.SousFamille</td>
+                                            <td class="nombre">@(at.Modele > 0 ? at.Modele.ToString(CultureInfo.InvariantCulture) : "")</td>
+                                            <td>@at.ReferenceImprime</td>
+                                            <td class="nombre">@at.PrixRevient.ToString("N2")</td>
+                                        </tr>
                                     }
                                 </tbody>
                             </table>
@@ -97,11 +141,16 @@
     [Parameter, EditorRequired] public Func<List<LigneFrais>, Task<string?>> OnValider { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
     // Recherche F4 des articles (lot S3c-5) : null = pas de recherche
-    [Parameter] public Func<string, Task<List<ArticleFrais>>>? RechercherArticles { get; set; }
+    [Parameter] public Func<CriteresArticleFrais, Task<List<ArticleFrais>>>? RechercherArticles { get; set; }
+    // Client du devis, proposé par le bouton « Client du devis » de la recherche (0 pour un prospect), lot S5e
+    [Parameter] public int ClientGeneral { get; set; }
+    [Parameter] public int ClientCompte { get; set; }
 
     private const int LimiteArticles = 200;
     private LigneFrais? ligneRecherche;
-    private string texteRecherche = "";
+    private string rFamille = "", rSousFamille = "", rArticle = "", rReference = "", rDesignation = "";
+    private int? rGeneral, rClient, rModele;
+    private decimal? rLargeur, rHauteur, rTroisieme;
     private List<ArticleFrais>? articles;
     private bool recherche;
 
@@ -147,18 +196,42 @@
         else await FermerAsync();
     }
 
-    private void ToucheArticle(KeyboardEventArgs e, LigneFrais lf)
+    private async Task ToucheArticle(KeyboardEventArgs e, LigneFrais lf)
     {
-        if (e.Key == "F4") OuvrirRecherche(lf);
+        if (e.Key == "F4") await OuvrirRecherche(lf);
     }
 
-    private void OuvrirRecherche(LigneFrais lf)
+    // Comme SPF010R appelé par DEV100 : critères à blanc sauf l'article de la ligne, liste chargée tout de suite
+    private async Task OuvrirRecherche(LigneFrais lf)
     {
         if (RechercherArticles is null) return;
         ligneRecherche = lf;
-        texteRecherche = lf.Article.Trim();
+        EffacerCriteres();
+        rArticle = lf.Article.Trim();
+        await RechercherAsync();
+    }
+
+    private void EffacerCriteres()
+    {
+        rFamille = rSousFamille = rArticle = rReference = rDesignation = "";
+        rGeneral = rClient = rModele = null;
+        rLargeur = rHauteur = rTroisieme = null;
         articles = null;
     }
+
+    private void ClientDuDevis()
+    {
+        rGeneral = ClientGeneral;
+        rClient = ClientCompte;
+    }
+
+    private CriteresArticleFrais Criteres() => new(rFamille, rSousFamille, rArticle, rGeneral ?? 0, rClient ?? 0, rReference,
+        rModele ?? 0, rDesignation, rLargeur ?? 0, rHauteur ?? 0, rTroisieme ?? 0);
+
+    private static string ClientArticle(ArticleFrais a) =>
+        a.CompteClient > 0 ? $"{a.CompteGeneral} {a.CompteClient}{(a.MotDirecteur == "" ? "" : " · " + a.MotDirecteur)}" : "";
+
+    private static string TitreArticle(ArticleFrais a) => a.Remplace ? "Article remplacé — choisir cet article" : "Choisir cet article";
 
     private void FermerRecherche()
     {
@@ -166,16 +239,11 @@
         articles = null;
     }
 
-    private async Task ToucheRecherche(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter") await RechercherAsync();
-    }
-
     private async Task RechercherAsync()
     {
         if (RechercherArticles is null || recherche) return;
         recherche = true;
-        try { articles = await RechercherArticles(texteRecherche); }
+        try { articles = await RechercherArticles(Criteres()); }
         catch (Exception ex) { erreur = $"Recherche des articles impossible : {ex.Message}"; articles = null; }
         finally { recherche = false; }
     }
