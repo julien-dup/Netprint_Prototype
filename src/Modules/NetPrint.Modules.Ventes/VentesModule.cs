@@ -78,6 +78,19 @@ public static class VentesModule
         services.AddScoped<ILancementCommande, LancementCommandeService>();   // lancement en fabrication (NEG515)
         services.AddScoped<IEditionArc, EditionArcService>();   // ARC des commandes (ARC105P), PDF produit par l'application
         services.AddScoped<LignesCommandeDb2>();
+
+        // Disponibilité article (ex-navigateur logistique) : OF, stock, commandes et appels article par article
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-DISPONIBILITE",
+            Nom: "Disponibilité articles",
+            Url: "/ventes/disponibilite",
+            Icone: "📦",
+            Ordre: 3,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Disponibilité article par client : OF, stock par lot et par dépôt, commandes et appels de livraison, besoin. À venir : saisie des appels, analyses."));
+        services.AddScoped<IDisponibiliteArticles, DisponibiliteArticlesService>();
+        services.AddScoped<ISourceDisponibilite, DisponibiliteArticlesDb2>();
         return services;
     }
 

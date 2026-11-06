@@ -1,0 +1,249 @@
+using System.Data.Odbc;
+using Microsoft.Extensions.Configuration;
+using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Socle;
+using NetPrint.Socle.Donnees;
+
+namespace NetPrint.Modules.Ventes.Donnees;
+
+// Accès aux données de la disponibilité article : interface pour tester le service sans base
+internal interface ISourceDisponibilite
+{
+    // Nom et représentant du client ; null s'il n'existe pas
+    Task<(string Nom, int Representant)?> LireClientAsync(int societe, int general, int client, CancellationToken ct);
+
+    // Client déduit de l'article, de la référence imprimée, de l'OF ou de la commande (BTN_Chargement) ; plusieurs clients
+    // possibles pour une référence imprimée
+    Task<IReadOnlyList<(int General, int Client)>> DeduireClientsAsync(int societe, CriteresDisponibilite criteres, CancellationToken ct);
+
+    Task<DonneesDisponibilite> LireAsync(int societe, CriteresDisponibilite criteres, CancellationToken ct);
+}
+
+internal sealed record DonneesDisponibilite(
+    IReadOnlyList<ArticleDispoBrut> Articles, IReadOnlyList<OfDispoBrut> Ofs, IReadOnlyList<LotDispoBrut> Lots,
+    IReadOnlyList<LigneDispoBrute> Lignes);
+
+internal sealed record ArticleDispoBrut(
+    string Article, string Indice, string Designation, int Produit, string ReferenceImprimee, string Classement,
+    string LibelleClassement, string Approvisionneur, long StockAlerte, long SeuilReappro);
+
+// Une ligne AB0020 : un article d'un OF pour une commande (LADOSC / LACLDC)
+internal sealed record OfDispoBrut(
+    string Article, string Indice, int Numero, string Cle, int Commande, string CleCommande,
+    long QuantiteLancee, long QuantiteFabriquee, bool Solde, int MiseADisposition, string EtatOf, bool LotBloque);
+
+// Stock d'un lot par type de dépôt (B100F.DSTYPE : M magasin, Q qualité, A avance, S surplus)
+internal sealed record LotDispoBrut(string Article, string Indice, string Lot, string TypeDepot, long Quantite);
+
+internal sealed record LigneDispoBrute(
+    string Article, string Indice, int Commande, string Cle, int NumeroLigne, string Statut, bool Soldee,
+    // DNDATB = date saisie, DNDLIV = date confirmée ou, à défaut, date saisie (MAJ520) ; lignes anciennes : DNDLIV seule
+    long Quantite, long Livree, long MaxiLivrable, string NumeroAppel, int DateAppel, int DateSaisie, int DateConfirmee,
+    decimal Prix, string Unite, bool Gratuite, bool PrixADefinir, int Opr, string ReferenceCommandeClient);
+
+// =====================================================================
+// Reprise de P_NAV1C (navigateur logistique, commande ouverte) en requêtes paramétrées, sans tables QTEMP.
+// La sélection des articles (TMPART) est une expression commune réutilisée par chaque requête.
+// Écarts volontaires : l'indice de l'article est toujours comparé (P_NAV1C comparait parfois le code seul) ;
+// stock par lot lu dans AL00F (dépôts magasin) au lieu du cumul des mouvements de la fenêtre (mêmes valeurs) ;
+// un OPR par ligne au plus (la jointure OPR015 de P_NAV1C pouvait doubler une ligne).
+// =====================================================================
+internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceDisponibilite
+{
+    private string Bib => BaseDb2.Bibliotheque(config);
+
+    public async Task<(string Nom, int Representant)?> LireClientAsync(int societe, int general, int client, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"SELECT CNOM, CREPRE FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+            societe, general, client);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        return await rd.ReadAsync(ct) ? (rd.Texte(0), rd.Entier(1)) : null;
+    }
+
+    public async Task<IReadOnlyList<(int General, int Client)>> DeduireClientsAsync(int societe, CriteresDisponibilite c,
+        CancellationToken ct)
+    {
+        var b = Bib;
+        var (sql, valeurs) = c switch
+        {
+            // Un n° de dossier porte souvent l'OF (type 2) et la commande (types 3 et 4) : chacun sa clé
+            { Of: > 0 } => ($"SELECT DISTINCT RGEN, RCLI FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCTYPC = '2'",
+                new object?[] { societe, c.Of }),
+            { Commande: > 0 } => ($"SELECT DISTINCT RGEN, RCLI FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCTYPC IN ('3', '4')",
+                [societe, c.Commande]),
+            _ when c.Article != "" => ($"SELECT DISTINCT AGEN, ACLI FROM {b}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AREMPL <> 'C'",
+                [societe, c.Article]),
+            _ when c.ReferenceImprimee != "" => ($"SELECT DISTINCT AGEN, ACLI FROM {b}.SPF010 WHERE RSOC = ? AND ARFIMP = ? AND AREMPL <> 'C'",
+                [societe, c.ReferenceImprimee]),
+            _ => ("", []),
+        };
+        if (sql == "") return [];
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, sql + " FETCH FIRST 20 ROWS ONLY", valeurs);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        var clients = new List<(int, int)>();
+        while (await rd.ReadAsync(ct))
+            if (rd.Entier(1) != 0) clients.Add((rd.Entier(0), rd.Entier(1)));
+        return clients;
+    }
+
+    public async Task<DonneesDisponibilite> LireAsync(int societe, CriteresDisponibilite c, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+
+        // Types de stock suivis (STO005 PSTSP1 à 3), comme les paramètres PTYPSTO 1 à 3 de P_NAV1C
+        var types = new List<string>();
+        await using (var cmd = Commande(cnx, $"SELECT PSTSP1, PSTSP2, PSTSP3 FROM {b}.STO005 WHERE RSOC = ? FETCH FIRST 1 ROW ONLY", societe))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            if (await rd.ReadAsync(ct))
+                for (var i = 0; i < 3; i++)
+                    if (rd.Texte(i) is { Length: > 0 } t && !types.Contains(t)) types.Add(t);
+        if (types.Count == 0) types.Add("");
+        while (types.Count < 3) types.Add(types[0]);
+
+        var (art, pArt) = Articles(b, societe, c);
+
+        var articles = new List<ArticleDispoBrut>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT AARTIC, AINDIC, ADES, AMODEL, ARFIMP, ARFCLA, ALBCLA, AINIAP, AQTREA, AAPPRO FROM ART
+            ORDER BY ARFCLA, AARTIC, AINDIC
+            """, pArt))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                articles.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Entier(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
+                    rd.Texte(7), (long)rd.Nombre(8), (long)rd.Nombre(9)));
+        if (articles.Count == 0) return new([], [], [], []);
+
+        var ofs = new List<OfDispoBrut>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT E.LAART, E.LAIND, E.RDOSS, E.LADCLE, E.LADOSC, E.LACLDC, E.LAQTEC, E.LAQTEF, E.LASOLD, E.LADTFF,
+                   COALESCE(O.CCTAGS, ''),
+                   (SELECT COUNT(*) FROM {b}.CQU150 Q WHERE Q.RSOC = E.RSOC AND Q.LBDOSS = E.RDOSS AND Q.LBDCLE = E.LADCLE
+                      AND (Q.LBTOUS = 'O' OR (Q.LBART = E.LAART AND Q.LBIND = E.LAIND)))
+            FROM {b}.AB0020 E
+            JOIN ART A ON A.AARTIC = E.LAART AND A.AINDIC = E.LAIND
+            LEFT OUTER JOIN {b}.AB001 O ON O.RSOC = E.RSOC AND O.RDOSS = E.RDOSS AND O.CCDCLE = E.LADCLE AND O.CCTYPC = '2'
+            WHERE E.RSOC = ? AND {OfRetenu(b, c.Archive)}
+            ORDER BY E.LAART, E.LAIND, E.RDOSS, E.LADCLE, E.LADOSC, E.LACLDC
+            """, [.. pArt, societe]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                ofs.Add(new(rd.Texte(0), rd.Texte(1), rd.Entier(2), rd.Texte(3), rd.Entier(4), rd.Texte(5), (long)rd.Nombre(6),
+                    (long)rd.Nombre(7), rd.Texte(8) == "O", rd.Entier(9), rd.Texte(10), rd.Entier(11) > 0));
+
+        var lots = new List<LotDispoBrut>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT L.PLREF, L.PLIND, L.PLLOT, D.DSTYPE, SUM(L.PLQENT)
+            FROM {b}.AL00F L
+            JOIN ART A ON A.AARTIC = L.PLREF AND A.AINDIC = L.PLIND
+            JOIN {b}.B100F D ON D.RSOC = L.RSOC AND D.RDEP = L.PLDEP AND D.DSTYPE IN ('M', 'Q', 'A', 'S')
+            WHERE L.RSOC = ? AND L.PLTSTO IN (?, ?, ?)
+            GROUP BY L.PLREF, L.PLIND, L.PLLOT, D.DSTYPE
+            HAVING SUM(L.PLQENT) <> 0
+            """, [.. pArt, societe, types[0], types[1], types[2]]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                lots.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), (long)rd.Nombre(4)));
+
+        // Lignes ouvertes (reste à livrer) et toutes les lignes « à la demande » (TMPNAV3 et TMPNAV4 de P_NAV1C)
+        var lignes = new List<LigneDispoBrute>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT N.DNART, N.DNIND, N.RDOSS, N.DNDCLE, N.DNNLIG, N.DNSTAT, N.DNSOLD, N.DNQTEC, N.DNQTEL, N.DNQMAX, N.DNAPPE,
+                   N.DNDTAC, N.DNDATB, N.DNDLIV, N.DNPUS, N.DNUV, N.DNOPT2, N.DNOPT5,
+                   (SELECT MIN(P.ODNUM) FROM {b}.OPR015 P WHERE P.RSOC = N.RSOC AND P.ODNCDE = N.RDOSS AND P.ODNCLE = N.DNDCLE
+                      AND P.ODDLIG = N.DNNLIG AND P.ODLIVR <> 'O'),
+                   COALESCE((SELECT MAX(C.CCREFC) FROM {b}.AB001 C WHERE C.RSOC = N.RSOC AND C.RDOSS = N.RDOSS AND C.CCDCLE = N.DNDCLE), '')
+            FROM {b}.NEG100 N
+            JOIN ART A ON A.AARTIC = N.DNART AND A.AINDIC = N.DNIND
+            WHERE N.RSOC = ? AND ((N.DNSOLD <> 'O' AND N.DNQTEC > N.DNQTEL) OR N.DNSTAT = '3')
+            ORDER BY N.DNART, N.DNIND, N.DNDLIV, N.RDOSS, N.DNNLIG
+            """, [.. pArt, societe]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                lignes.Add(new(rd.Texte(0), rd.Texte(1), rd.Entier(2), rd.Texte(3), rd.Entier(4), rd.Texte(5), rd.Texte(6) == "O",
+                    (long)rd.Nombre(7), (long)rd.Nombre(8), (long)rd.Nombre(9), rd.Texte(10), rd.Entier(11), rd.Entier(12),
+                    rd.Entier(13), rd.Nombre(14), rd.Texte(15), rd.Texte(16) == "O", rd.Texte(17) == "O", rd.Entier(18), rd.Texte(19)));
+
+        return new(articles, ofs, lots, lignes);
+    }
+
+    // Sélection des articles (TMPART), dans l'ordre de P_NAV1C : OF, commande, n° d'appel / référence de commande, sinon
+    // filtres article et client. Seuls les articles qui ont un OF retenu ou une ligne de commande ouverte sont gardés
+    // (P_NAV1C n'écrivait une ligne TMPNAV1 que pour eux).
+    internal static (string Sql, object?[] Valeurs) Articles(string b, int societe, CriteresDisponibilite c)
+    {
+        var w = new List<string> { "A.RSOC = ?", "A.AREMPL <> 'C'" };
+        var v = new List<object?> { societe };
+        void Filtre(string condition, object? valeur) { w.Add(condition); v.Add(valeur); }
+
+        // Toujours les articles du client (P_NAV1C ne filtrait pas le client pour un OF ou une commande : un même n° de dossier
+        // peut porter les OF de deux clients, 66414/2 et 66414/Z en société 8)
+        Filtre("A.AGEN = ?", c.CompteGeneral ?? 0);
+        Filtre("A.ACLI = ?", c.CompteClient ?? 0);
+        if (c.Article != "") Filtre("A.AARTIC = ?", c.Article);
+        if (c.Produit is > 0) Filtre("A.AMODEL = ?", c.Produit);
+        if (c.ReferenceImprimee != "") Filtre("A.ARFIMP = ?", c.ReferenceImprimee);
+        if (c.Onglet != "") Filtre("A.ARFONG = ?", c.Onglet);
+
+        if (c.Of is > 0)
+        {
+            w.Add("A.ASTK = 'O'");
+            Filtre($"EXISTS (SELECT 1 FROM {b}.AB0020 X WHERE X.RSOC = A.RSOC AND X.LAART = A.AARTIC AND X.LAIND = A.AINDIC AND X.RDOSS = ?)", c.Of);
+        }
+        else if (c.Commande is > 0)
+        {
+            w.Add("A.ASTK = 'O'");
+            Filtre($"EXISTS (SELECT 1 FROM {b}.NEG100 X WHERE X.RSOC = A.RSOC AND X.DNART = A.AARTIC AND X.DNIND = A.AINDIC AND X.RDOSS = ?)", c.Commande);
+        }
+        else if (c.NumeroAppel != "" || c.ReferenceCommande != "")
+        {
+            var x = new List<string> { "X.RSOC = A.RSOC", "X.DNART = A.AARTIC", "X.DNIND = A.AINDIC" };
+            if (c.NumeroAppel != "") { x.Add("X.DNAPPE = ?"); v.Add(c.NumeroAppel); }
+            if (c.ReferenceCommande != "") { x.Add("Y.CCREFC = ?"); v.Add(c.ReferenceCommande); }
+            w.Add($"EXISTS (SELECT 1 FROM {b}.NEG100 X JOIN {b}.AB001 Y ON Y.RSOC = X.RSOC AND Y.RDOSS = X.RDOSS AND Y.CCDCLE = X.DNDCLE WHERE {string.Join(" AND ", x)})");
+        }
+
+        w.Add($"""
+            (EXISTS (SELECT 1 FROM {b}.AB0020 E WHERE E.RSOC = A.RSOC AND E.LAART = A.AARTIC AND E.LAIND = A.AINDIC AND {OfRetenu(b, c.Archive)})
+             OR EXISTS (SELECT 1 FROM {b}.NEG100 N WHERE N.RSOC = A.RSOC AND N.DNART = A.AARTIC AND N.DNIND = A.AINDIC
+                          AND N.DNSOLD <> 'O' AND N.DNQTEC > N.DNQTEL))
+            """);
+
+        return ($"""
+            SELECT A.AARTIC, A.AINDIC, A.ADES, A.AMODEL, A.ARFIMP, A.ARFCLA, A.ALBCLA, A.AINIAP, A.AQTREA, A.AAPPRO
+            FROM {b}.SPF010 A WHERE {string.Join(" AND ", w)}
+            ORDER BY A.ARFCLA, A.AARTIC, A.AINDIC
+            FETCH FIRST {LimitesRecherche.Maximum} ROWS ONLY
+            """, [.. v]);
+    }
+
+    // OF retenu (alias E = AB0020) : hors archive, non soldé, ou avec du stock, ou servant une ligne de commande ouverte
+    private static string OfRetenu(string b, bool archive) => archive ? "1 = 1" : $"""
+        (E.LASOLD <> 'O'
+         OR EXISTS (SELECT 1 FROM {b}.AL00F P WHERE P.RSOC = E.RSOC AND P.PLREF = E.LAART AND P.PLIND = E.LAIND
+                      AND P.PLLOT = DIGITS(E.RDOSS) CONCAT E.LADCLE AND P.PLQENT > 0)
+         OR EXISTS (SELECT 1 FROM {b}.NEG100 N WHERE N.RSOC = E.RSOC AND N.RDOSS = E.LADOSC AND N.DNDCLE = E.LACLDC
+                      AND N.DNART = E.LAART AND N.DNIND = E.LAIND AND N.DNSOLD <> 'O'))
+        """;
+
+    private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
+    {
+        var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        return cnx;
+    }
+
+    private static OdbcCommand Commande(OdbcConnection cnx, string sql, params object?[] valeurs)
+    {
+        var cmd = cnx.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var v in valeurs) cmd.Parameters.Valeur(v);
+        return cmd;
+    }
+}

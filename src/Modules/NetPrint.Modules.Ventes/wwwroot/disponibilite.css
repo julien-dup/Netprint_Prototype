@@ -1,0 +1,32 @@
+/* Disponibilité article (ex-navigateur logistique) */
+.contenu-disponibilite { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.contenu-disponibilite .compteur { flex: 0 0 auto; }
+.contenu-disponibilite .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-dispo { min-width: 1200px; }
+.grille-dispo td { white-space: nowrap; }
+.grille-dispo .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+.grille-dispo .col-ref { min-width: 220px; }
+.grille-dispo .discret { margin-left: 6px; }
+
+/* Article : en-tête puis totaux */
+.grille-dispo tr.ligne-article td { padding-top: 14px; background: var(--surface); border-top: 2px solid var(--bord-fort); }
+.code-article { font-weight: 600; font-size: 14px; margin-right: 10px; }
+.designation-article { color: var(--texte); }
+.grille-dispo tbody tr.ligne-totaux td { background: var(--accent-clair); font-weight: 600; }
+.libelle-total { margin-right: 12px; color: var(--texte-2); font-weight: 500; }
+.depot { margin-right: 14px; color: var(--texte-2); font-weight: 400; }
+.depot b { color: var(--texte); font-weight: 600; }
+.libelle-dispo { font-size: 11px; font-weight: 500; color: var(--texte-2); margin-right: 4px; }
+.grille-dispo td.besoin, .grille-dispo td.besoin .libelle-dispo { color: var(--danger); }
+.grille-dispo td.dispo { color: var(--vert); }
+
+/* OF et lignes */
+.grille-dispo tbody tr.ligne-of td { background: var(--surface-2); }
+.code-of { font-weight: 600; }
+.grille-dispo tr.of-solde .code-of { color: var(--texte-2); }
+.badge-bloque { background: var(--danger-clair); color: var(--danger); margin-left: 6px; }
+.grille-dispo tr.ligne-appel td.col-ref { padding-left: 24px; }
+.grille-dispo tr.ligne-demande td { color: var(--texte-2); }
+.grille-dispo tr.ligne-demande td.col-ref { padding-left: 24px; }
+.grille-dispo tr.ligne-soldee td { color: var(--texte-3); }
+.grille-dispo .prix { font-style: italic; }

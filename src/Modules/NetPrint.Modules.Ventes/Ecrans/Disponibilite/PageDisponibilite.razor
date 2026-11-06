@@ -1,0 +1,232 @@
+@page "/ventes/disponibilite"
+@* =====================================================================
+   Disponibilité article — reprise du navigateur logistique (FEN_NavigateurLogistique, présentation « commande ouverte »),
+   en lecture seule pour l'instant. Pour un client : article par article, totaux, OF (stock du lot, en-cours), lignes de
+   commande et appels qu'ils servent, lignes non affectées à un OF.
+   Prochaines étapes : mouvements, marques, BAG, commentaires ; analyses ; saisie des appels ; commande fermée.
+   ===================================================================== *@
+@inject IDisponibiliteArticles Disponibilite
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Disponibilité articles · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/disponibilite.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" title="Compte général" @bind="C.CompteGeneral" />
+            <input type="number" class="num7" title="Compte client (auxiliaire) ; déduit de l'article, de la référence, de l'OF ou de la commande s'il est vide" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <label class="champ"><span>Article</span><input class="court" @bind="C.Article" /></label>
+    <label class="champ"><span>Réf. imprimée</span><input class="court" @bind="C.ReferenceImprimee" /></label>
+    <label class="champ"><span>Onglet</span><input class="code" maxlength="3" @bind="C.Onglet" /></label>
+    <label class="champ"><span>N° produit</span><input type="number" class="num6" @bind="C.Produit" /></label>
+    <label class="champ"><span>N° OF</span><input type="number" class="num6" @bind="C.Of" /></label>
+    <label class="champ"><span>N° commande</span><input type="number" class="num6" @bind="C.Commande" /></label>
+    <label class="champ"><span>N° appel</span><input class="court" @bind="C.NumeroAppel" /></label>
+    <label class="champ"><span>Réf. cde client</span><input class="court" @bind="C.ReferenceCommande" /></label>
+    <label class="champ champ-case" title="Tous les OF de l'article, soldés compris">
+        <input type="checkbox" @bind="C.Archive" />
+        <span>Archive</span>
+    </label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
+            <img src="gomme.png" alt="" /> Effacer
+        </button>
+    </div>
+</form>
+
+<div class="contenu contenu-disponibilite">
+    <p class="compteur">
+        @if (resultat is not { } r)
+        {
+            <span>Saisissez un client, un article, une référence imprimée, un OF ou une commande, puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.CompteGeneral @r.CompteClient</strong> <span>@r.NomClient</span>
+            <span class="separateur-compteur">·</span>
+            <strong>@r.Articles.Count.ToString("N0")</strong><span> article@(r.Articles.Count > 1 ? "s" : "")</span>
+            @if (r.Tronque)
+            {
+                <span class="avertissement"> (affichage limité à @LimitesRecherche.Maximum.ToString("N0") lignes : affinez la recherche)</span>
+            }
+        }
+        @if (chargement)
+        {
+            <span class="chargement"> Chargement…</span>
+        }
+    </p>
+
+    @if (resultat is { Articles.Count: 0 } && !chargement)
+    {
+        <p class="carte carte-message">Aucun article avec un OF ou une ligne de commande ouverte ne correspond à ces critères.</p>
+    }
+    else if (resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-dispo">
+                <thead>
+                    <tr>
+                        <th class="col-ref">OF / commande</th>
+                        <th>Appel</th>
+                        <th>Date appel</th>
+                        <th title="Date de livraison (mise à disposition pour un OF)">Livraison</th>
+                        <th>Confirmée</th>
+                        <th>OPR</th>
+                        <th class="nombre" title="Quantité lancée (OF), commandée (ligne)">Quantité</th>
+                        <th class="nombre">Reste à livrer</th>
+                        <th class="nombre">En cours</th>
+                        <th class="nombre" title="Stock du lot (OF), stock restant après l'appel (ligne)">Stock</th>
+                        <th class="nombre" title="Stock et en-cours − reste à livrer ; négatif = besoin">Dispo / besoin</th>
+                        <th class="nombre">Prix</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in res.Articles)
+                    {
+                        <tr class="ligne-article">
+                            <td colspan="12">
+                                <span class="code-article">@a.Article@(a.Indice != "" ? $" · {a.Indice}" : "")</span>
+                                <span class="designation-article">@a.Designation</span>
+                                @if (a.ReferenceImprimee != "") { <span class="discret">réf. @a.ReferenceImprimee</span> }
+                                @if (a.Produit != 0) { <span class="discret">produit @a.Produit</span> }
+                                @if (a.LibelleClassement != "") { <span class="discret">@a.LibelleClassement</span> }
+                            </td>
+                        </tr>
+                        <tr class="ligne-totaux">
+                            <td colspan="7">
+                                <span class="libelle-total">Totaux</span>
+                                @if (a.Totaux.Surplus != 0) { <span class="depot">surplus <b>@Qte(a.Totaux.Surplus)</b></span> }
+                                @if (a.Totaux.Qualite != 0) { <span class="depot">qualité <b>@Qte(a.Totaux.Qualite)</b></span> }
+                                @if (a.Totaux.Avance != 0) { <span class="depot">avance <b>@Qte(a.Totaux.Avance)</b></span> }
+                                @if (a.StockHorsOf != 0) { <span class="depot" title="Stock magasin des lots qui ne sont pas des OF de l'article">dont hors OF <b>@Qte(a.StockHorsOf)</b></span> }
+                            </td>
+                            <td class="nombre">@Vide(a.Totaux.ResteALivrer)</td>
+                            <td class="nombre">@Vide(a.Totaux.EnCours)</td>
+                            <td class="nombre">@Qte(a.Totaux.Stock)</td>
+                            <td class="nombre @(a.Totaux.Disponible < 0 ? "besoin" : "dispo")">
+                                <span class="libelle-dispo">@(a.Totaux.Disponible < 0 ? "Besoin" : "Dispo")</span> @Qte(a.Totaux.Disponible)
+                            </td>
+                            <td></td>
+                        </tr>
+                        @foreach (var of in a.Ofs)
+                        {
+                            <tr class="ligne-of @(of.Solde ? "of-solde" : "")">
+                                <td class="col-ref">
+                                    <span class="code-of">OF @of.Libelle</span>
+                                    @if (of.LotBloque) { <span class="badge badge-bloque" title="Lot bloqué au contrôle qualité (CQU150)">Lot bloqué</span> }
+                                    @if (of.Solde) { <span class="badge">Soldé</span> }
+                                </td>
+                                <td></td>
+                                <td></td>
+                                <td>@Date(of.MiseADisposition)</td>
+                                <td></td>
+                                <td></td>
+                                <td class="nombre">@Vide(of.QuantiteLancee)</td>
+                                <td class="nombre">@Vide(of.Lignes.Sum(l => l.Reste))</td>
+                                <td class="nombre">@Vide(of.EnCours)</td>
+                                <td class="nombre">@Vide(of.Stock)</td>
+                                <td class="nombre @(of.Disponible < 0 ? "besoin" : "")">@Vide(of.Disponible)</td>
+                                <td></td>
+                            </tr>
+                            @foreach (var l in of.Lignes)
+                            {
+                                @Ligne(l)
+                            }
+                        }
+                        @if (a.NonAffectees.Count > 0)
+                        {
+                            <tr class="ligne-of ligne-na">
+                                <td class="col-ref" colspan="7"><span class="code-of">Sans OF</span> <span class="discret">lignes servies par aucun OF de l'article</span></td>
+                                <td class="nombre">@Vide(a.NonAffectees.Sum(l => l.Reste))</td>
+                                <td colspan="4"></td>
+                            </tr>
+                            @foreach (var l in a.NonAffectees)
+                            {
+                                @Ligne(l)
+                            }
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private CriteresDisponibilite C = new();
+    private ResultatDisponibilite? resultat;
+    private bool chargement;
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try
+        {
+            resultat = await Disponibilite.RechercherAsync(C);
+            C.CompteGeneral = resultat.CompteGeneral;
+            C.CompteClient = resultat.CompteClient;
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Recherche impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    private void Effacer()
+    {
+        C = new();
+        resultat = null;
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        C.CompteGeneral = int.TryParse(l.Codes[0], out var g) ? g : null;
+        C.CompteClient = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var c) ? c : null;
+    }
+
+    // Ligne de commande : appel (reste à livrer, stock restant) ou ligne « à la demande » (quantité du contrat, maxi)
+    private RenderFragment Ligne(LigneDisponibilite l) => __builder =>
+    {
+        <tr class="@(l.ALaDemande ? "ligne-demande" : "ligne-appel") @(l.Soldee ? "ligne-soldee" : "")">
+            <td class="col-ref">
+                <a href="@($"ventes/commandes/{l.Commande.Numero}/{l.Commande.Cle}")" target="_blank" rel="noopener"
+                   title="Ouvrir la commande dans un nouvel onglet">@l.Commande.Libelle</a>
+                <span class="discret">l. @l.NumeroLigne</span>
+                @if (l.ReferenceCommandeClient != "") { <span class="discret">@l.ReferenceCommandeClient</span> }
+            </td>
+            <td>@l.NumeroAppel</td>
+            <td>@(l.ALaDemande ? "à la demande" : Date(l.DateAppel))</td>
+            <td>@(l.ALaDemande ? (l.DateLivraison is { } fin ? $"fin {fin:dd/MM/yy}" : "") : Date(l.DateLivraison))</td>
+            <td>@(l.ALaDemande ? "" : Date(l.DateConfirmee))</td>
+            <td>@(l.ALaDemande ? "" : l.Opr != 0 ? l.Opr.ToString() : "")</td>
+            <td class="nombre" title="@(l.ALaDemande && l.MaxiLivrable != 0 ? $"Maxi livrable {Qte(l.MaxiLivrable)}" : null)">@(l.Soldee ? "" : Vide(l.Quantite))</td>
+            <td class="nombre">@Vide(l.Reste)</td>
+            <td></td>
+            <td class="nombre @(l.StockApres < 0 ? "besoin" : "")">@(l.StockApres is { } s ? Qte(s) : "")</td>
+            <td></td>
+            <td class="nombre prix">@Prix(l)</td>
+        </tr>
+    };
+
+    private static string Prix(LigneDisponibilite l) =>
+        l.Gratuite ? "gratuit" : l.PrixADefinir ? "à définir" : $"{l.Prix:N2} {l.Unite}".Trim();
+
+    private static string Qte(long q) => q.ToString("N0");
+    private static string Vide(long q) => q == 0 ? "" : q.ToString("N0");
+    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yy") : "";
+}

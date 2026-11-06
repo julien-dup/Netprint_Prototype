@@ -1,0 +1,68 @@
+namespace NetPrint.Modules.Ventes.Contrats;
+
+// =====================================================================
+// Disponibilité article (ex-navigateur logistique, présentation « commande ouverte » : P_NAV1C + FEN_NavigateurLogistique).
+// Pour un client (et un article, une référence imprimée, un produit, un OF, une commande…), article par article :
+// OF en cours, stock du lot de chaque OF, lignes de commande et appels qu'il sert, lignes non affectées à un OF,
+// totaux (en cours, reste à livrer, stock, disponible / besoin, surplus, qualité, avance).
+// =====================================================================
+public interface IDisponibiliteArticles
+{
+    // RegleMetierException : critères incohérents (mêmes messages que le navigateur), client inconnu ou hors périmètre
+    Task<ResultatDisponibilite> RechercherAsync(CriteresDisponibilite criteres, CancellationToken ct = default);
+}
+
+public sealed class CriteresDisponibilite
+{
+    public int? CompteGeneral { get; set; }
+    public int? CompteClient { get; set; }
+    public string Article { get; set; } = "";
+    public string ReferenceImprimee { get; set; } = "";
+    public string Onglet { get; set; } = "";
+    public int? Produit { get; set; }
+    public int? Of { get; set; }
+    public int? Commande { get; set; }
+    public string NumeroAppel { get; set; } = "";
+    public string ReferenceCommande { get; set; } = "";
+    // Archive : tous les OF de l'article, soldés compris (sinon : OF non soldés, avec du stock ou servant une commande ouverte)
+    public bool Archive { get; set; }
+
+    public CriteresDisponibilite Copier() => (CriteresDisponibilite)MemberwiseClone();
+}
+
+public sealed record ResultatDisponibilite(
+    int CompteGeneral, int CompteClient, string NomClient, IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque);
+
+public sealed record DisponibiliteArticle(
+    string Article, string Indice, string Designation, string ReferenceImprimee, int Produit,
+    string Classement, string LibelleClassement, string Approvisionneur, long StockAlerte, long SeuilReappro,
+    TotauxDisponibilite Totaux,
+    IReadOnlyList<OfDisponibilite> Ofs,
+    // Lignes de commande ouvertes servies par aucun OF de l'article (« NA » du navigateur)
+    IReadOnlyList<LigneDisponibilite> NonAffectees,
+    // Stock magasin des lots qui ne sont pas des OF de l'article (achats, lots repris…)
+    long StockHorsOf);
+
+// Disponible = stock et en-cours des OF dont le lot n'est pas bloqué (+ stock hors OF) − reste à livrer ; négatif = besoin
+public sealed record TotauxDisponibilite(
+    long EnCours, long ResteALivrer, long Stock, long Disponible, long Surplus, long Qualite, long Avance);
+
+public sealed record OfDisponibilite(
+    int Numero, string Cle, DateOnly? MiseADisposition, bool Solde, bool LotBloque,
+    long QuantiteLancee, long QuantiteFabriquee, long EnCours, long Stock,
+    // Stock (0 si lot bloqué) + en-cours (si lot non bloqué) − reste à livrer des appels de l'OF ; négatif = besoin
+    long Disponible,
+    IReadOnlyList<LigneDisponibilite> Lignes)
+{
+    public string Libelle => $"{Numero:00000}/{Cle}";
+}
+
+public sealed record LigneDisponibilite(
+    CleCommande Commande, string ReferenceCommandeClient, int NumeroLigne, bool ALaDemande, bool Soldee,
+    string NumeroAppel, DateOnly? DateAppel, DateOnly? DateLivraison, DateOnly? DateConfirmee,
+    long Quantite, long Livree, long Reste, long MaxiLivrable, int Opr,
+    decimal Prix, string Unite, bool Gratuite, bool PrixADefinir,
+    // DateLivraison = date saisie ; DateConfirmee seulement si elle en diffère.
+    // Appels : stock restant après cette livraison, par date de livraison effective (sans OF : disponible restant) ;
+    // null pour une ligne « à la demande »
+    long? StockApres);

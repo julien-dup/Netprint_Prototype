@@ -110,6 +110,19 @@ Questions ouvertes :
 | 🟠 | SYN100 : heure en horodatage | HTHEUR est un TIMESTAMP ; le code écrivait un entier HHMMSS (demandes « CDE » des commandes sous-traitées, jamais exercé sur le client d'essai). Corrigé le 30/10 sans essai réel (pas de commande sous-traitée d'essai) : à vérifier sur une commande CCOP10 |
 | ⚪ | Verrou applicatif PRTLCK | Remplacé par un contrôle d'empreinte (verrou optimiste) ; à confirmer pour la cohabitation avec le 5250 |
 
+### 1.4 Disponibilité article (ex-navigateur logistique, branche `ventes/disponibilite-articles`)
+
+Écran `/ventes/disponibilite`. Source : FEN_NavigateurLogistique (WinDev) et la procédure P_NAV1C (lue dans le catalogue de NP11F test, créée le 20/03/2024), recodée en requêtes paramétrées sans tables QTEMP.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Itération 1 : consultation, commande ouverte~~ | Fait le 06/11 : critères et contrôles du navigateur (messages repris), client déduit de l'article / de la référence / de l'OF / de la commande, périmètre représentant ; par article : totaux (en cours, reste à livrer, stock, dispo / besoin, surplus, qualité, avance), OF (stock du lot, en-cours, lot bloqué CQU150), appels de chaque OF avec le stock restant après chacun, lignes « à la demande », lignes sans OF. Client 411100 20 complet : 2 117 articles en 7 s |
+| 🟠 | Écarts à valider par David | (1) Une commande servie par plusieurs OF de l'article n'est rattachée qu'au premier (le WinDev la répétait et comptait son reste plusieurs fois). (2) Stock des lots qui ne sont pas des OF de l'article compté (« dont hors OF ») ; le WinDev l'ignorait. (3) Lignes sans OF : le stock restant après chaque appel part de ce qui reste après les OF (le WinDev partait de 0). (4) Surplus, qualité, avance sur tous les lots de l'article. (5) Articles toujours filtrés sur le client, même cherchés par OF ou commande : un même n° d'OF peut exister pour deux clients (66414/2 et 66414/Z). (6) Le stock de l'article compte les lots bloqués, le dispo non (comme le WinDev) |
+| 🟠 | Itération 2 : mouvements, marques, BAG, commentaires | TMPNAV2 (sorties, retours, ajustements par lot), DIR100 SUP / IMP / FAC, AB009, EVE100 « navigateur » ; critères codes stat 1-3, approvisionneur, fabricant |
+| 🟠 | Itération 3 : analyses | Appels non couverts (date d'arrêté), stock alerte (AQTREA), analyse réappro (AAPPRO), option StockSurplus |
+| 🔴 | Itération 4 : actions sur les appels | Saisir, modifier, solder, supprimer par `IAppelsLivraison` (canal `Navigateur`) ; interdits R5, R6 (EDI), R9 ; contrôles « une fois » du WinDev à trancher |
+| 🟠 | Itération 5 : commande fermée | P_NAV2C (dépôt principal, MS par dossier), présentation selon AA0003.CDTCDE |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)

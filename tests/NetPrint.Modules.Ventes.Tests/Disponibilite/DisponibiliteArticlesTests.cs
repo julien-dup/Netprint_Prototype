@@ -1,0 +1,213 @@
+using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Modules.Ventes.Services;
+using NetPrint.Socle;
+using Xunit.Abstractions;
+
+namespace NetPrint.Modules.Ventes.Tests.Disponibilite;
+
+// Règles de la disponibilité article (navigateur logistique, commande ouverte) : contrôles des critères et calculs
+public class DisponibiliteArticlesTests
+{
+    // ---------- Contrôles (procédure Controle du navigateur) ----------
+    public static TheoryData<CriteresDisponibilite, string> CriteresRefuses() => new()
+    {
+        { new() { CompteGeneral = 411100, Article = "A", ReferenceImprimee = "R" },
+          "Vous ne pouvez pas renseigner l'article avec la référence imprimée, le code onglet, le n° de produit, le n° d'OF ou le n° de commande." },
+        { new() { CompteGeneral = 411100, Article = "A", Of = 12 },
+          "Vous ne pouvez pas renseigner l'article avec la référence imprimée, le code onglet, le n° de produit, le n° d'OF ou le n° de commande." },
+        { new() { CompteGeneral = 411100, ReferenceImprimee = "R", Onglet = "X" },
+          "Vous ne pouvez pas renseigner la référence imprimée avec le code onglet, le n° de produit, le n° d'OF ou le n° de commande." },
+        { new() { CompteGeneral = 411100, CompteClient = 20, Produit = 5, Commande = 9 },
+          "Vous ne pouvez pas renseigner le n° de produit avec le code onglet, le n° d'OF ou le n° de commande." },
+        { new() { CompteGeneral = 411100, Of = 1, Commande = 2 }, "Vous ne pouvez pas renseigner le n° d'OF avec le n° de commande." },
+        { new() { CompteGeneral = 411100, CompteClient = 20, Archive = true },
+          "L'article, la référence imprimée, le n° de commande ou l'OF doit être renseigné." },
+        { new() { CompteGeneral = 411100, Article = "A", NumeroAppel = "X" }, "Le client doit être renseigné." },
+        { new() { CompteGeneral = 411100, Produit = 5 }, "Le compte auxiliaire doit être renseigné." },
+    };
+
+    [Theory]
+    [MemberData(nameof(CriteresRefuses))]
+    public void Criteres_refuses(CriteresDisponibilite c, string message) =>
+        Assert.Equal(message, Assert.Throws<RegleMetierException>(() => DisponibiliteArticlesService.Controler(c)).Message);
+
+    public static TheoryData<CriteresDisponibilite> CriteresAcceptes() => new()
+    {
+        new() { CompteGeneral = 411100, CompteClient = 20 },
+        new() { CompteGeneral = 411100, Article = "349473" },
+        new() { CompteGeneral = 411100, Of = 66414 },
+        new() { CompteGeneral = 411100, Commande = 68278, Archive = true },
+        new() { CompteGeneral = 411100, CompteClient = 20, Onglet = "X", NumeroAppel = "A1" },
+        new() { CompteGeneral = 411100, CompteClient = 20, Produit = 5 },
+    };
+
+    [Theory]
+    [MemberData(nameof(CriteresAcceptes))]
+    public void Criteres_acceptes(CriteresDisponibilite c) => DisponibiliteArticlesService.Controler(c);
+
+    // ---------- Calculs (CommandeOuverteModifParcours, Traitement_appels, Proc_ReqNA, TotauxArticle) ----------
+    private static readonly ArticleDispoBrut Art = new("A1", "", "Étiquette", 0, "", "", "", "", 0, 0);
+
+    private static OfDispoBrut Of(int numero, int commande, long lancee, long fabriquee, bool solde = false, bool bloque = false) =>
+        new("A1", "", numero, "2", commande, commande == 0 ? "" : "9", lancee, fabriquee, solde, 20261201, "", bloque);
+
+    private static LotDispoBrut Lot(string lot, long quantite, string type = "M") => new("A1", "", lot, type, quantite);
+
+    private static LigneDispoBrute Appel(int commande, int ligne, long quantite, long livree, int dateConfirmee, string statut = "1",
+        bool soldee = false) =>
+        new("A1", "", commande, "9", ligne, statut, soldee, quantite, livree, 0, "", 0, dateConfirmee, dateConfirmee, 10m, "MI",
+            false, false, 0, "");
+
+    [Fact]
+    public void Totaux_d_un_OF_avec_stock_en_cours_et_appels()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art,
+            [Of(100, 500, lancee: 10_000, fabriquee: 4_000)],
+            [Lot("001002", 3_000), Lot("001002", 500, "S"), Lot("777777", 200)],
+            [Appel(500, 2, 2_000, 0, 20261210), Appel(500, 3, 1_500, 500, 20261205), Appel(500, 1, 50_000, 0, 20261101, statut: "3")])!;
+
+        var of = Assert.Single(a.Ofs);
+        Assert.Equal(6_000, of.EnCours);
+        Assert.Equal(3_000, of.Stock);
+        Assert.Equal(3_000 + 6_000 - 3_000, of.Disponible);
+        // Appels dans l'ordre des dates confirmées, puis la ligne « à la demande »
+        Assert.Equal([3, 2, 1], of.Lignes.Select(l => l.NumeroLigne));
+        Assert.Equal([2_000L, 0L, null], of.Lignes.Select(l => l.StockApres));
+        Assert.Equal(0, of.Lignes[2].Reste);
+
+        Assert.Equal(new TotauxDisponibilite(EnCours: 6_000, ResteALivrer: 3_000, Stock: 3_200, Disponible: 6_200,
+            Surplus: 500, Qualite: 0, Avance: 0), a.Totaux);
+        Assert.Equal(200, a.StockHorsOf);
+    }
+
+    [Fact]
+    public void Lot_bloque_compte_dans_le_stock_mais_pas_dans_le_disponible()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art,
+            [Of(100, 500, lancee: 10_000, fabriquee: 4_000, bloque: true)], [Lot("001002", 3_000)],
+            [Appel(500, 1, 1_000, 0, 20261210)])!;
+
+        var of = Assert.Single(a.Ofs);
+        Assert.True(of.LotBloque);
+        Assert.Equal(-1_000, of.Disponible);
+        Assert.Equal(-1_000, of.Lignes[0].StockApres);
+        Assert.Equal(3_000, a.Totaux.Stock);
+        Assert.Equal(-1_000, a.Totaux.Disponible);
+    }
+
+    [Fact]
+    public void Lignes_sans_OF_partent_du_stock_restant()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art,
+            [Of(100, 500, lancee: 0, fabriquee: 0, solde: true)], [Lot("001002", 5_000)],
+            [Appel(500, 1, 1_000, 0, 20261201), Appel(600, 1, 3_000, 0, 20261215), Appel(601, 1, 2_500, 0, 20261220)])!;
+
+        Assert.Equal(4_000, a.Ofs[0].Disponible);
+        Assert.Equal([600, 601], a.NonAffectees.Select(l => l.Commande.Numero));
+        Assert.Equal([1_000L, -1_500L], a.NonAffectees.Select(l => l.StockApres));
+        Assert.Equal(6_500, a.Totaux.ResteALivrer);
+        Assert.Equal(-1_500, a.Totaux.Disponible);
+    }
+
+    [Fact]
+    public void Lignes_sans_OF_comptent_l_en_cours_des_OF()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art,
+            [Of(100, 0, lancee: 6_000, fabriquee: 0)], [], [Appel(600, 1, 1_000, 0, 20261215)])!;
+        Assert.Equal(5_000, a.NonAffectees[0].StockApres);
+        Assert.Equal(5_000, a.Totaux.Disponible);
+    }
+
+    [Fact]
+    public void Appels_classes_par_date_effective_date_saisie_a_defaut()
+    {
+        // Ligne ancienne : date saisie (DNDATB) à 0, seule la date DNDLIV est renseignée
+        var ancienne = Appel(500, 1, 1_000, 0, 20261231) with { DateSaisie = 0 };
+        var confirmee = Appel(500, 2, 1_000, 0, 20261201) with { DateSaisie = 20261120 };
+        var a = DisponibiliteArticlesService.ComposerArticle(Art, [Of(100, 500, 0, 0)], [Lot("001002", 1_500)], [ancienne, confirmee])!;
+
+        var lignes = a.Ofs[0].Lignes;
+        Assert.Equal([2, 1], lignes.Select(l => l.NumeroLigne));
+        Assert.Equal([500L, -500L], lignes.Select(l => l.StockApres));
+        Assert.Equal(new DateOnly(2026, 11, 20), lignes[0].DateLivraison);
+        Assert.Equal(new DateOnly(2026, 12, 1), lignes[0].DateConfirmee);
+        Assert.Equal(new DateOnly(2026, 12, 31), lignes[1].DateLivraison);
+        Assert.Null(lignes[1].DateConfirmee);
+    }
+
+    [Fact]
+    public void Commande_servie_par_deux_OF_rattachee_au_premier()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art,
+            [Of(100, 500, 1_000, 0), Of(101, 500, 1_000, 0)], [], [Appel(500, 1, 800, 0, 20261201)])!;
+
+        Assert.Single(a.Ofs[0].Lignes);
+        Assert.Empty(a.Ofs[1].Lignes);
+        Assert.Equal(800, a.Totaux.ResteALivrer);
+    }
+
+    [Fact]
+    public void Article_sans_OF_ni_ligne_ouverte_ignore() =>
+        Assert.Null(DisponibiliteArticlesService.ComposerArticle(Art, [], [Lot("777777", 10)],
+            [Appel(500, 1, 100, 0, 20261201, statut: "3", soldee: true)]));
+
+    [Fact]
+    public void Garde_fou_de_10_000_lignes()
+    {
+        var articles = Enumerable.Range(0, 6_000).Select(i => Art with { Article = $"A{i}" }).ToList();
+        var lignes = articles.Select(a => Appel(500, 1, 10, 0, 20261201) with { Article = a.Article }).ToList();
+        var (resultat, tronque) = DisponibiliteArticlesService.Composer(new(articles, [], [], lignes));
+        Assert.True(tronque);
+        Assert.True(resultat.Count * 2 <= LimitesRecherche.Maximum);
+    }
+}
+
+// Intégration DB2, lecture seule : article d'essai 349473 du client 411100 20 (société 8)
+public class DisponibiliteArticlesDb2Tests(ITestOutputHelper sortie)
+{
+    private static readonly DisponibiliteArticlesDb2 Donnees = new(BaseDeTest.Configuration);
+
+    [FactDb2]
+    public async Task Article_d_essai_349473()
+    {
+        var c = new CriteresDisponibilite { CompteGeneral = 411100, CompteClient = 20, Article = "349473" };
+        var brut = await Donnees.LireAsync(BaseDeTest.Societe, c, default);
+        var a = DisponibiliteArticlesService.ComposerArticle(Assert.Single(brut.Articles), [.. brut.Ofs], [.. brut.Lots], [.. brut.Lignes]);
+        Assert.NotNull(a);
+        foreach (var of in a.Ofs)
+            sortie.WriteLine($"OF {of.Libelle} lancé {of.QuantiteLancee} en cours {of.EnCours} stock {of.Stock} dispo {of.Disponible} " +
+                $"bloqué {of.LotBloque} soldé {of.Solde} : {of.Lignes.Count} lignes");
+        sortie.WriteLine($"Sans OF : {a.NonAffectees.Count} lignes ; totaux {a.Totaux}");
+
+        // L'OF 66414/2 est soldé mais garde du stock (lot 664142 : 1 230 000 au dépôt magasin le 06/11/2026)
+        Assert.Contains(a.Ofs, o => o.Numero == 66414 && o.Stock > 0);
+        Assert.DoesNotContain(a.Ofs, o => o.Solde && o.Stock == 0 && o.Lignes.All(l => l.Soldee));
+        Assert.Equal(a.Ofs.Sum(o => o.Stock) + a.StockHorsOf, a.Totaux.Stock);
+    }
+
+    [FactDb2]
+    public async Task Client_deduit_de_l_article_et_de_l_OF()
+    {
+        // 349473 existe aussi chez le client 411100 521 : la recherche par article seul demande alors le client
+        var parArticle = await Donnees.DeduireClientsAsync(BaseDeTest.Societe, new() { Article = "349473" }, default);
+        Assert.Contains((411100, 20), parArticle);
+        // L'OF 66414 existe avec deux clés pour deux clients (66414/2 : 411100 20, 66414/Z : 411100 521)
+        var parOf = await Donnees.DeduireClientsAsync(BaseDeTest.Societe, new() { Of = 66414 }, default);
+        Assert.Contains((411100, 20), parOf);
+        var parCommande = await Donnees.DeduireClientsAsync(BaseDeTest.Societe, new() { Commande = 68278 }, default);
+        Assert.Equal((411100, 20), Assert.Single(parCommande));
+    }
+
+    [FactDb2]
+    public async Task Recherche_par_client_s_execute()
+    {
+        var c = new CriteresDisponibilite { CompteGeneral = 411100, CompteClient = 20 };
+        var debut = DateTime.Now;
+        var brut = await Donnees.LireAsync(BaseDeTest.Societe, c, default);
+        var (articles, tronque) = DisponibiliteArticlesService.Composer(brut);
+        sortie.WriteLine($"{brut.Articles.Count} articles lus, {articles.Count} affichés, tronqué {tronque}, " +
+            $"{brut.Ofs.Count} lignes d'OF, {brut.Lignes.Count} lignes de commande, {(DateTime.Now - debut).TotalSeconds:N1} s");
+        Assert.NotEmpty(articles);
+    }
+}
