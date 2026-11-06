@@ -38,6 +38,16 @@ public sealed class ReferentielDevis
     public List<OperationSousTraitance> OperationsSousTraitance { get; internal set; } = [];
     public string Sop13 { get; internal set; } = "";
 
+    // ---------- Types de pli (lot S3c-9) : AA0001, paramètres d'imposition du format ouvert (SPFMOU) ----------
+    public List<PliImposition> Plis { get; internal set; } = [];
+
+    public PliImposition? GetPli(string pli, int pages, string orientation) =>
+        Plis.FirstOrDefault(p => p.Pli == pli.Trim() && p.Pages == pages && p.Orientation == orientation.Trim());
+
+    // Liste de choix de l'écran : un type de pli par code, avec le libellé de sa première ligne
+    public IReadOnlyList<(string Code, string Libelle)> TypesPli =>
+        [.. Plis.GroupBy(p => p.Pli).OrderBy(g => g.Key).Select(g => (g.Key, $"{g.Key} — {g.First().Libelle}"))];
+
     // ---------- Port des livraisons (lot S3b-1) : B300F, B400F, B200F, AA0007.SOP12, AA000Y.PGPRTR ----------
     public ReferentielPort Port { get; internal set; } = ReferentielPort.Vide;
 

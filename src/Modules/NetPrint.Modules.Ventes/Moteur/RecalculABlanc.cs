@@ -89,9 +89,9 @@ public static class RecalculABlanc
         var calculees = new Dictionary<int, QuantitesElement>();
         foreach (var e in devis.Elements)
         {
-            var q = CalculDev100.Calntr(e);
+            var q = CalculDev100.Calntr(e, referentiel.GetPli);
             calculees[e.Id] = q;
-            if (q.FormatOuvertNonCalcule) anomalies.Add($"Élément {e.Id} : format ouvert non saisi, son calcul (SPFMOU) n'est pas porté");
+            if (q.FormatOuvertNonCalcule) anomalies.Add($"Élément {e.Id} : format ouvert non saisi et non calculé par le type de pli « {(e.TypePli ?? "").Trim()} » / {e.Pages} pages (absent de la table des plis AA0001 ou coefficient nul)");
             var en = charge.Enregistre.Elements.FirstOrDefault(x => x.Element == e.Id);
             if (mode == ModeRecalcul.Lignes && en is not null)
             {

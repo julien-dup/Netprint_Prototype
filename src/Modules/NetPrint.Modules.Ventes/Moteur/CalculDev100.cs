@@ -15,8 +15,9 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // La précision des zones RPG est respectée (troncature à chaque opération sans (H), arrondi avec MULT(H)).
 // Devis en pouces (lot S3c-8) : hauteurs converties en mm (poucetomm) pour les surfaces, poids et métrages (CALNTR,
 // SPPROP mètre linéaire de l'en-tête).
-// Non porté : le recalcul du format ouvert (SPFMOU) quand il n'est
-// pas saisi en plat, le poids papier à gâche fixe nulle selon les plaques (E9NTGG).
+// Lot S3c-9 : format ouvert non saisi en plat calculé par le type de pli (SPFMOU) ; comme DEV100, sa hauteur (en mm)
+// repasse par poucetomm dans un devis en pouces.
+// Non porté : le poids papier à gâche fixe nulle selon les plaques (E9NTGG).
 // =====================================================================
 public sealed class QuantitesElement
 {
@@ -67,7 +68,7 @@ public static class CalculDev100
     private static decimal Mm(decimal zone) => PoucesDevis.PouceVersMm(PoucesDevis.Hau(zone));
 
     // ---------- CALNTR ----------
-    public static QuantitesElement Calntr(ElementDevis e)
+    public static QuantitesElement Calntr(ElementDevis e, Func<string, int, string, PliImposition?>? plis = null)
     {
         var d = e.devis;
         var tp = d?.typeProduit;
@@ -95,7 +96,14 @@ public static class CalculDev100
 
         // Format développé (ouvert), avec les fonds perdus
         decimal lrfo = e.formatOuvert?.Largeur ?? 0, hafo = e.formatOuvert?.Hauteur ?? 0;
-        if (lrfo == 0 && hafo == 0 && Precalculs.EstPlat(d)) q.FormatOuvertNonCalcule = true;   // SPFMOU non porté
+        if (lrfo == 0 && hafo == 0 && Precalculs.EstPlat(d))
+        {
+            // SPFMOU (lot S3c-9) : W4HAFF = hauteur finie en mm
+            var fo = FormatOuvertPli.Calculer(lrff, pouces ? Mm(haff) : haff, e.TypePli ?? "", e.Pages, e.TailleFondPerdu,
+                e.Depassant ?? "", e.TailleDepassant, plis);
+            lrfo = fo.Largeur; hafo = fo.Hauteur;
+            q.FormatOuvertNonCalcule = lrfo == 0 || hafo == 0;
+        }
         if (e.FondPerdu?.Trim() == "O") { lrfo += 2 * e.TailleFondPerdu; hafo += 2 * e.TailleFondPerdu; }
         q.Sufo = T(T(lrfo * (pouces ? Mm(hafo) : hafo), 6) / 1000000, 6);
         q.Pdfo = T(T(T(q.Sufo * gram, 6) / 1000, 6) * z32, 6);

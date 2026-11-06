@@ -348,7 +348,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    DDBCK, DDPLI, DDDOUG, DDFOND, DDLOUH, DDFRN, DDCOMM,
                    DDOPT1, DDOPT2, DDOPT3, DDOPT4, DDOPT5, DDOPT6, DDOPT7, DDOPT8, DDOPT9,
                    DDOP10, DDOP11, DDOP12, DDOP13, DDOP14, DDOP15, DDOP16, DDOP17, DDOP18, DDOP19,
-                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK, DDDA, DDCO, DDTYBA, DDBOFL, DDPRPI, DDFIPR
+                   DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK, DDDA, DDCO, DDTYBA, DDBOFL, DDPRPI, DDFIPR, DDTDG
             FROM {b}.d60001 a
             LEFT OUTER JOIN {b}.d6001C b ON a.rsoc = b.rsoc AND a.rcout = b.rcout AND a.rdev = b.rdev AND a.rvers = b.rvers
                  AND a.rhypo = b.rhypo AND a.relmt = b.relmt
@@ -465,6 +465,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         element.BordFeuille = read.GetInt32(83);
         element.PrisePince = read.GetInt32(84);
         element.FinPression = read.GetInt32(85);
+        element.TailleDepassant = read.GetDecimal(86);     // AJOUT lot S3c-9
         return element;
     }
 

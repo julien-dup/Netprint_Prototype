@@ -44,9 +44,11 @@ internal sealed record EcritureElement(
     public EcritureImposition? Imposition { get; init; }   // lot S3c-7 : zones de l'imposition, écrites si changées
 }
 
-// Lot S3c-7 : zones de l'imposition (DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR)
+// Lot S3c-7 : zones de l'imposition (DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR) ;
+// lot S3c-9 : type de pli, fond perdu, dépassant / grecquage (DDPLI, DDFOND, DDTFON, DDDOUG, DDTDG)
 internal sealed record EcritureImposition(int PosesLargeur, int PosesHauteur, string Sens, string TypeBascule, int NbFeuilles,
-    decimal LargeurOuvert, decimal HauteurOuvert, int BordFeuille, int PrisePince, int FinPression);
+    decimal LargeurOuvert, decimal HauteurOuvert, int BordFeuille, int PrisePince, int FinPression,
+    string TypePli, string FondPerdu, decimal TailleFondPerdu, string Depassant, decimal TailleDepassant);
 
 // Lot S3c-3 : élément copié (Element = n° en mémoire, Source = n° de l'élément enregistré recopié)
 internal sealed record ElementCopie(int Element, int Source);
@@ -233,7 +235,8 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
         "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA";
     private const string ColonnesElement =
         "RELMT, DDQTEE, DDIDEM, DDPOSE, DDPAGE, DDCRO, DDCVO, DDCBAS, DDVIR, DDPQDF, DDCLDF, DDLRFF, DDHAFF, DD3CFF, DDLRFT, DDHAFT, " +
-        "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP, DDSECT, DDSORT, DDSSOR, DDGRAM, DDPAPI, DDPA";
+        "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP, DDSECT, DDSORT, DDSSOR, DDGRAM, DDPAPI, DDPA, " +
+        "DDPLI, DDFOND, DDTFON, DDDOUG, DDTDG";
     private const string ColonnesLivraison =
         "RRN(a), DEPRIO, DEBART, DEDEP, DETRSA, DEQTEL, DEPDSL, DEUNPX, DEMTP1, DEMTPM, DEPDPP";
     private const string ColonnesLigne =
@@ -405,11 +408,12 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
             // Lot S3c-7 : imposition
             if (e.Imposition is { } im && !await ExecuterAsync(cnx, tx, $"""
                     UPDATE {b}.D60001 SET DDPOSL = ?, DDPOSH = ?, DDLOUH = ?, DDTYBA = ?, DDNBFT = ?, DDLRFO = ?, DDHAFO = ?,
-                           DDBOFL = ?, DDPRPI = ?, DDFIPR = ?
+                           DDBOFL = ?, DDPRPI = ?, DDFIPR = ?, DDPLI = ?, DDFOND = ?, DDTFON = ?, DDDOUG = ?, DDTDG = ?
                     WHERE {CleDevisSql} AND RELMT = ?
                     """,
                     [im.PosesLargeur, im.PosesHauteur, Zone(im.Sens, 1), Zone(im.TypeBascule, 1), im.NbFeuilles, im.LargeurOuvert,
-                     im.HauteurOuvert, im.BordFeuille, im.PrisePince, im.FinPression, .. devis, e.Element], ct))
+                     im.HauteurOuvert, im.BordFeuille, im.PrisePince, im.FinPression, Zone(im.TypePli, 6), Zone(im.FondPerdu, 1),
+                     im.TailleFondPerdu, Zone(im.Depassant, 1), im.TailleDepassant, .. devis, e.Element], ct))
                 return false;
             if (e.Designation is { } designation && !await ExecuterAsync(cnx, tx,
                     $"UPDATE {b}.D60001 SET DDDESI = ? WHERE {CleDevisSql} AND RELMT = ?", [Zone(designation, 25), .. devis, e.Element], ct))
