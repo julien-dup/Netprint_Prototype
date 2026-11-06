@@ -61,8 +61,10 @@ public sealed record TiersCreation(
     string Nom, int DateFermeture, string Qualite, string Monnaie, string ModeTransport, int Transporteur,
     decimal Ristourne, decimal Escompte, int NombreJours, int JourLe);
 
-// Écran 0 de la création : type de devis (C client ou prospect, T devis type), tiers, catégorie, sous-catégorie, date
-public sealed record DemandeCreation(string TypeCout, int General, int Client, int Prospect, string Categorie, string SousCategorie, DateTime Date);
+// Écran 0 de la création : type de devis (C client ou prospect, T devis type), tiers, catégorie, sous-catégorie, date ;
+// lot S5b : n° de la fiche modèle (0 = devis vierge ; catégorie et sous-catégorie prises dans le modèle)
+public sealed record DemandeCreation(string TypeCout, int General, int Client, int Prospect, string Categorie, string SousCategorie, DateTime Date,
+    int Modele = 0);
 
 // Lectures de l'écran 0 : null = non trouvé
 public sealed record DonneesCreation(
