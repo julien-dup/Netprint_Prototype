@@ -37,6 +37,14 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public decimal[] ratiosPV100 = new decimal[10];
         public decimal[] tauxCommission = new decimal[10];
 
+        // Lot S5d : coefficients de marge par défaut des postes (F17 de DEV100) : AA000Z CMPMAT, CMPTRA, TVP / TMP, TVS / TMS
+        public decimal CoefMargeMatieres { get; set; }
+        public decimal CoefMargeTransport { get; set; }
+        public decimal[] TranchesPapier = new decimal[5];
+        public decimal[] CoefsPapier = new decimal[5];
+        public decimal[] TranchesSousTraitance = new decimal[5];
+        public decimal[] CoefsSousTraitance = new decimal[5];
+
 
     }
 

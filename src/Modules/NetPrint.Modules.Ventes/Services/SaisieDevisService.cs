@@ -156,6 +156,8 @@ internal sealed class SaisieDevisService(
         if (d.CheminFaconnage.Trim() != "") valeurs["DECHEF"] = d.CheminFaconnage.Trim().ToUpperInvariant();
         var charge = await Task.Run(() => chargement.Charger(u.Societe, cle, referentiel, valeurs), ct)
             ?? throw new InvalidOperationException("Le nouveau devis n'a pas pu être préparé.");
+        // Lot S5d : coefficients prix de la catégorie (DEV042, sinon « ** »), comme CreationDevisDb2 à l'enregistrement
+        charge = charge with { CoefficientsPrix = await Task.Run(() => chargement.LireCoefficientsCategorie(u.Societe, d.Categorie), ct) };
         if (charge.ElementVierge is null) throw new InvalidOperationException("Paramètres du type de produit non trouvés (46)");
         // SOP13 = 2 ou 3 : fabricant = initiales du profil (AI00F), comme l'écran 0 de DEV100
         string? fabricantProfil = referentiel.Sop13 is "2" or "3" ? await Task.Run(() => chargement.InitialesProfil(u.Profil), ct) : null;
@@ -209,6 +211,10 @@ internal sealed class SaisieDevisService(
         s.VerrouDetenu = false;
         await enregistrement.LibererVerrouAsync(s.Societe, s.Cle, s.Profil, CancellationToken.None);
     }
+
+    // F5 de la fenêtre F14 (lot S5d) : coefficients DEV042 de la catégorie du devis, sinon « ** »
+    public Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s) =>
+        Task.Run(() => chargement.LireCoefficientsCategorie(s.Societe, s.CategorieDevis));
 
     // Recherche F4 des articles des frais annexes (SPF010R), lot S3c-5
     public Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, string texte) =>
@@ -496,7 +502,50 @@ internal sealed class SessionSaisieDevis
         origineTexteDevis = ElementsDevis.CopierTexte(Devis.TexteLibre);
         origineFrais = charge.FraisAnnexes.Select(x => x.Copie()).ToList();
         FraisAnnexes = origineFrais.Select(x => x.Copie()).ToList();
+        // Lot S5d : coefficients prix (F14, D50009) et marges par poste (F17, D50003)
+        origineCoefficients = charge.CoefficientsPrix ?? CoefficientsPrix.Vide;
+        CoefficientsPrix = origineCoefficients;
+        origineMarges = new Dictionary<string, decimal>(charge.MargesPostes);
+        coefsPostes = new Dictionary<string, decimal>(origineMarges);
         NoterImpression();
+    }
+
+    // ---------- Coefficients prix (F14) et marges par poste (F17), lot S5d ----------
+    private readonly CoefficientsPrix origineCoefficients;
+    private readonly Dictionary<string, decimal> origineMarges;
+    private Dictionary<string, decimal> coefsPostes;
+
+    public CoefficientsPrix CoefficientsPrix { get; private set; }
+    public bool CoefficientsModifies => !CoefficientsPrix.Identiques(origineCoefficients);
+    public string CategorieDevis => (Devis.Categorie?.Id ?? "").Trim().ToUpperInvariant();
+
+    // Fenêtre DEV10025 validée (aucun contrôle dans DEV100 ; ici, bornes de la zone 4,3) ; pas de nouveau calcul
+    public string? AppliquerCoefficients(string base_, IReadOnlyList<decimal> coefs)
+    {
+        if (CoefficientsPrix.Controler(base_, coefs) is { } erreur) return erreur;
+        CoefficientsPrix = new CoefficientsPrix(string.IsNullOrEmpty(base_) ? " " : base_, [.. coefs.Take(CoefficientsPrix.Nombre)]);
+        return null;
+    }
+
+    public bool MargesModifiees =>
+        coefsPostes.Count != origineMarges.Count || coefsPostes.Any(x => !origineMarges.TryGetValue(x.Key, out var o) || o != x.Value);
+
+    // Lignes de la fenêtre F17 (postes du dernier calcul, coefficient du devis sinon par défaut)
+    public List<LigneMarge> LignesMarges() => MargesPostes.Lignes(Resultat.Postes ?? [], coefsPostes);
+
+    public TotauxMarges CalculerTotauxMarges(IEnumerable<LigneMarge> lignes) =>
+        MargesPostes.Totaux(lignes, Devis.Quantite, DiviseurUniteVente, Resultat.Pied?.Majorations ?? 0);
+
+    // F9 de DEV10024 : PV remis et PV remis mille plus reportés au récap, coefficients de tous les postes retenus
+    public string? ValiderMarges(IReadOnlyList<LigneMarge> lignes)
+    {
+        if (MargesPostes.Controler(lignes) is { } erreur) return erreur;
+        foreach (var l in lignes) coefsPostes[MargesPostes.Code(l.Code)] = l.Coef;
+        var t = CalculerTotauxMarges(lignes);
+        Devis.PVRemisEnUV = t.PvRemisUv;
+        Devis.PVRemisMillePlus = t.PvRemisMillePlus;
+        Recalculer();
+        return null;
     }
 
     // ---------- Enregistrement (lot S4a) ----------
@@ -874,6 +923,8 @@ internal sealed class SessionSaisieDevis
             TauxPied = Mode == ModeSaisie.Creation ? this.TauxPied : null,     // lot S5a : taux du pied (SPRECA) du nouveau devis
             Textes = textes,
             Frais = FraisModifies ? FraisAnnexes : null,
+            CoefficientsPrix = CoefficientsModifies ? CoefficientsPrix : null,         // lot S5d
+            Marges = MargesModifiees ? new Dictionary<string, decimal>(coefsPostes) : null,
             Numerotation = Devis.Elements.Select((x, i) => (Ancien: x.Id, Nouveau: i + 1)).Where(x => x.Ancien != x.Nouveau).ToList(),
             Entete = entete, LivraisonsSupprimees = supprimees, LignesReecrites = reecrites, EtapesRegenerees = etapes,
             EnteteDevis = new EcritureEnteteDevis(EtatEntete.De(Devis), TauxCommissionPied),
@@ -917,7 +968,8 @@ internal sealed class SessionSaisieDevis
         + origineReponses.Sum(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Count())
         + EtatRecap.De(Devis).Differences(origineRecap)
         + origineStructures.Keys.Sum(RubriquesModifiees)
-        + ModificationsElements;
+        + ModificationsElements
+        + (CoefficientsModifies ? 1 : 0) + (MargesModifiees ? 1 : 0);    // lot S5d
 
     public void ModifierQuantite(int quantite)
     {
@@ -980,6 +1032,8 @@ internal sealed class SessionSaisieDevis
         foreach (var (e, t) in origineTextes) e.TexteLibre = ElementsDevis.CopierTexte(t);
         Devis.TexteLibre = ElementsDevis.CopierTexte(origineTexteDevis);
         FraisAnnexes = origineFrais.Select(x => x.Copie()).ToList();
+        CoefficientsPrix = origineCoefficients;                              // lot S5d
+        coefsPostes = new Dictionary<string, decimal>(origineMarges);
         Devis.Quantite = quantiteOrigine;
         foreach (var (e, o) in origineElements)
         {
@@ -1168,6 +1222,8 @@ internal sealed class SessionSaisieDevis
     {
         foreach (var e in Devis.Elements.Where(x => x.Id < 31))
         {
+            // Lot S5d : SPCTR4 (l. 14009) : nombre d'éléments identiques nul ou négatif → 1
+            if (e.ElementsIdentiques <= 0) e.ElementsIdentiques = 1;
             var zones = ImpositionDevis.Zones(e);
             if (!etatsImposition.TryGetValue(e, out var avant)) { etatsImposition[e] = zones; continue; }
             if (zones == avant) { erreursImposition.Remove(e); continue; }

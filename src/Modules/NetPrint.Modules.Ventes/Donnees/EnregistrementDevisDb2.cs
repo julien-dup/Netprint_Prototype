@@ -148,6 +148,9 @@ internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureEl
     public IReadOnlyList<int> ElementsSupprimes { get; init; } = [];
     public IReadOnlyList<EcritureTexte> Textes { get; init; } = [];
     public IReadOnlyList<LigneFrais>? Frais { get; init; }
+    // Lot S5d : coefficients prix (D50009, par version) et marges par poste (D50003) ; null : inchangés
+    public CoefficientsPrix? CoefficientsPrix { get; init; }
+    public IReadOnlyDictionary<string, decimal>? Marges { get; init; }
     public IReadOnlyList<(int Ancien, int Nouveau)> Numerotation { get; init; } = [];
     // Lot S5a : nouveau devis : tous les taux du pied (SPRECA) ; null : seul DETCO est écrit (2 ter)
     public NetPrint.Modules.Ventes.Moteur.TauxPiedEnregistres? TauxPied { get; init; }
@@ -266,6 +269,9 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      ($"SELECT F14LIG, F14TXT, F14DB FROM {b}.D50004 WHERE {CleDevisSql} ORDER BY F14LIG", cleDevis),
                      ($"SELECT RELMT, F24LIG, F24TXT, F24DB FROM {b}.D60004 WHERE {CleDevisSql} ORDER BY RELMT, F24LIG", cleDevis),
                      ($"SELECT F15LIG, F15ART, F15DES, F15QTE, F15PRU, F15PMA, F15PVT FROM {b}.D50005 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? ORDER BY F15LIG", version),
+                     // Lot S5d : coefficients prix et marges par poste
+                     ($"SELECT DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6, DPCOE7, DPCOE8, DPCOE9, DPCO10 FROM {b}.D50009 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?", version),
+                     ($"SELECT DCREF, DCCOF1, DCCOF2 FROM {b}.D50003 WHERE {CleDevisSql} ORDER BY DCREF", cleDevis),
                  })
         {
             await using var cmd = Commande(cnx, tx, sql, parametres);
@@ -502,6 +508,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
             await EcrireTexteAsync(cnx, tx, devis, t, ct);
         if (ecriture.Frais is { } frais)
             await EcrireFraisAsync(cnx, tx, devis, frais, ct);
+        // Lot S5d : coefficients prix (F14) et marges par poste (F17)
+        if (ecriture.CoefficientsPrix is { } coefficients)
+            await EcrireCoefficientsAsync(cnx, tx, devis, coefficients, ct);
+        if (ecriture.Marges is { } marges)
+            await EcrireMargesAsync(cnx, tx, devis, marges, ct);
 
         // 7. Éléments renumérotés de 1 à n (SPSOR), lot S3c-3
         if (ecriture.Numerotation.Count > 0)
@@ -618,6 +629,45 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 INSERT INTO {b}.D50005 (RSOC, RCOUT, RDEV, RVERS, F15LIG, F15ART, F15DES, F15QTE, F15PRU, F15PMA, F15PVT)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, [.. version, ++n, Zone(f.Article, 15), Zone(f.Designation, 40), f.Quantite, f.PrixUnitaire, f.Marge, f.PrixVente]);
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    // Coefficients prix (SPSOR l. 18752) : mise à jour de la ligne D50009 de la version, écrite si elle n'existe pas
+    private async Task EcrireCoefficientsAsync(OdbcConnection cnx, OdbcTransaction? tx, object[] devis, CoefficientsPrix c,
+        CancellationToken ct)
+    {
+        var b = Bib;
+        object[] version = [devis[0], devis[1], devis[2], devis[3]];
+        object[] valeurs = [Zone(c.Base, 1), .. c.Coefs.Take(CoefficientsPrix.Nombre).Cast<object>()];
+        int n;
+        await using (var upd = Commande(cnx, tx, $"""
+            UPDATE {b}.D50009 SET DPBASE = ?, DPCOE1 = ?, DPCOE2 = ?, DPCOE3 = ?, DPCOE4 = ?, DPCOE5 = ?, DPCOE6 = ?, DPCOE7 = ?,
+                   DPCOE8 = ?, DPCOE9 = ?, DPCO10 = ?
+            WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?
+            """, [.. valeurs, .. version]))
+            n = await upd.ExecuteNonQueryAsync(ct);
+        if (n > 0) return;
+        await using var ins = Commande(cnx, tx, $"""
+            INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS, DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6, DPCOE7, DPCOE8,
+                                    DPCOE9, DPCO10)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [.. version, .. valeurs]);
+        await ins.ExecuteNonQueryAsync(ct);
+    }
+
+    // Marges par poste (SPSOR l. 18520) : lignes D50003 du devis supprimées puis une ligne par poste (DCCOF2 à zéro)
+    private async Task EcrireMargesAsync(OdbcConnection cnx, OdbcTransaction? tx, object[] devis, IReadOnlyDictionary<string, decimal> marges,
+        CancellationToken ct)
+    {
+        var b = Bib;
+        await using (var del = Commande(cnx, tx, $"DELETE FROM {b}.D50003 WHERE {CleDevisSql}", devis))
+            await del.ExecuteNonQueryAsync(ct);
+        foreach (var (poste, coef) in marges.Where(x => x.Key.Trim() != ""))
+        {
+            await using var ins = Commande(cnx, tx,
+                $"INSERT INTO {b}.D50003 (RSOC, RCOUT, RDEV, RVERS, RHYPO, DCREF, DCCOF1, DCCOF2) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [.. devis, Zone(poste, 4), coef, 0m]);
             await ins.ExecuteNonQueryAsync(ct);
         }
     }
