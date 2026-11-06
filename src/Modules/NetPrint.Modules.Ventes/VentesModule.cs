@@ -59,6 +59,7 @@ public static class VentesModule
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Commandes de négoce et de produit fini : recherche, lignes, livraisons. À venir : saisie, ARC."));
         services.AddScoped<IConsultationCommandes, ConsultationCommandesService>();
+        services.AddScoped<IRechercheModule, RechercheVentes>();   // recherche unique de la barre d'application (Portail-b)
         services.AddScoped<ISourceCommandes, ConsultationCommandesDb2>();
         services.AddScoped<EtatListeCommandes>();
         services.AddScoped<ISaisieCommandes, SaisieCommandesService>();   // en-tête de commande (DOS505)

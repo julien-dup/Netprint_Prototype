@@ -58,6 +58,7 @@ public static class LogistiqueModule
 
         services.AddScoped<ConsultationBlDb2>();
         services.AddScoped<IConsultationBl, ConsultationBlService>();   // ConsultationBL / EXP010S
+        services.AddScoped<IRechercheModule, RechercheLogistique>();   // recherche unique de la barre d'application (Portail-b)
         services.AddScoped<Ecrans.Bl.EtatListeBl>();                    // critères et liste conservés pendant la session
         services.AddScoped<EditionBlDb2>();
         services.AddScoped<IEditionBl, EditionBlService>();             // EXP030 / EXP035P2

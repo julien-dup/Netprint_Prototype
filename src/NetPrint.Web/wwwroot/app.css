@@ -130,6 +130,40 @@ kbd {
   background: rgba(255, 255, 255, .12); color: #cbd5e1;
 }
 .actions-appli { display: flex; align-items: center; gap: 6px; }
+
+/* Recherche unique (lot Portail-b) */
+.recherche-appli { position: relative; flex: 0 1 420px; min-width: 180px; }
+.recherche-appli-icone { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); font-size: 12px; opacity: .7; pointer-events: none; }
+.recherche-appli input {
+  width: 100%; height: 30px; padding: 0 10px 0 28px; border-radius: 999px; font-size: 13px;
+  border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .10); color: #fff;
+}
+.recherche-appli input::placeholder { color: #94a3b8; }
+.recherche-appli input:focus { outline: none; background: #fff; color: var(--texte); border-color: #3b82f6; }
+.recherche-appli input:focus::placeholder { color: var(--texte-2); }
+
+/* Page des résultats de la recherche unique */
+.contenu-recherche { padding: 20px 24px; }
+.page-recherche { max-width: 1000px; display: flex; flex-direction: column; gap: 14px; }
+.page-recherche h1 { font-size: 18px; margin: 0; }
+.resultats-recherche { display: flex; flex-direction: column; gap: 6px; }
+.resultat-recherche {
+  display: grid; grid-template-columns: 90px 170px 1fr 90px; gap: 12px; align-items: center;
+  padding: 8px 12px; border: 1px solid var(--bord); border-radius: 8px; background: var(--surface);
+  color: var(--texte); text-decoration: none;
+}
+.resultat-recherche:hover { border-color: #3b82f6; background: var(--accent-clair); }
+.resultat-type { font-size: 12px; font-weight: 600; color: var(--texte-2); }
+.resultat-libelle { font-weight: 600; font-variant-numeric: tabular-nums; }
+.resultat-detail { color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resultat-date { text-align: right; font-size: 12px; color: var(--texte-2); }
+.client-recherche { grid-template-columns: 130px 1fr auto; }
+.client-recherche.inactif .resultat-libelle { color: var(--danger); }
+.liens-client { display: flex; flex-wrap: wrap; gap: 6px; }
+.liens-client a {
+  font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--bord); text-decoration: none; color: var(--texte);
+}
+.liens-client a:hover { border-color: #3b82f6; background: var(--accent-clair); }
 .barre-appli button { color: #fff; background: transparent; border-color: transparent; }
 .barre-appli button:hover:not(:disabled), .barre-appli button.ouvert { background: rgba(255, 255, 255, .12); border-color: transparent; }
 .bouton-aide { font-weight: 700; border-radius: 50% !important; }

@@ -1,0 +1,170 @@
+@page "/recherche"
+@* Recherche unique de la barre d'application (lot Portail-b, décidé le 06/11/2026).
+   ?q=<saisie> : un nombre est cherché partout (devis, dossier / commande, BL, facture : IRechercheModule de chaque module) ;
+   une seule fiche → ouverte directement (l'adresse de la recherche est remplacée), sinon liste des correspondances.
+   Un texte est cherché dans les clients (liste de choix « Client » du Noyau : nom, mot directeur, ville…) ; pour chacun,
+   liens vers les listes des modules filtrées sur ce client. *@
+@using NetPrint.Noyau.ListesDeChoix
+@inject IEnumerable<IRechercheModule> Fournisseurs
+@inject IListesDeChoix Listes
+@inject NavigationManager Navigation
+
+<PageTitle>Recherche · NetPrint</PageTitle>
+
+<div class="contenu contenu-recherche">
+    <div class="page-recherche">
+        <h1>🔍 Recherche « @Q »</h1>
+
+        @if (chargement)
+        {
+            <p class="aide">Recherche en cours…</p>
+        }
+        else if (saisie.Nature == NatureRecherche.Vide)
+        {
+            <p class="aide">Saisissez dans la zone de recherche un numéro (devis, dossier / commande, BL, facture)
+                ou au moins @SaisieRecherche.LongueurMiniNom lettres d'un nom de client, puis Entrée.</p>
+        }
+        else if (saisie.Nature == NatureRecherche.Numero)
+        {
+            if (correspondances.Count == 0)
+            {
+                <p class="aide">Aucun devis, dossier, BL ni facture n° @saisie.Numero.</p>
+            }
+            else
+            {
+                <p class="aide">@correspondances.Count fiches portent le n° @saisie.Numero : choisissez celle à ouvrir.</p>
+                <div class="resultats-recherche">
+                    @foreach (var trouvee in correspondances)
+                    {
+                        <a class="resultat-recherche" href="@trouvee.Url">
+                            <span class="resultat-type">@trouvee.Type</span>
+                            <span class="resultat-libelle">@trouvee.Libelle</span>
+                            <span class="resultat-detail" title="@trouvee.Detail">@trouvee.Detail</span>
+                            <span class="resultat-date">@DateCourte(trouvee.Date)</span>
+                        </a>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            if (clients.Count == 0)
+            {
+                <p class="aide">@(messageClients ?? $"Aucun client ne correspond à « {saisie.Texte} ».")</p>
+            }
+            else
+            {
+                <p class="aide">
+                    @clients.Count client(s) trouvé(s)@(clientsTronques ? $" : seuls les {RechercheGlobale.MaximumClients} premiers sont affichés, précisez le nom" : "").
+                    Choisissez la liste à ouvrir.
+                </p>
+                <div class="resultats-recherche">
+                    @foreach (var client in clients)
+                    {
+                        <div class="resultat-recherche client-recherche @(client.Inactif ? "inactif" : "")"
+                             title="@(client.Inactif ? "Client fermé" : null)">
+                            <span class="resultat-libelle">@client.CompteGeneral @client.CompteClient</span>
+                            <span class="resultat-detail" title="@client.Detail">@client.Detail</span>
+                            <span class="liens-client">
+                                @foreach (var lien in client.Liens)
+                                {
+                                    <a href="@lien.Url">@lien.Icone @lien.Libelle</a>
+                                }
+                            </span>
+                        </div>
+                    }
+                </div>
+            }
+        }
+
+        @if (erreurs.Count > 0)
+        {
+            <p class="erreur" role="alert">⚠ Recherche incomplète : @(string.Join(" ; ", erreurs))</p>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+
+    private sealed record ClientTrouve(int CompteGeneral, int CompteClient, string Detail, bool Inactif, IReadOnlyList<LienClient> Liens);
+
+    private SaisieRecherche saisie = SaisieRecherche.Analyser(null);
+    private IReadOnlyList<Correspondance> correspondances = [];
+    private List<ClientTrouve> clients = [];
+    private bool clientsTronques;
+    private string? messageClients;
+    private readonly List<string> erreurs = [];
+    private bool chargement;
+    private string? derniereSaisie;
+
+    // Une nouvelle recherche depuis la barre quand la page est déjà affichée ne recrée pas le composant
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Q == derniereSaisie) return;
+        derniereSaisie = Q;
+        saisie = SaisieRecherche.Analyser(Q);
+        correspondances = [];
+        clients = [];
+        clientsTronques = false;
+        messageClients = null;
+        erreurs.Clear();
+        if (saisie.Nature == NatureRecherche.Vide) return;
+
+        chargement = true;
+        try
+        {
+            if (saisie.Nature == NatureRecherche.Numero) await ChercherNumeroAsync();
+            else await ChercherClientsAsync();
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    // Modules interrogés l'un après l'autre (services d'un même circuit) ; un module en erreur n'empêche pas les autres
+    private async Task ChercherNumeroAsync()
+    {
+        var toutes = new List<Correspondance>();
+        foreach (var fournisseur in Fournisseurs)
+        {
+            try
+            {
+                toutes.AddRange(await fournisseur.RechercherNumeroAsync(saisie.Numero));
+            }
+            catch (Exception ex)
+            {
+                erreurs.Add(ex.Message);
+            }
+        }
+        correspondances = RechercheGlobale.Trier(toutes);
+        if (erreurs.Count == 0 && RechercheGlobale.OuvertureDirecte(correspondances) is { } adresse)
+            Navigation.NavigateTo(adresse, replace: true);
+    }
+
+    private async Task ChercherClientsAsync()
+    {
+        try
+        {
+            var resultat = await Listes.RechercherAsync(ListeChoix.Client, saisie.Texte);
+            messageClients = resultat.Message;
+            foreach (var ligne in resultat.Lignes.Take(RechercheGlobale.MaximumClients))
+            {
+                if (ligne.Codes.Count < 2 || !int.TryParse(ligne.Codes[0], out var general) || !int.TryParse(ligne.Codes[1], out var auxiliaire))
+                    continue;
+                // Valeurs : compte, aux., mot directeur, nom, CP, ville, téléphone
+                var detail = string.Join(" · ", ligne.Valeurs.Skip(2).Take(4).Select(v => v.Trim()).Where(v => v != ""));
+                var liens = Fournisseurs.SelectMany(f => f.LiensClient(general, auxiliaire)).OrderBy(l => l.Ordre).ToList();
+                clients.Add(new(general, auxiliaire, detail, ligne.Inactif, liens));
+            }
+            clientsTronques = resultat.Tronque || resultat.Lignes.Count > RechercheGlobale.MaximumClients;
+        }
+        catch (Exception ex)
+        {
+            erreurs.Add(ex.Message);
+        }
+    }
+
+    private static string DateCourte(DateOnly? date) => date is { } d && d != DateOnly.MinValue ? d.ToString("dd/MM/yyyy") : "";
+}

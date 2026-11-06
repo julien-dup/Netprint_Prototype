@@ -144,6 +144,20 @@
     private CriteresBl C => Etat.Criteres;
     private bool chargement;
 
+    // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
+    [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? ClientAuxiliaire { get; set; }
+    private bool ClientDemande => ClientGeneral is > 0 && ClientAuxiliaire is > 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!ClientDemande) return;
+        Etat.Criteres = new() { CompteGeneral = ClientGeneral, CompteClient = ClientAuxiliaire };
+        Etat.Resultat = null;
+        Navigation.NavigateTo("logistique/bl", replace: true);   // le bandeau garde l'adresse sans le client
+        await RechercherAsync();
+    }
+
     private ElementBl? Selection => Etat.Resultat?.Lignes.FirstOrDefault(e => (e.NumeroBl, e.Element) == Etat.Selection);
 
     private async Task RechercherAsync()

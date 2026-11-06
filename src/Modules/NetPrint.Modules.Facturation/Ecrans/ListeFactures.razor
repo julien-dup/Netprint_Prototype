@@ -121,6 +121,20 @@
     private CriteresFactures C => Etat.Criteres;
     private bool chargement;
 
+    // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre les factures de ce client facturé (critères remis à blanc, recherche lancée)
+    [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? ClientAuxiliaire { get; set; }
+    private bool ClientDemande => ClientGeneral is > 0 && ClientAuxiliaire is > 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!ClientDemande) return;
+        Etat.Criteres = new() { CompteGeneralFacture = ClientGeneral, CompteClientFacture = ClientAuxiliaire };
+        Etat.Resultat = null;
+        Navigation.NavigateTo("facturation/factures", replace: true);
+        await RechercherAsync();
+    }
+
     private FactureListe? Selection => Etat.Resultat?.Lignes.FirstOrDefault(f => f.Cle == Etat.Selection);
 
     private static string Badge(string statut) => statut switch
