@@ -11,8 +11,10 @@
    Deux présentations (Traitement du navigateur) : commande ouverte, par OF ; commande ferme, par commande puis par OF, le
    stock du dépôt principal consommé par les commandes successives, et un récapitulatif des OF. La présentation proposée
    est celle du client (AA0003.CDTCDE), modifiable.
+   Commentaires d'une ligne (FEN_AjoutEvt) : événements du Noyau rattachés à la ligne de commande, bouton 💬.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Ecrans.Commandes
+@using NetPrint.Noyau.Evenements
 @inject IDisponibiliteArticles Disponibilite
 @inject ISaisieCommandes Saisie
 @inject ISaisieLignesCommande Lignes
@@ -298,6 +300,21 @@
     }
 </div>
 
+@if (commentaires is { } co)
+{
+    <div class="voile">
+        <div class="fenetre fenetre-commentaires" role="dialog" aria-modal="true">
+            <div class="titre-fenetre">💬 Commentaires · @co.Objet.Libelle</div>
+            <div class="corps-fenetre">
+                <Evenements Objet="co.Objet" Modifiable="@(resultat?.PeutModifier == true)" OnNombre="CommentairesLus" />
+            </div>
+            <div class="pied-fenetre">
+                <button type="button" @onclick="FermerCommentairesAsync">Fermer</button>
+            </div>
+        </div>
+    </div>
+}
+
 @if (ligneOuverte is { } saisie)
 {
     <FenetreLigne Commande="saisie.Commande" NumeroLigne="saisie.Numero" LigneOrigine="saisie.Origine" CodesVente="codesVente" Unites="unites"
@@ -546,6 +563,7 @@
             <td></td>
             <td class="nombre prix">@Prix(l)</td>
             <td class="col-actions">
+                <button type="button" class="bouton-icone" title="Commentaires de la ligne" @onclick="() => OuvrirCommentaires(a, l)">💬</button>
                 @if (resultat is { PeutModifier: true } && l.CommandeModifiable)
                 {
                     @* Une origine soldée accepte un nouvel appel (elle est remise en cours s'il reste à appeler), comme NEG520 DE *@
@@ -633,6 +651,28 @@
             @Ligne(a, l)
         }
     };
+
+    // Commentaires d'une ligne : la grille relit l'article à la fermeture (dernier commentaire affiché)
+    // La liste est relue par le composant après chaque création, modification ou suppression : au-delà de la première
+    // lecture, il y a eu un changement
+    private (DisponibiliteArticle Article, ObjetEvenements Objet)? commentaires;
+    private int lecturesCommentaires;
+
+    private void OuvrirCommentaires(DisponibiliteArticle a, LigneDisponibilite l)
+    {
+        lecturesCommentaires = 0;
+        commentaires = (a, ObjetEvenements.DeLigneCommande(l.Commande.Numero, l.Commande.Cle, l.NumeroLigne, a.Article, a.Indice));
+    }
+
+    private void CommentairesLus(int nombre) => lecturesCommentaires++;
+
+    private async Task FermerCommentairesAsync()
+    {
+        var article = commentaires?.Article;
+        var change = lecturesCommentaires > 1;
+        commentaires = null;
+        if (article is not null && change) await RelireAsync(article);
+    }
 
     private static string PremiereLigne(string texte) => texte.Split('\n')[0];
 

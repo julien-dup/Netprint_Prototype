@@ -8,7 +8,8 @@ namespace NetPrint.Noyau.Evenements;
 
 // =====================================================================
 // EVE100 / EVE105 / DOS030 (EVE300). Écritures en transaction (tables journalisées), avec le compteur de commentaires
-// du dossier (AB001.CCTCOM : événements « affichés dans le navigateur », EVNAVI = 'O').
+// du dossier (AB001.CCTCOM : événements « affichés dans le navigateur », EVNAVI = 'O') ou, pour un commentaire de ligne
+// de commande (navigateur logistique), celui de la ligne (NEG100.DNCCOM).
 // =====================================================================
 internal sealed class EvenementsDb2(IConfiguration config)
 {
@@ -19,6 +20,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     {
         ObjetEvenements.CodeCommande => "TEACDC",
         ObjetEvenements.CodeLancement => "TEALAN",
+        ObjetEvenements.CodeLigneCommande => "TEALCC",
         _ => throw new ArgumentException($"Code non pris en charge : {code}", nameof(code)),
     };
 
@@ -31,13 +33,20 @@ internal sealed class EvenementsDb2(IConfiguration config)
         ObjetEvenements.CodeLancement => ("""
             B.TEALAN = 'O' AND A.EVDOSS = ? AND A.EVDCLE = ? AND A.EVART = ? AND A.EVIND = ?
             """, [o.Dossier, o.Cle, o.Article, o.Indice]),
+        // Ceux de la ligne, et les commentaires « navigateur » de toute la commande pour l'article (EVCDCL = 0), affichés
+        // eux aussi sur chaque ligne par le navigateur
+        ObjetEvenements.CodeLigneCommande => ("""
+            B.TEALCC = 'O' AND A.EVCDC = ? AND A.EVCDCC = ?
+            AND (A.EVCDCL = ? OR (A.EVCDCL = 0 AND A.EVART = ? AND A.EVIND = ? AND A.EVNAVI = 'O'))
+            """, [o.Commande, o.CleCommande, o.LigneCommande, o.Article, o.Indice]),
         _ => throw new ArgumentException($"Code non pris en charge : {o.Code}", nameof(o)),
     };
 
-    // Dossier dont le compteur de commentaires est tenu, d'après les liens de l'événement : le dossier (lancement), sinon la
-    // commande client. Un événement de lancement, listé aussi avec la commande, garde ainsi toujours le même compteur.
-    private static (int Numero, string Cle) DossierCompteur(int dossier, string cle, int commande, string cleCommande) =>
-        dossier > 0 ? (dossier, cle) : (commande, cleCommande);
+    // Compteur de commentaires tenu, d'après les liens de l'événement : le dossier (lancement), sinon la ligne de commande
+    // (commentaire du navigateur, sans dossier comme FEN_AjoutEvt), sinon la commande client. Un événement de lancement,
+    // listé aussi avec la commande, garde ainsi toujours le même compteur.
+    private static (int Numero, string Cle, int Ligne) DossierCompteur(int dossier, string cle, int commande, string cleCommande, int ligne) =>
+        dossier > 0 ? (dossier, cle, 0) : ligne > 0 ? (commande, cleCommande, ligne) : (commande, cleCommande, 0);
 
     public async Task<NetPrint.Socle.ResultatRecherche<Evenement>> ListerAsync(int societe, ObjetEvenements objet, CancellationToken ct)
     {
@@ -147,15 +156,16 @@ internal sealed class EvenementsDb2(IConfiguration config)
             INSERT INTO {Bib}.EVE100 (EVLIG, RSOC, EVTYPE, EVDATE, EVTXT1, EVTXT2, EVTXT3, EVTXT4, EVPROF, EVDATP, EVHREP, EVAUTO,
                 EVDOSS, EVDCLE, EVART, EVIND, EVMOD, EVCDC, EVCDCC, EVCDCL, EVCDS, EVCDSL, EVCDPA, EVLGPA, EVCDMA, EVLGMA,
                 EVDTRA, EVHRRA, EVDTFN, EVHRFN, EVAGEN, EVNAVI)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'N', ?, ?, ?, ?, 0, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, ?, 0, 0, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'N', ?, ?, ?, ?, 0, ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?, 0, 0, ?, ?)
             """, ct, numero, societe, s.Type, BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(DateTime.Today)),
             s.Textes[0], s.Textes[1], s.Textes[2], s.Textes[3], s.Createur, Date(s.DatePrevue), ReglesEvenements.Heure(s.HeurePrevue),
-            o.Dossier, o.Cle, o.Article, o.Indice, o.Commande, o.CleCommande,
+            o.Dossier, o.Cle, o.Article, o.Indice, o.Commande, o.CleCommande, o.LigneCommande,
             Date(s.DateRappel), ReglesEvenements.Heure(s.HeureRappel), ON(s.Agenda), ON(s.Navigateur));
         // Profils prévenus, et le créateur s'il n'y est pas
         foreach (var p in s.Profils.Append(s.Createur).Distinct())
             await Executer(cnx, tx, $"INSERT INTO {Bib}.EVE105 (EVLIG, ELPPRF, ELPLRA, ELMAIE) VALUES (?, ?, 'N', 'N')", ct, numero, p);
-        if (s.Navigateur) await CompteurAsync(cnx, tx, societe, DossierCompteur(o.Dossier, o.Cle, o.Commande, o.CleCommande), +1, ct);
+        if (s.Navigateur)
+            await CompteurAsync(cnx, tx, societe, DossierCompteur(o.Dossier, o.Cle, o.Commande, o.CleCommande, o.LigneCommande), +1, ct);
         await tx.CommitAsync(ct);
         return numero;
     }
@@ -167,14 +177,14 @@ internal sealed class EvenementsDb2(IConfiguration config)
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         int ancienRappel, ancienneHeure;
         bool ancienNavigateur;
-        (int, string) compteur;
+        (int, string, int) compteur;
         await using (var rd = await Lire(cnx, tx, $"""
-            SELECT EVDTRA, EVHRRA, EVNAVI, EVDOSS, EVDCLE, EVCDC, EVCDCC FROM {Bib}.EVE100 WHERE RSOC = ? AND EVLIG = ? FOR UPDATE
+            SELECT EVDTRA, EVHRRA, EVNAVI, EVDOSS, EVDCLE, EVCDC, EVCDCC, EVCDCL FROM {Bib}.EVE100 WHERE RSOC = ? AND EVLIG = ? FOR UPDATE
             """, ct, societe, numero))
         {
             if (!await rd.ReadAsync(ct)) throw new NetPrint.Socle.RegleMetierException(MessagesEvenements.EvenementInexistant);
             (ancienRappel, ancienneHeure, ancienNavigateur) = (rd.Entier(0), (int)(rd.Nombre(1) * 100), rd.Texte(2) == "O");
-            compteur = DossierCompteur(rd.Entier(3), rd.Texte(4), rd.Entier(5), rd.Texte(6));
+            compteur = DossierCompteur(rd.Entier(3), rd.Texte(4), rd.Entier(5), rd.Texte(6), rd.Entier(7));
         }
         var anciens = new Dictionary<string, (string NePlusRappeler, string MailsEnvoyes)>();
         await using (var rd = await Lire(cnx, tx, $"SELECT ELPPRF, ELPLRA, ELMAIE FROM {Bib}.EVE105 WHERE EVLIG = ?", ct, numero))
@@ -205,14 +215,14 @@ internal sealed class EvenementsDb2(IConfiguration config)
         await cnx.OpenAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         bool navigateur;
-        (int, string) compteur;
+        (int, string, int) compteur;
         await using (var rd = await Lire(cnx, tx, $"""
-            SELECT EVNAVI, EVDOSS, EVDCLE, EVCDC, EVCDCC FROM {Bib}.EVE100 WHERE RSOC = ? AND EVLIG = ? AND EVAUTO <> 'O' FOR UPDATE
+            SELECT EVNAVI, EVDOSS, EVDCLE, EVCDC, EVCDCC, EVCDCL FROM {Bib}.EVE100 WHERE RSOC = ? AND EVLIG = ? AND EVAUTO <> 'O' FOR UPDATE
             """, ct, societe, numero))
         {
             if (!await rd.ReadAsync(ct)) throw new NetPrint.Socle.RegleMetierException(MessagesEvenements.EvenementInexistant);
             navigateur = rd.Texte(0) == "O";
-            compteur = DossierCompteur(rd.Entier(1), rd.Texte(2), rd.Entier(3), rd.Texte(4));
+            compteur = DossierCompteur(rd.Entier(1), rd.Texte(2), rd.Entier(3), rd.Texte(4), rd.Entier(5));
         }
         await Executer(cnx, tx, $"DELETE FROM {Bib}.EVE105 WHERE EVLIG = ?", ct, numero);
         await Executer(cnx, tx, $"DELETE FROM {Bib}.EVE100 WHERE RSOC = ? AND EVLIG = ?", ct, societe, numero);
@@ -220,11 +230,19 @@ internal sealed class EvenementsDb2(IConfiguration config)
         await tx.CommitAsync(ct);
     }
 
-    // AB001.CCTCOM (jamais négatif) ; un OF encore à ouvrir (AB001T seulement) n'a pas de compteur
-    private async Task CompteurAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, (int Numero, string Cle) dossier, int sens,
+    // AB001.CCTCOM, ou NEG100.DNCCOM pour une ligne (jamais négatifs) ; un OF encore à ouvrir (AB001T seulement) n'a pas de compteur
+    private async Task CompteurAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, (int Numero, string Cle, int Ligne) dossier, int sens,
         CancellationToken ct)
     {
-        var (numero, cle) = dossier;
+        var (numero, cle, ligne) = dossier;
+        if (ligne > 0)
+        {
+            await Executer(cnx, tx, $"""
+                UPDATE {Bib}.NEG100 SET DNCCOM = CASE WHEN DNCCOM + ? < 0 THEN 0 WHEN DNCCOM + ? > 999 THEN 999 ELSE DNCCOM + ? END
+                WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? AND DNNLIG = ?
+                """, ct, sens, sens, sens, societe, numero, cle, ligne);
+            return;
+        }
         await Executer(cnx, tx, $"""
             UPDATE {Bib}.AB001 SET CCTCOM = CASE WHEN CCTCOM + ? < 0 THEN 0 WHEN CCTCOM + ? > 9999 THEN 9999 ELSE CCTCOM + ? END
             WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?

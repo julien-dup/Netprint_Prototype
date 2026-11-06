@@ -30,7 +30,7 @@
 .grille-dispo tr.ligne-demande td.col-ref { padding-left: 24px; }
 .grille-dispo tr.ligne-soldee td { color: var(--texte-3); }
 .grille-dispo .prix { font-style: italic; }
-.grille-dispo .col-actions { width: 96px; text-align: right; }
+.grille-dispo .col-actions { width: 124px; text-align: right; }
 .grille-dispo .col-actions .bouton-icone { min-height: 24px; min-width: 24px; padding: 1px 4px; }
 
 /* Marques d'avancement et BAG sur la ligne d'OF (couleurs de Proc_Marqueurs) */
@@ -58,3 +58,6 @@
 .grille-dispo tr.ligne-of-commande td.col-ref { padding-left: 24px; }
 .grille-dispo tbody tr.ligne-recap td { background: var(--surface-2); border-top: 1px solid var(--bord-fort); }
 .grille-dispo tr.ligne-recap-of td.col-ref { padding-left: 24px; }
+
+/* Fenêtre des commentaires d'une ligne */
+.fenetre.fenetre-commentaires { width: min(900px, 96vw); }
