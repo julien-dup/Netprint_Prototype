@@ -632,7 +632,6 @@ internal sealed class SessionSaisieDevis
         : ErreursRecap.FirstOrDefault() is { } erreurRecap ? $"Récap : {erreurRecap}"
         : ErreursHypotheses.FirstOrDefault() is { } erreurHypothese ? $"Hypothèses automatiques : {erreurHypothese}"
         : ErreursElements.FirstOrDefault() is { } erreurElement ? $"Éléments : {erreurElement}"
-        : (Devis.CodeHauteur ?? "").Trim().ToUpperInvariant() == "P" ? "Format en pouces : non porté dans le moteur, enregistrement impossible"
         : Resultat.Pied is not { MethodePortee: true } ? "Méthode de calcul non encore portée : enregistrement impossible"
         : Mode == ModeSaisie.Modifier && NombreModifications == 0 && !TauxActuels && HypothesesAuto.Count == 0 ? "Aucune modification à enregistrer"
         : null;
