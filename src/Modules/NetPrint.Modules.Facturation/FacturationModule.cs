@@ -54,6 +54,7 @@ public static class FacturationModule
         services.AddScoped<IFacturationAutomatique, FacturationAutomatiqueService>();   // FAC400 → FAC402P, provisoire FAC412
         services.AddScoped<ConsultationFacturesDb2>();
         services.AddScoped<IConsultationFactures, ConsultationFacturesService>();   // ConsultationFactures, FAC080S en lecture
+        services.AddScoped<IRechercheModule, RechercheFacturation>();   // recherche unique de la barre d'application (Portail-b)
         services.AddScoped<Ecrans.EtatListeFactures>();
         services.AddScoped<CalculFacturesDb2>();                                    // FAC199 / FAC201 (calcul)
         services.AddScoped<EditionFacturesDb2>();

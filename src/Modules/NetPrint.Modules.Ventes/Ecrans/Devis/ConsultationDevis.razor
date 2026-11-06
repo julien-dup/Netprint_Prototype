@@ -485,6 +485,12 @@ else if (complement is not null)
 
     private CriteresDevis C => Etat.Criteres;
     private ContexteConsultationDevis? contexte;
+
+    // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
+    [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? ClientAuxiliaire { get; set; }
+    private bool ClientDemande => ClientGeneral is > 0 && ClientAuxiliaire is > 0;
+
     private List<LigneListeDevis> lignesAffichees = [];
     private bool chargement;
     private MenuLigne? menu;
@@ -540,6 +546,20 @@ else if (complement is not null)
         catch (Exception ex)
         {
             Notifications.Erreur($"Lecture des paramètres impossible : {ex.Message}");
+        }
+        if (ClientDemande)
+        {
+            // Comme la gomme, puis le client demandé (prospect effacé : client et prospect exclusifs)
+            Etat.Criteres = new CriteresDevis
+            {
+                CompteGeneral = ClientGeneral, CompteClient = ClientAuxiliaire, Representant = contexte?.RepresentantImpose,
+            };
+            Etat.AppliquerFiltresParDefaut();
+            Etat.Lignes = null;
+            Etat.Selection = null;
+            Navigation.NavigateTo("ventes/devis", replace: true);   // le bandeau garde l'adresse sans le client
+            await RechercherAsync();
+            return;
         }
         Actualiser();
     }

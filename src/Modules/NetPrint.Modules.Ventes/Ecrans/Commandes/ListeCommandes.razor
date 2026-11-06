@@ -396,6 +396,12 @@
 
     private CriteresCommandes C => Etat.Criteres;
     private EtatGrille G => Etat.GrilleCourante;
+
+    // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
+    [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? ClientAuxiliaire { get; set; }
+    private bool ClientDemande => ClientGeneral is > 0 && ClientAuxiliaire is > 0;
+
     private CleCommande? Selection => Etat.Selection;
 
     private ContexteCommandes? contexte;
@@ -452,6 +458,20 @@
         catch (Exception ex)
         {
             Notifications.Erreur($"Lecture des paramètres impossible : {ex.Message}");
+        }
+        if (ClientDemande)
+        {
+            // Comme la gomme, puis le client demandé
+            var v = Etat.GrilleCommandes.Preferences.Valeurs;
+            Etat.Criteres = new CriteresCommandes
+            {
+                CompteGeneral = ClientGeneral, CompteClient = ClientAuxiliaire, Representant = contexte?.RepresentantImpose,
+                AvecSoldees = v.TryGetValue(EtatListeCommandes.DefautAvecSoldees, out var s) && s == "O",
+            };
+            Etat.APerimer = false;
+            Navigation.NavigateTo("ventes/commandes", replace: true);   // le bandeau garde l'adresse sans le client
+            await RechercherAsync();
+            return;
         }
         // Retour d'une commande modifiée : même recherche relue, vue, dépliage, sélection et filtre gardés
         if (Etat.APerimer && Etat.Resultat is not null) await RelireAsync();
