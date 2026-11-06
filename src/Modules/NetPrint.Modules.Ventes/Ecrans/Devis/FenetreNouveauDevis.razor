@@ -12,7 +12,7 @@
 @inject Dialogues Dialogues
 
 <div class="voile" @onclick="() => OnFermer.InvokeAsync()">
-    <form class="fenetre parametrage" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
+    <form class="fenetre parametrage nouveau-devis" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
         <div class="titre-fenetre">＋ Nouveau devis</div>
         <div class="corps-fenetre">
             <div class="formulaire">
@@ -78,6 +78,11 @@
                     <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@categorie" OnChoix="ChoisirSousCategorie" />
                 </div>
                 }
+                <span>Chemin de façonnage</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="4" @bind="chemin" />
+                    <BoutonRecherche Liste="ListeChoix.CheminFaconnage" Titre="Rechercher un chemin de façonnage" OnChoix="ChoisirChemin" />
+                </div>
                 <span>Date du devis</span>
                 <input type="date" @bind="date" />
             </div>
@@ -109,6 +114,7 @@
     private int? prospect;
     private string categorie = "";
     private string sousCategorie = "";
+    private string chemin = "";
     private DateTime date = DateTime.Today;
     private string? erreur;
     private bool controle;
@@ -135,15 +141,16 @@
     }
     private void ChoisirCategorie(LigneChoix l) => categorie = l.Code;
     private void ChoisirSousCategorie(LigneChoix l) => sousCategorie = l.Code;
+    private void ChoisirChemin(LigneChoix l) => chemin = l.Code;
 
     private static int? Entier(string code) => int.TryParse(code, out var n) ? n : null;
 
     private DemandeCreation Demande => DepuisModele
-        ? new("C", general ?? 0, client ?? 0, 0, "", "", date, modele ?? 0)
+        ? new("C", general ?? 0, client ?? 0, 0, "", "", date, modele ?? 0, chemin.Trim().ToUpperInvariant())
         : new(typeCout,
             typeCout == "C" && tiers == "C" ? general ?? 0 : 0, typeCout == "C" && tiers == "C" ? client ?? 0 : 0,
             typeCout == "C" && tiers == "P" ? prospect ?? 0 : 0,
-            categorie.Trim().ToUpperInvariant(), sousCategorie.Trim().ToUpperInvariant(), date);
+            categorie.Trim().ToUpperInvariant(), sousCategorie.Trim().ToUpperInvariant(), date, 0, chemin.Trim().ToUpperInvariant());
 
     private async Task ValiderAsync()
     {
@@ -170,6 +177,7 @@
                 : $"ventes/devis/nouveau?type={d.TypeCout}&cat={Uri.EscapeDataString(d.Categorie)}&scat={Uri.EscapeDataString(d.SousCategorie)}&date={d.Date:yyyyMMdd}";
             if (d.Client != 0) url += $"&gen={d.General}&cli={d.Client}";
             if (d.Prospect != 0) url += $"&prosp={d.Prospect}";
+            if (d.CheminFaconnage != "") url += $"&chef={Uri.EscapeDataString(d.CheminFaconnage)}";
             Navigation.NavigateTo(url);
         }
         catch (Exception ex)

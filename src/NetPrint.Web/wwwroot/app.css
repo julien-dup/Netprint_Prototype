@@ -428,6 +428,9 @@ body.redimension, body.redimension * { cursor: col-resize !important; user-selec
 .fenetre.documents:focus { outline: none; }
 .fenetre.parametrage { width: 360px; }
 .fenetre.parametrage .formulaire { grid-template-columns: 130px 1fr; }
+/* Nouveau devis (écran 0) : plus large que les paramétrages (client sur deux zones, recherches) */
+.fenetre.parametrage.nouveau-devis { width: min(560px, 96vw); }
+.fenetre.parametrage.nouveau-devis .formulaire { grid-template-columns: 160px 1fr; }
 .zone-depot { min-height: 200px; border: 2px dashed transparent; }
 .zone-depot.survol { border-color: var(--accent); background: var(--accent-clair); }
 .page-connexion { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
@@ -730,7 +733,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .rappel-infos { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .rappel-infos .libelle-info { margin: 0 4px 0 0; }
 .rappel-infos b { margin-right: 16px; }
-.cartes-saisie { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 2px; border-radius: var(--rayon); }
+.cartes-saisie { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 2px; border-radius: var(--rayon); }
 .cartes-saisie:focus { outline: none; }
 .cartes-saisie:focus-visible .carte-saisie.choisie { box-shadow: 0 0 0 3px rgba(37, 99, 235, .25); }
 .carte-saisie {

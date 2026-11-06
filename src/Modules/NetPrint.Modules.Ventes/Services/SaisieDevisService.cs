@@ -79,7 +79,7 @@ internal sealed class SaisieDevisService(
                 estClient ? $"{e.Rgen} {e.Rcli}" : e.Rprosp.ToString(),
                 estClient ? e.Cnom : e.Drs,
                 e.Dedes1, e.Dedes2);
-            var session = new SessionSaisieDevis(cle, entete, charge, referentiel, mode, fabricantProfil)
+            var session = new SessionSaisieDevis(cle, entete, charge, referentiel, mode, fabricantProfil, impose)
             {
                 Societe = u.Societe, Profil = u.Profil, Empreinte = empreinte,
                 VerrouDetenu = detenteur is null, DetenteurVerrou = detenteur is "" ? null : detenteur,
@@ -152,6 +152,8 @@ internal sealed class SaisieDevisService(
             d.Date, u.Profil);
         if (modele is not null)
             foreach (var (colonne, valeur) in CreationModele.Entete(modele)) valeurs[colonne] = valeur;
+        // Lot S5c : chemin de façonnage de l'écran 0 (EECHEF → DECHEF)
+        if (d.CheminFaconnage.Trim() != "") valeurs["DECHEF"] = d.CheminFaconnage.Trim().ToUpperInvariant();
         var charge = await Task.Run(() => chargement.Charger(u.Societe, cle, referentiel, valeurs), ct)
             ?? throw new InvalidOperationException("Le nouveau devis n'a pas pu être préparé.");
         if (charge.ElementVierge is null) throw new InvalidOperationException("Paramètres du type de produit non trouvés (46)");
@@ -161,7 +163,9 @@ internal sealed class SaisieDevisService(
         var entete = new EnteteComplement(cle, !prospect,
             donnees.DevisType ? "Devis type" : prospect ? d.Prospect.ToString() : $"{d.General} {d.Client}",
             donnees.Tiers?.Nom ?? "", "", "");
-        var session = new SessionSaisieDevis(cle, entete, charge, referentiel, ModeSaisie.Creation, fabricantProfil)
+        // Lot S5c : profil limité à son représentant (B000F.ILIMIT) : représentant imposé
+        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var session = new SessionSaisieDevis(cle, entete, charge, referentiel, ModeSaisie.Creation, fabricantProfil, impose)
         {
             Societe = u.Societe, Profil = u.Profil, Prospect = prospect ? d.Prospect : 0,
             TiersCreation = donnees.Tiers, ValeursCreation = valeurs,
@@ -438,9 +442,10 @@ internal sealed class SessionSaisieDevis
     private readonly Dictionary<ElementDevis, Dictionary<string, object>> colonnesVierges = [];
 
     public SessionSaisieDevis(CleDevis cle, EnteteComplement entete, DevisCharge charge, ReferentielDevis referentiel,
-        ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null)
+        ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null, int? representantImpose = null)
     {
         Cle = cle;
+        RepresentantImpose = representantImpose;
         Mode = mode;
         Entete = entete;
         Charge = charge;
@@ -457,7 +462,7 @@ internal sealed class SessionSaisieDevis
         // Lot S5b : renouvellement : SPRNVL remet à blanc le représentant, sa commission et le fabricant, repris de la fiche
         if (mode is ModeSaisie.Copie or ModeSaisie.Creation or ModeSaisie.Renouvellement)
             EnteteDevis.DefautsCopie(sourceEnteteDevis, charge.DefautsClient, charge.Contacts, referentiel.Entete,
-                referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil).Appliquer(charge.Devis);
+                referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil, representantImpose).Appliquer(charge.Devis);
         origineEnteteDevis = EtatEntete.De(charge.Devis);
         // Récap (lot S3b-3) : nouvelle version, hypothèse, copie : PV remis et date du prix remis à zéro (SPCHVE, SPCHHY, SPCHCO)
         // Lot S5b : la réactualisation garde le prix remis (SPCHGD seul) ; le renouvellement le remet à zéro
@@ -498,6 +503,8 @@ internal sealed class SessionSaisieDevis
     public int Societe { get; init; }
     public string Profil { get; init; } = "";
     public string Empreinte { get; init; } = "";
+    // Lot S5c : représentant du profil (B000F.ILIMIT = O) : seul représentant possible pour ce profil
+    public int? RepresentantImpose { get; }
     public bool VerrouDetenu { get; internal set; }
     public string? DetenteurVerrou { get; init; }
     public bool EstEnregistre { get; internal set; }
@@ -647,7 +654,8 @@ internal sealed class SessionSaisieDevis
     public EtudeDevis? Etude => etudes.GetValueOrDefault(Devis.etude);
 
     public IReadOnlyList<string> ErreursEntete => EnteteDevis.Controler(EtatEntete.De(Devis), Devis.Quantite, Devis.typeProduit,
-        Cle.TypeCout == "T", referentiel.Entete, Charge.Adresses, Etude, Devis.Elements.Count, Devis.Categorie?.produit ?? "", ForcerElements);
+        Cle.TypeCout == "T", referentiel.Entete, Charge.Adresses, Etude, Devis.Elements.Count, Devis.Categorie?.produit ?? "", ForcerElements,
+        RepresentantImpose);
 
     // Commission du pied (DETCO) : recalculée comme FPIED quand le représentant ou son taux change (ICOEF du représentant)
     public bool CommissionRecalculee
@@ -1181,7 +1189,8 @@ internal sealed class SessionSaisieDevis
     // Erreur d'impression d'un élément : couleurs refusées (9010, 44) ou formats hors de la machine (SPMACH), bloquante ;
     // lot S3c-7 : imposition refusée
     public string? ErreurImpression(ElementDevis e) =>
-        erreursImposition.TryGetValue(e, out var mi) ? mi.Message
+        e.Id < 31 && ImpositionDevis.ControlerZonesElement(e.Pages, e.FondPerdu, e.Depassant) is var cz and not 0 ? ImpositionDevis.Message(cz)
+        : erreursImposition.TryGetValue(e, out var mi) ? mi.Message
         : erreursImpression.TryGetValue(e, out var m) ? m
         : e.SansImpression ? null
         : ImpressionDevis.ControlerFormats(e, e.machineImpression);

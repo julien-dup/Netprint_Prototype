@@ -176,7 +176,8 @@ public static class ImpressionDevis
                     return $"Format de tirage {tirage} inférieur au format mini de la machine {m.Id.Trim()} ({lrmi:0.##} × {hami:0.##}) (421)";
                 break;
             case TypeMachineImpression.rotoFixe:
-                if (tml == 0) tml = m.FormatMaxiImpression?.Largeur ?? 0;
+                // Largeur maxi d'impression par défaut seulement hors produit continu (MTTYPE 2 et RTYPD ≠ 2, lot S5c)
+                if (tml == 0 && (e.devis?.Categorie?.produit ?? "").Trim() != "2") tml = m.FormatMaxiImpression?.Largeur ?? 0;
                 if (tml > lrmx)
                     return $"Largeur de tirage {tml:0.##} supérieure à la largeur maxi de la machine {m.Id.Trim()} ({lrmx:0.##}) (421)";
                 if (tmh != 0 && m.Developpement != 0 && tmh != m.Developpement)

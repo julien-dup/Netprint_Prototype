@@ -19,7 +19,7 @@ public enum ListeChoix
 {
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
-    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele,
+    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage,
 }
 
 public interface IListesDeChoix
@@ -86,6 +86,11 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             [new("Catégorie"), new("Libellé")],
             false, b => new($"SELECT RCAT, TLIB1 FROM {b}.AA0009 WHERE RSOC = ? AND TTAG <> '*' AND RCAT <> '$1' AND RCAT <> '$2'"),
             ["RCAT", "TLIB1"], null, "RCAT"),
+        // Lot S5c : chemins de façonnage (DEV066E), écran 0 de DEV100
+        [ListeChoix.CheminFaconnage] = new("Choix d'un chemin de façonnage",
+            [new("Chemin"), new("Libellé")],
+            false, b => new($"SELECT CFCHEM, CFLIB FROM {b}.DEV066E WHERE RSOC = ?"),
+            ["CFCHEM", "CFLIB"], null, "CFCHEM"),
         [ListeChoix.SousCategorie] = new("Choix d'une sous-catégorie",
             [new("Sous-catégorie"), new("Catégorie"), new("Libellé"), new("Libellé 2")],
             false, b => new($"SELECT RSCAT, RCAT, TLIB1, TLIB2 FROM {b}.AE0003 WHERE RSOC = ? AND TTAG <> '*'"),
