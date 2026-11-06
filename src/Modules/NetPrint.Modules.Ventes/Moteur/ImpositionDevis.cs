@@ -22,7 +22,10 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // Lot S3c-8 : imposition continu (SPIMPC, type de produit '2' : roto fixe, roto variable avec développement mini / maxi
 // ou développements automatiques, recherche de la laize ; contrôles 39, 40, 43, 64) et devis en pouces (hauteurs
 // converties en mm pour l'imposition puis remises en pouces, format de tirage converti dans l'unité de la machine).
-// Non porté : format ouvert calculé par le type de pli (SPFMOU, AA0001 : erreur 10 « saisir le format ouvert »).
+// Lot S3c-9 : format ouvert calculé par le type de pli (SPFMOU, AA0001) quand il n'est pas saisi en plat ; il sert à
+// l'imposition sans être reporté dans l'élément (comme DEV100). Erreur 10 si pli / pages / orientation absent d'AA0001
+// ou format ouvert nul (l'erreur 11 de SPFMOU est écrasée par la 10 dans DEV100).
+// Non portés : contrôles 799 (pages nulles), 1727 (fond perdu O/N), 1726 (dépassant D/G) : listes de choix à l'écran.
 // Les zones gardent la précision de DEV100 (troncatures aux tailles des zones RPG).
 // =====================================================================
 
@@ -62,7 +65,10 @@ public sealed record ZonesImposition
     public string Provenance { get; set; } = "";
     public string FondPerdu { get; set; } = "";       // E9FOND (O / N)
     public decimal TailleFondPerdu { get; set; }      // E9TFON (3,1)
-    public string TypePli { get; set; } = "";
+    public string TypePli { get; set; } = "";         // E9PLI
+    public int Pages { get; set; }                    // E9PAGE (lot S3c-9, SPFMOU)
+    public string Depassant { get; set; } = "";      // E9DOUG (D / G, lot S3c-9)
+    public decimal TailleDepassant { get; set; }      // E9TDG (3,1)
     public int BordFeuille { get; set; }              // E9BOFL
     public int PrisePince { get; set; }               // E9PRPI
     public int FinPression { get; set; }              // E9FIPR
@@ -74,7 +80,8 @@ public sealed record ZonesImposition
 // Paramètres de l'imposition : machine, type de produit, papiers de la sorte (B7000L8)
 public sealed record ContexteImposition(
     MachineImpression? Machine, bool Plat, string TypeProduit, string CalculImposition, bool FondPerduDansBord,
-    Func<string, string, IReadOnlyList<PapierCatalogue>>? Papiers, bool Pouces = false);
+    Func<string, string, IReadOnlyList<PapierCatalogue>>? Papiers, bool Pouces = false,
+    Func<string, int, string, PliImposition?>? Plis = null);
 
 public sealed record ResultatImposition(int Code, string? Message, PapierCatalogue? Papier)
 {
@@ -89,7 +96,7 @@ public static class ImpositionDevis
     public static string Message(int code) => code switch
     {
         9 => "Type de pli non renseigné : le format ouvert est obligatoire (9)",
-        10 => "Format ouvert non saisi : son calcul par le type de pli (SPFMOU) n'est pas porté, saisir le format ouvert (10)",
+        10 => "Format ouvert non saisi et non calculable par le type de pli (pli, pages ou orientation absent de la table des plis, ou coefficient nul) : saisir le format ouvert (10)",
         12 => "Nombre de poses supérieur au nombre de poses maxi du format de tirage (12)",
         13 => "Bascule impossible avec ces formats (13)",
         28 => "Formats du papier ou de tirage trop petits : aucune pose possible (28)",
@@ -140,6 +147,7 @@ public static class ImpositionDevis
         Bck = (e.BlancCoulCarbone ?? "").Trim(), Grammage = e.support?.grammage ?? e.Grammage,
         Coloris = (e.support?.coloris ?? e.Coloris ?? "").Trim(), Provenance = (e.support?.Provenance ?? e.Provenance ?? "").Trim(),
         FondPerdu = (e.FondPerdu ?? "").Trim(), TailleFondPerdu = e.TailleFondPerdu, TypePli = (e.TypePli ?? "").Trim(),
+        Pages = e.Pages, Depassant = (e.Depassant ?? "").Trim(), TailleDepassant = e.TailleDepassant,
         BordFeuille = e.BordFeuille, PrisePince = e.PrisePince, FinPression = e.FinPression,
         Machine = e.SansImpression ? "***" : (e.machineImpression?.Id ?? "").Trim(),
     };
@@ -170,12 +178,13 @@ public static class ImpositionDevis
         e.FinPression = z.FinPression;
     }
 
-    public static ContexteImposition Contexte(ElementDevis e, Func<string, string, IReadOnlyList<PapierCatalogue>>? papiers)
+    public static ContexteImposition Contexte(ElementDevis e, Func<string, string, IReadOnlyList<PapierCatalogue>>? papiers,
+        Func<string, int, string, PliImposition?>? plis = null)
     {
         var tp = e.devis?.typeProduit;
         return new ContexteImposition(e.SansImpression ? null : e.machineImpression, Precalculs.EstPlat(e.devis),
             (tp?.Id ?? "").Trim(), (tp?.MethodeImposition ?? "").Trim(), tp?.FondPerduDansBord == true, papiers,
-            PoucesDevis.EstPouces(e.devis?.CodeHauteur));
+            PoucesDevis.EstPouces(e.devis?.CodeHauteur), plis);
     }
 
     private sealed class Calcul(ZonesImposition z, ZonesImposition e4, ContexteImposition c)
@@ -361,8 +370,8 @@ public static class ImpositionDevis
                 }
                 else
                 {
-                    // Recalcul du format ouvert pour contrôle, fonds perdus, refente
-                    if (w4lrfo == 0 && w4hafo == 0 && c.Plat) return 10;
+                    // Recalcul du format ouvert pour contrôle (SPFMOU), fonds perdus, refente
+                    if (w4lrfo == 0 && w4hafo == 0 && c.Plat && !Spfmou()) return 10;
                     if (z.FondPerdu.Trim() == "O") { w4lrfo += 2 * z.TailleFondPerdu; w4hafo += 2 * z.TailleFondPerdu; }
                     Spcafl(w4lrft, w4haft, T(w4lrfp, 0), T(w4hafp, 1), bobine);
                     z.NbFeuilles = wnbfeu;
@@ -619,6 +628,16 @@ public static class ImpositionDevis
             }
         }
 
+        // ---------- SPFMOU : format ouvert calculé par le type de pli (lot S3c-9) ----------
+        // Faux (erreur 10) si le pli est absent d'AA0001 ou si une dimension du format ouvert est nulle
+        private bool Spfmou()
+        {
+            var fo = FormatOuvertPli.Calculer(w4lrff, w4haff, z.TypePli, z.Pages, z.TailleFondPerdu, z.Depassant,
+                z.TailleDepassant, c.Plis);
+            w4lrfo = fo.Largeur; w4hafo = fo.Hauteur;
+            return w4lrfo != 0 && w4hafo != 0;
+        }
+
         // ---------- SPIMPF : imposition feuille ----------
         private int Spimpf()
         {
@@ -636,7 +655,7 @@ public static class ImpositionDevis
         private int SpimpfCorps()
         {
             var bobine = z.FeuilleOuBobine.Trim() == "B";
-            if (w4lrfo == 0 && w4hafo == 0 && c.Plat) return 10;           // SPFMOU non porté
+            if (w4lrfo == 0 && w4hafo == 0 && c.Plat && !Spfmou()) return 10;   // format ouvert par le type de pli
             if (z.FondPerdu.Trim() == "O") { w4lrfo += 2 * z.TailleFondPerdu; w4hafo += 2 * z.TailleFondPerdu; }
             if (w4lrfo > w4hafo) { var z51 = T(w4lrfo, 1); w4lrfo = w4hafo; w4hafo = z51; }
             if (SaisieComplete)

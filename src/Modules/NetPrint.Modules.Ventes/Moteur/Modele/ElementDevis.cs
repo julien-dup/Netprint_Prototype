@@ -155,6 +155,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public FormatBase FormatPapier { get; set; }  // DDLRFP+DDHAFP
         public String TypePli { get; set; }  // DDPLI
         public String Depassant { get; set; }  // DDDOUG
+        public decimal TailleDepassant { get; set; }  // DDTDG (3,1) — AJOUT lot S3c-9 (SPFMOU)
         public String FondPerdu { get; set; }  // DDFOND
         public String SensPoses { get; set; }  // DDLOUH
         public int NbPoseLargeur { get; set; }  // DDPOSL
@@ -614,6 +615,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             cpy.FormatPapier = _elt.FormatPapier != null ? new FormatBase(_elt.FormatPapier.Largeur, _elt.FormatPapier.Hauteur) : null;
             cpy.TypePli = _elt.TypePli;
             cpy.Depassant = _elt.Depassant;
+            cpy.TailleDepassant = _elt.TailleDepassant;
+            cpy.TailleFondPerdu = _elt.TailleFondPerdu;
             cpy.FondPerdu = _elt.FondPerdu;
             cpy.SensPoses = _elt.SensPoses;
             cpy.PlaquesDifferentes = _elt.PlaquesDifferentes;

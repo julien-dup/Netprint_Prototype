@@ -46,6 +46,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         Etape(r, "TableauxRubrique", () => ChargerTableauxRubrique(cnx, r));
         Etape(r, "ControlesInterRubriques", () => ChargerControlesInterRubriques(cnx, r));
         Etape(r, "Port", () => ChargerPort(cnx, r));
+        Etape(r, "Plis", () => ChargerPlis(cnx, r));
         Etape(r, "Entete", () => ChargerEntete(cnx, r));
         r.ChargeLe = DateTime.Now;
         return r;
@@ -62,6 +63,21 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         {
             r.Anomalie($"Erreur de chargement {nom} : {ex.Message}");
         }
+    }
+
+    // ---------- Types de pli (lot S3c-9) : AA0001, clé RSOC + RPLI + RPAGE + RORIEN ----------
+    private void ChargerPlis(OdbcConnection cnx, ReferentielDevis r)
+    {
+        using var read = Lire(cnx, $"""
+            SELECT trim(RPLI), RPAGE, trim(RORIEN), trim(PILIB), PINF1C, PINDC1, PINF2C, PINDC2, PINFDE
+            FROM {Bib}.AA0001 WHERE RSOC = ?
+            ORDER BY RPLI, RPAGE, RORIEN
+            """, r.Societe);
+        var liste = new List<PliImposition>();
+        while (read.Read())
+            liste.Add(new PliImposition(read.GetString(0), read.GetInt32(1), read.GetString(2), read.GetString(3),
+                read.GetInt32(4), read.GetInt32(5), read.GetInt32(6), read.GetInt32(7), read.GetInt32(8)));
+        r.Plis = liste;
     }
 
     // ---------- SocieteDB.GetSOP13 ----------

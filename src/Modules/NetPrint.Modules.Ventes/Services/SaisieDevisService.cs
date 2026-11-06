@@ -987,7 +987,27 @@ internal sealed class SessionSaisieDevis
 
     // ---------- Imposition (lot S3c-7, SPCTR4 / SPIMPF de DEV100) ----------
     private static EcritureImposition ImpositionEcrite(ZonesImposition z) => new(z.PosesLargeur, z.PosesHauteur, z.Sens,
-        z.TypeBascule, z.NbFeuilles, z.LargeurOuvert, z.HauteurOuvert, z.BordFeuille, z.PrisePince, z.FinPression);
+        z.TypeBascule, z.NbFeuilles, z.LargeurOuvert, z.HauteurOuvert, z.BordFeuille, z.PrisePince, z.FinPression,
+        z.TypePli, z.FondPerdu, z.TailleFondPerdu, z.Depassant, z.TailleDepassant);
+
+    // ---------- Type de pli (lot S3c-9) ----------
+    public IReadOnlyList<(string Code, string Libelle)> TypesPli => referentiel.TypesPli;
+
+    // Format ouvert calculé par le type de pli (SPFMOU), affiché quand il n'est pas saisi en plat (non enregistré)
+    public string? FormatOuvertCalcule(ElementDevis e)
+    {
+        if (!Precalculs.EstPlat(e.devis) || (e.formatOuvert?.Largeur ?? 0) != 0 || (e.formatOuvert?.Hauteur ?? 0) != 0) return null;
+        if (string.IsNullOrWhiteSpace(e.TypePli)) return null;
+        decimal lrff = e.formatFini?.Largeur ?? 0, haff = e.formatFini?.Hauteur ?? 0;
+        if (lrff == 0 && haff == 0) { lrff = e.devis?.formatFini?.Largeur ?? 0; haff = e.devis?.formatFini?.Hauteur ?? 0; }
+        if (PoucesDevis.EstPouces(e.devis?.CodeHauteur)) haff = PoucesDevis.Pouce2(PoucesDevis.Hau(haff));
+        var fo = FormatOuvertPli.Calculer(lrff, haff, e.TypePli, e.Pages, e.TailleFondPerdu, e.Depassant ?? "", e.TailleDepassant,
+            referentiel.GetPli);
+        if (!fo.PliTrouve)
+            return $"Pli « {e.TypePli.Trim()} » / {e.Pages} pages / orientation {FormatOuvertPli.Orientation(lrff, haff)} absent de la table des plis : format ouvert à saisir";
+        if (fo.Largeur == 0 || fo.Hauteur == 0) return "Coefficient du type de pli nul : format ouvert à saisir";
+        return $"Format ouvert calculé par le pli : {fo.Largeur:0.##} × {fo.Hauteur:0.##} mm (avant fonds perdus)";
+    }
 
     internal void NoterPapiers(string sorte, string sousSorte, IReadOnlyList<PapierCatalogue> papiers) =>
         papiersSorte[(sorte.Trim(), sousSorte.Trim())] = papiers;
@@ -1009,7 +1029,7 @@ internal sealed class SessionSaisieDevis
             if (!etatsImposition.TryGetValue(e, out var avant)) { etatsImposition[e] = zones; continue; }
             if (zones == avant) { erreursImposition.Remove(e); continue; }
             if (erreursImposition.TryGetValue(e, out var refus) && refus.Zones == zones) continue;
-            var resultat = ImpositionDevis.Imposer(zones, avant, ImpositionDevis.Contexte(e, PapiersSorte));
+            var resultat = ImpositionDevis.Imposer(zones, avant, ImpositionDevis.Contexte(e, PapiersSorte, referentiel.GetPli));
             ImpositionDevis.Appliquer(zones, e);
             // Papier codé trouvé : fiche reprise (prix, fournisseur…), comme SPRPAP
             if (resultat.Papier is { } p)

@@ -166,7 +166,7 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
     {
         if (elmt.SansImpression || elmt.machineImpression is null) return;
         var reductions = ImpressionDevis.ReductionsDe(elmt);
-        var quantites = CalculDev100.Calntr(elmt);
+        var quantites = CalculDev100.Calntr(elmt, referentiel.GetPli);
         foreach (var item in elmt.LignesImpression.OfType<LigneFabricationOperation>()
                      .Where(l => l.regle != null && l.operationMachine != null && Array.IndexOf(RegleCalcul.ReglesDeRoulage, l.regle.Id) >= 0))
         {

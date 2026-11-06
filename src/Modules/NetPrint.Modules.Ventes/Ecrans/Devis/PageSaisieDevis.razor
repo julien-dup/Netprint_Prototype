@@ -206,6 +206,18 @@
                         @Champ("Ouvert : largeur", e.formatOuvert.Largeur, oe.Imposition.LargeurOuvert, v => e.formatOuvert.Largeur = v, "Format ouvert (produit plat) ; format fini sinon")
                         @Champ("Ouvert : hauteur", e.formatOuvert.Hauteur, oe.Imposition.HauteurOuvert, v => e.formatOuvert.Hauteur = v)
                     }
+                    @if (s.FormatOuvertCalcule(e) is { } ouvertParPli)
+                    {
+                        <p class="aide">@ouvertParPli</p>
+                    }
+                </fieldset>
+                <fieldset>
+                    <legend>Pli, fonds perdus</legend>
+                    @ChoixElement("Type de pli", e.TypePli, oe.Imposition.TypePli, OptionsPli, v => e.TypePli = v)
+                    @ChoixElement("Fond perdu", e.FondPerdu, oe.Imposition.FondPerdu, FondPerduOuiNon, v => e.FondPerdu = v)
+                    @Champ("Taille du fond perdu", e.TailleFondPerdu, oe.Imposition.TailleFondPerdu, v => e.TailleFondPerdu = v, "Ajoutée deux fois au format ouvert si fond perdu ; doublée pour la double coupe du pli")
+                    @ChoixElement("Dépassant / grecquage", e.Depassant, oe.Imposition.Depassant, DepassantGrecquage, v => e.Depassant = v)
+                    @Champ("Taille dépassant / grecquage", e.TailleDepassant, oe.Imposition.TailleDepassant, v => e.TailleDepassant = v)
                 </fieldset>
                 <fieldset>
                     <legend>Imposition</legend>
@@ -1153,6 +1165,38 @@
             </select>
         </label>
     };
+
+    // ---------- Zones de l'élément choisies dans une liste (lot S3c-9) ----------
+    private static readonly (string Code, string Libelle)[] FondPerduOuiNon = [("O", "Oui"), ("N", "Non")];
+    private IEnumerable<(string Code, string Libelle)> OptionsPli => [("", "—"), .. s!.TypesPli];
+    private static readonly (string Code, string Libelle)[] DepassantGrecquage = [("", "Aucun"), ("D", "Dépassant"), ("G", "Grecquage")];
+
+    private RenderFragment ChoixElement(string libelle, string? valeur, string origine, IEnumerable<(string Code, string Libelle)> options,
+        Action<string> affecter) => __builder =>
+    {
+        var valeurChoix = (valeur ?? "").Trim();
+        var choixModifie = valeurChoix != origine;
+        var listeChoix = options.ToList();
+        <label class="champ-saisie @(choixModifie ? "modifie" : "")" title="@TitreTexte(choixModifie, origine, libelle)">
+            <span>@libelle</span>
+            <select value="@valeurChoix" @onchange="ev => SaisirElement(affecter, ev.Value)">
+                @if (listeChoix.All(x => x.Code != valeurChoix))
+                {
+                    <option value="@valeurChoix">@ValeurInconnue(valeurChoix)</option>
+                }
+                @foreach (var choix in listeChoix)
+                {
+                    <option value="@choix.Code">@choix.Libelle</option>
+                }
+            </select>
+        </label>
+    };
+
+    private void SaisirElement(Action<string> affecter, object? valeur)
+    {
+        affecter((valeur as string ?? string.Empty).Trim());
+        s!.ElementChange();
+    }
 
     private static string ValeurInconnue(string v) => string.IsNullOrEmpty(v) ? "—" : $"{v} (inconnu)";
 
