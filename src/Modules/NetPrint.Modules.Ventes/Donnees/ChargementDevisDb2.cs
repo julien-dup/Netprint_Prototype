@@ -245,6 +245,75 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return liste;
     }
 
+    // Lot S5b : fiches papier par code (B7000F, clé société + RPAPIE, comme le CHAIN B7000L1 de SPRPAP), pour le prix du jour
+    public Dictionary<int, PapierCatalogue> LirePapiersParCode(int societe, IReadOnlyCollection<int> codes)
+    {
+        var resultat = new Dictionary<int, PapierCatalogue>();
+        if (codes.Count == 0) return resultat;
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        foreach (var lot in codes.Distinct().Chunk(100))
+        {
+            using var read = Lire(cnx, $"""
+                SELECT RPAPIE, trim(FSORTE), trim(FSSORT), trim(FBCK), trim(FEUBOB), FGRAMM, trim(FCOLOR), FLAIZE, FHAUT,
+                       FFRN1, trim(FUA1), FDA1, FPA1, trim(FCO1), FCON1, trim(FLI1), trim(FSSTOK), FEPAIS, trim(FUNEPAI), trim(FUTILD)
+                FROM {Bib}.B7000F
+                WHERE RSOC = ? AND RPAPIE IN ({string.Join(", ", lot.Select(_ => "?"))})
+                """, [societe, .. lot.Cast<object>()]);
+            while (read.Read())
+                resultat[read.GetInt32(0)] = new PapierCatalogue(read.GetInt32(0), read.GetString(1), read.GetString(2), read.GetString(3),
+                    read.GetString(4), read.GetInt32(5), read.GetString(6), read.GetInt32(7), read.GetInt32(8), read.GetInt32(9),
+                    read.GetString(10), read.GetInt32(11), read.GetDecimal(12), read.GetString(13), read.GetInt32(14), read.GetString(15),
+                    read.GetString(16), read.GetInt32(17), read.GetString(18), read.GetString(19));
+        }
+        return resultat;
+    }
+
+    // Lot S5b : fiche modèle (SPCREmod) : en-tête MOD010 (premier indice, comme le CHAIN sur la clé partielle), éléments
+    // MOD020 de n° < 31 et fiches outil (FOU001P, clé société + n° d'outil) ; null si le modèle n'existe pas
+    public ModeleDevis? LireModele(int societe, int numero)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        var b = Bib;
+        ModeleDevis? m;
+        using (var read = Lire(cnx, $"""
+                   SELECT RINDIC, trim(MCAT), trim(MSCAT), trim(MDES1), trim(MDES2), MLRFF, MHAFF, M3CFF, trim(MCODHT)
+                   FROM {b}.MOD010 WHERE RSOC = ? AND RMODEL = ?
+                   ORDER BY RINDIC FETCH FIRST 1 ROW ONLY
+                   """, societe, numero))
+        {
+            if (!read.Read()) return null;
+            m = new ModeleDevis(numero, read.GetString(0), read.GetString(1), read.GetString(2), read.GetString(3), read.GetString(4),
+                read.GetDecimal(5), read.GetDecimal(6), read.GetDecimal(7), read.GetString(8), []);
+        }
+        var elements = new List<ElementModele>();
+        using (var read = Lire(cnx, $"""
+                   SELECT M2LIG, M2PAP, trim(M2DESI), trim(M2SORT), trim(M2SSOR), trim(M2COUL), M2GRAM, M2LRFP, M2HAFP,
+                          M2CRO, M2CVO, M2CBAS, trim(M2CCR), trim(M2CCV), M2LRFF, M2HAFF, M23CFF, M2NOUT, M2PAGE, trim(M2SECT)
+                   FROM {b}.MOD020 WHERE RSOC = ? AND RMODEL = ? AND M2LIG < 31
+                   ORDER BY M2LIG
+                   """, societe, numero))
+            while (read.Read())
+                elements.Add(new ElementModele(read.GetInt32(0), read.GetInt32(1), read.GetString(2), read.GetString(3), read.GetString(4),
+                    read.GetString(5), read.GetInt32(6), read.GetInt32(7), read.GetInt32(8), read.GetInt32(9), read.GetInt32(10),
+                    read.GetInt32(11), read.GetString(12), read.GetString(13), read.GetDecimal(14), read.GetDecimal(15), read.GetDecimal(16),
+                    read.GetInt32(17), read.GetInt32(18), read.GetString(19)));
+        for (var i = 0; i < elements.Count; i++)
+        {
+            if (elements[i].Outil <= 0) continue;
+            using var read = Lire(cnx, $"""
+                SELECT OPOLZE, OPODVL, OLZUTI, OPAS, trim(OMAC) FROM {b}.FOU001P WHERE RSOC = ? AND ONOUT = ? FETCH FIRST 1 ROW ONLY
+                """, societe, elements[i].Outil);
+            if (read.Read())
+                elements[i] = elements[i] with
+                {
+                    FicheOutil = new OutilModele(read.GetInt32(0), read.GetInt32(1), read.GetInt32(2), read.GetDecimal(3), read.GetString(4)),
+                };
+        }
+        return m with { Elements = elements };
+    }
+
     // Étude d'imposition (ETU010E) : null si inconnue (contrôle 2500 de DEV100, lot S3b-2)
     public EtudeDevis? LireEtude(int societe, int etude)
     {

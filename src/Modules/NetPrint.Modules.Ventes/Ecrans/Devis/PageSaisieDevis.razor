@@ -34,9 +34,13 @@
     <span class="separateur-vertical"></span>
     @if (s is not null)
     {
-        @if (s.Mode != ModeSaisie.Modifier)
+        @if (s.Mode is not (ModeSaisie.Modifier or ModeSaisie.Reactualisation))
         {
             <span class="badge-saisie" title="Rien n'est créé avant l'enregistrement (comme DEV100) ; Retour = rien n'est créé">✨ @TitreSaisie</span>
+        }
+        else if (s.VerrouDetenu && s.Mode == ModeSaisie.Reactualisation)
+        {
+            <span class="badge-saisie" title="Devis verrouillé pour vous (PRTLCK) ; prix des papiers codés et taux horaires du jour, enregistrés dans le devis lui-même">🔄 Réactualisation</span>
         }
         else if (s.VerrouDetenu)
         {
@@ -54,8 +58,8 @@
         <span class="espace"></span>
         <button disabled="@(s.NombreModifications == 0)" @onclick="AnnulerAsync" title="Revenir aux valeurs du devis">↺ Annuler les modifications</button>
         <button class="bouton-principal" disabled="@(s.RaisonNonEnregistrable is not null || enregistrement)"
-                title="@(s.RaisonNonEnregistrable ?? (s.Mode == ModeSaisie.Modifier ? "Enregistrer les modifications et les résultats du calcul dans le devis" : "Créer le devis avec les valeurs saisies"))"
-                @onclick="EnregistrerAsync">@(enregistrement ? "Enregistrement…" : s.Mode == ModeSaisie.Creation ? "💾 Créer le devis" : s.Mode == ModeSaisie.NouvelleVersion ? "💾 Créer la version" : s.Mode == ModeSaisie.Hypothese ? "💾 Créer l'hypothèse" : s.Mode == ModeSaisie.Copie ? "💾 Créer la copie" : "💾 Enregistrer")</button>
+                title="@(s.RaisonNonEnregistrable ?? (ModificationEnPlace ? "Enregistrer les modifications et les résultats du calcul dans le devis" : "Créer le devis avec les valeurs saisies"))"
+                @onclick="EnregistrerAsync">@(enregistrement ? "Enregistrement…" : LibelleEnregistrer)</button>
     }
 </fieldset>
 
@@ -745,7 +749,10 @@
     [Parameter] public string TypeCout { get; set; } = "C";
 
     // ?mode=version | copie : saisie provisoire d'une nouvelle version ou d'une copie (lot S4b), créée à l'enregistrement
+    // Lot S5b : ?mode=renouvellement (nouveau devis créé à l'enregistrement) | reactualisation (le devis lui-même)
     [SupplyParameterFromQuery(Name = "mode")] public string? ModeUrl { get; set; }
+    // Lot S5b : création depuis une fiche modèle (catégorie et sous-catégorie du modèle)
+    [SupplyParameterFromQuery(Name = "modele")] public int? ModeleUrl { get; set; }
 
     // Lot S5a : écran 0 d'un nouveau devis (FenetreNouveauDevis)
     [SupplyParameterFromQuery(Name = "type")] public string? TypeUrl { get; set; }
@@ -756,24 +763,42 @@
     [SupplyParameterFromQuery(Name = "scat")] public string? SousCategorieUrl { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public string? DateUrl { get; set; }
 
-    private bool Creation => Numero == 0 && CategorieUrl is not null;
+    private bool Creation => Numero == 0 && (CategorieUrl is not null || ModeleUrl is > 0);
 
     private DemandeCreation Demande => new(TypeUrl?.Trim().ToUpperInvariant() == "T" ? "T" : "C", GeneralUrl ?? 0, ClientUrl ?? 0, ProspectUrl ?? 0,
         CategorieUrl ?? "", SousCategorieUrl ?? "",
         DateTime.TryParseExact(DateUrl, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
-            ? date : DateTime.Today);
+            ? date : DateTime.Today, ModeleUrl ?? 0);
 
     private ModeSaisie ModeDemande => ModeUrl?.ToLowerInvariant() switch
     {
         "version" => ModeSaisie.NouvelleVersion,
         "copie" => ModeSaisie.Copie,
         "hypothese" => ModeSaisie.Hypothese,
+        "renouvellement" => ModeSaisie.Renouvellement,
+        "reactualisation" => ModeSaisie.Reactualisation,
         _ => ModeSaisie.Modifier,
+    };
+
+    // Lot S5b : le devis lui-même est enregistré (modification, réactualisation) ; sinon un devis est créé
+    private bool ModificationEnPlace => s?.Mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation;
+
+    private string LibelleEnregistrer => s?.Mode switch
+    {
+        ModeSaisie.Creation => "💾 Créer le devis",
+        ModeSaisie.NouvelleVersion => "💾 Créer la version",
+        ModeSaisie.Hypothese => "💾 Créer l'hypothèse",
+        ModeSaisie.Copie => "💾 Créer la copie",
+        ModeSaisie.Renouvellement => "💾 Créer le renouvellement",
+        _ => "💾 Enregistrer",
     };
 
     private string TitreSaisie => s?.Mode switch
     {
-        ModeSaisie.Creation => s.Cle.TypeCout == "T" ? "Nouveau devis type (n° attribué à l'enregistrement)" : "Nouveau devis (n° attribué à l'enregistrement)",
+        ModeSaisie.Creation => s.Cle.TypeCout == "T" ? "Nouveau devis type (n° attribué à l'enregistrement)"
+            : ModeleUrl is > 0 ? $"Nouveau devis depuis le modèle {ModeleUrl} (n° attribué à l'enregistrement)" : "Nouveau devis (n° attribué à l'enregistrement)",
+        ModeSaisie.Renouvellement => $"Renouvellement du devis {Cle.Libelle}, dossier {s.DossierPrecedent} (n° attribué à l'enregistrement)",
+        ModeSaisie.Reactualisation => $"Réactualisation du devis {Cle.Libelle}",
         ModeSaisie.NouvelleVersion => $"Nouvelle version {s.VersionPrevue} du devis {Numero:00000} (à créer)",
         ModeSaisie.Copie => $"Copie du devis {Cle.Libelle} (n° attribué à l'enregistrement)",
         ModeSaisie.Hypothese => $"Nouvelle hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000} (à créer)",
@@ -807,6 +832,10 @@
             if (s is not null) await Saisie.LibererAsync(s);   // changement de devis sans quitter la page
             s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande);
             element = s?.Elements.FirstOrDefault();
+            // Lot S5b : prix du jour, messages de la création depuis un modèle
+            if (s is { PrixPapierActualises: > 0 })
+                Notifications.Info($"Prix du papier relu dans le fichier papier pour {s.PrixPapierActualises} élément(s) (prix du jour, comme DEV100).");
+            foreach (var avertissement in s?.AvertissementsOuverture ?? []) Notifications.Erreur(avertissement);
         }
         catch (InvalidOperationException ex)
         {
@@ -1305,13 +1334,15 @@
             ModeSaisie.NouvelleVersion => $"Créer la version {s.VersionPrevue} du devis {Numero:00000}",
             ModeSaisie.Copie => $"Créer la copie du devis {Cle.Libelle} (nouveau n°, sans livraison)",
             ModeSaisie.Hypothese => $"Créer l'hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000}",
+            ModeSaisie.Renouvellement => $"Créer le renouvellement du devis {Cle.Libelle} (nouveau n°, dossier précédent {s.DossierPrecedent})",
+            ModeSaisie.Reactualisation => $"Enregistrer la réactualisation du devis {Cle.Libelle} (prix et taux du jour)",
             _ => $"Enregistrer le devis {Cle.Libelle}",
         };
         var auto = s.HypothesesAuto;
         var message = $"{quoi} ? PRA {s.Resultat.Pra:N2} €, PV conseillé {s.Resultat.Pied?.PvConseilleUv:N2} € / {UniteVente}."
             + (anomalies > 0 ? $" Attention : {anomalies} anomalie(s) de calcul (voir en bas de page)." : "")
             + (auto.Count > 0 ? $" Puis {auto.Count} hypothèse(s) automatique(s) : quantités {string.Join(", ", auto.Select(x => x.Quantite.ToString("N0")))}." : "");
-        if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", s.Mode == ModeSaisie.Modifier ? "Enregistrer" : "Créer")) return;
+        if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", ModificationEnPlace ? "Enregistrer" : "Créer")) return;
         enregistrement = true;
         try
         {
@@ -1322,7 +1353,7 @@
                 return;
             }
             var c = s.CleCreee ?? Cle;
-            Notifications.Succes(s.Mode == ModeSaisie.Modifier ? $"Devis {Cle.Libelle} enregistré." : $"Devis {c.Libelle} créé.");
+            Notifications.Succes(ModificationEnPlace ? $"Devis {Cle.Libelle} enregistré." : $"Devis {c.Libelle} créé.");
             // F20 de DEV100 : hypothèses automatiques à partir de l'hypothèse qui vient d'être enregistrée
             if (auto.Count > 0)
                 foreach (var rh in await Saisie.CreerHypothesesAutoAsync(c, auto))

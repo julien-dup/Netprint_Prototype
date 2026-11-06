@@ -46,18 +46,28 @@ internal sealed class SaisieDevisService(
             hypothesePrevue = await creation.ProchaineHypotheseAsync(u.Societe, cle, ct)
                 ?? throw new InvalidOperationException($"Les 9 hypothèses de la version {cle.Version} du devis {cle.Numero:00000} existent déjà.");
         }
+        // Lot S5b : réactualisation (option 7, *IN29) refusée si le devis est en commande (DEV100, sauf forçage) ;
+        // renouvellement (SPRNVL, *IN28) : seulement pour un devis passé en commande (dossier AB001)
+        if (mode == ModeSaisie.Reactualisation && enCommande)
+            throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de réactualisation (comme DEV100). Utilisez Renouveler.");
+        DossierCommande? dossier = null;
+        if (mode == ModeSaisie.Renouvellement)
+            dossier = await creation.DossierAsync(u.Societe, cle, ct)
+                ?? throw new InvalidOperationException($"Le devis {cle.Libelle} n'est pas passé en commande (aucun dossier) : pas de renouvellement. Utilisez Copier.");
 
         // Verrou d'abord, puis empreinte AVANT le chargement : une modification faite entre les deux sera détectée
         // à l'enregistrement (contrôle optimiste), jamais écrasée.
         // Nouvelle version, copie : le devis source n'est pas modifié, pas de verrou (DEV100 le lit sans le bloquer)
-        string? detenteur = enCommande || mode != ModeSaisie.Modifier ? "" : await enregistrement.PoserVerrouAsync(u.Societe, cle, u.Profil, ct);
+        // Lot S5b : la réactualisation modifie le devis lui-même : verrou comme la modification
+        string? detenteur = enCommande || mode is not (ModeSaisie.Modifier or ModeSaisie.Reactualisation)
+            ? "" : await enregistrement.PoserVerrouAsync(u.Societe, cle, u.Profil, ct);
         try
         {
             var empreinte = await enregistrement.LireEmpreinteAsync(u.Societe, cle, ct);
             var referentiel = await referentiels.ObtenirAsync(u.Societe, ct);
             var charge = await Task.Run(() => chargement.Charger(u.Societe, cle, referentiel), ct);
             // Copie, SOP13 = 2 ou 3 : fabricant = initiales du profil (AI00F), comme l'écran 0 de DEV100
-            string? fabricantProfil = mode == ModeSaisie.Copie && referentiel.Sop13 is "2" or "3"
+            string? fabricantProfil = mode is ModeSaisie.Copie or ModeSaisie.Renouvellement && referentiel.Sop13 is "2" or "3"
                 ? await Task.Run(() => chargement.InitialesProfil(u.Profil), ct) : null;
             if (charge is null)
             {
@@ -75,11 +85,18 @@ internal sealed class SaisieDevisService(
                 VerrouDetenu = detenteur is null, DetenteurVerrou = detenteur is "" ? null : detenteur,
                 VersionPrevue = versionPrevue, HypothesePrevue = hypothesePrevue, Prospect = estClient ? 0 : e.Rprosp,
                 EnCommande = mode == ModeSaisie.Modifier && enCommande,
+                DossierRenouvele = dossier,
                 SansLivraison = mode == ModeSaisie.Modifier && cle.TypeCout == "C" && livraisons == 0,
             };
             // Lot S3c-7 : papiers des sortes des éléments, pour l'imposition
             foreach (var (so, ss) in session.SortesPapier)
                 session.NoterPapiers(so, ss, await Task.Run(() => chargement.LirePapiers(u.Societe, so, ss), ct));
+            // Lot S5b : copie, renouvellement, réactualisation : prix des papiers codés relus (SPRPAP, TFP à '0')
+            if (mode is ModeSaisie.Copie or ModeSaisie.Renouvellement or ModeSaisie.Reactualisation)
+            {
+                var codes = session.CodesPapier;
+                session.ActualiserPrixPapier(await Task.Run(() => chargement.LirePapiersParCode(u.Societe, codes), ct));
+            }
             // N° d'étude : contrôlé comme DEV100 (2500), même s'il n'est pas modifié
             if (charge.Devis.etude != 0)
             {
@@ -102,6 +119,13 @@ internal sealed class SaisieDevisService(
         CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        // Lot S5b : fiche modèle : catégorie et sous-catégorie du modèle, client obligatoire
+        if (d.Modele != 0)
+        {
+            var m = await Task.Run(() => chargement.LireModele(u.Societe, d.Modele), ct);
+            if (CreationModele.Controler(m, d.Modele, d) is { } erreurModele) return (new List<string> { erreurModele }, new List<string>());
+            d = CreationModele.Demande(d, m!);
+        }
         var donnees = await Task.Run(() => chargement.LireCreation(u.Societe, d), ct);
         var (erreurs, avertissements) = CreationDevis.Controler(donnees);
         return (erreurs, avertissements);
@@ -112,12 +136,22 @@ internal sealed class SaisieDevisService(
     public async Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        // Lot S5b : création depuis une fiche modèle (SPCREmod)
+        ModeleDevis? modele = null;
+        if (d.Modele != 0)
+        {
+            modele = await Task.Run(() => chargement.LireModele(u.Societe, d.Modele), ct);
+            if (CreationModele.Controler(modele, d.Modele, d) is { } erreurModele) throw new InvalidOperationException(erreurModele);
+            d = CreationModele.Demande(d, modele!);
+        }
         var donnees = await Task.Run(() => chargement.LireCreation(u.Societe, d), ct);
         if (CreationDevis.Controler(donnees).Erreurs.FirstOrDefault() is { } erreur) throw new InvalidOperationException(erreur);
         var referentiel = await referentiels.ObtenirAsync(u.Societe, ct);
         var cle = new CleDevis(0, 0, 0, d.TypeCout);
         var valeurs = CreationDevis.Entete(donnees, d.Categorie.Trim().ToUpperInvariant(), d.SousCategorie.Trim().ToUpperInvariant(),
             d.Date, u.Profil);
+        if (modele is not null)
+            foreach (var (colonne, valeur) in CreationModele.Entete(modele)) valeurs[colonne] = valeur;
         var charge = await Task.Run(() => chargement.Charger(u.Societe, cle, referentiel, valeurs), ct)
             ?? throw new InvalidOperationException("Le nouveau devis n'a pas pu être préparé.");
         if (charge.ElementVierge is null) throw new InvalidOperationException("Paramètres du type de produit non trouvés (46)");
@@ -134,6 +168,16 @@ internal sealed class SaisieDevisService(
         };
         foreach (var (so, ss) in session.SortesPapier)
             session.NoterPapiers(so, ss, await Task.Run(() => chargement.LirePapiers(u.Societe, so, ss), ct));
+        if (modele is not null)
+        {
+            // Papiers des sortes du modèle (imposition) et fiches papier des codes (prix, SPRPAP), puis les éléments
+            foreach (var (so, ss) in modele.Elements.Select(x => (x.Sorte.Trim().ToUpperInvariant(), x.SousSorte.Trim().ToUpperInvariant()))
+                         .Where(x => x.Item1 is not ("" or "*")).Distinct())
+                session.NoterPapiers(so, ss, await Task.Run(() => chargement.LirePapiers(u.Societe, so, ss), ct));
+            var codes = modele.Elements.Select(x => x.Papier).Where(x => x is > 0 and not EtatPapier.NonCode).ToList();
+            var fiches = await Task.Run(() => chargement.LirePapiersParCode(u.Societe, codes), ct);
+            session.AppliquerModele(modele, fiches);
+        }
         return session;
     }
 
@@ -180,7 +224,7 @@ internal sealed class SaisieDevisService(
     {
         if (s.RaisonNonEnregistrable is { } raison) return raison;
         IssueEnregistrement issue;
-        if (s.Mode == ModeSaisie.Modifier)
+        if (s.Mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation)
             issue = await enregistrement.EnregistrerAsync(s.Societe, s.Cle, s.Profil, s.Empreinte, s.Ecriture(), ct);
         else
         {
@@ -190,9 +234,13 @@ internal sealed class SaisieDevisService(
                 (s.CleCreee, issue) = s.Mode == ModeSaisie.Creation
                     ? await creation.CreerNouveauAsync(s.Societe, s.Cle.TypeCout, s.ValeursCreation, s.Prospect, s.Ecriture(), ct)
                     : await creation.CreerAsync(s.Societe, s.Cle,
-                    s.Mode switch { ModeSaisie.Copie => TypeCreation.Copie, ModeSaisie.Hypothese => TypeCreation.Hypothese, _ => TypeCreation.Version },
+                    s.Mode switch
+                    {
+                        ModeSaisie.Copie => TypeCreation.Copie, ModeSaisie.Hypothese => TypeCreation.Hypothese,
+                        ModeSaisie.Renouvellement => TypeCreation.Renouvellement, _ => TypeCreation.Version,
+                    },
                     s.Profil, s.Prospect,
-                    s.Empreinte, s.Ecriture(), ct);
+                    s.Empreinte, s.Ecriture(), ct, s.DossierRenouvele);
             }
             catch (InvalidOperationException ex) { return ex.Message; }
         }
@@ -299,7 +347,8 @@ internal sealed record EtatLigne(decimal Nombre, decimal Temps, decimal Cadence,
 }
 
 // Saisie d'un devis existant, ou saisie provisoire d'une nouvelle version / d'une copie (créée à l'enregistrement)
-internal enum ModeSaisie { Modifier, NouvelleVersion, Copie, Hypothese, Creation }
+// Lot S5b : Renouvellement (SPRNVL, option RN) ; Reactualisation (option 7 : le devis lui-même, prix et taux du jour)
+internal enum ModeSaisie { Modifier, NouvelleVersion, Copie, Hypothese, Creation, Renouvellement, Reactualisation }
 
 // Impression d'origine d'un élément dont la machine change (lot S3c-1) : machine, rubrique et lignes d'impression,
 // détail des rubriques liées à la machine ; Restaurer = retour à l'origine (Annuler)
@@ -405,12 +454,15 @@ internal sealed class SessionSaisieDevis
         // repris de la fiche client (SPCHCO et écran 0 de DEV100)
         sourceEnteteDevis = EtatEntete.De(charge.Devis);
         // Lot S5a : création : mêmes reprises de la fiche client (écran 0 de DEV100)
-        if (mode is ModeSaisie.Copie or ModeSaisie.Creation)
+        // Lot S5b : renouvellement : SPRNVL remet à blanc le représentant, sa commission et le fabricant, repris de la fiche
+        if (mode is ModeSaisie.Copie or ModeSaisie.Creation or ModeSaisie.Renouvellement)
             EnteteDevis.DefautsCopie(sourceEnteteDevis, charge.DefautsClient, charge.Contacts, referentiel.Entete,
                 referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil).Appliquer(charge.Devis);
         origineEnteteDevis = EtatEntete.De(charge.Devis);
         // Récap (lot S3b-3) : nouvelle version, hypothèse, copie : PV remis et date du prix remis à zéro (SPCHVE, SPCHHY, SPCHCO)
-        if (mode != ModeSaisie.Modifier) EtatRecap.De(charge.Devis).SansPrix().Appliquer(charge.Devis, referentiel.UnitesVente);
+        // Lot S5b : la réactualisation garde le prix remis (SPCHGD seul) ; le renouvellement le remet à zéro
+        if (mode is not (ModeSaisie.Modifier or ModeSaisie.Reactualisation))
+            EtatRecap.De(charge.Devis).SansPrix().Appliquer(charge.Devis, referentiel.UnitesVente);
         origineRecap = EtatRecap.De(charge.Devis);
         // Copie : DEV100 recharge les adresses de livraison (SPCHAL) depuis la fiche du client
         if (mode is ModeSaisie.Copie or ModeSaisie.Creation && origineEntete.Enlevement == "A" && origineEntete.Lieux >= 1)
@@ -419,6 +471,8 @@ internal sealed class SessionSaisieDevis
         tauxEnregistres = charge.Enregistre.Lignes.GroupBy(x => (x.Element, x.Ligne)).ToDictionary(g => g.Key, g => g.First());
         // Lot S5a : nouveau devis : un élément vierge (DEV100 charge l'écran 4 à blanc) ; les autres s'ajoutent (F6)
         if (mode == ModeSaisie.Creation && Devis.Elements.Count == 0 && Vierge(1) is { } premier) Devis.Elements.Add(premier);
+        // Lot S5b : taux horaires actuels (SPDFAB, TDF à '0') en copie, hypothèse, version, renouvellement et réactualisation
+        TauxActuels = mode is not (ModeSaisie.Modifier or ModeSaisie.Creation);
         // Premier calcul AVANT de relever les valeurs d'origine : le moteur complète les boîtes vides (précalculs,
         // temps et cadence standard) et la gâche automatique ; ce n'est pas une modification de l'utilisateur.
         Recalculer();
@@ -469,7 +523,8 @@ internal sealed class SessionSaisieDevis
         get
         {
             var e = EtatLivraison.De(Devis);
-            return QuantiteModifiee || e.TypeAdresse != origineEntete.TypeAdresse || e.Lieux != origineEntete.Lieux
+            // Lot S5b : renouvellement (*IN28) : port toujours recalculé (SMODIF = 'O')
+            return Mode == ModeSaisie.Renouvellement || QuantiteModifiee || e.TypeAdresse != origineEntete.TypeAdresse || e.Lieux != origineEntete.Lieux
                 || e.Fractions != origineEntete.Fractions || Livraisons.Count != origineLivraisons.Count
                 || Livraisons.Any(l => OrigineLivraison(l) is not { } o || l.CriteresPortDifferents(o));
         }
@@ -686,13 +741,21 @@ internal sealed class SessionSaisieDevis
     public int? HypothesePrevue { get; init; }      // nouvelle hypothèse : n° qui sera créé (recalculé à l'enregistrement)
     public int? VersionPrevue { get; init; }        // nouvelle version : n° qui sera créé (recalculé à l'enregistrement)
     public int Prospect { get; init; }              // copie d'un devis prospect : AX00F.DNBDEV + 1
+    // Lot S5b : renouvellement : dossier de commande du devis renouvelé (DEDOSP, DECLEP, DEMODP du nouveau devis)
+    public DossierCommande? DossierRenouvele { get; init; }
+    // Pour les écrans (règle d'architecture : pas de type de Donnees dans Ecrans)
+    public string DossierPrecedent => DossierRenouvele is { } d ? $"{d.Dossier}{(d.Cle == "" ? "" : "-" + d.Cle)}" : "";
+    // Lot S5b : nombre d'éléments dont le prix du papier a été relu (copie, renouvellement, réactualisation)
+    public int PrixPapierActualises { get; private set; }
+    // Lot S5b : messages de l'ouverture (création depuis un modèle : machine refusée…)
+    public List<string> AvertissementsOuverture { get; } = [];
     public CleDevis? CleCreee { get; internal set; }
 
     // null si le devis peut être enregistré, sinon la raison (affichée en bulle du bouton)
     public string? RaisonNonEnregistrable =>
         EstEnregistre ? "Le devis a été enregistré"
         : EnCommande ? "Devis passé en commande : modification refusée, comme DEV100 (simulation seulement)"
-        : Mode == ModeSaisie.Modifier && !VerrouDetenu ? (DetenteurVerrou is null ? "Saisie terminée : rouvrez le devis pour le modifier" : $"Devis en cours de modification par {DetenteurVerrou} : simulation seulement")
+        : Mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation && !VerrouDetenu ? (DetenteurVerrou is null ? "Saisie terminée : rouvrez le devis pour le modifier" : $"Devis en cours de modification par {DetenteurVerrou} : simulation seulement")
         : ErreursEntete.FirstOrDefault() is { } erreurEntete ? $"En-tête : {erreurEntete}"
         : ErreursLivraison.FirstOrDefault() is { } erreur ? $"Livraison : {erreur}"
         : ErreursRecap.FirstOrDefault() is { } erreurRecap ? $"Récap : {erreurRecap}"
@@ -1310,6 +1373,96 @@ internal sealed class SessionSaisieDevis
         foreach (var (c, v) in CreationDevis.Colonnes(a)) colonnes[c] = v;
         colonnesVierges[e] = colonnes;
         return e;
+    }
+
+    // ---------- Prix du jour et création depuis un modèle (lot S5b) ----------
+
+    // Codes des papiers codés des éléments (fiches à relire pour le prix du jour)
+    public IReadOnlyCollection<int> CodesPapier =>
+        Devis.Elements.Where(x => x.Id < 31).Select(x => x.CodePapier).Where(x => x != EtatPapier.NonCode).Distinct().ToList();
+
+    // SPRPAP avec TFP à '0' : prix des papiers codés relus dans le fichier papier ; c'est une modification de la saisie
+    // (écrite à l'enregistrement, Annuler revient aux prix enregistrés)
+    internal void ActualiserPrixPapier(IReadOnlyDictionary<int, PapierCatalogue> fiches)
+    {
+        var n = 0;
+        foreach (var e in Devis.Elements.Where(x => x.Id < 31))
+        {
+            var avant = EtatPapier.De(e);
+            var apres = PapierMachineDevis.PrixDuJour(avant, fiches.GetValueOrDefault(avant.CodePapier), e.support?.Provenance ?? "");
+            if (apres == avant) continue;
+            apres.Appliquer(e, referentiel);
+            n++;
+        }
+        PrixPapierActualises = n;
+        if (n > 0) Recalculer();
+    }
+
+    // SPCREmod : un élément par ligne du modèle (le premier remplace l'élément vierge du nouveau devis), puis les valeurs
+    // d'origine relevées de nouveau : le devis issu du modèle est le point de départ de la saisie. Machine refusée :
+    // élément gardé sans elle, message dans AvertissementsOuverture.
+    internal void AppliquerModele(ModeleDevis m, IReadOnlyDictionary<int, PapierCatalogue> fiches)
+    {
+        if (Mode != ModeSaisie.Creation || Devis.Elements.Count == 0) return;
+        for (var i = 0; i < m.Elements.Count; i++)
+        {
+            var l = m.Elements[i];
+            ElementDevis e;
+            if (i == 0) e = Devis.Elements[0];
+            else
+            {
+                var (ajoute, erreurAjout) = AjouterElement();
+                if (ajoute is null)
+                {
+                    AvertissementsOuverture.Add($"Modèle, ligne {l.Ligne} : {erreurAjout}");
+                    break;
+                }
+                e = ajoute;
+            }
+            var z = CreationModele.Element(l, code =>
+                referentiel.MachinesImpression.FirstOrDefault(x => (x.Id ?? "").Trim() == code)?.BordDeFeuille ?? 0);
+            e.Designation = l.Designation.Trim().Length > 25 ? l.Designation.Trim()[..25] : l.Designation.Trim();
+            e.CouleursRecto = l.CouleursRecto;
+            e.CouleursVerso = l.CouleursVerso;
+            e.CouleursBascule = l.CouleursBascule;
+            e.formatFini = new FormatFini(l.LargeurFini, l.HauteurFini, l.Cote3Fini);
+            e.Pages = z.Pages;
+            if (z.Poses is { } poses) e.Poses = poses;
+            if (z.LargeurTirage is { } largeur) e.formatTirage = new FormatBase(largeur, z.HauteurTirage ?? 0, FormatBase.UNITEMM);
+            e.codeOutil = l.Outil;
+            // Papier du modèle, prix de la fiche papier pour un papier codé (SPRPAP)
+            var provenance = e.support?.Provenance ?? "";
+            var papier = EtatPapier.De(e).SansPrix() with
+            {
+                Sorte = l.Sorte.Trim().ToUpperInvariant(), SousSorte = l.SousSorte.Trim().ToUpperInvariant(), Grammage = l.Grammage,
+                Coloris = l.Coloris.Trim().ToUpperInvariant(), CodePapier = l.Papier, Laize = l.LaizePapier, Hauteur = l.HauteurPapier,
+                FeuilleOuBobine = z.FeuilleOuBobine,
+            };
+            PapierMachineDevis.PrixDuJour(papier, fiches.GetValueOrDefault(l.Papier), provenance).Appliquer(e, referentiel);
+            if (colonnesVierges.TryGetValue(e, out var colonnes))
+                foreach (var (c, v) in CreationModele.Colonnes(l)) colonnes[c] = v;
+            Recalculer();
+            if (z.Machine != "" && ChangerMachine(e, z.Machine) is { } erreurMachine)
+                AvertissementsOuverture.Add($"Élément {i + 1} ({e.Designation}) : machine {z.Machine} non reprise : {erreurMachine}");
+        }
+        Recalculer();
+        // Point de départ de la saisie
+        Origine = Resultat;
+        origineElements.Clear();
+        origineLignes.Clear();
+        origineReponses.Clear();
+        foreach (var e in MoteurDevis.TousLesElements(Devis))
+        {
+            origineElements[e] = EtatElement.De(e);
+            foreach (var li in MoteurDevis.Lignes(e)) origineLignes[li] = EtatLigne.De(li);
+            foreach (var r in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
+        }
+        origineOrdre.Clear();
+        origineOrdre.AddRange(Devis.Elements);
+        foreach (var e in Devis.Elements) NoterOrigine(e);
+        origineStructures.Clear();
+        boitesSaisies.Clear();
+        NoterImpression();
     }
 
     // Option 3 de l'écran 4 de DEV100 : suppression de l'élément (toutes ses lignes) ; null si faite, sinon le message

@@ -104,6 +104,21 @@ public sealed record EtatPapier(
 
 public static class PapierMachineDevis
 {
+    // Lot S5b : prix du papier « du jour » (SPRPAP avec TFP à '0' : copie, renouvellement, réactualisation). Papier codé
+    // (≠ 999999), ni « sans papier » ni fourni par le client : prix remis à zéro puis relus dans la fiche papier
+    // (fournisseur 1) ; fiche absente : prix nuls, non stocké (E4HSTK = 'N'). Les autres papiers sont inchangés.
+    public static EtatPapier PrixDuJour(EtatPapier actuel, PapierCatalogue? fiche, string provenance)
+    {
+        if (actuel.SansPapier || actuel.CodePapier == EtatPapier.NonCode || provenance.Trim() == "C") return actuel;
+        if (fiche is null) return actuel.SansPrix() with { Stocke = "N" };
+        return actuel.SansPrix() with
+        {
+            Fournisseur = fiche.Fournisseur, UniteAchat = fiche.UniteAchat.Trim(), DateAchat = fiche.DateAchat, PrixAchat = fiche.PrixAchat,
+            Conditionnement = fiche.Conditionnement.Trim(), ConditionnementNumerique = fiche.ConditionnementNumerique,
+            Commentaire = fiche.Commentaire.Trim(), Stocke = fiche.Stocke.Trim(),
+        };
+    }
+
     // Papier codé choisi dans le fichier papier (SPCTR4 puis SPRPAP)
     public static EtatPapier PapierCode(EtatPapier actuel, PapierCatalogue p, string provenance)
     {

@@ -3,6 +3,8 @@
    et date du devis, contrôlés comme SPCLI / SPCAT / SPPROD (client inexistant ou clôturé, qualité 2 : avertissement,
    qualité 3 : refus, catégorie, sous-catégorie, type de produit) ; puis la saisie du devis (PageSaisieDevis), qui crée
    le devis et prend son n° à l'enregistrement. Rien n'est écrit tant que la saisie n'est pas enregistrée.
+   Lot S5b : « À partir d'un modèle » (SPCREmod) : client et n° de la fiche modèle (MOD010) ; catégorie, sous-catégorie,
+   désignations, format fini et éléments viennent du modèle.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Services
@@ -14,6 +16,27 @@
         <div class="titre-fenetre">＋ Nouveau devis</div>
         <div class="corps-fenetre">
             <div class="formulaire">
+                <span>Origine</span>
+                <select @bind="origine">
+                    <option value="V">Devis vierge</option>
+                    <option value="M">À partir d'un modèle</option>
+                </select>
+                @if (DepuisModele)
+                {
+                    <span>Modèle</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="modele" />
+                        <BoutonRecherche Liste="ListeChoix.Modele" Titre="Rechercher une fiche modèle" OnChoix="ChoisirModele" />
+                    </div>
+                    <span>Client</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num7" title="Compte général" @bind="general" />
+                        <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="client" />
+                        <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+                    </div>
+                }
+                else
+                {
                 <span>Type de devis</span>
                 <select @bind="typeCout">
                     <option value="C">Devis client ou prospect</option>
@@ -54,6 +77,7 @@
                     <input class="code" maxlength="2" @bind="sousCategorie" />
                     <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@categorie" OnChoix="ChoisirSousCategorie" />
                 </div>
+                }
                 <span>Date du devis</span>
                 <input type="date" @bind="date" />
             </div>
@@ -76,6 +100,8 @@
 
     [Inject] private SaisieDevisService Saisie { get; set; } = default!;
 
+    private string origine = "V";
+    private int? modele;
     private string typeCout = "C";
     private string tiers = "C";
     private int? general;
@@ -94,15 +120,30 @@
     }
 
     private void ChoisirProspect(LigneChoix l) => prospect = Entier(l.Code);
+
+    private bool DepuisModele => origine == "M";
+
+    // Modèle choisi : son client, s'il en a un, devient celui du devis
+    private void ChoisirModele(LigneChoix l)
+    {
+        modele = Entier(l.Code);
+        if (l.Codes.Count > 2 && Entier(l.Codes[2]) is > 0)
+        {
+            general = Entier(l.Codes[1]);
+            client = Entier(l.Codes[2]);
+        }
+    }
     private void ChoisirCategorie(LigneChoix l) => categorie = l.Code;
     private void ChoisirSousCategorie(LigneChoix l) => sousCategorie = l.Code;
 
     private static int? Entier(string code) => int.TryParse(code, out var n) ? n : null;
 
-    private DemandeCreation Demande => new(typeCout,
-        typeCout == "C" && tiers == "C" ? general ?? 0 : 0, typeCout == "C" && tiers == "C" ? client ?? 0 : 0,
-        typeCout == "C" && tiers == "P" ? prospect ?? 0 : 0,
-        categorie.Trim().ToUpperInvariant(), sousCategorie.Trim().ToUpperInvariant(), date);
+    private DemandeCreation Demande => DepuisModele
+        ? new("C", general ?? 0, client ?? 0, 0, "", "", date, modele ?? 0)
+        : new(typeCout,
+            typeCout == "C" && tiers == "C" ? general ?? 0 : 0, typeCout == "C" && tiers == "C" ? client ?? 0 : 0,
+            typeCout == "C" && tiers == "P" ? prospect ?? 0 : 0,
+            categorie.Trim().ToUpperInvariant(), sousCategorie.Trim().ToUpperInvariant(), date);
 
     private async Task ValiderAsync()
     {
@@ -111,6 +152,11 @@
         try
         {
             var d = Demande;
+            if (DepuisModele && d.Modele <= 0)
+            {
+                erreur = "N° de modèle obligatoire";
+                return;
+            }
             var (erreurs, avertissements) = await Saisie.ControlerCreationAsync(d);
             if (erreurs.Count > 0)
             {
@@ -119,7 +165,9 @@
             }
             foreach (var a in avertissements)
                 if (!await Dialogues.ConfirmerAsync($"{a}. Continuer quand même ?", "Nouveau devis", "Continuer")) return;
-            var url = $"ventes/devis/nouveau?type={d.TypeCout}&cat={Uri.EscapeDataString(d.Categorie)}&scat={Uri.EscapeDataString(d.SousCategorie)}&date={d.Date:yyyyMMdd}";
+            var url = d.Modele > 0
+                ? $"ventes/devis/nouveau?type=C&modele={d.Modele}&date={d.Date:yyyyMMdd}"
+                : $"ventes/devis/nouveau?type={d.TypeCout}&cat={Uri.EscapeDataString(d.Categorie)}&scat={Uri.EscapeDataString(d.SousCategorie)}&date={d.Date:yyyyMMdd}";
             if (d.Client != 0) url += $"&gen={d.General}&cli={d.Client}";
             if (d.Prospect != 0) url += $"&prosp={d.Prospect}";
             Navigation.NavigateTo(url);

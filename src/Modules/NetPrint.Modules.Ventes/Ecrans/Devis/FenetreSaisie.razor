@@ -92,10 +92,15 @@
             l => $"Saisir un nouveau devis (nouveau n°, version 0) à partir du devis {l.Numero}, pour le même client ; il est créé à l'enregistrement. Les livraisons ne sont pas recopiées : elles se saisiront dans l'onglet Livraison (à venir). Le devis d'origine n'est pas modifié."),
         // Glossaire DEV100 : renouvellement = nouveau devis à partir d'un devis déjà commandé (ou d'un modèle) ;
         // réactualisation = mise à jour du devis avec les tarifs et cadences du jour.
+        // Lot S5b : SPRNVL (option RN) et option 7 de DEV100
         new("renouveler", "♻", "Renouveler",
-            l => $"Créer un nouveau devis (nouveau n°) à partir du devis {l.Numero} déjà commandé, pour une réimpression ou un client fidèle : il reprend sa fabrication."),
+            l => l.EnCommande
+                ? $"Créer un nouveau devis (nouveau n°, version 0) à partir du devis {l.Numero} commandé (dossier {l.Dossier}), pour une réimpression : fabrication et livraisons reprises, représentant, fabricant et monnaie de la fiche client, prix du papier et taux horaires du jour, PV remis à ressaisir. Créé à l'enregistrement."
+                : $"Réservé à un devis passé en commande : le devis {l.Numero} n'a pas de dossier. Utilisez Copier."),
         new("reactualiser", "🔄", "Réactualiser",
-            l => $"Recalculer le devis {l.Numero} avec les tarifs (papier, matières) et les taux machines du jour, pour le proposer de nouveau au client."),
+            l => l.EnCommande
+                ? $"Impossible : le devis {l.Numero} est passé en commande (comme DEV100). Utilisez Renouveler."
+                : $"Recalculer le devis {l.Numero} lui-même avec les prix du papier (fichier papier) et les taux horaires du jour, pour le proposer de nouveau au client ; n°, version et PV remis inchangés."),
     ];
 
     private ElementReference cartes;
@@ -123,7 +128,29 @@
             Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode={(action.Code == "copier" ? "copie" : action.Code)}");
             return;
         }
-        Notifications.Info($"« {action.Titre} » : disponible à l'étape suivante (analyse du WinDev en cours).");
+        if (action.Code == "renouveler")
+        {
+            if (!Ligne.EnCommande)
+            {
+                Notifications.Erreur($"Le devis {Ligne.Numero} n'est pas passé en commande : pas de renouvellement. Utilisez Copier.");
+                return;
+            }
+            var c = Ligne.Cle;
+            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode=renouvellement");
+            return;
+        }
+        if (action.Code == "reactualiser")
+        {
+            if (Ligne.EnCommande)
+            {
+                Notifications.Erreur($"Le devis {Ligne.Numero} est passé en commande : pas de réactualisation (comme DEV100). Utilisez Renouveler.");
+                return;
+            }
+            var c = Ligne.Cle;
+            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode=reactualisation");
+            return;
+        }
+        Notifications.Info($"« {action.Titre} » : non disponible.");
         await OnFermer.InvokeAsync();
     }
 

@@ -515,11 +515,20 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
         if (c.Source == 0)
         {
             // Lot S5a : élément vierge : seule sa ligne D60001 (les lignes, étapes et textes sont écrits ensuite)
-            var colonnes = c.Vierge.Keys.ToList();
-            var valeurs = c.Vierge.Values.Select(v => v is string s ? Blanc(s) : v).ToList();
-            return await ExecuterAsync(cnx, tx,
-                $"INSERT INTO {b}.D60001 (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT{string.Concat(colonnes.Select(x => ", " + x))}) VALUES (?, ?, ?, ?, ?, ?{string.Concat(colonnes.Select(_ => ", ?"))})",
-                [.. devis, c.Element, .. valeurs], ct);
+            // Lot S5b : outils (DDNOUT, DDNOU1, DDNOU2) d'un élément créé depuis un modèle : ligne D6001C
+            var outils = c.Vierge.Where(x => x.Key.ToUpperInvariant() is "DDNOUT" or "DDNOU1" or "DDNOU2").ToList();
+            var vierge = c.Vierge.Where(x => !outils.Contains(x)).ToList();
+            var colonnes = vierge.Select(x => x.Key).ToList();
+            var valeurs = vierge.Select(x => x.Value is string s ? Blanc(s) : x.Value).ToList();
+            if (!await ExecuterAsync(cnx, tx,
+                    $"INSERT INTO {b}.D60001 (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT{string.Concat(colonnes.Select(x => ", " + x))}) VALUES (?, ?, ?, ?, ?, ?{string.Concat(colonnes.Select(_ => ", ?"))})",
+                    [.. devis, c.Element, .. valeurs], ct))
+                return false;
+            if (outils.Count > 0)
+                await ExecuterAsync(cnx, tx,
+                    $"INSERT INTO {b}.D6001C (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT{string.Concat(outils.Select(x => ", " + x.Key))}) VALUES (?, ?, ?, ?, ?, ?{string.Concat(outils.Select(_ => ", ?"))})",
+                    [.. devis, c.Element, .. outils.Select(x => x.Value)], ct);
+            return true;
         }
         foreach (var table in new[] { "D60001", "D6001C", "D60003", "D60002" })
         {

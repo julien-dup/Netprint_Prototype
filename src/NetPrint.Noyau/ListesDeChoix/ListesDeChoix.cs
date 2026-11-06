@@ -19,7 +19,7 @@ public enum ListeChoix
 {
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
-    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison,
+    OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele,
 }
 
 public interface IListesDeChoix
@@ -111,6 +111,17 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
                 WHERE a.RSOC = ?
                 """),
             ["a.CCDES1", "b.CMODIR", "a.CCREFC"], "a.RDOSS", "a.RDOSS DESC"),
+        // Lot S5b : fiches modèle (MOD010, premier indice de chaque modèle, comme SPCREmod) ; codes : modèle, compte, client
+        [ListeChoix.Modele] = new("Choix d'un modèle",
+            [new("Modèle", true), new("Compte", true), new("Aux.", true), new("Désignation"), new("Désignation 2"), new("Cat."),
+             new("S.-cat."), new("Client")],
+            true, b => new($"""
+                SELECT a.RMODEL, a.MGEN, a.MCLI, a.MDES1, a.MDES2, a.MCAT, a.MSCAT, c.CNOM
+                FROM {b}.MOD010 a LEFT OUTER JOIN {b}.AA0003 c ON a.RSOC = c.RSOC AND a.MGEN = c.RGEN AND a.MCLI = c.RCLI
+                WHERE a.RSOC = ? AND a.MTAG <> '*'
+                  AND a.RINDIC = (SELECT MIN(x.RINDIC) FROM {b}.MOD010 x WHERE x.RSOC = a.RSOC AND x.RMODEL = a.RMODEL)
+                """),
+            ["a.MDES1", "a.MDES2", "c.CNOM"], "a.RMODEL", "a.RMODEL DESC", NbCodes: 3),
         [ListeChoix.Papier] = new("Choix d'un papier",
             [new("Papier", true), new("Sorte"), new("Sous-sorte"), new("Libellé"), new("Grammage", true), new("Coloris"),
              new("Laize", true), new("Hauteur", true)],
