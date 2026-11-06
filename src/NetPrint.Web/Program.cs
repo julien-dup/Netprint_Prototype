@@ -19,6 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddInterfaceNetPrint();   // dialogues, notifications
+builder.Services.AddScoped<NetPrint.Socle.Modules.ModulesOuverts>();   // bandeau « Modules ouverts » (session)
 
 // ---------- Socle (session, utilisateur courant) et Noyau ----------
 builder.AjouterSocle();

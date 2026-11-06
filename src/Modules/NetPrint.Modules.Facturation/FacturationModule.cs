@@ -23,6 +23,7 @@ public static class FacturationModule
             Url: "/facturation/factures",
             Icone: "🧾",
             Ordre: 8,
+            Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
             Description: "Consultation des factures et avoirs : critères combinables, éléments et lignes. À venir : édition, saisie, facturation automatique, envoi."));
 
@@ -31,7 +32,8 @@ public static class FacturationModule
             Nom: "Facturation automatique",
             Url: "/facturation/automatique",
             Icone: "⚙",
-            Ordre: 9,
+            Ordre: 7,
+            Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
             Description: "Factures et avoirs des BL facturables selon le mode de facturation des clients (FAC400) : simulation, puis génération."));
 
@@ -40,7 +42,8 @@ public static class FacturationModule
             Nom: "Comptabilisation des factures",
             Url: "/facturation/comptabilisation",
             Icone: "📒",
-            Ordre: 10,
+            Ordre: 9,
+            Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
             Description: "Comptabilisation des factures éditées (FAC210) : journal partiel, écritures dans le sas ou fichier Sage, messages inter-sociétés."));
 
