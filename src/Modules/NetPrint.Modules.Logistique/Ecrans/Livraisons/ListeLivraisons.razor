@@ -102,7 +102,7 @@
                         <tr class="@(l.ClientBloque ? "bl-retour" : "") @(Etat.Cochees.Contains(cle) ? "selection" : "")" @onclick="() => Basculer(cle)">
                             <td><input type="checkbox" checked="@Etat.Cochees.Contains(cle)" @onclick:stopPropagation="true" @onchange="() => Basculer(cle)" /></td>
                             <td>@l.DateLivraison?.ToString("dd/MM/yy")@(l.DateConfirmee is { } dc && dc != l.DateLivraison ? $" ({dc:dd/MM})" : "")</td>
-                            <td><a href="@($"ventes/commandes/{l.Dossier}/{l.Cle}")" @onclick:stopPropagation="true">@l.LibelleCommande</a>@(l.Ligne > 0 ? $"·{l.Ligne}" : "")
+                            <td><a href="@($"ventes/commandes/{l.Dossier}/{l.Cle}")" target="_blank" rel="noopener" @onclick:stopPropagation="true">@l.LibelleCommande</a>@(l.Ligne > 0 ? $"·{l.Ligne}" : "")
                                 @if (l.ReferenceCommande != "") {<span class="discret"> @l.ReferenceCommande</span>}</td>
                             <td>@l.NomClient</td>
                             <td>@l.Article @l.Indice</td>

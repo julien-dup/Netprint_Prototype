@@ -112,7 +112,7 @@
                     @if (fiche.Elements.Count > 1) {<b>Élément @e.Element</b>}
                     @if (e.Dossier > 0)
                     {
-                        <a href="@($"ventes/commandes/{e.Dossier}/{e.CleDossier}")" title="Ouvrir la commande">Commande @e.Dossier/@e.CleDossier</a>
+                        <a href="@($"ventes/commandes/{e.Dossier}/{e.CleDossier}")" target="_blank" rel="noopener" title="Ouvrir la commande">Commande @e.Dossier/@e.CleDossier</a>
                         <span>@e.DesignationDossier</span>
                     }
                     @if (e.ReferenceCommande != "") {<span class="discret">réf. @e.ReferenceCommande@(e.DateCommande is { } dc ? $" du {dc:dd/MM/yyyy}" : "")</span>}

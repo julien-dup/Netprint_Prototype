@@ -103,7 +103,7 @@
                     <span>@l.Numero.</span>
                     <b>@l.Article</b>@if (l.Indice != "") {<span class="discret">@l.Indice</span>}
                     @if (l.RefImprime != "") {<span class="discret">@l.RefImprime</span>}
-                    <a href="@($"ventes/commandes/{l.Dossier}/{l.Cle}")" title="Ouvrir la commande">commande @l.Dossier/@l.Cle ligne @l.LigneCommande</a>
+                    <a href="@($"ventes/commandes/{l.Dossier}/{l.Cle}")" target="_blank" rel="noopener" title="Ouvrir la commande">commande @l.Dossier/@l.Cle ligne @l.LigneCommande</a>
                     @if (l.ReferenceCommande != "") {<span class="discret">réf. @l.ReferenceCommande</span>}
                     @if (l.Appel != "") {<span class="discret">appel @l.Appel</span>}
                     <span class="espace"></span>

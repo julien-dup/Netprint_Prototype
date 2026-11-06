@@ -259,7 +259,7 @@
                     }
                     else
                     {
-                        <b>Commande <a href="@($"ventes/commandes/{el.Commande}/{el.Cle}")">@el.Commande/@el.Cle</a></b>
+                        <b>Commande <a href="@($"ventes/commandes/{el.Commande}/{el.Cle}")" target="_blank" rel="noopener">@el.Commande/@el.Cle</a></b>
                         <span class="discret">@el.Designation · @(el.Bls.Count > 0 ? $"BL {string.Join(", ", el.Bls)}" : "sans BL")</span>
                     }
                     <span class="espace"></span><b>@E(el.Ventes)</b>

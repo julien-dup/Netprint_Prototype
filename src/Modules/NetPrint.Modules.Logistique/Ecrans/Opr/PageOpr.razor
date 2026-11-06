@@ -78,7 +78,7 @@
         {
             <section class="carte element-bl">
                 <div class="titre-element">
-                    <a href="@($"ventes/commandes/{commande.Key.Dossier}/{commande.Key.Cle}")" title="Ouvrir la commande">Commande @commande.Key.Dossier/@commande.Key.Cle</a>
+                    <a href="@($"ventes/commandes/{commande.Key.Dossier}/{commande.Key.Cle}")" target="_blank" rel="noopener" title="Ouvrir la commande">Commande @commande.Key.Dossier/@commande.Key.Cle</a>
                     @if (commande.First().ReferenceCommande != "") {<span class="discret">réf. @commande.First().ReferenceCommande</span>}
                     <span class="espace"></span>
                     @if (commande.Any(l => l.Etat != EtatsOpr.Livre))

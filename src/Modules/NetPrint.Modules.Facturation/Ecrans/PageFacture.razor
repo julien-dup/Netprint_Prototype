@@ -155,7 +155,7 @@
                 <div class="titre-element">
                     @if (el.Dossier > 0)
                     {
-                        <a href="@($"ventes/commandes/{el.Dossier}/{el.Cle}")" title="Ouvrir la commande">Commande @el.Dossier/@el.Cle</a>
+                        <a href="@($"ventes/commandes/{el.Dossier}/{el.Cle}")" target="_blank" rel="noopener" title="Ouvrir la commande">Commande @el.Dossier/@el.Cle</a>
                         @if (el.ReferenceCommande != "") {<span class="discret">réf. @el.ReferenceCommande</span>}
                         @if (el.DateCommande is { } dc) {<span class="discret">du @dc.ToString("dd/MM/yyyy")</span>}
                         @if (el.RefImprime != "") {<span class="discret">réf. imp. @el.RefImprime</span>}
