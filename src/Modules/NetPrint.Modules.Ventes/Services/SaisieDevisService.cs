@@ -19,7 +19,9 @@ internal sealed class SaisieDevisService(
     // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; InvalidOperationException (message à
     // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,
     // rien n'est créé avant l'enregistrement (comme DEV100 : n° provisoire, écriture dans SPSOR).
-    public async Task<SessionSaisieDevis?> OuvrirAsync(CleDevis cle, ModeSaisie mode = ModeSaisie.Modifier, CancellationToken ct = default)
+    // Lot S5i : destination de la copie (null : même tiers)
+    public async Task<SessionSaisieDevis?> OuvrirAsync(CleDevis cle, ModeSaisie mode = ModeSaisie.Modifier, DestinationCopie? destination = null,
+        CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
@@ -67,7 +69,7 @@ internal sealed class SaisieDevisService(
             var referentiel = await referentiels.ObtenirAsync(u.Societe, ct);
             var charge = await Task.Run(() => chargement.Charger(u.Societe, cle, referentiel), ct);
             // Copie, SOP13 = 2 ou 3 : fabricant = initiales du profil (AI00F), comme l'écran 0 de DEV100
-            string? fabricantProfil = mode is ModeSaisie.Copie or ModeSaisie.Renouvellement && referentiel.Sop13 is "2" or "3"
+            var fabricantProfil = mode is ModeSaisie.Copie or ModeSaisie.Renouvellement && referentiel.Sop13 is "2" or "3"
                 ? await Task.Run(() => chargement.InitialesProfil(u.Profil), ct) : null;
             if (charge is null)
             {
@@ -79,11 +81,45 @@ internal sealed class SaisieDevisService(
                 estClient ? $"{e.Rgen} {e.Rcli}" : e.Rprosp.ToString(),
                 estClient ? e.Cnom : e.Drs,
                 e.Dedes1, e.Dedes2);
-            var session = new SessionSaisieDevis(cle, entete, charge, referentiel, mode, fabricantProfil, impose)
+            // Lot S5i : copie (SPCHCO, FCHCO, écran 0) : destination (même tiers par défaut, autre client, prospect, devis
+            // type) contrôlée comme l'écran 0 ; clés du tiers et conditions de livraison (type de produit, puis fiche du
+            // client) ; interlocuteurs, fiche et adresses du destinataire ; taux du pied de SPRECA pour ce tiers
+            DestinationCopie? cible = null;
+            TiersCreation? tiersCopie = null;
+            var autreTiers = false;
+            if (mode == ModeSaisie.Copie)
+            {
+                var dc = charge.Devis;
+                var meme = new DestinationCopie(cle.TypeCout, dc.CollectifClient, dc.ClientId, dc.ProspectId).Normalisee();
+                cible = destination?.Normalisee() ?? meme;
+                autreTiers = cible != meme;
+                var donneesCopie = await Task.Run(() => chargement.LireCreation(u.Societe, new DemandeCreation(cible.TypeCout, cible.General,
+                    cible.Client, cible.Prospect, dc.Categorie?.Id ?? "", dc.souscategorie?.Id ?? "", DateTime.Today)), ct);
+                if (autreTiers && CreationDevis.ErreurTiers(donneesCopie) is { } erreurCopie)
+                    throw new InvalidOperationException($"Copie vers le {cible.Libelle} : {erreurCopie}");
+                tiersCopie = donneesCopie.Tiers;
+                CopieDevis.Appliquer(dc, cible,
+                    !cible.DevisType && charge.DefautsTypeProduit is { } tpCopie ? CreationDevis.Livraison(donneesCopie, tpCopie) : null);
+                var tiers = await Task.Run(() => chargement.LireTiers(u.Societe, cle with { TypeCout = cible.TypeCout }, dc), ct);
+                charge = charge with
+                {
+                    Contacts = tiers.Contacts, DefautsClient = tiers.Defauts, AdressesDuClient = tiers.Adresses, RouteurClient = tiers.Adresses.Routeur,
+                };
+                if (cible.DevisType) fabricantProfil = await Task.Run(() => chargement.InitialesProfil(u.Profil), ct) ?? "";
+                if (autreTiers)
+                    entete = new EnteteComplement(cle, !cible.DevisType && !cible.EstProspect,
+                        cible.DevisType ? "Devis type" : cible.EstProspect ? cible.Prospect.ToString() : $"{cible.General} {cible.Client}",
+                        tiersCopie?.Nom ?? "", e.Dedes1, e.Dedes2);
+            }
+            // Lot S5i (AB0019R2) : renouvellement : événements du dossier de commande renouvelé
+            List<EvenementDossier> evenements = dossier is null ? [] : await Task.Run(() => chargement.LireEvenementsDossier(u.Societe, dossier.Dossier, dossier.Cle), ct);
+            var session = new SessionSaisieDevis(cle, entete, charge, referentiel, mode, fabricantProfil, impose, cible, autreTiers)
             {
                 Societe = u.Societe, Profil = u.Profil, Empreinte = empreinte,
                 VerrouDetenu = detenteur is null, DetenteurVerrou = detenteur is "" ? null : detenteur,
-                VersionPrevue = versionPrevue, HypothesePrevue = hypothesePrevue, Prospect = estClient ? 0 : e.Rprosp,
+                VersionPrevue = versionPrevue, HypothesePrevue = hypothesePrevue,
+                Prospect = cible is not null ? cible.Prospect : estClient ? 0 : e.Rprosp,
+                TiersCreation = tiersCopie, EvenementsDossier = evenements,
                 EnCommande = mode == ModeSaisie.Modifier && enCommande,
                 DossierRenouvele = dossier,
                 SansLivraison = mode == ModeSaisie.Modifier && cle.TypeCout == "C" && livraisons == 0,
@@ -250,7 +286,7 @@ internal sealed class SaisieDevisService(
                         ModeSaisie.Renouvellement => TypeCreation.Renouvellement, _ => TypeCreation.Version,
                     },
                     s.Profil, s.Prospect,
-                    s.Empreinte, s.Ecriture(), ct, s.DossierRenouvele);
+                    s.Empreinte, s.Ecriture(), ct, s.DossierRenouvele, s.Mode == ModeSaisie.Copie ? s.Destination : null);
             }
             catch (InvalidOperationException ex) { return ex.Message; }
         }
@@ -271,10 +307,10 @@ internal sealed class SaisieDevisService(
     }
 
     // Hypothèses automatiques (F20 de DEV100, lot S3b-3) : après l'enregistrement de l'hypothèse ouverte, une hypothèse par
-    // quantité, recopiée de celle-ci (SPCHHY, option HA), recalculée SANS recalcul des cadences (non porté) et enregistrée
-    // sans écran (SPSOR). Les hypothèses déjà créées sont gardées si une suivante échoue.
+    // quantité, recopiée de celle-ci (SPCHHY, option HA), recalculée et enregistrée sans écran (SPSOR). Les hypothèses
+    // déjà créées sont gardées si une suivante échoue. Lot S5g : recalculCadences = « Avec recalcul des cadences » (pRecCad).
     public async Task<IReadOnlyList<ResultatHypotheseAuto>> CreerHypothesesAutoAsync(CleDevis source, IReadOnlyList<HypotheseAuto> hypotheses,
-        CancellationToken ct = default)
+        bool recalculCadences = false, CancellationToken ct = default)
     {
         var resultats = new List<ResultatHypotheseAuto>();
         foreach (var h in hypotheses)
@@ -283,10 +319,11 @@ internal sealed class SaisieDevisService(
             CleDevis? creee = null;
             try
             {
-                var sh = await OuvrirAsync(source, ModeSaisie.Hypothese, ct);
+                var sh = await OuvrirAsync(source, ModeSaisie.Hypothese, ct: ct);
                 if (sh is null) erreurHypothese = $"devis {source.Libelle} introuvable";
                 else
                 {
+                    sh.RecalculCadencesHypotheses = recalculCadences;
                     erreurHypothese = sh.PreparerHypotheseAuto(h) ?? await EnregistrerAsync(sh, ct);
                     if (erreurHypothese is null) creee = sh.CleCreee;
                 }
@@ -448,9 +485,12 @@ internal sealed class SessionSaisieDevis
     private readonly Dictionary<ElementDevis, Dictionary<string, object>> colonnesVierges = [];
 
     public SessionSaisieDevis(CleDevis cle, EnteteComplement entete, DevisCharge charge, ReferentielDevis referentiel,
-        ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null, int? representantImpose = null)
+        ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null, int? representantImpose = null,
+        DestinationCopie? destination = null, bool autreTiers = false)
     {
         Cle = cle;
+        Destination = destination;
+        AutreTiersCopie = autreTiers;
         RepresentantImpose = representantImpose;
         Mode = mode;
         Entete = entete;
@@ -468,7 +508,8 @@ internal sealed class SessionSaisieDevis
         // Lot S5b : renouvellement : SPRNVL remet à blanc le représentant, sa commission et le fabricant, repris de la fiche
         if (mode is ModeSaisie.Copie or ModeSaisie.Creation or ModeSaisie.Renouvellement)
             EnteteDevis.DefautsCopie(sourceEnteteDevis, charge.DefautsClient, charge.Contacts, referentiel.Entete,
-                referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil, representantImpose).Appliquer(charge.Devis);
+                referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil, representantImpose,
+                autreTiers, destination?.DevisType == true).Appliquer(charge.Devis);
         origineEnteteDevis = EtatEntete.De(charge.Devis);
         // Récap (lot S3b-3) : nouvelle version, hypothèse, copie : PV remis et date du prix remis à zéro (SPCHVE, SPCHHY, SPCHCO)
         // Lot S5b : la réactualisation garde le prix remis (SPCHGD seul) ; le renouvellement le remet à zéro
@@ -605,7 +646,7 @@ internal sealed class SessionSaisieDevis
         get
         {
             var erreurs = new List<string>();
-            if (Cle.TypeCout != "C") return erreurs;
+            if (TypeCoutCible != "C") return erreurs;
             var e = EtatLivraison.De(Devis);
             if (e.Enlevement is not ("A" or "E")) { erreurs.Add("Enlèvement (E) ou à livrer (A) obligatoire (551)"); return erreurs; }
             if (e.Enlevement == "E") return erreurs;
@@ -703,7 +744,7 @@ internal sealed class SessionSaisieDevis
     public EtudeDevis? Etude => etudes.GetValueOrDefault(Devis.etude);
 
     public IReadOnlyList<string> ErreursEntete => EnteteDevis.Controler(EtatEntete.De(Devis), Devis.Quantite, Devis.typeProduit,
-        Cle.TypeCout == "T", referentiel.Entete, Charge.Adresses, Etude, Devis.Elements.Count, Devis.Categorie?.produit ?? "", ForcerElements,
+        TypeCoutCible == "T", referentiel.Entete, Charge.Adresses, Etude, Devis.Elements.Count, Devis.Categorie?.produit ?? "", ForcerElements,
         RepresentantImpose);
 
     // Commission du pied (DETCO) : recalculée comme FPIED quand le représentant ou son taux change (ICOEF du représentant)
@@ -716,13 +757,14 @@ internal sealed class SessionSaisieDevis
         }
     }
 
-    public decimal TauxCommissionPied => CommissionRecalculee || Mode == ModeSaisie.Creation
+    public decimal TauxCommissionPied => CommissionRecalculee || Mode is ModeSaisie.Creation or ModeSaisie.Copie
         ? EnteteDevis.TauxCommissionPied(
             referentiel.Entete.Representants.TryGetValue(Devis.representant?.Id ?? 0, out var rep) ? rep.Coefficient : 0, Devis.TauxCommRep)
         : Enregistre.Taux?.Commission ?? 0;
 
+    // Lot S5i : copie : taux de SPRECA pour le destinataire (fiche actuelle), comme une création
     private TauxPiedEnregistres? TauxPied =>
-        Mode == ModeSaisie.Creation ? TauxPiedCreation
+        Mode is ModeSaisie.Creation or ModeSaisie.Copie ? TauxPiedCreation
         : Enregistre.Taux is { } t && CommissionRecalculee ? t with { Commission = TauxCommissionPied } : Enregistre.Taux;
 
     // Lot S5f : méthodes B et C : commission recalculée par le pied (table TRP / TCM, ou F500F) écrite dans DETCO
@@ -742,7 +784,7 @@ internal sealed class SessionSaisieDevis
             var l = EtatLivraison.De(Devis);
             return CreationDevis.TauxPied(new ParametresTauxPied(p?.TauxFraisStockageParMois ?? 0, p?.TauxFraisFinanciersParMois ?? 0,
                     p?.MontantFraisDossier ?? 0, p?.TauxManutention ?? 0, p?.MajorationCR60 ?? 0, p?.MajorationCR90 ?? 0, p?.MajorationCR120 ?? 0),
-                TiersCreation, Cle.TypeCout == "T", Prospect != 0, l.Fractions, l.Espacement, l.Facturation, TauxCommissionPied);
+                TiersCreation, TypeCoutCible == "T", Prospect != 0, l.Fractions, l.Espacement, l.Facturation, TauxCommissionPied);
         }
     }
 
@@ -779,6 +821,8 @@ internal sealed class SessionSaisieDevis
     public int[] GachesHypotheses { get; } = new int[RecapDevis.NombreHypothesesAuto];
     public IReadOnlyList<string> ErreursHypotheses => RecapDevis.ControlerHypotheses(QuantitesHypotheses, GachesHypotheses);
     public IReadOnlyList<HypotheseAuto> HypothesesAuto => RecapDevis.HypothesesAuto(QuantitesHypotheses, GachesHypotheses);
+    // Lot S5g : « Avec recalcul des cadences » de la fenêtre DEV10022 (pRecCad → cRecCad, 'N' par défaut)
+    public bool RecalculCadencesHypotheses { get; set; }
 
     // SPCHHY avec HypoAuto = 'O' : quantité, % de gâche variable (s'il est saisi et si le devis en a une), puis calcul.
     // ÉCART : une livraison unique suit la nouvelle quantité ; plusieurs livraisons : répartition à refaire (572).
@@ -834,7 +878,7 @@ internal sealed class SessionSaisieDevis
         var p = r.Pied!;
         var pied = new EcriturePied(r.Pra, p.FraisGeneraux, p.FraisCommerciaux, p.Escompte, p.Ristourne, p.MajorationReglement,
             p.FraisFinanciers, p.FraisStockage, p.FraisAdministratifs, p.FraisManutention, p.PrixRevient, p.PvMiniUv, p.PvConseilleUv,
-            r.PoidsPapier);
+            r.PoidsPapier, p.MillePlus);
 
         var elements = Devis.Elements.Select(e =>
         {
@@ -925,7 +969,7 @@ internal sealed class SessionSaisieDevis
             Copies = sources.Where(x => Devis.Elements.Contains(x.Key))
                 .Select(x => new ElementCopie(x.Key.Id, x.Value) { Vierge = colonnesVierges.GetValueOrDefault(x.Key) ?? new Dictionary<string, object>() }).ToList(),
             ElementsSupprimes = Supprimes.Select(x => x.Id).ToList(),
-            TauxPied = Mode == ModeSaisie.Creation ? TauxPiedEcrits : null,    // lot S5a : taux du pied (SPRECA) du nouveau devis
+            TauxPied = Mode is ModeSaisie.Creation or ModeSaisie.Copie ? TauxPiedEcrits : null,    // lots S5a / S5i : taux de SPRECA
             Textes = textes,
             Frais = FraisModifies ? FraisAnnexes : null,
             CoefficientsPrix = CoefficientsModifies ? CoefficientsPrix : null,         // lot S5d
@@ -939,6 +983,12 @@ internal sealed class SessionSaisieDevis
 
     public CleDevis Cle { get; }
     public EnteteComplement Entete { get; }
+    // Lot S5i : copie : destination (clés du nouveau devis), autre tiers que celui du devis d'origine
+    public DestinationCopie? Destination { get; }
+    public bool AutreTiersCopie { get; }
+    public string TypeCoutCible => Destination?.TypeCout ?? Cle.TypeCout;
+    // Lot S5i (AB0019R2) : renouvellement : événements du dossier renouvelé
+    public IReadOnlyList<EvenementDossier> EvenementsDossier { get; init; } = [];
 
     // Compte du client du devis (« 411000 1234 » de l'en-tête) ; (0, 0) pour un prospect. Lot S5e (recherche des articles).
     public (int General, int Client) CompteClientDevis
@@ -1151,8 +1201,9 @@ internal sealed class SessionSaisieDevis
     // Une cadence saisie à la main sur une ligne de roulage est alors écrasée, comme dans DEV100.
     private void ReconstituerImpression()
     {
-        // Hypothèses automatiques : pas de recalcul des cadences (cRecCad de DEV100 non porté)
-        if (hypotheseAuto) { NoterImpression(); return; }
+        // Hypothèses automatiques (SPMODR) : cadences recalculées seulement si cRecCad = 'O' ; la gâche fixe est alors
+        // gardée (savntrg restaurée après CDET10 : mode hypothèse de ReconstituerGacheFixe). Lot S5g.
+        if (hypotheseAuto && !RecalculCadencesHypotheses) { NoterImpression(); return; }
         var entete = (Devis.Quantite, Devis.GacheVariable);
         var enteteChange = entete != enteteCadence;
         enteteCadence = entete;
@@ -1616,7 +1667,8 @@ internal sealed class SessionSaisieDevis
         Resultat = CalculDevis.Executer(Devis, referentiel, Charge.PerteBobine, Enregistre.Port, TauxPied, Taux,
             e => precalculsEntete || origineElements.TryGetValue(e, out var o) && o.PrecalculsAModifier(EtatElement.De(e)),
             BoiteSaisie,
-            Livraisons.Select(l => l.Port()).ToList(), Enregistre.PoidsPapier, LivraisonsModifiees);
+            Livraisons.Select(l => l.Port()).ToList(), Enregistre.PoidsPapier, LivraisonsModifiees,
+            cadencesFigees: hypotheseAuto && !RecalculCadencesHypotheses);     // lot S5h : TABMAC, cRecCad = 'N'
     }
 
     private (decimal Machine, decimal MainOeuvre) Taux(LigneFabrication l)

@@ -87,6 +87,26 @@
         {
             <p class="alerte-verrou" role="status">ℹ @s.RaisonNonEnregistrable.</p>
         }
+        @if (s.EvenementsDossier.Count > 0)
+        {
+            @* Lot S5i (AB0019R2) : événements du dossier de commande renouvelé *@
+            <details class="evenements-dossier">
+                <summary>📋 Événements du dossier @s.DossierPrecedent (@s.EvenementsDossier.Count)</summary>
+                <table class="grille">
+                    <thead><tr><th>Type</th><th>Date</th><th>Texte</th></tr></thead>
+                    <tbody>
+                        @foreach (var evenement in s.EvenementsDossier)
+                        {
+                            <tr>
+                                <td title="@evenement.Libelle"><b>@evenement.Type</b> @evenement.Libelle</td>
+                                <td>@(evenement.Date?.ToString("dd/MM/yyyy") ?? "")</td>
+                                <td>@evenement.Texte1<br />@evenement.Texte2</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        }
         @if (s.DetenteurVerrou is not null)
         {
             <p class="alerte-verrou" role="status">🔒 Ce devis est en cours de modification par <b>@s.DetenteurVerrou</b> : vous pouvez simuler, pas enregistrer.</p>
@@ -381,7 +401,7 @@
                     <legend>Client</legend>
                     @TexteEntete("Interlocuteur", en.Contact, oen.Contact, 39, v => s.Devis.ContactNom = v, "contacts-client")
                     @ChoixEntete("Adresse d'offre de prix", en.AdresseOffre.ToString(), oen.AdresseOffre.ToString(), AdressesOffre, AffecterAdresseOffre)
-                    @if (s.Cle.TypeCout != "T")
+                    @if (s.TypeCoutCible != "T")
                     {
                         @ChoixEntete("Représentant", en.Representant.ToString(), oen.Representant.ToString(), Representants, AffecterRepresentant)
                         @NombreEntete("Commission (%)", en.TauxCommission, oen.TauxCommission, v => s.Devis.TauxCommRep = v, AideCommission)
@@ -489,8 +509,8 @@
                                    @onchange="ev => SaisirHypothese(s.GachesHypotheses, rangHypothese, ev.Value)" />
                         </label>
                     }
-                    <label class="interrupteur" title="Reconstitution de la rubrique d'impression (TABMAC, CALCAD) : non portée, les cadences sont gardées">
-                        <input type="checkbox" disabled /> Avec recalcul des cadences (non porté)
+                    <label class="interrupteur" title="cRecCad de DEV100 : cadences des lignes d'impression recalculées pour chaque quantité (gâche fixe gardée) ; sinon cadences de l'hypothèse enregistrée">
+                        <input type="checkbox" checked="@s.RecalculCadencesHypotheses" @onchange="ev => s.RecalculCadencesHypotheses = ev.Value is true" /> Avec recalcul des cadences
                     </label>
                 </fieldset>
             </div>
@@ -796,6 +816,17 @@
     [SupplyParameterFromQuery(Name = "scat")] public string? SousCategorieUrl { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public string? DateUrl { get; set; }
     [SupplyParameterFromQuery(Name = "chef")] public string? CheminUrl { get; set; }
+    // Lot S5i : ?mode=copie&dest=C&gen=…&cli=… | dest=P&prosp=… | dest=T : destination de la copie (sinon même tiers)
+    [SupplyParameterFromQuery(Name = "dest")] public string? DestinationUrl { get; set; }
+
+    private DestinationCopie? DestinationDemande => ModeDemande != ModeSaisie.Copie ? null
+        : DestinationUrl?.Trim().ToUpperInvariant() switch
+        {
+            "C" => new DestinationCopie("C", GeneralUrl ?? 0, ClientUrl ?? 0, 0),
+            "P" => new DestinationCopie("C", 0, 0, ProspectUrl ?? 0),
+            "T" => new DestinationCopie("T", 0, 0, 0),
+            _ => null,
+        };
 
     private bool Creation => Numero == 0 && (CategorieUrl is not null || ModeleUrl is > 0);
 
@@ -834,7 +865,7 @@
         ModeSaisie.Renouvellement => $"Renouvellement du devis {Cle.Libelle}, dossier {s.DossierPrecedent} (n° attribué à l'enregistrement)",
         ModeSaisie.Reactualisation => $"Réactualisation du devis {Cle.Libelle}",
         ModeSaisie.NouvelleVersion => $"Nouvelle version {s.VersionPrevue} du devis {Numero:00000} (à créer)",
-        ModeSaisie.Copie => $"Copie du devis {Cle.Libelle} (n° attribué à l'enregistrement)",
+        ModeSaisie.Copie => $"Copie du devis {Cle.Libelle}{(s.AutreTiersCopie && s.Destination is { } dc ? " vers le " + dc.Libelle : "")} (n° attribué à l'enregistrement)",
         ModeSaisie.Hypothese => $"Nouvelle hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000} (à créer)",
         _ => $"Saisie du devis {Cle.Libelle}",
     };
@@ -867,7 +898,7 @@
         try
         {
             if (s is not null) await Saisie.LibererAsync(s);   // changement de devis sans quitter la page
-            s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande);
+            s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande);
             element = s?.Elements.FirstOrDefault();
             // Lot S5b : prix du jour, messages de la création depuis un modèle
             if (s is { PrixPapierActualises: > 0 })
@@ -1413,7 +1444,7 @@
             Notifications.Succes(ModificationEnPlace ? $"Devis {Cle.Libelle} enregistré." : $"Devis {c.Libelle} créé.");
             // F20 de DEV100 : hypothèses automatiques à partir de l'hypothèse qui vient d'être enregistrée
             if (auto.Count > 0)
-                foreach (var rh in await Saisie.CreerHypothesesAutoAsync(c, auto))
+                foreach (var rh in await Saisie.CreerHypothesesAutoAsync(c, auto, s.RecalculCadencesHypotheses))
                 {
                     if (rh.Erreur is null) Notifications.Succes($"Hypothèse {rh.Cle?.Libelle} créée (quantité {rh.Quantite:N0}).");
                     else Notifications.Erreur($"Hypothèse pour la quantité {rh.Quantite:N0} non créée : {rh.Erreur}");

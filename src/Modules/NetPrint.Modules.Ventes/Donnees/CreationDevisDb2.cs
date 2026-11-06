@@ -26,8 +26,9 @@ namespace NetPrint.Modules.Ventes.Donnees;
 //   devis type, comme getnum de AXISRV), version 0, hypothèse 1 ; en plus des remises à zéro de la version, FCHCO
 //   efface les honoraires (DENMHO, DETXHO, DEMTHO) et le dossier (DEDOSP, DECLEP). Livraisons (D50001) non recopiées
 //   (DEV100 les reconstruit) : ce sont celles saisies dans l'onglet Livraison (lot S3b-1b). Prospect : AX00F.DNBDEV + 1.
-//   ÉCARTS : DEV100 reprend le représentant, la monnaie, le contact par défaut et les règles de livraison du type de
-//   produit dans les fiches actuelles ; ici, ceux du devis d'origine sont conservés (même client).
+//   Lot S5i : destination (même tiers, autre client, prospect, devis type) : RCOUT de toutes les tables, RGEN / RCLI /
+//   RPROSP et monnaie (CMON, sinon SMON) de D5000F ; représentant, interlocuteur, conditions de livraison et taux du
+//   pied viennent de la saisie (fiche du destinataire, type de produit).
 // Non recopiés (rattachés au n° de devis, pas à la version) : échec D50006, documents D50008, tags D50010.
 // Nouvelle hypothèse (SPCHHY, lot S3b-3) : même version, n° = dernière hypothèse + 1, refusée si l'hypothèse 9 existe ou si le
 //   devis est en commande ; mêmes remises à zéro que la nouvelle version ; seules les tables avec RHYPO sont recopiées
@@ -108,7 +109,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
     // Le devis source doit être inchangé depuis l'ouverture (empreinte). La clé créée est renvoyée si tout est écrit.
     public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerAsync(int societe, CleDevis source, TypeCreation type,
         string profil, int prospect, string empreinteSource, EcritureDevis ecriture, CancellationToken ct = default,
-        DossierCommande? dossier = null)
+        DossierCommande? dossier = null, Moteur.DestinationCopie? destination = null)
     {
         await using var cnx = await OuvrirAsync(ct);
         var copie = type == TypeCreation.Copie;
@@ -124,9 +125,21 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 ["DEMON"] = await MonnaieAsync(cnx, societe, source),
             };
         }
+        // Lot S5i : copie vers une destination : clés du tiers (RCOUT de toutes les tables, RGEN, RCLI, RPROSP de D5000F) et
+        // monnaie (E1MON à blanc puis écran 0 : CMON du client, sinon SMON)
+        var typeCout = source.TypeCout;
+        if (copie && destination?.Normalisee() is { } dc)
+        {
+            typeCout = dc.TypeCout;
+            autresRemises = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["RGEN"] = dc.General, ["RCLI"] = dc.Client, ["RPROSP"] = dc.Prospect,
+                ["DEMON"] = await MonnaieTiersAsync(cnx, societe, dc.General, dc.Client),
+            };
+        }
         CleDevis cible;
         if (copie || renouvellement)
-            cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, source.TypeCout, ct), 0, 1, source.TypeCout);
+            cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, typeCout, ct), 0, 1, typeCout);
         else if (hypothese)
         {
             var n = await DerniereHypotheseAsync(cnx, societe, source) + 1;
@@ -230,6 +243,18 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         throw new InvalidOperationException("Impossible d'obtenir un n° de devis libre.");
     }
 
+    // Lot S5i : monnaie d'une copie : CMON du client (même à blanc), sinon (prospect, devis type) SMON de la société
+    private async Task<string> MonnaieTiersAsync(OdbcConnection cnx, int societe, int general, int client)
+    {
+        object? monnaie = null;
+        if (client != 0)
+            monnaie = await ScalaireAsync(cnx, null, $"SELECT CMON FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?", societe, general, client);
+        if (monnaie is null or DBNull)
+            monnaie = await ScalaireAsync(cnx, null, $"SELECT SMON FROM {Bib}.AA0007 WHERE RSOC = ?", societe);
+        var m = Convert.ToString(monnaie)?.Trim() ?? "";
+        return m == "" ? " " : m;
+    }
+
     // Lot S5b : monnaie du renouvellement (écran 0 de DEV100, E1MON à blanc) : client → CMON, sinon SMON de la société
     private async Task<string> MonnaieAsync(OdbcConnection cnx, int societe, CleDevis source)
     {
@@ -304,6 +329,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 {
                     switch (c)
                     {
+                        case "RCOUT": valeurs.Add(cible.TypeCout); return Marqueur(table, c);      // lot S5i
                         case "RDEV": valeurs.Add(cible.Numero); return Marqueur(table, c);
                         case "RVERS": valeurs.Add(cible.Version); return Marqueur(table, c);
                         case "RHYPO": valeurs.Add(cible.Hypothese); return Marqueur(table, c);

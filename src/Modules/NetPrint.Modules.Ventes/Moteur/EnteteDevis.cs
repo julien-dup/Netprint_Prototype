@@ -113,8 +113,11 @@ public static class EnteteDevis
 
     // Copie (SPCHCO puis écran 0 de DEV100) : représentant et commission, fabricant, interlocuteur, adresse d'offre et
     // quantité juste repris de la fiche client ou prospect. fabricantProfil : initiales du profil (AI00F) si SOP13 = 2 ou 3.
+    // Lot S5i : autreTiers (copie vers un autre client / prospect) : interlocuteur du devis source effacé (FCHCO) ;
+    // devisType : fabricant = initiales du profil (FCHCO, AI00F)
     public static EtatEntete DefautsCopie(EtatEntete e, DefautsEnteteClient c, IReadOnlyList<ContactClient> contacts,
-        ReferentielEntete r, string methode, string sop13, string? fabricantProfil, int? representantImpose = null)
+        ReferentielEntete r, string methode, string sop13, string? fabricantProfil, int? representantImpose = null,
+        bool autreTiers = false, bool devisType = false)
     {
         var representant = c.Representant;
         var taux = c.Prospect ? 0 : c.TauxCommission;
@@ -126,9 +129,9 @@ public static class EnteteDevis
             representant = ri;
             taux = r.Representants.TryGetValue(ri, out var imp) ? imp.TauxCommission : 0;
         }
-        var fabricant = sop13 is "2" or "3" ? (fabricantProfil ?? "").Trim() : c.Fabricant.Trim();
+        var fabricant = devisType || sop13 is "2" or "3" ? (fabricantProfil ?? "").Trim() : c.Fabricant.Trim();
         // Interlocuteur : celui du devis source (même client), remplacé par le premier contact « envoi d'offre par défaut »
-        var contact = e.Contact;
+        var contact = autreTiers || devisType ? "" : e.Contact;
         if (contacts.FirstOrDefault(x => x.OffreParDefaut) is { } defaut) contact = defaut.Nom;
         return e with
         {

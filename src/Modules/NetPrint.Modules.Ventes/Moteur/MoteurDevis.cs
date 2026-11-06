@@ -38,6 +38,9 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
 
     private bool Protegee(LigneFabrication l, char boite) => BoiteSaisie?.Invoke(l, boite) == true;
 
+    // Lot S5h : hypothèse automatique sans recalcul des cadences (cRecCad = 'N') : tableaux de cadence ignorés (TABMAC)
+    public bool CadencesFigees { get; init; }
+
     private void Anomalie(string message)
     {
         if (_dejaNotees.Add(message)) _anomalies.Add(message);
@@ -170,16 +173,8 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         foreach (var item in elmt.LignesImpression.OfType<LigneFabricationOperation>()
                      .Where(l => l.regle != null && l.operationMachine != null && Array.IndexOf(RegleCalcul.ReglesDeRoulage, l.regle.Id) >= 0))
         {
+            // CALCAD ; lot S5h : le tableau CAD de la section est lu par TABMAC à la valorisation (TraitementTableaux)
             item.Cadence = ImpressionDevis.CadenceRoulage(elmt, item, quantites, reductions);
-
-            // Tableau CAD de la section
-            var tableaux = referentiel.GetTableauCalcul(item.regle.Id, string.Concat(item.operationMachine.section.Id, "CAD"));
-            if (tableaux == null) continue;
-            foreach (var tabc in tableaux)
-            {
-                var rest = Lire(tabc, elmt, null);
-                if (rest > 0.0M) item.Cadence = rest;
-            }
         }
     }
 
@@ -241,24 +236,50 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         return v ?? 0;
     }
 
-    // ---------- TraitementTableaux ----------
+    // ---------- TraitementTableaux (lot S5h : TABMAC de DEV100, voir TableauxMachine) ----------
     public void TraitementTableaux(ElementDevis elmt, LigneFabrication ligne, RubriqueChoisie? rubc)
     {
-        var tableaux = referentiel.GetTableauCalcul(ligne.regle.Id, ligne.GetReference());
-        if (tableaux == null) return;
-        foreach (var tabc in tableaux)
+        var regle = ligne.regle.Id;
+        var reference = ligne.GetReference();
+        var v = new ValeursTableau
         {
-            var rest = Lire(tabc, elmt, rubc);
-            if (rest == -1.0M) continue;
-            switch (tabc.TypeResultat)
-            {
-                case "N" when !Protegee(ligne, 'N'): ligne.Nombre = rest; break;
-                case "T" when !Protegee(ligne, 'T'): ligne.TempsUnitaire = rest; break;
-                case "C" when !Protegee(ligne, 'C'): ligne.Cadence = rest; break;
-                case "Q" when !Protegee(ligne, 'Q'): ligne.Quantite = rest; break;
-                case "D" when !Protegee(ligne, 'D'): ligne.Diviseur = rest; break;
-            }
+            Cadence = ligne.Cadence, Quantite = ligne.Quantite, Temps = ligne.TempsUnitaire, Nombre = ligne.Nombre, Diviseur = ligne.Diviseur,
+            PrixFixe = ligne switch { LigneFabricationMatiere m => m.PrixAchat, LigneFabricationSousTraitance s => s.PrixFixe, _ => 0 },
+            PrixProportionnel = ligne is LigneFabricationSousTraitance st ? st.PrixProp : 0,
+        };
+        // Cadence inchangée depuis les tableaux du calcul précédent : on repart de celle d'avant les tableaux
+        if (ligne.CadenceApresTableaux == ligne.Cadence && ligne.CadenceAvantTableaux is { } avant) v.Cadence = avant;
+        var avantTableaux = v.Cadence;
+        var prixFixe = v.PrixFixe;
+        var prixProportionnel = v.PrixProportionnel;
+
+        void LireTableau(TableauCalcul t) => TableauxMachine.Lire(t, t.Special ? 0 : Critere(t.critereX, elmt, rubc),
+            Critere(t.critereY, elmt, rubc), v, CadencesFigees);
+        var tableaux = referentiel.TableauxCalculDe(regle, reference);
+        if (tableaux.Count > 0)
+            foreach (var t in tableaux) LireTableau(t);
+        else if ((ligne.regle.TypeLigne ?? "").Trim() == "O" && reference.Length == 6)
+        {
+            var section = reference[..3];
+            TableauxMachine.Enchainer(code => referentiel.PremierTableauCalcul(regle, section + code), LireTableau, v, CadencesFigees);
+            var generique = referentiel.PremierTableauCalcul(regle, "***" + reference[3..])
+                ?? referentiel.PremierTableauCalcul(regle, section + "***");
+            if (generique is not null) LireTableau(generique);
         }
+
+        if (!Protegee(ligne, 'N')) ligne.Nombre = v.Nombre;
+        if (!Protegee(ligne, 'T')) ligne.TempsUnitaire = v.Temps;
+        if (!Protegee(ligne, 'C')) ligne.Cadence = v.Cadence;
+        if (!Protegee(ligne, 'Q')) ligne.Quantite = v.Quantite;
+        if (!Protegee(ligne, 'D')) ligne.Diviseur = v.Diviseur;
+        if (ligne is LigneFabricationMatiere lm && v.PrixFixe != prixFixe) lm.PrixAchat = v.PrixFixe;
+        if (ligne is LigneFabricationSousTraitance ls)
+        {
+            if (v.PrixFixe != prixFixe) ls.PrixFixe = v.PrixFixe;
+            if (v.PrixProportionnel != prixProportionnel) ls.PrixProp = v.PrixProportionnel;
+        }
+        ligne.CadenceAvantTableaux = avantTableaux;
+        ligne.CadenceApresTableaux = ligne.Cadence;
     }
 
     // ---------- TraitementTableauxGache ----------

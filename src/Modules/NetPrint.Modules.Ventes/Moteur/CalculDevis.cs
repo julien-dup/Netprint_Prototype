@@ -29,9 +29,11 @@ public static class CalculDevis
     public static ResultatCalculDevis Executer(Devis devis, ReferentielDevis referentiel, decimal perteBobine,
         decimal port, TauxPiedEnregistres? taux, TauxOperation tauxOperation,
         Func<ElementDevis, bool>? precalculsForces = null, Func<LigneFabrication, char, bool>? boiteSaisie = null,
-        IReadOnlyList<LivraisonPort>? livraisons = null, decimal poidsEnregistre = 0, bool livraisonsModifiees = false)
+        IReadOnlyList<LivraisonPort>? livraisons = null, decimal poidsEnregistre = 0, bool livraisonsModifiees = false,
+        bool cadencesFigees = false)
     {
-        var moteur = new MoteurDevis(referentiel, perteBobine) { PrecalculsForces = precalculsForces, BoiteSaisie = boiteSaisie };
+        var moteur = new MoteurDevis(referentiel, perteBobine)
+            { PrecalculsForces = precalculsForces, BoiteSaisie = boiteSaisie, CadencesFigees = cadencesFigees };
         var anomalies = new List<string>();
         var elements = MoteurDevis.TousLesElements(devis).ToList();
 

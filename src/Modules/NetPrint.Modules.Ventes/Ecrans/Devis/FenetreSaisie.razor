@@ -62,6 +62,36 @@
                     </div>
                 }
             </div>
+            @if (choix == "copier")
+            {
+                @* Lot S5i : destination de la copie (SPCHCO : CDESTI) *@
+                <fieldset class="destination-copie">
+                    <legend>Destination de la copie</legend>
+                    <div class="ligne-champs">
+                        <label><input type="radio" name="destination-copie" checked="@(destination == "meme")" @onchange='() => destination = "meme"' /> Même @(Ligne.Cle.TypeCout == "T" ? "devis type" : "client / prospect")</label>
+                        <label><input type="radio" name="destination-copie" checked="@(destination == "client")" @onchange='() => destination = "client"' /> Autre client</label>
+                        <label><input type="radio" name="destination-copie" checked="@(destination == "prospect")" @onchange='() => destination = "prospect"' /> Prospect</label>
+                        <label><input type="radio" name="destination-copie" checked="@(destination == "type")" @onchange='() => destination = "type"' /> Devis type</label>
+                    </div>
+                    @if (destination == "client")
+                    {
+                        <div class="ligne-champs">
+                            <span>Client</span>
+                            <input type="number" class="num6" @bind="generalCopie" aria-label="Compte général" />
+                            <input type="number" class="num7" @bind="clientCopie" aria-label="Compte client" />
+                            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client" OnChoix="ChoisirClientCopie" />
+                        </div>
+                    }
+                    @if (destination == "prospect")
+                    {
+                        <div class="ligne-champs">
+                            <span>Prospect</span>
+                            <input type="number" class="num7" @bind="prospectCopie" aria-label="N° de prospect" />
+                            <BoutonRecherche Liste="ListeChoix.Prospect" Titre="Rechercher le prospect" OnChoix="ChoisirProspectCopie" />
+                        </div>
+                    }
+                </fieldset>
+            }
         </div>
         <div class="pied-fenetre">
             <span class="aide">Double-clic sur une carte = Valider · flèches = changer d'action · rien n'est créé avant l'enregistrement de la saisie</span>
@@ -89,7 +119,7 @@
         new("hypothese", "🔀", "Nouvelle hypothèse",
             l => $"Saisir une nouvelle hypothèse (par exemple une autre quantité) de la version {l.Cle.Version} du devis n° {l.Cle.Numero:00000} à partir de celle-ci ; elle est créée à l'enregistrement (n° = dernière hypothèse + 1, 9 au plus). Le PV remis est à ressaisir."),
         new("copier", "⧉", "Copier",
-            l => $"Saisir un nouveau devis (nouveau n°, version 0) à partir du devis {l.Numero}, pour le même client ; il est créé à l'enregistrement. Les livraisons ne sont pas recopiées : elles se saisiront dans l'onglet Livraison (à venir). Le devis d'origine n'est pas modifié."),
+            l => $"Saisir un nouveau devis (nouveau n°, version 0) à partir du devis {l.Numero}, pour le même client ou une autre destination (client, prospect, devis type) : représentant, interlocuteur, monnaie, adresses et conditions de livraison repris de la destination, livraisons à saisir. Créé à l'enregistrement ; le devis d'origine n'est pas modifié."),
         // Glossaire DEV100 : renouvellement = nouveau devis à partir d'un devis déjà commandé (ou d'un modèle) ;
         // réactualisation = mise à jour du devis avec les tarifs et cadences du jour.
         // Lot S5b : SPRNVL (option RN) et option 7 de DEV100
@@ -105,6 +135,35 @@
 
     private ElementReference cartes;
     private string? choix = "modifier";
+    // Lot S5i : destination de la copie
+    private string destination = "meme";
+    private int? generalCopie, clientCopie, prospectCopie;
+
+    private void ChoisirClientCopie(LigneChoix l)
+    {
+        generalCopie = int.TryParse(l.Codes[0], out var g) ? g : null;
+        clientCopie = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var c) ? c : null;
+    }
+
+    private void ChoisirProspectCopie(LigneChoix l) => prospectCopie = int.TryParse(l.Code, out var p) ? p : null;
+
+    // Paramètres de l'URL de la saisie ; null (avec un message) si la destination est incomplète
+    private string? ParametresCopie()
+    {
+        switch (destination)
+        {
+            case "client" when generalCopie is not > 0 || clientCopie is not > 0:
+                Notifications.Erreur("Copie vers un autre client : compte général et compte client obligatoires.");
+                return null;
+            case "client": return $"&dest=C&gen={generalCopie}&cli={clientCopie}";
+            case "prospect" when prospectCopie is not > 0:
+                Notifications.Erreur("Copie vers un prospect : n° de prospect obligatoire.");
+                return null;
+            case "prospect": return $"&dest=P&prosp={prospectCopie}";
+            case "type": return "&dest=T";
+            default: return "";
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
     {
@@ -125,7 +184,9 @@
             // Lot S4b : saisie PROVISOIRE de la nouvelle version ou de la copie ; rien n'est créé avant « Créer » dans la
             // saisie (comme DEV100 : n° provisoire, écriture à la sauvegarde)
             var c = Ligne.Cle;
-            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode={(action.Code == "copier" ? "copie" : action.Code)}");
+            var parametres = action.Code == "copier" ? ParametresCopie() : "";
+            if (parametres is null) return;
+            Navigation.NavigateTo($"ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/saisie?mode={(action.Code == "copier" ? "copie" : action.Code)}{parametres}");
             return;
         }
         if (action.Code == "renouveler")

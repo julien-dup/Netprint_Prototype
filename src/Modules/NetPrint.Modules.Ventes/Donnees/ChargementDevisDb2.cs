@@ -222,6 +222,55 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     private static string Cle2(string code) => code.Trim() == "" ? " " : code.Trim().ToUpperInvariant();
 
     // Initiales du profil utilisateur (AI00F, clé RPRF) : fabricant d'une copie si SOP13 = 2 ou 3 (lot S3b-2)
+    // Lot S5i : copie vers un autre tiers (devis déjà modifié : clés, type) : interlocuteurs, valeurs de la fiche
+    // (AA0003 : CREPRE, CTXCO, CINAT, CDOPT4 ; AX00F : DREPR, DINAT) et adresses du destinataire
+    public (List<ContactClient> Contacts, DefautsEnteteClient Defauts, AdressesClient Adresses) LireTiers(int societe, CleDevis cle, Devis devis)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        var defauts = DefautsEnteteClient.Vide;
+        if (cle.TypeCout != "T" && devis.ClientId != 0)
+        {
+            using var read = Lire(cnx, $"SELECT CREPRE, CTXCO, trim(CINAT), trim(CDOPT4) FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+                societe, devis.CollectifClient, devis.ClientId);
+            if (read.Read()) defauts = new DefautsEnteteClient(false, read.GetInt32(0), read.GetDecimal(1), read.GetString(2), read.GetString(3));
+        }
+        else if (cle.TypeCout != "T" && devis.ProspectId != 0)
+        {
+            using var read = Lire(cnx, $"SELECT DREPR, trim(DINAT) FROM {Bib}.AX00F WHERE RSOC = ? AND RPROSP = ?", societe, devis.ProspectId);
+            if (read.Read()) defauts = new DefautsEnteteClient(true, read.GetInt32(0), 0, read.GetString(1), "");
+        }
+        return (LireContacts(cnx, societe, cle, devis), defauts, LireAdresses(cnx, societe, cle, devis));
+    }
+
+    // Lot S5i (AB0019R2) : événements du dossier de commande (AB0019) dont le type est affiché au renouvellement
+    // (DOS030L1 : TEAPRE = 'O'), par type puis n° de ligne ; liste vide si les tables sont absentes
+    public List<EvenementDossier> LireEvenementsDossier(int societe, int dossier, string cleDossier)
+    {
+        var liste = new List<EvenementDossier>();
+        try
+        {
+            using var cnx = BaseDb2.Connexion(config);
+            cnx.Open();
+            using var read = Lire(cnx, $"""
+                SELECT trim(a.FATE), trim(t.TELIB), a.FADATE, trim(a.FATXT1), trim(a.FATXT2)
+                FROM {Bib}.AB0019 a
+                JOIN {Bib}.DOS030 t ON t.RSOC = a.RSOC AND RTRIM(t.TETYPE) = RTRIM(a.FATE) AND t.TEAPRE = 'O'
+                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.FADCLE = ?
+                ORDER BY t.TETYPE, a.FALIG
+                """, societe, dossier, cleDossier.Trim() == "" ? " " : cleDossier.Trim());
+            while (read.Read())
+            {
+                var d = read.GetInt32(2);
+                DateTime? date = d > 19000101 && DateTime.TryParseExact(d.ToString(CultureInfo.InvariantCulture), "yyyyMMdd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var j) ? j : null;
+                liste.Add(new EvenementDossier(read.GetString(0), read.GetString(1), date, read.GetString(3), read.GetString(4)));
+            }
+        }
+        catch (OdbcException) { }
+        return liste;
+    }
+
     public string? InitialesProfil(string profil)
     {
         using var cnx = BaseDb2.Connexion(config);

@@ -40,6 +40,10 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public decimal Cadence { get; set; }
         public decimal Quantite { get; set; }
         public decimal Diviseur { get; set; }
+        // AJOUT lot S5h (TABMAC) : cadence avant / après les tableaux du dernier calcul (non enregistrées) : les
+        // réductions repartent de la cadence d'avant tableaux si rien d'autre ne l'a changée (pas de cumul)
+        public decimal? CadenceAvantTableaux { get; set; }
+        public decimal? CadenceApresTableaux { get; set; }
 
         public int ReponseNombre { get; set; }
         public int ReponseTemps { get; set; }

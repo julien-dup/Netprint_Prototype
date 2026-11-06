@@ -823,9 +823,11 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     private void ChargerTableauxCalcul(OdbcConnection cnx, ReferentielDevis r)
     {
         using var read = Lire(cnx, $"""
-            SELECT RREF, RREGLE, TMCRIX, TMCRIY, TMRCHX, TMRCHY, TMRESU, TMABS, TMORD, TMRES, TMSPEC, TMRESP
+            SELECT RREF, RREGLE, TMCRIX, TMCRIY, TMRCHX, TMRCHY, TMRESU, TMABS, TMORD, TMRES, TMSPEC, TMRESP,
+                   TMCAD, TMQTE, TMTPS, TMNBR, TMDIV, TMSEQ
             FROM {Bib}.h000f
             WHERE rsoc = ?
+            ORDER BY RREF, RREGLE, TMSEQ
             """, r.Societe);
         var liste = new List<TableauCalcul>();
         while (read.Read())
@@ -841,6 +843,13 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tab.TypeResultat = read.GetString(6);
             tab.Special = read.GetString(10) == "O";
             tab.Proportionnel = read.GetString(11) == "O";
+            // Lot S5h : tableau spécial et séquence (TABMAC)
+            tab.ResultatCadence = read.GetString(12) == "O";
+            tab.ResultatQuantite = read.GetString(13) == "O";
+            tab.ResultatTemps = read.GetString(14) == "O";
+            tab.ResultatNombre = read.GetString(15) == "O";
+            tab.ResultatDiviseur = read.GetString(16) == "O";
+            tab.Sequence = read.GetInt32(17);
             var abs = read.GetString(7);
             var ord = read.GetString(8);
             var res = read.GetString(9);
