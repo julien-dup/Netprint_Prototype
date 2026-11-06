@@ -63,13 +63,15 @@ public sealed record TiersCreation(
 
 // Écran 0 de la création : type de devis (C client ou prospect, T devis type), tiers, catégorie, sous-catégorie, date ;
 // lot S5b : n° de la fiche modèle (0 = devis vierge ; catégorie et sous-catégorie prises dans le modèle)
+// Lot S5c : chemin de façonnage (EECHEF → DECHEF, contrôle 78 sur DEV066E)
 public sealed record DemandeCreation(string TypeCout, int General, int Client, int Prospect, string Categorie, string SousCategorie, DateTime Date,
-    int Modele = 0);
+    int Modele = 0, string CheminFaconnage = "");
 
 // Lectures de l'écran 0 : null = non trouvé
 public sealed record DonneesCreation(
     string TypeCout, int General, int Client, int Prospect, TiersCreation? Tiers, string MonnaieSociete,
-    string? TypeProduit, string LibelleCategorie, string? LibelleSousCategorie, DefautsTypeProduit? Defauts)
+    string? TypeProduit, string LibelleCategorie, string? LibelleSousCategorie, DefautsTypeProduit? Defauts,
+    bool CheminInconnu = false)
 {
     public bool DevisType => TypeCout == "T";
     public bool EstProspect => !DevisType && Client == 0 && Prospect != 0;
@@ -109,6 +111,7 @@ public static class CreationDevis
         }
         if (d.TypeProduit is null) erreurs.Add("Catégorie inexistante (5)");
         else if (d.LibelleSousCategorie is null) erreurs.Add("Sous-catégorie inexistante (6)");
+        else if (d.CheminInconnu) erreurs.Add("Chemin de façonnage inexistant (78)");
         else if (d.Defauts is null) erreurs.Add("Paramètres du type de produit non trouvés (46)");
         return (erreurs, avertissements);
     }

@@ -254,15 +254,21 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
     {
         var b = Bib;
         var texte = new StringBuilder();
-        foreach (var sql in new[]
+        object[] cleDevis = Cle(societe, cle);
+        object[] version = [societe, cle.TypeCout, cle.Numero, cle.Version];
+        // Lot S5c : textes libres (D50004 devis, D60004 éléments) et frais annexes (D50005, par version) dans l'empreinte
+        foreach (var (sql, parametres) in new (string, object[])[]
                  {
-                     $"SELECT {ColonnesEntete} FROM {b}.D5000F WHERE {CleDevisSql}",
-                     $"SELECT {ColonnesElement} FROM {b}.D60001 WHERE {CleDevisSql} ORDER BY RELMT",
-                     $"SELECT {ColonnesLigne} FROM {b}.D60002 WHERE {CleDevisSql} ORDER BY RELMT, DDLIG",
-                     $"SELECT {ColonnesLivraison} FROM {b}.D50001 a WHERE {CleDevisSql} ORDER BY RRN(a)",
+                     ($"SELECT {ColonnesEntete} FROM {b}.D5000F WHERE {CleDevisSql}", cleDevis),
+                     ($"SELECT {ColonnesElement} FROM {b}.D60001 WHERE {CleDevisSql} ORDER BY RELMT", cleDevis),
+                     ($"SELECT {ColonnesLigne} FROM {b}.D60002 WHERE {CleDevisSql} ORDER BY RELMT, DDLIG", cleDevis),
+                     ($"SELECT {ColonnesLivraison} FROM {b}.D50001 a WHERE {CleDevisSql} ORDER BY RRN(a)", cleDevis),
+                     ($"SELECT F14LIG, F14TXT, F14DB FROM {b}.D50004 WHERE {CleDevisSql} ORDER BY F14LIG", cleDevis),
+                     ($"SELECT RELMT, F24LIG, F24TXT, F24DB FROM {b}.D60004 WHERE {CleDevisSql} ORDER BY RELMT, F24LIG", cleDevis),
+                     ($"SELECT F15LIG, F15ART, F15DES, F15QTE, F15PRU, F15PMA, F15PVT FROM {b}.D50005 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? ORDER BY F15LIG", version),
                  })
         {
-            await using var cmd = Commande(cnx, tx, sql, Cle(societe, cle));
+            await using var cmd = Commande(cnx, tx, sql, parametres);
             await using var rd = await cmd.ExecuteReaderAsync(ct);
             while (await rd.ReadAsync(ct))
             {
@@ -349,7 +355,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                     UPDATE {b}.D5000F SET DEDES1 = ?, DEDES2 = ?, DEDDEM = ?, DEOPT1 = ?, DEOPT3 = ?, DEETUD = ?, DECONT = ?, DENORM = ?,
                            DERFIM = ?, DENAEO = ?, DEREPR = ?, DETXRP = ?, DETCO = ?, DEINAT = ?, DELRFF = ?, DEHAFF = ?, DE3CFF = ?,
                            DECODH = ?, DELRFA = ?, DEHAFA = ?, DENCAH = ?, DENCAR = ?, DELIPC = ?, DEPPLI = ?, DEPLI = ?,
-                           DECAGL = ?, DECAGD = ?, DECADL = ?, DECADD = ?, DETXGA = ?
+                           DECAGL = ?, DECAGD = ?, DECADL = ?, DECADD = ?, DETXGA = ?, DEOPT4 = ?
                     WHERE {CleDevisSql}
                     """,
                     [Zone(v.Designation1, 40), Zone(v.Designation2, 40), v.DateDemande, Zone(v.QuantiteJuste, 1), Zone(v.SensEnroulement, 1),
@@ -357,7 +363,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      v.TauxCommission, ed.TauxCommissionPied, Zone(v.Fabricant, 3), v.LargeurFini, v.HauteurFini, v.Cote3,
                      Zone(v.CodeHauteur, 1), v.LargeurOuvert, v.HauteurOuvert, v.Cahiers, v.Carbones, v.LiassesParCarnet,
                      Zone(v.TypePli, 1), v.NbPli, v.CarollGauche, Zone(v.CarollGaucheOn, 1), v.CarollDroite, Zone(v.CarollDroiteOn, 1),
-                     v.Gache, .. devis], ct))
+                     v.Gache, Zone(v.Enseigne, 1), .. devis], ct))
                 return false;
         }
 

@@ -207,8 +207,15 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    societe, Cle2(d.Categorie), Cle2(d.SousCategorie)))
             if (read.Read()) libelleSousCategorie = read.GetString(0).Trim();
         var defauts = typeProduit is null ? null : LireDefautsTypeProduit(cnx, societe, typeProduit == "" ? " " : typeProduit, d.Categorie);
+        // Lot S5c : chemin de façonnage (SPCAT : DEV066E, clé RSOC + CFCHEM), contrôlé s'il est saisi
+        var cheminInconnu = false;
+        if (d.CheminFaconnage.Trim() != "")
+        {
+            using var read = Lire(cnx, $"SELECT 1 FROM {b}.DEV066E WHERE RSOC = ? AND CFCHEM = ?", societe, d.CheminFaconnage.Trim().ToUpperInvariant());
+            cheminInconnu = !read.Read();
+        }
         return new DonneesCreation(d.TypeCout, d.General, d.Client, d.Prospect, tiers, monnaie, typeProduit, libelleCategorie,
-            libelleSousCategorie, defauts);
+            libelleSousCategorie, defauts, cheminInconnu);
     }
 
     private static string Cle2(string code) => code.Trim() == "" ? " " : code.Trim().ToUpperInvariant();

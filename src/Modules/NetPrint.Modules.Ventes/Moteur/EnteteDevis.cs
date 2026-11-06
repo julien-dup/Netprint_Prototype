@@ -17,6 +17,9 @@ public sealed record RepresentantDevis(int Id, string Nom, decimal TauxCommissio
 public sealed record ReferentielEntete(IReadOnlyDictionary<int, RepresentantDevis> Representants,
     IReadOnlyDictionary<string, string> Fabricants, IReadOnlyDictionary<string, string> Normes)
 {
+    // Lot S5c : enseignes (PRT320F) si la société est gérée par enseigne (AA0007.SOP03 = O, *IN49) ; null sinon
+    public IReadOnlyDictionary<string, string>? Enseignes { get; init; }
+
     public static readonly ReferentielEntete Vide = new(new Dictionary<int, RepresentantDevis>(),
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 }
@@ -43,7 +46,7 @@ public sealed record EtatEntete(
     string Fabricant, decimal LargeurFini, decimal HauteurFini, decimal Cote3, string CodeHauteur,
     decimal LargeurOuvert, decimal HauteurOuvert, int Cahiers, int Carbones, int LiassesParCarnet,
     string TypePli, decimal NbPli, int CarollGauche, string CarollGaucheOn, int CarollDroite, string CarollDroiteOn,
-    int Gache, string SensEnroulement)
+    int Gache, string SensEnroulement, string Enseigne = "")
 {
     private static string S(string? v) => (v ?? "").Trim();
 
@@ -54,7 +57,7 @@ public sealed record EtatEntete(
         S(d.CodeHauteur).ToUpperInvariant(), d.formatOuvert?.Largeur ?? 0, d.formatOuvert?.Hauteur ?? 0,
         d.NombreCahiers, d.NombreCarbones, d.LiasseParCarnet, S(d.TypePli).ToUpperInvariant(), d.NbPli,
         d.CarollGauche, S(d.CarollGaucheDT).ToUpperInvariant(), d.CarollDroite, S(d.CarollDroiteDT).ToUpperInvariant(),
-        d.GacheVariable, S(d.sensEnroulement));
+        d.GacheVariable, S(d.sensEnroulement), S(d.Option4).ToUpperInvariant());
 
     public void Appliquer(Devis d)
     {
@@ -78,6 +81,7 @@ public sealed record EtatEntete(
         d.TypePli = TypePli; d.NbPli = NbPli;
         d.CarollGauche = CarollGauche; d.CarollGaucheDT = CarollGaucheOn; d.CarollDroite = CarollDroite; d.CarollDroiteDT = CarollDroiteOn;
         d.GacheVariable = Gache; d.sensEnroulement = SensEnroulement;
+        d.Option4 = Enseigne;
     }
 
     // Nombre de zones différentes (compteur de modifications de la page)
@@ -110,12 +114,18 @@ public static class EnteteDevis
     // Copie (SPCHCO puis écran 0 de DEV100) : représentant et commission, fabricant, interlocuteur, adresse d'offre et
     // quantité juste repris de la fiche client ou prospect. fabricantProfil : initiales du profil (AI00F) si SOP13 = 2 ou 3.
     public static EtatEntete DefautsCopie(EtatEntete e, DefautsEnteteClient c, IReadOnlyList<ContactClient> contacts,
-        ReferentielEntete r, string methode, string sop13, string? fabricantProfil)
+        ReferentielEntete r, string methode, string sop13, string? fabricantProfil, int? representantImpose = null)
     {
         var representant = c.Representant;
         var taux = c.Prospect ? 0 : c.TauxCommission;
         // Méthode A ou F et commission nulle : taux du représentant (ITXCOM)
         if (methode is "A" or "F" && taux == 0 && r.Representants.TryGetValue(representant, out var rep)) taux = rep.TauxCommission;
+        // Lot S5c : profil limité à son représentant (B000F.ILIMIT = O) : il remplace celui de la fiche, avec son taux (ITXCOM)
+        if (representantImpose is { } ri && ri != representant)
+        {
+            representant = ri;
+            taux = r.Representants.TryGetValue(ri, out var imp) ? imp.TauxCommission : 0;
+        }
         var fabricant = sop13 is "2" or "3" ? (fabricantProfil ?? "").Trim() : c.Fabricant.Trim();
         // Interlocuteur : celui du devis source (même client), remplacé par le premier contact « envoi d'offre par défaut »
         var contact = e.Contact;
@@ -130,7 +140,8 @@ public static class EnteteDevis
     // Contrôles de l'écran 1 de DEV100, dans son ordre (n° d'anomalie entre parenthèses)
     // etude : état de l'étude saisie (null = inconnue) ; elements : nombre d'éléments saisis (CTR)
     public static List<string> Controler(EtatEntete e, int quantite, TypeProduit? tp, bool devisType, ReferentielEntete r,
-        AdressesClient adresses, EtudeDevis? etude, int elements, string typeProduit, bool forcerElements)
+        AdressesClient adresses, EtudeDevis? etude, int elements, string typeProduit, bool forcerElements,
+        int? representantImpose = null)
     {
         var erreurs = new List<string>();
         if (quantite <= 0) erreurs.Add("Quantité devisée obligatoire (528)");
@@ -144,6 +155,8 @@ public static class EnteteDevis
         {
             if (e.Representant == 0 && e.TauxCommission != 0) erreurs.Add("Représentant obligatoire avec un taux de commission (535)");
             else if (!r.Representants.ContainsKey(e.Representant)) erreurs.Add($"Représentant {e.Representant} inconnu ou inactif (1085)");
+            // Lot S5c : profil limité à son représentant
+            if (representantImpose is { } ri && e.Representant != ri) erreurs.Add($"Votre profil ne peut faire des devis que pour le représentant {ri}");
         }
         if (!r.Fabricants.ContainsKey(e.Fabricant)) erreurs.Add(e.Fabricant == "" ? "Fabricant obligatoire (520)" : $"Fabricant {e.Fabricant} inconnu (520)");
         if (e.LargeurFini == 0) erreurs.Add("Largeur du format fini obligatoire (525)");
@@ -172,6 +185,8 @@ public static class EnteteDevis
         if (e.SensEnroulement != "" && (e.SensEnroulement.Length != 1 || e.SensEnroulement[0] is < '1' or > '8'))
             erreurs.Add("Sens d'enroulement : 1 à 8 (071)");
         if (e.AdresseOffre != 0 && adresses.DuCarnet(e.AdresseOffre) is null) erreurs.Add($"Adresse d'offre n° {e.AdresseOffre} inconnue (0007)");
+        // Lot S5c : enseigne (écran 2, *IN49) contrôlée dans PRT320F si elle est renseignée
+        if (r.Enseignes is { } ens && e.Enseigne != "" && !ens.ContainsKey(e.Enseigne)) erreurs.Add($"Enseigne {e.Enseigne} inexistante (1450)");
 
         // Contrôle de groupe de l'écran 4 : nombre d'éléments saisis = cahiers + carbones (× liasses par carnet) ; F19 le force
         if (!forcerElements && tp?.SansControleElements != true)

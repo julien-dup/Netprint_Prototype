@@ -385,6 +385,10 @@
                         @NombreEntete("Commission (%)", en.TauxCommission, oen.TauxCommission, v => s.Devis.TauxCommRep = v, AideCommission)
                     }
                     @ChoixEntete("Fabricant", en.Fabricant, oen.Fabricant, Fabricants, v => s.Devis.InitialeAgentTech = v)
+                    @if (s.ReferentielEntete.Enseignes is not null)
+                    {
+                        @ChoixEntete("Enseigne", en.Enseigne, oen.Enseigne, Enseignes, v => s.Devis.Option4 = v)
+                    }
                     @ChoixEntete("Norme", en.Norme, oen.Norme, Normes, AffecterNorme)
                 </fieldset>
                 <fieldset class="resultats-element">
@@ -762,13 +766,14 @@
     [SupplyParameterFromQuery(Name = "cat")] public string? CategorieUrl { get; set; }
     [SupplyParameterFromQuery(Name = "scat")] public string? SousCategorieUrl { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public string? DateUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "chef")] public string? CheminUrl { get; set; }
 
     private bool Creation => Numero == 0 && (CategorieUrl is not null || ModeleUrl is > 0);
 
     private DemandeCreation Demande => new(TypeUrl?.Trim().ToUpperInvariant() == "T" ? "T" : "C", GeneralUrl ?? 0, ClientUrl ?? 0, ProspectUrl ?? 0,
         CategorieUrl ?? "", SousCategorieUrl ?? "",
         DateTime.TryParseExact(DateUrl, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
-            ? date : DateTime.Today, ModeleUrl ?? 0);
+            ? date : DateTime.Today, ModeleUrl ?? 0, CheminUrl ?? "");
 
     private ModeSaisie ModeDemande => ModeUrl?.ToLowerInvariant() switch
     {
@@ -807,7 +812,8 @@
 
     [Inject] private SaisieDevisService Saisie { get; set; } = default!;
 
-    private CleDevis Cle => new(Numero, Version, Hypothese, TypeCout.ToUpperInvariant());
+    // Route /ventes/devis/nouveau : TypeCout absent de la route (null) ; création : clé provisoire de la session
+    private CleDevis Cle => s is { Mode: ModeSaisie.Creation } ? s.Cle : new(Numero, Version, Hypothese, (TypeCout ?? "C").ToUpperInvariant());
 
     private SessionSaisieDevis? s;
     private bool chargement = true;
@@ -1122,8 +1128,13 @@
     private static readonly (string Code, string Libelle)[] SensEnroulement =
         [("", "—"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")];
 
+    // Lot S5c : profil limité à son représentant : lui seul est proposé
     private IEnumerable<(string Code, string Libelle)> Representants =>
-        s!.ReferentielEntete.Representants.Values.Select(x => (x.Id.ToString(), $"{x.Id} · {x.Nom}"));
+        s!.ReferentielEntete.Representants.Values.Where(x => s!.RepresentantImpose is not { } ri || x.Id == ri)
+            .Select(x => (x.Id.ToString(), $"{x.Id} · {x.Nom}"));
+    private IEnumerable<(string Code, string Libelle)> Enseignes =>
+        new[] { (string.Empty, "Aucune") }.Concat((s!.ReferentielEntete.Enseignes ?? new Dictionary<string, string>())
+            .Select(x => (x.Key, $"{x.Key} · {x.Value}")));
     private IEnumerable<(string Code, string Libelle)> Fabricants =>
         s!.ReferentielEntete.Fabricants.Select(x => (x.Key, $"{x.Key} · {x.Value}"));
     private IEnumerable<(string Code, string Libelle)> Normes =>

@@ -105,7 +105,14 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         var normes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         using (var read = Lire(cnx, $"SELECT trim(NOCOD), trim(NODES) FROM {b}.NOR010F WHERE RSOC = ? AND NOCOD <> ' ' ORDER BY NOCOD, NODATE DESC", r.Societe))
             while (read.Read()) normes.TryAdd(read.GetString(0), read.GetString(1));
-        r.Entete = new ReferentielEntete(representants, fabricants, normes);
+        // Lot S5c : société gérée par enseigne (AA0007.SOP03 = O) : enseignes PRT320F
+        Dictionary<string, string>? enseignes = null;
+        using (var read = Lire(cnx, $"SELECT trim(SOP03) FROM {b}.AA0007 WHERE RSOC = ?", r.Societe))
+            if (read.Read() && read.GetString(0) == "O") enseignes = new(StringComparer.OrdinalIgnoreCase);
+        if (enseignes is not null)
+            using (var read = Lire(cnx, $"SELECT trim(RENSEI), trim(ENRS) FROM {b}.PRT320F WHERE RSOC = ? AND ENTAG <> '*' ORDER BY RENSEI", r.Societe))
+                while (read.Read()) enseignes.TryAdd(read.GetString(0), read.GetString(1));
+        r.Entete = new ReferentielEntete(representants, fabricants, normes) { Enseignes = enseignes };
     }
 
     // ---------- Port des livraisons (lot S3b-1, DEV100 SPCLAD / SPCPOR) ----------

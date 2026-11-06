@@ -25,7 +25,8 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // Lot S3c-9 : format ouvert calculé par le type de pli (SPFMOU, AA0001) quand il n'est pas saisi en plat ; il sert à
 // l'imposition sans être reporté dans l'élément (comme DEV100). Erreur 10 si pli / pages / orientation absent d'AA0001
 // ou format ouvert nul (l'erreur 11 de SPFMOU est écrasée par la 10 dans DEV100).
-// Non portés : contrôles 799 (pages nulles), 1727 (fond perdu O/N), 1726 (dépassant D/G) : listes de choix à l'écran.
+// Lot S5c : contrôles 799 (pages nulles), 1727 (fond perdu O/N), 1726 (dépassant D/G) de SPCTR4 (14013–14030), faits à
+// chaque contrôle de l'élément (ControlerZonesElement), avant l'imposition.
 // Les zones gardent la précision de DEV100 (troncatures aux tailles des zones RPG).
 // =====================================================================
 
@@ -106,6 +107,9 @@ public static class ImpositionDevis
         58 => "Format papier obligatoire pour un élément sans papier (58)",
         59 => "Format ouvert obligatoire pour un élément sans papier (59)",
         64 => "Continu : couleurs supérieures au nombre de groupes de la machine, un seul passage possible (64)",
+        799 => "Nombre de pages obligatoire (799)",
+        1726 => "Dépassant / grecquage : D, G ou à blanc (1726)",
+        1727 => "Fond perdu : O ou N obligatoire (1727)",
         805 => "Nombre de poses nul (805)",
         562 => "Largeur du format de tirage nulle (562)",
         563 => "Hauteur du format de tirage nulle (563)",
@@ -116,6 +120,15 @@ public static class ImpositionDevis
         1739 => "Couleurs différentes supérieures au nombre de couleurs (1739)",
         _ => $"Imposition refusée ({code})",
     };
+
+    // Contrôles des zones de l'élément faits par SPCTR4 avant l'imposition (14013–14030) : 0 si correct
+    public static int ControlerZonesElement(int pages, string? fondPerdu, string? depassant)
+    {
+        if (pages == 0) return 799;
+        if ((fondPerdu ?? "").Trim() is not ("O" or "N")) return 1727;
+        if ((depassant ?? "").Trim() is not ("" or "D" or "G")) return 1726;
+        return 0;
+    }
 
     // Imposition de l'élément : z = zones saisies (modifiées en place, comme l'écran de DEV100, même en cas d'erreur),
     // avant = zones de l'élément au dernier contrôle réussi (E4 de DEV100)
