@@ -102,6 +102,12 @@ public sealed class ReferentielDevis
         return u;
     }
 
+    // Lot S5h (TABMAC) : tableaux d'une règle et d'une référence exactes, dans l'ordre TMSEQ ; premier (CHAIN)
+    public List<TableauCalcul> TableauxCalculDe(string regle, string reference) =>
+        [.. TableauxCalcul.Where(e => e.regle != null && e.regle.Id == regle && e.reference == reference).OrderBy(e => e.Sequence)];
+
+    public TableauCalcul? PremierTableauCalcul(string regle, string reference) => TableauxCalculDe(regle, reference).FirstOrDefault();
+
     public List<TableauCalcul>? GetTableauCalcul(string? regle, string? reference)
     {
         if (string.IsNullOrEmpty(regle) || string.IsNullOrEmpty(reference)) return null;

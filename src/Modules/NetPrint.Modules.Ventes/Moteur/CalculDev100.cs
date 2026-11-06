@@ -55,7 +55,10 @@ public sealed record EntreesMillePlus(decimal Port, decimal Papier, decimal Papi
 // administratifs), VM(43) majorations, VM(44) frais commerciaux (sans honoraires), VM(31) prix de revient, VM(32) / VM(33)
 // PV mini / conseillé, VM(35) / VM(36) les mêmes ramenés à l'unité de vente (PUINI : ÷ 1000 / diviseur)
 public sealed record PiedMillePlus(decimal Pra, decimal FraisGeneraux, decimal Majorations, decimal FraisCommerciaux,
-    decimal PrixRevient, decimal PvMini, decimal PvConseille, decimal PvMiniUv, decimal PvConseilleUv);
+    decimal PrixRevient, decimal PvMini, decimal PvConseille, decimal PvMiniUv, decimal PvConseilleUv,
+    // Lot S5j : détail écrit dans D5000F (DEMESM, DEMRIM, DEMFFM, DEMFSM, DEMCRM, DEMFMM)
+    decimal Escompte = 0, decimal Ristourne = 0, decimal FraisFinanciers = 0, decimal FraisStockage = 0,
+    decimal MajorationReglement = 0, decimal Manutention = 0);
 
 // Pied du devis : V(40) PRA, V(30) frais généraux (avec manutention et frais administratifs), V(43) majorations,
 // V(44) frais commerciaux, V(31) prix de revient, V(32) / V(33) PV mini / conseillé (et par unité de vente)
@@ -481,13 +484,14 @@ public static class CalculDev100
         var tauxPvm = T(1 / T(margeMini + 1, 4), 4);
         var pvMini = tauxPvm == 0 ? 0 : T(prixRevient / tauxPvm, 2);                                          // V(32)
 
-        // Lot S5d : mille plus (VM), calculé et affiché seulement (colonnes mille plus de D5000F non réécrites)
+        // Lot S5d : mille plus (VM) ; lot S5j : écrit dans D5000F (colonnes …M)
         PiedMillePlus? millePlus = null;
         if (p.MillePlus is { } m)
         {
             // FG mille plus : MULT dans une zone 10,2 puis DIV 100 (pas de zone intermédiaire à 6 décimales)
             decimal FgM(decimal v, decimal taux) => T(T(v * taux, 2) / 100, 2);
-            var fraisGenerauxM = T(m.PoidsAchete * t.Manutention, 2) + FgM(m.PapierFraisGeneraux, p.Tfm[0])
+            var manutentionM = T(m.PoidsAchete * t.Manutention, 2);                                                           // F5MFMM
+            var fraisGenerauxM = manutentionM + FgM(m.PapierFraisGeneraux, p.Tfm[0])
                 + FgM(m.SousTraitance, p.Tfm[3]) + FgM(m.Matieres, p.Tfm[4]) + FgM(m.MainOeuvre, p.Tfm[1]) + FgM(m.Machine, p.Tfm[2]);  // TPRAM2 = VM(30)
             var praM = m.Port + m.Papier + m.Matieres + m.SousTraitance + m.Ateliers;                                            // VM(40)
             var pvConseilleM = tauxPvc == 0 ? 0 : T((praM + fraisGenerauxM) / tauxPvc, 2);                                       // VM(33) = VM(38)
@@ -498,7 +502,8 @@ public static class CalculDev100
             var prixRevientM = praM + fraisGenerauxM + majorationsM + commerciauxM;                                             // VM(31)
             var pvMiniM = tauxPvm == 0 ? 0 : T(prixRevientM / tauxPvm, 2);                                                      // VM(32)
             millePlus = new PiedMillePlus(praM, fraisGenerauxM, majorationsM, commerciauxM, prixRevientM, pvMiniM, pvConseilleM,
-                MillePlusParUniteVente(pvMiniM, p.DiviseurUniteVente), MillePlusParUniteVente(pvConseilleM, p.DiviseurUniteVente));
+                MillePlusParUniteVente(pvMiniM, p.DiviseurUniteVente), MillePlusParUniteVente(pvConseilleM, p.DiviseurUniteVente),
+                MajM(t.Escompte), MajM(t.Ristourne), MajM(t.FraisFinanciers), MajM(t.FraisStockage), MajM(t.MajorationReglement), manutentionM);
         }
 
         return new ResultatPied(pra, fraisGeneraux, manutention, administratifs, escompte, ristourne, fraisFinanciers,
@@ -605,7 +610,9 @@ public static class CalculDev100
             praTotalM = praM + majorationsM;
             var prixRevientM = praTotalM + commerciauxM + fraisGenerauxM;
             millePlus = new PiedMillePlus(praM, fraisGenerauxM, majorationsM, commerciauxM, prixRevientM, pvMiniM, pvConseilleM,
-                MillePlusParUniteVente(pvMiniM, p.DiviseurUniteVente), MillePlusParUniteVente(pvConseilleM, p.DiviseurUniteVente));
+                MillePlusParUniteVente(pvMiniM, p.DiviseurUniteVente), MillePlusParUniteVente(pvConseilleM, p.DiviseurUniteVente),
+                Pc(t.Escompte, vm38), Pc(t.Ristourne, vm38), Pc(t.FraisFinanciers, vm38), fraisStockageM, Pc(t.MajorationReglement, vm38),
+                manutentionM);
         }
 
         return new ResultatPied(pra, fraisGeneraux, manutention, administratifs, escompte, ristourne, fraisFinanciers,

@@ -91,6 +91,19 @@ public static class CreationDevis
 {
     // Contrôles de l'écran 0 dans l'ordre de DEV100 (n° de message) : Erreurs bloquantes, Avertissements (15, 69 :
     // DEV100 les passe avec F19)
+    // Lot S5i : copie vers une autre destination : contrôles du client ou du prospect seuls (SPCLI de l'écran 0) ; la
+    // catégorie et la sous-catégorie sont celles du devis copié
+    public static string? ErreurTiers(DonneesCreation d)
+    {
+        if (d.DevisType) return null;
+        if (d.Client == 0 && d.Prospect == 0) return "Client ou prospect obligatoire (3)";
+        if (d.Tiers is null) return d.EstProspect ? $"Prospect {d.Prospect} inexistant (4)" : $"Client {d.General} {d.Client} inexistant (3)";
+        if (!d.EstProspect)
+            return d.Tiers.DateFermeture != 0 ? "Ce client est clôturé (74)"
+                : d.Tiers.Qualite is "3" or "4" ? $"Il est interdit de faire un devis pour un client de qualité {d.Tiers.Qualite} (66)" : null;
+        return d.Tiers.Qualite == "3" ? "Il est interdit de faire un devis pour un prospect de qualité 3 (70)" : null;
+    }
+
     public static (List<string> Erreurs, List<string> Avertissements) Controler(DonneesCreation d)
     {
         var erreurs = new List<string>();

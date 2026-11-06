@@ -962,6 +962,11 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .saisie-frais-annexes input.article { width: 16ch; }
 .saisie-frais-annexes input.designation { width: 40ch; max-width: 100%; }
 .saisie-frais-annexes input.nombre { width: 11ch; text-align: right; }
+/* Lot S5i : destination de la copie (fenêtre Saisie), événements du dossier renouvelé */
+.destination-copie { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.destination-copie .ligne-champs { flex-wrap: wrap; gap: 12px; }
+.evenements-dossier { margin: 6px 0; flex-shrink: 0; }
+.evenements-dossier summary { cursor: pointer; font-weight: 600; }
 /* Lot S5e : critères de la recherche des articles des frais (SPF010R) */
 .saisie-frais-annexes .criteres-article { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 10px; }
 .saisie-frais-annexes .criteres-article input.designation { width: 30ch; }

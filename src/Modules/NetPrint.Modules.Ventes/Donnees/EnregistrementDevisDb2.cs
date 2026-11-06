@@ -30,7 +30,8 @@ namespace NetPrint.Modules.Ventes.Donnees;
 internal sealed record EcriturePied(
     decimal Pra, decimal FraisGeneraux, decimal Commission, decimal Escompte, decimal Ristourne, decimal MajorationReglement,
     decimal FraisFinanciers, decimal FraisStockage, decimal FraisAdministratifs, decimal FraisManutention,
-    decimal PrixRevient, decimal PvMini, decimal PvConseille, decimal PoidsPapier);
+    decimal PrixRevient, decimal PvMini, decimal PvConseille, decimal PoidsPapier,
+    PiedMillePlus? MillePlus = null);          // lot S5j : colonnes mille plus de D5000F (null : non écrites)
 
 internal sealed record EcritureElement(
     int Element, int Quantite, int Identiques, int Poses, int Pages, int CouleursRecto, int CouleursVerso, int CouleursBascule,
@@ -342,6 +343,16 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 [p.Pra, p.FraisGeneraux, p.Commission, p.Escompte, p.Ristourne, p.MajorationReglement, p.FraisFinanciers,
                  p.FraisStockage, p.FraisAdministratifs, p.FraisManutention, p.PrixRevient, p.PvMini, p.PvConseille, p.PoidsPapier,
                  .. devis], ct))
+            return false;
+        // 2 a. Lot S5j : colonnes mille plus (SPAlimVal puis DS FENT de DEV100) : DEPRAM VM(40), DEPRM VM(31), DEPVMM VM(35) et
+        // DEPVCM VM(36) par unité de vente, DEMCOM VM(44), DEMFGM VM(30), majorations F5M…M, DEMFAM jamais alimenté (0)
+        if (p.MillePlus is { } mp && !await ExecuterAsync(cnx, tx, $"""
+                UPDATE {b}.D5000F SET DEPRAM = ?, DEPRM = ?, DEPVMM = ?, DEPVCM = ?, DEMCOM = ?, DEMFGM = ?, DEMFFM = ?, DEMFSM = ?,
+                       DEMCRM = ?, DEMFMM = ?, DEMFAM = ?, DEMRIM = ?, DEMESM = ?
+                WHERE {CleDevisSql}
+                """,
+                [mp.Pra, mp.PrixRevient, mp.PvMiniUv, mp.PvConseilleUv, mp.FraisCommerciaux, mp.FraisGeneraux, mp.FraisFinanciers,
+                 mp.FraisStockage, mp.MajorationReglement, mp.Manutention, 0m, mp.Ristourne, mp.Escompte, .. devis], ct))
             return false;
 
         // 2 bis. Quantité et conditions de livraison (lot S3b-1b)

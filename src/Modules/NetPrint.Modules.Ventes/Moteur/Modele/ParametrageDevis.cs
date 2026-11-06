@@ -358,6 +358,13 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public String TypeResultat { get; set; }
         public bool Special {get; set;}
         public bool Proportionnel { get; set; }
+        // AJOUT lot S5h (TABMAC) : n° de séquence (TMSEQ) ; tableau spécial : résultats portés (TMCAD, TMQTE, TMTPS, TMNBR, TMDIV)
+        public int Sequence { get; set; }
+        public bool ResultatCadence { get; set; }
+        public bool ResultatQuantite { get; set; }
+        public bool ResultatTemps { get; set; }
+        public bool ResultatNombre { get; set; }
+        public bool ResultatDiviseur { get; set; }
 
         public decimal[] abcisses=new decimal[10];
         public decimal[] ordonnees=new decimal[20];
