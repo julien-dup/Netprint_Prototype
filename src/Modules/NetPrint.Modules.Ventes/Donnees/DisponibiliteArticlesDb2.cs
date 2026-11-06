@@ -9,8 +9,8 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // Accès aux données de la disponibilité article : interface pour tester le service sans base
 internal interface ISourceDisponibilite
 {
-    // Nom et représentant du client ; null s'il n'existe pas
-    Task<(string Nom, int Representant)?> LireClientAsync(int societe, int general, int client, CancellationToken ct);
+    // Nom, représentant et type de commande (AA0003.CDTCDE : 1 = commande ferme) du client ; null s'il n'existe pas
+    Task<(string Nom, int Representant, bool CommandeFerme)?> LireClientAsync(int societe, int general, int client, CancellationToken ct);
 
     // Client déduit de l'article, de la référence imprimée, de l'OF ou de la commande (BTN_Chargement) ; plusieurs clients
     // possibles pour une référence imprimée
@@ -27,6 +27,9 @@ internal sealed record DonneesDisponibilite(
     public IReadOnlyList<BagBrut> Bags { get; init; } = [];
     public IReadOnlyList<CommentaireBrut> Commentaires { get; init; } = [];
     public IReadOnlyList<MouvementBrut> Mouvements { get; init; } = [];
+    // Commande ferme : mouvements des lots des OF cumulés par commande et par code (quantité signée)
+    public IReadOnlyList<MouvementCommandeBrut> MouvementsParCommande { get; init; } = [];
+    public bool MouvementsParCommandeTronques { get; init; }
     // Mouvements coupés au garde-fou de 10 000 lignes
     public bool MouvementsTronques { get; init; }
 }
@@ -53,7 +56,10 @@ internal sealed record OfDispoBrut(
     string Article, string Indice, int Numero, string Cle, int Commande, string CleCommande,
     long QuantiteLancee, long QuantiteFabriquee, bool Solde, int MiseADisposition, string EtatOf, bool LotBloque);
 
-// Stock d'un lot par type de dépôt (B100F.DSTYPE : M magasin, Q qualité, A avance, S surplus)
+// Mouvements d'un lot pour une commande (MVDOS / MVDCLE), cumulés par code
+internal sealed record MouvementCommandeBrut(string Article, string Indice, string Lot, int Commande, string Cle, string Code, long Quantite);
+
+// Stock d'un lot par type de dépôt (B100F.DSTYPE : M magasin, Q qualité, A avance, S surplus ; P : dépôt principal STO005)
 internal sealed record LotDispoBrut(string Article, string Indice, string Lot, string TypeDepot, long Quantite);
 
 internal sealed record LigneDispoBrute(
@@ -74,13 +80,14 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    public async Task<(string Nom, int Representant)?> LireClientAsync(int societe, int general, int client, CancellationToken ct)
+    public async Task<(string Nom, int Representant, bool CommandeFerme)?> LireClientAsync(int societe, int general, int client,
+        CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
-        await using var cmd = Commande(cnx, $"SELECT CNOM, CREPRE FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+        await using var cmd = Commande(cnx, $"SELECT CNOM, CREPRE, CDTCDE FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
             societe, general, client);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
-        return await rd.ReadAsync(ct) ? (rd.Texte(0), rd.Entier(1)) : null;
+        return await rd.ReadAsync(ct) ? (rd.Texte(0), rd.Entier(1), rd.Texte(2) == "1") : null;
     }
 
     public async Task<IReadOnlyList<(int General, int Client)>> DeduireClientsAsync(int societe, CriteresDisponibilite c,
@@ -117,11 +124,15 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
 
         // Types de stock suivis (STO005 PSTSP1 à 3), comme les paramètres PTYPSTO 1 à 3 de P_NAV1C
         var types = new List<string>();
-        await using (var cmd = Commande(cnx, $"SELECT PSTSP1, PSTSP2, PSTSP3 FROM {b}.STO005 WHERE RSOC = ? FETCH FIRST 1 ROW ONLY", societe))
+        var depotPrincipal = 0;
+        await using (var cmd = Commande(cnx, $"SELECT PSTSP1, PSTSP2, PSTSP3, PSDEPP FROM {b}.STO005 WHERE RSOC = ? FETCH FIRST 1 ROW ONLY", societe))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             if (await rd.ReadAsync(ct))
+            {
                 for (var i = 0; i < 3; i++)
                     if (rd.Texte(i) is { Length: > 0 } t && !types.Contains(t)) types.Add(t);
+                depotPrincipal = rd.Entier(3);
+            }
         if (types.Count == 0) types.Add("");
         while (types.Count < 3) types.Add(types[0]);
 
@@ -171,6 +182,25 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct))
                 lots.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), (long)rd.Nombre(4)));
+
+        // Commande ferme : stock des lots au dépôt principal (STO005.PSDEPP, paramètre PDEP de P_NAV2C), type « P » ;
+        // sans dépôt principal paramétré, le stock des dépôts magasin
+        if (c.Presentation == PresentationDisponibilite.CommandeFerme && depotPrincipal == 0)
+            lots.AddRange(lots.Where(l => l.TypeDepot == "M").Select(l => l with { TypeDepot = "P" }).ToList());
+        else if (c.Presentation == PresentationDisponibilite.CommandeFerme)
+            await using (var cmd = Commande(cnx, $"""
+                WITH ART AS ({art})
+                SELECT L.PLREF, L.PLIND, L.PLLOT, SUM(L.PLQENT)
+                FROM {b}.AL00F L
+                JOIN ART A ON A.AARTIC = L.PLREF AND A.AINDIC = L.PLIND
+                WHERE L.RSOC = ? AND L.PLTSTO IN (?, ?, ?)
+                  AND L.PLDEP = ?
+                GROUP BY L.PLREF, L.PLIND, L.PLLOT
+                HAVING SUM(L.PLQENT) <> 0
+                """, [.. pArt, societe, types[0], types[1], types[2], depotPrincipal]))
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (await rd.ReadAsync(ct))
+                    lots.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), "P", (long)rd.Nombre(3)));
 
         // Lignes ouvertes (reste à livrer) et toutes les lignes « à la demande » (TMPNAV3 et TMPNAV4 de P_NAV1C)
         var lignes = new List<LigneDispoBrute>();
@@ -265,8 +295,30 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
                     mouvements.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Entier(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
                         (long)rd.Nombre(7), rd.Entier(8), rd.Texte(9), rd.Entier(10), rd.Entier(11), rd.Texte(12)));
 
+        // Commande ferme : mouvements des lots des OF retenus par commande et par code (TMPSTKMS et TMPNAV2 de P_NAV2C)
+        var parCommande = new List<MouvementCommandeBrut>();
+        if (c.Presentation == PresentationDisponibilite.CommandeFerme)
+            await using (var cmd = Commande(cnx, $"""
+                WITH ART AS ({art}),
+                LOTS AS (SELECT DISTINCT E.LAART, E.LAIND, DIGITS(E.RDOSS) CONCAT E.LADCLE AS LOT FROM {b}.AB0020 E
+                         JOIN ART A ON A.AARTIC = E.LAART AND A.AINDIC = E.LAIND WHERE E.RSOC = ? AND {OfRetenu(b, c.Archive)})
+                SELECT M.MVREF, M.MVIND, M.MVLOT, M.MVDOS, M.MVDCLE, M.MVCMVT,
+                       SUM(CASE WHEN M.MVSENS = 'S' THEN -M.MVQTUS ELSE M.MVQTUS END)
+                FROM {b}.A700F M
+                JOIN LOTS L ON L.LAART = M.MVREF AND L.LAIND = M.MVIND AND L.LOT = M.MVLOT
+                JOIN {b}.B100F D ON D.RSOC = M.RSOC AND D.RDEP = M.MVDEP AND D.DSTYPE = 'M'
+                WHERE M.RSOC = ? AND M.MVCMVT <> 'TX' AND M.MVTSTO IN (?, ?, ?)
+                GROUP BY M.MVREF, M.MVIND, M.MVLOT, M.MVDOS, M.MVDCLE, M.MVCMVT
+                FETCH FIRST {LimitesRecherche.Maximum} ROWS ONLY
+                """, [.. pArt, societe, societe, types[0], types[1], types[2]]))
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (await rd.ReadAsync(ct))
+                    parCommande.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Entier(3), rd.Texte(4), rd.Texte(5), (long)rd.Nombre(6)));
+
         return new(articles, ofs, lots, lignes)
         {
+            MouvementsParCommande = parCommande,
+            MouvementsParCommandeTronques = parCommande.Count >= LimitesRecherche.Maximum,
             Marques = marques, Bags = bags, Commentaires = commentaires, Mouvements = mouvements,
             MouvementsTronques = mouvements.Count >= LimitesRecherche.Maximum,
         };

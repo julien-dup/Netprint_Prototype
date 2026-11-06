@@ -36,14 +36,19 @@ public sealed class CriteresDisponibilite
     public bool Archive { get; set; }
     // Mouvements de stock des lots des OF (sorties, retours, ajustements) : lus seulement sur demande (A700F, par lot)
     public bool AvecMouvements { get; set; }
+    // Présentation : celle du client par défaut (AA0003.CDTCDE = 1 : commande ferme), modifiable à l'écran
+    public PresentationDisponibilite Presentation { get; set; }
 
     public CriteresDisponibilite Copier() => (CriteresDisponibilite)MemberwiseClone();
 }
 
-// PeutModifier : droit de modification des commandes (PRT000P1 DOS500C) ; chaque ligne dit en plus si sa commande l'est
+public enum PresentationDisponibilite { SelonClient, CommandeOuverte, CommandeFerme }
+
+// PeutModifier : droit de modification des commandes (PRT000P1 DOS500C) ; chaque ligne dit en plus si sa commande l'est.
+// CommandeFerme : présentation retenue (par commande puis par OF) ; sinon commande ouverte (par OF)
 public sealed record ResultatDisponibilite(
     int CompteGeneral, int CompteClient, string NomClient, IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque,
-    bool PeutModifier);
+    bool PeutModifier, bool CommandeFerme = false);
 
 public sealed record DisponibiliteArticle(
     string Article, string Indice, string Designation, string ReferenceImprimee, int Produit,
@@ -53,7 +58,38 @@ public sealed record DisponibiliteArticle(
     // Lignes de commande ouvertes servies par aucun OF de l'article (« NA » du navigateur)
     IReadOnlyList<LigneDisponibilite> NonAffectees,
     // Stock magasin des lots qui ne sont pas des OF de l'article (achats, lots repris…)
-    long StockHorsOf);
+    long StockHorsOf)
+{
+    // Présentation commande ferme : commandes de l'article et récapitulatif de ses OF (vides en commande ouverte)
+    public IReadOnlyList<CommandeFerme> Commandes { get; init; } = [];
+    public IReadOnlyList<RecapitulatifOf> RecapitulatifOfs { get; init; } = [];
+}
+
+// Commande ferme (CommandeFermeNew) : ses OF, puis ses lignes ; le stock des lots du dépôt principal est consommé par les
+// commandes dans l'ordre (une deuxième commande sur le même lot voit ce qu'il en reste)
+// QuantiteCommandee : quantité des lignes ouvertes de la commande pour l'article
+public sealed record CommandeFerme(
+    CleCommande Commande, string ReferenceCommandeClient, long QuantiteCommandee,
+    IReadOnlyList<OfCommandeFerme> Ofs, IReadOnlyList<LigneDisponibilite> Lignes);
+
+// OF (lot) d'une commande ferme ; Numero = 0 : lignes servies par aucun OF (« NA »).
+// Fabrique et Livre : entrées en stock (MS) et livraisons (EX − RE) du lot pour cette commande ; Stock : stock du lot au
+// dépôt principal qui reste pour cette commande
+public sealed record OfCommandeFerme(
+    int Numero, string Cle, DateOnly? MiseADisposition, bool LotBloque,
+    long QuantiteLancee, long EnCours, long Fabrique, long Livre, long Stock, IReadOnlyList<MarqueOf> Marques, EtatBag? Bag)
+{
+    public string Libelle => Numero == 0 ? "Sans OF" : $"{Numero:00000}/{Cle}";
+}
+
+// Récapitulatif d'un OF (TotauxOFNew) : toutes commandes confondues
+public sealed record RecapitulatifOf(
+    int Numero, string Cle, DateOnly? MiseADisposition, bool LotBloque, long QuantiteLancee, long Fabrique, long Ajustements,
+    long Livre, long EnCours, long Stock, long Surplus, long Qualite, long Avance, int NombreCommandes, EtatBag? Bag,
+    IReadOnlyList<MouvementLot> Mouvements)
+{
+    public string Libelle => $"{Numero:00000}/{Cle}";
+}
 
 // Disponible = stock et en-cours des OF dont le lot n'est pas bloqué (+ stock hors OF) − reste à livrer ; négatif = besoin
 public sealed record TotauxDisponibilite(

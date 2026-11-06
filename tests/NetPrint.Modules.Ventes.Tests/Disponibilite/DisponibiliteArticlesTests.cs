@@ -296,6 +296,67 @@ public class DisponibiliteArticlesTests
         Assert.True(DisponibiliteArticlesService.Retenu(Analyse(dispo: 0, stock: 1_000, reappro: 500), AnalyseDisponibilite.Reappro, null, false));
     }
 
+    // ---------- Commande ferme (CommandeFermeNew, Traitement_AppelsCdeFerme, TotauxOFNew) ----------
+    private static MouvementCommandeBrut Mvt(int commande, string code, long quantite, string lot = "001002") =>
+        new("A1", "", lot, commande, "9", code, quantite);
+
+    [Fact]
+    public void Commande_ferme_stock_du_lot_consomme_par_les_commandes_successives()
+    {
+        List<OfDispoBrut> ofs = [Of(100, 500, 3_000, 3_000, solde: true), Of(100, 501, 2_000, 2_000, solde: true)];
+        List<LotDispoBrut> lots = [Lot("001002", 2_500), Lot("001002", 2_500, "P"), Lot("001002", 300, "S")];
+        List<LigneDispoBrute> lignes = [Appel(500, 1, 2_000, 0, 20261201), Appel(501, 1, 1_000, 0, 20261202), Appel(700, 1, 400, 0, 20261203)];
+        List<MouvementCommandeBrut> mvts = [Mvt(500, "MS", 3_000), Mvt(501, "MS", 2_000), Mvt(500, "EX", -1_500), Mvt(501, "EX", -1_000), Mvt(0, "PI", -50)];
+
+        var ouverte = DisponibiliteArticlesService.ComposerArticle(Art, ofs, lots, lignes)!;
+        var a = DisponibiliteArticlesService.ComposerFerme(ouverte, ofs, lots, lignes, mvts);
+
+        Assert.Empty(a.Ofs);
+        Assert.Equal(ouverte.Totaux, a.Totaux);
+        Assert.Equal([500, 501, 700], a.Commandes.Select(c => c.Commande.Numero));
+        var premiere = a.Commandes[0];
+        Assert.Equal(2_500, premiere.Ofs[0].Stock);
+        Assert.Equal((3_000L, 1_500L), (premiere.Ofs[0].Fabrique, premiere.Ofs[0].Livre));
+        Assert.Equal(500, premiere.Lignes[0].StockApres);
+        // La deuxième commande voit ce que la première a laissé sur le lot
+        Assert.Equal(500, a.Commandes[1].Ofs[0].Stock);
+        Assert.Equal(-500, a.Commandes[1].Lignes[0].StockApres);
+        // Commande servie par aucun OF : pas de stock hors OF au dépôt principal
+        Assert.Equal("Sans OF", Assert.Single(a.Commandes[2].Ofs).Libelle);
+        Assert.Equal(-400, a.Commandes[2].Lignes[0].StockApres);
+        // Récapitulatif : l'OF sert deux commandes
+        var recap = Assert.Single(a.RecapitulatifOfs);
+        Assert.Equal((2, 5_000L, -50L, 2_500L, 300L), (recap.NombreCommandes, recap.Fabrique, recap.Ajustements, recap.Livre, recap.Surplus));
+    }
+
+    [Fact]
+    public void Commande_ferme_sans_OF_servie_par_le_stock_hors_OF_et_commande_close_ecartee()
+    {
+        List<OfDispoBrut> ofs = [Of(100, 0, 1_000, 1_000, solde: true)];
+        List<LotDispoBrut> lots = [Lot("001002", 100), Lot("001002", 100, "P"), Lot("777777", 5_000, "P")];
+        List<LigneDispoBrute> lignes = [Appel(700, 1, 400, 0, 20261203), Appel(701, 1, 4_800, 0, 20261204)];
+        // Commande 400 seulement livrée depuis le lot de l'OF (EX) : close, non reprise
+        List<MouvementCommandeBrut> mvts = [Mvt(400, "EX", -900)];
+        var ouverte = DisponibiliteArticlesService.ComposerArticle(Art, ofs, lots, lignes)!;
+        var a = DisponibiliteArticlesService.ComposerFerme(ouverte, ofs, lots, lignes, mvts);
+        Assert.Equal([700, 701], a.Commandes.Select(c => c.Commande.Numero));
+        Assert.Equal(4_600, a.Commandes[0].Lignes[0].StockApres);
+        Assert.Equal(-200, a.Commandes[1].Lignes[0].StockApres);
+    }
+
+    [Fact]
+    public void Commande_ferme_lot_bloque_hors_stock_de_la_commande()
+    {
+        List<OfDispoBrut> ofs = [Of(100, 500, 1_000, 1_000, solde: true, bloque: true)];
+        List<LotDispoBrut> lots = [Lot("001002", 1_000), Lot("001002", 1_000, "P")];
+        List<LigneDispoBrute> lignes = [Appel(500, 1, 400, 0, 20261201)];
+        var ouverte = DisponibiliteArticlesService.ComposerArticle(Art, ofs, lots, lignes)!;
+        var a = DisponibiliteArticlesService.ComposerFerme(ouverte, ofs, lots, lignes, []);
+        Assert.Equal(1_000, a.Commandes[0].Ofs[0].Stock);
+        Assert.Equal(-400, a.Commandes[0].Lignes[0].StockApres);
+        Assert.Empty(a.RecapitulatifOfs);
+    }
+
     [Fact]
     public void Garde_fou_de_10_000_lignes()
     {
@@ -355,6 +416,24 @@ public class DisponibiliteArticlesDb2Tests(ITestOutputHelper sortie)
         var of = Assert.Single(Assert.Single(articles).Ofs, o => o.Numero == 69300);
         var papier = Assert.Single(of.Marques, m => m.Atelier == "Papier");
         Assert.Equal("Cde", papier.Texte);
+    }
+
+    [FactDb2]
+    public async Task Commande_ferme_client_Chanel()
+    {
+        // Chanel (411100 11, société 8) est en commande ferme (AA0003.CDTCDE = 1)
+        var client = await Donnees.LireClientAsync(BaseDeTest.Societe, 411100, 11, default);
+        Assert.True(client?.CommandeFerme);
+        var c = new CriteresDisponibilite { CompteGeneral = 411100, CompteClient = 11, Presentation = PresentationDisponibilite.CommandeFerme };
+        var debut = DateTime.Now;
+        var brut = await Donnees.LireAsync(BaseDeTest.Societe, c, default);
+        var (articles, tronque) = DisponibiliteArticlesService.Composer(brut, commandeFerme: true);
+        sortie.WriteLine($"{articles.Count} articles, {articles.Sum(a => a.Commandes.Count)} commandes, " +
+            $"{articles.Sum(a => a.RecapitulatifOfs.Count)} récapitulatifs d'OF, {brut.MouvementsParCommande.Count} cumuls de mouvements, " +
+            $"tronqué {tronque}, {(DateTime.Now - debut).TotalSeconds:N1} s");
+        Assert.NotEmpty(articles);
+        Assert.All(articles, a => Assert.Empty(a.Ofs));
+        Assert.Contains(articles, a => a.Commandes.Count > 0);
     }
 
     [FactDb2]

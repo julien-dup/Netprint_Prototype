@@ -50,11 +50,14 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
         if (await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose && client.Representant != impose)
             throw new RegleMetierException($"Vous n'avez pas accès aux données du client {gen} {cli}.");
 
+        // Présentation : celle du client (Traitement du navigateur), sauf choix explicite
+        if (c.Presentation == PresentationDisponibilite.SelonClient)
+            c.Presentation = client.CommandeFerme ? PresentationDisponibilite.CommandeFerme : PresentationDisponibilite.CommandeOuverte;
         var brut = await donnees.LireAsync(u.Societe, c, ct);
-        var (articles, tronque) = Composer(brut);
+        var (articles, tronque) = Composer(brut, c.Presentation == PresentationDisponibilite.CommandeFerme);
         var droits = ConsultationCommandesService.Droits(
             await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        return new(gen, cli, client.Nom, articles, tronque, droits.Modifier);
+        return new(gen, cli, client.Nom, articles, tronque, droits.Modifier, c.Presentation == PresentationDisponibilite.CommandeFerme);
     }
 
     // ------------------------------------------------------------------
@@ -76,7 +79,7 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
         {
             // Un appel à livrer au plus tard à la date d'arrêté (ou sans date : servi le premier) que le stock, avec le surplus
             // s'il est compté, ne couvre pas
-            AnalyseDisponibilite.AppelsNonCouverts => a.Ofs.SelectMany(o => o.Lignes).Concat(a.NonAffectees)
+            AnalyseDisponibilite.AppelsNonCouverts => a.Ofs.SelectMany(o => o.Lignes).Concat(a.NonAffectees).Concat(a.Commandes.SelectMany(x => x.Lignes))
                 .Any(l => l.StockApres + surplus < 0 && ((l.DateConfirmee ?? l.DateLivraison) is not { } d || d <= dateArrete)),
             // En besoin, ou disponible sous le stock d'alerte de l'article (StockAlerte du navigateur)
             AnalyseDisponibilite.StockAlerte => t.Disponible + surplus < Math.Max(0, a.StockAlerte),
@@ -128,8 +131,9 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
     // ------------------------------------------------------------------
     // Mise en forme : un bloc par article, garde-fou de 10 000 lignes affichées
     // ------------------------------------------------------------------
-    internal static (IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque) Composer(DonneesDisponibilite brut)
+    internal static (IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque) Composer(DonneesDisponibilite brut, bool commandeFerme = false)
     {
+        var parCommande = brut.MouvementsParCommande.ToLookup(m => (m.Article, m.Indice));
         var ofsParArticle = brut.Ofs.ToLookup(o => (o.Article, o.Indice));
         var lotsParArticle = brut.Lots.ToLookup(l => (l.Article, l.Indice));
         var lignesParArticle = brut.Lignes.ToLookup(l => (l.Article, l.Indice));
@@ -144,14 +148,19 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
 
         var resultat = new List<DisponibiliteArticle>();
         var nbLignes = 0;
-        var tronque = brut.MouvementsTronques;
+        var tronque = brut.MouvementsTronques || brut.MouvementsParCommandeTronques;
         foreach (var a in brut.Articles)
         {
             var article = ComposerArticle(a, ofsParArticle[(a.Article, a.Indice)].ToList(), lotsParArticle[(a.Article, a.Indice)].ToList(),
                 lignesParArticle[(a.Article, a.Indice)].ToList(), complements);
             if (article is null) continue;
+            if (commandeFerme)
+                article = ComposerFerme(article, ofsParArticle[(a.Article, a.Indice)].ToList(), lotsParArticle[(a.Article, a.Indice)].ToList(),
+                    lignesParArticle[(a.Article, a.Indice)].ToList(), parCommande[(a.Article, a.Indice)].ToList());
             // Lignes affichées : en-tête et totaux de l'article, OF et leurs lignes, en-tête « sans OF » et ses lignes
             nbLignes += 2 + article.Ofs.Count + article.Ofs.Sum(o => o.Lignes.Count + o.Mouvements.Count)
+                + article.Commandes.Sum(x => 1 + x.Ofs.Count + x.Lignes.Count)
+                + (article.RecapitulatifOfs.Count > 0 ? 1 + article.RecapitulatifOfs.Sum(r => 1 + r.Mouvements.Count) : 0)
                 + (article.NonAffectees.Count > 0 ? 1 + article.NonAffectees.Count : 0);
             if (nbLignes > LimitesRecherche.Maximum) { tronque = true; break; }
             resultat.Add(article);
@@ -245,6 +254,115 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
             a.Approvisionneur, a.StockAlerte, a.SeuilReappro, totaux, resultatOfs, lignesNa, stockHorsOf);
     }
 
+    // ------------------------------------------------------------------
+    // Présentation commande ferme (CommandeFermeNew, AjoutLigneCdeFerme, Traitement_AppelsCdeFerme, TotauxOFNew).
+    // Les totaux de l'article sont ceux de la présentation ouverte (mêmes OF, mêmes lignes) ; les lignes sont regroupées par
+    // commande. Écarts : commandes dans l'ordre de leur n° (le navigateur : date de création) ; lignes « à la demande » hors
+    // reste à livrer, comme en commande ouverte ; récapitulatif des OF servant plusieurs commandes, ou avec des ajustements,
+    // du surplus, de la qualité ou de l'avance (le test « plusieurs commandes » était désactivé dans le navigateur).
+    // ------------------------------------------------------------------
+    internal static DisponibiliteArticle ComposerFerme(DisponibiliteArticle ouverte, List<OfDispoBrut> lignesOf, List<LotDispoBrut> lots,
+        List<LigneDispoBrute> lignes, List<MouvementCommandeBrut> mouvements)
+    {
+        static string Lot(int numero, string cle) => $"{numero:00000}{cle}";
+        var ofs = ouverte.Ofs.ToDictionary(o => Lot(o.Numero, o.Cle));
+        // Stock de chaque lot au dépôt principal, consommé par les commandes successives
+        var reste = lots.Where(l => l.TypeDepot == "P").GroupBy(l => l.Lot).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantite));
+        var parLotCommande = mouvements.ToLookup(m => (m.Lot, m.Commande, m.Cle));
+        var lignesOuvertes = ouverte.Ofs.SelectMany(o => o.Lignes).Concat(ouverte.NonAffectees)
+            .ToDictionary(l => (l.Commande.Numero, l.Commande.Cle, l.NumeroLigne));
+
+        var liensParCommande = lignesOf.Where(o => o.Commande > 0).ToLookup(o => (o.Commande, o.CleCommande));
+        var lignesParCommande = lignes.Where(l => lignesOuvertes.ContainsKey((l.Commande, l.Cle, l.NumeroLigne))).ToLookup(l => (l.Commande, l.Cle));
+        var livraisonsSansLien = mouvements.Where(m => m.Code == "EX" && m.Commande > 0 && ofs.ContainsKey(m.Lot)).ToLookup(m => (m.Commande, m.Cle));
+        var mouvementsParLot = mouvements.ToLookup(m => m.Lot);
+        // Stock du dépôt principal hors lots d'OF (achats, reprises) : servi aux commandes sans OF
+        var horsOf = reste.Where(r => !ofs.ContainsKey(r.Key)).Sum(r => Math.Max(0, r.Value));
+
+        // Commandes de l'article : servies par un OF (AB0020) ou avec une ligne retenue ; une commande seulement livrée depuis
+        // un lot d'OF (EX) n'est pas reprise (commandes closes), ses lots sont montrés sous les commandes affichées
+        var cles = liensParCommande.Select(g => g.Key).Concat(lignesParCommande.Select(g => g.Key))
+            .Distinct().OrderBy(k => k.Item1).ThenBy(k => k.Item2).ToList();
+
+        var commandes = new List<CommandeFerme>();
+        foreach (var (numero, cle) in cles)
+        {
+            // Lots de la commande : ses liens AB0020, puis les lots d'OF qui l'ont livrée sans lien
+            var liens = liensParCommande[(numero, cle)].ToList();
+            var lotsCommande = liens.Select(o => Lot(o.Numero, o.Cle)).Concat(livraisonsSansLien[(numero, cle)].Select(m => m.Lot))
+                .Where(ofs.ContainsKey).Distinct().ToList();
+
+            var ofsCommande = new List<OfCommandeFerme>();
+            long stockCommande = 0;
+            foreach (var lot in lotsCommande)
+            {
+                var of = ofs[lot];
+                var lien = liens.Where(o => Lot(o.Numero, o.Cle) == lot).ToList();
+                var actifs = lien.Where(o => !o.Solde && o.EtatOf != "D").ToList();
+                var mvts = parLotCommande[(lot, numero, cle)].ToList();
+                var stock = reste.GetValueOrDefault(lot);
+                if (!of.LotBloque) stockCommande += Math.Max(0, stock);
+                ofsCommande.Add(new(of.Numero, of.Cle, of.MiseADisposition, of.LotBloque,
+                    lien.Sum(o => o.QuantiteLancee), Math.Max(0, actifs.Sum(o => o.QuantiteLancee - o.QuantiteFabriquee)),
+                    mvts.Where(m => m.Code == "MS").Sum(m => m.Quantite),
+                    -mvts.Where(m => m.Code is "EX" or "RE").Sum(m => m.Quantite), stock, of.Marques, of.Bag));
+            }
+
+            var siennes = lignesParCommande[(numero, cle)].ToList();
+            var sansOf = lotsCommande.Count == 0;
+            if (sansOf && siennes.Count > 0) ofsCommande.Add(new(0, "", null, false, 0, 0, 0, 0, 0, [], null));
+
+            // Appels dans l'ordre des dates, sur le stock des lots non bloqués de la commande (sans OF : le stock hors OF),
+            // puis consommation de ce stock pour les commandes suivantes
+            var appels = new List<LigneDisponibilite>();
+            var stockApres = sansOf ? horsOf : stockCommande;
+            foreach (var l in siennes.Where(l => l.Statut != "3").OrderBy(DateEffective).ThenBy(l => l.NumeroLigne))
+            {
+                var aLivrer = Reste(l);
+                stockApres -= aLivrer;
+                appels.Add(lignesOuvertes[(l.Commande, l.Cle, l.NumeroLigne)] with { StockApres = stockApres });
+                if (sansOf) { horsOf = Math.Max(0, horsOf - aLivrer); continue; }
+                foreach (var lot in lotsCommande.Where(x => !ofs[x].LotBloque))
+                {
+                    if (aLivrer <= 0) break;
+                    var pris = Math.Min(aLivrer, Math.Max(0, reste.GetValueOrDefault(lot)));
+                    reste[lot] = reste.GetValueOrDefault(lot) - pris;
+                    aLivrer -= pris;
+                }
+            }
+            appels.AddRange(siennes.Where(l => l.Statut == "3").Select(l => lignesOuvertes[(l.Commande, l.Cle, l.NumeroLigne)]));
+
+            // Commande sans ligne retenue dont les lots n'ont plus ni stock ni en-cours : rien à montrer (commande close)
+            if (appels.Count == 0 && ofsCommande.All(o => o.Stock <= 0 && o.EnCours == 0)) continue;
+            var refClient = siennes.Select(l => l.ReferenceCommandeClient).FirstOrDefault(r => r != "") ?? "";
+            // Quantité des lignes ouvertes de la commande (le navigateur : toutes ses lignes pour l'article)
+            var commandee = siennes.Where(l => l.Statut != "3").Sum(l => l.Quantite);
+            commandes.Add(new(new CleCommande(numero, cle), refClient, commandee, ofsCommande, appels));
+        }
+
+        // Récapitulatif des OF, toutes commandes confondues : OF de plusieurs commandes, avec ajustements, surplus, qualité,
+        // avance, ou dont les mouvements ont été demandés (c'est là qu'ils sont affichés)
+        var parLotType = lots.Where(l => l.Quantite > 0).ToLookup(l => (l.Lot, l.TypeDepot));
+        long Depot(string lot, string type) => parLotType[(lot, type)].Sum(l => l.Quantite);
+        var nbCommandesParLot = commandes.SelectMany(x => x.Ofs.Where(o => o.Numero != 0).Select(o => Lot(o.Numero, o.Cle)))
+            .GroupBy(l => l).ToDictionary(g => g.Key, g => g.Count());
+        var recap = new List<RecapitulatifOf>();
+        foreach (var of in ouverte.Ofs)
+        {
+            var lot = Lot(of.Numero, of.Cle);
+            var mvts = mouvementsParLot[lot].ToList();
+            var ajustements = mvts.Where(m => m.Code is not ("MS" or "EX" or "RE")).Sum(m => m.Quantite);
+            var nbCommandes = nbCommandesParLot.GetValueOrDefault(lot);
+            var (surplus, qualite, avance) = (Depot(lot, "S"), Depot(lot, "Q"), Depot(lot, "A"));
+            if (nbCommandes < 2 && ajustements == 0 && surplus + qualite + avance == 0 && of.Mouvements.Count == 0) continue;
+            recap.Add(new(of.Numero, of.Cle, of.MiseADisposition, of.LotBloque, of.QuantiteLancee,
+                mvts.Where(m => m.Code == "MS").Sum(m => m.Quantite), ajustements, -mvts.Where(m => m.Code is "EX" or "RE").Sum(m => m.Quantite),
+                of.EnCours, of.Stock, surplus, qualite, avance, nbCommandes, of.Bag, of.Mouvements));
+        }
+
+        return ouverte with { Ofs = [], NonAffectees = [], Commandes = commandes, RecapitulatifOfs = recap };
+    }
+
     private static long Reste(LigneDispoBrute l) => Math.Max(0, l.Quantite - l.Livree);
     private static bool Ouverte(LigneDispoBrute l) => !l.Soldee && l.Quantite > l.Livree;
 
@@ -274,7 +392,7 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
 
     private static MouvementLot Mouvement(MouvementBrut m) => new(
         BaseDb2.DateAAAAMMJJ(m.Date), m.Code, m.Libelle, m.Sens == "S" ? -m.Quantite : m.Quantite, m.Bl, m.NumeroAppel, m.Facture,
-        // Commande seulement pour un mouvement de BL (une entrée de fabrication porte le n° de l'OF)
+        // Commande seulement pour un mouvement de BL (une entrée de fabrication porte le dossier de l'OF ou de la commande)
         m.Bl != 0 && m.Commande != 0 ? new CleCommande(m.Commande, m.CleCommande) : null);
 
     private static int OrdreAtelier(string atelier) => atelier switch { "Papier" => 0, "Impression" => 1, _ => 2 };

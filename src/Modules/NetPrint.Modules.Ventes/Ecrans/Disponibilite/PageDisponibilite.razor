@@ -8,7 +8,9 @@
    Sur chaque OF : marques papier / impression / façonnage (DIR100), dernier cycle du BAG, et sur demande les mouvements
    de stock du lot ; sur chaque ligne : le dernier commentaire « navigateur » (EVE100).
    Analyses sur la grille chargée : appels non couverts à une date d'arrêté, stock alerte, réapprovisionnement.
-   Prochaine étape : commande fermée.
+   Deux présentations (Traitement du navigateur) : commande ouverte, par OF ; commande ferme, par commande puis par OF, le
+   stock du dépôt principal consommé par les commandes successives, et un récapitulatif des OF. La présentation proposée
+   est celle du client (AA0003.CDTCDE), modifiable.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Ecrans.Commandes
 @inject IDisponibiliteArticles Disponibilite
@@ -45,6 +47,14 @@
     <label class="champ champ-case" title="Tous les OF de l'article, soldés compris">
         <input type="checkbox" @bind="C.Archive" />
         <span>Archive</span>
+    </label>
+    <label class="champ">
+        <span>Présentation</span>
+        <select @bind="C.Presentation">
+            <option value="@PresentationDisponibilite.SelonClient">Selon le client</option>
+            <option value="@PresentationDisponibilite.CommandeOuverte">Commande ouverte</option>
+            <option value="@PresentationDisponibilite.CommandeFerme">Commande ferme</option>
+        </select>
     </label>
     <label class="champ champ-case" title="Sorties, retours et ajustements de stock du lot de chaque OF (lecture plus longue)">
         <input type="checkbox" @bind="C.AvecMouvements" />
@@ -87,6 +97,7 @@
         else
         {
             <strong>@r.CompteGeneral @r.CompteClient</strong> <span>@r.NomClient</span>
+            <span class="badge">@(r.CommandeFerme ? "commande ferme" : "commande ouverte")</span>
             <span class="separateur-compteur">·</span>
             <strong>@Affiches.Count.ToString("N0")</strong><span> article@(Affiches.Count > 1 ? "s" : "")</span>
             @if (analyse != AnalyseDisponibilite.Aucune)
@@ -191,22 +202,7 @@
                             </tr>
                             @foreach (var m in of.Mouvements)
                             {
-                                <tr class="ligne-mouvement">
-                                    <td class="col-ref">
-                                        <span class="code-mvt" title="@m.Libelle">@m.Code</span> @m.Libelle
-                                        @if (m.Commande is { } cde)
-                                        {
-                                            <a class="discret" href="@($"ventes/commandes/{cde.Numero}/{cde.Cle}")" target="_blank" rel="noopener">@cde.Libelle</a>
-                                        }
-                                    </td>
-                                    <td>@m.NumeroAppel</td>
-                                    <td>@(m.Bl != 0 ? $"BL {m.Bl}" : "")</td>
-                                    <td>@Date(m.Date)</td>
-                                    <td>@(m.Facture != 0 ? $"fact. {m.Facture}" : "")</td>
-                                    <td></td>
-                                    <td class="nombre @(m.Quantite < 0 ? "sortie" : "")">@Qte(m.Quantite)</td>
-                                    <td colspan="6"></td>
-                                </tr>
+                                @Mouvement(m)
                             }
                             @foreach (var l in of.Lignes)
                             {
@@ -223,6 +219,45 @@
                             @foreach (var l in a.NonAffectees)
                             {
                                 @Ligne(a, l)
+                            }
+                        }
+                        @foreach (var cde in a.Commandes)
+                        {
+                            @BlocCommandeFerme(a, cde)
+                        }
+                        @if (a.RecapitulatifOfs.Count > 0)
+                        {
+                            <tr class="ligne-of ligne-recap">
+                                <td class="col-ref" colspan="13"><span class="code-of">Récapitulatif des OF</span>
+                                    <span class="discret">toutes commandes : entrées en stock (MS), ajustements, livré, surplus, qualité, avance</span></td>
+                            </tr>
+                            @foreach (var ro in a.RecapitulatifOfs)
+                            {
+                                <tr class="ligne-recap-of">
+                                    <td class="col-ref">
+                                        <span class="code-of">OF @ro.Libelle</span>
+                                        @if (ro.LotBloque) { <span class="badge badge-bloque">Lot bloqué</span> }
+                                        @if (ro.NombreCommandes > 1) { <span class="discret">@ro.NombreCommandes commandes</span> }
+                                        @if (ro.Bag is { } bag) { <span class="marque" title="@BulleBag(bag)">@bag.Libelle</span> }
+                                    </td>
+                                    <td colspan="2" class="discret">
+                                        fab. @Qte(ro.Fabrique)@(ro.Ajustements != 0 ? $" · ajust. {ro.Ajustements:N0}" : "") · livré @Qte(ro.Livre)
+                                    </td>
+                                    <td>@Date(ro.MiseADisposition)</td>
+                                    <td colspan="2" class="discret">
+                                        @(string.Join(" · ", new[] { (ro.Surplus, "surplus"), (ro.Qualite, "qualité"), (ro.Avance, "avance") }
+                                            .Where(x => x.Item1 != 0).Select(x => $"{x.Item2} {x.Item1:N0}")))
+                                    </td>
+                                    <td class="nombre">@Vide(ro.QuantiteLancee)</td>
+                                    <td></td>
+                                    <td class="nombre">@Vide(ro.EnCours)</td>
+                                    <td class="nombre">@Vide(ro.Stock)</td>
+                                    <td colspan="3"></td>
+                                </tr>
+                                @foreach (var m in ro.Mouvements)
+                                {
+                                    @Mouvement(m)
+                                }
                             }
                         }
                     }
@@ -369,6 +404,9 @@
             var c = new CriteresDisponibilite
             {
                 CompteGeneral = resultat.CompteGeneral, CompteClient = resultat.CompteClient, Article = a.Article, Archive = criteresAffiches.Archive,
+                AvecMouvements = criteresAffiches.AvecMouvements,
+                // La présentation affichée, pas celle du client
+                Presentation = resultat.CommandeFerme ? PresentationDisponibilite.CommandeFerme : PresentationDisponibilite.CommandeOuverte,
             };
             var relu = await Disponibilite.RechercherAsync(c);
             var articles = resultat.Articles.SelectMany(x => x.Article == a.Article && x.Indice == a.Indice
@@ -439,6 +477,72 @@
                 }
             </td>
         </tr>
+    };
+
+    private RenderFragment Mouvement(MouvementLot m) => __builder =>
+    {
+        <tr class="ligne-mouvement">
+            <td class="col-ref">
+                <span class="code-mvt" title="@m.Libelle">@m.Code</span> @m.Libelle
+                @if (m.Commande is { } cde)
+                {
+                    <a class="discret" href="@($"ventes/commandes/{cde.Numero}/{cde.Cle}")" target="_blank" rel="noopener">@cde.Libelle</a>
+                }
+            </td>
+            <td>@m.NumeroAppel</td>
+            <td>@(m.Bl != 0 ? $"BL {m.Bl}" : "")</td>
+            <td>@Date(m.Date)</td>
+            <td>@(m.Facture != 0 ? $"fact. {m.Facture}" : "")</td>
+            <td></td>
+            <td class="nombre @(m.Quantite < 0 ? "sortie" : "")">@Qte(m.Quantite)</td>
+            <td colspan="6"></td>
+        </tr>
+    };
+
+    // Commande ferme : la commande, ses OF (stock du lot qui lui reste au dépôt principal), puis ses lignes
+    private RenderFragment BlocCommandeFerme(DisponibiliteArticle a, CommandeFerme cde) => __builder =>
+    {
+        <tr class="ligne-commande-ferme">
+            <td class="col-ref" colspan="6">
+                <a class="code-of" href="@($"ventes/commandes/{cde.Commande.Numero}/{cde.Commande.Cle}")" target="_blank" rel="noopener"
+                   title="Ouvrir la commande dans un nouvel onglet">Commande @cde.Commande.Libelle</a>
+                @if (cde.ReferenceCommandeClient != "") { <span class="discret">@cde.ReferenceCommandeClient</span> }
+            </td>
+            <td class="nombre" title="Quantité des lignes ouvertes de la commande">@Vide(cde.QuantiteCommandee)</td>
+            <td class="nombre">@Vide(cde.Lignes.Sum(l => l.Reste))</td>
+            <td colspan="5"></td>
+        </tr>
+        @foreach (var of in cde.Ofs)
+        {
+            <tr class="ligne-of ligne-of-commande">
+                <td class="col-ref">
+                    <span class="code-of">@(of.Numero == 0 ? of.Libelle : $"OF {of.Libelle}")</span>
+                    @if (of.LotBloque) { <span class="badge badge-bloque" title="Lot bloqué au contrôle qualité (CQU150)">Lot bloqué</span> }
+                    @foreach (var m in of.Marques)
+                    {
+                        <span class="marque marque-@m.Ton" title="@($"{m.Atelier} : {m.Bulle}")"><span class="atelier">@m.Atelier</span> @m.Texte</span>
+                    }
+                    @if (of.Bag is { } bag)
+                    {
+                        <span class="marque @(bag.Action == "O" ? "marque-vert" : bag.Retour is null ? "marque-rouge" : "")" title="@BulleBag(bag)">@bag.Libelle</span>
+                    }
+                </td>
+                <td colspan="2" class="discret">
+                    @if (of.Numero != 0) { <span title="Entrées en stock (MS) et livraisons (EX − RE) du lot pour cette commande">fab. @Qte(of.Fabrique) · livré @Qte(of.Livre)</span> }
+                </td>
+                <td>@Date(of.MiseADisposition)</td>
+                <td colspan="2"></td>
+                <td class="nombre">@Vide(of.QuantiteLancee)</td>
+                <td></td>
+                <td class="nombre">@Vide(of.EnCours)</td>
+                <td class="nombre" title="Stock du lot au dépôt principal qui reste pour cette commande">@Vide(of.Stock)</td>
+                <td colspan="3"></td>
+            </tr>
+        }
+        @foreach (var l in cde.Lignes)
+        {
+            @Ligne(a, l)
+        }
     };
 
     private static string PremiereLigne(string texte) => texte.Split('\n')[0];

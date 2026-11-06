@@ -51,3 +51,10 @@
 .libelle-analyses { font-weight: 600; color: var(--texte-2); }
 .champ-ligne { display: inline-flex; align-items: center; gap: 6px; }
 .champ-ligne span { color: var(--texte-2); }
+
+/* Commande ferme : commande, ses OF, récapitulatif des OF */
+.grille-dispo tbody tr.ligne-commande-ferme td { background: var(--surface-2); border-top: 1px solid var(--bord-fort); }
+.grille-dispo tbody tr.ligne-of-commande td { background: var(--surface); }
+.grille-dispo tr.ligne-of-commande td.col-ref { padding-left: 24px; }
+.grille-dispo tbody tr.ligne-recap td { background: var(--surface-2); border-top: 1px solid var(--bord-fort); }
+.grille-dispo tr.ligne-recap-of td.col-ref { padding-left: 24px; }
