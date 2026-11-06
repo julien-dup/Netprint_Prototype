@@ -1,4 +1,5 @@
 @page "/ventes/devis/{Numero:int}/{Version:int}/{Hypothese:int}/{TypeCout}/saisie"
+@page "/ventes/devis/nouveau"
 @* =====================================================================
    Saisie d'un devis existant, en SIMULATION (lot S3a) : ouverte par la carte « Modifier » de la fenêtre Saisie.
    Bandeau de prix fixe (simulation et valeurs DEV100), onglets Éléments et Fabrication ; chaque modification relance
@@ -15,6 +16,8 @@
    d'impression (lignes d'impression et rubriques liées recréées, cadence recalculée, lignes réécrites à l'enregistrement).
    Lot S3b-3 : onglet Récap (pied, unité de vente, prix remis, date et observation du prix : écran DEV10016), nouvelle
    hypothèse (?mode=hypothese, SPCHHY) et hypothèses automatiques (F20, DEV10022) créées après l'enregistrement.
+   Lot S5a : nouveau devis (/ventes/devis/nouveau?type=&gen=&cli=&prosp=&cat=&scat=&date=, écran 0 de FenetreNouveauDevis),
+   créé à l'enregistrement avec son n° ; « Ajouter un élément » (F6 de l'écran 4) : élément vierge du type de produit.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
@@ -27,7 +30,7 @@
 <PageTitle>@TitreSaisie · NetPrint</PageTitle>
 
 <fieldset class="barre-outils">
-    <button @onclick="RetourAsync" title="Retour à la fiche du devis">← Fiche du devis</button>
+    <button @onclick="RetourAsync" title="@(Creation ? "Retour à la liste des devis" : "Retour à la fiche du devis")">@(Creation ? "← Devis" : "← Fiche du devis")</button>
     <span class="separateur-vertical"></span>
     @if (s is not null)
     {
@@ -52,7 +55,7 @@
         <button disabled="@(s.NombreModifications == 0)" @onclick="AnnulerAsync" title="Revenir aux valeurs du devis">↺ Annuler les modifications</button>
         <button class="bouton-principal" disabled="@(s.RaisonNonEnregistrable is not null || enregistrement)"
                 title="@(s.RaisonNonEnregistrable ?? (s.Mode == ModeSaisie.Modifier ? "Enregistrer les modifications et les résultats du calcul dans le devis" : "Créer le devis avec les valeurs saisies"))"
-                @onclick="EnregistrerAsync">@(enregistrement ? "Enregistrement…" : s.Mode == ModeSaisie.NouvelleVersion ? "💾 Créer la version" : s.Mode == ModeSaisie.Hypothese ? "💾 Créer l'hypothèse" : s.Mode == ModeSaisie.Copie ? "💾 Créer la copie" : "💾 Enregistrer")</button>
+                @onclick="EnregistrerAsync">@(enregistrement ? "Enregistrement…" : s.Mode == ModeSaisie.Creation ? "💾 Créer le devis" : s.Mode == ModeSaisie.NouvelleVersion ? "💾 Créer la version" : s.Mode == ModeSaisie.Hypothese ? "💾 Créer l'hypothèse" : s.Mode == ModeSaisie.Copie ? "💾 Créer la copie" : "💾 Enregistrer")</button>
     }
 </fieldset>
 
@@ -124,12 +127,13 @@
                     <label class="@ClasseModifie(s.DesignationModifiee(ee))" title="@TitreDesignation(ee)">
                         Désignation <input maxlength="25" value="@ee.Designation" @onchange="ev => SaisirDesignation(ee, ev.Value)" />
                     </label>
+                    <button @onclick="AjouterElement" title="F6 de DEV100 : élément vierge (valeurs par défaut du type de produit), ajouté en fin de liste">＋ Ajouter un élément</button>
                     <button @onclick="CopierElement" title="F8 de DEV100 : copie complète de l'élément, modifications comprises, ajoutée en fin de liste">⧉ Copier l'élément</button>
                     <button @onclick="SupprimerElementAsync" disabled="@(s.Devis.Elements.Count <= 1)" title="Supprime l'élément et toutes ses lignes (option 3 de l'écran 4 de DEV100)">✕ Supprimer l'élément</button>
                     <button class="@ClasseModifie(s.TexteModifie(ee))" @onclick="() => OuvrirTexte(ee)" title="Texte libre de l'élément (D60004, 50 lignes)">📝 Texte libre… (@LignesRemplies(ee.TexteLibre))</button>
-                    @if (s.ElementsCopies + s.ElementsSupprimes > 0)
+                    @if (s.ElementsCopies + s.ElementsAjoutes + s.ElementsSupprimes > 0)
                     {
-                        <span class="aide">@s.ElementsCopies copie(s), @s.ElementsSupprimes suppression(s) : éléments renumérotés de 1 à n à l'enregistrement</span>
+                        <span class="aide">@s.ElementsAjoutes ajout(s), @s.ElementsCopies copie(s), @s.ElementsSupprimes suppression(s) : éléments renumérotés de 1 à n à l'enregistrement</span>
                     }
                 </div>
             }
@@ -743,6 +747,22 @@
     // ?mode=version | copie : saisie provisoire d'une nouvelle version ou d'une copie (lot S4b), créée à l'enregistrement
     [SupplyParameterFromQuery(Name = "mode")] public string? ModeUrl { get; set; }
 
+    // Lot S5a : écran 0 d'un nouveau devis (FenetreNouveauDevis)
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "gen")] public int? GeneralUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? ClientUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "prosp")] public int? ProspectUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "cat")] public string? CategorieUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "scat")] public string? SousCategorieUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public string? DateUrl { get; set; }
+
+    private bool Creation => Numero == 0 && CategorieUrl is not null;
+
+    private DemandeCreation Demande => new(TypeUrl?.Trim().ToUpperInvariant() == "T" ? "T" : "C", GeneralUrl ?? 0, ClientUrl ?? 0, ProspectUrl ?? 0,
+        CategorieUrl ?? "", SousCategorieUrl ?? "",
+        DateTime.TryParseExact(DateUrl, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+            ? date : DateTime.Today);
+
     private ModeSaisie ModeDemande => ModeUrl?.ToLowerInvariant() switch
     {
         "version" => ModeSaisie.NouvelleVersion,
@@ -753,6 +773,7 @@
 
     private string TitreSaisie => s?.Mode switch
     {
+        ModeSaisie.Creation => s.Cle.TypeCout == "T" ? "Nouveau devis type (n° attribué à l'enregistrement)" : "Nouveau devis (n° attribué à l'enregistrement)",
         ModeSaisie.NouvelleVersion => $"Nouvelle version {s.VersionPrevue} du devis {Numero:00000} (à créer)",
         ModeSaisie.Copie => $"Copie du devis {Cle.Libelle} (n° attribué à l'enregistrement)",
         ModeSaisie.Hypothese => $"Nouvelle hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000} (à créer)",
@@ -784,7 +805,7 @@
         try
         {
             if (s is not null) await Saisie.LibererAsync(s);   // changement de devis sans quitter la page
-            s = await Saisie.OuvrirAsync(Cle, ModeDemande);
+            s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande);
             element = s?.Elements.FirstOrDefault();
         }
         catch (InvalidOperationException ex)
@@ -964,6 +985,20 @@
     private static string ClasseModifie(bool modifie) => modifie ? "modifie" : string.Empty;
 
     // ---------- Copie et suppression d'éléments, texte libre, frais annexes (lot S3c-3) ----------
+    // Lot S5a : F6 de l'écran 4 de DEV100
+    private void AjouterElement()
+    {
+        if (s is null) return;
+        var (ajout, erreurAjout) = s.AjouterElement();
+        if (ajout is null)
+        {
+            Notifications.Erreur(erreurAjout ?? "Ajout impossible");
+            return;
+        }
+        element = ajout;
+        Notifications.Succes($"Élément {NomElement(ajout)} ajouté (vierge, écrit à l'enregistrement) : choisissez son papier et sa machine.");
+    }
+
     private void CopierElement()
     {
         if (s is null || element is null) return;
@@ -993,7 +1028,8 @@
     private void SaisirDesignation(ElementDevis e, object? valeur) => s!.SaisirDesignation(e, Convert.ToString(valeur) ?? string.Empty);
 
     private string TitreDesignation(ElementDevis e) =>
-        s!.EstCopie(e) ? "Copie : désignation écrite à l'enregistrement" : $"Désignation d'origine : {s.DesignationOrigine(e)}";
+        s!.EstVierge(e) ? "Élément ajouté : désignation écrite à l'enregistrement"
+        : s.EstCopie(e) ? "Copie : désignation écrite à l'enregistrement" : $"Désignation d'origine : {s.DesignationOrigine(e)}";
 
     private static int LignesRemplies(IEnumerable<LigneTexteLibre>? lignes) => (lignes ?? []).Count(x => !string.IsNullOrWhiteSpace(x.Texte));
 
@@ -1265,6 +1301,7 @@
         var anomalies = s.Resultat.Anomalies.Count;
         var quoi = s.Mode switch
         {
+            ModeSaisie.Creation => "Créer le nouveau devis (n° attribué maintenant)",
             ModeSaisie.NouvelleVersion => $"Créer la version {s.VersionPrevue} du devis {Numero:00000}",
             ModeSaisie.Copie => $"Créer la copie du devis {Cle.Libelle} (nouveau n°, sans livraison)",
             ModeSaisie.Hypothese => $"Créer l'hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000}",
@@ -1312,7 +1349,7 @@
         if (s is { NombreModifications: > 0, EstEnregistre: false, Mode: ModeSaisie.Modifier } &&
             !await Dialogues.ConfirmerAsync("Les modifications ne sont pas enregistrées. Quitter la saisie ?", "Saisie du devis", "Quitter")) return;
         if (s is not null) await Saisie.LibererAsync(s);
-        Navigation.NavigateTo($"ventes/devis/{Numero}/{Version}/{Hypothese}/{TypeCout}");
+        Navigation.NavigateTo(Creation ? "ventes/devis" : $"ventes/devis/{Numero}/{Version}/{Hypothese}/{TypeCout}");
     }
 
     // Fermeture de la page ou du circuit (onglet fermé, navigation) : libération du verrou

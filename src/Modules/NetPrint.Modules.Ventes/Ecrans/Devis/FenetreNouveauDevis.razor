@@ -1,0 +1,136 @@
+@* =====================================================================
+   Nouveau devis (lot S5a) : écran 0 de DEV100 (DEV10000). Type de devis, client ou prospect, catégorie, sous-catégorie
+   et date du devis, contrôlés comme SPCLI / SPCAT / SPPROD (client inexistant ou clôturé, qualité 2 : avertissement,
+   qualité 3 : refus, catégorie, sous-catégorie, type de produit) ; puis la saisie du devis (PageSaisieDevis), qui crée
+   le devis et prend son n° à l'enregistrement. Rien n'est écrit tant que la saisie n'est pas enregistrée.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Services
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+
+<div class="voile" @onclick="() => OnFermer.InvokeAsync()">
+    <form class="fenetre parametrage" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">＋ Nouveau devis</div>
+        <div class="corps-fenetre">
+            <div class="formulaire">
+                <span>Type de devis</span>
+                <select @bind="typeCout">
+                    <option value="C">Devis client ou prospect</option>
+                    <option value="T">Devis type</option>
+                </select>
+                @if (typeCout == "C")
+                {
+                    <span>Pour</span>
+                    <select @bind="tiers">
+                        <option value="C">Un client</option>
+                        <option value="P">Un prospect</option>
+                    </select>
+                    @if (tiers == "C")
+                    {
+                        <span>Client</span>
+                        <div class="ligne-champs">
+                            <input type="number" class="num7" title="Compte général" @bind="general" />
+                            <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="client" />
+                            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+                        </div>
+                    }
+                    else
+                    {
+                        <span>Prospect</span>
+                        <div class="ligne-champs">
+                            <input type="number" class="num6" @bind="prospect" />
+                            <BoutonRecherche Liste="ListeChoix.Prospect" OnChoix="ChoisirProspect" />
+                        </div>
+                    }
+                }
+                <span>Catégorie</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="2" @bind="categorie" />
+                    <BoutonRecherche Liste="ListeChoix.Categorie" OnChoix="ChoisirCategorie" />
+                </div>
+                <span>Sous-catégorie</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="2" @bind="sousCategorie" />
+                    <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@categorie" OnChoix="ChoisirSousCategorie" />
+                </div>
+                <span>Date du devis</span>
+                <input type="date" @bind="date" />
+            </div>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="aide">Le n° du devis est attribué à l'enregistrement de la saisie ; rien n'est créé avant.</span>
+            <span class="espace"></span>
+            <button type="button" @onclick="() => OnFermer.InvokeAsync()">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@controle">@(controle ? "Contrôle…" : "Continuer")</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    [Inject] private SaisieDevisService Saisie { get; set; } = default!;
+
+    private string typeCout = "C";
+    private string tiers = "C";
+    private int? general;
+    private int? client;
+    private int? prospect;
+    private string categorie = "";
+    private string sousCategorie = "";
+    private DateTime date = DateTime.Today;
+    private string? erreur;
+    private bool controle;
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        general = Entier(l.Codes[0]);
+        client = l.Codes.Count > 1 ? Entier(l.Codes[1]) : null;
+    }
+
+    private void ChoisirProspect(LigneChoix l) => prospect = Entier(l.Code);
+    private void ChoisirCategorie(LigneChoix l) => categorie = l.Code;
+    private void ChoisirSousCategorie(LigneChoix l) => sousCategorie = l.Code;
+
+    private static int? Entier(string code) => int.TryParse(code, out var n) ? n : null;
+
+    private DemandeCreation Demande => new(typeCout,
+        typeCout == "C" && tiers == "C" ? general ?? 0 : 0, typeCout == "C" && tiers == "C" ? client ?? 0 : 0,
+        typeCout == "C" && tiers == "P" ? prospect ?? 0 : 0,
+        categorie.Trim().ToUpperInvariant(), sousCategorie.Trim().ToUpperInvariant(), date);
+
+    private async Task ValiderAsync()
+    {
+        erreur = null;
+        controle = true;
+        try
+        {
+            var d = Demande;
+            var (erreurs, avertissements) = await Saisie.ControlerCreationAsync(d);
+            if (erreurs.Count > 0)
+            {
+                erreur = string.Join(" · ", erreurs);
+                return;
+            }
+            foreach (var a in avertissements)
+                if (!await Dialogues.ConfirmerAsync($"{a}. Continuer quand même ?", "Nouveau devis", "Continuer")) return;
+            var url = $"ventes/devis/nouveau?type={d.TypeCout}&cat={Uri.EscapeDataString(d.Categorie)}&scat={Uri.EscapeDataString(d.SousCategorie)}&date={d.Date:yyyyMMdd}";
+            if (d.Client != 0) url += $"&gen={d.General}&cli={d.Client}";
+            if (d.Prospect != 0) url += $"&prosp={d.Prospect}";
+            Navigation.NavigateTo(url);
+        }
+        catch (Exception ex)
+        {
+            erreur = $"Contrôle impossible : {ex.Message}";
+        }
+        finally
+        {
+            controle = false;
+        }
+    }
+}

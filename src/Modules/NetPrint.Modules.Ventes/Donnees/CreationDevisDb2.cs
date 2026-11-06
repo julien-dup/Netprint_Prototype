@@ -113,6 +113,68 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         return (cible, issue);
     }
 
+    // Lot S5a : nouveau devis (SPCRED, puis SPSOR) : n° de AA00082 (version 0, hypothèse 1), D5000F avec les valeurs de
+    // l'écran 0 et par défaut (colonnes absentes : blanc ou zéro), D50002 (texte technique vide), D50009 (coefficients
+    // DEV042 de la catégorie, sinon « ** »), puis les valeurs saisies et le calcul (AppliquerAsync, éléments vierges
+    // compris), dans une transaction si les tables sont journalisées. Prospect : AX00F.DNBDEV + 1.
+    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerNouveauAsync(int societe, string typeCout,
+        IReadOnlyDictionary<string, object> entete, int prospect, EcritureDevis ecriture, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        var b = Bib;
+        var cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, typeCout, ct), 0, 1, typeCout);
+        var valeurs = new Dictionary<string, object>(entete, StringComparer.OrdinalIgnoreCase)
+        {
+            ["RSOC"] = societe, ["RCOUT"] = typeCout, ["RDEV"] = cible.Numero, ["RVERS"] = 0, ["RHYPO"] = 1,
+        };
+        var categorie = Convert.ToString(entete.GetValueOrDefault("DECAT"))?.Trim() is { Length: > 0 } c ? c : " ";
+        foreach (var t in Tables) await ColonnesAsync(cnx, t, ct);      // avant la transaction (commande hors transaction refusée)
+        var transaction = journalisees ??= await TablesJournaliseesAsync(cnx, ct);
+        using var tx = transaction ? cnx.BeginTransaction(IsolationLevel.ReadCommitted) : null;
+        var cleReservee = false;
+        try
+        {
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.D5000F ({string.Join(", ", valeurs.Keys)}) VALUES ({string.Join(", ", valeurs.Keys.Select(_ => "?"))})",
+                ct, [.. valeurs.Values.Select(v => v is string s && s == "" ? " " : v)]);
+            cleReservee = true;
+            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.D50002 (RSOC, RCOUT, RDEV, RVERS, RHYPO) VALUES (?, ?, ?, ?, ?)", ct,
+                societe, typeCout, cible.Numero, 0, 1);
+            var coefficients = 0;
+            foreach (var cat in new[] { categorie, "**" })
+            {
+                if (coefficients > 0) break;
+                try
+                {
+                    coefficients = await ExecuterAsync(cnx, tx, $"""
+                        INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS, DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6,
+                                                DPCOE7, DPCOE8, DPCOE9, DPCO10)
+                        SELECT RSOC, {Marqueur("D50009", "RCOUT")}, {Marqueur("D50009", "RDEV")}, {Marqueur("D50009", "RVERS")}, CMBASE,
+                               CMCOE1, CMCOE2, CMCOE3, CMCOE4, CMCOE5, CMCOE6, CMCOE7, CMCOE8, CMCOE9, CMCO10
+                        FROM {b}.DEV042 WHERE RSOC = ? AND RCAT = ?
+                        """, ct, typeCout, cible.Numero, 0, societe, cat);
+                }
+                catch (OdbcException) { /* DEV042 absente : coefficients à zéro, comme une catégorie sans ligne */ }
+            }
+            if (coefficients == 0)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS) VALUES (?, ?, ?, ?)", ct,
+                    societe, typeCout, cible.Numero, 0);
+            // Valeurs saisies et résultats du calcul, éléments vierges créés (D60001), lignes, livraisons, textes
+            if (!await enregistrement.AppliquerAsync(cnx, tx, societe, cible, ecriture, ct))
+                throw new InvalidOperationException("Une ligne du nouveau devis est introuvable : rien n'a été créé.");
+            tx?.Commit();
+        }
+        catch
+        {
+            if (tx is not null) tx.Rollback();
+            else if (cleReservee) await SupprimerAsync(cnx, societe, cible, false);
+            throw;
+        }
+        if (prospect != 0)
+            await ExecuterAsync(cnx, null, $"UPDATE {b}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
+        return (cible, IssueEnregistrement.Enregistre);
+    }
+
     // n° suivant de AA00082 (comme getnum « D » : TNUM + 1), réservé par mise à jour conditionnelle (pas de transaction
     // nécessaire) ; un n° déjà présent dans D5000F est sauté.
     private async Task<int> NumeroSuivantAsync(OdbcConnection cnx, int societe, string typeCout, CancellationToken ct)
