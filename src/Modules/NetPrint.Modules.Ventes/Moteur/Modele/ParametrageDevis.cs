@@ -45,6 +45,10 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public decimal[] TranchesSousTraitance = new decimal[5];
         public decimal[] CoefsSousTraitance = new decimal[5];
 
+        // Lot S5f : méthode B : coefficients des frais de stockage 2e formule (AA000Z CMFS1-3), prix de cession (AA0007.SOP15)
+        public decimal[] CoefficientsStockage = new decimal[3];
+        public bool PrixCession { get; set; }
+
 
     }
 

@@ -725,6 +725,11 @@ internal sealed class SessionSaisieDevis
         Mode == ModeSaisie.Creation ? TauxPiedCreation
         : Enregistre.Taux is { } t && CommissionRecalculee ? t with { Commission = TauxCommissionPied } : Enregistre.Taux;
 
+    // Lot S5f : méthodes B et C : commission recalculée par le pied (table TRP / TCM, ou F500F) écrite dans DETCO
+    private TauxPiedEnregistres TauxPiedEcrits =>
+        Resultat.Pied?.Detail is { } d ? TauxPiedCreation with { Commission = d.TauxCommission } : TauxPiedCreation;
+    public string MethodePied => referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "";
+
     // Lot S5a : nouveau devis : taux du pied de SPRECA (paramètres actuels de la société, fiche du tiers, livraison)
     public TiersCreation? TiersCreation { get; init; }
     public IReadOnlyDictionary<string, object> ValeursCreation { get; init; } = new Dictionary<string, object>();
@@ -920,14 +925,14 @@ internal sealed class SessionSaisieDevis
             Copies = sources.Where(x => Devis.Elements.Contains(x.Key))
                 .Select(x => new ElementCopie(x.Key.Id, x.Value) { Vierge = colonnesVierges.GetValueOrDefault(x.Key) ?? new Dictionary<string, object>() }).ToList(),
             ElementsSupprimes = Supprimes.Select(x => x.Id).ToList(),
-            TauxPied = Mode == ModeSaisie.Creation ? this.TauxPied : null,     // lot S5a : taux du pied (SPRECA) du nouveau devis
+            TauxPied = Mode == ModeSaisie.Creation ? TauxPiedEcrits : null,    // lot S5a : taux du pied (SPRECA) du nouveau devis
             Textes = textes,
             Frais = FraisModifies ? FraisAnnexes : null,
             CoefficientsPrix = CoefficientsModifies ? CoefficientsPrix : null,         // lot S5d
             Marges = MargesModifiees ? new Dictionary<string, decimal>(coefsPostes) : null,
             Numerotation = Devis.Elements.Select((x, i) => (Ancien: x.Id, Nouveau: i + 1)).Where(x => x.Ancien != x.Nouveau).ToList(),
             Entete = entete, LivraisonsSupprimees = supprimees, LignesReecrites = reecrites, EtapesRegenerees = etapes,
-            EnteteDevis = new EcritureEnteteDevis(EtatEntete.De(Devis), TauxCommissionPied),
+            EnteteDevis = new EcritureEnteteDevis(EtatEntete.De(Devis), Resultat.Pied?.Detail?.TauxCommission ?? TauxCommissionPied),
             Recap = RecapDevis.Ecriture(EtatRecap.De(Devis), DateTime.Today),
         };
     }

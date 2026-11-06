@@ -527,11 +527,24 @@
                             <tr><th></th><th class="nombre">Pour @s.Devis.Quantite.ToString("N0")</th><th class="nombre">Par @LibelleUnite</th><th class="nombre" title="Mille plus (VM de DEV100) : calculé et affiché seulement">Mille plus</th></tr>
                         </thead>
                         <tbody>
-                            @LigneRecap("PRA", r.Pra, piedRecap?.MillePlus?.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
-                            @LigneRecap("Frais généraux", piedRecap?.FraisGeneraux, piedRecap?.MillePlus?.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs (mille plus : sans frais administratifs)")
-                            @LigneRecap("Majorations", piedRecap?.Majorations, piedRecap?.MillePlus?.Majorations, "Escompte, ristourne, frais financiers, frais de stockage, conditions de règlement")
-                            @LigneRecap("Frais commerciaux", piedRecap?.FraisCommerciaux, piedRecap?.MillePlus?.FraisCommerciaux, "Commission et honoraires (mille plus : sans honoraires)")
-                            @LigneRecap("Prix de revient", piedRecap?.PrixRevient, piedRecap?.MillePlus?.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
+                            @if (s.MethodePied == "B")
+                            {
+                                @* Lot S5f : récap de la méthode B (DEV10015) *@
+                                @LigneRecap("Sous-total PRA", r.Pra, piedRecap?.MillePlus?.Pra, "Port + papier + matières + sous-traitance + ateliers")
+                                @LigneRecap("Majorations", piedRecap?.Majorations, piedRecap?.MillePlus?.Majorations, "Escompte, ristourne, frais financiers, frais de stockage, conditions de règlement (sur le PV en dehors), manutention, frais administratifs, majoration quantité juste")
+                                @LigneRecap("PRA total", piedRecap?.Detail?.PraTotal, piedRecap?.Detail?.PraTotalMillePlus, "Sous-total PRA + majorations")
+                                @LigneRecap("Frais généraux", piedRecap?.FraisGeneraux, piedRecap?.MillePlus?.FraisGeneraux, "TFM(1) % du PV en dehors (PV remis, sinon PV conseillé)")
+                                @LigneRecap("Frais commerciaux", piedRecap?.FraisCommerciaux, piedRecap?.MillePlus?.FraisCommerciaux, $"Commission {piedRecap?.Detail?.TauxCommission:N2} % (table ratio PV / prix de revient × coefficient du représentant) et honoraires")
+                                @LigneRecap("Prix de revient total", piedRecap?.PrixRevient, piedRecap?.MillePlus?.PrixRevient, "PRA total + frais généraux + frais commerciaux")
+                            }
+                            else
+                            {
+                                @LigneRecap("PRA", r.Pra, piedRecap?.MillePlus?.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
+                                @LigneRecap("Frais généraux", piedRecap?.FraisGeneraux, piedRecap?.MillePlus?.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs (mille plus : sans frais administratifs)")
+                                @LigneRecap("Majorations", piedRecap?.Majorations, piedRecap?.MillePlus?.Majorations, "Escompte, ristourne, frais financiers, frais de stockage, conditions de règlement")
+                                @LigneRecap("Frais commerciaux", piedRecap?.FraisCommerciaux, piedRecap?.MillePlus?.FraisCommerciaux, AideFraisCommerciaux(piedRecap))
+                                @LigneRecap("Prix de revient", piedRecap?.PrixRevient, piedRecap?.MillePlus?.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
+                            }
                             @LigneRecap("PV mini", piedRecap?.PvMini, piedRecap?.MillePlus?.PvMiniUv, "Prix de vente minimum (mille plus ramené à l'unité de vente)")
                             @LigneRecap("PV conseillé", piedRecap?.PvConseille, piedRecap?.MillePlus?.PvConseilleUv, "Prix de vente conseillé (mille plus ramené à l'unité de vente)")
                             <tr class="@(rc.PvRemis != orc.PvRemis || rc.PvRemisMillePlus != orc.PvRemisMillePlus ? "modifie" : "")">
@@ -1126,6 +1139,11 @@
 
     private IEnumerable<(string Code, string Libelle)> Unites =>
         s!.UnitesVente.Select(u => ((u.Id ?? string.Empty).Trim().ToUpperInvariant(), $"{(u.Id ?? string.Empty).Trim()} · {(u.Designation ?? string.Empty).Trim()}"));
+
+    // Lot S5f : méthode C : commission recalculée par le pied (tranches F500F)
+    private static string AideFraisCommerciaux(ResultatPied? pied) => pied?.Detail is null
+        ? "Commission et honoraires (mille plus : sans honoraires)"
+        : $"Commission {pied.Detail.TauxCommission:N2} % (tranches F500F de la méthode C) et honoraires";
 
     private RenderFragment LigneRecap(string libelle, decimal? montant, decimal? millePlus, string aide) => __builder =>
     {

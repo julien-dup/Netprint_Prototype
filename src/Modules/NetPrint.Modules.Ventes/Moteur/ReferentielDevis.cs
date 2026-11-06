@@ -38,6 +38,10 @@ public sealed class ReferentielDevis
     public List<OperationSousTraitance> OperationsSousTraitance { get; internal set; } = [];
     public string Sop13 { get; internal set; } = "";
 
+    // ---------- Lot S5f : méthodes de pied B (DEV041F, majoration quantité juste) et C (F500F, clé + zone brute) ----------
+    public List<CoefficientsQuantite> CoefficientsQuantite { get; internal set; } = [];
+    public List<(string Cle, string Donnees)> TranchesMethodeC { get; internal set; } = [];
+
     // ---------- Types de pli (lot S3c-9) : AA0001, paramètres d'imposition du format ouvert (SPFMOU) ----------
     public List<PliImposition> Plis { get; internal set; } = [];
 
