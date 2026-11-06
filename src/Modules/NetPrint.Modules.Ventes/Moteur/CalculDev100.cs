@@ -13,8 +13,11 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // gâche variable arrondie au-dessus au lieu d'être tronquée, gâche progressive ignorée, résultats et valeurs
 // arrondis au lieu d'être tronqués, sous-traitances non codées non calculées.
 // La précision des zones RPG est respectée (troncature à chaque opération sans (H), arrondi avec MULT(H)).
-// Non porté : les formats en pouces (pas de devis en pouces), le recalcul du format ouvert (SPFMOU) quand il n'est
-// pas saisi en plat, le poids papier à gâche fixe nulle selon les plaques (E9NTGG).
+// Devis en pouces (lot S3c-8) : hauteurs converties en mm (poucetomm) pour les surfaces, poids et métrages (CALNTR,
+// SPPROP mètre linéaire de l'en-tête).
+// Lot S3c-9 : format ouvert non saisi en plat calculé par le type de pli (SPFMOU) ; comme DEV100, sa hauteur (en mm)
+// repasse par poucetomm dans un devis en pouces.
+// Non porté : le poids papier à gâche fixe nulle selon les plaques (E9NTGG).
 // =====================================================================
 public sealed class QuantitesElement
 {
@@ -61,12 +64,16 @@ public static class CalculDev100
     internal static decimal H(decimal v, int d) => Math.Round(v, d, MidpointRounding.AwayFromZero);
     private static decimal Div(decimal a, decimal b) => b == 0 ? 0 : a / b;
 
+    // Hauteur d'un devis en pouces (114 = 11 pouces 4/6) convertie en millimètres (poucetomm)
+    private static decimal Mm(decimal zone) => PoucesDevis.PouceVersMm(PoucesDevis.Hau(zone));
+
     // ---------- CALNTR ----------
-    public static QuantitesElement Calntr(ElementDevis e)
+    public static QuantitesElement Calntr(ElementDevis e, Func<string, int, string, PliImposition?>? plis = null)
     {
         var d = e.devis;
         var tp = d?.typeProduit;
         var q = new QuantitesElement { SansPapier = e.SansPapier, Ntrg = e.ToursGacheFixe };
+        var pouces = PoucesDevis.EstPouces(d?.CodeHauteur);
         decimal pli = d?.NbPli ?? 0;
         if (pli == 0 || (d?.TypePli ?? "").Trim() != "E") pli = 1;
         decimal qted = d?.Quantite ?? 0;
@@ -84,19 +91,26 @@ public static class CalculDev100
         // Format fini (celui du devis si l'élément n'en a pas)
         decimal lrff = e.formatFini?.Largeur ?? 0, haff = e.formatFini?.Hauteur ?? 0;
         if (haff == 0 && lrff == 0) { lrff = d?.formatFini?.Largeur ?? 0; haff = d?.formatFini?.Hauteur ?? 0; }
-        var suff = T(T(lrff * haff, 6) / 1000000, 6);
+        var suff = T(T(lrff * (pouces ? Mm(haff) : haff), 6) / 1000000, 6);
         q.Pdff = T(T(T(suff * gram, 6) / 1000, 6) * z32, 6);
 
         // Format développé (ouvert), avec les fonds perdus
         decimal lrfo = e.formatOuvert?.Largeur ?? 0, hafo = e.formatOuvert?.Hauteur ?? 0;
-        if (lrfo == 0 && hafo == 0 && Precalculs.EstPlat(d)) q.FormatOuvertNonCalcule = true;   // SPFMOU non porté
+        if (lrfo == 0 && hafo == 0 && Precalculs.EstPlat(d))
+        {
+            // SPFMOU (lot S3c-9) : W4HAFF = hauteur finie en mm
+            var fo = FormatOuvertPli.Calculer(lrff, pouces ? Mm(haff) : haff, e.TypePli ?? "", e.Pages, e.TailleFondPerdu,
+                e.Depassant ?? "", e.TailleDepassant, plis);
+            lrfo = fo.Largeur; hafo = fo.Hauteur;
+            q.FormatOuvertNonCalcule = lrfo == 0 || hafo == 0;
+        }
         if (e.FondPerdu?.Trim() == "O") { lrfo += 2 * e.TailleFondPerdu; hafo += 2 * e.TailleFondPerdu; }
-        q.Sufo = T(T(lrfo * hafo, 6) / 1000000, 6);
+        q.Sufo = T(T(lrfo * (pouces ? Mm(hafo) : hafo), 6) / 1000000, 6);
         q.Pdfo = T(T(T(q.Sufo * gram, 6) / 1000, 6) * z32, 6);
 
         // Format de tirage
         decimal lrft = e.formatTirage?.Largeur ?? 0;
-        decimal haum = T(e.formatTirage?.Hauteur ?? 0, 0);
+        decimal haum = pouces ? Mm(e.formatTirage?.Hauteur ?? 0) : T(e.formatTirage?.Hauteur ?? 0, 0);
         q.Suft = T(T(lrft * haum, 6) / 1000000, 6);
         q.Pdft = T(T(T(q.Suft * gram, 6) / 1000, 6) * z32, 6);
         decimal nml = haum;
@@ -104,7 +118,7 @@ public static class CalculDev100
         // Format papier (hauteur de tirage si non saisie), divisé par le nombre de feuilles en cas de refente
         decimal lrfp = e.support?.Format?.Largeur ?? 0, hafp = e.support?.Format?.Hauteur ?? 0;
         if (hafp == 0) hafp = e.formatTirage?.Hauteur ?? 0;
-        q.Sufp = T(T(lrfp * hafp, 6) / 1000000, 6);
+        q.Sufp = T(T(lrfp * (pouces ? Mm(hafp) : hafp), 6) / 1000000, 6);
         if (e.NbFeuilles != 0) q.Sufp = T(q.Sufp / e.NbFeuilles, 6);
         q.Pdfp = T(T(T(q.Sufp * gram, 9) / 1000, 9) * z32, 9);
 
@@ -234,7 +248,7 @@ public static class CalculDev100
                 break;
 
             case TypeBase.MetrageEntete:
-                decimal haum = d?.formatFini?.Hauteur ?? 0;
+                decimal haum = PoucesDevis.EstPouces(d?.CodeHauteur) ? Mm(d?.formatFini?.Hauteur ?? 0) : d?.formatFini?.Hauteur ?? 0;
                 b = T(T(qted / 1000, 3) * haum, 3);
                 bm = haum;
                 if (txga > 0 && avecGache)

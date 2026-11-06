@@ -1,0 +1,216 @@
+@* =====================================================================
+   Rubriques d'un élément (lot S3c-2), comme les écrans DEV10006 et DEV10007 de DEV100 : tableau des rubriques
+   permises (AA000O, cases cochées = rubriques choisies), contrôle du choix (1649, 1711, 2501 / 2502, inter-rubriques
+   557 / 911), puis questionnaire des rubriques ajoutées (réponses par défaut, bornes, obligatoire, valeurs possibles,
+   code matière). La fenêtre ne connaît pas la session : la page fournit les contrôles et applique le choix.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Moteur.Modele
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre complement large fenetre-rubriques" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">🧩 Rubriques · @Titre</div>
+        <div class="corps-fenetre">
+            @if (!questionnaire)
+            {
+                @if (Cases.Count == 0)
+                {
+                    <p class="aide">Aucun tableau de rubriques (AA000O) pour ce type de produit, cette catégorie et cette section.</p>
+                }
+                else
+                {
+                    <p class="aide">Cochez les rubriques de l'élément ; décocher une rubrique supprime ses lignes. ★ = proposée par défaut.</p>
+                    <div class="cases-rubriques">
+                        @foreach (var c in Cases)
+                        {
+                            var codeRubrique = c.Code;
+                            <label class="@ClasseCase(c)" title="@TitreCase(c)">
+                                <input type="checkbox" checked="@selection.Contains(codeRubrique)" @onchange="ev => Cocher(codeRubrique, ev.Value)" />
+                                <span class="code">@codeRubrique</span>
+                                <span>@c.Libelle</span>
+                                @if (c.ParDefaut)
+                                {
+                                    <span class="defaut">★</span>
+                                }
+                            </label>
+                        }
+                    </div>
+                }
+            }
+            else
+            {
+                <p class="aide">Questionnaire des rubriques ajoutées (réponses par défaut proposées).</p>
+                @foreach (var a in ajoutees)
+                {
+                    var rub = a.Rubrique;
+                    <fieldset class="questionnaire-rubrique">
+                        <legend>@rub.Id @((rub.Nom ?? "").Trim())</legend>
+                        @{ var questions = RubriquesDevis.Questions(rub); }
+                        @for (var n = 0; n < 5; n++)
+                        {
+                            var i = n;
+                            var q = questions[i];
+                            if (q is null || string.IsNullOrWhiteSpace(q.Libelle)) continue;
+                            var erreurQuestion = ControlerReponse(rub, i, a.Reponses[i]);
+                            <label class="@ClasseQuestion(erreurQuestion)" title="@BulleQuestion(q)">
+                                <span>@q.Libelle.Trim() @(q.reponseObligatoire ? "*" : "")</span>
+                                @if (q.ValeursPossibles.Count > 0 && string.IsNullOrWhiteSpace(q.codeRecherche))
+                                {
+                                    <select class="choix-large" value="@Texte(a.Reponses[i])" @onchange="ev => a.Reponses[i] = Decimal(ev.Value)">
+                                        @if (q.ValeursPossibles.All(v => v.Valeur != a.Reponses[i]))
+                                        {
+                                            <option value="@Texte(a.Reponses[i])">@a.Reponses[i].ToString("0.##") (non autorisée)</option>
+                                        }
+                                        @foreach (var v in q.ValeursPossibles)
+                                        {
+                                            <option value="@Texte(v.Valeur)">@v.Valeur.ToString("0.##") · @v.Libelle</option>
+                                        }
+                                    </select>
+                                }
+                                else
+                                {
+                                    <input type="number" step="any" value="@Texte(a.Reponses[i])" @onchange="ev => a.Reponses[i] = Decimal(ev.Value)" />
+                                }
+                            </label>
+                            @if (erreurQuestion is not null)
+                            {
+                                <p class="erreur">⚠ @erreurQuestion</p>
+                            }
+                        }
+                    </fieldset>
+                }
+            }
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            @if (questionnaire)
+            {
+                <button @onclick="RetourRubriques">← Rubriques</button>
+            }
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" @onclick="SuivantAsync">@(BesoinQuestionnaire && !questionnaire ? "Suivant →" : "Valider")</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Titre { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<CaseRubrique> Cases { get; set; } = [];
+    // Contrôle du choix (codes cochés) : null si accepté, sinon le message
+    [Parameter, EditorRequired] public Func<IReadOnlyCollection<int>, string?> ControlerChoix { get; set; } = default!;
+    // Contrôle d'une réponse (rubrique, n° de question 0 à 4, valeur) : null si acceptée, sinon le message
+    [Parameter, EditorRequired] public Func<Rubrique, int, decimal, string?> ControlerReponse { get; set; } = default!;
+    // Application (codes cochés, rubriques ajoutées et leurs réponses) : null si appliqué (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<IReadOnlyCollection<int>, IReadOnlyList<RubriqueAjoutee>, string?> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private sealed class Ajout(Rubrique rubrique)
+    {
+        public Rubrique Rubrique { get; } = rubrique;
+        public decimal[] Reponses { get; } = RubriquesDevis.ReponsesParDefaut(rubrique);
+    }
+
+    private ElementReference fenetre;
+    private readonly HashSet<int> selection = [];
+    private HashSet<int> origine = [];
+    private List<Ajout> ajoutees = [];
+    private bool questionnaire;
+    private string? erreur;
+
+    protected override void OnInitialized()
+    {
+        origine = Cases.Where(c => c.Choisie).Select(c => c.Code).ToHashSet();
+        selection.UnionWith(origine);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    // Rubriques ajoutées (cochées, pas choisies à l'ouverture), dans l'ordre du tableau ; réponses déjà saisies gardées
+    private List<Ajout> Ajoutees()
+    {
+        var liste = new List<Ajout>();
+        foreach (var c in Cases.Where(c => selection.Contains(c.Code) && !origine.Contains(c.Code) && c.Rubrique is not null))
+            liste.Add(ajoutees.FirstOrDefault(a => a.Rubrique.Id == c.Code) ?? new Ajout(c.Rubrique!));
+        return liste;
+    }
+
+    private bool BesoinQuestionnaire => Ajoutees().Any(a => RubriquesDevis.Questions(a.Rubrique).Any(q => !string.IsNullOrWhiteSpace(q?.Libelle)));
+
+    private void Cocher(int code, object? valeur)
+    {
+        if (valeur is true) selection.Add(code); else selection.Remove(code);
+        erreur = null;
+    }
+
+    private async Task SuivantAsync()
+    {
+        if (!questionnaire)
+        {
+            erreur = ControlerChoix(selection.ToList());
+            if (erreur is not null) return;
+            ajoutees = Ajoutees();
+            if (BesoinQuestionnaire)
+            {
+                questionnaire = true;
+                return;
+            }
+        }
+        foreach (var a in ajoutees)
+            for (var i = 0; i < 5; i++)
+                if (ControlerReponse(a.Rubrique, i, a.Reponses[i]) is { } e)
+                {
+                    erreur = $"Rubrique {a.Rubrique.Id} : {e}";
+                    return;
+                }
+        erreur = OnValider(selection.ToList(), ajoutees.Select(a => new RubriqueAjoutee(a.Rubrique.Id, (decimal[])a.Reponses.Clone())).ToList());
+        if (erreur is null) await FermerAsync();
+    }
+
+    private void RetourRubriques()
+    {
+        questionnaire = false;
+        erreur = null;
+    }
+
+    private static string ClasseQuestion(string? erreurQuestion) => erreurQuestion is null ? "champ-saisie" : "champ-saisie en-erreur";
+
+    private string ClasseCase(CaseRubrique c) =>
+        string.Join(" ", new[] { "case-rubrique", c.HorsTableau ? "hors-tableau" : "", selection.Contains(c.Code) != origine.Contains(c.Code) ? "modifie" : "" }
+            .Where(x => x != ""));
+
+    private string TitreCase(CaseRubrique c) =>
+        c.Rubrique is null ? "Rubrique absente de la table principale E300F"
+        : c.HorsTableau ? "Rubrique choisie absente du tableau des rubriques"
+        : !origine.Contains(c.Code) ? "Rubrique à ajouter" : selection.Contains(c.Code) ? "Rubrique choisie" : "Rubrique à retirer";
+
+    private static string BulleQuestion(QuestionDefinition q)
+    {
+        var bornes = $"Bornes : {q.BorneMini:0.##} à {q.BorneMaxi:0.##}";
+        var code = string.IsNullOrWhiteSpace(q.codeRecherche) ? "" : $" · code matière de type {q.codeRecherche.Trim()}";
+        return bornes + code + (q.reponseObligatoire ? " · obligatoire" : "");
+    }
+
+    private static string Texte(decimal v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+
+    private static decimal Decimal(object? valeur) =>
+        decimal.TryParse(Convert.ToString(valeur, System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+}

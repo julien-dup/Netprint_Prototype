@@ -1,0 +1,250 @@
+@* =====================================================================
+   Choix du papier d'un élément (lot S3c-1), comme les fenêtres d'aide de l'écran 4 de DEV100 : sorte, puis
+   sous-sorte (AE0042R), puis la liste du fichier papier B7000F (B7000FR) filtrée par grammage ; un clic choisit le
+   papier (prix repris de la fiche, SPRPAP). Aussi : papier non codé (999999, zones saisies) et élément sans papier.
+   La fenêtre ne connaît pas la session : la page fournit la lecture du fichier papier et applique le choix.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Moteur.Modele
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre complement large fenetre-papier" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">📄 Papier de l'élément @Element.Id · @((Element.Designation ?? "").Trim())</div>
+        <div class="corps-fenetre">
+            <p class="aide">Papier actuel : @Actuel</p>
+            <div class="filtres-papier">
+                <label class="champ-saisie">
+                    <span>Sorte</span>
+                    <select class="choix-large" value="@sorte" @onchange="ChangerSorteAsync">
+                        <option value="">—</option>
+                        @foreach (var so in Sortes)
+                        {
+                            <option value="@so.code">@so.code · @so.nom</option>
+                        }
+                    </select>
+                </label>
+                <label class="champ-saisie">
+                    <span>Sous-sorte</span>
+                    <select class="choix-large" value="@sousSorte" @onchange="ChangerSousSorteAsync">
+                        <option value="">—</option>
+                        @foreach (var ss in SousSortesDeLaSorte)
+                        {
+                            <option value="@ss.code">@ss.code · @ss.nom</option>
+                        }
+                    </select>
+                </label>
+                <label class="champ-saisie" title="0 = tous les grammages">
+                    <span>Grammage</span>
+                    <input type="number" min="0" step="1" value="@grammage" @onchange="ev => grammage = Entier(ev.Value)" />
+                </label>
+            </div>
+
+            @if (chargement)
+            {
+                <p class="chargement">Lecture du fichier papier…</p>
+            }
+            else if (papiers is not null)
+            {
+                var liste = papiers.Where(x => grammage == 0 || x.Grammage == grammage).Take(Limite).ToList();
+                if (liste.Count == 0)
+                {
+                    <p class="aide">Aucun papier codé pour cette sorte et cette sous-sorte@(grammage == 0 ? "" : $" en {grammage} g").</p>
+                }
+                else
+                {
+                    <div class="zone-defilement">
+                        <table class="grille grille-complement grille-papiers">
+                            <thead>
+                                <tr>
+                                    <th class="nombre">Code</th><th class="nombre">Grammage</th><th>Coloris</th><th>F / B</th>
+                                    <th>Format</th><th class="nombre">Épaisseur</th><th class="nombre">Prix d'achat</th><th>Unité</th>
+                                    <th class="nombre">Fourn.</th><th>Stocké</th><th>Commentaire</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var p in liste)
+                                {
+                                    <tr class="@ClasseLigne(p)" title="@TitreLigne(p)"
+                                        @onclick="() => ChoisirAsync(new ChoixPapier(Code: p))">
+                                        <td class="nombre code">@p.Code</td>
+                                        <td class="nombre">@p.Grammage</td>
+                                        <td>@p.Coloris</td>
+                                        <td>@p.FeuilleOuBobine</td>
+                                        <td>@p.Format</td>
+                                        <td class="nombre">@(p.Epaisseur == 0 ? "" : $"{p.Epaisseur} {p.UniteEpaisseur}")</td>
+                                        <td class="nombre">@p.PrixAchat.ToString("N2")</td>
+                                        <td>@p.UniteAchat</td>
+                                        <td class="nombre">@(p.Fournisseur == 0 ? "" : p.Fournisseur.ToString())</td>
+                                        <td>@p.Stocke</td>
+                                        <td>@p.Commentaire</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (papiers.Count > Limite)
+                    {
+                        <p class="aide">Plus de @Limite.ToString("N0") papiers : précisez le grammage.</p>
+                    }
+                }
+            }
+
+            <details class="details-controle" open="@nonCodeOuvert">
+                <summary>Papier non codé (999999)</summary>
+                <div class="grille-saisie">
+                    <fieldset>
+                        <legend>Papier</legend>
+                        <p class="aide">Sorte et sous-sorte choisies ci-dessus.</p>
+                        <label class="champ-saisie"><span>Grammage</span>
+                            <input type="number" min="0" step="1" value="@ncGrammage" @onchange="ev => ncGrammage = Entier(ev.Value)" /></label>
+                        <label class="champ-saisie"><span>Coloris</span>
+                            <input maxlength="3" value="@ncColoris" @onchange="ev => ncColoris = ev.Value as string ?? string.Empty" /></label>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Format (mm)</legend>
+                        <label class="champ-saisie" title="0 = papier le plus adéquat recherché par l'imposition (feuille)"><span>Laize</span>
+                            <input type="number" min="0" step="any" value="@ncLaize" @onchange="ev => ncLaize = Decimal(ev.Value)" /></label>
+                        <label class="champ-saisie" title="0 = bobine"><span>Hauteur</span>
+                            <input type="number" min="0" step="any" value="@ncHauteur" @onchange="ev => ncHauteur = Decimal(ev.Value)" /></label>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Prix</legend>
+                        <label class="champ-saisie"><span>Prix d'achat</span>
+                            <input type="number" min="0" step="any" value="@ncPrix" @onchange="ev => ncPrix = Decimal(ev.Value)" /></label>
+                        <label class="champ-saisie"><span>Unité d'achat</span>
+                            <input maxlength="2" value="@ncUnite" @onchange="ev => ncUnite = ev.Value as string ?? string.Empty" /></label>
+                    </fieldset>
+                </div>
+                <button @onclick="ValiderNonCodeAsync">Prendre ce papier non codé</button>
+            </details>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <button @onclick="() => ChoisirAsync(new ChoixPapier(SansPapier: true))" title="Sorte « * » : élément sans papier, prix à zéro">Sans papier</button>
+            <span class="espace"></span>
+            <button class="bouton-principal" @onclick="FermerAsync">Fermer</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const int Limite = 10_000;
+
+    [Parameter, EditorRequired] public ElementDevis Element { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<SousSorte> SousSortes { get; set; } = [];
+    // Lecture du fichier papier d'une sorte / sous-sorte
+    [Parameter, EditorRequired] public Func<string, string, Task<List<PapierCatalogue>>> LirePapiers { get; set; } = default!;
+    // Application du choix : null si accepté (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<ChoixPapier, string?> OnChoisir { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private string sorte = string.Empty;
+    private string sousSorte = string.Empty;
+    private int grammage;
+    private List<PapierCatalogue>? papiers;
+    private bool chargement;
+    private string? erreur;
+    private bool nonCodeOuvert;
+    private int ncGrammage;
+    private string ncColoris = string.Empty;
+    private decimal ncLaize, ncHauteur, ncPrix;
+    private string ncUnite = string.Empty;
+
+    private IEnumerable<Sorte> Sortes => SousSortes.Where(x => x.sorte.code != "*").Select(x => x.sorte).DistinctBy(x => x.code);
+    private IEnumerable<SousSorte> SousSortesDeLaSorte => SousSortes.Where(x => x.sorte.code == sorte);
+
+    private string Actuel
+    {
+        get
+        {
+            var p = EtatPapier.De(Element);
+            if (p.SansPapier) return "sans papier";
+            var code = p.CodePapier == EtatPapier.NonCode ? "non codé" : p.CodePapier == 0 ? "sans code" : $"code {p.CodePapier}";
+            return $"{p.Sorte} / {p.SousSorte} {p.Grammage} g {p.Coloris} · {p.Laize:0.#} × {p.Hauteur:0.#} · {code}";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var p = EtatPapier.De(Element);
+        if (!p.SansPapier && p.Sorte != "")
+        {
+            sorte = p.Sorte;
+            sousSorte = p.SousSorte;
+            grammage = p.Grammage;
+            ncGrammage = p.Grammage;
+            ncColoris = p.Coloris;
+            ncLaize = p.Laize;
+            ncHauteur = p.Hauteur;
+            ncPrix = p.PrixAchat;
+            ncUnite = p.UniteAchat;
+            nonCodeOuvert = p.CodePapier == EtatPapier.NonCode;
+            if (SousSortesDeLaSorte.Any(x => x.code == sousSorte)) await ChargerAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task ChangerSorteAsync(ChangeEventArgs ev)
+    {
+        sorte = ev.Value as string ?? string.Empty;
+        sousSorte = SousSortesDeLaSorte.Count() == 1 ? SousSortesDeLaSorte.First().code : string.Empty;
+        papiers = null;
+        if (sousSorte != "") await ChargerAsync();
+    }
+
+    private async Task ChangerSousSorteAsync(ChangeEventArgs ev)
+    {
+        sousSorte = ev.Value as string ?? string.Empty;
+        papiers = null;
+        if (sorte != "") await ChargerAsync();
+    }
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        erreur = null;
+        try { papiers = await LirePapiers(sorte, sousSorte); }
+        catch (Exception ex) { erreur = $"Lecture du fichier papier impossible : {ex.Message}"; }
+        finally { chargement = false; }
+    }
+
+    private async Task ChoisirAsync(ChoixPapier choix)
+    {
+        erreur = OnChoisir(choix);
+        if (erreur is null) await FermerAsync();
+    }
+
+    private Task ValiderNonCodeAsync() =>
+        ChoisirAsync(new ChoixPapier(NonCode: new PapierNonCodeSaisi(sorte, sousSorte, ncGrammage, ncColoris, ncLaize, ncHauteur, ncPrix, ncUnite)));
+
+    private string ClasseLigne(PapierCatalogue p) =>
+        string.Join(" ", new[] { p.Code == Element.CodePapier ? "selection" : "", p.Utilisable == "N" ? "ligne-inactive" : "" }.Where(x => x != ""));
+
+    private static string TitreLigne(PapierCatalogue p) =>
+        p.Utilisable == "N" ? "Papier marqué non utilisable au devis (contrôle 1664 désactivé dans DEV100)" : "Choisir ce papier";
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+
+    private static decimal Decimal(object? valeur) =>
+        decimal.TryParse(Convert.ToString(valeur, System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static int Entier(object? valeur) => (int)Math.Truncate(Decimal(valeur));
+}

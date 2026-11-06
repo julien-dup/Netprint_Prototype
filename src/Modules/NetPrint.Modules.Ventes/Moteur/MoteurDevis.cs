@@ -68,12 +68,20 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
             elmt.LignesImpression.Clear();
             if (!elmt.SansImpression)
             {
-                elmt.rubriqueImpression = referentiel.GetRubriqueImpression(elmt.machineImpression.Id, elmt.CouleursRecto,
-                    elmt.CouleursVerso, elmt.CouleursBascule);
+                elmt.rubriqueImpression = ImpressionDevis.RubriqueImpression(referentiel, elmt, elmt.machineImpression);
                 if (elmt.rubriqueImpression != null)
                 {
+                    // Lot S3c-5 (CALCAD de DEV100) : ligne de roulage sans nombre au modèle C50021 (LINBR = 0) :
+                    // nombre de passages calculé (CALPAS), à la création de la ligne seulement
+                    var passages = ImpressionDevis.Calpas(elmt, elmt.machineImpression);
                     foreach (var modele in elmt.rubriqueImpression.LignesDetail)
-                        elmt.LignesImpression.Add(LigneFabricationFactory.CreateLigneFabrication(elmt, modele));
+                    {
+                        var ligneImpression = LigneFabricationFactory.CreateLigneFabrication(elmt, modele);
+                        if (ligneImpression?.regle is { } regleImpression && passages != 0 && modele.Nombre == 0
+                            && Array.IndexOf(RegleCalcul.ReglesDeRoulage, regleImpression.Id) >= 0)
+                            ligneImpression.Nombre = passages;
+                        elmt.LignesImpression.Add(ligneImpression);
+                    }
                     elmt.ImpressionAValoriser = true;
                 }
             }
@@ -98,9 +106,8 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
                 if (!Calculable(elmt, ligne)) continue;
                 if (ligne.regle.UtilisationTableau) TraitementTableaux(elmt, ligne, null);
                 TraitementPrecalculs(elmt, ligne, null);
-                // Lignes de roulage (RO, RM, RP) : nombre = nombre de passages d'impression
-                if (Array.IndexOf(RegleCalcul.ReglesDeRoulage, ligne.regle.Id) >= 0)
-                    ligne.Nombre = elmt.NombreDePassagesImpression;
+                // Lot S3c-5 : le nombre des lignes de roulage n'est plus remplacé à chaque calcul (DEV100 ne le
+                // recalcule qu'à la création de la ligne, CALPAS si LINBR = 0) : celui de la ligne est gardé
                 Calculer(elmt, ligne, "d'impression");
             }
         }
@@ -153,34 +160,17 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         }
     }
 
-    private void RecalculerCadence(ElementDevis elmt)
+    // Lot S3c-4 : formule de DEV100 (CALCAD et réductions de SPDFAB, voir ImpressionDevis) au lieu de celle de
+    // Devis2017 (cadence standard × abattement) ; puis tableau CAD de la section, comme avant
+    public void RecalculerCadence(ElementDevis elmt)
     {
-        int perte = 0;
-        decimal pourcentCumul = 100.0M, pourcentLimite = 0.0M;
-        int cadenceMaxi = 999999;
-
-        // CORRECTION : Devis2017 appelait Concat sans garder le résultat, les réductions étaient toujours ignorées
-        var reductions = elmt.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.ReductionCadence > 0).ToList();
-        foreach (var item in reductions)
-        {
-            switch (item.typeReductionCadence)
-            {
-                case "P": perte += item.ReductionCadence; break;
-                case "R": pourcentCumul = pourcentCumul * item.ReductionCadence / 100.0M; break;
-                case "S": if (pourcentLimite < item.ReductionCadence) pourcentLimite = item.ReductionCadence; break;
-                case "L": if (item.ReductionCadence < cadenceMaxi) cadenceMaxi = item.ReductionCadence; break;
-            }
-        }
-
+        if (elmt.SansImpression || elmt.machineImpression is null) return;
+        var reductions = ImpressionDevis.ReductionsDe(elmt);
+        var quantites = CalculDev100.Calntr(elmt, referentiel.GetPli);
         foreach (var item in elmt.LignesImpression.OfType<LigneFabricationOperation>()
                      .Where(l => l.regle != null && l.operationMachine != null && Array.IndexOf(RegleCalcul.ReglesDeRoulage, l.regle.Id) >= 0))
         {
-            int cadenceDeBase = item.operationMachine.CadenceStandard;
-            int abattement = elmt.machineImpression.GetAbattementCadence(elmt.support.grammage, elmt.ToursUtiles);
-            decimal cad0 = cadenceDeBase * abattement / 100.0M;
-            decimal cad1 = (cad0 * pourcentCumul / 100.0M) - perte;
-            decimal cad2 = cad0 * (100 - pourcentLimite) / 100.0M;
-            item.Cadence = (int)Math.Min(Math.Min(cad1, cad2), cadenceMaxi);
+            item.Cadence = ImpressionDevis.CadenceRoulage(elmt, item, quantites, reductions);
 
             // Tableau CAD de la section
             var tableaux = referentiel.GetTableauCalcul(item.regle.Id, string.Concat(item.operationMachine.section.Id, "CAD"));

@@ -627,3 +627,12 @@ Réponses : **Livraison et port d'abord** ; d'ici là, **recalculer le port comm
 - Compilation : trois corrections Razor dans la page (nom de variable en double, guillemets doubles dans un attribut, boucles sur une ligne avec déconstruction).
 - Départements : DEV100 contrôle la zone dans AA0008L1, fichier logique sur **AA00080 à AA00083** (lignes actives, TTAG à blanc) ; le prototype ne lisait que AA00083, d'où « département 45 inconnu ». Corrigé.
 - **Essais de Julien concluants** : onglet Livraison, contrôles, quantité, enregistrement.
+
+### 16.8 Lot S3b-1c livré : adresses de livraison du client (à compiler)
+**Analyse DEV100** :
+- **SPCHAL** (chargement des adresses) : L (au moins 1 lieu) : carnet d'adresses actif du client (A500L1), quantités à saisir ; R : adresse du routeur (PRT090L1, barème 1 par défaut) si le client a un code routeur, pour la quantité du devis ; F : adresse par défaut du carnet (AA0003.CDNAL) pour la quantité du devis ; C : adresse de facturation, routeur puis carnet, quantités à saisir ; sinon : adresse de facturation (barème CODBAR ou 1, département CDEPT ou début du code postal) pour la quantité du devis ; prospect : son adresse (AX00F) s'il n'y a qu'un lieu. Appelé à la création, à la copie, et quand le type d'adresse change.
+- **Lecture d'un devis** : une livraison enregistrée sans adresse est complétée depuis le carnet (n° DEPRIO) ou, sans n°, depuis l'adresse de facturation du client.
+- **SPSOR** : une adresse identique à celle du carnet n'est pas écrite (seul son n° est gardé) ; identique à l'adresse de facturation, ni l'adresse ni le département ne sont écrits. C'est pourquoi les devis 14730 et 15415 avaient une livraison sans département.
+- DEPRIO (3 chiffres) recouvre ALNLIG (4 chiffres) : un n° d'adresse ≥ 1000 n'est pas retrouvé par DEV100 (comportement reproduit).
+
+**Livré** : `Moteur/AdressesLivraison.cs` (SPCHAL, complément, réduction) ; chargement des adresses du client avec le devis ; complément des livraisons à la lecture, réduction à l'enregistrement ; rechargement automatique au changement du type d'adresse et à l'ouverture d'une copie ; bouton « Recharger les adresses du client » ; tests `AdressesLivraisonTests`.

@@ -62,6 +62,17 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public bool RectoVersoEnUnPassage { get; set; }
         public int NombreDeGroupes { get; set; }
+        // Lot S3c-4 (SPMACH) : MTPASS (plusieurs passages possibles) et MTDVLT (développement d'une roto fixe)
+        public bool PlusieursPassages { get; set; } = true;
+        public int Developpement { get; set; }
+        // Lot S3c-5 (CALPAS, roto à développement variable) : développements MTDVA1-8 et groupes maxi MTGRX1-8
+        public int[] DeveloppementsAuto { get; set; } = [];
+        public int[] GroupesMaxiDeveloppement { get; set; } = [];
+        // Lot S3c-8 : unité de hauteur de la machine (MTPOUM : P = pouces et sixièmes, M = mm) et développements mini /
+        // maxi d'une roto à format variable (MTDVAM / MTDVAX, imposition continu SPIMPC)
+        public string CodeHauteur { get; set; } = "M";
+        public int DeveloppementMini { get; set; }
+        public int DeveloppementMaxi { get; set; }
 
         //public DataTable TableauCadence { get; set; }
 
@@ -123,6 +134,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public bool AvecGacheVariable { get; set; }
 
         public int Sequence { get; set; }
+        // Lot S3c-4 (CALCAD) : SOGACH = 'O' : l'abattement de cadence se lit sur les tours sans gâche
+        public bool CadenceSurToursNets { get; set; }
 
         public override String ToString() { return String.Concat(section.NomCourt, " ", Nom); }
 

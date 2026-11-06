@@ -53,8 +53,8 @@ public static class CalculDevis
         var quantites = new Dictionary<ElementDevis, QuantitesElement>();
         foreach (var e in devis.Elements)
         {
-            var q = CalculDev100.Calntr(e);
-            if (q.FormatOuvertNonCalcule) anomalies.Add($"Élément {e.Id} : format ouvert non saisi, son calcul (SPFMOU) n'est pas porté");
+            var q = CalculDev100.Calntr(e, referentiel.GetPli);
+            if (q.FormatOuvertNonCalcule) anomalies.Add($"Élément {e.Id} : format ouvert non saisi et non calculé par le type de pli « {(e.TypePli ?? "").Trim()} » / {e.Pages} pages (absent de la table des plis AA0001 ou coefficient nul)");
             quantites[e] = q;
         }
         var e9 = CalculDev100.Agregat(quantites.Values);

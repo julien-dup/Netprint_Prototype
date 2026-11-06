@@ -155,6 +155,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public FormatBase FormatPapier { get; set; }  // DDLRFP+DDHAFP
         public String TypePli { get; set; }  // DDPLI
         public String Depassant { get; set; }  // DDDOUG
+        public decimal TailleDepassant { get; set; }  // DDTDG (3,1) — AJOUT lot S3c-9 (SPFMOU)
         public String FondPerdu { get; set; }  // DDFOND
         public String SensPoses { get; set; }  // DDLOUH
         public int NbPoseLargeur { get; set; }  // DDPOSL
@@ -168,6 +169,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public int Grammage { get; set; }  // DDGRAM
         public String Sorte { get; set; }  // DDSORT
         public String SousSorte { get; set; }  // DDSSOR
+        public int DateAchat { get; set; }  // DDDA (date d'achat du papier) — AJOUT lot S3c-1
+        public String Conditionnement { get; set; }  // DDCO (conditionnement du papier) — AJOUT lot S3c-1
         // AJOUT prototype (lot S2a) : zones lues par les précalculs NPQ / NLA / F01 / F02 de DEV100 (PRECALC)
         public int PlaquesDifferentes { get; set; }  // DDPQDF
         public int CouleursDifferentes { get; set; }  // DDCLDF
@@ -175,6 +178,10 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         // AJOUT prototype (lot S2b) : zones lues par CALNTR / SPPROP de DEV100
         public decimal TailleFondPerdu { get; set; }  // DDTFON
         public String FraisFixesMultiplies { get; set; }  // DDFFXX (« N » = frais fixes non multipliés par les éléments identiques)
+        public String TypeBascule { get; set; }  // DDTYBA (1 ou 2) — AJOUT lot S3c-7 (imposition)
+        public int BordFeuille { get; set; }  // DDBOFL
+        public int PrisePince { get; set; }  // DDPRPI
+        public int FinPression { get; set; }  // DDFIPR
         public String PapierStocke { get; set; }  // DDHSTK (« O » = papier pris en stock : valorisé sans gâche) — AJOUT lot S2c
         public String Option1 { get; set; }  // DDOPT1
         public String Option2 { get; set; }  // DDOPT2
@@ -218,6 +225,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             }
         }
 
+        // Formule Devis2017, plus utilisée depuis le lot S3c-5 : voir ImpressionDevis.Calpas (CALPAS de DEV100)
         public int NombreDePassagesImpression
         {
             get
@@ -607,6 +615,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             cpy.FormatPapier = _elt.FormatPapier != null ? new FormatBase(_elt.FormatPapier.Largeur, _elt.FormatPapier.Hauteur) : null;
             cpy.TypePli = _elt.TypePli;
             cpy.Depassant = _elt.Depassant;
+            cpy.TailleDepassant = _elt.TailleDepassant;
+            cpy.TailleFondPerdu = _elt.TailleFondPerdu;
             cpy.FondPerdu = _elt.FondPerdu;
             cpy.SensPoses = _elt.SensPoses;
             cpy.PlaquesDifferentes = _elt.PlaquesDifferentes;

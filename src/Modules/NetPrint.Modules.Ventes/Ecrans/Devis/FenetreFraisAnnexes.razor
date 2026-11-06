@@ -1,0 +1,197 @@
+@* =====================================================================
+   Frais annexes du devis (lot S3c-3), comme l'écran DEV100D9 de DEV100 (F18, Spfrais / Spctl19) : 10 lignes,
+   article SPF010 ou désignation libre, quantité, prix unitaire, % de marge ; prix de vente = (1 + marge / 100) × PU
+   × quantité, tronqué au centime. Hors prix du devis. D50005 est par version : toutes les hypothèses la partagent.
+   Lot S3c-5 : recherche F4 des articles (SPF010R : articles non stockés, par début de code ou mot de la désignation) ;
+   l'article choisi remplit le code et la désignation de la ligne.
+   ===================================================================== *@
+@using System.Globalization
+@using NetPrint.Modules.Ventes.Moteur
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre complement large saisie-frais-annexes" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">💶 Frais annexes</div>
+        <div class="corps-fenetre">
+            <p class="aide">Article (code SPF010 : sa désignation est reprise si la vôtre est vide) ou désignation libre ; quantité et prix unitaire obligatoires. Les frais annexes ne changent pas le prix du devis ; ils sont communs à toutes les hypothèses de la version.</p>
+            <table class="grille">
+                <thead>
+                    <tr><th>Article</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">PU</th><th class="nombre">% marge</th><th class="nombre">PV</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var ligneFrais in lignes)
+                    {
+                        var lf = ligneFrais;
+                        <tr>
+                            <td class="cellule-article">
+                                <input class="article" maxlength="15" value="@lf.Article" @onchange="ev => lf.Article = Texte(ev.Value)"
+                                       @onkeydown="ev => ToucheArticle(ev, lf)" />
+                                <button class="bouton-icone" title="Rechercher un article (F4)" @onclick="() => OuvrirRecherche(lf)">🔍</button>
+                            </td>
+                            <td><input class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
+                            <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = (int)Math.Truncate(Nombre(ev.Value))" /></td>
+                            <td><input type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
+                            <td><input type="number" class="nombre" step="0.01" value="@Saisie(lf.Marge)" @onchange="ev => lf.Marge = Nombre(ev.Value)" /></td>
+                            <td class="nombre">@FraisAnnexesDevis.PrixVente(lf.Quantite, lf.PrixUnitaire, lf.Marge).ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><th colspan="5">Total</th><th class="nombre">@lignes.Sum(x => FraisAnnexesDevis.PrixVente(x.Quantite, x.PrixUnitaire, x.Marge)).ToString("N2")</th></tr>
+                </tfoot>
+            </table>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+            @if (ligneRecherche is not null)
+            {
+                <fieldset class="recherche-articles">
+                    <legend>Recherche d'un article (SPF010, non stocké)</legend>
+                    <label>Code ou désignation
+                        <input @bind="texteRecherche" @bind:event="oninput" @onkeydown="ToucheRecherche" placeholder="début du code ou mot de la désignation" />
+                    </label>
+                    <button @onclick="RechercherAsync" disabled="@recherche">Rechercher</button>
+                    <button @onclick="FermerRecherche">Fermer</button>
+                    @if (recherche)
+                    {
+                        <p class="aide">Recherche…</p>
+                    }
+                    else if (articles is { Count: 0 })
+                    {
+                        <p class="aide">Aucun article trouvé.</p>
+                    }
+                    else if (articles is not null)
+                    {
+                        <div class="zone-defilement liste-articles">
+                            <table class="grille">
+                                <thead><tr><th>Code</th><th>Désignation</th><th class="nombre">Prix de revient</th></tr></thead>
+                                <tbody>
+                                    @foreach (var articleTrouve in articles.Take(LimiteArticles))
+                                    {
+                                        var at = articleTrouve;
+                                        <tr class="cliquable" @onclick="() => ChoisirArticle(at)" title="Choisir cet article"><td>@at.Code</td><td>@at.Designation</td><td class="nombre">@at.PrixRevient.ToString("N2")</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        @if (articles.Count > LimiteArticles)
+                        {
+                            <p class="aide">Plus de @LimiteArticles articles : précisez la recherche.</p>
+                        }
+                    }
+                </fieldset>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" disabled="@validation" @onclick="ValiderAsync">Valider</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LigneFrais> Lignes { get; set; } = [];
+    // Contrôle et application : null si appliqué (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<List<LigneFrais>, Task<string?>> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+    // Recherche F4 des articles (lot S3c-5) : null = pas de recherche
+    [Parameter] public Func<string, Task<List<ArticleFrais>>>? RechercherArticles { get; set; }
+
+    private const int LimiteArticles = 200;
+    private LigneFrais? ligneRecherche;
+    private string texteRecherche = "";
+    private List<ArticleFrais>? articles;
+    private bool recherche;
+
+    private ElementReference fenetre;
+    private List<LigneFrais> lignes = [];
+    private string? erreur;
+    private bool validation;
+
+    protected override void OnInitialized()
+    {
+        lignes = Lignes.Select(x => x.Copie()).ToList();
+        while (lignes.Count < FraisAnnexesDevis.Lignes) lignes.Add(new LigneFrais());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task ValiderAsync()
+    {
+        validation = true;
+        try
+        {
+            erreur = await OnValider(lignes);
+            if (erreur is null) await FermerAsync();
+        }
+        finally
+        {
+            validation = false;
+        }
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape") return;
+        if (ligneRecherche is not null) FermerRecherche();
+        else await FermerAsync();
+    }
+
+    private void ToucheArticle(KeyboardEventArgs e, LigneFrais lf)
+    {
+        if (e.Key == "F4") OuvrirRecherche(lf);
+    }
+
+    private void OuvrirRecherche(LigneFrais lf)
+    {
+        if (RechercherArticles is null) return;
+        ligneRecherche = lf;
+        texteRecherche = lf.Article.Trim();
+        articles = null;
+    }
+
+    private void FermerRecherche()
+    {
+        ligneRecherche = null;
+        articles = null;
+    }
+
+    private async Task ToucheRecherche(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await RechercherAsync();
+    }
+
+    private async Task RechercherAsync()
+    {
+        if (RechercherArticles is null || recherche) return;
+        recherche = true;
+        try { articles = await RechercherArticles(texteRecherche); }
+        catch (Exception ex) { erreur = $"Recherche des articles impossible : {ex.Message}"; articles = null; }
+        finally { recherche = false; }
+    }
+
+    private void ChoisirArticle(ArticleFrais a)
+    {
+        if (ligneRecherche is null) return;
+        ligneRecherche.Article = a.Code;
+        ligneRecherche.Designation = a.Designation;
+        FermerRecherche();
+    }
+
+    private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static decimal Nombre(object? valeur) =>
+        decimal.TryParse(Texte(valeur), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static string Saisie(decimal v) => v == 0 ? string.Empty : v.ToString(CultureInfo.InvariantCulture);
+}

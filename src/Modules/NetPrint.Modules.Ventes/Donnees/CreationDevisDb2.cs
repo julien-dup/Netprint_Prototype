@@ -29,10 +29,23 @@ namespace NetPrint.Modules.Ventes.Donnees;
 //   ÉCARTS : DEV100 reprend le représentant, la monnaie, le contact par défaut et les règles de livraison du type de
 //   produit dans les fiches actuelles ; ici, ceux du devis d'origine sont conservés (même client).
 // Non recopiés (rattachés au n° de devis, pas à la version) : échec D50006, documents D50008, tags D50010.
+// Nouvelle hypothèse (SPCHHY, lot S3b-3) : même version, n° = dernière hypothèse + 1, refusée si l'hypothèse 9 existe ou si le
+//   devis est en commande ; mêmes remises à zéro que la nouvelle version ; seules les tables avec RHYPO sont recopiées
+//   (D50005 et D50009, de niveau version, existent déjà).
 //
 // Transaction si toutes les tables sont journalisées ; sinon, en cas d'échec, les lignes déjà écrites sous la
 // nouvelle clé sont supprimées (la clé vient d'être réservée par l'insertion dans D5000F, faite en premier).
 // =====================================================================
+// Renouvellement (SPRNVL, lot S5b) : nouveau n° (AA00082), version 0, hypothèse 1, comme la copie ; livraisons recopiées
+//   comme une nouvelle version (SPRNVL ne les efface pas) ; remises à zéro de la version, plus : dossier, clé et modèle
+//   précédents (DEDOSP, DECLEP, DEMODP) = le dossier de commande du devis renouvelé (AB001) ; monnaie (E1MON à blanc,
+//   reprise par l'écran 0) : celle du client (CMON), sinon de la société (SMON). Les honoraires sont gardés. Le
+//   représentant, sa commission et le fabricant viennent de la fiche du client (saisie, EnteteDevis.DefautsCopie).
+internal enum TypeCreation { Version, Hypothese, Copie, Renouvellement }
+
+// Dossier de commande d'un devis (AB001 : RDOSS, CCDCLE, CCMODL), pour le renouvellement
+internal sealed record DossierCommande(int Dossier, string Cle, int Modele);
+
 internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevisDb2 enregistrement)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
@@ -54,6 +67,22 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         return version > 9 ? null : version;
     }
 
+    // Hypothèse qui sera créée (dernière + 1) dans la version du devis source ; null si l'hypothèse 9 existe (SPCHHY)
+    public async Task<int?> ProchaineHypotheseAsync(int societe, CleDevis source, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        var hypothese = await DerniereHypotheseAsync(cnx, societe, source) + 1;
+        return hypothese > 9 ? null : hypothese;
+    }
+
+    private async Task<int> DerniereHypotheseAsync(OdbcConnection cnx, int societe, CleDevis source)
+    {
+        var max = await ScalaireAsync(cnx, null,
+            $"SELECT MAX(RHYPO) FROM {Bib}.D5000F WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?",
+            societe, source.TypeCout, source.Numero, source.Version);
+        return max is null or DBNull ? 0 : Convert.ToInt32(max);
+    }
+
     private async Task<int> DerniereVersionAsync(OdbcConnection cnx, int societe, CleDevis source)
     {
         var max = await ScalaireAsync(cnx, null,
@@ -61,27 +90,122 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         return max is null or DBNull ? 0 : Convert.ToInt32(max);
     }
 
+    // Lot S5b : dossier de commande du devis (le plus récent s'il y en a plusieurs) ; null s'il n'est pas passé en commande
+    public async Task<DossierCommande?> DossierAsync(int societe, CleDevis cle, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, null, $"""
+            SELECT RDOSS, CCDCLE, CCMODL FROM {Bib}.AB001
+            WHERE RSOC = ? AND CCDEV = ? AND CCVERS = ? AND CCHYP = ?
+            ORDER BY RDOSS DESC FETCH FIRST 1 ROW ONLY
+            """, societe, cle.Numero, cle.Version, cle.Hypothese);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        return await rd.ReadAsync(ct) ? new DossierCommande(rd.Entier(0), rd.Texte(1).Trim(), rd.Entier(2)) : null;
+    }
+
     // Création à l'ENREGISTREMENT de la saisie (comme DEV100 : n° provisoire pendant la saisie, écriture dans SPSOR) :
     // recopie du devis source sous la nouvelle clé, puis écriture des valeurs saisies, dans la même transaction.
     // Le devis source doit être inchangé depuis l'ouverture (empreinte). La clé créée est renvoyée si tout est écrit.
-    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerAsync(int societe, CleDevis source, bool copie,
-        string profil, int prospect, string empreinteSource, EcritureDevis ecriture, CancellationToken ct = default)
+    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerAsync(int societe, CleDevis source, TypeCreation type,
+        string profil, int prospect, string empreinteSource, EcritureDevis ecriture, CancellationToken ct = default,
+        DossierCommande? dossier = null)
     {
         await using var cnx = await OuvrirAsync(ct);
+        var copie = type == TypeCreation.Copie;
+        var hypothese = type == TypeCreation.Hypothese;
+        var renouvellement = type == TypeCreation.Renouvellement;
+        Dictionary<string, object?>? autresRemises = null;
+        if (renouvellement)
+        {
+            if (dossier is null) throw new InvalidOperationException($"Le devis {source.Libelle} n'est pas passé en commande : pas de renouvellement.");
+            autresRemises = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["DEDOSP"] = dossier.Dossier, ["DECLEP"] = dossier.Cle == "" ? " " : dossier.Cle, ["DEMODP"] = dossier.Modele,
+                ["DEMON"] = await MonnaieAsync(cnx, societe, source),
+            };
+        }
         CleDevis cible;
-        if (copie)
+        if (copie || renouvellement)
             cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, source.TypeCout, ct), 0, 1, source.TypeCout);
+        else if (hypothese)
+        {
+            var n = await DerniereHypotheseAsync(cnx, societe, source) + 1;
+            if (n > 9) throw new InvalidOperationException("Les 9 hypothèses de cette version existent déjà.");
+            cible = new CleDevis(source.Numero, source.Version, n, source.TypeCout);
+        }
         else
         {
             var version = await DerniereVersionAsync(cnx, societe, source) + 1;
             if (version > 9) throw new InvalidOperationException("Les 9 versions de ce devis existent déjà.");
             cible = new CleDevis(source.Numero, version, 1, source.TypeCout);
         }
-        var issue = await CopierAsync(cnx, societe, source, cible, profil, copie, empreinteSource, ecriture, ct);
+        var issue = await CopierAsync(cnx, societe, source, cible, profil, copie, hypothese, empreinteSource, ecriture, ct, autresRemises);
         if (issue != IssueEnregistrement.Enregistre) return (null, issue);
-        if (copie && prospect != 0)
+        if ((copie || renouvellement) && prospect != 0)
             await ExecuterAsync(cnx, null, $"UPDATE {Bib}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
         return (cible, issue);
+    }
+
+    // Lot S5a : nouveau devis (SPCRED, puis SPSOR) : n° de AA00082 (version 0, hypothèse 1), D5000F avec les valeurs de
+    // l'écran 0 et par défaut (colonnes absentes : blanc ou zéro), D50002 (texte technique vide), D50009 (coefficients
+    // DEV042 de la catégorie, sinon « ** »), puis les valeurs saisies et le calcul (AppliquerAsync, éléments vierges
+    // compris), dans une transaction si les tables sont journalisées. Prospect : AX00F.DNBDEV + 1.
+    public async Task<(CleDevis? Cle, IssueEnregistrement Issue)> CreerNouveauAsync(int societe, string typeCout,
+        IReadOnlyDictionary<string, object> entete, int prospect, EcritureDevis ecriture, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        var b = Bib;
+        var cible = new CleDevis(await NumeroSuivantAsync(cnx, societe, typeCout, ct), 0, 1, typeCout);
+        var valeurs = new Dictionary<string, object>(entete, StringComparer.OrdinalIgnoreCase)
+        {
+            ["RSOC"] = societe, ["RCOUT"] = typeCout, ["RDEV"] = cible.Numero, ["RVERS"] = 0, ["RHYPO"] = 1,
+        };
+        var categorie = Convert.ToString(entete.GetValueOrDefault("DECAT"))?.Trim() is { Length: > 0 } c ? c : " ";
+        foreach (var t in Tables) await ColonnesAsync(cnx, t, ct);      // avant la transaction (commande hors transaction refusée)
+        var transaction = journalisees ??= await TablesJournaliseesAsync(cnx, ct);
+        using var tx = transaction ? cnx.BeginTransaction(IsolationLevel.ReadCommitted) : null;
+        var cleReservee = false;
+        try
+        {
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.D5000F ({string.Join(", ", valeurs.Keys)}) VALUES ({string.Join(", ", valeurs.Keys.Select(_ => "?"))})",
+                ct, [.. valeurs.Values.Select(v => v is string s && s == "" ? " " : v)]);
+            cleReservee = true;
+            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.D50002 (RSOC, RCOUT, RDEV, RVERS, RHYPO) VALUES (?, ?, ?, ?, ?)", ct,
+                societe, typeCout, cible.Numero, 0, 1);
+            var coefficients = 0;
+            foreach (var cat in new[] { categorie, "**" })
+            {
+                if (coefficients > 0) break;
+                try
+                {
+                    coefficients = await ExecuterAsync(cnx, tx, $"""
+                        INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS, DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6,
+                                                DPCOE7, DPCOE8, DPCOE9, DPCO10)
+                        SELECT RSOC, {Marqueur("D50009", "RCOUT")}, {Marqueur("D50009", "RDEV")}, {Marqueur("D50009", "RVERS")}, CMBASE,
+                               CMCOE1, CMCOE2, CMCOE3, CMCOE4, CMCOE5, CMCOE6, CMCOE7, CMCOE8, CMCOE9, CMCO10
+                        FROM {b}.DEV042 WHERE RSOC = ? AND RCAT = ?
+                        """, ct, typeCout, cible.Numero, 0, societe, cat);
+                }
+                catch (OdbcException) { /* DEV042 absente : coefficients à zéro, comme une catégorie sans ligne */ }
+            }
+            if (coefficients == 0)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS) VALUES (?, ?, ?, ?)", ct,
+                    societe, typeCout, cible.Numero, 0);
+            // Valeurs saisies et résultats du calcul, éléments vierges créés (D60001), lignes, livraisons, textes
+            if (!await enregistrement.AppliquerAsync(cnx, tx, societe, cible, ecriture, ct))
+                throw new InvalidOperationException("Une ligne du nouveau devis est introuvable : rien n'a été créé.");
+            tx?.Commit();
+        }
+        catch
+        {
+            if (tx is not null) tx.Rollback();
+            else if (cleReservee) await SupprimerAsync(cnx, societe, cible, false);
+            throw;
+        }
+        if (prospect != 0)
+            await ExecuterAsync(cnx, null, $"UPDATE {b}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
+        return (cible, IssueEnregistrement.Enregistre);
     }
 
     // n° suivant de AA00082 (comme getnum « D » : TNUM + 1), réservé par mise à jour conditionnelle (pas de transaction
@@ -106,8 +230,24 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         throw new InvalidOperationException("Impossible d'obtenir un n° de devis libre.");
     }
 
+    // Lot S5b : monnaie du renouvellement (écran 0 de DEV100, E1MON à blanc) : client → CMON, sinon SMON de la société
+    private async Task<string> MonnaieAsync(OdbcConnection cnx, int societe, CleDevis source)
+    {
+        object? monnaie = null;
+        await using (var cmd = Commande(cnx, null, $"""
+                         SELECT c.CMON FROM {Bib}.D5000F d JOIN {Bib}.AA0003 c ON c.RSOC = d.RSOC AND c.RGEN = d.RGEN AND c.RCLI = d.RCLI
+                         WHERE d.RSOC = ? AND d.RCOUT = ? AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ? AND d.RCLI <> 0
+                         """, societe, source.TypeCout, source.Numero, source.Version, source.Hypothese))
+            monnaie = await cmd.ExecuteScalarAsync();
+        if (monnaie is null or DBNull)
+            monnaie = await ScalaireAsync(cnx, null, $"SELECT SMON FROM {Bib}.AA0007 WHERE RSOC = ?", societe);
+        var m = Convert.ToString(monnaie)?.Trim() ?? "";
+        return m == "" ? " " : m;
+    }
+
     private async Task<IssueEnregistrement> CopierAsync(OdbcConnection cnx, int societe, CleDevis source, CleDevis cible,
-        string profil, bool copie, string empreinteSource, EcritureDevis ecriture, CancellationToken ct)
+        string profil, bool copie, bool hypothese, string empreinteSource, EcritureDevis ecriture, CancellationToken ct,
+        IReadOnlyDictionary<string, object?>? autresRemises = null)
     {
         var b = Bib;
         if (await ScalaireAsync(cnx, null,
@@ -127,6 +267,8 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
             remises["DENMHO"] = " "; remises["DETXHO"] = 0m; remises["DEMTHO"] = 0m;
             remises["DEDOSP"] = 0; remises["DECLEP"] = " ";
         }
+        if (autresRemises is not null)
+            foreach (var (colonne, valeur) in autresRemises) remises[colonne] = valeur;
 
         // Colonnes lues AVANT la transaction : une commande sans transaction est refusée par ODBC une fois celle-ci ouverte
         var colonnesTables = new Dictionary<string, IReadOnlyList<string>>();
@@ -156,6 +298,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 }
                 if (!cols.Contains("RVERS")) continue;
                 var parHypothese = cols.Contains("RHYPO");
+                if (hypothese && !parHypothese) continue;      // table de la version : déjà présente
                 var valeurs = new List<object?>();
                 var select = string.Join(", ", cols.Select(c =>
                 {
@@ -191,7 +334,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         catch
         {
             if (tx is not null) tx.Rollback();
-            else if (cleReservee) await SupprimerAsync(cnx, societe, cible);
+            else if (cleReservee) await SupprimerAsync(cnx, societe, cible, hypothese);
             throw;
         }
     }
@@ -241,7 +384,8 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
     }
 
     // Nettoyage sans transaction : suppression de tout ce qui a été écrit sous la nouvelle clé (D5000F en dernier)
-    private async Task SupprimerAsync(OdbcConnection cnx, int societe, CleDevis cle)
+    // hypothese : les tables de niveau version (sans RHYPO) appartiennent aussi aux autres hypothèses : non touchées
+    private async Task SupprimerAsync(OdbcConnection cnx, int societe, CleDevis cle, bool hypothese)
     {
         foreach (var table in Enumerable.Reverse(Tables))
         {
@@ -250,6 +394,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 var cols = await ColonnesAsync(cnx, table, CancellationToken.None);
                 if (!cols.Contains("RVERS")) continue;
                 var parHypothese = cols.Contains("RHYPO");
+                if (hypothese && !parHypothese) continue;
                 object?[] valeurs = parHypothese
                     ? [societe, cle.TypeCout, cle.Numero, cle.Version, cle.Hypothese]
                     : [societe, cle.TypeCout, cle.Numero, cle.Version];

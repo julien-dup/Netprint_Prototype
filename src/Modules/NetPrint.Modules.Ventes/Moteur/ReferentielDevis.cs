@@ -28,6 +28,7 @@ public sealed class ReferentielDevis
     public List<RubriqueImpression> RubriquesImpression { get; internal set; } = [];
     public List<TableauCalcul> TableauxCalcul { get; internal set; } = [];
     public List<TableauRubrique> TableauxRubriques { get; internal set; } = [];
+    public List<ControleInterRubriques> ControlesInterRubriques { get; internal set; } = [];   // DEV075E (lot S3c-2)
 
     // ---------- SupportRepository, MachineRepository, MatiereRepository, SousTraitanceRepository, SocieteDB ----------
     public List<SousSorte> SousSortes { get; internal set; } = [];
@@ -37,8 +38,21 @@ public sealed class ReferentielDevis
     public List<OperationSousTraitance> OperationsSousTraitance { get; internal set; } = [];
     public string Sop13 { get; internal set; } = "";
 
+    // ---------- Types de pli (lot S3c-9) : AA0001, paramètres d'imposition du format ouvert (SPFMOU) ----------
+    public List<PliImposition> Plis { get; internal set; } = [];
+
+    public PliImposition? GetPli(string pli, int pages, string orientation) =>
+        Plis.FirstOrDefault(p => p.Pli == pli.Trim() && p.Pages == pages && p.Orientation == orientation.Trim());
+
+    // Liste de choix de l'écran : un type de pli par code, avec le libellé de sa première ligne
+    public IReadOnlyList<(string Code, string Libelle)> TypesPli =>
+        [.. Plis.GroupBy(p => p.Pli).OrderBy(g => g.Key).Select(g => (g.Key, $"{g.Key} — {g.First().Libelle}"))];
+
     // ---------- Port des livraisons (lot S3b-1) : B300F, B400F, B200F, AA0007.SOP12, AA000Y.PGPRTR ----------
     public ReferentielPort Port { get; internal set; } = ReferentielPort.Vide;
+
+    // ---------- En-tête (lot S3b-2) : représentants B000L1, fabricants AI00L2, normes NOR010F ----------
+    public ReferentielEntete Entete { get; internal set; } = ReferentielEntete.Vide;
 
     public string? NomSociete => Parametre?.NomSociete;
 
@@ -125,11 +139,19 @@ public sealed class ReferentielDevis
         return Un(cat, machine) ?? Un(string.Empty, machine) ?? Un(cat, string.Empty) ?? Un(string.Empty, string.Empty);
     }
 
-    public RubriqueImpression? GetRubriqueImpression(string codeMachine, int recto, int verso, int basculee)
+    // Rubrique C50002 (SPDFAB) : couleurs exactes ; sinon, si plus d'un passage (CALPAS), la rubrique « > » ;
+    // sinon le cas général « ** » (lot S3c-5 : rubrique « > »)
+    public RubriqueImpression? GetRubriqueImpression(string codeMachine, int recto, int verso, int basculee, int passages = 1)
     {
-        var exacte = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && e.CouleursRecto == recto
+        var exacte = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && !e.CasGeneral && !e.MultiPassage
+                                                    && e.CouleursRecto == recto
                                                     && e.CouleursVerso == verso && e.CouleursBasculees == basculee).Take(2).ToList();
         if (exacte.Count == 1) return exacte[0];
+        if (passages > 1)
+        {
+            var multi = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && e.MultiPassage).Take(2).ToList();
+            if (multi.Count == 1) return multi[0];
+        }
         var generale = RubriquesImpression.Where(e => e.machine?.Id == codeMachine && e.CasGeneral).Take(2).ToList();
         return generale.Count == 1 ? generale[0] : null;
     }
