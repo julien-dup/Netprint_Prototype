@@ -19,8 +19,10 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //     feuilles au format de tirage toujours recalculé, format de tirage refendu) ; '2', '3', '4' : l'utilisateur
 //     renseigne tout, seule la refente est calculée ; code papier cherché par la clé complète ;
 //   - contrôles 9, 58, 59, 805, 562, 563, 1689, 1683 (dont 3e côté des étuis en mode '2'), 1719, 1738, 1739.
-// Non porté (lot S3c-8) : continu (SPIMPC, type de produit '2' : pas d'imposition), formats en pouces, format ouvert
-// calculé par le type de pli (SPFMOU, AA0001 : erreur 10 « saisir le format ouvert »).
+// Lot S3c-8 : imposition continu (SPIMPC, type de produit '2' : roto fixe, roto variable avec développement mini / maxi
+// ou développements automatiques, recherche de la laize ; contrôles 39, 40, 43, 64) et devis en pouces (hauteurs
+// converties en mm pour l'imposition puis remises en pouces, format de tirage converti dans l'unité de la machine).
+// Non porté : format ouvert calculé par le type de pli (SPFMOU, AA0001 : erreur 10 « saisir le format ouvert »).
 // Les zones gardent la précision de DEV100 (troncatures aux tailles des zones RPG).
 // =====================================================================
 
@@ -72,7 +74,7 @@ public sealed record ZonesImposition
 // Paramètres de l'imposition : machine, type de produit, papiers de la sorte (B7000L8)
 public sealed record ContexteImposition(
     MachineImpression? Machine, bool Plat, string TypeProduit, string CalculImposition, bool FondPerduDansBord,
-    Func<string, string, IReadOnlyList<PapierCatalogue>>? Papiers);
+    Func<string, string, IReadOnlyList<PapierCatalogue>>? Papiers, bool Pouces = false);
 
 public sealed record ResultatImposition(int Code, string? Message, PapierCatalogue? Papier)
 {
@@ -91,8 +93,12 @@ public static class ImpositionDevis
         12 => "Nombre de poses supérieur au nombre de poses maxi du format de tirage (12)",
         13 => "Bascule impossible avec ces formats (13)",
         28 => "Formats du papier ou de tirage trop petits : aucune pose possible (28)",
+        39 => "Continu : largeur du format de tirage nulle, poses insuffisantes (39)",
+        40 => "Continu : hauteur ouverte supérieure au développement maxi de la machine (40)",
+        43 => "Continu : aucun développement de la machine n'est un multiple de la hauteur ouverte (43)",
         58 => "Format papier obligatoire pour un élément sans papier (58)",
         59 => "Format ouvert obligatoire pour un élément sans papier (59)",
+        64 => "Continu : couleurs supérieures au nombre de groupes de la machine, un seul passage possible (64)",
         805 => "Nombre de poses nul (805)",
         562 => "Largeur du format de tirage nulle (562)",
         563 => "Hauteur du format de tirage nulle (563)",
@@ -168,7 +174,8 @@ public static class ImpositionDevis
     {
         var tp = e.devis?.typeProduit;
         return new ContexteImposition(e.SansImpression ? null : e.machineImpression, Precalculs.EstPlat(e.devis),
-            (tp?.Id ?? "").Trim(), (tp?.MethodeImposition ?? "").Trim(), tp?.FondPerduDansBord == true, papiers);
+            (tp?.Id ?? "").Trim(), (tp?.MethodeImposition ?? "").Trim(), tp?.FondPerduDansBord == true, papiers,
+            PoucesDevis.EstPouces(e.devis?.CodeHauteur));
     }
 
     private sealed class Calcul(ZonesImposition z, ZonesImposition e4, ContexteImposition c)
@@ -190,6 +197,8 @@ public static class ImpositionDevis
         private bool in32;
         private decimal wocsur, w4socs;
         private int wnbfeu;
+        private string codeDevis = "M", codeMachine = "M";                  // E1CODH, MTPOUM (lot S3c-8)
+        private static decimal Pouce2(decimal zone) => PoucesDevis.Pouce2(PoucesDevis.Hau(zone));
 
         private IReadOnlyList<PapierCatalogue> PapiersDeLaCle()
         {
@@ -205,7 +214,9 @@ public static class ImpositionDevis
             var sansImpression = z.Machine.Trim() == "***";
             if (m is null && !sansImpression) return 0;            // machine inconnue : contrôlée ailleurs
             var bobine = z.FeuilleOuBobine.Trim() == "B";
-            if (c.TypeProduit.Trim() == "2") return 0;              // continu (SPIMPC) : lot S3c-8
+            var continu = c.TypeProduit.Trim() == "2";              // RTYPD '2' : imposition continu (SPIMPC)
+            codeDevis = c.Pouces ? "P" : "M";
+            codeMachine = m is null ? codeDevis : PoucesDevis.Code(m.CodeHauteur);
 
             // ---------- SPMACH : format de tirage et format maxi ----------
             decimal tml = 0, tmh = 0;
@@ -219,22 +230,29 @@ public static class ImpositionDevis
                 if (z.LargeurTirage != 0) { tml = T(z.LargeurTirage, 0); tmh = T(z.HauteurTirage, 0); }
                 else if (z.LargeurPapier != 0) { tml = z.LargeurPapier; tmh = z.HauteurPapier; }
                 decimal lrmx = m.FormatMaxiSupport?.Largeur ?? 0, hamx = m.FormatMaxiSupport?.Hauteur ?? 0;
+                // Hauteur de tirage saisie dans une autre unité que celle de la machine : rétablie à la fin (*IN46)
+                var in46 = tmh > 0 && codeDevis != codeMachine;
+                var savtmh2 = tmh;
+                var defaut = false;                                   // *IN30 : hauteur reprise de la machine
                 switch (m.Type)
                 {
                     case TypeMachineImpression.plat:
                         if (tml == 0) tml = m.FormatMaxiImpression?.Largeur ?? 0;
-                        if (tmh == 0) tmh = m.FormatMaxiImpression?.Hauteur ?? 0;
+                        if (tmh == 0) { tmh = m.FormatMaxiImpression?.Hauteur ?? 0; defaut = true; }
+                        break;
+                    case TypeMachineImpression.rotoFixe when !continu:
+                        if (tml == 0) tml = m.FormatMaxiImpression?.Largeur ?? 0;
+                        if (tmh == 0) { tmh = m.Developpement; defaut = true; }
+                        break;
+                }
+                // Hauteur saisie convertie dans l'unité de la machine pour les contrôles
+                if (codeDevis != codeMachine && tmh > 0 && !defaut) tmh = PoucesDevis.Convertir(tmh, codeMachine);
+                switch (m.Type)
+                {
+                    case TypeMachineImpression.plat:
                         var hors = tml > lrmx && (tml > hamx || tmh > lrmx) || tmh > hamx && (tmh > lrmx || tml > hamx);
                         if (hors && z.LargeurPapier != 0 && z.LargeurTirage == 0) { tmh = hamx; tml = lrmx; }
                         svtml = lrmx; svtmh = hamx;
-                        break;
-                    case TypeMachineImpression.rotoFixe:
-                        if (c.TypeProduit.Trim() != "2")
-                        {
-                            if (tml == 0) tml = m.FormatMaxiImpression?.Largeur ?? 0;
-                            if (tmh == 0) tmh = m.Developpement;
-                        }
-                        svtml = lrmx; svtmh = tmh;
                         break;
                     default:
                         svtml = lrmx; svtmh = tmh;
@@ -246,7 +264,10 @@ public static class ImpositionDevis
                 {
                     z.BordFeuille = m.BordDeFeuille; z.FinPression = m.FinDePression; z.PrisePince = m.PriseDePince;
                 }
-                if (m.Type == TypeMachineImpression.rotoFixe) z.HauteurTirage = tmh;
+                // Format de tirage remis dans l'unité du devis
+                if (!in46) { if (codeDevis != codeMachine) tmh = PoucesDevis.Convertir(tmh, codeDevis); }
+                else tmh = savtmh2;
+                if (m.Type == TypeMachineImpression.rotoFixe && !continu) z.HauteurTirage = tmh;
             }
 
             // ---------- Type de pli, format ouvert ----------
@@ -285,6 +306,17 @@ public static class ImpositionDevis
             w4tyba = z.TypeBascule.Trim(); w4louh = z.Sens.Trim();
             if (sansImpression) { tml = z.LargeurTirage; tmh = z.HauteurTirage; }
             wtml = T(tml, 1); wtmh = T(tmh, 1);
+            // Devis en pouces : hauteurs converties en millimètres pour l'imposition (POUCE2)
+            if (c.Pouces) { w4haft = Pouce2(w4haft); w4hafo = Pouce2(w4hafo); w4haff = Pouce2(w4haff); wtmh = Pouce2(wtmh); }
+
+            // ---------- Imposition continu (SPIMPC) ----------
+            if (continu)
+            {
+                var anoc = Spimpc();
+                if (anoc != 0) return anoc;
+                ResultatContinu();
+                return Controles();
+            }
 
             // Poses à recalculer : poses incohérentes, bascule ou formats changés (règle DEV100)
             if (z.Poses != w4posl * w4posh
@@ -335,9 +367,27 @@ public static class ImpositionDevis
                     Spcafl(w4lrft, w4haft, T(w4lrfp, 0), T(w4hafp, 1), bobine);
                     z.NbFeuilles = wnbfeu;
                 }
+                // Devis en pouces : hauteur de tirage remise en pouces ; la hauteur ouverte des contrôles reçoit la
+                // valeur en pouces par un MOVE (chiffres de gauche conservés), comme DEV100
+                if (c.Pouces)
+                {
+                    z.HauteurTirage = PoucesDevis.Stocke(PoucesDevis.MmVersPouce(T(w4haft, 1)));
+                    w4hafo = Move62(w4hafo, PoucesDevis.Stocke(PoucesDevis.MmVersPouce(T(w4hafo, 1))));
+                }
             }
+            return Controles();
+        }
 
-            // ---------- Contrôles ----------
+        // MOVE d'une zone à 4 chiffres dans une zone 6,2 : les 2 chiffres de gauche de la cible sont conservés
+        private static decimal Move62(decimal cible, decimal source)
+        {
+            var chiffres = T(cible * 100, 0) % 1000000;
+            return (T(chiffres / 10000, 0) * 10000 + T(source, 0) % 10000) / 100;
+        }
+
+        // ---------- Contrôles communs (feuille et continu) ----------
+        private int Controles()
+        {
             if (z.Poses <= 0) return 805;
             if (z.LargeurTirage == 0) return 562;
             if (z.HauteurTirage == 0) return 563;
@@ -378,11 +428,194 @@ public static class ImpositionDevis
                     z.HauteurTirage = T(z.LargeurPapier / x2, 0); z.LargeurTirage = T(z.HauteurPapier / y2, 0);
                 }
             }
+            // Machine en pouces, devis en millimètres : hauteur maxi convertie (POUCE2 arrondi à l'unité)
+            if (codeDevis == "M" && codeMachine == "P") svtmh = CalculDev100.H(Pouce2(svtmh), 0);
             // Format de tirage obtenu supérieur au format maxi : format réel du tirage
             decimal lt = z.LargeurTirage, ht = z.HauteurTirage;
             if (lt > svtml && lt > svtmh || ht > svtml && ht > svtmh || lt > svtml && ht > svtml || lt > svtmh && ht > svtmh)
             {
                 z.LargeurTirage = T(w4lrft, 0); z.HauteurTirage = T(w4haft, 0);
+            }
+        }
+
+        // ---------- SPIMPC : imposition continu (16357) ----------
+        // Divisions par 0 (DEV100 s'arrêterait) : résultat 0
+        private static decimal DivZ(decimal a, decimal b) => b == 0 ? 0 : a / b;
+        private static int Z2(decimal v) => (int)(T(v, 0) % 100);                         // zone 2,0
+        private static decimal Reste(decimal a, decimal b, int q) => T(a - q * b, 4);     // MVR dans RESTE 8,4
+        private decimal Pouce2Machine(int zone) => codeMachine == "P" ? Pouce2(zone) : zone;
+        private static int Dv(MachineImpression m, int x) => m.DeveloppementsAuto.Length >= x ? m.DeveloppementsAuto[x - 1] : 0;
+        private static int Gx(MachineImpression m, int x) =>
+            m.GroupesMaxiDeveloppement.Length >= x ? m.GroupesMaxiDeveloppement[x - 1] : 0;
+
+        private int Spimpc()
+        {
+            var m = c.Machine;
+            if (m is not null)
+            {
+                var wnbco = Z2(z.CouleursRecto + z.CouleursVerso);
+                var unPassage = !m.PlusieursPassages;
+                var bofl = z.BordFeuille;
+                int ano;
+                switch (m.Type)
+                {
+                    case TypeMachineImpression.rotoFixe:
+                        if (wnbco > m.NombreDeGroupes && unPassage) return 64;
+                        if (w4haft == 0) w4haft = Pouce2Machine(m.Developpement);
+                        if (w4pose == 0)
+                        {
+                            if (w4lrft == 0) w4lrft = (T(w4lrfo, 0) + 2 * bofl) % 10000;
+                            whyp1l = Z2(T(DivZ(w4lrft, w4lrfo), 4));
+                            whyp1h = Z2(DivZ(w4haft, w4hafo));
+                            if (T(DivZ(Reste(w4haft, w4hafo, whyp1h), w4hafo), 4) >= 0.99m) whyp1h = Z2(whyp1h + 1);
+                            w4pose = whyp1l * whyp1h % 10000;
+                        }
+                        else
+                        {
+                            whyp1h = Z2(T(DivZ(w4haft, w4hafo), 4));
+                            if (w4lrft == 0 && (ano = LargeurParPoses(bofl)) != 0) return ano;
+                        }
+                        break;
+
+                    case TypeMachineImpression.rotoVariable when Dv(m, 1) == 0:
+                        if (wnbco > m.NombreDeGroupes && unPassage) return 64;
+                        var dvam = Pouce2Machine(m.DeveloppementMini);
+                        var dvax = Pouce2Machine(m.DeveloppementMaxi);
+                        if (w4pose == 0)
+                        {
+                            if (w4lrft == 0) w4lrft = (T(w4lrfo, 0) + 2 * bofl) % 10000;
+                            whyp1l = Z2(T(DivZ(w4lrft, w4lrfo), 4));
+                            if ((ano = HauteurDeveloppementMini(dvam, dvax)) != 0) return ano;
+                            w4pose = whyp1l * whyp1h % 10000;
+                        }
+                        else
+                        {
+                            if ((ano = HauteurDeveloppementMini(dvam, dvax)) != 0) return ano;
+                            if (w4lrft == 0 && (ano = LargeurParPoses(bofl)) != 0) return ano;
+                        }
+                        break;
+
+                    case TypeMachineImpression.rotoVariable:
+                        if (w4pose == 0)
+                        {
+                            if (w4lrft == 0) w4lrft = T(w4lrfo, 0);
+                            whyp1l = Z2(T(DivZ(w4lrft, w4lrfo), 4));
+                            if (w4haft == 0)
+                            {
+                                if ((ano = DeveloppementAuto(m, wnbco, unPassage)) != 0) return ano;
+                            }
+                            else
+                            {
+                                whyp1h = Z2(DivZ(w4haft, w4hafo));
+                                var z44 = T(DivZ(Reste(w4haft, w4hafo, whyp1h), w4hafo), 4);
+                                if (z44 >= 0.99m) whyp1h = Z2(whyp1h + 1);
+                                else if (z44 > 0.01m) return 43;
+                            }
+                            w4pose = whyp1l * whyp1h % 10000;
+                        }
+                        else
+                        {
+                            // Hauteur de tirage saisie : WHYP1H n'est pas recalculé par DEV100 (valeur précédente)
+                            if (w4haft == 0 && (ano = DeveloppementAuto(m, wnbco, unPassage)) != 0) return ano;
+                            if (w4lrft == 0 && (ano = LargeurParPoses(bofl)) != 0) return ano;
+                        }
+                        break;
+                }
+            }
+
+            // Papier : laize indiquée cherchée telle quelle, sinon première laize suffisante de la sorte (B7000L8)
+            if (z.CodePapier == 0)
+            {
+                var papiers = PapiersDeLaCle();
+                if (w4lrfp != 0)
+                {
+                    var p = papiers.FirstOrDefault(x => x.Laize == T(w4lrfp, 0) && x.Hauteur == 0);
+                    z.CodePapier = p?.Code ?? NonCode;
+                }
+                else if (z.Provenance.Trim() == "F")
+                {
+                    z.CodePapier = NonCode; w4lrfp = w4lrft;
+                }
+                else
+                {
+                    var p = papiers.FirstOrDefault(x => x.Laize >= w4lrft);
+                    if (p is null) { z.CodePapier = NonCode; w4lrfp = w4lrft; }
+                    else { z.CodePapier = p.Code; w4lrfp = p.Laize; }
+                }
+            }
+            return 0;
+        }
+
+        // Poses saisies, largeur de tirage nulle : poses en largeur = poses / poses en hauteur, bords de feuille ajoutés
+        private int LargeurParPoses(int bofl)
+        {
+            whyp1l = Z2(DivZ(w4pose, whyp1h));
+            w4lrft = T(w4lrfo * whyp1l, 0) % 10000;
+            if (w4lrft == 0) return 39;
+            w4lrft = (w4lrft + 2 * bofl) % 10000;
+            return 0;
+        }
+
+        // Roto variable : hauteur de tirage = multiple de la hauteur ouverte atteignant le développement mini
+        private int HauteurDeveloppementMini(decimal dvam, decimal dvax)
+        {
+            if (w4haft == 0)
+            {
+                if (w4hafo < dvam)
+                {
+                    whyp1h = Z2(DivZ(dvam, w4hafo));
+                    if (Reste(dvam, w4hafo, whyp1h) != 0) whyp1h = Z2(whyp1h + 1);
+                }
+                else
+                {
+                    if (w4hafo > dvax) return 40;
+                    whyp1h = 1;
+                }
+                w4haft = T(w4hafo * whyp1h, 1) % 10000;
+            }
+            else whyp1h = Z2(T(DivZ(w4haft, w4hafo), 4));
+            return 0;
+        }
+
+        // Roto variable à développements automatiques : premier développement multiple de la hauteur ouverte (à 1 %)
+        private int DeveloppementAuto(MachineImpression m, int wnbco, bool unPassage)
+        {
+            var in30 = true;
+            var x = 1;
+            decimal wtdvx = 0;
+            for (; x <= 8; x++)
+            {
+                if (Dv(m, x) == 0) continue;
+                wtdvx = Pouce2Machine(Dv(m, x));
+                whyp1h = Z2(DivZ(wtdvx, w4hafo));
+                var z44 = T(DivZ(Reste(wtdvx, w4hafo, whyp1h), w4hafo), 4);
+                if (z44 >= 0.99m) { whyp1h = Z2(whyp1h + 1); in30 = false; }
+                else if (z44 <= 0.01m) in30 = false;
+                if (!in30) break;
+            }
+            if (in30) return 43;
+            if (wnbco > Gx(m, x) && unPassage) return 64;
+            w4haft = wtdvx;
+            return 0;
+        }
+
+        // Zones de l'élément après SPIMPC (SPCTR4 14127–14157)
+        private void ResultatContinu()
+        {
+            z.Poses = w4pose;
+            z.LargeurOuvert = w4lrfo;
+            z.LargeurTirage = T(w4lrft, 0);
+            z.LargeurPapier = T(w4lrfp, 0);
+            if (z.NbFeuilles == 0) z.NbFeuilles = 1;
+            if (c.Pouces)
+            {
+                z.HauteurTirage = PoucesDevis.Stocke(PoucesDevis.MmVersPouce(T(w4haft, 1)));
+                w4hafo = PoucesDevis.MmVersPouce(T(w4hafo, 1)) * 10;
+            }
+            else
+            {
+                z.HauteurTirage = T(w4haft, 0) % 10000;
+                if (w4haft - T(w4haft, 0) > 0) z.HauteurTirage += 1;     // hauteur arrondie au millimètre supérieur
             }
         }
 

@@ -189,7 +189,7 @@
                     @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v)
                 </fieldset>
                 <fieldset>
-                    <legend>Formats (mm)</legend>
+                    <legend>@LegendeFormats</legend>
                     @if (e.formatFini is not null)
                     {
                         @Champ("Fini : largeur", e.formatFini.Largeur, oe.LargeurFini, v => e.formatFini.Largeur = v)
@@ -1040,7 +1040,7 @@
     // ---------- En-tête (lot S3b-2) ----------
     private static readonly (string Code, string Libelle)[] OuiNon = [("O", "Oui"), ("N", "Non")];
     private static readonly (string Code, string Libelle)[] OuiNonBlanc = [("", "—"), ("O", "Oui"), ("N", "Non")];
-    private static readonly (string Code, string Libelle)[] CodesHauteur = [("M", "Millimètres"), ("P", "Pouces (non porté)")];
+    private static readonly (string Code, string Libelle)[] CodesHauteur = [("M", "Millimètres"), ("P", "Pouces et sixièmes (114 = 11 pouces 4/6)")];
     private static readonly (string Code, string Libelle)[] ExemplaireOuPli = [("E", "Exemplaire"), ("P", "Pli")];
     private static readonly (string Code, string Libelle)[] SensEnroulement =
         [("", "—"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")];
@@ -1157,6 +1157,9 @@
     private static string ValeurInconnue(string v) => string.IsNullOrEmpty(v) ? "—" : $"{v} (inconnu)";
 
     // Lot S3c-7 : poses en largeur × hauteur, sens et bascule calculés par l'imposition
+    private string LegendeFormats => (s?.Devis.CodeHauteur ?? "").Trim().ToUpperInvariant() == "P"
+        ? "Formats (largeurs en mm, hauteurs en pouces et sixièmes : 114 = 11 pouces 4/6)" : "Formats (mm)";
+
     private static string TexteImposition(ElementDevis e)
     {
         var sens = (e.SensPoses ?? "").Trim() switch

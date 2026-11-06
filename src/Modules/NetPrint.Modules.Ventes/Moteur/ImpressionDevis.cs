@@ -15,7 +15,7 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //   - SPDFAB : réductions des rubriques liées (P perte en tours, R % en cumul, S % limite, L limite en tours) ;
 //   - SPMACH : contrôle des formats de la machine (420, 421, 41) et du nombre de passages (44).
 //   - lot S3c-5 : CALPAS (nombre de passages : lignes de roulage sans nombre au modèle, choix de la rubrique « > »).
-// Écarts connus : formats en pouces non convertis. Lot S3c-7 : format de tirage et poses calculés par l'imposition
+// Lot S3c-8 : hauteur de tirage d'un devis en pouces convertie dans l'unité de la machine (MTPOUM). Lot S3c-7 : format de tirage et poses calculés par l'imposition
 // (ImpositionDevis) ; ici, contrôle seul.
 // =====================================================================
 public static class ImpressionDevis
@@ -147,6 +147,9 @@ public static class ImpressionDevis
         decimal lrft = e.formatTirage?.Largeur ?? 0, haft = e.formatTirage?.Hauteur ?? 0;
         if (lrft != 0) { tml = lrft; tmh = haft; }
         else if (lrfp != 0) { tml = lrfp; tmh = hafp; }
+        // Hauteur saisie dans l'unité du devis convertie dans celle de la machine (SPMACH, lot S3c-8)
+        var codeMachine = PoucesDevis.Code(m.CodeHauteur);
+        if (PoucesDevis.Code(e.devis?.CodeHauteur) != codeMachine && tmh > 0) tmh = PoucesDevis.Convertir(tmh, codeMachine);
         decimal lrmi = m.FormatMiniSupport?.Largeur ?? 0, hami = m.FormatMiniSupport?.Hauteur ?? 0;
         decimal lrmx = m.FormatMaxiSupport?.Largeur ?? 0, hamx = m.FormatMaxiSupport?.Hauteur ?? 0;
         var tirage = $"{tml:0.##} × {tmh:0.##}";
