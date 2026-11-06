@@ -57,6 +57,36 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
         return new(gen, cli, client.Nom, articles, tronque, droits.Modifier);
     }
 
+    // ------------------------------------------------------------------
+    // Analyses (AppelNonCouvert, StockAlerte, AnalyseReappro du navigateur)
+    // ------------------------------------------------------------------
+    public IReadOnlyList<DisponibiliteArticle> Analyser(IReadOnlyList<DisponibiliteArticle> articles, AnalyseDisponibilite analyse,
+        DateOnly? dateArrete, bool avecSurplus)
+    {
+        if (analyse == AnalyseDisponibilite.AppelsNonCouverts && dateArrete is null)
+            throw new RegleMetierException("La date d'arrêté doit être renseignée.");
+        return [.. articles.Where(a => Retenu(a, analyse, dateArrete, avecSurplus))];
+    }
+
+    internal static bool Retenu(DisponibiliteArticle a, AnalyseDisponibilite analyse, DateOnly? dateArrete, bool avecSurplus)
+    {
+        var t = a.Totaux;
+        var surplus = avecSurplus ? t.Surplus : 0;
+        return analyse switch
+        {
+            // Un appel à livrer au plus tard à la date d'arrêté (ou sans date : servi le premier) que le stock, avec le surplus
+            // s'il est compté, ne couvre pas
+            AnalyseDisponibilite.AppelsNonCouverts => a.Ofs.SelectMany(o => o.Lignes).Concat(a.NonAffectees)
+                .Any(l => l.StockApres + surplus < 0 && ((l.DateConfirmee ?? l.DateLivraison) is not { } d || d <= dateArrete)),
+            // En besoin, ou disponible sous le stock d'alerte de l'article (StockAlerte du navigateur)
+            AnalyseDisponibilite.StockAlerte => t.Disponible + surplus < Math.Max(0, a.StockAlerte),
+            // Stock et en-cours livrables (hors lots bloqués : disponible + reste à livrer) sous le seuil de réapprovisionnement ;
+            // articles sans seuil écartés
+            AnalyseDisponibilite.Reappro => a.SeuilReappro != 0 && t.Disponible + t.ResteALivrer + surplus < a.SeuilReappro,
+            _ => true,
+        };
+    }
+
     private static CriteresDisponibilite Normaliser(CriteresDisponibilite criteres)
     {
         var c = criteres.Copier();

@@ -258,6 +258,44 @@ public class DisponibiliteArticlesTests
         Assert.True(tronque);
     }
 
+    // ---------- Analyses (AppelNonCouvert, StockAlerte, AnalyseReappro) ----------
+    private static DisponibiliteArticle Analyse(long dispo = 0, long stock = 0, long enCours = 0, long surplus = 0, long alerte = 0,
+        long reappro = 0, params (long? StockApres, DateOnly Date)[] appels)
+    {
+        var lignes = appels.Select(x => new LigneDisponibilite(new CleCommande(500, "9"), "", 1, false, true, false, true, "", null, x.Date,
+            null, 10, 0, 10, 0, 0, 1m, "MI", false, false, x.StockApres)).ToList();
+        return new("A1", "", "", "", 0, "", "", "", alerte, reappro,
+            new TotauxDisponibilite(enCours, 0, stock, dispo, surplus, 0, 0), [], lignes, 0);
+    }
+
+    [Fact]
+    public void Appels_non_couverts_a_la_date_d_arrete()
+    {
+        var arrete = new DateOnly(2026, 12, 15);
+        Assert.True(DisponibiliteArticlesService.Retenu(Analyse(appels: [(-10, new(2026, 12, 15))]), AnalyseDisponibilite.AppelsNonCouverts, arrete, false));
+        Assert.False(DisponibiliteArticlesService.Retenu(Analyse(appels: [(-10, new(2026, 12, 16))]), AnalyseDisponibilite.AppelsNonCouverts, arrete, false));
+        Assert.False(DisponibiliteArticlesService.Retenu(Analyse(appels: [(0, new(2026, 12, 1))]), AnalyseDisponibilite.AppelsNonCouverts, arrete, false));
+        // Surplus compté : il couvre l'appel
+        Assert.False(DisponibiliteArticlesService.Retenu(Analyse(surplus: 20, appels: [(-10, new(2026, 12, 1))]), AnalyseDisponibilite.AppelsNonCouverts, arrete, true));
+        var service = new DisponibiliteArticlesService(null!, null!, null!);
+        Assert.Equal("La date d'arrêté doit être renseignée.", Assert.Throws<RegleMetierException>(
+            () => service.Analyser([], AnalyseDisponibilite.AppelsNonCouverts, null, false)).Message);
+    }
+
+    [Fact]
+    public void Stock_alerte_et_reappro_avec_ou_sans_surplus()
+    {
+        Assert.True(DisponibiliteArticlesService.Retenu(Analyse(dispo: -1), AnalyseDisponibilite.StockAlerte, null, false));
+        Assert.True(DisponibiliteArticlesService.Retenu(Analyse(dispo: 50, alerte: 100), AnalyseDisponibilite.StockAlerte, null, false));
+        Assert.False(DisponibiliteArticlesService.Retenu(Analyse(dispo: 50, surplus: 60, alerte: 100), AnalyseDisponibilite.StockAlerte, null, true));
+        Assert.False(DisponibiliteArticlesService.Retenu(Analyse(stock: 10), AnalyseDisponibilite.Reappro, null, false));
+        // Réappro sur ce qui est livrable : disponible + reste à livrer (ici reste 0)
+        Assert.True(DisponibiliteArticlesService.Retenu(Analyse(dispo: 30, stock: 10, enCours: 20, reappro: 50), AnalyseDisponibilite.Reappro, null, false));
+        Assert.False(DisponibiliteArticlesService.Retenu(Analyse(dispo: 30, stock: 10, enCours: 20, surplus: 30, reappro: 50), AnalyseDisponibilite.Reappro, null, true));
+        // Lot bloqué : stock 1 000 mais rien de livrable
+        Assert.True(DisponibiliteArticlesService.Retenu(Analyse(dispo: 0, stock: 1_000, reappro: 500), AnalyseDisponibilite.Reappro, null, false));
+    }
+
     [Fact]
     public void Garde_fou_de_10_000_lignes()
     {

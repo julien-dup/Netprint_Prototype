@@ -10,7 +10,15 @@ public interface IDisponibiliteArticles
 {
     // RegleMetierException : critères incohérents (mêmes messages que le navigateur), client inconnu ou hors périmètre
     Task<ResultatDisponibilite> RechercherAsync(CriteresDisponibilite criteres, CancellationToken ct = default);
+
+    // Analyses du navigateur sur les articles chargés (AppelNonCouvert, StockAlerte, AnalyseReappro) : seuls les articles
+    // concernés restent. RegleMetierException si la date d'arrêté manque pour les appels non couverts.
+    // avecSurplus (option StockSurplus du navigateur) : le stock des dépôts surplus compte comme disponible.
+    IReadOnlyList<DisponibiliteArticle> Analyser(IReadOnlyList<DisponibiliteArticle> articles, AnalyseDisponibilite analyse,
+        DateOnly? dateArrete, bool avecSurplus);
 }
+
+public enum AnalyseDisponibilite { Aucune, AppelsNonCouverts, StockAlerte, Reappro }
 
 public sealed class CriteresDisponibilite
 {

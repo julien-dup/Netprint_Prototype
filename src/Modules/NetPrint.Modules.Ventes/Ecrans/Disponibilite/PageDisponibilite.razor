@@ -7,7 +7,8 @@
    ligne livrée ou facturée) faits par le moteur, comme dans la fiche commande.
    Sur chaque OF : marques papier / impression / façonnage (DIR100), dernier cycle du BAG, et sur demande les mouvements
    de stock du lot ; sur chaque ligne : le dernier commentaire « navigateur » (EVE100).
-   Prochaines étapes : analyses ; commande fermée.
+   Analyses sur la grille chargée : appels non couverts à une date d'arrêté, stock alerte, réapprovisionnement.
+   Prochaine étape : commande fermée.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Ecrans.Commandes
 @inject IDisponibiliteArticles Disponibilite
@@ -57,6 +58,26 @@
     </div>
 </form>
 
+@if (resultat is { Articles.Count: > 0 })
+{
+    <fieldset class="barre-outils barre-analyses">
+        <span class="libelle-analyses">Analyses</span>
+        <div class="bascule">
+            <button class="@(analyse == AnalyseDisponibilite.Aucune ? "actif" : "")" @onclick="() => AnalyserAsync(AnalyseDisponibilite.Aucune)">Tous les articles</button>
+            <button class="@(analyse == AnalyseDisponibilite.AppelsNonCouverts ? "actif" : "")" title="Articles dont un appel à livrer au plus tard à la date d'arrêté n'est pas couvert par le stock"
+                    @onclick="() => AnalyserAsync(AnalyseDisponibilite.AppelsNonCouverts)">Appels non couverts</button>
+            <button class="@(analyse == AnalyseDisponibilite.StockAlerte ? "actif" : "")" title="Articles en besoin ou dont le disponible est sous le stock d'alerte"
+                    @onclick="() => AnalyserAsync(AnalyseDisponibilite.StockAlerte)">Stock alerte</button>
+            <button class="@(analyse == AnalyseDisponibilite.Reappro ? "actif" : "")" title="Articles dont le stock et l'en-cours sont sous le seuil de réapprovisionnement"
+                    @onclick="() => AnalyserAsync(AnalyseDisponibilite.Reappro)">Réappro</button>
+        </div>
+        <label class="champ-ligne"><span>Date d'arrêté</span><input type="date" @bind="dateArrete" @bind:format="yyyy-MM-dd" @bind:after="ReanalyserAsync" /></label>
+        <label class="champ-case" title="Le stock des dépôts surplus compte comme disponible">
+            <input type="checkbox" @bind="avecSurplus" @bind:after="ReanalyserAsync" /> <span>Surplus compté</span>
+        </label>
+    </fieldset>
+}
+
 <div class="contenu contenu-disponibilite">
     <p class="compteur">
         @if (resultat is not { } r)
@@ -67,7 +88,11 @@
         {
             <strong>@r.CompteGeneral @r.CompteClient</strong> <span>@r.NomClient</span>
             <span class="separateur-compteur">·</span>
-            <strong>@r.Articles.Count.ToString("N0")</strong><span> article@(r.Articles.Count > 1 ? "s" : "")</span>
+            <strong>@Affiches.Count.ToString("N0")</strong><span> article@(Affiches.Count > 1 ? "s" : "")</span>
+            @if (analyse != AnalyseDisponibilite.Aucune)
+            {
+                <span class="discret"> sur @r.Articles.Count.ToString("N0") chargés</span>
+            }
             @if (r.Tronque)
             {
                 <span class="avertissement"> (affichage limité à @LimitesRecherche.Maximum.ToString("N0") lignes : affinez la recherche)</span>
@@ -82,6 +107,10 @@
     @if (resultat is { Articles.Count: 0 } && !chargement)
     {
         <p class="carte carte-message">Aucun article avec un OF ou une ligne de commande ouverte ne correspond à ces critères.</p>
+    }
+    else if (resultat is { Articles.Count: > 0 } && Affiches.Count == 0)
+    {
+        <p class="carte carte-message">Aucun article chargé n'est concerné par cette analyse.</p>
     }
     else if (resultat is { } res)
     {
@@ -105,7 +134,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var a in res.Articles)
+                    @foreach (var a in Affiches)
                     {
                         <tr class="ligne-article">
                             <td colspan="13">
@@ -215,12 +244,40 @@
     private ResultatDisponibilite? resultat;
     private bool chargement;
 
+    // Analyse en cours : filtre des articles chargés, refait après chaque relecture
+    private AnalyseDisponibilite analyse;
+    private DateOnly? dateArrete;
+    private bool avecSurplus;
+    private IReadOnlyList<DisponibiliteArticle>? analyses;
+    private IReadOnlyList<DisponibiliteArticle> Affiches => analyses ?? resultat?.Articles ?? [];
+
+    private async Task AnalyserAsync(AnalyseDisponibilite choix)
+    {
+        if (resultat is null) return;
+        // Date d'arrêté proposée : aujourd'hui (le navigateur la reprenait de son paramétrage)
+        if (choix == AnalyseDisponibilite.AppelsNonCouverts && dateArrete is null) dateArrete = DateOnly.FromDateTime(DateTime.Today);
+        try
+        {
+            analyses = choix == AnalyseDisponibilite.Aucune ? null : Disponibilite.Analyser(resultat.Articles, choix, dateArrete, avecSurplus);
+            analyse = choix;
+        }
+        catch (RegleMetierException ex)
+        {
+            // Plus d'analyse plutôt qu'un filtre périmé
+            (analyse, analyses) = (AnalyseDisponibilite.Aucune, null);
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+    }
+
+    private Task ReanalyserAsync() => analyse == AnalyseDisponibilite.Aucune ? Task.CompletedTask : AnalyserAsync(analyse);
+
     private async Task RechercherAsync()
     {
         chargement = true;
         try
         {
             resultat = await Disponibilite.RechercherAsync(C);
+            (analyse, analyses) = (AnalyseDisponibilite.Aucune, null);
             C.CompteGeneral = resultat.CompteGeneral;
             C.CompteClient = resultat.CompteClient;
             criteresAffiches = C.Copier();
@@ -244,6 +301,7 @@
         C = new();
         resultat = null;
         criteresAffiches = null;
+        (analyse, analyses) = (AnalyseDisponibilite.Aucune, null);
     }
 
     // ------------------------------------------------------------------
@@ -316,6 +374,7 @@
             var articles = resultat.Articles.SelectMany(x => x.Article == a.Article && x.Indice == a.Indice
                 ? relu.Articles.Where(r => r.Indice == a.Indice) : [x]).ToList();
             resultat = resultat with { Articles = articles };
+            if (analyse != AnalyseDisponibilite.Aucune) await AnalyserAsync(analyse);
         }
         catch (RegleMetierException ex)
         {

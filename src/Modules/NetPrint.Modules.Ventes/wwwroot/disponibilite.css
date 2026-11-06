@@ -45,3 +45,9 @@
 .code-mvt { display: inline-block; min-width: 24px; font-weight: 600; color: var(--texte); }
 .grille-dispo td.sortie { color: var(--texte); }
 .commentaire { margin-left: 8px; color: var(--danger); max-width: 260px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
+
+/* Analyses */
+.barre-analyses { gap: 12px; }
+.libelle-analyses { font-weight: 600; color: var(--texte-2); }
+.champ-ligne { display: inline-flex; align-items: center; gap: 6px; }
+.champ-ligne span { color: var(--texte-2); }
