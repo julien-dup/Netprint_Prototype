@@ -98,7 +98,9 @@ internal static class ReglesSaisieBl
     {
         var e = new List<string>();
         var w = new List<string>();
-        ControlerExpedition(e, s.Adresse, s.TypePort, s.TypeLivraison, s.Transporteur, s.Bareme, s.Palettes);
+        // En-tête commun d'un BL à plusieurs dossiers : modifié et contrôlé à part (seules les palettes sont de l'élément)
+        if (s.EnteteCommune) { if (s.Palettes is < 0 or > 99) e.Add("Nombre de palettes : de 0 à 99."); }
+        else ControlerExpedition(e, s.Adresse, s.TypePort, s.TypeLivraison, s.Transporteur, s.Bareme, s.Palettes);
         if (s.FacturationAutomatique && s.CompteClientFacture == 0) e.Add("Facturation automatique : le client facturé est obligatoire.");
 
         var articles = s.Lignes.Where(l => !l.Texte).ToList();

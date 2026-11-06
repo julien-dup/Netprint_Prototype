@@ -23,6 +23,11 @@
         @if (fiche.Elements.All(x => x.Etat == "C" && x.NumeroFacture == 0))
         {
             <button title="Ajouter un autre dossier du même client à ce BL" @onclick="AjouterDossier">➕ Ajouter un dossier</button>
+            @if (fiche.Elements.All(x => x.Dossier != 0 && x.BlOrigine == 0))
+            {
+                <button title="Transport, destinataire, observations, mention et texte de pied, communs à tous les dossiers du BL"
+                        @onclick='() => Navigation.NavigateTo($"logistique/bl/{Numero}/entete")'>✏ Modifier l'en-tête</button>
+            }
         }
         @* PDF dans un onglet ; « Imprimer » marque le BL édité (EXP035P2), l'aperçu n'écrit rien *@
         <a class="bouton-ancre" href="@($"api/logistique/bl/{Numero}/pdf?apercu=1")" target="_blank" rel="noopener"
@@ -112,7 +117,7 @@
                     @if (fiche.Elements.Count > 1) {<b>Élément @e.Element</b>}
                     @if (e.Dossier > 0)
                     {
-                        <a href="@($"ventes/commandes/{e.Dossier}/{e.CleDossier}")" title="Ouvrir la commande">Commande @e.Dossier/@e.CleDossier</a>
+                        <a href="@($"ventes/commandes/{e.Dossier}/{e.CleDossier}")" target="_blank" rel="noopener" title="Ouvrir la commande">Commande @e.Dossier/@e.CleDossier</a>
                         <span>@e.DesignationDossier</span>
                     }
                     @if (e.ReferenceCommande != "") {<span class="discret">réf. @e.ReferenceCommande@(e.DateCommande is { } dc ? $" du {dc:dd/MM/yyyy}" : "")</span>}

@@ -37,7 +37,7 @@ internal sealed record DossierBl(
     string NomClient, string QualiteClient, bool SousTraite, bool SousTraitanceSynchronisee, string Revendeur, string Port,
     int Representant, string ReferenceCommande, DateOnly? DateCommande, int Devis, int Hypothese, int Modele, string RefImprime,
     string FacturationAuto, string OptionFacturationClient, int CompteGeneralFactureClient, int CompteClientFactureClient,
-    AdresseBl AdresseClient, int TransporteurClient, int BaremeClient);
+    AdresseBl AdresseClient, int TransporteurClient, int BaremeClient, string CodeVente = "");
 
 // Article d'une ligne (SPF010)
 internal sealed record ArticleBl(
@@ -87,7 +87,7 @@ internal sealed partial class SaisieBlDb2(IConfiguration config)
                    a.CCOP10, a.CCOP11, a.CCRCVD, a.CCPORT, a.CCREP, a.CCREFC, a.CCDENA, a.CCDENM, a.CCDENJ, a.CCDEV, a.CCHYP, a.CCMODL,
                    a.CCRFIM, COALESCE(f.FAAUTO, ''), COALESCE(c.CDOPT2, ''), a.CGENF, a.CCLIF,
                    COALESCE(c.CFJ, ''), COALESCE(c.CRUE1, ''), COALESCE(c.CRUE2, ''), COALESCE(c.CPOSTA, ''), COALESCE(c.CVILLE, ''),
-                   COALESCE(c.CDEPT, ''), COALESCE(c.CPAYS, ''), COALESCE(c.CTRANS, 0), COALESCE(c.CODBAR, 0)
+                   COALESCE(c.CDEPT, ''), COALESCE(c.CPAYS, ''), COALESCE(c.CTRANS, 0), COALESCE(c.CODBAR, 0), a.CCTYPV
             FROM {b}.AB001 a
             LEFT OUTER JOIN {b}.AA0003 c ON c.RSOC = a.RSOC AND c.RGEN = a.RGEN AND c.RCLI = a.RCLI
             LEFT OUTER JOIN {b}.AB001FA f ON f.RSOC = a.RSOC AND f.RDOSS = a.RDOSS AND f.CCDCLE = a.CCDCLE
@@ -99,7 +99,7 @@ internal sealed partial class SaisieBlDb2(IConfiguration config)
             BaseDb2.Date(rd.Entier(16), rd.Entier(17), rd.Entier(18)), rd.Entier(19), rd.Entier(20), rd.Entier(21), rd.Texte(22),
             rd.Texte(23), rd.Texte(24), rd.Entier(25), rd.Entier(26),
             new AdresseBl(0, rd.Texte(27), rd.Texte(8), rd.Texte(28), rd.Texte(29), rd.Texte(30), rd.Texte(31), rd.Texte(32), rd.Texte(33)),
-            rd.Entier(34), rd.Entier(35));
+            rd.Entier(34), rd.Entier(35), rd.Texte(36));
     }
 
     // Profil qui tient le verrou applicatif du dossier (PRTLCK 'DOSSIER'), sinon null

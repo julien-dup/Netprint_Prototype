@@ -139,6 +139,7 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             Representant = d.Representant, ReferenceCommande = d.ReferenceCommande, DateCommande = d.DateCommande,
             Facturable = !(d.Type == "4" && d.Facturation is "2" or "3"),
             FacturationAutomatique = d.FacturationAuto != "" ? d.FacturationAuto == "O" : d.OptionFacturationClient is [>= '1' and <= '8'],
+            CodeVente = d.CodeVente,
         };
         s.TypeLivraison = s.TypePort == "E" ? "" : p.TypeLivraisonDefaut;
         if (s.TypePort == "E") s.Transporteur = 0;
@@ -179,7 +180,7 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
         if (bl.Retour) throw new RegleMetierException("Ce BL a un retour de marchandises : il ne peut plus être modifié.");
 
         var s = Nouvelle(d, p);
-        (s.NumeroBl, s.Element) = (numeroBl, element);
+        (s.NumeroBl, s.Element, s.NombreElements) = (numeroBl, element, bl.NombreElements);
         ReprendreEntete(s, bl);
         (s.Palettes, s.ReferenceCommande, s.DateCommande, s.Representant, s.Facturable, s.FacturationAutomatique) =
             (el.Palettes, el.ReferenceCommande, el.DateCommande, el.Representant, el.Facturable, el.FacturationAutomatique);
@@ -201,7 +202,74 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             ReglesSaisieBl.Coliser(ligne);
             s.Lignes.Add(ligne);
         }
+        s.EnPlus = await donnees.EnPlusAsync(u.Societe, numeroBl, element, ct);
         return s;
+    }
+
+    // ---------- En-tête seul (commun à tous les éléments) ----------
+    public async Task<SaisieEnteteBl> OuvrirEnteteAsync(int numeroBl, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var bl = await BlEnteteModifiableAsync(u.Societe, numeroBl, ct);
+        return new SaisieEnteteBl
+        {
+            NumeroBl = numeroBl, NombreElements = bl.NombreElements, DateExpedition = bl.DateExpedition, Adresse = bl.Adresse,
+            TypeLivraison = bl.TypeLivraison, Transporteur = bl.Transporteur, TypePort = bl.TypePort, Bareme = bl.Bareme,
+            Observation1 = bl.Observation1, Observation2 = bl.Observation2, Observation3 = bl.Observation3, Mention = bl.Mention,
+            Incoterm = bl.Incoterm, TextePied = [.. bl.TextePied],
+        };
+    }
+
+    public async Task<IReadOnlyList<string>> ControlerEnteteAsync(SaisieEnteteBl entete, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await ControlerEnteteAsync(u.Societe, entete, ct);
+    }
+
+    public async Task<IReadOnlyList<string>> EnregistrerEnteteAsync(SaisieEnteteBl entete, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var erreurs = await ControlerEnteteAsync(u.Societe, entete, ct);
+        if (erreurs.Count > 0) return erreurs;
+        var p = await donnees.ParametresAsync(u.Societe, ct);
+        await donnees.EnregistrerEnteteAsync(u.Societe, u.Profil, entete, p.CalculPort, ct);   // BL relu sous verrou
+        return [];
+    }
+
+    // BL de produit fini / négoce, ni facturé ni retourné
+    private async Task<BlExistant> BlEnteteModifiableAsync(int societe, int numeroBl, CancellationToken ct)
+    {
+        if (await donnees.RefusEnteteAsync(societe, numeroBl, ct) is { } refus) throw new RegleMetierException(refus);
+        return await donnees.BlAsync(societe, numeroBl, ct) ?? throw new RegleMetierException("BL inexistant.");
+    }
+
+    // Mêmes contrôles de destinataire et de transport que la saisie d'un élément ; la date d'expédition n'est pas écrite (les
+    // sorties de stock des éléments la portent : elle se change en modifiant l'élément d'un BL d'un seul dossier)
+    private async Task<List<string>> ControlerEnteteAsync(int societe, SaisieEnteteBl e, CancellationToken ct)
+    {
+        if (await donnees.RefusEnteteAsync(societe, e.NumeroBl, ct) is { } refus) throw new RegleMetierException(refus);
+        var erreurs = new List<string>();
+        ReglesSaisieBl.ControlerExpedition(erreurs, e.Adresse, e.TypePort, e.TypeLivraison, e.Transporteur, e.Bareme, 0);
+        if (e.TypePort != "E" && e.Transporteur > 0 && !await donnees.TransporteurExisteAsync(societe, e.Transporteur, ct))
+            erreurs.Add($"Le transporteur {e.Transporteur} n'existe pas.");
+        return erreurs;
+    }
+
+    public async Task<ReferentielsEnPlus> ReferentielsEnPlusAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.ReferentielsEnPlusAsync(u.Societe, ct);
+    }
+
+    // Éléments à facturer en plus : normalisés (lignes vides retirées, code de vente du dossier par défaut) puis contrôlés
+    private async Task<List<string>> ControlerEnPlusAsync(int societe, SaisieBl s, DossierBl d, CancellationToken ct)
+    {
+        s.EnPlus = ReglesEnPlus.Normaliser(s.EnPlus ?? [], d.CodeVente);
+        if (s.EnPlus.Count == 0) return [];
+        var referentiels = await donnees.ReferentielsEnPlusAsync(societe, ct);
+        var codes = referentiels.CodesLigne.ToDictionary(c => c.Code);
+        var articles = await donnees.ArticlesEnPlusAsync(societe, ReglesEnPlus.ArticlesALire(s.EnPlus, codes), ct);
+        return ReglesEnPlus.Controler(s.EnPlus, codes, referentiels.Unites.Select(u => u.Code).ToHashSet(), articles);
     }
 
     public async Task<IReadOnlyList<PositionStock>> PositionsAsync(SaisieBl saisie, LigneSaisieBl ligne, CancellationToken ct = default)
@@ -243,8 +311,14 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
     {
         var typesStock = new Dictionary<string, bool>();
         var (d, p) = await DossierControleAsync(societe, s.Dossier, s.Cle, ct);
+        // BL à plusieurs dossiers : en-tête relu (modifié peut-être depuis l'ouverture), pour le rappel et le port ; il n'est ni
+        // saisi ni écrit avec l'élément, donc pas contrôlé ici
+        if (s.EnteteCommune && await donnees.BlAsync(societe, s.NumeroBl, ct) is { } bl) ReprendreEntete(s, bl);
         foreach (var l in s.Lignes) ReglesSaisieBl.Coliser(l);
         var (erreurs, avertissements) = ReglesSaisieBl.Controler(s);
+        erreurs.AddRange(await ControlerEnPlusAsync(societe, s, d, ct));
+        if (s.EnPlus.Count > 0 && !s.Facturable)
+            avertissements.Add("Élément non facturable : les éléments à facturer en plus ne seront pas facturés.");
 
         // Date d'expédition : période de stock ouverte ou mois suivant, pour chaque type de stock du BL ; pas d'inventaire
         foreach (var typeStock in s.Lignes.Where(l => l.GereEnStock && l.Quantite > 0).Select(l => l.TypeStock).Distinct())
@@ -256,7 +330,7 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             if (await donnees.InventaireEnCoursAsync(societe, typeStock, s.DateExpedition, ct))
                 erreurs.Add("Création ou modification de BL impossible, inventaire en cours.");
         }
-        if (s.TypePort != "E" && s.Transporteur > 0 && !await donnees.TransporteurExisteAsync(societe, s.Transporteur, ct))
+        if (!s.EnteteCommune && s.TypePort != "E" && s.Transporteur > 0 && !await donnees.TransporteurExisteAsync(societe, s.Transporteur, ct))
             erreurs.Add($"Le transporteur {s.Transporteur} n'existe pas.");
         if (s.CompteClientFacture != 0)
             switch (await donnees.QualiteClientAsync(societe, s.CompteGeneralFacture, s.CompteClientFacture, ct))
@@ -328,13 +402,14 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
             [.. saisie.Lignes.Where(l => !l.Texte && l.NumeroLigneCommande > 0).Select(l => l.NumeroLigneCommande).Distinct()], ct))
             .ToDictionary(x => x.Ligne, x => x.Article);
 
-        // Lignes à quantité 0 retirées du BL ; lignes de texte gardées derrière leur article
+        // Lignes à quantité 0 retirées du BL ; lignes de texte gardées derrière leur article, sauf si leurs trois lignes sont vidées
         var lignes = new List<LigneEcriteBl>();
         var garder = true;
         foreach (var l in saisie.Lignes)
         {
+            (l.Designation, l.Designation2, l.Designation3) = ((l.Designation ?? "").TrimEnd(), (l.Designation2 ?? "").TrimEnd(), (l.Designation3 ?? "").TrimEnd());
             if (!l.Texte) garder = l.Quantite > 0;
-            if (!garder) continue;
+            if (!garder || l.Texte && l.Designation == "" && l.Designation2 == "" && l.Designation3 == "") continue;
             var article = l.Texte ? null : articles.GetValueOrDefault(l.NumeroLigneCommande);
             lignes.Add(new LigneEcriteBl(l.NumeroLigneBl, l.Texte ? 0 : l.NumeroLigneCommande, l.Texte ? "" : l.CodeLigne, l.Texte ? "" : l.Article,
                 l.Texte ? "" : l.Indice, l.Designation, l.Designation2, l.Designation3, l.Texte ? 0 : l.Quantite, l.Colis, l.EmballagePar,
@@ -344,7 +419,7 @@ internal sealed class SaisieBlService(SaisieBlDb2 donnees, IUtilisateurCourant u
         }
         var soldes = saisie.Lignes.Where(l => !l.Texte && l.Quantite == 0 && l.Solder && l.NumeroLigneCommande > 0)
             .Select(l => l.NumeroLigneCommande).ToList();
-        var bl = new BlAEcrire(saisie, d, p, d.Type == "3" ? "3" : "2", lignes, c.Poids, c.Colis, soldes, depassementAccepte);
+        var bl = new BlAEcrire(saisie, d, p, d.Type == "3" ? "3" : "2", lignes, c.Poids, c.Colis, soldes, depassementAccepte, saisie.EnPlus);
         return await donnees.EnregistrerAsync(u.Societe, u.Profil, bl, ct);
     }
 }

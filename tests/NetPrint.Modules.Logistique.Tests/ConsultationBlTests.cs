@@ -28,11 +28,18 @@ public class ConsultationBlTests(ITestOutputHelper sortie)
         }, representant: 28);
         Assert.Contains("e.HNODOS = ?", sql);
         Assert.Contains("h.HCLIE = ?", sql);
-        Assert.Contains("e.HNOFAC = 0", sql);
+        Assert.Contains("e.HFACTU = 'O' AND e.HNOFAC = 0", sql);
         Assert.Contains("e.HETABL IN (?, ?, ?)", sql);
         Assert.Contains("e.HREP = ?", sql);
         Assert.DoesNotContain("68916", sql);   // valeurs jamais concaténées
         Assert.Equal<object?>([68916, 376, 411100, @"PO\_1%", 20260101, 20260131, "C", "V", "R", 28], valeurs);
+    }
+
+    [Fact]
+    public void Non_factures_suffit_comme_critere()
+    {
+        Assert.False(new CriteresBl { Facturation = FiltreFacturation.NonFactures }.AucunCritere);
+        Assert.True(new CriteresBl { Facturation = FiltreFacturation.NonFacturables }.AucunCritere);
     }
 
     [Fact]

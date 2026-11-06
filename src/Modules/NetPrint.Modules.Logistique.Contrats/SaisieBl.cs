@@ -32,7 +32,76 @@ public interface ISaisieBl
 
     // Suppression d'un élément (le BL disparaît avec son dernier élément) : true si le BL entier a été supprimé
     Task<bool> SupprimerAsync(int numeroBl, int element, CancellationToken ct = default);
+
+    // Codes lignes (FAC020) et unités (table UV) des éléments à facturer en plus, lus à la demande
+    Task<ReferentielsEnPlus> ReferentielsEnPlusAsync(CancellationToken ct = default);
+
+    // En-tête commun à tous les éléments du BL (EXP009, EXP012) : transport, destinataire, observations, mention, incoterm,
+    // texte de pied, modifiés une fois pour tout le BL (ni lignes ni stock ; la date d'expédition, affichée, n'est pas écrite).
+    // Contrôle seul ou enregistrement : erreurs bloquantes (rien n'est écrit s'il y en a)
+    Task<SaisieEnteteBl> OuvrirEnteteAsync(int numeroBl, CancellationToken ct = default);
+    Task<IReadOnlyList<string>> ControlerEnteteAsync(SaisieEnteteBl entete, CancellationToken ct = default);
+    Task<IReadOnlyList<string>> EnregistrerEnteteAsync(SaisieEnteteBl entete, CancellationToken ct = default);
 }
+
+// Zones de l'en-tête du BL (EXP009, EXP012) : saisies avec le premier dossier, puis communes à tous les éléments
+public interface IEnteteBl
+{
+    DateOnly DateExpedition { get; set; }
+    AdresseBl Adresse { get; set; }
+    string TypeLivraison { get; set; }
+    int Transporteur { get; set; }
+    string TypePort { get; set; }
+    int Bareme { get; set; }
+    string Observation1 { get; set; }
+    string Observation2 { get; set; }
+    string Observation3 { get; set; }
+    string Mention { get; set; }
+    string Incoterm { get; set; }
+    List<string> TextePied { get; set; }
+}
+
+// En-tête d'un BL existant, modifié seul
+public sealed class SaisieEnteteBl : IEnteteBl
+{
+    public int NumeroBl { get; set; }
+    public int NombreElements { get; set; }
+    public DateOnly DateExpedition { get; set; }
+    public AdresseBl Adresse { get; set; } = new(0, "", "", "", "", "", "", "", "");
+    public string TypeLivraison { get; set; } = "";
+    public int Transporteur { get; set; }
+    public string TypePort { get; set; } = "F";
+    public int Bareme { get; set; }
+    public string Observation1 { get; set; } = "";
+    public string Observation2 { get; set; } = "";
+    public string Observation3 { get; set; } = "";
+    public string Mention { get; set; } = "";
+    public string Incoterm { get; set; } = "";
+    public List<string> TextePied { get; set; } = [];
+}
+
+// Élément à facturer en plus de l'élément du BL (EXP011, fenêtre F10 d'EXP010) : prestation, frais, port ou texte, sans stock,
+// facturé avec l'élément
+public sealed class ElementEnPlus
+{
+    public string CodeLigne { get; set; } = "";
+    public string Article { get; set; } = "";
+    public string Indice { get; set; } = "";
+    public int Quantite { get; set; }
+    public string Designation { get; set; } = "";
+    public string Unite { get; set; } = "";
+    public decimal PrixUnitaire { get; set; }
+    public decimal TauxCommission { get; set; }
+
+    // Le code ligne seul (proposé à l'ajout) ne compte pas : une telle ligne est ignorée
+    public bool Vide => string.IsNullOrWhiteSpace(Article) && string.IsNullOrWhiteSpace(Indice) && string.IsNullOrWhiteSpace(Designation)
+        && string.IsNullOrWhiteSpace(Unite) && Quantite == 0 && PrixUnitaire == 0 && TauxCommission == 0;
+}
+
+// Code ligne de facturation (FAC020) : type V vente, P port taxable, E port exonéré, T texte, R remise
+public sealed record CodeLigneFacture(string Code, string Type, string Libelle);
+public sealed record UniteVente(string Code, string Libelle);
+public sealed record ReferentielsEnPlus(IReadOnlyList<CodeLigneFacture> CodesLigne, IReadOnlyList<UniteVente> Unites);
 
 public sealed record AdresseBl(
     int Numero, string FormeJuridique, string RaisonSociale, string Rue1, string Rue2, string CodePostal, string Ville,
@@ -103,12 +172,16 @@ public sealed class LigneSaisieBl
     public decimal Poids => EmballagePar > 0 ? Colis * PoidsUc + PoidsUc * Mecompte / EmballagePar : 0;
 }
 
-public sealed class SaisieBl
+public sealed class SaisieBl : IEnteteBl
 {
     public int NumeroBl { get; set; }       // 0 : nouveau BL
     public int Element { get; set; }        // 0 : nouvel élément (création ou ajout d'un dossier)
     public bool Modification => NumeroBl > 0 && Element > 0;
     public bool Ajout => NumeroBl > 0 && Element == 0;
+    public int NombreElements { get; set; }   // modification : éléments du BL
+    // Modification d'un élément d'un BL à plusieurs dossiers : l'en-tête, commun, n'est ni saisi ni réécrit avec l'élément
+    // (« Modifier l'en-tête » sur la fiche du BL)
+    public bool EnteteCommune => Modification && NombreElements > 1;
     public int Dossier { get; set; }
     public string Cle { get; set; } = "";
     public string TypeDossier { get; set; } = "";
@@ -137,6 +210,8 @@ public sealed class SaisieBl
     public int Palettes { get; set; }
     public List<LigneSaisieBl> Lignes { get; set; } = [];
     public List<string> TextePied { get; set; } = [];
+    public List<ElementEnPlus> EnPlus { get; set; } = [];
+    public string CodeVente { get; set; } = "";   // code ligne de vente du dossier (AB001.CCTYPV), proposé pour les éléments en plus
 }
 
 // Reste à livrer diminué entre l'ouverture et la validation : avertissement à confirmer (cahier des charges § 9.2)

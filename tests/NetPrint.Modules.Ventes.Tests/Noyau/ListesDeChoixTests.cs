@@ -6,7 +6,7 @@ using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Ventes.Tests.Noyau;
 
-// Listes de choix du Noyau sur NP11F de test (lecture seule) : listes « Article » et adresses du client. Le Noyau n'a pas encore de projet de
+// Listes de choix du Noyau sur NP11F de test (lecture seule) : listes « Article », adresses du client et transporteurs. Le Noyau n'a pas encore de projet de
 // tests : ses tests d'intégration sont ici (InternalsVisibleTo du Noyau).
 public class ListesDeChoixTests
 {
@@ -62,6 +62,25 @@ public class ListesDeChoixTests
         // Même n° auxiliaire sous un autre compte général : aucun article de ce client
         var autreCompte = await listes.RechercherAsync(ListeChoix.Article, mot, $"{BaseDeTest.CompteGeneral + 1} {BaseDeTest.CompteClient}");
         Assert.Empty(autreCompte.Lignes);
+    }
+
+    [FactDb2]
+    public async Task Transporteurs_en_entier_ou_par_nom_ou_numero()
+    {
+        var listes = new ListesDeChoixDb2(BaseDeTest.Configuration, new Utilisateur());
+        // Petite liste : affichée en entier sans mot
+        var tous = await listes.RechercherAsync(ListeChoix.Transporteur, "");
+        Assert.False(tous.RechercheObligatoire);
+        Assert.NotEmpty(tous.Lignes);
+        var premier = tous.Lignes.First(l => l.Valeurs[1].Trim() != "");
+        Assert.True(int.TryParse(premier.Code, out var numero));
+
+        // Par n° (mot numérique) et par un mot du nom
+        var parNumero = await listes.RechercherAsync(ListeChoix.Transporteur, numero.ToString());
+        Assert.Contains(parNumero.Lignes, l => l.Code == premier.Code);
+        var mot = premier.Valeurs[1].Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+        var parNom = await listes.RechercherAsync(ListeChoix.Transporteur, mot);
+        Assert.Contains(parNom.Lignes, l => l.Code == premier.Code);
     }
 
     [FactDb2]

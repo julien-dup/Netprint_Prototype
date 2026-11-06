@@ -135,7 +135,7 @@
                                 @foreach (var el in f.Elements)
                                 {
                                     <div class="titre-element">
-                                        <a href="@($"ventes/commandes/{el.Dossier}/{el.Cle}")">Commande @el.Dossier/@el.Cle</a>
+                                        <a href="@($"ventes/commandes/{el.Dossier}/{el.Cle}")" target="_blank" rel="noopener">Commande @el.Dossier/@el.Cle</a>
                                         <span class="discret">BL @string.Join(", ", el.Bls)</span><span class="espace"></span><b>@E(el.Montant)</b>
                                     </div>
                                     <table class="grille grille-fiche">

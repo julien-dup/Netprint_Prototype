@@ -19,7 +19,7 @@ internal sealed record LigneEcriteBl(
 // Soldes : lignes de commande soldées sans être livrées (quantité 0, « soldé » coché)
 internal sealed record BlAEcrire(
     SaisieBl Saisie, DossierBl Dossier, ParametresBl Parametres, string TypeBl, IReadOnlyList<LigneEcriteBl> Lignes, int Poids, int Colis,
-    IReadOnlyList<int> Soldes, bool DepassementAccepte);
+    IReadOnlyList<int> Soldes, bool DepassementAccepte, IReadOnlyList<ElementEnPlus>? EnPlus = null);
 
 internal sealed partial class SaisieBlDb2
 {
@@ -67,7 +67,7 @@ internal sealed partial class SaisieBlDb2
                     }
                     else
                     {
-                        await ModifierEnteteAsync(cnx, tx, societe, numero, bl, ct);
+                        if (!s.EnteteCommune) await ModifierEnteteAsync(cnx, tx, societe, numero, s, ct);
                         if (s.Modification)
                         {
                             element = s.Element;
@@ -100,8 +100,9 @@ internal sealed partial class SaisieBlDb2
                             await InsererElementAsync(cnx, tx, societe, numero, element, bl, ct);
                         }
                     }
-                    await EcrireTextePiedAsync(cnx, tx, societe, numero, s.TextePied, ct);
+                    if (!s.EnteteCommune) await EcrireTextePiedAsync(cnx, tx, societe, numero, s.TextePied, ct);
                     await EcrireLignesAsync(cnx, tx, societe, profil, numero, element, bl, ct);
+                    await EcrireEnPlusAsync(cnx, tx, societe, numero, element, bl.EnPlus ?? [], ct);
                     await MettreAJourCommandeAsync(cnx, tx, societe, profil, numero, bl, ct, soldeAvant);
                     await RecalculerTotauxAsync(cnx, tx, societe, numero, ct);
                     await ImputerPortAsync(cnx, tx, societe, numero, bl.Parametres.CalculPort, ct);
@@ -273,16 +274,20 @@ internal sealed partial class SaisieBlDb2
     }
 
     // Ajout d'un dossier ou modification : destinataire, date et transport du BL (communs à tous ses éléments)
-    private async Task ModifierEnteteAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, int numero, BlAEcrire bl, CancellationToken ct)
+    // avecDate : non pour l'en-tête modifié seul (la date est celle des sorties de stock des éléments)
+    private async Task ModifierEnteteAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, int numero, IEnteteBl s, CancellationToken ct,
+        bool avecDate = true)
     {
-        var s = bl.Saisie;
         var a = s.Adresse;
+        if (avecDate)
+            await Executer(cnx, tx, "UPDATE {b}.EXP009 SET HDEXAA = ?, HDEXMM = ?, HDEXJJ = ? WHERE RSOC = ? AND HNOBL = ?", ct,
+                s.DateExpedition.Year, s.DateExpedition.Month, s.DateExpedition.Day, societe, numero);
         if (await Executer(cnx, tx, """
-                UPDATE {b}.EXP009 SET HDEXAA = ?, HDEXMM = ?, HDEXJJ = ?, HFJ = ?, HRS = ?, HRUE1 = ?, HRUE2 = ?, HCP = ?, HVILLE = ?,
+                UPDATE {b}.EXP009 SET HFJ = ?, HRS = ?, HRUE1 = ?, HRUE2 = ?, HCP = ?, HVILLE = ?,
                        HOBS = ?, HOBS2 = ?, HOBS3 = ?, HTRAN = ?, HTYPL = ?, HTYPP = ?, HBART = ?, HDPT = ?, HNADRE = ?, HPAYS = ?,
                        HOBSIN = ?, HMENTI = ?
                 WHERE RSOC = ? AND HNOBL = ?
-                """, ct, s.DateExpedition.Year, s.DateExpedition.Month, s.DateExpedition.Day, a.FormeJuridique, a.RaisonSociale, a.Rue1,
+                """, ct, a.FormeJuridique, a.RaisonSociale, a.Rue1,
                 a.Rue2, a.CodePostal, a.Ville, s.Observation1, s.Observation2, s.Observation3, s.Transporteur, s.TypeLivraison, s.TypePort,
                 s.Bareme, a.Departement, a.Numero, a.Pays, s.Incoterm, s.Mention, societe, numero) == 0)
             throw new RegleMetierException($"Le BL {numero} n'existe plus.");
