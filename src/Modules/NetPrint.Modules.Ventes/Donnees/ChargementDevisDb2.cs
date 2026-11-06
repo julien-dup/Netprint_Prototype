@@ -1006,23 +1006,56 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return resultat;
     }
 
-    // Recherche des articles (F4 des frais annexes : SPF010R de DEV100, appelé avec stocké = 'N'), lot S3c-5 :
-    // articles non stockés de la société dont le code commence par le texte ou dont la désignation le contient ;
-    // 201 lignes au plus (la fenêtre en affiche 200).
-    public List<ArticleFrais> RechercherArticles(int societe, string texte)
+    // Recherche des articles (F4 des frais annexes : SPF010R de DEV100, appelé avec stocké = 'N'), lots S3c-5 et S5e.
+    // Sélection SPSEL : article non stocké (ASTK = 'N'), jamais AREMPL = 'C'. Critères combinés (cf. CriteresArticleFrais) :
+    // famille / sous-famille exactes, article et référence imprimée « commence par », client (AGEN, ACLI), n° de produit,
+    // mots de la désignation dans ADES ou l'un des 19 descriptifs (SPRQS), format fini exact. 201 lignes au plus.
+    public List<ArticleFrais> RechercherArticles(int societe, CriteresArticleFrais criteres)
     {
-        var t = (texte ?? "").Trim().ToUpperInvariant();
+        var c = RechercheArticlesFrais.Normaliser(criteres);
+        var conditions = new List<string>();
+        var valeurs = new List<object?> { societe };
+        void Ajouter(string condition, object valeur) { conditions.Add(condition); valeurs.Add(valeur); }
+        if (c.Famille != "") Ajouter("a.AFAM = ?", c.Famille);
+        if (c.SousFamille != "") Ajouter("a.ASFAM = ?", c.SousFamille);
+        if (c.Article != "") Ajouter(@"a.AARTIC LIKE ? ESCAPE '\'", RechercheArticlesFrais.Echapper(c.Article) + "%");
+        if (c.CompteGeneral > 0) Ajouter("a.AGEN = ?", c.CompteGeneral);
+        if (c.CompteClient > 0) Ajouter("a.ACLI = ?", c.CompteClient);
+        if (c.ReferenceImprime != "") Ajouter(@"a.ARFIMP LIKE ? ESCAPE '\'", RechercheArticlesFrais.Echapper(c.ReferenceImprime) + "%");
+        if (c.Modele > 0) Ajouter("a.AMODEL = ?", c.Modele);
+        foreach (var motif in RechercheArticlesFrais.Motifs(c.Designation))
+        {
+            conditions.Add("(" + string.Join(" OR ", RechercheArticlesFrais.ZonesDesignation.Select(z => $@"LOWER(a.{z}) LIKE ? ESCAPE '\'")) + ")");
+            valeurs.AddRange(RechercheArticlesFrais.ZonesDesignation.Select(_ => (object?)motif));
+        }
+        if (c.Largeur > 0) Ajouter("a.ALRFF = ?", c.Largeur);
+        if (c.Hauteur > 0) Ajouter("a.AHAFF = ?", c.Hauteur);
+        if (c.TroisiemeCote > 0) Ajouter("a.A3COTE = ?", c.TroisiemeCote);
+        var tri = RechercheArticlesFrais.Tri(c) switch
+        {
+            TriArticlesFrais.Famille => "a.AFAM, a.ASFAM, a.AARTIC, a.AINDIC",
+            TriArticlesFrais.Client => "a.AGEN, a.ACLI, a.AARTIC, a.AINDIC",
+            TriArticlesFrais.ReferenceImprime => "a.ARFIMP, a.AARTIC, a.AINDIC",
+            TriArticlesFrais.Designation => "a.ADES, a.AARTIC, a.AINDIC",
+            TriArticlesFrais.Modele => "a.AMODEL, a.AARTIC, a.AINDIC",
+            _ => "a.AARTIC, a.AINDIC",
+        };
         using var cnx = BaseDb2.Connexion(config);
         cnx.Open();
         using var read = Lire(cnx, $"""
-            SELECT trim(AARTIC), trim(ADES), APRVT
-            FROM {Bib}.SPF010
-            WHERE RSOC = ? AND ASTK = 'N' AND (AARTIC LIKE ? OR UPPER(ADES) LIKE ?)
-            ORDER BY AARTIC
+            SELECT trim(a.AARTIC), trim(a.ADES), a.APRVT, trim(a.AINDIC), trim(a.AFAM), trim(a.ASFAM), a.AGEN, a.ACLI,
+                   trim(COALESCE(c.CMODIR, '')), a.AMODEL, trim(a.ARFIMP), a.AREMPL
+            FROM {Bib}.SPF010 a
+            LEFT OUTER JOIN {Bib}.AA0003 c ON c.RSOC = a.RSOC AND c.RGEN = a.AGEN AND c.RCLI = a.ACLI
+            WHERE a.RSOC = ? AND a.ASTK = 'N' AND a.AREMPL <> 'C'{string.Concat(conditions.Select(x => " AND " + x))}
+            ORDER BY {tri}
             FETCH FIRST 201 ROWS ONLY
-            """, societe, t + "%", "%" + t + "%");
+            """, [.. valeurs]);
         var liste = new List<ArticleFrais>();
-        while (read.Read()) liste.Add(new ArticleFrais(read.GetString(0), read.GetString(1), read.GetDecimal(2)));
+        while (read.Read())
+            liste.Add(new ArticleFrais(read.GetString(0), read.GetString(1), read.GetDecimal(2), read.GetString(3), read.GetString(4),
+                read.GetString(5), read.GetInt32(6), read.GetInt32(7), read.GetString(8), read.GetInt32(9), read.GetString(10),
+                read.GetString(11).Trim() == "O"));
         return liste;
     }
 

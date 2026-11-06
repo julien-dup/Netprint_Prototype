@@ -216,9 +216,9 @@ internal sealed class SaisieDevisService(
     public Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s) =>
         Task.Run(() => chargement.LireCoefficientsCategorie(s.Societe, s.CategorieDevis));
 
-    // Recherche F4 des articles des frais annexes (SPF010R), lot S3c-5
-    public Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, string texte) =>
-        Task.Run(() => chargement.RechercherArticles(s.Societe, texte));
+    // Recherche F4 des articles des frais annexes (SPF010R), lots S3c-5 et S5e
+    public Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres) =>
+        Task.Run(() => chargement.RechercherArticles(s.Societe, criteres));
 
     // Frais annexes (F18 de DEV100, lot S3c-3) : désignations des articles lues dans SPF010, contrôle Spctl19 ;
     // null si appliqués à la session, sinon le message
@@ -934,6 +934,16 @@ internal sealed class SessionSaisieDevis
 
     public CleDevis Cle { get; }
     public EnteteComplement Entete { get; }
+
+    // Compte du client du devis (« 411000 1234 » de l'en-tête) ; (0, 0) pour un prospect. Lot S5e (recherche des articles).
+    public (int General, int Client) CompteClientDevis
+    {
+        get
+        {
+            var parties = Entete.EstClient ? Entete.CodeTiers.Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+            return parties.Length == 2 && int.TryParse(parties[0], out var g) && int.TryParse(parties[1], out var c) ? (g, c) : (0, 0);
+        }
+    }
     public DevisCharge Charge { get; }
     public Devis Devis => Charge.Devis;
     public ValeursEnregistreesDevis Enregistre => Charge.Enregistre;

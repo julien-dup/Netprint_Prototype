@@ -962,6 +962,11 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .saisie-frais-annexes input.article { width: 16ch; }
 .saisie-frais-annexes input.designation { width: 40ch; max-width: 100%; }
 .saisie-frais-annexes input.nombre { width: 11ch; text-align: right; }
+/* Lot S5e : critères de la recherche des articles des frais (SPF010R) */
+.saisie-frais-annexes .criteres-article { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 10px; }
+.saisie-frais-annexes .criteres-article input.designation { width: 30ch; }
+.saisie-frais-annexes .criteres-article input.code2 { width: 5ch; }
+.saisie-frais-annexes .grille tbody tr.ligne-soldee td { color: var(--danger); }
 .fenetre-rubriques .cases-rubriques { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 14px; max-height: 380px; overflow: auto; }
 .fenetre-rubriques .case-rubrique { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: var(--rayon); cursor: pointer; font-size: 13px; }
 .fenetre-rubriques .case-rubrique .code { color: var(--texte-2); font-variant-numeric: tabular-nums; min-width: 34px; }

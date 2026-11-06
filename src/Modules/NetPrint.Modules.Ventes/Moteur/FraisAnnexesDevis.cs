@@ -20,8 +20,77 @@ public sealed class LigneFrais
     public LigneFrais Copie() => (LigneFrais)MemberwiseClone();
 }
 
-// Article trouvé par la recherche F4 (SPF010R), lot S3c-5
-public sealed record ArticleFrais(string Code, string Designation, decimal PrixRevient);
+// Article trouvé par la recherche F4 (SPF010R), lots S3c-5 et S5e : colonnes de l'écran SPF01001 (article, indice,
+// désignation, client et son mot directeur CMODIR, famille, sous-famille, n° de produit AMODEL) + référence imprimée et
+// prix de revient ; Remplace : AREMPL = 'O' (affiché en rouge par SPF010R ; 'C' n'est jamais proposé).
+public sealed record ArticleFrais(string Code, string Designation, decimal PrixRevient, string Indice = "", string Famille = "",
+    string SousFamille = "", int CompteGeneral = 0, int CompteClient = 0, string MotDirecteur = "", int Modele = 0,
+    string ReferenceImprime = "", bool Remplace = false);
+
+// Critères de la recherche F4 des articles (écran SPF010C1 de SPF010R), lot S5e. Écart voulu : SPF010R se positionne
+// sur un seul critère (famille > article > client > réf. imprimé > désignation / format > n° de produit) ; ici tous les
+// critères saisis s'appliquent ensemble, le tri restant celui du critère prioritaire.
+public sealed record CriteresArticleFrais(
+    string Famille = "",
+    string SousFamille = "",
+    string Article = "",            // commence par
+    int CompteGeneral = 0,
+    int CompteClient = 0,
+    string ReferenceImprime = "",   // commence par
+    int Modele = 0,                 // n° de produit (AMODEL)
+    string Designation = "",        // mots : ADES et les 19 descriptifs ; « * » final = commence par
+    decimal Largeur = 0,            // format fini, valeurs exactes (ALRFF, AHAFF, A3COTE)
+    decimal Hauteur = 0,
+    decimal TroisiemeCote = 0);
+
+// Ordre de la liste : index logique que SPF010R lit pour le critère prioritaire (SPF010L1 / L2 / L4 / L8 / L0 ;
+// requête SQL ORDER BY ADES pour la désignation et le format)
+internal enum TriArticlesFrais { Article, Famille, Client, ReferenceImprime, Designation, Modele }
+
+internal static class RechercheArticlesFrais
+{
+    // Zones de SPF010 où chaque mot de la désignation est cherché (SPRQS de SPF010R)
+    public static readonly string[] ZonesDesignation =
+        ["ADES", .. Enumerable.Range(1, 9).Select(i => $"ADESC{i}"), .. Enumerable.Range(10, 10).Select(i => $"ADES{i}")];
+
+    // Saisies de l'écran 5250 sans CHECK(LC) : majuscules ; la désignation (CHECK(LC)) est comparée en minuscules
+    public static CriteresArticleFrais Normaliser(CriteresArticleFrais c) => c with
+    {
+        Famille = Maj(c.Famille), SousFamille = Maj(c.SousFamille), Article = Maj(c.Article),
+        ReferenceImprime = Maj(c.ReferenceImprime), Designation = (c.Designation ?? "").Trim().ToLowerInvariant(),
+        CompteGeneral = Math.Max(0, c.CompteGeneral), CompteClient = Math.Max(0, c.CompteClient), Modele = Math.Max(0, c.Modele),
+    };
+
+    public static TriArticlesFrais Tri(CriteresArticleFrais c) =>
+        c.Famille != "" || c.SousFamille != "" ? TriArticlesFrais.Famille
+        : c.Article != "" ? TriArticlesFrais.Article
+        : c.CompteClient > 0 ? TriArticlesFrais.Client
+        : c.ReferenceImprime != "" ? TriArticlesFrais.ReferenceImprime
+        : c.Designation != "" || c.Largeur > 0 || c.Hauteur > 0 || c.TroisiemeCote > 0 ? TriArticlesFrais.Designation
+        : c.Modele > 0 ? TriArticlesFrais.Modele
+        : TriArticlesFrais.Article;
+
+    // Motifs LIKE des mots de la désignation (GETTOK50 : mots séparés par des blancs) : « mot » → %mot%, « mot* » → mot%
+    // (la zone commence par le mot). % et _ tapés sont cherchés tels quels (échappement par \).
+    public static List<string> Motifs(string? designation)
+    {
+        var motifs = new List<string>();
+        foreach (var mot in (designation ?? "").ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (mot.EndsWith('*'))
+            {
+                var debut = mot.TrimEnd('*');
+                if (debut != "") motifs.Add(Echapper(debut) + "%");
+            }
+            else motifs.Add("%" + Echapper(mot) + "%");
+        }
+        return motifs;
+    }
+
+    public static string Echapper(string s) => s.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+
+    private static string Maj(string? s) => (s ?? "").Trim().ToUpperInvariant();
+}
 
 internal static class FraisAnnexesDevis
 {
