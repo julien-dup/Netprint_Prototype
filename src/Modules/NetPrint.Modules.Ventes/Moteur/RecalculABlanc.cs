@@ -194,7 +194,7 @@ public static class RecalculABlanc
             matieres, sousTraitance, machine, mainOeuvre, ateliers, poidsAchete,
             [par.TauxFGPapierOuMethodeB, par.TauxFGMainOeuvre, par.TauxFGMachine, par.TauxFGSousTraitance, par.TauxFGMatiere,
              par.TauxPVMini, par.TauxPVConseille, par.MajorationCR60, par.MajorationCR90, par.MajorationCR120],
-            v.Taux, devis.Quantite, devis.uniteVente?.DiviseurQuantite ?? 0));
+            v.Taux, devis.Quantite, devis.uniteVente?.DiviseurQuantite ?? 0, Methodes: MethodesPied.Entrees(devis, referentiel)));
         bool porte = pied?.MethodePortee == true;
         details.Add(FormattableString.Invariant(
             $"pied : méthode {par.MethodeCoefficient?.Trim()} ; quantité {devis.Quantite} ; unité de vente {devis.uniteVente?.Id} (diviseur {devis.uniteVente?.DiviseurQuantite}) ; marges TFM(6) {par.TauxPVMini} TFM(7) {par.TauxPVConseille} ; FG papier TFM(1) {par.TauxFGPapierOuMethodeB} ; taux enregistrés {v.Taux}"));

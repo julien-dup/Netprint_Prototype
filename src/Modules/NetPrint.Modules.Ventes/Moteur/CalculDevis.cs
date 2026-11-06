@@ -137,15 +137,16 @@ public static class CalculDevis
         decimal pra = port + papier + matieres + sousTraitance + ateliers;
         var portM = resultatPort?.PortMillePlus ?? 0;     // VM(29) = DPMP
 
-        // 5. Pied (méthodes A et F)
+        // 5. Pied (méthodes A et F ; B et C depuis le lot S5f)
         var par = referentiel.Parametre;
         ResultatPied? pied = taux is null ? null : CalculDev100.Pied(new EntreesPied(par.MethodeCoefficient?.Trim() ?? "", port, papier, papierFg,
             matieres, sousTraitance, machine, mainOeuvre, ateliers, poidsAchete,
             [par.TauxFGPapierOuMethodeB, par.TauxFGMainOeuvre, par.TauxFGMachine, par.TauxFGSousTraitance, par.TauxFGMatiere,
              par.TauxPVMini, par.TauxPVConseille, par.MajorationCR60, par.MajorationCR90, par.MajorationCR120],
             taux, devis.Quantite, devis.uniteVente?.DiviseurQuantite ?? 0,
-            new EntreesMillePlus(portM, papierM, papierFgM, matieresM, sousTraitanceM, machineM, mainOeuvreM, ateliersM, poidsAcheteM)));
-        if (pied is { MethodePortee: false }) anomalies.Add($"Méthode de calcul {par.MethodeCoefficient?.Trim()} : pied non encore porté (seuls A et F le sont)");
+            new EntreesMillePlus(portM, papierM, papierFgM, matieresM, sousTraitanceM, machineM, mainOeuvreM, ateliersM, poidsAcheteM),
+            MethodesPied.Entrees(devis, referentiel)));
+        if (pied is { MethodePortee: false }) anomalies.Add($"Méthode de calcul {par.MethodeCoefficient?.Trim()} : pied non porté (méthodes A, B, C et F)");
 
         // DEPOIP = E2PDSP de DEV100 (fin de FPIED) : poids à transporter R(5), ou R(6) majoré en méthode de poids 1
         decimal poidsPapier = T(resultatPort?.Poids ?? T(r5, 3), 2);

@@ -43,7 +43,8 @@ public sealed record ResultatLigne(decimal Base, decimal BaseMp, decimal Resulta
 // majorations 60, 90, 120 jours.
 public sealed record EntreesPied(string Methode, decimal Port, decimal Papier, decimal PapierFraisGeneraux, decimal Matieres,
     decimal SousTraitance, decimal Machine, decimal MainOeuvre, decimal Ateliers, decimal PoidsAchete, decimal[] Tfm,
-    TauxPiedEnregistres Taux, decimal Quantite, decimal DiviseurUniteVente, EntreesMillePlus? MillePlus = null);
+    TauxPiedEnregistres Taux, decimal Quantite, decimal DiviseurUniteVente, EntreesMillePlus? MillePlus = null,
+    EntreesMethodesPied? Methodes = null);       // lot S5f : données des méthodes B et C (MethodesPied.Entrees)
 
 // Lot S5d : cumuls mille plus du pied (VM de DEV100, SPPIED) : port VM(29), papier VM(4) et sa base de frais généraux
 // VM(3), matières VM(5), sous-traitance VM(6), machine VM(7), main d'œuvre VM(8), ateliers VM(9…18), poids acheté RM(4)
@@ -61,7 +62,8 @@ public sealed record PiedMillePlus(decimal Pra, decimal FraisGeneraux, decimal M
 public sealed record ResultatPied(decimal Pra, decimal FraisGeneraux, decimal FraisManutention, decimal FraisAdministratifs,
     decimal Escompte, decimal Ristourne, decimal FraisFinanciers, decimal FraisStockage, decimal MajorationReglement,
     decimal Majorations, decimal FraisCommerciaux, decimal PrixRevient, decimal PvMini, decimal PvConseille,
-    decimal PvMiniUv, decimal PvConseilleUv, bool MethodePortee, PiedMillePlus? MillePlus = null);
+    decimal PvMiniUv, decimal PvConseilleUv, bool MethodePortee, PiedMillePlus? MillePlus = null,
+    DetailMethodePied? Detail = null);           // lot S5f : méthodes B et C
 
 public sealed record PapierElement(decimal PoidsAvecGache, decimal PoidsSansGache, decimal PoidsAchete,
     decimal ValeurUtilisee, decimal ValeurAchetee, bool Compte, string Provenance,
@@ -420,14 +422,16 @@ public static class CalculDev100
     private static readonly HashSet<string> ConversionsKg =
         ["KGF", "KGB", "M2F", "M2B", "UNF", "MLB", "CMF", "CMB", "CKF", "CKB", "RAF", "LMF", "TOF", "TOB"];
 
-    // ---------- Pied du devis, méthodes A et F (SPPIED l. 9930, SPRECA l. 9861, CALTOX l. 10478, PUINI) ----------
-    // Méthodes B et C non portées (MethodePortee = false) : la société d'essai est en méthode A.
+    // ---------- Pied du devis (SPPIED l. 9930, SPRECA l. 9861, CALTOX l. 10478, REC200 / REC250, PUINI) ----------
+    // Méthodes A et F ; B et C depuis le lot S5f (p.Methodes requis). Autres méthodes : MethodePortee = false.
     public static ResultatPied Pied(EntreesPied p)
     {
         var t = p.Taux;
         decimal pra = p.Port + p.Papier + p.Matieres + p.SousTraitance + p.Ateliers;
-        if (p.Methode is not ("A" or "F"))
+        var bc = p.Methodes;
+        if (!(p.Methode is "A" or "F" || p.Methode is "B" or "C" && bc is not null))
             return new ResultatPied(pra, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+        if (p.Methode == "B") return PiedMethodeB(p, bc!, pra);
 
         // Frais généraux par poste, manutention et frais administratifs
         decimal Fg(decimal v, decimal taux) => T(T(v * taux, 6) / 100, 2);
@@ -442,12 +446,25 @@ public static class CalculDev100
         var fraisGeneraux = manutention + fgPapier + fgSt + fgMatiere + fgMo + fgMachine + administratifs;   // V(30) = TPRAP2
         var praFrais = pra + fraisGeneraux;                                                                    // TPRAPG
 
+        // Lot S5f, méthode C (REC250) : marges mini / conseillée et commission par tranche de PRA (F500F) ;
+        // A et F : marges TFM(6) / TFM(7), commission de l'en-tête (W5TCO)
+        decimal commission = t.Commission, margeMini = T(p.Tfm[5] / 100, 4), margeConseillee = T(p.Tfm[6] / 100, 4);
+        if (p.Methode == "C")
+        {
+            var tr = bc!.Tranches ?? new TranchesMethodeC([], [], [], [], []);
+            var x = MethodesPied.Rang(Math.Truncate(praFrais) % 10_000_000m, tr.Valeurs, tr.MargesMini);   // ABCIS1 7,0
+            margeMini = T(MethodesPied.Valeur(tr.MargesMini, x), 2);                                          // TMN1 4,2
+            margeConseillee = T(MethodesPied.Valeur(tr.MargesConseillees, x), 2);                             // TCN1 4,2
+            var x2 = MethodesPied.Rang(margeConseillee, tr.Marges, tr.Commissions);
+            commission = T(T(bc.CoefficientRepresentant * MethodesPied.Valeur(tr.Commissions, x2), 4) * 100, 2);   // F5TCO
+        }
+
         // CALTOX : taux des frais commerciaux, des majorations, total, et taux du PV conseillé
-        var tauxCommerciaux = T(t.TauxHonoraires + t.Commission, 4);
+        var tauxCommerciaux = T(t.TauxHonoraires + commission, 4);
         var tauxMajorations = t.Escompte + t.FraisFinanciers + t.MajorationReglement + t.FraisStockage + t.Ristourne;
         var tauxTotal = T((tauxMajorations + tauxCommerciaux) / 100, 4);
         // Marges : TFM(6) / TFM(7) de la société (DETMGM / DETMGC ne sont jamais alimentés par DEV100)
-        var tauxPvc = T(1 / T(p.Tfm[6] / 100 + 1, 4), 4) - tauxTotal;
+        var tauxPvc = T(1 / T(margeConseillee + 1, 4), 4) - tauxTotal;
         var pvConseille = tauxPvc == 0 ? 0 : T(T(praFrais + t.MontantHonoraires, 6) / tauxPvc, 2);           // V(33) = V(38)
 
         // Majorations et frais commerciaux sur le PV conseillé
@@ -461,7 +478,7 @@ public static class CalculDev100
         var commerciaux = Maj(tauxCommerciaux) + (t.TauxHonoraires == 0 ? t.MontantHonoraires : 0);          // V(44)
 
         var prixRevient = pra + fraisGeneraux + majorations + commerciaux;                                     // V(31)
-        var tauxPvm = T(1 / T(p.Tfm[5] / 100 + 1, 4), 4);
+        var tauxPvm = T(1 / T(margeMini + 1, 4), 4);
         var pvMini = tauxPvm == 0 ? 0 : T(prixRevient / tauxPvm, 2);                                          // V(32)
 
         // Lot S5d : mille plus (VM), calculé et affiché seulement (colonnes mille plus de D5000F non réécrites)
@@ -487,7 +504,114 @@ public static class CalculDev100
         return new ResultatPied(pra, fraisGeneraux, manutention, administratifs, escompte, ristourne, fraisFinanciers,
             fraisStockage, majorationReglement, majorations, commerciaux, prixRevient, pvMini, pvConseille,
             ParUniteVente(pvMini, p.Quantite, p.DiviseurUniteVente), ParUniteVente(pvConseille, p.Quantite, p.DiviseurUniteVente), true,
-            millePlus);
+            millePlus, p.Methode == "C" ? new DetailMethodePied(commission, pvConseille, 0, 0, 0, 0) : null);
+    }
+
+    // ---------- Lot S5f : pied méthode B (SPRECA l. 10055–10345, récap DEV10015) ----------
+    // PV « en dehors » V(38) : PV remis ramené à la quantité s'il est saisi, sinon PV conseillé calculé sans commission ;
+    // frais généraux = TFM(1) % de V(38) ; majorations sur V(38) + manutention + frais administratifs + majoration quantité
+    // juste ; commission de la table ratio PV / base (TRP / TCM) × ICOEF. ÉCART : la majoration quantité juste mille plus
+    // (F5CMAJM) est prise nulle (le RPG la calcule sur un TPRAMG pas encore alimenté, reste du calcul précédent).
+    private static ResultatPied PiedMethodeB(EntreesPied p, EntreesMethodesPied bc, decimal pra)
+    {
+        var t = p.Taux;
+        var m = p.MillePlus;
+        var forfait = p.DiviseurUniteVente is 999999999m or 0m;
+        var manutention = T(p.PoidsAchete * t.Manutention, 2);                           // F5MFMA
+        var manutentionM = m is null ? 0 : T(m.PoidsAchete * t.Manutention, 2);          // F5MFMM
+        var administratifs = t.FraisAdministratifs;                                       // F5MFA
+        var tprap2 = manutention + administratifs;                                        // TPRAP2
+        var praM = m is null ? 0 : m.Port + m.Papier + m.Matieres + m.SousTraitance + m.Ateliers;   // VM(40)
+
+        // TPRAPG : sous-total PRA (+ majoration quantité juste) + TPRAP2 ; TPRAMG : VM(29), VM(4) à VM(8) + TPRAM2
+        var tprapg = pra;
+        decimal majorationQj = 0;
+        if (bc.QuantiteJuste)
+        {
+            majorationQj = T(bc.CoefficientQuantiteJuste * tprapg / 100, 2);              // F5CMAJ
+            tprapg += majorationQj;
+        }
+        tprapg += tprap2;
+        var tpramg = m is null ? 0 : m.Port + m.Papier + m.Matieres + m.SousTraitance + m.Machine + m.MainOeuvre + manutentionM;
+
+        // Frais de stockage 2e formule (E2OPT2 = 'O') : TPRAPG × E2MOIS / 100 × CMFS(E2FATL)
+        decimal stockage2 = 0, stockage2M = 0;
+        if (bc.StockageDeuxiemeFormule)
+        {
+            decimal Cmfs(int i) => i < bc.CoefficientsStockage.Length ? bc.CoefficientsStockage[i] : 0;
+            decimal? coef = bc.Facturation.Trim() switch { "1" => Cmfs(0), "2" => Cmfs(1), "3" => Cmfs(2), _ => null };
+            if (coef is { } c)
+            {
+                stockage2 = T(T(tprapg * bc.EspacementMois / 100, 4) * c, 2);
+                stockage2M = T(T(tpramg * bc.EspacementMois / 100, 4) * c, 2);
+            }
+            tprapg += stockage2;
+            tpramg += stockage2M;
+        }
+
+        // CALTOX sans commission (W5TCO = 0) : PV mini (sauf prix de cession) et PV conseillé
+        var tauxMajorations = t.Escompte + t.FraisFinanciers + t.MajorationReglement + t.FraisStockage + t.Ristourne;
+        var tauxTotal = T((tauxMajorations + T(t.TauxHonoraires, 4)) / 100, 4);
+        var tauxPvm = T(1 / T(p.Tfm[5] / 100 + 1, 4), 4) - tauxTotal;
+        var tauxPvc = T(1 / T(p.Tfm[6] / 100 + 1, 4), 4) - tauxTotal;
+        var baseHonoraires = T(tprapg + t.MontantHonoraires, 6);
+        decimal pvMini = 0, pvMiniM = 0, pvConseille = 0, pvConseilleM = 0;
+        if (!bc.PrixCession && tauxPvm != 0)
+        {
+            pvMini = T(baseHonoraires / tauxPvm, 2);                                      // V(32)
+            pvMiniM = T(tpramg / tauxPvm, 2);
+        }
+        if (tauxPvc != 0)
+        {
+            pvConseille = T(baseHonoraires / tauxPvc, 2);                                 // V(33)
+            pvConseilleM = T(tpramg / tauxPvc, 2);
+        }
+
+        // V(38) / VM(38) : PV remis (par unité de vente) ramené à la quantité, sinon PV conseillé
+        var v38 = bc.PvRemisUv == 0 ? pvConseille
+            : forfait ? bc.PvRemisUv : T(T(bc.PvRemisUv / p.DiviseurUniteVente, 6) * p.Quantite, 2);
+        var vm38 = bc.PvRemisMillePlus == 0 ? pvConseilleM
+            : forfait ? bc.PvRemisMillePlus : T(bc.PvRemisMillePlus * T(1000 / p.DiviseurUniteVente, 6), 2);
+
+        // Commission : ratio V(38) / (TPRAPG + V(38) × taux total), arrondi au centime, dans la table TRP / TCM
+        var baseCommission = T(tprapg + T(v38 * tauxTotal, 6), 2);
+        var ratio = baseCommission == 0 ? 0 : H(v38 / baseCommission, 2);                // ZZ82
+        var w5tco = T(MethodesPied.TauxTableCommission(ratio, bc.RatiosCommission, bc.TauxCommission) * bc.CoefficientRepresentant, 4);
+        var commission = T(w5tco * 100, 2);                                                // F5TCO
+        var tauxCommerciaux = T(t.TauxHonoraires + commission, 4);                         // TAUFCO
+
+        // Récap (Z184 18,4 puis zone 2 décimales)
+        decimal Pc(decimal taux, decimal v) => T(T(taux * v, 4) / 100, 2);
+        var fraisGeneraux = Pc(p.Tfm[0], v38);                                            // V(30)
+        var escompte = Pc(t.Escompte, v38);
+        var fraisFinanciers = Pc(t.FraisFinanciers, v38);
+        var ristourne = Pc(t.Ristourne, v38);
+        var majorationReglement = Pc(t.MajorationReglement, v38);
+        var fraisStockage = t.FraisStockage > 0 ? Pc(t.FraisStockage, v38) : stockage2;   // F5MFS
+        var majorations = escompte + ristourne + fraisFinanciers + fraisStockage + majorationReglement + tprap2 + majorationQj;   // V(43)
+        var commerciaux = Pc(tauxCommerciaux, v38) + (t.TauxHonoraires == 0 ? t.MontantHonoraires : 0);                      // V(44)
+        var praTotal = pra + majorations;                                                 // V(45)
+        var prixRevient = praTotal + commerciaux + fraisGeneraux;                         // V(31)
+
+        PiedMillePlus? millePlus = null;
+        decimal praTotalM = 0;
+        if (m is not null)
+        {
+            var fraisStockageM = t.FraisStockage > 0 ? Pc(t.FraisStockage, vm38) : stockage2M;
+            var majorationsM = Pc(t.Escompte, vm38) + Pc(t.Ristourne, vm38) + Pc(t.FraisFinanciers, vm38) + fraisStockageM
+                + Pc(t.MajorationReglement, vm38) + manutentionM;                         // VM(43)
+            var fraisGenerauxM = Pc(p.Tfm[0], vm38);
+            var commerciauxM = Pc(tauxCommerciaux, vm38);
+            praTotalM = praM + majorationsM;
+            var prixRevientM = praTotalM + commerciauxM + fraisGenerauxM;
+            millePlus = new PiedMillePlus(praM, fraisGenerauxM, majorationsM, commerciauxM, prixRevientM, pvMiniM, pvConseilleM,
+                MillePlusParUniteVente(pvMiniM, p.DiviseurUniteVente), MillePlusParUniteVente(pvConseilleM, p.DiviseurUniteVente));
+        }
+
+        return new ResultatPied(pra, fraisGeneraux, manutention, administratifs, escompte, ristourne, fraisFinanciers,
+            fraisStockage, majorationReglement, majorations, commerciaux, prixRevient, pvMini, pvConseille,
+            ParUniteVente(pvMini, p.Quantite, p.DiviseurUniteVente), ParUniteVente(pvConseille, p.Quantite, p.DiviseurUniteVente), true,
+            millePlus, new DetailMethodePied(commission, v38, majorationQj, stockage2, praTotal, praTotalM));
     }
 
     // PUINI, partie mille plus : VM(J) = VM(I) ÷ (1000 / diviseur), arrondi (DIV(H)) ; forfait : inchangé

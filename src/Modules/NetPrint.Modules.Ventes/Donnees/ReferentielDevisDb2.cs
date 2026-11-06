@@ -32,6 +32,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         // Ordre de Devis2017 (AppService.LoadParametres)
         Etape(r, "SOP13", () => ChargerSop13(cnx, r));
         Etape(r, "ParametresGeneraux", () => ChargerParametresGeneraux(cnx, r));
+        if (r.Parametre.MethodeCoefficient?.Trim() == "B") Etape(r, "DEV041F", () => ChargerCoefficientsQuantite(cnx, r));
+        if (r.Parametre.MethodeCoefficient?.Trim() == "C") Etape(r, "F500F", () => ChargerTranchesMethodeC(cnx, r));
         Etape(r, "TypesProduit", () => ChargerTypesProduit(cnx, r));
         Etape(r, "UnitesVente", () => ChargerUnitesVente(cnx, r));
         Etape(r, "SousSortes", () => ChargerSousSortes(cnx, r));
@@ -186,7 +188,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         using var read = Lire(cnx, $"""
             SELECT A.SNOMC, D.CFTYPE, D.CKFG1, D.CKFG2, D.CKFG3, D.CKFG4,
                    D.CKFG5, D.CKMA1, D.CKMA2, D.CKMA3, D.CKMA4, D.CKMA5, D.CFMA,
-                   D.CFAD, D.CFRSTO, D.CFRFIN, D.TRP, D.TCM, D.CFOPT3
+                   D.CFAD, D.CFRSTO, D.CFRFIN, D.TRP, D.TCM, D.CFOPT3, A.SOP15
             FROM {b}.aa0007 a JOIN {b}.aa000y b ON a.rsoc = b.rsoc JOIN {b}.aa000z d ON a.rsoc = d.rsoc
             WHERE a.rsoc = ?
             """, r.Societe);
@@ -227,6 +229,36 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         // Lot S5d : coefficients de marge par défaut des postes (F17), zones étendues de CFOPT3
         if (!MargesPostes.LireParametres(read.GetString(18), p))
             r.Anomalie("Coefficients de marge des postes (AA000Z CMPMAT / CMPTRA / TVP / TMP / TVS / TMS) mal formés");
+        // Lot S5f : méthode B
+        p.CoefficientsStockage = MethodesPied.LireCoefficientsStockage(read.GetString(18));
+        p.PrixCession = read.GetString(19).Trim() == "O";
+    }
+
+    // ---------- Lot S5f : DEV041F, coefficients de majoration « quantité juste » (méthode B, SPCMAJ) ----------
+    private void ChargerCoefficientsQuantite(OdbcConnection cnx, ReferentielDevis r)
+    {
+        var colonnes = string.Join(", ", Enumerable.Range(1, 10).Select(i => i < 10 ? $"CQQTE{i}" : "CQQT10")
+            .Concat(Enumerable.Range(1, 10).Select(i => i < 10 ? $"CQCOE{i}" : "CQCO10")));
+        using var read = Lire(cnx, $"SELECT trim(RTYPD), trim(RCAT), trim(RSCAT), {colonnes} FROM {Bib}.DEV041F WHERE RSOC = ?", r.Societe);
+        var liste = new List<CoefficientsQuantite>();
+        while (read.Read())
+            liste.Add(new CoefficientsQuantite(read.GetString(0), read.GetString(1), read.GetString(2),
+                [.. Enumerable.Range(3, 10).Select(read.GetDecimal)], [.. Enumerable.Range(13, 10).Select(read.GetDecimal)]));
+        r.CoefficientsQuantite = liste;
+    }
+
+    // ---------- Lot S5f : F500F, tranches de la méthode C (fichier décrit dans le programme : clé 8 car. + zone) ----------
+    private void ChargerTranchesMethodeC(OdbcConnection cnx, ReferentielDevis r)
+    {
+        var soc = r.Societe.ToString("D4");
+        using var read = Lire(cnx, $"SELECT * FROM {Bib}.F500F");
+        var liste = new List<(string, string)>();
+        while (read.Read())
+        {
+            var cle = read.GetString(0);
+            if (cle.StartsWith(soc, StringComparison.Ordinal)) liste.Add((cle, read.GetString(1)));
+        }
+        r.TranchesMethodeC = liste;
     }
 
     // ---------- ParametrageDevisRepository.LoadUnitesVente ----------
