@@ -26,6 +26,8 @@ public sealed class CriteresDisponibilite
     public string ReferenceCommande { get; set; } = "";
     // Archive : tous les OF de l'article, soldés compris (sinon : OF non soldés, avec du stock ou servant une commande ouverte)
     public bool Archive { get; set; }
+    // Mouvements de stock des lots des OF (sorties, retours, ajustements) : lus seulement sur demande (A700F, par lot)
+    public bool AvecMouvements { get; set; }
 
     public CriteresDisponibilite Copier() => (CriteresDisponibilite)MemberwiseClone();
 }
@@ -54,10 +56,22 @@ public sealed record OfDisponibilite(
     long QuantiteLancee, long QuantiteFabriquee, long EnCours, long Stock,
     // Stock (0 si lot bloqué) + en-cours (si lot non bloqué) − reste à livrer des appels de l'OF ; négatif = besoin
     long Disponible,
-    IReadOnlyList<LigneDisponibilite> Lignes)
+    IReadOnlyList<LigneDisponibilite> Lignes,
+    // Dernières marques papier (SUP), impression (IMP), façonnage (FAC) du dossier (DIR100), dernier cycle du BAG (AB009)
+    IReadOnlyList<MarqueOf> Marques,
+    EtatBag? Bag,
+    // Vide si les mouvements n'ont pas été demandés
+    IReadOnlyList<MouvementLot> Mouvements)
 {
     public string Libelle => $"{Numero:00000}/{Cle}";
 }
+
+// Marque d'avancement d'un OF, mise en forme comme la colonne du navigateur (Proc_Marqueurs) : Ton = vert, rouge ou violet
+public sealed record MarqueOf(string Atelier, string Texte, string Bulle, string Ton);
+
+// Mouvement de stock du lot d'un OF (dépôts magasin) : quantité signée (sortie négative)
+public sealed record MouvementLot(
+    DateOnly? Date, string Code, string Libelle, long Quantite, int Bl, string NumeroAppel, int Facture, CleCommande? Commande);
 
 public sealed record LigneDisponibilite(
     // EstAppel : ligne rattachée à une ligne d'origine « à la demande » (modifiable et supprimable depuis l'écran)
@@ -70,4 +84,6 @@ public sealed record LigneDisponibilite(
     // DateLivraison = date saisie ; DateConfirmee seulement si elle en diffère.
     // Appels : stock restant après cette livraison, par date de livraison effective (sans OF : disponible restant) ;
     // null pour une ligne « à la demande »
-    long? StockApres);
+    long? StockApres,
+    // Commentaire « navigateur » (EVE100, EVNAVI = O) le plus récent de la ligne ou de sa commande
+    string Commentaire = "");

@@ -170,6 +170,94 @@ public class DisponibiliteArticlesTests
         Assert.Null(DisponibiliteArticlesService.ComposerArticle(Art, [], [Lot("777777", 10)],
             [Appel(500, 1, 100, 0, 20261201, statut: "3", soldee: true)]));
 
+    // ---------- Marques, BAG, commentaires, mouvements (Proc_Marqueurs, ZonesBAG, traitement_commentaires) ----------
+    public static TheoryData<string, string, int, int, string?, string?> Marques() => new()
+    {
+        { "SUP", "1", 0, 0, "OK", "vert" },
+        { "SUP", "2", 0, 0, "Cde", "rouge" },
+        { "SUP", "3", 20261205, 0, "05/12", "rouge" },
+        { "SUP", "3", 0, 0, "Att. liv.", "rouge" },
+        { "SUP", "4", 20261205, 20261208, "08/12", "vert" },
+        { "SUP", "4", 20261205, 0, null, null },
+        { "SUP", "5", 20261205, 20261207, "07/12", "violet" },
+        { "SUP", "5", 20261205, 0, "Partiel", "violet" },
+        { "IMP", "1", 0, 0, "EC", "violet" },
+        { "IMP", "2", 20261210, 0, "OK", "vert" },
+        { "FAC", "2", 20261210, 0, "OK", "vert" },
+        { "FAC", "3", 0, 0, null, null },
+        { "FAC", "5", 0, 0, null, null },
+    };
+
+    [Theory]
+    [MemberData(nameof(Marques))]
+    public void Marques_comme_le_navigateur(string marque, string statut, int date1, int date2, string? texte, string? ton)
+    {
+        var m = DisponibiliteArticlesService.Marque(new(100, "2", marque, statut, date1, date2, ""));
+        Assert.Equal(texte, m?.Texte);
+        Assert.Equal(ton, m?.Ton);
+    }
+
+    [Fact]
+    public void Marques_BAG_commentaires_et_mouvements_rattaches()
+    {
+        var bag = new EtatBag(2, new(2026, 11, 2), null, new(2026, 11, 4), null, "");
+        var complements = new DisponibiliteArticlesService.Complements(
+            new[] { new MarqueBrute(100, "2", "FAC", "1", 0, 0, ""), new MarqueBrute(100, "2", "SUP", "1", 0, 0, "") }.ToLookup(m => (m.Numero, m.Cle)),
+            new Dictionary<(int, string, string, string), EtatBag> { [(100, "2", "A1", "")] = bag },
+            new[]
+            {
+                new CommentaireBrut("A1", "", 500, "9", 0, 10, "pour toute la commande"),
+                new CommentaireBrut("A1", "", 500, "9", 2, 11, "ancien"),
+                new CommentaireBrut("A1", "", 500, "9", 2, 12, "le plus récent"),
+            }.ToLookup(c => (c.Article, c.Indice)),
+            new[]
+            {
+                new MouvementBrut("A1", "", "001002", 20261110, "EX", "Expédition", "S", 400, 77, "AP1", 0, 500, "9"),
+                new MouvementBrut("A1", "", "001002", 20261112, "RE", "Retour", "E", 50, 78, "", 0, 0, ""),
+            }.ToLookup(m => (m.Article, m.Indice, m.Lot)));
+
+        var a = DisponibiliteArticlesService.ComposerArticle(Art, [Of(100, 500, 1_000, 0)], [],
+            [Appel(500, 2, 100, 0, 20261201), Appel(500, 3, 100, 0, 20261202)], complements)!;
+
+        var of = a.Ofs[0];
+        Assert.Equal(["Papier", "Façonnage"], of.Marques.Select(m => m.Atelier));
+        Assert.Same(bag, of.Bag);
+        Assert.Equal([-400L, 50L], of.Mouvements.Select(m => m.Quantite));
+        Assert.Equal(new CleCommande(500, "9"), of.Mouvements[0].Commande);   // mouvement de BL
+        Assert.Null(of.Mouvements[1].Commande);
+        Assert.Equal(["le plus récent", "pour toute la commande"], of.Lignes.Select(l => l.Commentaire));
+    }
+
+    [Fact]
+    public void Commentaire_de_commande_plus_recent_que_celui_de_la_ligne()
+    {
+        var complements = DisponibiliteArticlesService.Complements.Aucun with
+        {
+            Commentaires = new[]
+            {
+                new CommentaireBrut("A1", "", 500, "9", 2, 11, "ligne"),
+                new CommentaireBrut("A1", "", 500, "9", 0, 15, "commande, plus récent"),
+            }.ToLookup(c => (c.Article, c.Indice)),
+        };
+        var a = DisponibiliteArticlesService.ComposerArticle(Art, [], [], [Appel(500, 2, 100, 0, 20261201)], complements)!;
+        Assert.Equal("commande, plus récent", a.NonAffectees[0].Commentaire);
+    }
+
+    [Fact]
+    public void BAG_et_marques_en_double_sans_erreur()
+    {
+        var bag = new EtatBag(1, null, null, null, null, "");
+        var brut = new DonneesDisponibilite([Art], [Of(100, 0, 1_000, 0)], [], [])
+        {
+            Bags = [new BagBrut(100, "2", "A1", "", bag), new BagBrut(100, "2", "A1", "", bag)],
+            Marques = [new MarqueBrute(100, "2", "SUP", "1", 0, 0, ""), new MarqueBrute(100, "2", "SUP", "2", 0, 0, "")],
+            MouvementsTronques = true,
+        };
+        var (articles, tronque) = DisponibiliteArticlesService.Composer(brut);
+        Assert.Single(articles[0].Ofs[0].Marques);
+        Assert.True(tronque);
+    }
+
     [Fact]
     public void Garde_fou_de_10_000_lignes()
     {
@@ -202,6 +290,33 @@ public class DisponibiliteArticlesDb2Tests(ITestOutputHelper sortie)
         Assert.Contains(a.Ofs, o => o.Numero == 66414 && o.Stock > 0);
         Assert.DoesNotContain(a.Ofs, o => o.Solde && o.Stock == 0 && o.Lignes.All(l => l.Soldee));
         Assert.Equal(a.Ofs.Sum(o => o.Stock) + a.StockHorsOf, a.Totaux.Stock);
+    }
+
+    [FactDb2]
+    public async Task Article_d_essai_avec_mouvements_marques_et_bag()
+    {
+        var c = new CriteresDisponibilite { CompteGeneral = 411100, CompteClient = 20, Article = "349473", Archive = true, AvecMouvements = true };
+        var debut = DateTime.Now;
+        var brut = await Donnees.LireAsync(BaseDeTest.Societe, c, default);
+        var (articles, _) = DisponibiliteArticlesService.Composer(brut);
+        var a = Assert.Single(articles);
+        sortie.WriteLine($"{a.Ofs.Count} OF, {a.Ofs.Sum(o => o.Mouvements.Count)} mouvements, {brut.Marques.Count} marques, " +
+            $"{brut.Bags.Count} BAG, {brut.Commentaires.Count} commentaires, {(DateTime.Now - debut).TotalSeconds:N1} s");
+        // Lot 132302 (OF 13230/2) : entrées MS et sorties EX qui se compensent ; son stock magasin est nul
+        var of = Assert.Single(a.Ofs, o => o.Numero == 13230);
+        Assert.NotEmpty(of.Mouvements);
+        Assert.Equal(0, of.Stock);
+    }
+
+    [FactDb2]
+    public async Task Marque_papier_de_l_OF_69300()
+    {
+        // OF 69300/2, article 391728 : dernière marque SUP au statut 2 (papier à commander) en base de test
+        var c = new CriteresDisponibilite { CompteGeneral = 411100, CompteClient = 20, Article = "391728", Archive = true };
+        var (articles, _) = DisponibiliteArticlesService.Composer(await Donnees.LireAsync(BaseDeTest.Societe, c, default));
+        var of = Assert.Single(Assert.Single(articles).Ofs, o => o.Numero == 69300);
+        var papier = Assert.Single(of.Marques, m => m.Atelier == "Papier");
+        Assert.Equal("Cde", papier.Texte);
     }
 
     [FactDb2]

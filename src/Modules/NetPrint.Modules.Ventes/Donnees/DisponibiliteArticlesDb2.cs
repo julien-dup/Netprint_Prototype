@@ -21,7 +21,28 @@ internal interface ISourceDisponibilite
 
 internal sealed record DonneesDisponibilite(
     IReadOnlyList<ArticleDispoBrut> Articles, IReadOnlyList<OfDispoBrut> Ofs, IReadOnlyList<LotDispoBrut> Lots,
-    IReadOnlyList<LigneDispoBrute> Lignes);
+    IReadOnlyList<LigneDispoBrute> Lignes)
+{
+    public IReadOnlyList<MarqueBrute> Marques { get; init; } = [];
+    public IReadOnlyList<BagBrut> Bags { get; init; } = [];
+    public IReadOnlyList<CommentaireBrut> Commentaires { get; init; } = [];
+    public IReadOnlyList<MouvementBrut> Mouvements { get; init; } = [];
+    // Mouvements coupés au garde-fou de 10 000 lignes
+    public bool MouvementsTronques { get; init; }
+}
+
+// Marque DIR100 la plus récente d'un dossier pour SUP, IMP ou FAC
+internal sealed record MarqueBrute(int Numero, string Cle, string Marque, string Statut, int Date1, int Date2, string Commentaire);
+
+// Dernier cycle du BAG d'un OF × article (AB009)
+internal sealed record BagBrut(int Numero, string Cle, string Article, string Indice, EtatBag Etat);
+
+// Commentaire « navigateur » d'une ligne de commande (EVCDCL = 0 : toute la commande)
+internal sealed record CommentaireBrut(string Article, string Indice, int Commande, string Cle, int Ligne, long Numero, string Texte);
+
+internal sealed record MouvementBrut(
+    string Article, string Indice, string Lot, int Date, string Code, string Libelle, string Sens, long Quantite, int Bl,
+    string NumeroAppel, int Facture, int Commande, string CleCommande);
 
 internal sealed record ArticleDispoBrut(
     string Article, string Indice, string Designation, int Produit, string ReferenceImprimee, string Classement,
@@ -174,7 +195,81 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
                     rd.Entier(13), rd.Nombre(14), rd.Texte(15), rd.Texte(16) == "O", rd.Texte(17) == "O", rd.Entier(18), rd.Texte(19),
                     rd.Entier(20), rd.Entier(21) == 0));
 
-        return new(articles, ofs, lots, lignes);
+        // Dernière marque SUP / IMP / FAC de chaque dossier d'OF (TMPMARQ)
+        var marques = new List<MarqueBrute>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT D.RDOSS, D.CCDCLE, D.MDMARQ, D.MDSTAT, D.MDDAT1, D.MDDAT2, D.MDCOM
+            FROM {b}.DIR100 D
+            WHERE D.RSOC = ? AND D.MDMARQ IN ('SUP', 'IMP', 'FAC')
+              AND EXISTS (SELECT 1 FROM {b}.AB0020 E JOIN ART A ON A.AARTIC = E.LAART AND A.AINDIC = E.LAIND
+                          WHERE E.RSOC = D.RSOC AND E.RDOSS = D.RDOSS AND E.LADCLE = D.CCDCLE AND {OfRetenu(b, c.Archive)})
+              AND D.MDDATE * 1000000 + D.MDHEUR = (SELECT MAX(X.MDDATE * 1000000 + X.MDHEUR) FROM {b}.DIR100 X
+                          WHERE X.RSOC = D.RSOC AND X.RDOSS = D.RDOSS AND X.CCDCLE = D.CCDCLE AND X.MDMARQ = D.MDMARQ)
+            """, [.. pArt, societe]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                marques.Add(new(rd.Entier(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), rd.Entier(4), rd.Entier(5), rd.Texte(6)));
+
+        // Dernier cycle du BAG de chaque OF × article (comme l'écran de lancement)
+        var bags = new List<BagBrut>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT G.RDOSS, G.F9DCLE, G.F9ART, G.F9IND, G.F9LIG, G.F9DTRR, G.F9DTEP, G.F9DTER, G.F9DTR, G.F9ACT
+            FROM {b}.AB009 G JOIN ART A ON A.AARTIC = G.F9ART AND A.AINDIC = G.F9IND
+            WHERE G.RSOC = ? AND G.F9LIG = (SELECT MAX(H.F9LIG) FROM {b}.AB009 H WHERE H.RSOC = G.RSOC AND H.RDOSS = G.RDOSS
+                                             AND H.F9DCLE = G.F9DCLE AND H.F9ART = G.F9ART AND H.F9IND = G.F9IND)
+            """, [.. pArt, societe]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                bags.Add(new(rd.Entier(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), new EtatBag(rd.Entier(4),
+                    BaseDb2.DateAAAAMMJJ(rd.Entier(5)), BaseDb2.DateAAAAMMJJ(rd.Entier(6)), BaseDb2.DateAAAAMMJJ(rd.Entier(7)),
+                    BaseDb2.DateAAAAMMJJ(rd.Entier(8)), rd.Texte(9))));
+
+        // Commentaires « navigateur » (TMPCOMMENT)
+        var commentaires = new List<CommentaireBrut>();
+        await using (var cmd = Commande(cnx, $"""
+            WITH ART AS ({art})
+            SELECT V.EVART, V.EVIND, V.EVCDC, V.EVCDCC, V.EVCDCL, V.EVLIG, V.EVTXT1, V.EVTXT2, V.EVTXT3, V.EVTXT4
+            FROM {b}.EVE100 V JOIN ART A ON A.AARTIC = V.EVART AND A.AINDIC = V.EVIND
+            WHERE V.RSOC = ? AND V.EVNAVI = 'O' AND V.EVCDC <> 0
+            FETCH FIRST {LimitesRecherche.Maximum} ROWS ONLY
+            """, [.. pArt, societe]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                commentaires.Add(new(rd.Texte(0), rd.Texte(1), rd.Entier(2), rd.Texte(3), rd.Entier(4), (long)rd.Nombre(5),
+                    string.Join("\n", Enumerable.Range(6, 4).Select(rd.Texte).Where(x => x != ""))));
+
+        // Mouvements des lots des OF retenus (TMPNAV2) : dépôts magasin, types de stock suivis, hors transferts internes (TX)
+        var mouvements = new List<MouvementBrut>();
+        if (c.AvecMouvements)
+            await using (var cmd = Commande(cnx, $"""
+                WITH ART AS ({art}),
+                LOTS AS (SELECT DISTINCT E.LAART, E.LAIND, DIGITS(E.RDOSS) CONCAT E.LADCLE AS LOT FROM {b}.AB0020 E
+                         JOIN ART A ON A.AARTIC = E.LAART AND A.AINDIC = E.LAIND WHERE E.RSOC = ? AND {OfRetenu(b, c.Archive)})
+                SELECT M.MVREF, M.MVIND, M.MVLOT, M.MVAA * 10000 + M.MVMM * 100 + M.MVJJ, M.MVCMVT, COALESCE(H.CMLIB6, ''), M.MVSENS,
+                       M.MVQTUS, M.MVBL, COALESCE(N.DNAPPE, ''), COALESCE(F.HNOFAC, 0), M.MVDOS, M.MVDCLE
+                FROM {b}.A700F M
+                JOIN LOTS L ON L.LAART = M.MVREF AND L.LAIND = M.MVIND AND L.LOT = M.MVLOT
+                JOIN {b}.B100F D ON D.RSOC = M.RSOC AND D.RDEP = M.MVDEP AND D.DSTYPE = 'M'
+                LEFT OUTER JOIN {b}.AH00F H ON H.RSOC = M.RSOC AND H.RCMVT = M.MVCMVT
+                LEFT OUTER JOIN {b}.EXP015 B ON B.RSOC = M.RSOC AND B.DNBL = M.MVBL AND B.DNUM = M.MVELBL AND B.DNLIG = M.MVLIGB AND M.MVBL <> 0
+                LEFT OUTER JOIN {b}.EXP010 F ON F.RSOC = B.RSOC AND F.HNOBL = B.DNBL AND F.HNUM = B.DNUM
+                LEFT OUTER JOIN {b}.NEG100 N ON N.RSOC = M.RSOC AND N.RDOSS = M.MVDOS AND N.DNDCLE = M.MVDCLE AND N.DNNLIG = B.DNUMLC AND B.DNUMLC > 0
+                WHERE M.RSOC = ? AND M.MVCMVT <> 'TX' AND M.MVTSTO IN (?, ?, ?)
+                ORDER BY M.MVREF, M.MVIND, M.MVLOT, 4, M.MVSENS
+                FETCH FIRST {LimitesRecherche.Maximum} ROWS ONLY
+                """, [.. pArt, societe, societe, types[0], types[1], types[2]]))
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (await rd.ReadAsync(ct))
+                    mouvements.Add(new(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Entier(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
+                        (long)rd.Nombre(7), rd.Entier(8), rd.Texte(9), rd.Entier(10), rd.Entier(11), rd.Texte(12)));
+
+        return new(articles, ofs, lots, lignes)
+        {
+            Marques = marques, Bags = bags, Commentaires = commentaires, Mouvements = mouvements,
+            MouvementsTronques = mouvements.Count >= LimitesRecherche.Maximum,
+        };
     }
 
     // Sélection des articles (TMPART), dans l'ordre de P_NAV1C : OF, commande, n° d'appel / référence de commande, sinon

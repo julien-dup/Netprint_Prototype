@@ -32,3 +32,16 @@
 .grille-dispo .prix { font-style: italic; }
 .grille-dispo .col-actions { width: 96px; text-align: right; }
 .grille-dispo .col-actions .bouton-icone { min-height: 24px; min-width: 24px; padding: 1px 4px; }
+
+/* Marques d'avancement et BAG sur la ligne d'OF (couleurs de Proc_Marqueurs) */
+.marque { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--surface); border: 1px solid var(--bord); }
+.marque .atelier { font-weight: 400; color: var(--texte-2); }
+.marque-vert { color: var(--vert); }
+.marque-rouge { color: var(--danger); }
+.marque-violet { color: #7030a0; }
+/* Mouvements du lot et commentaires */
+.grille-dispo tr.ligne-mouvement td { color: var(--texte-2); font-size: 12px; background: #fffdf3; }
+.grille-dispo tr.ligne-mouvement td.col-ref { padding-left: 24px; }
+.code-mvt { display: inline-block; min-width: 24px; font-weight: 600; color: var(--texte); }
+.grille-dispo td.sortie { color: var(--texte); }
+.commentaire { margin-left: 8px; color: var(--danger); max-width: 260px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }

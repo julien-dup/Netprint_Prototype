@@ -5,7 +5,9 @@
    lignes non affectées à un OF. Actions sur les appels par le moteur des appels (canal Navigateur) : nouvel appel sur une
    ligne « à la demande », modification, solde, suppression ; contrôles (commande soldée ou sous-traitée, appel EDI,
    ligne livrée ou facturée) faits par le moteur, comme dans la fiche commande.
-   Prochaines étapes : mouvements, marques, BAG, commentaires ; analyses ; commande fermée.
+   Sur chaque OF : marques papier / impression / façonnage (DIR100), dernier cycle du BAG, et sur demande les mouvements
+   de stock du lot ; sur chaque ligne : le dernier commentaire « navigateur » (EVE100).
+   Prochaines étapes : analyses ; commande fermée.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Ecrans.Commandes
 @inject IDisponibiliteArticles Disponibilite
@@ -42,6 +44,10 @@
     <label class="champ champ-case" title="Tous les OF de l'article, soldés compris">
         <input type="checkbox" @bind="C.Archive" />
         <span>Archive</span>
+    </label>
+    <label class="champ champ-case" title="Sorties, retours et ajustements de stock du lot de chaque OF (lecture plus longue)">
+        <input type="checkbox" @bind="C.AvecMouvements" />
+        <span>Mouvements</span>
     </label>
     <div class="boutons-criteres">
         <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
@@ -133,6 +139,14 @@
                                     <span class="code-of">OF @of.Libelle</span>
                                     @if (of.LotBloque) { <span class="badge badge-bloque" title="Lot bloqué au contrôle qualité (CQU150)">Lot bloqué</span> }
                                     @if (of.Solde) { <span class="badge">Soldé</span> }
+                                    @foreach (var m in of.Marques)
+                                    {
+                                        <span class="marque marque-@m.Ton" title="@($"{m.Atelier} : {m.Bulle}")"><span class="atelier">@m.Atelier</span> @m.Texte</span>
+                                    }
+                                    @if (of.Bag is { } bag)
+                                    {
+                                        <span class="marque @(bag.Action == "O" ? "marque-vert" : bag.Retour is null ? "marque-rouge" : "")" title="@BulleBag(bag)">@bag.Libelle</span>
+                                    }
                                 </td>
                                 <td></td>
                                 <td></td>
@@ -146,6 +160,25 @@
                                 <td class="nombre @(of.Disponible < 0 ? "besoin" : "")">@Vide(of.Disponible)</td>
                                 <td colspan="2"></td>
                             </tr>
+                            @foreach (var m in of.Mouvements)
+                            {
+                                <tr class="ligne-mouvement">
+                                    <td class="col-ref">
+                                        <span class="code-mvt" title="@m.Libelle">@m.Code</span> @m.Libelle
+                                        @if (m.Commande is { } cde)
+                                        {
+                                            <a class="discret" href="@($"ventes/commandes/{cde.Numero}/{cde.Cle}")" target="_blank" rel="noopener">@cde.Libelle</a>
+                                        }
+                                    </td>
+                                    <td>@m.NumeroAppel</td>
+                                    <td>@(m.Bl != 0 ? $"BL {m.Bl}" : "")</td>
+                                    <td>@Date(m.Date)</td>
+                                    <td>@(m.Facture != 0 ? $"fact. {m.Facture}" : "")</td>
+                                    <td></td>
+                                    <td class="nombre @(m.Quantite < 0 ? "sortie" : "")">@Qte(m.Quantite)</td>
+                                    <td colspan="6"></td>
+                                </tr>
+                            }
                             @foreach (var l in of.Lignes)
                             {
                                 @Ligne(a, l)
@@ -313,6 +346,7 @@
                    title="Ouvrir la commande dans un nouvel onglet">@l.Commande.Libelle</a>
                 <span class="discret">l. @l.NumeroLigne</span>
                 @if (l.ReferenceCommandeClient != "") { <span class="discret">@l.ReferenceCommandeClient</span> }
+                @if (l.Commentaire != "") { <span class="commentaire" title="@l.Commentaire">💬 @PremiereLigne(l.Commentaire)</span> }
             </td>
             <td>@l.NumeroAppel</td>
             <td>@(l.ALaDemande ? "à la demande" : Date(l.DateAppel))</td>
@@ -347,6 +381,16 @@
             </td>
         </tr>
     };
+
+    private static string PremiereLigne(string texte) => texte.Split('\n')[0];
+
+    private static string BulleBag(EtatBag b) => string.Join("\n", new[]
+    {
+        $"Cycle {b.Cycle}",
+        b.ReceptionDocuments is { } r ? $"Documents reçus le {r:dd/MM/yy}" : "Documents attendus",
+        b.Envoye is { } e ? $"Envoyé le {e:dd/MM/yy}" : b.EnvoiPrevu is { } p ? $"Envoi prévu le {p:dd/MM/yy}" : "",
+        b.Retour is { } t ? $"Revenu le {t:dd/MM/yy}" : b.Envoye is not null ? "Retour attendu" : "",
+    }.Where(x => x != ""));
 
     private static string Prix(LigneDisponibilite l) =>
         l.Gratuite ? "gratuit" : l.PrixADefinir ? "à définir" : $"{l.Prix:N2} {l.Unite}".Trim();
