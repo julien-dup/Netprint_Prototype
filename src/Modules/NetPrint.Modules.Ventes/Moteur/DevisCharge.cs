@@ -18,6 +18,9 @@ public sealed record DevisCharge(Devis Devis, ValeursEnregistreesDevis Enregistr
     public DefautsEnteteClient DefautsClient { get; init; } = DefautsEnteteClient.Vide;
     // Frais annexes D50005 (par devis et version), lot S3c-3
     public IReadOnlyList<LigneFrais> FraisAnnexes { get; init; } = [];
+    // Lot S5d : coefficients prix de la version (D50009 ; null si absents) et coefficients de marge par poste (D50003)
+    public CoefficientsPrix? CoefficientsPrix { get; init; }
+    public IReadOnlyDictionary<string, decimal> MargesPostes { get; init; } = new Dictionary<string, decimal>();
     // Lot S5a : valeurs par défaut du type de produit (AA0002) et élément vierge (SPAVDF, n° 0, hors du devis) recopié par
     // « Ajouter un élément » ; null si le type de produit est introuvable
     public DefautsTypeProduit? DefautsTypeProduit { get; init; }

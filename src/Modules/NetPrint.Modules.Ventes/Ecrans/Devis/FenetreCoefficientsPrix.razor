@@ -1,0 +1,127 @@
+@* =====================================================================
+   Coefficients prix de la version (lot S5d), comme la fenêtre DEV10025 de DEV100 (F14 du récap) : 10 coefficients
+   (4,3) et la base (1 = prix de revient, 2 = PRA). Recharger (F5) : coefficients DEV042 de la catégorie du devis, sinon
+   de la catégorie « ** ». Annuler (F12) : valeurs d'avant l'ouverture de la fenêtre. Écrits dans D50009 à
+   l'enregistrement du devis ; ils ne changent pas le calcul (ils servent au tableau des prix de la fiche).
+   ===================================================================== *@
+@using System.Globalization
+@using NetPrint.Modules.Ventes.Moteur
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre complement saisie-coefficients-prix" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="ClavierAsync">
+        <div class="titre-fenetre">📐 Coefficients prix</div>
+        <div class="corps-fenetre">
+            <p class="aide">Coefficients de 0 à 9,999 ; base : 1 = prix de revient, 2 = PRA. Recharger reprend les coefficients de la catégorie @(Categorie == "" ? "du devis" : $"« {Categorie} »") (table DEV042, sinon « ** »).</p>
+            <table class="grille">
+                <thead>
+                    <tr>
+                        @for (var ic = 0; ic < CoefficientsPrix.Nombre; ic++)
+                        {
+                            <th class="nombre">@(ic + 1)</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        @for (var ic = 0; ic < CoefficientsPrix.Nombre; ic++)
+                        {
+                            var indice = ic;
+                            <td><input type="number" class="nombre" min="0" max="9.999" step="0.001" value="@Saisie(coefs[indice])"
+                                       @onchange="ev => coefs[indice] = Nombre(ev.Value)" /></td>
+                        }
+                    </tr>
+                </tbody>
+            </table>
+            <label class="champ-saisie">
+                <span>Base</span>
+                <select value="@baseCoef" @onchange="ev => baseCoef = Texte(ev.Value)">
+                    @foreach (var choixBase in ChoixBase)
+                    {
+                        <option value="@choixBase.Code">@choixBase.Libelle</option>
+                    }
+                </select>
+            </label>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <button @onclick="RechargerAsync" disabled="@chargement" title="F5 de DEV100 : coefficients de la catégorie (DEV042)">↻ Recharger</button>
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" @onclick="ValiderAsync">Valider</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CoefficientsPrix Valeurs { get; set; } = CoefficientsPrix.Vide;
+    [Parameter] public string Categorie { get; set; } = "";
+    // F5 : coefficients DEV042 de la catégorie
+    [Parameter, EditorRequired] public Func<Task<CoefficientsPrix>> Recharger { get; set; } = default!;
+    // Contrôle et application : null si appliqué (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<string, IReadOnlyList<decimal>, string?> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private decimal[] coefs = new decimal[CoefficientsPrix.Nombre];
+    private string baseCoef = " ";
+    private string? erreur;
+    private bool chargement;
+
+    private IReadOnlyList<(string Code, string Libelle)> ChoixBase =>
+        [.. new[] { (" ", "—"), ("1", "1 · prix de revient"), ("2", "2 · PRA") }
+            .Concat(baseCoef.Trim() is "" or "1" or "2" ? Enumerable.Empty<(string, string)>() : new[] { (baseCoef, $"{baseCoef} · (valeur enregistrée)") })];
+
+    protected override void OnInitialized() => Charger(Valeurs);
+
+    private void Charger(CoefficientsPrix c)
+    {
+        coefs = [.. c.Coefs.Take(CoefficientsPrix.Nombre)];
+        if (coefs.Length < CoefficientsPrix.Nombre) Array.Resize(ref coefs, CoefficientsPrix.Nombre);
+        baseCoef = string.IsNullOrWhiteSpace(c.Base) ? " " : c.Base.Trim();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task RechargerAsync()
+    {
+        chargement = true;
+        try
+        {
+            Charger(await Recharger());
+            erreur = null;
+        }
+        catch (Exception ex) { erreur = $"Lecture des coefficients de la catégorie impossible : {ex.Message}"; }
+        finally { chargement = false; }
+    }
+
+    private async Task ValiderAsync()
+    {
+        erreur = OnValider(baseCoef, coefs);
+        if (erreur is null) await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task ClavierAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+        else if (e.Key == "F5") await RechargerAsync();
+    }
+
+    private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static decimal Nombre(object? valeur) =>
+        decimal.TryParse(Texte(valeur), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static string Saisie(decimal v) => v == 0 ? string.Empty : v.ToString(CultureInfo.InvariantCulture);
+}

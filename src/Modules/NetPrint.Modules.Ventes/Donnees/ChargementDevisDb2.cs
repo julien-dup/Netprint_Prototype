@@ -125,6 +125,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         {
             Contacts = LireContacts(cnx, societe, cle, devis), DefautsClient = defauts,
             FraisAnnexes = LireFraisAnnexes(cnx, societe, cle),
+            CoefficientsPrix = LireCoefficientsPrix(cnx, societe, cle), MargesPostes = LireMargesPostes(cnx, societe, cle),
             DefautsTypeProduit = defautsTp, ElementVierge = vierge,
         };
     }
@@ -945,6 +946,50 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                 PrixUnitaire = read.GetDecimal(3), Marge = read.GetDecimal(4), PrixVente = read.GetDecimal(5),
             });
         return liste;
+    }
+
+    // ---------- Lot S5d : coefficients prix (D50009, par version) et marges par poste (D50003, par hypothèse) ----------
+    private CoefficientsPrix? LireCoefficientsPrix(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        using var read = Lire(cnx, $"""
+            SELECT DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6, DPCOE7, DPCOE8, DPCOE9, DPCO10 FROM {Bib}.D50009
+            WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?
+            """, societe, cle.TypeCout, cle.Numero, cle.Version);
+        return read.Read() ? Coefficients(read) : null;
+    }
+
+    private static CoefficientsPrix Coefficients(LecteurDb2 read) =>
+        new(read.GetString(0), [.. Enumerable.Range(1, CoefficientsPrix.Nombre).Select(read.GetDecimal)]);
+
+    // DEV042 : coefficients de la catégorie, sinon de la catégorie « ** » (F5 de la fenêtre F14, création) ; vide si absents
+    public CoefficientsPrix LireCoefficientsCategorie(int societe, string categorie)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        foreach (var cat in new[] { (categorie ?? "").Trim().ToUpperInvariant(), "**" }.Where(x => x != "").Distinct())
+        {
+            try
+            {
+                using var read = Lire(cnx, $"""
+                    SELECT CMBASE, CMCOE1, CMCOE2, CMCOE3, CMCOE4, CMCOE5, CMCOE6, CMCOE7, CMCOE8, CMCOE9, CMCO10 FROM {Bib}.DEV042
+                    WHERE RSOC = ? AND RCAT = ?
+                    """, societe, cat);
+                if (read.Read()) return Coefficients(read);
+            }
+            catch (OdbcException) { return CoefficientsPrix.Vide; }   // DEV042 absente (comme CreationDevisDb2)
+        }
+        return CoefficientsPrix.Vide;
+    }
+
+    private Dictionary<string, decimal> LireMargesPostes(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        var marges = new Dictionary<string, decimal>();
+        using var read = Lire(cnx, $"""
+            SELECT DCREF, DCCOF1 FROM {Bib}.D50003 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? AND RHYPO = ?
+            """, societe, cle.TypeCout, cle.Numero, cle.Version, cle.Hypothese);
+        while (read.Read())
+            if (read.GetString(0).Trim() != "") marges.TryAdd(MargesPostes.Code(read.GetString(0)), read.GetDecimal(1));
+        return marges;
     }
 
     // Désignations des articles SPF010 (contrôle Spctl19 des frais annexes), lot S3c-3

@@ -18,6 +18,8 @@
    hypothèse (?mode=hypothese, SPCHHY) et hypothèses automatiques (F20, DEV10022) créées après l'enregistrement.
    Lot S5a : nouveau devis (/ventes/devis/nouveau?type=&gen=&cli=&prosp=&cat=&scat=&date=, écran 0 de FenetreNouveauDevis),
    créé à l'enregistrement avec son n° ; « Ajouter un élément » (F6 de l'écran 4) : élément vierge du type de produit.
+   Lot S5d : récap : colonne mille plus du pied (affichée seulement), coefficients prix (F14, FenetreCoefficientsPrix) et
+   marges par poste (F17, FenetreMargesPostes).
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
@@ -513,6 +515,8 @@
             <div class="barre-fabrication">
                 <button class="@ClasseModifie(s.TexteModifie(null))" @onclick="() => OuvrirTexte(null)" title="F19 de DEV100 : texte libre du devis (D50004, 300 lignes)">📝 Texte libre du devis… (@LignesRemplies(s.Devis.TexteLibre))</button>
                 <button class="@ClasseModifie(s.FraisModifies)" @onclick="() => fenetreFrais = true" title="F18 de DEV100 : frais annexes (D50005), hors prix du devis">💶 Frais annexes… (@s.FraisAnnexes.Count)</button>
+                <button class="@ClasseModifie(s.CoefficientsModifies)" @onclick="() => fenetreCoefficients = true" title="F14 de DEV100 : coefficients prix de la version (D50009)">📐 Coefficients prix…</button>
+                <button class="@ClasseModifie(s.MargesModifiees)" @onclick="OuvrirMarges" title="F17 de DEV100 : coefficients de marge par poste (D50003) ; reporte le PV remis">📊 Marges par poste…</button>
                 <span class="aide">Frais annexes : @FraisAnnexesDevis.Total(s.FraisAnnexes).ToString("N2") €, hors prix du devis</span>
             </div>
             <div class="grille-saisie">
@@ -520,20 +524,21 @@
                     <legend>Pied du devis</legend>
                     <table class="grille grille-complement">
                         <thead>
-                            <tr><th></th><th class="nombre">Pour @s.Devis.Quantite.ToString("N0")</th><th class="nombre">Par @LibelleUnite</th></tr>
+                            <tr><th></th><th class="nombre">Pour @s.Devis.Quantite.ToString("N0")</th><th class="nombre">Par @LibelleUnite</th><th class="nombre" title="Mille plus (VM de DEV100) : calculé et affiché seulement">Mille plus</th></tr>
                         </thead>
                         <tbody>
-                            @LigneRecap("PRA", r.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
-                            @LigneRecap("Frais généraux", piedRecap?.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs")
-                            @LigneRecap("Majorations", piedRecap?.Majorations, "Escompte, ristourne, frais financiers, frais de stockage, conditions de règlement")
-                            @LigneRecap("Frais commerciaux", piedRecap?.FraisCommerciaux, "Commission et honoraires")
-                            @LigneRecap("Prix de revient", piedRecap?.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
-                            @LigneRecap("PV mini", piedRecap?.PvMini, "Prix de vente minimum")
-                            @LigneRecap("PV conseillé", piedRecap?.PvConseille, "Prix de vente conseillé")
-                            <tr class="@(rc.PvRemis != orc.PvRemis ? "modifie" : "")">
+                            @LigneRecap("PRA", r.Pra, piedRecap?.MillePlus?.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
+                            @LigneRecap("Frais généraux", piedRecap?.FraisGeneraux, piedRecap?.MillePlus?.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs (mille plus : sans frais administratifs)")
+                            @LigneRecap("Majorations", piedRecap?.Majorations, piedRecap?.MillePlus?.Majorations, "Escompte, ristourne, frais financiers, frais de stockage, conditions de règlement")
+                            @LigneRecap("Frais commerciaux", piedRecap?.FraisCommerciaux, piedRecap?.MillePlus?.FraisCommerciaux, "Commission et honoraires (mille plus : sans honoraires)")
+                            @LigneRecap("Prix de revient", piedRecap?.PrixRevient, piedRecap?.MillePlus?.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
+                            @LigneRecap("PV mini", piedRecap?.PvMini, piedRecap?.MillePlus?.PvMiniUv, "Prix de vente minimum (mille plus ramené à l'unité de vente)")
+                            @LigneRecap("PV conseillé", piedRecap?.PvConseille, piedRecap?.MillePlus?.PvConseilleUv, "Prix de vente conseillé (mille plus ramené à l'unité de vente)")
+                            <tr class="@(rc.PvRemis != orc.PvRemis || rc.PvRemisMillePlus != orc.PvRemisMillePlus ? "modifie" : "")">
                                 <th>PV remis</th>
                                 <td class="nombre"><b>@pvTotalRecap.ToString("N2")</b></td>
                                 <td class="nombre"><b>@rc.PvRemis.ToString("N2")</b></td>
+                                <td class="nombre"><b>@rc.PvRemisMillePlus.ToString("N2")</b></td>
                             </tr>
                         </tbody>
                     </table>
@@ -554,7 +559,7 @@
                         <input type="number" min="0" step="any" value="@pvTotalRecap.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                @onchange="ev => s.SaisirPvRemisTotal(Decimal(ev.Value))" />
                     </label>
-                    @NombreEntete("PV remis mille plus", rc.PvRemisMillePlus, orc.PvRemisMillePlus, v => s.Devis.PVRemisMillePlus = v, "F5PVRM de DEV100 (DEPVRM) : saisi tel quel, le mille plus du pied n'est pas encore calculé")
+                    @NombreEntete("PV remis mille plus", rc.PvRemisMillePlus, orc.PvRemisMillePlus, v => s.Devis.PVRemisMillePlus = v, "F5PVRM de DEV100 (DEPVRM) : saisi, ou reporté par les marges par poste (F17)")
                     @TexteEntete("Observation prix", rc.Observation, orc.Observation, 40, v => s.Devis.ObservationPrix = v)
                 </fieldset>
             </div>
@@ -567,7 +572,7 @@
                     }
                 </ul>
             }
-            <p class="aide">Comme DEV100 (écran DEV10016, méthodes A et F) : le PV remis ne change pas le calcul ; l'unité de vente change le PV mini et le PV conseillé par unité. Date vide : date du jour à l'enregistrement si un PV remis est saisi ; sans PV remis, la date est effacée. Non portés : colonnes mille plus du pied, F17 (coefficients par poste), F14 (coefficients de la catégorie), méthode B.</p>
+            <p class="aide">Comme DEV100 (écran DEV10016, méthodes A et F) : le PV remis ne change pas le calcul ; l'unité de vente change le PV mini et le PV conseillé par unité. Date vide : date du jour à l'enregistrement si un PV remis est saisi ; sans PV remis, la date est effacée. Mille plus du pied (lot S5d) : calculé et affiché seulement (colonnes mille plus de D5000F non réécrites). Coefficients prix (F14) : écrits dans D50009 ; marges par poste (F17) : écrites dans D50003, reportent le PV remis. Non porté : méthode B.</p>
         }
         else if (onglet == "livraison")
         {
@@ -738,6 +743,16 @@
             <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" RechercherArticles="RechercherArticlesAsync"
                                  OnFermer="() => fenetreFrais = false" />
         }
+        @if (fenetreCoefficients)
+        {
+            <FenetreCoefficientsPrix Valeurs="s.CoefficientsPrix" Categorie="@s.CategorieDevis" Recharger="RechargerCoefficientsAsync"
+                                     OnValider="ValiderCoefficients" OnFermer="() => fenetreCoefficients = false" />
+        }
+        @if (lignesMarges is not null)
+        {
+            <FenetreMargesPostes Lignes="lignesMarges" Totaux="s.CalculerTotauxMarges" OnValider="ValiderMarges" LibelleUnite="@LibelleUnite"
+                                 OnFermer="() => lignesMarges = null" />
+        }
         @if (fenetrePapier is not null)
         {
             <FenetrePapier Element="fenetrePapier" SousSortes="s.SousSortes" LirePapiers="LirePapiersAsync" OnChoisir="ChoisirPapier"
@@ -828,6 +843,8 @@
     private bool fenetreTexte;             // texte libre ouvert (lot S3c-3) : de texteElement, ou du devis s'il est null
     private ElementDevis? texteElement;
     private bool fenetreFrais;             // frais annexes (lot S3c-3)
+    private bool fenetreCoefficients;      // coefficients prix F14 (lot S5d)
+    private List<LigneMarge>? lignesMarges; // marges par poste F17 (lot S5d)
 
     protected override async Task OnParametersSetAsync()
     {
@@ -1082,6 +1099,15 @@
 
     private Task<string?> ValiderFraisAsync(List<LigneFrais> lignes) => Saisie.AppliquerFraisAsync(s!, lignes);
 
+    // Lot S5d : F14 et F17 du récap
+    private Task<CoefficientsPrix> RechargerCoefficientsAsync() => Saisie.CoefficientsCategorieAsync(s!);
+
+    private string? ValiderCoefficients(string baseCoef, IReadOnlyList<decimal> coefs) => s!.AppliquerCoefficients(baseCoef, coefs);
+
+    private void OuvrirMarges() => lignesMarges = s!.LignesMarges();
+
+    private string? ValiderMarges(List<LigneMarge> lignes) => s!.ValiderMarges(lignes);
+
     private Task<List<ArticleFrais>> RechercherArticlesAsync(string texte) => Saisie.ArticlesAsync(s!, texte);
 
     private static string TitrePapier(EtatPapier origine, EtatPapier actuel) =>
@@ -1100,12 +1126,13 @@
     private IEnumerable<(string Code, string Libelle)> Unites =>
         s!.UnitesVente.Select(u => ((u.Id ?? string.Empty).Trim().ToUpperInvariant(), $"{(u.Id ?? string.Empty).Trim()} · {(u.Designation ?? string.Empty).Trim()}"));
 
-    private RenderFragment LigneRecap(string libelle, decimal? montant, string aide) => __builder =>
+    private RenderFragment LigneRecap(string libelle, decimal? montant, decimal? millePlus, string aide) => __builder =>
     {
         <tr title="@aide">
             <th>@libelle</th>
             <td class="nombre">@(montant?.ToString("N2") ?? "–")</td>
             <td class="nombre">@(montant is { } mt ? CalculDev100.ParUniteVente(mt, s!.Devis.Quantite, s.DiviseurUniteVente).ToString("N2") : "–")</td>
+            <td class="nombre">@(millePlus?.ToString("N2") ?? "–")</td>
         </tr>
     };
 

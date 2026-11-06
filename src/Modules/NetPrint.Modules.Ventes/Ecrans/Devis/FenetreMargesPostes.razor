@@ -1,0 +1,108 @@
+@* =====================================================================
+   Coefficients de marge par poste (lot S5d), comme F17 du récap de DEV100 (SPKOEF, écrans DEV10023 / DEV10024) : un
+   poste par ligne (matières, papiers, sous-traitance, transport, puis atelier + section des opérations), coût de
+   revient pour la quantité et au mille plus, coefficient de marge en % saisissable ; valeur = coût × (1 + coef / 100).
+   Valider (F9) : PV remis par unité de vente et PV remis mille plus reportés au récap, coefficients de tous les postes
+   retenus pour le devis (D50003 à l'enregistrement). Annuler (F12) : rien n'est reporté.
+   ===================================================================== *@
+@using System.Globalization
+@using NetPrint.Modules.Ventes.Moteur
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre complement large saisie-marges-postes" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="ClavierAsync">
+        <div class="titre-fenetre">📊 Marges par poste</div>
+        <div class="corps-fenetre">
+            <p class="aide">Coefficient de marge en % par poste (par défaut : coefficients de la société, des tranches papier et sous-traitance, ou de la section). Valider reporte le PV remis et le PV remis mille plus dans le récap.</p>
+            <table class="grille">
+                <thead>
+                    <tr><th>Poste</th><th class="nombre">Quantité</th><th class="nombre">Coût</th><th class="nombre">Coef %</th><th class="nombre">Valeur</th><th class="nombre">Coût mille plus</th><th class="nombre">Valeur mille plus</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var ligneMarge in lignes)
+                    {
+                        var lm = ligneMarge;
+                        <tr>
+                            <td title="Poste @lm.Code.Trim()">@lm.Libelle</td>
+                            <td class="nombre">@(lm.Quantite == 0 ? "" : lm.Quantite.ToString("N2"))</td>
+                            <td class="nombre">@lm.PrQuantite.ToString("N2")</td>
+                            <td><input type="number" class="nombre" step="0.01" value="@Saisie(lm.Coef)" @onchange="ev => lm.Coef = Nombre(ev.Value)" /></td>
+                            <td class="nombre">@lm.Valeur.ToString("N2")</td>
+                            <td class="nombre">@lm.PrMillePlus.ToString("N2")</td>
+                            <td class="nombre">@lm.ValeurMillePlus.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total</th><th></th><th class="nombre">@totaux.Pra.ToString("N2")</th><th></th>
+                        <th class="nombre">@totaux.PvRemis.ToString("N2")</th><th></th><th class="nombre">@totaux.PvRemisMillePlus.ToString("N2")</th>
+                    </tr>
+                </tfoot>
+            </table>
+            <p>
+                PV remis par @LibelleUnite : <b>@totaux.PvRemisUv.ToString("N2")</b> ·
+                PV remis mille plus : <b>@totaux.PvRemisMillePlus.ToString("N2")</b> ·
+                <span title="Valeur totale / (coût total + majorations du pied)">coefficient moyen : <b>@totaux.CoefMoyen.ToString("0.0000")</b></span>
+            </p>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" @onclick="ValiderAsync">Valider</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LigneMarge> Lignes { get; set; } = [];
+    [Parameter, EditorRequired] public Func<IEnumerable<LigneMarge>, TotauxMarges> Totaux { get; set; } = default!;
+    // Contrôle et report : null si validé (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<List<LigneMarge>, string?> OnValider { get; set; } = default!;
+    [Parameter] public string LibelleUnite { get; set; } = "";
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private List<LigneMarge> lignes = [];
+    private string? erreur;
+
+    private TotauxMarges totaux => Totaux(lignes);
+
+    protected override void OnInitialized() =>
+        lignes = [.. Lignes.Select(x => new LigneMarge
+        {
+            Code = x.Code, Libelle = x.Libelle, Quantite = x.Quantite, PrQuantite = x.PrQuantite, PrMillePlus = x.PrMillePlus, Coef = x.Coef,
+        })];
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task ValiderAsync()
+    {
+        erreur = OnValider(lignes);
+        if (erreur is null) await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task ClavierAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+
+    private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static decimal Nombre(object? valeur) =>
+        decimal.TryParse(Texte(valeur), NumberStyles.Number | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static string Saisie(decimal v) => v == 0 ? string.Empty : v.ToString(CultureInfo.InvariantCulture);
+}

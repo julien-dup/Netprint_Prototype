@@ -16,7 +16,8 @@ public sealed record ResultatCalculDevis(
     decimal Port, decimal Papier, decimal Matieres, decimal SousTraitance, decimal Ateliers, decimal Pra,
     ResultatPied? Pied, IReadOnlyList<string> Anomalies,
     decimal PoidsPapier = 0,    // DEPOIP : T2(Σ tours × poids de la feuille), lot S4a
-    ResultatPort? Livraisons = null);   // port recalculé comme DEV100 (lot S3b-1)
+    ResultatPort? Livraisons = null,    // port recalculé comme DEV100 (lot S3b-1)
+    IReadOnlyList<PosteMarge>? Postes = null);   // lot S5d : postes du F17 (coefficients de marge par poste)
 
 // Taux horaires (machine, main d'œuvre) retenus pour valoriser une opération
 public delegate (decimal Machine, decimal MainOeuvre) TauxOperation(LigneFabrication ligne);
@@ -62,6 +63,10 @@ public static class CalculDevis
         // 3. Lignes (SPPROP, CALO / CALM / CALS) et cumuls du pied
         var lignes = new Dictionary<LigneFabrication, ResultatLigne>();
         decimal matieres = 0, sousTraitance = 0, ateliers = 0, machine = 0, mainOeuvre = 0;
+        // Lot S5d : cumuls mille plus (VM de SPPIED) et postes atelier + section du F17
+        decimal matieresM = 0, sousTraitanceM = 0, ateliersM = 0, machineM = 0, mainOeuvreM = 0;
+        var postesOperations = new Dictionary<string, PosteMarge>();
+        var ordrePostes = new List<string>();
         foreach (var e in elements)
         {
             var q = quantites.TryGetValue(e, out var qe) ? qe : QuantitesElement.Vide;
@@ -83,12 +88,22 @@ public static class CalculDevis
                 lignes[l] = res;
                 switch (l)
                 {
-                    case LigneFabricationMatiere: matieres += res.Valeur; break;
-                    case LigneFabricationSousTraitance when res.Resultat > 0: sousTraitance += res.Valeur; break;
-                    case LigneFabricationOperation:
+                    case LigneFabricationMatiere:
+                        matieres += res.Valeur;
+                        matieresM += res.ValeurMp;
+                        break;
+                    case LigneFabricationSousTraitance when res.Resultat > 0:
+                        sousTraitance += res.Valeur;
+                        sousTraitanceM += res.ValeurMp;
+                        break;
+                    case LigneFabricationOperation op:
                         ateliers += res.Valeur;
                         machine += CalculDev100.T(res.Resultat * tm, 2);
                         mainOeuvre += CalculDev100.T(res.Resultat * tmo, 2);
+                        ateliersM += CalculDev100.T(res.ResultatMp * (tm + tmo), 2);
+                        machineM += CalculDev100.T(res.ResultatMp * tm, 2);
+                        mainOeuvreM += CalculDev100.T(res.ResultatMp * tmo, 2);
+                        MargesPostes.Cumuler(postesOperations, ordrePostes, op.operationMachine?.section, tm + tmo, res.Resultat, res.ResultatMp);
                         break;
                 }
             }
@@ -96,7 +111,7 @@ public static class CalculDevis
 
         // 4. Papier (SPPIED)
         var papiers = new Dictionary<ElementDevis, PapierElement>();
-        decimal papier = 0, papierFg = 0, poidsAchete = 0, r5 = 0, r6 = 0;
+        decimal papier = 0, papierFg = 0, poidsAchete = 0, r5 = 0, r6 = 0, papierM = 0, papierFgM = 0, poidsAcheteM = 0;
         foreach (var e in devis.Elements)
         {
             var p = CalculDev100.Papier(e, quantites[e], perteBobine);
@@ -104,9 +119,10 @@ public static class CalculDevis
             papiers[e] = p;
             r5 += p.PoidsSansGache;            // R(5) : poids pour le port
             r6 += T(quantites[e].Ptfo, 3);     // R(6) (9,3) : poids format ouvert (méthode de poids 1)
-            if (p.Compte) papier += p.ValeurAchetee;
-            if (p.Provenance is not ("C" or "S")) papierFg += p.ValeurAchetee;
+            if (p.Compte) { papier += p.ValeurAchetee; papierM += p.ValeurMillePlus; }
+            if (p.Provenance is not ("C" or "S")) { papierFg += p.ValeurAchetee; papierFgM += p.ValeurMillePlus; }
             poidsAchete += p.PoidsAchete;
+            poidsAcheteM += p.PoidsMillePlus;
         }
         // Port des livraisons (SPCLAD), recalculé si le poids à transporter a changé ; sinon port enregistré
         ResultatPort? resultatPort = null;
@@ -119,6 +135,7 @@ public static class CalculDevis
             anomalies.AddRange(resultatPort.Anomalies);
         }
         decimal pra = port + papier + matieres + sousTraitance + ateliers;
+        var portM = resultatPort?.PortMillePlus ?? 0;     // VM(29) = DPMP
 
         // 5. Pied (méthodes A et F)
         var par = referentiel.Parametre;
@@ -126,12 +143,15 @@ public static class CalculDevis
             matieres, sousTraitance, machine, mainOeuvre, ateliers, poidsAchete,
             [par.TauxFGPapierOuMethodeB, par.TauxFGMainOeuvre, par.TauxFGMachine, par.TauxFGSousTraitance, par.TauxFGMatiere,
              par.TauxPVMini, par.TauxPVConseille, par.MajorationCR60, par.MajorationCR90, par.MajorationCR120],
-            taux, devis.Quantite, devis.uniteVente?.DiviseurQuantite ?? 0));
+            taux, devis.Quantite, devis.uniteVente?.DiviseurQuantite ?? 0,
+            new EntreesMillePlus(portM, papierM, papierFgM, matieresM, sousTraitanceM, machineM, mainOeuvreM, ateliersM, poidsAcheteM)));
         if (pied is { MethodePortee: false }) anomalies.Add($"Méthode de calcul {par.MethodeCoefficient?.Trim()} : pied non encore porté (seuls A et F le sont)");
 
         // DEPOIP = E2PDSP de DEV100 (fin de FPIED) : poids à transporter R(5), ou R(6) majoré en méthode de poids 1
         decimal poidsPapier = T(resultatPort?.Poids ?? T(r5, 3), 2);
         return new ResultatCalculDevis(quantites, lignes, papiers, port, papier, matieres, sousTraitance, ateliers, pra, pied,
-            moteur.Anomalies.Concat(anomalies).ToList(), poidsPapier, resultatPort);
+            moteur.Anomalies.Concat(anomalies).ToList(), poidsPapier, resultatPort,
+            par is null ? null : MargesPostes.Postes(par, matieres, matieresM, papier, papierM, poidsAchete, sousTraitance, sousTraitanceM,
+                port, portM, ordrePostes.Select(x => postesOperations[x])));
     }
 }

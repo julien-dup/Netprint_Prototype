@@ -20,6 +20,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public String Nom { get; set; }
         public String NomCourt { get; set; }
         public String Atelier { get; set; }
+        public decimal Marge { get; set; }      // RSMARG de C800F (lot S5d : coefficient de marge par défaut du poste, F17)
 
         public override String ToString() { return String.Concat(Id, " ", Nom); }
 

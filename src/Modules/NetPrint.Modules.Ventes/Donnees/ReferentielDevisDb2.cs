@@ -186,7 +186,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         using var read = Lire(cnx, $"""
             SELECT A.SNOMC, D.CFTYPE, D.CKFG1, D.CKFG2, D.CKFG3, D.CKFG4,
                    D.CKFG5, D.CKMA1, D.CKMA2, D.CKMA3, D.CKMA4, D.CKMA5, D.CFMA,
-                   D.CFAD, D.CFRSTO, D.CFRFIN, D.TRP, D.TCM
+                   D.CFAD, D.CFRSTO, D.CFRFIN, D.TRP, D.TCM, D.CFOPT3
             FROM {b}.aa0007 a JOIN {b}.aa000y b ON a.rsoc = b.rsoc JOIN {b}.aa000z d ON a.rsoc = d.rsoc
             WHERE a.rsoc = ?
             """, r.Societe);
@@ -224,6 +224,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         {
             r.Anomalie("Ratios PV / taux de commission (AA000Z.TRP / TCM) mal formés");
         }
+        // Lot S5d : coefficients de marge par défaut des postes (F17), zones étendues de CFOPT3
+        if (!MargesPostes.LireParametres(read.GetString(18), p))
+            r.Anomalie("Coefficients de marge des postes (AA000Z CMPMAT / CMPTRA / TVP / TMP / TVS / TMS) mal formés");
     }
 
     // ---------- ParametrageDevisRepository.LoadUnitesVente ----------
@@ -399,7 +402,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         using var read = Lire(cnx, $"""
             SELECT A.RSECT, trim(A.RSLIB), A.RSLB6, A.RSATE, B.ROPE, trim(c.olib), c.olib6,
                    otypfr, B.SOPRMA, B.SOPRMO, B.SOTPST, B.SOCAST,
-                   B.SOTPMI, trim(B.SOCOMM), B.SOGACH, B.SOGACF, SOSEQF
+                   B.SOTPMI, trim(B.SOCOMM), B.SOGACH, B.SOGACF, SOSEQF, A.RSMARG
             FROM {b}.c800f a
             JOIN {b}.d100f b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND SOTAG = ' '
             JOIN {b}.d000f c ON b.rsoc = c.rsoc AND b.rope = c.rope AND onatop IN ('C', 'T', 'A', 'L') AND OTAG = ' '
@@ -415,7 +418,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         {
             if (read.GetString(0) != savSect)
             {
-                section = new Section { Id = read.GetString(0), Nom = read.GetString(1), NomCourt = read.GetString(2), Atelier = read.GetString(3) };
+                section = new Section { Id = read.GetString(0), Nom = read.GetString(1), NomCourt = read.GetString(2), Atelier = read.GetString(3),
+                    Marge = read.GetDecimal(17) };
                 savSect = read.GetString(0);
             }
             var ope = new OperationMachine();

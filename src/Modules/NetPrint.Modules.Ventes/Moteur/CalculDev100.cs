@@ -33,7 +33,8 @@ public sealed class QuantitesElement
     public QuantitesElement Copie() => (QuantitesElement)MemberwiseClone();
 }
 
-public sealed record ResultatLigne(decimal Base, decimal BaseMp, decimal Resultat, decimal ResultatMp, decimal Valeur);
+// ValeurMp (lot S5d) : valeur mille plus d'une matière ou d'une sous-traitance (cumul VM(5) / VM(6) de SPPIED)
+public sealed record ResultatLigne(decimal Base, decimal BaseMp, decimal Resultat, decimal ResultatMp, decimal Valeur, decimal ValeurMp = 0);
 
 // Papier d'un élément (SPPIED) : poids avec gâche (R1), sans gâche (R2), acheté (R3), valeur utilisée (V1) et achetée (V2).
 // Compte : le papier entre dans le PRA (V(4)) ; il n'y entre pas s'il est fourni par le client (provenance C).
@@ -42,17 +43,29 @@ public sealed record ResultatLigne(decimal Base, decimal BaseMp, decimal Resulta
 // majorations 60, 90, 120 jours.
 public sealed record EntreesPied(string Methode, decimal Port, decimal Papier, decimal PapierFraisGeneraux, decimal Matieres,
     decimal SousTraitance, decimal Machine, decimal MainOeuvre, decimal Ateliers, decimal PoidsAchete, decimal[] Tfm,
-    TauxPiedEnregistres Taux, decimal Quantite, decimal DiviseurUniteVente);
+    TauxPiedEnregistres Taux, decimal Quantite, decimal DiviseurUniteVente, EntreesMillePlus? MillePlus = null);
+
+// Lot S5d : cumuls mille plus du pied (VM de DEV100, SPPIED) : port VM(29), papier VM(4) et sa base de frais généraux
+// VM(3), matières VM(5), sous-traitance VM(6), machine VM(7), main d'œuvre VM(8), ateliers VM(9…18), poids acheté RM(4)
+public sealed record EntreesMillePlus(decimal Port, decimal Papier, decimal PapierFraisGeneraux, decimal Matieres,
+    decimal SousTraitance, decimal Machine, decimal MainOeuvre, decimal Ateliers, decimal PoidsAchete);
+
+// Lot S5d : pied mille plus (SPRECA, méthodes A et F) : VM(40) PRA, VM(30) frais généraux (manutention, sans frais
+// administratifs), VM(43) majorations, VM(44) frais commerciaux (sans honoraires), VM(31) prix de revient, VM(32) / VM(33)
+// PV mini / conseillé, VM(35) / VM(36) les mêmes ramenés à l'unité de vente (PUINI : ÷ 1000 / diviseur)
+public sealed record PiedMillePlus(decimal Pra, decimal FraisGeneraux, decimal Majorations, decimal FraisCommerciaux,
+    decimal PrixRevient, decimal PvMini, decimal PvConseille, decimal PvMiniUv, decimal PvConseilleUv);
 
 // Pied du devis : V(40) PRA, V(30) frais généraux (avec manutention et frais administratifs), V(43) majorations,
 // V(44) frais commerciaux, V(31) prix de revient, V(32) / V(33) PV mini / conseillé (et par unité de vente)
 public sealed record ResultatPied(decimal Pra, decimal FraisGeneraux, decimal FraisManutention, decimal FraisAdministratifs,
     decimal Escompte, decimal Ristourne, decimal FraisFinanciers, decimal FraisStockage, decimal MajorationReglement,
     decimal Majorations, decimal FraisCommerciaux, decimal PrixRevient, decimal PvMini, decimal PvConseille,
-    decimal PvMiniUv, decimal PvConseilleUv, bool MethodePortee);
+    decimal PvMiniUv, decimal PvConseilleUv, bool MethodePortee, PiedMillePlus? MillePlus = null);
 
 public sealed record PapierElement(decimal PoidsAvecGache, decimal PoidsSansGache, decimal PoidsAchete,
-    decimal ValeurUtilisee, decimal ValeurAchetee, bool Compte, string Provenance);
+    decimal ValeurUtilisee, decimal ValeurAchetee, bool Compte, string Provenance,
+    decimal PoidsMillePlus = 0, decimal ValeurMillePlus = 0);     // lot S5d : RM(1) = RM(3) et VM(2) de SPPIED
 
 public static class CalculDev100
 {
@@ -360,17 +373,20 @@ public static class CalculDev100
             var quantite = ConvertirDepuisKg(T(r3, 3), unite, foub, s?.Format?.Largeur ?? 0, s?.Format?.Hauteur ?? 0, s?.grammage ?? 0);
             montant = T((quantite ?? 0) * pa, 6);
         }
-        decimal v1 = 0, v2 = 0;
+        decimal v1 = 0, v2 = 0, vm = 0;
+        // Lot S5d : mille plus : RM(1) = E4NTRM × E4PDFP, sans gâche ni unité d'achat (RM(3) = RM(1)), VM(2) = RM(3) × prix au kg
+        var rm1 = T(T(q.Ntrm * q.Pdfp, 6), 3);
         if (r3 > 0)
         {
             var prixKg = T(montant / r3, 9);
             v1 = T(prixKg * r1, 2);
             v2 = T(prixKg * r3, 2);
+            vm = T(prixKg * rm1, 2);
         }
         var provenance = (s?.Provenance ?? "").Trim();
         bool compte = provenance != "C";
         if (compte && (e.PapierStocke ?? "") == "O" && foub == "F") { v2 = v1; r3 = r1; }
-        return new PapierElement(r1, r2, r3, v1, v2, compte, provenance);
+        return new PapierElement(r1, r2, r3, v1, v2, compte, provenance, rm1, vm);
     }
 
     // Conversion d'une quantité en kilos vers l'unité d'achat (port de STO141B, conversions depuis KG uniquement).
@@ -448,9 +464,38 @@ public static class CalculDev100
         var tauxPvm = T(1 / T(p.Tfm[5] / 100 + 1, 4), 4);
         var pvMini = tauxPvm == 0 ? 0 : T(prixRevient / tauxPvm, 2);                                          // V(32)
 
+        // Lot S5d : mille plus (VM), calculé et affiché seulement (colonnes mille plus de D5000F non réécrites)
+        PiedMillePlus? millePlus = null;
+        if (p.MillePlus is { } m)
+        {
+            // FG mille plus : MULT dans une zone 10,2 puis DIV 100 (pas de zone intermédiaire à 6 décimales)
+            decimal FgM(decimal v, decimal taux) => T(T(v * taux, 2) / 100, 2);
+            var fraisGenerauxM = T(m.PoidsAchete * t.Manutention, 2) + FgM(m.PapierFraisGeneraux, p.Tfm[0])
+                + FgM(m.SousTraitance, p.Tfm[3]) + FgM(m.Matieres, p.Tfm[4]) + FgM(m.MainOeuvre, p.Tfm[1]) + FgM(m.Machine, p.Tfm[2]);  // TPRAM2 = VM(30)
+            var praM = m.Port + m.Papier + m.Matieres + m.SousTraitance + m.Ateliers;                                            // VM(40)
+            var pvConseilleM = tauxPvc == 0 ? 0 : T((praM + fraisGenerauxM) / tauxPvc, 2);                                       // VM(33) = VM(38)
+            decimal MajM(decimal taux) => T(T(taux * pvConseilleM, 4) / 100, 2);
+            var majorationsM = MajM(t.Escompte) + MajM(t.Ristourne) + MajM(t.FraisFinanciers) + MajM(t.FraisStockage)
+                + MajM(t.MajorationReglement);                                                                                  // VM(43)
+            var commerciauxM = MajM(tauxCommerciaux);                                                                           // VM(44)
+            var prixRevientM = praM + fraisGenerauxM + majorationsM + commerciauxM;                                             // VM(31)
+            var pvMiniM = tauxPvm == 0 ? 0 : T(prixRevientM / tauxPvm, 2);                                                      // VM(32)
+            millePlus = new PiedMillePlus(praM, fraisGenerauxM, majorationsM, commerciauxM, prixRevientM, pvMiniM, pvConseilleM,
+                MillePlusParUniteVente(pvMiniM, p.DiviseurUniteVente), MillePlusParUniteVente(pvConseilleM, p.DiviseurUniteVente));
+        }
+
         return new ResultatPied(pra, fraisGeneraux, manutention, administratifs, escompte, ristourne, fraisFinanciers,
             fraisStockage, majorationReglement, majorations, commerciaux, prixRevient, pvMini, pvConseille,
-            ParUniteVente(pvMini, p.Quantite, p.DiviseurUniteVente), ParUniteVente(pvConseille, p.Quantite, p.DiviseurUniteVente), true);
+            ParUniteVente(pvMini, p.Quantite, p.DiviseurUniteVente), ParUniteVente(pvConseille, p.Quantite, p.DiviseurUniteVente), true,
+            millePlus);
+    }
+
+    // PUINI, partie mille plus : VM(J) = VM(I) ÷ (1000 / diviseur), arrondi (DIV(H)) ; forfait : inchangé
+    public static decimal MillePlusParUniteVente(decimal montant, decimal diviseur)
+    {
+        if (diviseur is 999999999m or 0m) return montant;
+        var z = T(1000 / diviseur, 6);
+        return z == 0 ? montant : H(montant / z, 2);
     }
 
     // PUINI : montant ramené à l'unité de vente (diviseur 999999999 = forfait, pas de conversion)
@@ -547,7 +592,9 @@ public static class CalculDev100
             }
         }
         var valeur = H(T(rsqt * kf, 6) * l.PrixAchat, 2);
-        return new ResultatLigne(b, bm, rsqt, rsm2, valeur);
+        // Lot S5d : mille plus (SPPIED : TNRSM2 MULT(H) TNKF, puis MULT(H) TNPXFP, zone 9,2)
+        var valeurMp = H(H(rsm2 * kf, 2) * l.PrixAchat, 2);
+        return new ResultatLigne(b, bm, rsqt, rsm2, valeur, valeurMp);
     }
 
     private static ResultatLigne Cals(LigneFabricationSousTraitance l, ElementDevis e, QuantitesElement q, QuantitesElement e9)
@@ -586,6 +633,7 @@ public static class CalculDev100
             rsm2 = qp > 0 ? T(s206 / qp, 3) : (pxfp > 0 ? T(s206, 3) : H(s206, 3));
             valeur = T(rsqt * pxf, 2) + (pxfp > 0 ? pxfp : 0);
         }
-        return new ResultatLigne(b, bm, rsqt, rsm2, valeur);
+        // Lot S5d : mille plus (SPPIED : TNRSM2 MULT(H) TNPXF)
+        return new ResultatLigne(b, bm, rsqt, rsm2, valeur, H(rsm2 * pxf, 2));
     }
 }
