@@ -35,16 +35,29 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     private static object[] Cle(int societe, CleDevis cle) => [societe, cle.TypeCout, cle.Numero, cle.Version, cle.Hypothese];
 
     // null si le devis n'existe pas
-    public DevisCharge? Charger(int societe, CleDevis cle, ReferentielDevis r)
+    // creation (lot S5a) : colonnes D5000F du devis à créer ; l'en-tête est alors une ligne virtuelle (rien n'est lu dans
+    // D5000F), sans taux du pied enregistrés (SPRECA, CreationDevis.TauxPied) ; cle : clé provisoire qui n'existe pas
+    public DevisCharge? Charger(int societe, CleDevis cle, ReferentielDevis r, IReadOnlyDictionary<string, object>? creation = null)
     {
         var anomalies = new List<string>();
         using var cnx = BaseDb2.Connexion(config);
         cnx.Open();
 
+        string? source = null;
+        object?[] valeursSource = [];
+        if (creation is not null)
+        {
+            var v = new Dictionary<string, object>(creation, StringComparer.OrdinalIgnoreCase)
+            {
+                ["RSOC"] = societe, ["RCOUT"] = cle.TypeCout, ["RDEV"] = cle.Numero, ["RVERS"] = cle.Version, ["RHYPO"] = cle.Hypothese,
+            };
+            (source, valeursSource) = LigneVirtuelleDb2.Sql(cnx, Bib, "D5000F", v);
+        }
+
         var devis = new Devis { IsNew = false, TypeDevis = cle.TypeCout };
         ValeursEnregistreesDevis enregistre;
         DefautsEnteteClient defauts;
-        using (var read = Lire(cnx, RequeteEntete(), Cle(societe, cle)))
+        using (var read = Lire(cnx, RequeteEntete(source), [.. valeursSource, .. Cle(societe, cle)]))
         {
             if (!read.Read()) return null;
             LireEntete(read, devis, cle, r);
@@ -59,7 +72,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                 FraisManutention: read.GetDecimal(103), PrixRevient: read.GetDecimal(104), PvMini: read.GetDecimal(105),
                 PvConseille: read.GetDecimal(106), PvRemis: read.GetDecimal(26), PoidsPapier: read.GetDecimal(107),
                 Elements: [], Lignes: [],
-                Taux: new TauxPiedEnregistres(
+                Taux: creation is not null ? null : new TauxPiedEnregistres(
                     Commission: read.GetDecimal(112), FraisGeneraux: read.GetDecimal(113), Ristourne: read.GetDecimal(114),
                     MargeMini: read.GetDecimal(115), MargeConseillee: read.GetDecimal(116), MajorationReglement: read.GetDecimal(117),
                     Manutention: read.GetDecimal(118), FraisAdministratifs: read.GetDecimal(119), FraisStockage: read.GetDecimal(120),
@@ -104,13 +117,101 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         var livraisons = LireLivraisons(cnx, societe, cle);
         var adresses = LireAdresses(cnx, societe, cle, devis);
         foreach (var l in livraisons) AdressesLivraison.Completer(l, adresses);   // comme le chargement de DEV100
+        // Lot S5a : élément vierge (SPAVDF) d'après les valeurs par défaut du type de produit
+        var defautsTp = devis.Categorie is { produit: { Length: > 0 } tp } categorie ? LireDefautsTypeProduit(cnx, societe, tp, categorie.Id ?? "") : null;
+        var vierge = defautsTp is null ? null : ChargerElementVierge(cnx, societe, cle, devis, r, CreationDevis.Element(defautsTp));
         return new DevisCharge(devis, enregistre with { Elements = elementsEnregistres, Lignes = lignesEnregistrees, Port = port }, anomalies, perteBobine,
             livraisons, adresses.Routeur, adresses)
         {
             Contacts = LireContacts(cnx, societe, cle, devis), DefautsClient = defauts,
             FraisAnnexes = LireFraisAnnexes(cnx, societe, cle),
+            DefautsTypeProduit = defautsTp, ElementVierge = vierge,
         };
     }
+
+    // ---------- Création d'un devis et élément vierge (lot S5a) ----------
+
+    // Élément n° 0 lu dans une ligne D60001 virtuelle (valeurs de SPAVDF, le reste à blanc ou à zéro), sans rubrique
+    private ElementDevis? ChargerElementVierge(OdbcConnection cnx, int societe, CleDevis cle, Devis devis, ReferentielDevis r,
+        Dictionary<string, object> valeurs)
+    {
+        var v = new Dictionary<string, object>(valeurs, StringComparer.OrdinalIgnoreCase)
+        {
+            ["RSOC"] = societe, ["RCOUT"] = cle.TypeCout, ["RDEV"] = cle.Numero, ["RVERS"] = cle.Version, ["RHYPO"] = cle.Hypothese, ["RELMT"] = 0,
+        };
+        var (sql, valeursSql) = LigneVirtuelleDb2.Sql(cnx, Bib, "D60001", v);
+        using var read = Lire(cnx, RequeteElements(sql), [.. valeursSql, .. Cle(societe, cle)]);
+        return read.Read() ? LireElement(read, devis, r) : null;
+    }
+
+    // AA0002 de la société, du type de produit et de la catégorie, sinon de la catégorie à blanc (SPPROD)
+    private DefautsTypeProduit? LireDefautsTypeProduit(OdbcConnection cnx, int societe, string typeProduit, string categorie)
+    {
+        var cat = categorie.Trim() == "" ? " " : categorie.Trim();
+        using var read = Lire(cnx, $"""
+            SELECT VDEXPL, VDCODH, VDNCAH, VDNCAR, VDNEXP, VDCBG, VDCGDT, VDCBD, VDCDDT, VDNLC, VDEMB, VDUNIT, VDQTBM,
+                   VDCLAL, VDPORT, VDTRS, VDLIEU, VDLFAC, VDFRAC, VDMOIS, VDFATL,
+                   VDFONP, VDDG, VDSSFB, VDTFON, VDPROV, VDFOUB, VDTDG, VDFFXM, VDIDEM, VAIDEM, VANBPA, VATYPL
+            FROM {Bib}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT IN (?, ' ')
+            ORDER BY CASE WHEN RCAT = ? THEN 0 ELSE 1 END
+            FETCH FIRST 1 ROW ONLY
+            """, societe, typeProduit.Trim(), cat, cat);
+        if (!read.Read()) return null;
+        string S(int i) => read.GetString(i).Trim();
+        return new DefautsTypeProduit
+        {
+            ExemplairePli = S(0), CodeHauteur = S(1), Cahiers = read.GetInt32(2), Carbones = read.GetInt32(3), NbPli = read.GetDecimal(4),
+            CarollGauche = read.GetInt32(5), CarollGaucheOn = S(6), CarollDroite = read.GetInt32(7), CarollDroiteOn = S(8),
+            LiassesParCarnet = read.GetInt32(9), EmballagePar = read.GetInt32(10), Unite = S(11), QuantiteSupOuMille = S(12),
+            Enlevement = S(13), TypePort = S(14), Transporteur = read.GetInt32(15), Lieux = read.GetInt32(16), TypeAdresse = S(17),
+            Fractions = read.GetInt32(18), Espacement = read.GetInt32(19), Facturation = S(20),
+            FondPerdu = S(21), Depassant = S(22), SensFibres = S(23), TailleFondPerdu = read.GetDecimal(24), Provenance = S(25),
+            FeuilleOuBobine = S(26), TailleDepassant = read.GetDecimal(27), FraisFixesMultiplies = S(28), ElementIdentifiant = S(29),
+            Identiques = read.GetInt32(30), Pages = read.GetInt32(31), TypePli = S(32),
+        };
+    }
+
+    // Lectures de l'écran 0 (SPCLI, SPCAT, SPPROD) : client ou prospect, monnaie de la société, catégorie, sous-catégorie,
+    // valeurs par défaut du type de produit
+    public DonneesCreation LireCreation(int societe, DemandeCreation d)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        var b = Bib;
+        TiersCreation? tiers = null;
+        if (d.TypeCout != "T" && (d.Client != 0 || d.Prospect != 0))
+        {
+            using var read = d.Client != 0
+                ? Lire(cnx, $"""
+                    SELECT trim(CNOM), CDFERM, trim(CQUACL), trim(CMON), trim(CMODTR), CTRANS, CRIST, CESCOM, CNBJOU, CJOULE
+                    FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND CTAG <> '*'
+                    """, societe, d.General, d.Client)
+                : Lire(cnx, $"""
+                    SELECT trim(DRS), 0, trim(DQUALI), ' ', ' ', DTRANS, 0, 0, DNBJOU, DJOULE
+                    FROM {b}.AX00F WHERE RSOC = ? AND RPROSP = ? AND DTAG <> '*'
+                    """, societe, d.Prospect);
+            if (read.Read())
+                tiers = new TiersCreation(read.GetString(0).Trim(), read.GetInt32(1), read.GetString(2).Trim(), read.GetString(3).Trim(),
+                    read.GetString(4).Trim(), read.GetInt32(5), read.GetDecimal(6), read.GetDecimal(7), read.GetInt32(8), read.GetInt32(9));
+        }
+        var monnaie = "";
+        using (var read = Lire(cnx, $"SELECT trim(SMON) FROM {b}.AA0007 WHERE RSOC = ?", societe))
+            if (read.Read()) monnaie = read.GetString(0).Trim();
+        string? typeProduit = null;
+        var libelleCategorie = "";
+        using (var read = Lire(cnx, $"SELECT trim(TTYPDT), trim(TLIB1) FROM {b}.AA0009 WHERE RSOC = ? AND RCAT = ? AND TTAG <> '*'",
+                   societe, Cle2(d.Categorie)))
+            if (read.Read()) { typeProduit = read.GetString(0).Trim(); libelleCategorie = read.GetString(1).Trim(); }
+        string? libelleSousCategorie = null;
+        using (var read = Lire(cnx, $"SELECT trim(TLIB1) FROM {b}.AE0003 WHERE RSOC = ? AND RCAT = ? AND RSCAT = ? AND TTAG <> '*'",
+                   societe, Cle2(d.Categorie), Cle2(d.SousCategorie)))
+            if (read.Read()) libelleSousCategorie = read.GetString(0).Trim();
+        var defauts = typeProduit is null ? null : LireDefautsTypeProduit(cnx, societe, typeProduit == "" ? " " : typeProduit, d.Categorie);
+        return new DonneesCreation(d.TypeCout, d.General, d.Client, d.Prospect, tiers, monnaie, typeProduit, libelleCategorie,
+            libelleSousCategorie, defauts);
+    }
+
+    private static string Cle2(string code) => code.Trim() == "" ? " " : code.Trim().ToUpperInvariant();
 
     // Initiales du profil utilisateur (AI00F, clé RPRF) : fabricant d'une copie si SOP13 = 2 ou 3 (lot S3b-2)
     public string? InitialesProfil(string profil)
@@ -177,7 +278,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     // Colonnes 0 à 93 : celles de Devis2017, dans le même ordre ; 94 à 107 : montants calculés par DEV100 ;
     // 108 à 111 : DEOPT1 à DEOPT4 ; 112 à 124 : taux du pied enregistrés par DEV100 (lot S2c) ;
     // 125 à 127 : DECAGD, DECADD, DENAEO ; 128 à 133 : fiche client (CREPRE, CTXCO, CINAT, CDOPT4) et prospect (DREPR, DINAT) (lot S3b-2).
-    private string RequeteEntete()
+    private string RequeteEntete(string? source = null)
     {
         var b = Bib;
         return $"""
@@ -196,7 +297,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    deopt1, deopt2, deopt3, deopt4,
                    DETCO, DETFG, DETRIS, DETMGM, DETMGC, DETMCR, DETFMA, DETFAD, DETFST, DETFFI, DETESC, DETXHO, DEMTHO,
                    DECAGD, DECADD, DENAEO, B.CREPRE, B.CTXCO, trim(B.CINAT), trim(B.CDOPT4), C.DREPR, trim(C.DINAT)
-            FROM {b}.d5000f a
+            FROM {source ?? $"{b}.d5000f"} a
             LEFT OUTER JOIN {b}.aa0003 b ON a.rsoc = b.rsoc AND a.rgen = b.rgen AND a.rcli = b.rcli
             LEFT OUTER JOIN {b}.ax00f c ON a.rsoc = c.rsoc AND a.rprosp = c.rprosp
             LEFT OUTER JOIN {b}.aa0009 d ON a.rsoc = d.rsoc AND a.decat = d.rcat
@@ -335,7 +436,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     // 47 à 72 : colonnes jamais relues par Devis2017 ; 73 à 75 : zones des précalculs DEV100 (lot S2a) ;
     // 76 à 78 : zones de CALNTR / SPPROP (lot S2b) ; 79 : DDHSTK (valorisation du papier, lot S2c) ;
     // 80, 81 : DDDA, DDCO (papier, lot S3c-1) ; 82 à 85 : DDTYBA, DDBOFL, DDPRPI, DDFIPR (imposition, lot S3c-7).
-    private string RequeteElements()
+    private string RequeteElements(string? source = null)
     {
         var b = Bib;
         return $"""
@@ -349,7 +450,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    DDOPT1, DDOPT2, DDOPT3, DDOPT4, DDOPT5, DDOPT6, DDOPT7, DDOPT8, DDOPT9,
                    DDOP10, DDOP11, DDOP12, DDOP13, DDOP14, DDOP15, DDOP16, DDOP17, DDOP18, DDOP19,
                    DDPQDF, DDCLDF, DDVIR, DDTFON, DDFFXX, DDNTRM, DDHSTK, DDDA, DDCO, DDTYBA, DDBOFL, DDPRPI, DDFIPR, DDTDG
-            FROM {b}.d60001 a
+            FROM {source ?? $"{b}.d60001"} a
             LEFT OUTER JOIN {b}.d6001C b ON a.rsoc = b.rsoc AND a.rcout = b.rcout AND a.rdev = b.rdev AND a.rvers = b.rvers
                  AND a.rhypo = b.rhypo AND a.relmt = b.relmt
             WHERE {CleDevisSql} AND a.relmt NOT IN (31, 32)
@@ -400,7 +501,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         element.formatOuvert = new FormatBase(read.GetDecimal(20), read.GetDecimal(21), FormatBase.UNITEMM);
         element.formatFini = new FormatFini(read.GetDecimal(22), read.GetDecimal(23), read.GetDecimal(24));
 
-        element.machineImpression = r.GetMachineImpression(read.GetString(14));
+        // Lot S5a : machine non saisie (élément vierge ; DEV100 ne contrôle pas une machine à blanc) : aucune machine
+        element.machineImpression = read.GetString(14).Trim() == "" ? null! : r.GetMachineImpression(read.GetString(14));
         element.SansImpression = read.GetString(14) == "***";
 
         element.Quantite = read.GetInt32(27);
@@ -410,7 +512,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
 
         element.ImpressionAConstituer = false;
         element.ImpressionAValoriser = false;
-        if (!element.SansImpression)
+        if (!element.SansImpression && element.machineImpression is not null)
             element.rubriqueImpression = ImpressionDevis.RubriqueImpression(r, element, element.machineImpression);
 
         // CORRECTION : colonnes présentes dans le modèle Devis2017 mais jamais relues

@@ -51,7 +51,11 @@ internal sealed record EcritureImposition(int PosesLargeur, int PosesHauteur, st
     string TypePli, string FondPerdu, decimal TailleFondPerdu, string Depassant, decimal TailleDepassant);
 
 // Lot S3c-3 : élément copié (Element = n° en mémoire, Source = n° de l'élément enregistré recopié)
-internal sealed record ElementCopie(int Element, int Source);
+// Lot S5a : Source 0 = élément vierge : ligne D60001 créée avec les colonnes Vierge (SPAVDF), le reste à blanc ou à zéro
+internal sealed record ElementCopie(int Element, int Source)
+{
+    public IReadOnlyDictionary<string, object> Vierge { get; init; } = new Dictionary<string, object>();
+}
 
 // Lot S3c-3 : texte libre réécrit (Element 0 = devis, D50004 ; sinon D60004), lignes numérotées 1 à n
 internal sealed record EcritureTexte(int Element, IReadOnlyList<NetPrint.Modules.Ventes.Moteur.Modele.LigneTexteLibre> Lignes);
@@ -145,6 +149,8 @@ internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureEl
     public IReadOnlyList<EcritureTexte> Textes { get; init; } = [];
     public IReadOnlyList<LigneFrais>? Frais { get; init; }
     public IReadOnlyList<(int Ancien, int Nouveau)> Numerotation { get; init; } = [];
+    // Lot S5a : nouveau devis : tous les taux du pied (SPRECA) ; null : seul DETCO est écrit (2 ter)
+    public NetPrint.Modules.Ventes.Moteur.TauxPiedEnregistres? TauxPied { get; init; }
 }
 
 internal enum IssueEnregistrement { Enregistre, ModifieAilleurs, VerrouPerdu, LigneIntrouvable }
@@ -355,6 +361,16 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                 return false;
         }
 
+        // 2 ter bis. Nouveau devis : taux du pied calculés par SPRECA (lot S5a)
+        if (ecriture.TauxPied is { } tp && !await ExecuterAsync(cnx, tx, $"""
+                UPDATE {b}.D5000F SET DETCO = ?, DETFG = ?, DETRIS = ?, DETMGM = ?, DETMGC = ?, DETMCR = ?, DETFMA = ?, DETFAD = ?,
+                       DETFST = ?, DETFFI = ?, DETESC = ?, DETXHO = ?, DEMTHO = ?
+                WHERE {CleDevisSql}
+                """,
+                [tp.Commission, tp.FraisGeneraux, tp.Ristourne, tp.MargeMini, tp.MargeConseillee, tp.MajorationReglement, tp.Manutention,
+                 tp.FraisAdministratifs, tp.FraisStockage, tp.FraisFinanciers, tp.Escompte, tp.TauxHonoraires, tp.MontantHonoraires, .. devis], ct))
+            return false;
+
         // 2 quater. Récap : unité de vente, prix remis par unité et mille plus, date et observation du prix (lot S3b-3)
         if (ecriture.Recap is { } rc && !await ExecuterAsync(cnx, tx, $"""
                 UPDATE {b}.D5000F SET DEUNIT = ?, DEPVR = ?, DEPVRM = ?, DEDTPA = ?, DEDTPM = ?, DEDTPJ = ?, DEOBSP = ?
@@ -496,6 +512,15 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
     private async Task<bool> CopierElementAsync(OdbcConnection cnx, OdbcTransaction? tx, object[] devis, ElementCopie c, CancellationToken ct)
     {
         var b = Bib;
+        if (c.Source == 0)
+        {
+            // Lot S5a : élément vierge : seule sa ligne D60001 (les lignes, étapes et textes sont écrits ensuite)
+            var colonnes = c.Vierge.Keys.ToList();
+            var valeurs = c.Vierge.Values.Select(v => v is string s ? Blanc(s) : v).ToList();
+            return await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.D60001 (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT{string.Concat(colonnes.Select(x => ", " + x))}) VALUES (?, ?, ?, ?, ?, ?{string.Concat(colonnes.Select(_ => ", ?"))})",
+                [.. devis, c.Element, .. valeurs], ct);
+        }
         foreach (var table in new[] { "D60001", "D6001C", "D60003", "D60002" })
         {
             var colonnes = new List<string>();

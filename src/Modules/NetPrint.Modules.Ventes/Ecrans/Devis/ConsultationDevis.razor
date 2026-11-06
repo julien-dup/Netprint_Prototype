@@ -406,6 +406,11 @@
     <FenetreSaisie Ligne="saisie" OnFermer="() => saisie = null" />
 }
 
+@if (nouveauDevis)
+{
+    <FenetreNouveauDevis OnFermer="() => nouveauDevis = false" />
+}
+
 @if (complement is { Type: "echec" })
 {
     <FenetreEchec Cle="complement.Cle" OnFermer="FermerEchec" />
@@ -644,8 +649,10 @@ else if (complement is not null)
         OuvrirSaisie(cle);
     }
 
-    private void NouveauDevis() =>
-        Notifications.Info("La création d'un devis arrivera avec l'écran de saisie (étape suivante).");
+    // Lot S5a : écran 0 de la création (FenetreNouveauDevis), puis la saisie du nouveau devis
+    private bool nouveauDevis;
+
+    private void NouveauDevis() => nouveauDevis = true;
 
     private void OuvrirComplement(string type, CleDevis? cle)
     {

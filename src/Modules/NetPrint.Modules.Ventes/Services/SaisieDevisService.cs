@@ -95,6 +95,48 @@ internal sealed class SaisieDevisService(
         }
     }
 
+    // ---------- Création d'un devis (lot S5a) ----------
+
+    // Écran 0 de DEV100 (SPCLI, SPCAT, SPPROD) : erreurs bloquantes et avertissements (qualité 2 du client ou du prospect)
+    public async Task<(IReadOnlyList<string> Erreurs, IReadOnlyList<string> Avertissements)> ControlerCreationAsync(DemandeCreation d,
+        CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var donnees = await Task.Run(() => chargement.LireCreation(u.Societe, d), ct);
+        var (erreurs, avertissements) = CreationDevis.Controler(donnees);
+        return (erreurs, avertissements);
+    }
+
+    // SPCRED : saisie PROVISOIRE d'un nouveau devis (clé provisoire 0/0/0, qui n'existe pas) ; le n° est pris et le devis
+    // créé à l'enregistrement, comme la copie. InvalidOperationException (message à afficher) si l'écran 0 est refusé.
+    public async Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var donnees = await Task.Run(() => chargement.LireCreation(u.Societe, d), ct);
+        if (CreationDevis.Controler(donnees).Erreurs.FirstOrDefault() is { } erreur) throw new InvalidOperationException(erreur);
+        var referentiel = await referentiels.ObtenirAsync(u.Societe, ct);
+        var cle = new CleDevis(0, 0, 0, d.TypeCout);
+        var valeurs = CreationDevis.Entete(donnees, d.Categorie.Trim().ToUpperInvariant(), d.SousCategorie.Trim().ToUpperInvariant(),
+            d.Date, u.Profil);
+        var charge = await Task.Run(() => chargement.Charger(u.Societe, cle, referentiel, valeurs), ct)
+            ?? throw new InvalidOperationException("Le nouveau devis n'a pas pu être préparé.");
+        if (charge.ElementVierge is null) throw new InvalidOperationException("Paramètres du type de produit non trouvés (46)");
+        // SOP13 = 2 ou 3 : fabricant = initiales du profil (AI00F), comme l'écran 0 de DEV100
+        string? fabricantProfil = referentiel.Sop13 is "2" or "3" ? await Task.Run(() => chargement.InitialesProfil(u.Profil), ct) : null;
+        var prospect = donnees.EstProspect;
+        var entete = new EnteteComplement(cle, !prospect,
+            donnees.DevisType ? "Devis type" : prospect ? d.Prospect.ToString() : $"{d.General} {d.Client}",
+            donnees.Tiers?.Nom ?? "", "", "");
+        var session = new SessionSaisieDevis(cle, entete, charge, referentiel, ModeSaisie.Creation, fabricantProfil)
+        {
+            Societe = u.Societe, Profil = u.Profil, Prospect = prospect ? d.Prospect : 0,
+            TiersCreation = donnees.Tiers, ValeursCreation = valeurs,
+        };
+        foreach (var (so, ss) in session.SortesPapier)
+            session.NoterPapiers(so, ss, await Task.Run(() => chargement.LirePapiers(u.Societe, so, ss), ct));
+        return session;
+    }
+
     // Changement du n° d'étude (lot S3b-2) : lecture de l'étude (ETU010E) pour le contrôle 2500
     public async Task ChangerEtudeAsync(SessionSaisieDevis s, int etude)
     {
@@ -145,7 +187,9 @@ internal sealed class SaisieDevisService(
             // Nouvelle version ou copie : création maintenant, avec les valeurs saisies, en une transaction
             try
             {
-                (s.CleCreee, issue) = await creation.CreerAsync(s.Societe, s.Cle,
+                (s.CleCreee, issue) = s.Mode == ModeSaisie.Creation
+                    ? await creation.CreerNouveauAsync(s.Societe, s.Cle.TypeCout, s.ValeursCreation, s.Prospect, s.Ecriture(), ct)
+                    : await creation.CreerAsync(s.Societe, s.Cle,
                     s.Mode switch { ModeSaisie.Copie => TypeCreation.Copie, ModeSaisie.Hypothese => TypeCreation.Hypothese, _ => TypeCreation.Version },
                     s.Profil, s.Prospect,
                     s.Empreinte, s.Ecriture(), ct);
@@ -255,7 +299,7 @@ internal sealed record EtatLigne(decimal Nombre, decimal Temps, decimal Cadence,
 }
 
 // Saisie d'un devis existant, ou saisie provisoire d'une nouvelle version / d'une copie (créée à l'enregistrement)
-internal enum ModeSaisie { Modifier, NouvelleVersion, Copie, Hypothese }
+internal enum ModeSaisie { Modifier, NouvelleVersion, Copie, Hypothese, Creation }
 
 // Impression d'origine d'un élément dont la machine change (lot S3c-1) : machine, rubrique et lignes d'impression,
 // détail des rubriques liées à la machine ; Restaurer = retour à l'origine (Annuler)
@@ -341,6 +385,8 @@ internal sealed class SessionSaisieDevis
     private readonly List<LigneTexteLibre> origineTexteDevis;
     private readonly List<LigneFrais> origineFrais;
     private int dernierElement;
+    // Lot S5a : colonnes D60001 écrites à la création d'un élément vierge (SPAVDF ; source 0 dans sources)
+    private readonly Dictionary<ElementDevis, Dictionary<string, object>> colonnesVierges = [];
 
     public SessionSaisieDevis(CleDevis cle, EnteteComplement entete, DevisCharge charge, ReferentielDevis referentiel,
         ModeSaisie mode = ModeSaisie.Modifier, string? fabricantProfil = null)
@@ -352,13 +398,14 @@ internal sealed class SessionSaisieDevis
         this.referentiel = referentiel;
         quantiteOrigine = charge.Devis.Quantite;
         // Livraisons : copie : aucune (à saisir dans l'onglet Livraison, comme DEV100 qui les reconstruit)
-        origineLivraisons = mode == ModeSaisie.Copie ? [] : charge.LignesLivraisonDevis.Select(l => l.Copie()).ToList();
+        origineLivraisons = mode is ModeSaisie.Copie or ModeSaisie.Creation ? [] : charge.LignesLivraisonDevis.Select(l => l.Copie()).ToList();
         Livraisons = origineLivraisons.Select(l => l.Copie()).ToList();
         origineEntete = EtatLivraison.De(charge.Devis);
         // En-tête (lot S3b-2) ; copie : représentant, commission, fabricant, interlocuteur, adresse d'offre et quantité juste
         // repris de la fiche client (SPCHCO et écran 0 de DEV100)
         sourceEnteteDevis = EtatEntete.De(charge.Devis);
-        if (mode == ModeSaisie.Copie)
+        // Lot S5a : création : mêmes reprises de la fiche client (écran 0 de DEV100)
+        if (mode is ModeSaisie.Copie or ModeSaisie.Creation)
             EnteteDevis.DefautsCopie(sourceEnteteDevis, charge.DefautsClient, charge.Contacts, referentiel.Entete,
                 referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil).Appliquer(charge.Devis);
         origineEnteteDevis = EtatEntete.De(charge.Devis);
@@ -366,10 +413,12 @@ internal sealed class SessionSaisieDevis
         if (mode != ModeSaisie.Modifier) EtatRecap.De(charge.Devis).SansPrix().Appliquer(charge.Devis, referentiel.UnitesVente);
         origineRecap = EtatRecap.De(charge.Devis);
         // Copie : DEV100 recharge les adresses de livraison (SPCHAL) depuis la fiche du client
-        if (mode == ModeSaisie.Copie && origineEntete.Enlevement == "A" && origineEntete.Lieux >= 1)
+        if (mode is ModeSaisie.Copie or ModeSaisie.Creation && origineEntete.Enlevement == "A" && origineEntete.Lieux >= 1)
             Livraisons.AddRange(AdressesLivraison.Charger(charge.Adresses, origineEntete.TypeAdresse, origineEntete.Lieux,
                 charge.Devis.Quantite, origineEntete.Transporteur));
         tauxEnregistres = charge.Enregistre.Lignes.GroupBy(x => (x.Element, x.Ligne)).ToDictionary(g => g.Key, g => g.First());
+        // Lot S5a : nouveau devis : un élément vierge (DEV100 charge l'écran 4 à blanc) ; les autres s'ajoutent (F6)
+        if (mode == ModeSaisie.Creation && Devis.Elements.Count == 0 && Vierge(1) is { } premier) Devis.Elements.Add(premier);
         // Premier calcul AVANT de relever les valeurs d'origine : le moteur complète les boîtes vides (précalculs,
         // temps et cadence standard) et la gâche automatique ; ce n'est pas une modification de l'utilisateur.
         Recalculer();
@@ -555,13 +604,30 @@ internal sealed class SessionSaisieDevis
         }
     }
 
-    public decimal TauxCommissionPied => CommissionRecalculee
+    public decimal TauxCommissionPied => CommissionRecalculee || Mode == ModeSaisie.Creation
         ? EnteteDevis.TauxCommissionPied(
             referentiel.Entete.Representants.TryGetValue(Devis.representant?.Id ?? 0, out var rep) ? rep.Coefficient : 0, Devis.TauxCommRep)
         : Enregistre.Taux?.Commission ?? 0;
 
     private TauxPiedEnregistres? TauxPied =>
-        Enregistre.Taux is { } t && CommissionRecalculee ? t with { Commission = TauxCommissionPied } : Enregistre.Taux;
+        Mode == ModeSaisie.Creation ? TauxPiedCreation
+        : Enregistre.Taux is { } t && CommissionRecalculee ? t with { Commission = TauxCommissionPied } : Enregistre.Taux;
+
+    // Lot S5a : nouveau devis : taux du pied de SPRECA (paramètres actuels de la société, fiche du tiers, livraison)
+    public TiersCreation? TiersCreation { get; init; }
+    public IReadOnlyDictionary<string, object> ValeursCreation { get; init; } = new Dictionary<string, object>();
+
+    private TauxPiedEnregistres TauxPiedCreation
+    {
+        get
+        {
+            var p = referentiel.Parametre;
+            var l = EtatLivraison.De(Devis);
+            return CreationDevis.TauxPied(new ParametresTauxPied(p?.TauxFraisStockageParMois ?? 0, p?.TauxFraisFinanciersParMois ?? 0,
+                    p?.MontantFraisDossier ?? 0, p?.TauxManutention ?? 0, p?.MajorationCR60 ?? 0, p?.MajorationCR90 ?? 0, p?.MajorationCR120 ?? 0),
+                TiersCreation, Cle.TypeCout == "T", Prospect != 0, l.Fractions, l.Espacement, l.Facturation, TauxCommissionPied);
+        }
+    }
 
     // Modification d'une zone de l'en-tête (la page a déjà affecté la valeur) : nouveau calcul
     public void EnteteChange() => Recalculer();
@@ -731,8 +797,10 @@ internal sealed class SessionSaisieDevis
             textes.Add(new EcritureTexte(el.Id, ElementsDevis.Normaliser(el.TexteLibre, ElementsDevis.LignesTexteElement)));
         return new EcritureDevis(pied, elements, lignes, livraisons)
         {
-            Copies = sources.Where(x => Devis.Elements.Contains(x.Key)).Select(x => new ElementCopie(x.Key.Id, x.Value)).ToList(),
-            ElementsSupprimes = origineOrdre.Where(x => !Devis.Elements.Contains(x)).Select(x => x.Id).ToList(),
+            Copies = sources.Where(x => Devis.Elements.Contains(x.Key))
+                .Select(x => new ElementCopie(x.Key.Id, x.Value) { Vierge = colonnesVierges.GetValueOrDefault(x.Key) ?? new Dictionary<string, object>() }).ToList(),
+            ElementsSupprimes = Supprimes.Select(x => x.Id).ToList(),
+            TauxPied = Mode == ModeSaisie.Creation ? this.TauxPied : null,     // lot S5a : taux du pied (SPRECA) du nouveau devis
             Textes = textes,
             Frais = FraisModifies ? FraisAnnexes : null,
             Numerotation = Devis.Elements.Select((x, i) => (Ancien: x.Id, Nouveau: i + 1)).Where(x => x.Ancien != x.Nouveau).ToList(),
@@ -828,8 +896,12 @@ internal sealed class SessionSaisieDevis
     public void Annuler()
     {
         // Lot S3c-3 : copies retirées, éléments supprimés rétablis, désignations, textes et frais d'origine
-        foreach (var c in sources.Keys) Oublier(c);
-        sources.Clear();
+        // Lot S5a : les éléments vierges d'un nouveau devis (présents à l'ouverture) restent à créer
+        foreach (var c in sources.Keys.Where(x => !origineOrdre.Contains(x)).ToList())
+        {
+            Oublier(c);
+            sources.Remove(c);
+        }
         Devis.Elements.Clear();
         Devis.Elements.AddRange(origineOrdre);
         dernierElement = Devis.Elements.Select(x => x.Id).DefaultIfEmpty(0).Max();
@@ -1158,13 +1230,18 @@ internal sealed class SessionSaisieDevis
 
     // ---------- Copie et suppression d'éléments, texte libre, frais annexes (lot S3c-3) ----------
     public bool EstCopie(ElementDevis e) => sources.ContainsKey(e);
-    public int ElementsCopies => sources.Count;
-    public int ElementsSupprimes => origineOrdre.Count(x => !Devis.Elements.Contains(x));
+    // Lot S5a : élément vierge ajouté (F6) ou élément d'un nouveau devis : écrit en entier à l'enregistrement
+    public bool EstVierge(ElementDevis e) => sources.TryGetValue(e, out var source) && source == 0;
+    public int ElementsCopies => sources.Count(x => x.Value != 0);
+    public int ElementsAjoutes => sources.Count(x => x.Value == 0 && !origineOrdre.Contains(x.Key));
+    // Nouveau devis : rien n'existe en base, aucune suppression à écrire
+    private IEnumerable<ElementDevis> Supprimes => Mode == ModeSaisie.Creation ? Enumerable.Empty<ElementDevis>() : origineOrdre.Where(x => !Devis.Elements.Contains(x));
+    public int ElementsSupprimes => Supprimes.Count();
     // Éléments renumérotés de 1 à n à l'enregistrement (SPSOR)
     public bool ElementsARenumeroter => Devis.Elements.Where((x, i) => x.Id != i + 1).Any();
 
     public int ModificationsElements =>
-        ElementsCopies + ElementsSupprimes
+        ElementsCopies + ElementsAjoutes + ElementsSupprimes
         + Devis.Elements.Count(x => DesignationModifiee(x) || TexteModifie(x)) + PrepresseFaconnage.Count(TexteModifie)
         + (TexteModifie(null) ? 1 : 0) + (FraisModifies ? 1 : 0);
 
@@ -1187,6 +1264,7 @@ internal sealed class SessionSaisieDevis
         catch (InvalidOperationException ex) { return (null, ex.Message); }
         dernierElement++;
         sources[c] = sources.TryGetValue(e, out var source) ? source : e.Id;
+        if (colonnesVierges.TryGetValue(e, out var colonnes)) colonnesVierges[c] = new(colonnes, StringComparer.OrdinalIgnoreCase);   // lot S5a
         origineElements[c] = EtatElement.De(c);
         foreach (var l in MoteurDevis.Lignes(c)) origineLignes[l] = EtatLigne.De(l);
         foreach (var r in c.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
@@ -1197,6 +1275,41 @@ internal sealed class SessionSaisieDevis
         Devis.Elements.Add(c);
         Recalculer();
         return (c, null);
+    }
+
+    // F6 de l'écran 4 de DEV100 (lot S5a) : élément vierge (SPAVDF) ajouté en fin de liste, sous le n° suivant (renuméroté
+    // à l'enregistrement) ; Erreur renseignée si refusé
+    public (ElementDevis? Element, string? Erreur) AjouterElement()
+    {
+        if (Devis.Elements.Count >= ElementsDevis.Maximum) return (null, $"{ElementsDevis.Maximum} éléments au plus, comme DEV100");
+        if (dernierElement >= ElementsDevis.Maximum)
+            return (null, "Plus de n° d'élément libre avant la renumérotation : enregistrez le devis, puis recommencez l'ajout");
+        if (Vierge(dernierElement + 1) is not { } e)
+            return (null, "Paramètres du type de produit non trouvés (AA0002) : pas d'élément vierge (46)");
+        dernierElement++;
+        origineElements[e] = EtatElement.De(e);
+        NoterOrigine(e);
+        Devis.Elements.Add(e);
+        Recalculer();
+        return (e, null);
+    }
+
+    // Élément vierge n° id : recopie de l'élément vierge du chargement (valeurs par défaut du type de produit), avec les
+    // zones de SPAVDF qui viennent de l'en-tête au moment de l'ajout (liasses par carnet, bandes CAROLL, imposition « 4 »)
+    private ElementDevis? Vierge(int id)
+    {
+        if (Charge.ElementVierge is not { } modele || Charge.DefautsTypeProduit is not { } tp) return null;
+        var e = ElementsDevis.Copier(modele, id);
+        e.Designation = "";
+        var a = CreationDevis.Ajout(Devis, tp);
+        e.ElementsIdentiques = a.Identiques;
+        if (a.LargeurTirage is { } largeur) e.formatTirage = new FormatBase(largeur, a.HauteurTirage ?? 0, FormatBase.UNITEMM);
+        if (a.Poses is { } poses) e.Poses = poses;
+        sources[e] = 0;
+        var colonnes = CreationDevis.Element(tp);
+        foreach (var (c, v) in CreationDevis.Colonnes(a)) colonnes[c] = v;
+        colonnesVierges[e] = colonnes;
+        return e;
     }
 
     // Option 3 de l'écran 4 de DEV100 : suppression de l'élément (toutes ses lignes) ; null si faite, sinon le message
@@ -1214,6 +1327,7 @@ internal sealed class SessionSaisieDevis
     private void Oublier(ElementDevis c)
     {
         origineElements.Remove(c);
+        colonnesVierges.Remove(c);
         origineStructures.Remove(c);
         origineDesignations.Remove(c);
         origineTextes.Remove(c);

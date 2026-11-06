@@ -18,6 +18,10 @@ public sealed record DevisCharge(Devis Devis, ValeursEnregistreesDevis Enregistr
     public DefautsEnteteClient DefautsClient { get; init; } = DefautsEnteteClient.Vide;
     // Frais annexes D50005 (par devis et version), lot S3c-3
     public IReadOnlyList<LigneFrais> FraisAnnexes { get; init; } = [];
+    // Lot S5a : valeurs par défaut du type de produit (AA0002) et élément vierge (SPAVDF, n° 0, hors du devis) recopié par
+    // « Ajouter un élément » ; null si le type de produit est introuvable
+    public DefautsTypeProduit? DefautsTypeProduit { get; init; }
+    public ElementDevis? ElementVierge { get; init; }
 
     public AdressesClient Adresses => AdressesDuClient ?? AdressesClient.Vide;
     public IReadOnlyList<LivraisonDevis> LignesLivraisonDevis => Livraisons ?? [];
