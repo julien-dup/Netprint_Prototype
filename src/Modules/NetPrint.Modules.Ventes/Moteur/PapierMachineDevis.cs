@@ -131,12 +131,13 @@ public static class PapierMachineDevis
         if (r.SousSortes.All(x => x.sorte.code != sorte)) return (null, $"Sorte de papier {sorte} inexistante (990)");
         if (r.GetSousSorte(sorte, sousSorte) is null) return (null, $"Sous-sorte {sorte} / {sousSorte} inexistante (1424)");
         if (grammage <= 0) return (null, "Grammage obligatoire (36)");
-        if (laize <= 0) return (null, "Laize du papier obligatoire");
+        // Lot S3c-7 : laize nulle = papier à rechercher par l'imposition (code 0, feuille ; SPRCPA)
+        var aRechercher = laize <= 0;
         var nouveau = actuel.SansPrix() with
         {
             Sorte = sorte, SousSorte = sousSorte, Grammage = grammage, Coloris = coloris.Trim().ToUpperInvariant(),
-            Bck = coloris.Trim() == "" ? "B" : "C", FeuilleOuBobine = hauteur > 0 ? "F" : "B",
-            CodePapier = EtatPapier.NonCode, Laize = laize, Hauteur = hauteur,
+            Bck = coloris.Trim() == "" ? "B" : "C", FeuilleOuBobine = aRechercher || hauteur > 0 ? "F" : "B",
+            CodePapier = aRechercher ? 0 : EtatPapier.NonCode, Laize = aRechercher ? 0 : laize, Hauteur = aRechercher ? 0 : hauteur,
         };
         if (provenance.Trim() != "C") nouveau = nouveau with { PrixAchat = prix, UniteAchat = unite.Trim().ToUpperInvariant() };
         return (nouveau, null);

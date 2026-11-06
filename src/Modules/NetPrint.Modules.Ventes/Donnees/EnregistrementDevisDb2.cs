@@ -41,7 +41,12 @@ internal sealed record EcritureElement(
     public EtatPapier? Papier { get; init; }   // lot S3c-1 : zones papier, écrites si le papier a changé
     public string? Machine { get; init; }      // lot S3c-1 : DDSECT, écrite si la machine a changé
     public string? Designation { get; init; }  // lot S3c-3 : DDDESI, écrite si saisie ou pour une copie
+    public EcritureImposition? Imposition { get; init; }   // lot S3c-7 : zones de l'imposition, écrites si changées
 }
+
+// Lot S3c-7 : zones de l'imposition (DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR)
+internal sealed record EcritureImposition(int PosesLargeur, int PosesHauteur, string Sens, string TypeBascule, int NbFeuilles,
+    decimal LargeurOuvert, decimal HauteurOuvert, int BordFeuille, int PrisePince, int FinPression);
 
 // Lot S3c-3 : élément copié (Element = n° en mémoire, Source = n° de l'élément enregistré recopié)
 internal sealed record ElementCopie(int Element, int Source);
@@ -396,6 +401,15 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      pa.CodePapier, pa.Laize, pa.Hauteur, (int)pa.Epaisseur, Zone(pa.UniteEpaisseur, 3), pa.Fournisseur, Zone(pa.UniteAchat, 2),
                      pa.DateAchat, pa.PrixAchat, Zone(pa.Conditionnement, 1), pa.ConditionnementNumerique, Zone(pa.Commentaire, 25),
                      Zone(pa.Stocke, 1), .. devis, e.Element], ct))
+                return false;
+            // Lot S3c-7 : imposition
+            if (e.Imposition is { } im && !await ExecuterAsync(cnx, tx, $"""
+                    UPDATE {b}.D60001 SET DDPOSL = ?, DDPOSH = ?, DDLOUH = ?, DDTYBA = ?, DDNBFT = ?, DDLRFO = ?, DDHAFO = ?,
+                           DDBOFL = ?, DDPRPI = ?, DDFIPR = ?
+                    WHERE {CleDevisSql} AND RELMT = ?
+                    """,
+                    [im.PosesLargeur, im.PosesHauteur, Zone(im.Sens, 1), Zone(im.TypeBascule, 1), im.NbFeuilles, im.LargeurOuvert,
+                     im.HauteurOuvert, im.BordFeuille, im.PrisePince, im.FinPression, .. devis, e.Element], ct))
                 return false;
             if (e.Designation is { } designation && !await ExecuterAsync(cnx, tx,
                     $"UPDATE {b}.D60001 SET DDDESI = ? WHERE {CleDevisSql} AND RELMT = ?", [Zone(designation, 25), .. devis, e.Element], ct))
