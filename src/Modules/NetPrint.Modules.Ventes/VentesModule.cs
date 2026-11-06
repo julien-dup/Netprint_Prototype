@@ -27,7 +27,8 @@ public static class VentesModule
             Nom: "Devis",
             Url: "/ventes/devis",
             Icone: "📄",
-            Ordre: 2,
+            Ordre: 1,
+            Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Devis : consultation, saisie (modification, nouvelle version, copie) et contrôle du calcul. À venir : création, offres, ARC, proformas."));
 
@@ -54,6 +55,7 @@ public static class VentesModule
             Url: "/ventes/commandes",
             Icone: "🧾",
             Ordre: 2,
+            Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Commandes de négoce et de produit fini : recherche, lignes, livraisons. À venir : saisie, ARC."));
         services.AddScoped<IConsultationCommandes, ConsultationCommandesService>();

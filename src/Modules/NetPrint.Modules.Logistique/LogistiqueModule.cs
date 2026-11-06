@@ -21,7 +21,8 @@ public static class LogistiqueModule
             Nom: "Bons de livraison",
             Url: "/logistique/bl",
             Icone: "🚚",
-            Ordre: 4,
+            Ordre: 6,
+            Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "Bons de livraison : consultation, saisie, BL divers, édition, envoi, retours de marchandises."));
 
@@ -30,7 +31,8 @@ public static class LogistiqueModule
             Nom: "Livraisons à effectuer",
             Url: "/logistique/livraisons",
             Icone: "📦",
-            Ordre: 5,
+            Ordre: 3,
+            Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "Lignes de commande à livrer sur une période : stock, en-cours, OPR, pré-BL ; création du BL et fiche de préparation."));
 
@@ -39,7 +41,8 @@ public static class LogistiqueModule
             Nom: "Ordres de préparation",
             Url: "/logistique/opr",
             Icone: "🧺",
-            Ordre: 6,
+            Ordre: 4,
+            Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "OPR : lignes de commande à préparer regroupées par client, adresse, date et transporteur ; création, ajout, modification."));
 
@@ -48,7 +51,8 @@ public static class LogistiqueModule
             Nom: "Pré-BL palettes",
             Url: "/logistique/prebl",
             Icone: "🏷",
-            Ordre: 7,
+            Ordre: 5,
+            Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "Pré-BL des palettes code-barre : lignes, lots, palettes et leur pointage sur les terminaux, transformation en BL."));
 

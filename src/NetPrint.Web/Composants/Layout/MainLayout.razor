@@ -5,6 +5,7 @@
 @inject IEnumerable<DescriptionModule> Modules
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
+@inject ModulesOuverts ModulesOuverts
 
 <div class="ecran">
     <header class="barre-appli">
@@ -30,9 +31,13 @@
                     <div class="fond-menu" @onclick="() => menuOuvert = false"></div>
                     <ul class="menu-contextuel menu-deroulant a-droite">
                         <li @onclick='() => Aller("")'>🏠 Accueil</li>
-                        @foreach (var m in Modules.OrderBy(m => m.Ordre))
+                        @foreach (var groupe in groupesMenu)
                         {
-                            <li @onclick="() => Aller(m.Url)">@m.Icone @m.Nom</li>
+                            <li class="titre-groupe">@groupe.Domaine</li>
+                            @foreach (var m in groupe.Modules)
+                            {
+                                <li class="dans-groupe" @onclick="() => Aller(m.Url)">@m.Icone @m.Nom</li>
+                            }
                         }
                         <li class="separateur"></li>
                         <li @onclick="OuvrirParametres">⚙ Paramètres (société, comptes)</li>
@@ -48,7 +53,49 @@
         </div>
     </header>
 
-    @Body
+    @* Bandeau « Modules ouverts » (lot Portail-a) : modules ouverts dans la session, dernière adresse de chacun *@
+    <div class="ecran-corps">
+        <nav class="bandeau-modules @(ModulesOuverts.Replie ? "replie" : "")">
+            <button class="bandeau-bascule" title="@TitreBascule" @onclick="BasculerBandeau">@(ModulesOuverts.Replie ? "»" : "«")</button>
+            @* Accueil : entrée permanente, en tête, sans « × » *@
+            <div class="bandeau-entree bandeau-accueil @(SurAccueil ? "actif" : "")" title="Accueil">
+                <a href="" class="bandeau-lien">
+                    <span class="bandeau-icone">🏠</span>
+                    @if (!ModulesOuverts.Replie)
+                    {
+                        <span class="bandeau-nom">Accueil</span>
+                    }
+                </a>
+            </div>
+            @if (!ModulesOuverts.Replie)
+            {
+                <div class="bandeau-titre">Modules ouverts</div>
+                @if (ModulesOuverts.Liste.Count == 0)
+                {
+                    <p class="bandeau-vide">Les modules ouverts viendront ici.</p>
+                }
+            }
+            @foreach (var ouvert in ModulesOuverts.Liste)
+            {
+                <div class="bandeau-entree @(ouvert.Module.Code == moduleCourant?.Code ? "actif" : "")" title="@ouvert.Module.Nom">
+                    <a href="@ouvert.Adresse" class="bandeau-lien">
+                        <span class="bandeau-icone">@ouvert.Module.Icone</span>
+                        @if (!ModulesOuverts.Replie)
+                        {
+                            <span class="bandeau-nom">@ouvert.Module.Nom</span>
+                        }
+                    </a>
+                    @if (!ModulesOuverts.Replie)
+                    {
+                        <button class="bandeau-fermer" title="Retirer du bandeau" @onclick="() => ModulesOuverts.Fermer(ouvert.Module.Code)">×</button>
+                    }
+                </div>
+            }
+        </nav>
+        <div class="ecran-principal">
+            @Body
+        </div>
+    </div>
 </div>
 
 <ZoneChoix />
@@ -67,19 +114,25 @@
 
     private UtilisateurConnecte utilisateur = UtilisateurConnecte.Anonyme;
     private DescriptionModule? moduleCourant;
+    private IReadOnlyList<GroupeModules> groupesMenu = [];
     private bool menuOuvert;
 
     protected override async Task OnInitializedAsync()
     {
         utilisateur = await UtilisateurCourant.LireAsync();
+        groupesMenu = DomainesModule.Regrouper(Modules);
         Navigation.LocationChanged += Changement;
         TrouverModule();
     }
 
     private void Changement(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
-        TrouverModule();
-        _ = InvokeAsync(StateHasChanged);
+        // Sur le fil du composant : TrouverModule met aussi à jour le bandeau des modules ouverts
+        _ = InvokeAsync(() =>
+        {
+            TrouverModule();
+            StateHasChanged();
+        });
     }
 
     // Module de l'adresse courante : l'entrée dont l'URL complète préfixe l'adresse (un module peut en déclarer
@@ -91,7 +144,14 @@
             chemin.Equals(url, StringComparison.OrdinalIgnoreCase) || chemin.StartsWith(url + "/", StringComparison.OrdinalIgnoreCase);
         moduleCourant = Modules.Where(m => Prefixe(chemin, "/" + m.Url.Trim('/'))).MaxBy(m => m.Url.Length)
             ?? Modules.FirstOrDefault(m => Prefixe(chemin, "/" + m.Url.Trim('/').Split('/')[0]));
+        if (moduleCourant is not null) ModulesOuverts.Ouvrir(moduleCourant, Navigation.ToBaseRelativePath(Navigation.Uri));
     }
+
+    private bool SurAccueil => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Length == 0;
+
+    private string TitreBascule => ModulesOuverts.Replie ? "Déplier le bandeau des modules ouverts" : "Replier le bandeau (icônes seules)";
+
+    private void BasculerBandeau() => ModulesOuverts.Replie = !ModulesOuverts.Replie;
 
     private void Aller(string url)
     {

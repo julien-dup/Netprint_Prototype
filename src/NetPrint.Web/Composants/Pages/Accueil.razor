@@ -1,5 +1,6 @@
 @page "/"
-@* Accueil : une tuile par module branché, puis une par application web externe (sous-application IIS, ex. GestionOutils,
+@* Accueil (lot Portail-a) : les cartes des modules en bandes par domaine (Ventes, Logistique, Facturation : DomainesModule),
+   puis une bande « Autres applications » : une carte par application web externe (sous-application IIS, ex. GestionOutils,
    section « ApplicationsExternes » de la configuration). Plus tard : page « ma journée » par rôle (cadrage, refonte UX).
    ?retour=<adresse> : une application externe sans session renvoie ici (ex-Portail NetPrint) ; une fois connecté,
    l'utilisateur y retourne. *@
@@ -15,29 +16,43 @@
     <div class="accueil">
         <h1 class="titre-accueil">Bonjour @utilisateur.Profil</h1>
         <p class="aide">Société @utilisateur.Societe · @utilisateur.NomSociete</p>
-        <div class="tuiles">
-            @foreach (var m in Modules.OrderBy(m => m.Ordre))
-            {
-                <a href="@m.Url" class="tuile">
-                    <span class="tuile-icone">@m.Icone</span>
-                    <span>
-                        <span class="tuile-titre">@m.Nom</span>
-                        <span class="tuile-texte">@m.Description</span>
-                    </span>
-                </a>
-            }
-            @foreach (var a in applicationsExternes)
-            {
-                @* Chargement complet de la page : ce n'est pas un écran Blazor (target="_top" évite l'interception du routeur) *@
-                <a href="@a.Url" class="tuile" target="_top" data-enhance-nav="false">
-                    <span class="tuile-icone">@a.Icone</span>
-                    <span>
-                        <span class="tuile-titre">@a.Nom</span>
-                        <span class="tuile-texte">@a.Description</span>
-                    </span>
-                </a>
-            }
-        </div>
+        @foreach (var groupe in Groupes)
+        {
+            <section class="bande-accueil">
+                <h2 class="titre-bande">@groupe.Domaine</h2>
+                <div class="tuiles">
+                    @foreach (var m in groupe.Modules)
+                    {
+                        <a href="@m.Url" class="tuile">
+                            <span class="tuile-icone">@m.Icone</span>
+                            <span>
+                                <span class="tuile-titre">@m.Nom</span>
+                                <span class="tuile-texte">@m.Description</span>
+                            </span>
+                        </a>
+                    }
+                </div>
+            </section>
+        }
+        @if (applicationsExternes.Count > 0)
+        {
+            <section class="bande-accueil">
+                <h2 class="titre-bande">Autres applications</h2>
+                <div class="tuiles">
+                    @foreach (var appli in applicationsExternes)
+                    {
+                        @* Chargement complet de la page : ce n'est pas un écran Blazor (target="_top" évite l'interception du routeur) *@
+                        <a href="@appli.Url" class="tuile" target="_top" data-enhance-nav="false">
+                            <span class="tuile-icone">@appli.Icone</span>
+                            <span>
+                                <span class="tuile-titre">@appli.Nom</span>
+                                <span class="tuile-texte">@appli.Description</span>
+                            </span>
+                        </a>
+                    }
+                </div>
+            </section>
+        }
     </div>
 </div>
 
@@ -46,6 +61,8 @@
 
     private UtilisateurConnecte utilisateur = UtilisateurConnecte.Anonyme;
     private List<ApplicationExterne> applicationsExternes = [];
+    private IReadOnlyList<GroupeModules> Groupes => groupes ??= DomainesModule.Regrouper(Modules);
+    private IReadOnlyList<GroupeModules>? groupes;
 
     protected override async Task OnInitializedAsync()
     {
