@@ -30,3 +30,5 @@
 .grille-dispo tr.ligne-demande td.col-ref { padding-left: 24px; }
 .grille-dispo tr.ligne-soldee td { color: var(--texte-3); }
 .grille-dispo .prix { font-style: italic; }
+.grille-dispo .col-actions { width: 96px; text-align: right; }
+.grille-dispo .col-actions .bouton-icone { min-height: 24px; min-width: 24px; padding: 1px 4px; }

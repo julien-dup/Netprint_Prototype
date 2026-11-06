@@ -137,6 +137,24 @@ public class DisponibiliteArticlesTests
     }
 
     [Fact]
+    public void Appel_rattache_a_une_ligne_d_origine()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art, [Of(100, 500, 0, 0)], [],
+            [Appel(500, 2, 100, 0, 20261201) with { LigneOrigine = 1 }, Appel(500, 3, 100, 0, 20261202),
+             Appel(500, 1, 1_000, 0, 20261101, statut: "3")])!;
+        Assert.Equal([true, false, false], a.Ofs[0].Lignes.Select(l => l.EstAppel));
+        Assert.True(a.Ofs[0].Lignes[2].ALaDemande);
+    }
+
+    [Fact]
+    public void Commande_soldee_ou_sous_traitee_non_modifiable()
+    {
+        var a = DisponibiliteArticlesService.ComposerArticle(Art, [], [],
+            [Appel(600, 1, 100, 0, 20261201) with { CommandeModifiable = false }, Appel(601, 1, 100, 0, 20261201)])!;
+        Assert.Equal([false, true], a.NonAffectees.Select(l => l.CommandeModifiable));
+    }
+
+    [Fact]
     public void Commande_servie_par_deux_OF_rattachee_au_premier()
     {
         var a = DisponibiliteArticlesService.ComposerArticle(Art,

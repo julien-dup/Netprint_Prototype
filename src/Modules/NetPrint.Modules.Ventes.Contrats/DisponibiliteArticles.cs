@@ -30,8 +30,10 @@ public sealed class CriteresDisponibilite
     public CriteresDisponibilite Copier() => (CriteresDisponibilite)MemberwiseClone();
 }
 
+// PeutModifier : droit de modification des commandes (PRT000P1 DOS500C) ; chaque ligne dit en plus si sa commande l'est
 public sealed record ResultatDisponibilite(
-    int CompteGeneral, int CompteClient, string NomClient, IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque);
+    int CompteGeneral, int CompteClient, string NomClient, IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque,
+    bool PeutModifier);
 
 public sealed record DisponibiliteArticle(
     string Article, string Indice, string Designation, string ReferenceImprimee, int Produit,
@@ -58,7 +60,10 @@ public sealed record OfDisponibilite(
 }
 
 public sealed record LigneDisponibilite(
-    CleCommande Commande, string ReferenceCommandeClient, int NumeroLigne, bool ALaDemande, bool Soldee,
+    // EstAppel : ligne rattachée à une ligne d'origine « à la demande » (modifiable et supprimable depuis l'écran)
+    // CommandeModifiable : commande ni soldée ni sous-traitée (CCTAGS, CCOP11)
+    CleCommande Commande, string ReferenceCommandeClient, int NumeroLigne, bool ALaDemande, bool EstAppel, bool Soldee,
+    bool CommandeModifiable,
     string NumeroAppel, DateOnly? DateAppel, DateOnly? DateLivraison, DateOnly? DateConfirmee,
     long Quantite, long Livree, long Reste, long MaxiLivrable, int Opr,
     decimal Prix, string Unite, bool Gratuite, bool PrixADefinir,

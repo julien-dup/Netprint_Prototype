@@ -52,7 +52,9 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
 
         var brut = await donnees.LireAsync(u.Societe, c, ct);
         var (articles, tronque) = Composer(brut);
-        return new(gen, cli, client.Nom, articles, tronque);
+        var droits = ConsultationCommandesService.Droits(
+            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
+        return new(gen, cli, client.Nom, articles, tronque, droits.Modifier);
     }
 
     private static CriteresDisponibilite Normaliser(CriteresDisponibilite criteres)
@@ -199,7 +201,8 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
     }
 
     private static LigneDisponibilite Ligne(LigneDispoBrute l, long? stockApres) => new(
-        new CleCommande(l.Commande, l.Cle), l.ReferenceCommandeClient, l.NumeroLigne, l.Statut == "3", l.Soldee, l.NumeroAppel,
+        new CleCommande(l.Commande, l.Cle), l.ReferenceCommandeClient, l.NumeroLigne, l.Statut == "3",
+        l.Statut == "1" && l.LigneOrigine != 0, l.Soldee, l.CommandeModifiable, l.NumeroAppel,
         BaseDb2.DateAAAAMMJJ(l.DateAppel), BaseDb2.DateAAAAMMJJ(l.DateSaisie != 0 ? l.DateSaisie : l.DateConfirmee),
         l.DateSaisie != 0 && l.DateConfirmee != 0 && l.DateConfirmee != l.DateSaisie ? BaseDb2.DateAAAAMMJJ(l.DateConfirmee) : null,
         l.Quantite, l.Livree, l.Statut == "3" ? 0 : Reste(l), l.MaxiLivrable, l.Opr, l.Prix, l.Unite, l.Gratuite, l.PrixADefinir,

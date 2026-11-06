@@ -1,16 +1,26 @@
 @page "/ventes/disponibilite"
 @* =====================================================================
    Disponibilité article — reprise du navigateur logistique (FEN_NavigateurLogistique, présentation « commande ouverte »),
-   en lecture seule pour l'instant. Pour un client : article par article, totaux, OF (stock du lot, en-cours), lignes de
-   commande et appels qu'ils servent, lignes non affectées à un OF.
-   Prochaines étapes : mouvements, marques, BAG, commentaires ; analyses ; saisie des appels ; commande fermée.
+   Pour un client : article par article, totaux, OF (stock du lot, en-cours), lignes de commande et appels qu'ils servent,
+   lignes non affectées à un OF. Actions sur les appels par le moteur des appels (canal Navigateur) : nouvel appel sur une
+   ligne « à la demande », modification, solde, suppression ; contrôles (commande soldée ou sous-traitée, appel EDI,
+   ligne livrée ou facturée) faits par le moteur, comme dans la fiche commande.
+   Prochaines étapes : mouvements, marques, BAG, commentaires ; analyses ; commande fermée.
    ===================================================================== *@
+@using NetPrint.Modules.Ventes.Ecrans.Commandes
 @inject IDisponibiliteArticles Disponibilite
+@inject ISaisieCommandes Saisie
+@inject ISaisieLignesCommande Lignes
+@inject IAppelsLivraison Appels
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
 <PageTitle>Disponibilité articles · NetPrint</PageTitle>
-<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/disponibilite.css" /></HeadContent>
+@* commandes.css : fenêtre de saisie d'une ligne ou d'un appel, partagée avec la fiche commande *@
+<HeadContent>
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" />
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/disponibilite.css" />
+</HeadContent>
 
 <form class="panneau-criteres" @onsubmit="RechercherAsync">
     <div class="champ">
@@ -85,13 +95,14 @@
                         <th class="nombre" title="Stock du lot (OF), stock restant après l'appel (ligne)">Stock</th>
                         <th class="nombre" title="Stock et en-cours − reste à livrer ; négatif = besoin">Dispo / besoin</th>
                         <th class="nombre">Prix</th>
+                        <th class="col-actions"></th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var a in res.Articles)
                     {
                         <tr class="ligne-article">
-                            <td colspan="12">
+                            <td colspan="13">
                                 <span class="code-article">@a.Article@(a.Indice != "" ? $" · {a.Indice}" : "")</span>
                                 <span class="designation-article">@a.Designation</span>
                                 @if (a.ReferenceImprimee != "") { <span class="discret">réf. @a.ReferenceImprimee</span> }
@@ -113,7 +124,7 @@
                             <td class="nombre @(a.Totaux.Disponible < 0 ? "besoin" : "dispo")">
                                 <span class="libelle-dispo">@(a.Totaux.Disponible < 0 ? "Besoin" : "Dispo")</span> @Qte(a.Totaux.Disponible)
                             </td>
-                            <td></td>
+                            <td colspan="2"></td>
                         </tr>
                         @foreach (var of in a.Ofs)
                         {
@@ -133,11 +144,11 @@
                                 <td class="nombre">@Vide(of.EnCours)</td>
                                 <td class="nombre">@Vide(of.Stock)</td>
                                 <td class="nombre @(of.Disponible < 0 ? "besoin" : "")">@Vide(of.Disponible)</td>
-                                <td></td>
+                                <td colspan="2"></td>
                             </tr>
                             @foreach (var l in of.Lignes)
                             {
-                                @Ligne(l)
+                                @Ligne(a, l)
                             }
                         }
                         @if (a.NonAffectees.Count > 0)
@@ -145,11 +156,11 @@
                             <tr class="ligne-of ligne-na">
                                 <td class="col-ref" colspan="7"><span class="code-of">Sans OF</span> <span class="discret">lignes servies par aucun OF de l'article</span></td>
                                 <td class="nombre">@Vide(a.NonAffectees.Sum(l => l.Reste))</td>
-                                <td colspan="4"></td>
+                                <td colspan="5"></td>
                             </tr>
                             @foreach (var l in a.NonAffectees)
                             {
-                                @Ligne(l)
+                                @Ligne(a, l)
                             }
                         }
                     }
@@ -158,6 +169,13 @@
         </div>
     }
 </div>
+
+@if (ligneOuverte is { } saisie)
+{
+    <FenetreLigne Commande="saisie.Commande" NumeroLigne="saisie.Numero" LigneOrigine="saisie.Origine" CodesVente="codesVente" Unites="unites"
+                  ClientArticles="@(resultat is { } r2 ? $"{r2.CompteGeneral} {r2.CompteClient}" : null)" Canal="CanalAppel.Navigateur"
+                  OnFermer="FermerLigneAsync" />
+}
 
 @code {
     private CriteresDisponibilite C = new();
@@ -172,6 +190,7 @@
             resultat = await Disponibilite.RechercherAsync(C);
             C.CompteGeneral = resultat.CompteGeneral;
             C.CompteClient = resultat.CompteClient;
+            criteresAffiches = C.Copier();
         }
         catch (RegleMetierException ex)
         {
@@ -191,6 +210,92 @@
     {
         C = new();
         resultat = null;
+        criteresAffiches = null;
+    }
+
+    // ------------------------------------------------------------------
+    // Actions sur les appels (moteur IAppelsLivraison, canal Navigateur) ; la grille est relue après chaque action
+    // ------------------------------------------------------------------
+    private CriteresDisponibilite? criteresAffiches;
+    private (DisponibiliteArticle Article, CleCommande Commande, int Numero, int Origine)? ligneOuverte;
+    private IReadOnlyList<CodeLibelle> codesVente = [], unites = [];
+
+    private async Task OuvrirAsync(DisponibiliteArticle a, CleCommande commande, int numero, int origine)
+    {
+        if (codesVente.Count == 0)
+        {
+            try { var contexte = await Saisie.LireContexteAsync(); (codesVente, unites) = (contexte.CodesVente, contexte.Unites); }
+            catch (Exception ex) { Notifications.Erreur($"Lecture des codes vente impossible : {ex.Message}"); return; }
+        }
+        ligneOuverte = (a, commande, numero, origine);
+    }
+
+    private async Task FermerLigneAsync(int? numero)
+    {
+        var article = ligneOuverte?.Article;
+        ligneOuverte = null;
+        if (numero is not null && article is not null) await RelireAsync(article);
+    }
+
+    private Task SolderAsync(DisponibiliteArticle a, LigneDisponibilite l) =>
+        ActionAsync(a, $"Solder la ligne {l.NumeroLigne} de la commande {l.Commande.Libelle}{NumeroAppel(l)} ?", "Solder la ligne",
+            () => Lignes.SolderAsync(l.Commande, l.NumeroLigne), $"Ligne {l.NumeroLigne} de la commande {l.Commande.Libelle} soldée.");
+
+    private Task SupprimerAsync(DisponibiliteArticle a, LigneDisponibilite l) =>
+        ActionAsync(a, $"Supprimer l'appel de la ligne {l.NumeroLigne} de la commande {l.Commande.Libelle}{NumeroAppel(l)} ?",
+            "Supprimer l'appel", () => Appels.SupprimerAsync(l.Commande, l.NumeroLigne, CanalAppel.Navigateur),
+            $"Appel de la ligne {l.NumeroLigne} de la commande {l.Commande.Libelle} supprimé.");
+
+    private static string NumeroAppel(LigneDisponibilite l) => l.NumeroAppel != "" ? $" (n° d'appel {l.NumeroAppel})" : "";
+
+    private async Task ActionAsync(DisponibiliteArticle a, string question, string titre, Func<Task> action, string succes)
+    {
+        if (!await Dialogues.ConfirmerAsync(question, titre, "Confirmer")) return;
+        try
+        {
+            await action();
+            Notifications.Succes(succes);
+            await RelireAsync(a);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"{titre} impossible : {ex.Message}");
+        }
+    }
+
+    // Après une action : relecture du seul article touché, pour le client affiché ; il disparaît s'il n'a plus ni OF retenu
+    // ni ligne ouverte
+    private async Task RelireAsync(DisponibiliteArticle a)
+    {
+        if (criteresAffiches is null || resultat is null) return;
+        chargement = true;
+        try
+        {
+            var c = new CriteresDisponibilite
+            {
+                CompteGeneral = resultat.CompteGeneral, CompteClient = resultat.CompteClient, Article = a.Article, Archive = criteresAffiches.Archive,
+            };
+            var relu = await Disponibilite.RechercherAsync(c);
+            var articles = resultat.Articles.SelectMany(x => x.Article == a.Article && x.Indice == a.Indice
+                ? relu.Articles.Where(r => r.Indice == a.Indice) : [x]).ToList();
+            resultat = resultat with { Articles = articles };
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Relecture impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
     }
 
     private void ChoisirClient(LigneChoix l)
@@ -200,7 +305,7 @@
     }
 
     // Ligne de commande : appel (reste à livrer, stock restant) ou ligne « à la demande » (quantité du contrat, maxi)
-    private RenderFragment Ligne(LigneDisponibilite l) => __builder =>
+    private RenderFragment Ligne(DisponibiliteArticle a, LigneDisponibilite l) => __builder =>
     {
         <tr class="@(l.ALaDemande ? "ligne-demande" : "ligne-appel") @(l.Soldee ? "ligne-soldee" : "")">
             <td class="col-ref">
@@ -220,6 +325,26 @@
             <td class="nombre @(l.StockApres < 0 ? "besoin" : "")">@(l.StockApres is { } s ? Qte(s) : "")</td>
             <td></td>
             <td class="nombre prix">@Prix(l)</td>
+            <td class="col-actions">
+                @if (resultat is { PeutModifier: true } && l.CommandeModifiable)
+                {
+                    @* Une origine soldée accepte un nouvel appel (elle est remise en cours s'il reste à appeler), comme NEG520 DE *@
+                    @if (l.ALaDemande)
+                    {
+                        <button type="button" class="bouton-icone" title="Nouvel appel de livraison sur cette ligne"
+                                @onclick="() => OuvrirAsync(a, l.Commande, 0, l.NumeroLigne)">📦</button>
+                    }
+                    else if (!l.Soldee)
+                    {
+                        <button type="button" class="bouton-icone" title="Modifier la ligne" @onclick="() => OuvrirAsync(a, l.Commande, l.NumeroLigne, 0)">✏️</button>
+                        <button type="button" class="bouton-icone" title="Solder la ligne" @onclick="() => SolderAsync(a, l)">✔</button>
+                    }
+                    @if (!l.Soldee && l.EstAppel && l.Livree == 0)
+                    {
+                        <button type="button" class="bouton-icone bouton-danger-discret" title="Supprimer l'appel" @onclick="() => SupprimerAsync(a, l)">🗑</button>
+                    }
+                }
+            </td>
         </tr>
     };
 

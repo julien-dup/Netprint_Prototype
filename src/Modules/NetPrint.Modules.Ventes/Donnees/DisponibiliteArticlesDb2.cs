@@ -39,7 +39,8 @@ internal sealed record LigneDispoBrute(
     string Article, string Indice, int Commande, string Cle, int NumeroLigne, string Statut, bool Soldee,
     // DNDATB = date saisie, DNDLIV = date confirmée ou, à défaut, date saisie (MAJ520) ; lignes anciennes : DNDLIV seule
     long Quantite, long Livree, long MaxiLivrable, string NumeroAppel, int DateAppel, int DateSaisie, int DateConfirmee,
-    decimal Prix, string Unite, bool Gratuite, bool PrixADefinir, int Opr, string ReferenceCommandeClient);
+    decimal Prix, string Unite, bool Gratuite, bool PrixADefinir, int Opr, string ReferenceCommandeClient, int LigneOrigine = 0,
+    bool CommandeModifiable = true);
 
 // =====================================================================
 // Reprise de P_NAV1C (navigateur logistique, commande ouverte) en requêtes paramétrées, sans tables QTEMP.
@@ -158,7 +159,9 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
                    N.DNDTAC, N.DNDATB, N.DNDLIV, N.DNPUS, N.DNUV, N.DNOPT2, N.DNOPT5,
                    (SELECT MIN(P.ODNUM) FROM {b}.OPR015 P WHERE P.RSOC = N.RSOC AND P.ODNCDE = N.RDOSS AND P.ODNCLE = N.DNDCLE
                       AND P.ODDLIG = N.DNNLIG AND P.ODLIVR <> 'O'),
-                   COALESCE((SELECT MAX(C.CCREFC) FROM {b}.AB001 C WHERE C.RSOC = N.RSOC AND C.RDOSS = N.RDOSS AND C.CCDCLE = N.DNDCLE), '')
+                   COALESCE((SELECT MAX(C.CCREFC) FROM {b}.AB001 C WHERE C.RSOC = N.RSOC AND C.RDOSS = N.RDOSS AND C.CCDCLE = N.DNDCLE), ''), N.DNLORI,
+                   (SELECT MAX(CASE WHEN M.CCOP11 = 'O' OR M.CCTAGS <> '' THEN 1 ELSE 0 END) FROM {b}.AB001 M
+                      WHERE M.RSOC = N.RSOC AND M.RDOSS = N.RDOSS AND M.CCDCLE = N.DNDCLE)
             FROM {b}.NEG100 N
             JOIN ART A ON A.AARTIC = N.DNART AND A.AINDIC = N.DNIND
             WHERE N.RSOC = ? AND ((N.DNSOLD <> 'O' AND N.DNQTEC > N.DNQTEL) OR N.DNSTAT = '3')
@@ -168,7 +171,8 @@ internal sealed class DisponibiliteArticlesDb2(IConfiguration config) : ISourceD
             while (await rd.ReadAsync(ct))
                 lignes.Add(new(rd.Texte(0), rd.Texte(1), rd.Entier(2), rd.Texte(3), rd.Entier(4), rd.Texte(5), rd.Texte(6) == "O",
                     (long)rd.Nombre(7), (long)rd.Nombre(8), (long)rd.Nombre(9), rd.Texte(10), rd.Entier(11), rd.Entier(12),
-                    rd.Entier(13), rd.Nombre(14), rd.Texte(15), rd.Texte(16) == "O", rd.Texte(17) == "O", rd.Entier(18), rd.Texte(19)));
+                    rd.Entier(13), rd.Nombre(14), rd.Texte(15), rd.Texte(16) == "O", rd.Texte(17) == "O", rd.Entier(18), rd.Texte(19),
+                    rd.Entier(20), rd.Entier(21) == 0));
 
         return new(articles, ofs, lots, lignes);
     }
