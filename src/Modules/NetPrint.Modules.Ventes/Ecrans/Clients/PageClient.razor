@@ -1,0 +1,130 @@
+@page "/ventes/clients/{CompteGeneral:int}/{CompteClient:int}"
+@* =====================================================================
+   Fiche d'un client — reprise de FEN_SaisieClient (ConsultationClients), en lecture seule.
+   Onglet Identité : tiers du Noyau (identité, conditions, rattachements, facturation, dates).
+   Prochaines étapes : onglets commerciaux (encours, CA sur 3 ans, commandes, BL, factures), contacts, adresses.
+   ===================================================================== *@
+@using NetPrint.Noyau.Tiers
+@inject ITiers Tiers
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+
+<PageTitle>@(fiche?.Nom ?? "Client") · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/clients.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("ventes/clients")' title="Retour à la liste des clients">← Liste des clients</button>
+    <span class="espace"></span>
+</fieldset>
+
+<div class="contenu contenu-detail fiche-client">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement du client…</span></p>
+    }
+    else if (erreur)
+    {
+        <div class="carte carte-message"><p>Le client @CompteGeneral @CompteClient n'a pas pu être lu.</p></div>
+    }
+    else if (fiche is not { } f)
+    {
+        <div class="carte carte-message">
+            <p>Le client @CompteGeneral @CompteClient n'existe pas ou ne vous est pas accessible.</p>
+        </div>
+    }
+    else
+    {
+        <section class="entete-client">
+            <div class="titre-panneau">
+                <span class="sur-titre">Client</span>
+                <span class="code-titre">@f.CompteGeneral @f.CompteClient</span>
+                <span class="nom-client-fiche">@f.Nom</span>
+                @if (f.Cloture) { <span class="badge badge-alerte">Clôturé@(f.Fermeture is { } d ? $" le {d:dd/MM/yyyy}" : "")</span> }
+                @if (f.Qualite != "") { <span class="badge badge-alerte" title="Qualité client (CQUACL)">@LibellesTiers.Qualite(f.Qualite)</span> }
+                @if (f.TypeCommande != "") { <span class="badge">@LibellesTiers.TypeCommande(f.TypeCommande)</span> }
+            </div>
+        </section>
+
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Identité</h3>
+                @Info("Mot directeur", f.MotDirecteur)
+                @Info("Forme juridique", f.FormeJuridique)
+                @Info("Adresse", string.Join("\n", new[] { f.Rue1, f.Rue2, $"{f.CodePostal} {f.Ville}".Trim() }.Where(x => x != "")))
+                @Info("Pays", f.Pays.ToString())
+                @Info("Département", f.Departement.ToString())
+                @Info("Téléphone", f.Telephone)
+                @Info("Télécopie", f.Telecopie)
+                @Info("E-mail", f.Email)
+                @Info("SIREN / SIRET", f.Siren == "" ? "" : $"{f.Siren} {f.Siret}".Trim())
+                @Info("APE", f.Ape)
+            </div>
+            <div class="carte">
+                <h3>Règlement</h3>
+                @Info("Mode", f.ModeReglement.ToString())
+                @Info("Délai", f.DelaiReglement == 0 ? "" : $"{f.DelaiReglement} jours")
+                @Info("Jour", f.JourReglement == 0 ? "" : $"le {f.JourReglement}")
+                @Info("Arrêté", f.Arrete == 0 ? "" : $"le {f.Arrete}")
+                @Info("TVA", f.RegimeTva switch { "F" => "France", "E" => "Export", "S" => "Suspendue", var x => x })
+                @Info("Monnaie", f.Monnaie)
+            </div>
+            <div class="carte">
+                <h3>Rattachements</h3>
+                @Info("Représentant", f.Representant.ToString())
+                @Info("Commission", f.TauxCommission == 0 ? "" : $"{f.TauxCommission:0.##} %")
+                @Info("Fabricant", f.Fabricant)
+                @Info("Code stat. 1", f.Stat1.ToString())
+                @Info("Code stat. 2", f.Stat2.ToString())
+                @Info("Code stat. 3", f.Stat3.ToString())
+                @Info("Nature", f.Nature.ToString())
+                @Info("Rôles", string.Join(", ", new[] { (f.DonneurOrdre, "donneur d'ordre"), (f.Facture, "facturé"), (f.Revendeur, "revendeur") }
+                    .Where(x => x.Item1).Select(x => x.Item2)))
+            </div>
+            <div class="carte">
+                <h3>Facturation</h3>
+                @Info("Facturation auto.", LibellesTiers.FacturationAuto(f.FacturationAuto))
+                @Info("Fréquence", LibellesTiers.Frequence(f.FrequenceFacturation))
+                @Info("Exemplaires", f.ExemplairesFacture == 0 ? "" : f.ExemplairesFacture.ToString())
+                @Info("Langue", f.Langue)
+            </div>
+            <div class="carte">
+                <h3>Activité</h3>
+                @Info("Ouvert le", Date(f.Ouverture))
+                @Info("Première commande", Date(f.PremiereCommande))
+                @Info("Dernière commande", Date(f.DerniereCommande))
+                @if (f.DernierDossier != "")
+                {
+                    <div class="info"><span class="libelle-info">Dernier dossier</span>
+                        <a href="@($"ventes/commandes/{f.DernierDossier}")">@f.DernierDossier</a></div>
+                }
+                @Info("Commentaire", f.Commentaire)
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int CompteGeneral { get; set; }
+    [Parameter] public int CompteClient { get; set; }
+
+    private FicheClient? fiche;
+    private bool chargement = true;
+    private bool erreur;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        erreur = false;
+        try { fiche = await Tiers.LireClientAsync(CompteGeneral, CompteClient); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du client impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
+        finally { chargement = false; }
+    }
+
+    private static RenderFragment Info(string libelle, string valeur) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return;
+        <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
+    };
+
+    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yyyy") : "";
+}

@@ -110,6 +110,18 @@ Questions ouvertes :
 | 🟠 | SYN100 : heure en horodatage | HTHEUR est un TIMESTAMP ; le code écrivait un entier HHMMSS (demandes « CDE » des commandes sous-traitées, jamais exercé sur le client d'essai). Corrigé le 30/10 sans essai réel (pas de commande sous-traitée d'essai) : à vérifier sur une commande CCOP10 |
 | ⚪ | Verrou applicatif PRTLCK | Remplacé par un contrôle d'empreinte (verrou optimiste) ; à confirmer pour la cohabitation avec le 5250 |
 
+### 1.5 Clients, vue commerciale (ex-ConsultationClients, branche `ventes/vue-client`)
+
+Écrans `/ventes/clients` (recherche) et `/ventes/clients/{général}/{auxiliaire}` (fiche). Identité dans le **Noyau** (`ITiers`, tiers unique), vue commerciale dans Ventes.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Itération 1 : recherche et fiche d'identité~~ | Fait le 06/11 : recherche multicritère des clients (AA0003) et des prospects (AX00F) — mots dans nom, mot directeur, ville, téléphone, code postal ; compte général, représentant, code postal, pays, codes stat. 1-3, nature, fabricant, département, SIREN, type de commande, qualité ; actifs / clôturés / tous ; prospects en bleu, clôturés en rouge. Périmètre représentant appliqué côté serveur (le WinDev ne grisait que la zone, A6). Fiche en lecture : identité, règlement, rattachements, facturation, activité, libellés des codes (AA00081, B000F) |
+| 🟠 | **À annoncer à Julien** : Noyau `Tiers` | Nouveau service `ITiers` (recherche, fiche d'identité d'un client, représentant imposé) |
+| 🟠 | Itération 2 : onglets commerciaux | Encours (PRT055F, découverts, dépassement), CA sur 3 ans (FAC070 + commandes), dernières commandes, BL, factures (liens vers les fiches existantes), actions commerciales (PRT052F) |
+| 🟠 | Itération 3 : contacts, adresses, livraison, textes, documents | PRT051F et rôles, A500F, PRT053F, CLITXB / CLITXF, PRT059F ; fiche d'un prospect |
+| ⚪ | Modification en masse | FEN_Modifclients (R6 à R8) : à confirmer |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)

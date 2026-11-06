@@ -1,0 +1,15 @@
+/* Clients et prospects (ex-ConsultationClients) */
+.contenu-clients { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.contenu-clients .compteur { flex: 0 0 auto; }
+.contenu-clients .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-clients td { white-space: nowrap; }
+/* Prospects en bleu, clôturés en rouge, comme le WinDev */
+.grille-clients tr.prospect td { color: var(--accent-fonce); }
+.grille-clients tr.cloture td { color: var(--danger); }
+.fiche-client { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.entete-client { padding: 14px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.nom-client-fiche { font-size: 16px; font-weight: 600; }
+.fiche-client .cartes-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.fiche-client .info { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.fiche-client .libelle-info { min-width: 120px; color: var(--texte-2); }
+.fiche-client .valeur-info { white-space: pre-line; }

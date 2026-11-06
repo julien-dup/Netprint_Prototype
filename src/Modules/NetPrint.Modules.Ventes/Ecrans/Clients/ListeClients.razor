@@ -1,0 +1,203 @@
+@page "/ventes/clients"
+@* =====================================================================
+   Clients et prospects — reprise de FEN_Consultationclients (ConsultationClients) : recherche multicritère par le
+   service tiers du Noyau (périmètre représentant appliqué côté serveur), liste, fiche au double-clic.
+   Prochaines étapes : onglets commerciaux de la fiche (encours, CA, commandes, BL, factures), contacts, adresses.
+   ===================================================================== *@
+@using NetPrint.Noyau.Tiers
+@inject ITiers Tiers
+@inject EtatListeClients Etat
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Clients · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/clients.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <label class="champ">
+        <span>Recherche</span>
+        <input class="recherche" placeholder="Nom, mot directeur, ville, téléphone, code postal" title="Chaque mot doit se trouver dans l'une de ces zones"
+               @bind="C.Texte" />
+    </label>
+    <label class="champ"><span>Compte général</span><input type="number" class="num6" @bind="C.CompteGeneral" /></label>
+    <div class="champ">
+        <span>Représentant</span>
+        <div class="ligne-champs">
+            <input type="number" class="num3" @bind="C.Representant" disabled="@(impose is not null)"
+                   title="@(impose is not null ? "Vous ne voyez que vos clients" : null)" />
+            <BoutonRecherche Liste="ListeChoix.Representant" Disabled="@(impose is not null)" OnChoix='l => C.Representant = int.TryParse(l.Code, out var n) ? n : null' />
+        </div>
+    </div>
+    <label class="champ"><span>Code postal</span><input class="num6" maxlength="10" placeholder="Commence par" @bind="C.CodePostal" /></label>
+    <label class="champ"><span>Pays</span><input class="code" maxlength="3" @bind="C.Pays" /></label>
+    <label class="champ">
+        <span>Tiers</span>
+        <select @bind="C.Types">
+            <option value="@TypesTiers.Clients">Clients</option>
+            <option value="@TypesTiers.Prospects">Prospects</option>
+            <option value="@TypesTiers.Tous">Clients et prospects</option>
+        </select>
+    </label>
+    <label class="champ">
+        <span>État</span>
+        <select @bind="C.Etat">
+            <option value="@EtatTiers.Actifs">Actifs</option>
+            <option value="@EtatTiers.Clotures">Clôturés</option>
+            <option value="@EtatTiers.Tous">Tous</option>
+        </select>
+    </label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
+            <img src="gomme.png" alt="" /> Effacer
+        </button>
+        <button type="button" class="bouton-lien" @onclick="() => Etat.PlusDeCriteres = !Etat.PlusDeCriteres">
+            @(Etat.PlusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")@(NbCriteresSecondaires > 0 ? $" ({NbCriteresSecondaires})" : "")
+        </button>
+    </div>
+    @if (Etat.PlusDeCriteres)
+    {
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Classement</span>
+            <label class="champ"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="C.CodeStat1" /></label>
+            <label class="champ"><span>Code stat. 2</span><input class="code" maxlength="3" @bind="C.CodeStat2" /></label>
+            <label class="champ"><span>Code stat. 3</span><input class="code" maxlength="3" @bind="C.CodeStat3" /></label>
+            <label class="champ"><span>Nature</span><input class="code" maxlength="2" @bind="C.Nature" /></label>
+            <div class="champ">
+                <span>Fabricant</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="3" @bind="C.Fabricant" />
+                    <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => C.Fabricant = l.Code" />
+                </div>
+            </div>
+            <label class="champ"><span>Département</span><input class="code" maxlength="2" @bind="C.Departement" /></label>
+            <label class="champ"><span>SIREN</span><input class="court" maxlength="9" @bind="C.Siren" /></label>
+            <label class="champ">
+                <span>Type de commande</span>
+                <select @bind="C.TypeCommande">
+                    <option value=""></option>
+                    <option value="1">Commande ferme</option>
+                    <option value="2">Commande ouverte</option>
+                </select>
+            </label>
+            <label class="champ">
+                <span>Qualité</span>
+                <select @bind="C.Qualite">
+                    <option value=""></option>
+                    @foreach (var q in new[] { "1", "2", "3", "4", "5" })
+                    {
+                        <option value="@q">@q · @LibellesTiers.Qualite(q)</option>
+                    }
+                </select>
+            </label>
+        </div>
+    }
+</form>
+
+<div class="contenu contenu-clients">
+    <p class="compteur">
+        @if (Etat.Resultat is not { } r)
+        {
+            <span>Saisissez au moins un critère puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> tiers</span>
+            @if (r.Tronque)
+            {
+                <span class="avertissement"> (seuls les @LimitesRecherche.Maximum.ToString("N0") premiers sont chargés : affinez la recherche)</span>
+            }
+        }
+        @if (chargement) { <span class="chargement"> Chargement…</span> }
+    </p>
+    @if (Etat.Resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-clients">
+                <thead>
+                    <tr>
+                        <th>Compte</th><th>Nom</th><th>Mot directeur</th><th>CP</th><th>Ville</th><th>Pays</th><th>Téléphone</th>
+                        <th>Représentant</th><th>Qualité</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (res.Lignes.Count == 0 && !chargement)
+                    {
+                        <tr class="ligne-vide"><td colspan="9">Aucun tiers ne correspond à ces critères.</td></tr>
+                    }
+                    @foreach (var t in res.Lignes)
+                    {
+                        <tr class="@(t.Prospect ? "prospect" : "") @(t.Cloture ? "cloture" : "")" @ondblclick="() => Ouvrir(t)"
+                            title="@(t.Prospect ? "Prospect" : "Double-clic : fiche du client")">
+                            <td>@(t.Prospect ? $"prospect {t.Numero}" : $"{t.CompteGeneral} {t.Numero}")</td>
+                            <td>
+                                @if (t.Prospect) { @t.Nom }
+                                else { <a href="@Adresse(t)">@t.Nom</a> }
+                                @if (t.Cloture) { <span class="badge">@(t.Prospect ? "Supprimé" : "Clôturé")</span> }
+                            </td>
+                            <td>@t.MotDirecteur</td>
+                            <td>@t.CodePostal</td>
+                            <td>@t.Ville</td>
+                            <td>@t.Pays</td>
+                            <td>@t.Telephone</td>
+                            <td>@(t.Representant != 0 ? $"{t.Representant} · {t.NomRepresentant}" : "")</td>
+                            <td title="@LibellesTiers.Qualite(t.Qualite)">@t.Qualite</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private CriteresTiers C => Etat.Criteres;
+
+    // Critères du panneau « Plus de critères », restés actifs même replié
+    private int NbCriteresSecondaires =>
+        new[] { C.CodeStat1, C.CodeStat2, C.CodeStat3, C.Nature, C.Fabricant, C.Departement, C.Siren, C.TypeCommande, C.Qualite }
+            .Count(x => !string.IsNullOrWhiteSpace(x));
+    private bool chargement;
+    private int? impose;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { impose = await Tiers.RepresentantImposeAsync(); if (impose is not null) C.Representant = impose; }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du profil impossible : {ex.Message}"); }
+    }
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try
+        {
+            Etat.Resultat = await Tiers.RechercherAsync(C);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Recherche impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    private void Effacer()
+    {
+        Etat.Criteres = new() { Representant = impose };
+        Etat.Resultat = null;
+    }
+
+    private static string Adresse(TiersResume t) => $"ventes/clients/{t.CompteGeneral}/{t.Numero}";
+
+    private void Ouvrir(TiersResume t)
+    {
+        if (!t.Prospect) Navigation.NavigateTo(Adresse(t));
+    }
+}

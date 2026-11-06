@@ -78,6 +78,18 @@ public static class VentesModule
         services.AddScoped<ILancementCommande, LancementCommandeService>();   // lancement en fabrication (NEG515)
         services.AddScoped<IEditionArc, EditionArcService>();   // ARC des commandes (ARC105P), PDF produit par l'application
         services.AddScoped<LignesCommandeDb2>();
+
+        // Clients et prospects (ex-ConsultationClients) : recherche et fiche, tiers du Noyau
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-CLIENTS",
+            Nom: "Clients",
+            Url: "/ventes/clients",
+            Icone: "👥",
+            Ordre: 4,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Clients et prospects : recherche multicritère, fiche du client. À venir : encours, CA, commandes, contacts."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
         return services;
     }
 
