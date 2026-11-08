@@ -1,0 +1,120 @@
+@page "/ventes/proformas"
+@* =====================================================================
+   Proformas — reprise de FEN_Proforma (Proforma) : recherche (n°, client ou prospect, période, article, référence de commande,
+   « mes proformas », sans celles passées en commande), liste par n° décroissant, fiche au double-clic.
+   Prochaines étapes : saisie (création, copie, modification, suppression), passage en commande, impression.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject IProformas Proformas
+@inject EtatListeProformas Etat
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Proformas · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <label class="champ"><span>N° de proforma</span><input type="number" class="num6" @bind="C.Numero" /></label>
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" placeholder="Général" @bind="C.CompteGeneral" />
+            <input type="number" class="num6" placeholder="Auxiliaire" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <div class="champ">
+        <span>ou prospect</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" @bind="C.Prospect" />
+            <BoutonRecherche Liste="ListeChoix.Prospect" OnChoix="ChoisirProspect" />
+        </div>
+    </div>
+    <label class="champ"><span>Du</span><input type="date" @bind="C.Du" /></label>
+    <label class="champ"><span>Au</span><input type="date" @bind="C.Au" /></label>
+    <label class="champ"><span>Article</span><input class="court" maxlength="15" @bind="C.Article" /></label>
+    <label class="champ"><span>Réf. de commande</span><input class="court" maxlength="15" placeholder="Commence par" @bind="C.ReferenceCommande" /></label>
+    <div class="champ cases-articles">
+        <span>Filtres</span>
+        <div class="ligne-champs">
+            <label class="case"><input type="checkbox" @bind="C.MesProformas" /> Mes proformas</label>
+            <label class="case"><input type="checkbox" @bind="C.SansPasseesEnCommande" /> Sans celles passées en commande</label>
+        </div>
+    </div>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer"><img src="gomme.png" alt="" /> Effacer</button>
+    </div>
+</form>
+
+<div class="contenu contenu-articles">
+    <p class="compteur">
+        @if (Etat.Resultat is not { } r)
+        {
+            <span>Saisissez vos critères (ou aucun pour toutes les proformas) puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> proformas</span>
+            @if (r.Tronque) { <span class="avertissement"> (seules les @LimitesRecherche.Maximum.ToString("N0") plus récentes sont chargées)</span> }
+        }
+        @if (chargement) { <span class="chargement"> Chargement…</span> }
+    </p>
+    @if (Etat.Resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-articles">
+                <thead>
+                    <tr><th>N°</th><th>Date</th><th>Tiers</th><th>Nom</th><th>Ville</th><th>Réf. commande</th><th class="nombre">Montant HT</th><th>Profil</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @if (res.Lignes.Count == 0 && !chargement) { <tr class="ligne-vide"><td colspan="9">Aucune proforma ne correspond à ces critères.</td></tr> }
+                    @foreach (var p in res.Lignes)
+                    {
+                        <tr @ondblclick='() => Navigation.NavigateTo($"ventes/proformas/{p.Numero}")' title="Double-clic : fiche de la proforma">
+                            <td><a href="@($"ventes/proformas/{p.Numero}")">@p.Numero</a></td>
+                            <td>@(p.Date?.ToString("dd/MM/yyyy"))</td>
+                            <td>@p.Tiers</td>
+                            <td>@p.Nom</td>
+                            <td>@p.Ville</td>
+                            <td>@p.ReferenceCommande</td>
+                            <td class="nombre">@p.MontantHt.ToString("N2")</td>
+                            <td>@p.Profil</td>
+                            <td>@if (p.PasseeEnCommande) { <span class="badge">Passée en commande</span> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private CriteresProformas C => Etat.Criteres;
+    private bool chargement;
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try { Etat.Resultat = await Proformas.RechercherAsync(C); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Recherche impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Effacer() => (Etat.Criteres, Etat.Resultat) = (new(), null);
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (C.CompteGeneral, C.CompteClient) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null);
+        C.Prospect = null;   // client ou prospect (R1)
+    }
+
+    private void ChoisirProspect(LigneChoix l)
+    {
+        C.Prospect = int.TryParse(l.Code, out var n) ? n : null;
+        (C.CompteGeneral, C.CompteClient) = (null, null);
+    }
+}

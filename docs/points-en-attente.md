@@ -186,6 +186,18 @@ Questions ouvertes :
 | ❓ | Itération 3 : saisie des tarifs quantités — **David : journaliser MOD090E et MOD090D** | MOD090E / MOD090D (R9, R10 : tranches sans chevauchement, A8), à écrire en transaction (en-tête et tranches ensemble ; le WinDev supprimait puis réécrivait les tranches sans transaction). Vérifié le 08/11 : ces deux tables ne sont pas journalisées dans NP11F de test (QSYS2.JOURNALED_OBJECTS), une transaction y échouerait (SQL7008). En attente de leur journalisation (comme les tables de la saisie de commande, 30/10) ; les tarifs quantités des articles SPF020E / SPF020D ne le sont pas non plus |
 | ❓ | Création, copie, indices | Numérotation NK / NI (R1, même question que Q-A2 pour les articles), création depuis un devis (R4 : lien devis perdu, voulu ?), conversion R12 (prix au mille) ; en attente des réponses de David |
 
+### 1.8 Proformas (ex-projet Proforma, PRO200, branche `ventes/proforma`, sur `ventes/produits`)
+
+Écrans `/ventes/proformas` et `/ventes/proformas/{n}`. Service Ventes `IProformas`. ⚠ Distincte de la proforma 5250 (PRO001 / PRO100).
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Itération 1 : recherche et consultation~~ | Fait le 08/11 : recherche PRO200 (n°, client **ou** prospect R1, période, article, référence de commande, « mes proformas », sans celles passées en commande), par n° décroissant ; sans critère, toutes (12 sur NP11F de test, comme le WinDev). Fiche : tiers (lien client ou prospect), date, référence et date de commande, règlement (AA00081 'RG'), escompte, mention, devise, transporteur (B200F), type de port, incoterm, adresse de facturation figée ; lignes PRO200D avec texte complémentaire PRO200T, pied PRO201 ; totaux : HT, TVA du code TVA du code ligne de vente de la 1ʳᵉ ligne (FAC020 + FAC025, R9), net arrondi au centime supérieur (R10). Écarts (A10) : le taux de TVA est celui de la **date de la proforma** (le WinDev prenait la date du jour), avec les règles de la facturation (CTTVA2 renseigné, code TVA non supprimé, code ligne de type V, 1ʳᵉ ligne qui a un code) ; la TVA est arrondie au centime et le net vaut HT + TVA (le WinDev arrondissait le net au centime supérieur sans arrondir la TVA). Périmètre représentant : proformas de ses clients et prospects (aussi pour une proforma qui porte un client et un prospect) |
+| ⚪ | Libellés de la fiche proforma | Type de port (PRT009 / DDVLLSP 31) et mention de règlement (DDVLLSP 119) affichés en code : la table DDVLLSP n'a pas pu être lue (colonne de condition mal encodée) ; à reprendre avec l'impression multilingue (itération 4) |
+| ❓ | Itération 2 : saisie — **David : journaliser PRO200, PRO200D, PRO200T, PRO201** | Création, copie, modification, suppression en transaction (le WinDev supprimait puis réécrivait les lignes sans transaction, A7) ; numéro AA00082 'FP' (R2, compteur atomique) ; cascade de prix de la saisie de commande (R7) ; vérifié le 08/11 : ces quatre tables ne sont pas journalisées dans NP11F de test |
+| 🟠 | Itération 3 : passage en commande | Par le service de saisie de commande (contrôles CTL520, réservations ; A9), en transaction (AB001, NEG100, NEG100T sont journalisées), lien proforma → commande ; points à valider : A1 (clé GETDOSSIER), A2 (sociétés 31 et 8 en dur), A6 (proforma d'un prospect) |
+| 🟠 | Itération 4 : impression PDF | Libellés multilingues PRT008 / PRT009, unités AA00083 suffixées de la langue (R15) ; QuestPDF (Socle Documents) |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)

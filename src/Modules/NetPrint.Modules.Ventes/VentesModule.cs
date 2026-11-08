@@ -129,6 +129,20 @@ public static class VentesModule
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Produits (n° produit) : recherche, fiche, tarifs quantités, prix devis, indices, articles, documents, modification, clôture. À venir : saisie des tarifs."));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Produits.EtatListeProduits>();
+
+        // Proformas (ex-projet Proforma, PRO200) : recherche et consultation
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-PROFORMAS",
+            Nom: "Proformas",
+            Url: "/ventes/proformas",
+            Icone: "🧾",
+            Ordre: 7,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Factures proforma d'un client ou d'un prospect : recherche, consultation (lignes, textes, totaux). À venir : saisie, passage en commande, impression."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Proformas.EtatListeProformas>();
+        services.AddScoped<ProformasDb2>();
+        services.AddScoped<IProformas, ProformasService>();
         services.AddScoped<ProduitsDb2>();
         services.AddScoped<IProduits, ProduitsService>();
         services.AddScoped<IAnnexesArticle, AnnexesArticleService>();
