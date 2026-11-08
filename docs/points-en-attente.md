@@ -173,6 +173,18 @@ Questions ouvertes :
 | ⚪ | Recherches d'articles en double | La saisie de commande (`LignesCommandeDb2.RechercherArticlesAsync`) et la saisie de devis gardent leur propre recherche SPF010 : à faire passer par `IArticles` (mêmes règles : actif = ni remplacé ni clôturé, référence imprimée sans tenir compte de la casse). Les petites aides SQL (échappement des jokers, connexion) sont aussi recopiées d'un fichier à l'autre : à mettre dans le Socle |
 | ⚪ | « Sans commande ni OF depuis » seul | Accepté comme seul critère, comme le WinDev ; la requête parcourt alors tous les articles de la société (deux sous-requêtes par article) : à surveiller sur une base de production |
 
+### 1.7 Produits (ex-projet Produits, branche `ventes/produits`, sur `ventes/articles`)
+
+Écrans `/ventes/produits` (recherche) et `/ventes/produits/{n}` (fiche). Service Ventes `IProduits` (partie commerciale ; la fabrication MOD020 / MOD071 / MOD031 relève de Production).
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Itération 1 : recherche, fiche et annexes en lecture~~ | Fait le 08/11 : recherche MOD010 — n° de produit, client, mots de la désignation 1 ou 2 (« mot* » commence par), catégorie / sous-catégorie, avec clôturés ; « Plus de critères » : article, référence imprimée (début ou « *contient ») et colorimétrie d'un article du produit, formats fini et ouvert, fabricant, sorte et sous-sorte du 1ᵉʳ élément, n° d'outil. Au moins un critère (le WinDev chargeait tout sans critère). Fiche : identité, formats, bandes Caroll, sens d'enroulement (AA00081 'LS'), spécification client, devis d'origine (lien), fabricant ; onglets tarifs quantités par client et date avec prorata de surface (MOD090E / MOD090D), prix devis (MOD080, « tarif général » pour la date 99999999), historique des indices (MOD060), articles du produit (SPF010.AMODEL, liens), documents (MODDOC, ouverture `/api/ventes/produits/documents/{id}`). Périmètre représentant : produits et tarifs des clients du représentant imposé (tarifs généraux compris) |
+| ✅ | ~~A3 : tranches orphelines MOD090D~~ | Vérifié le 08/11 sur NP11F de test : aucune tranche MOD090D sans son en-tête MOD090E |
+| 🟠 | Itération 2 : modification, clôture, réactivation | Droits PRT000P1 « MOD500 » (R16), verrou optimiste (R15), catégorie de même nature de fabrication (R6), fabricant (R7), modèle d'étiquette (R8), clôture MTAG = '*' (R14) |
+| 🟠 | Itération 3 : saisie des tarifs quantités | MOD090E / MOD090D (R9, R10 : tranches sans chevauchement, A8), en transaction ; 1ʳᵉ source de la cascade de prix de CTL520 |
+| ❓ | Création, copie, indices | Numérotation NK / NI (R1, même question que Q-A2 pour les articles), création depuis un devis (R4 : lien devis perdu, voulu ?), conversion R12 (prix au mille) ; en attente des réponses de David |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)

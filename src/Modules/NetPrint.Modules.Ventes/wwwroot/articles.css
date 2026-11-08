@@ -37,3 +37,4 @@
 .formulaire-article .champ > span { color: var(--texte-2); }
 .formulaire-article input:not(.code):not(.num6) { width: 100%; }
 .description-saisie { width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--bord-fort); border-radius: 6px; }
+.grille .multiligne { white-space: pre-line; }

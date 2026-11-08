@@ -1,0 +1,259 @@
+@page "/ventes/produits/{Numero:int}"
+@* =====================================================================
+   Fiche d'un produit — reprise de FEN_SaisieProduit (Produits), en consultation : identité, formats et spécification client ;
+   annexes lues ensemble à l'ouverture du premier de leurs onglets : tarifs quantités (MOD090E / MOD090D), prix devis (MOD080),
+   indices (MOD060), articles du produit, documents (MODDOC). La partie fabrication relève de Production.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@using NetPrint.Noyau.Tiers
+@inject IProduits Produits
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+
+<PageTitle>Produit @Numero · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("ventes/produits")' title="Retour à la liste des produits">← Liste des produits</button>
+    <span class="espace"></span>
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement du produit…</span></p>
+    }
+    else if (erreur)
+    {
+        <div class="carte carte-message"><p>Le produit @Numero n'a pas pu être lu.</p></div>
+    }
+    else if (fiche is not { } f)
+    {
+        <div class="carte carte-message"><p>Le produit @Numero n'existe pas ou ne vous est pas accessible.</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">Produit</span>
+                <span class="code-titre">@f.Numero@(f.Indice != "" ? $" / {f.Indice}" : "")</span>
+                <span class="nom-article">@f.Designation1</span>
+                @if (f.Cloture) { <span class="badge badge-alerte">Clôturé</span> }
+            </div>
+        </section>
+
+        <nav class="onglets onglets-detail">
+            @foreach (var (cle, libelle) in Onglets)
+            {
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(cle)">
+                    @libelle
+                    @if (Nombre(cle) is { } n) { <span class="nombre-onglet">@n</span> }
+                </button>
+            }
+        </nav>
+
+        <div class="zone-detail">
+            @if (onglet == "produit")
+            {
+                @Identite(f)
+            }
+            else
+            {
+                @Annexe
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+
+    private static readonly (string Cle, string Libelle)[] Onglets =
+        [("produit", "Produit"), ("tarifs", "Tarifs quantités"), ("devis", "Prix devis"), ("indices", "Indices"), ("articles", "Articles"),
+         ("documents", "Documents")];
+
+    private FicheProduit? fiche;
+    private AnnexesProduit? annexes;
+    private bool chargement = true, erreur, lectureAnnexes, annexesIllisibles;
+    private string onglet = "produit";
+    private int generation;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var g = ++generation;
+        (chargement, erreur, onglet, annexes, lectureAnnexes, annexesIllisibles) = (true, false, "produit", null, false, false);
+        try
+        {
+            var f = await Produits.LireAsync(Numero);
+            if (g == generation) fiche = f;   // une lecture d'un produit précédent, plus lente, est ignorée
+        }
+        catch (Exception ex)
+        {
+            if (g != generation) return;
+            Notifications.Erreur($"Lecture du produit impossible : {ex.Message}");
+            (fiche, erreur) = (null, true);
+        }
+        finally { if (g == generation) chargement = false; }
+    }
+
+    private async Task OuvrirOngletAsync(string cle)
+    {
+        onglet = cle;
+        if (cle == "produit" || annexes is not null || lectureAnnexes || annexesIllisibles) return;
+        var g = generation;
+        lectureAnnexes = true;
+        try
+        {
+            var a = await Produits.LireAnnexesAsync(Numero);
+            if (g == generation) (annexes, annexesIllisibles) = (a, a is null);
+        }
+        catch (Exception ex) { Notifications.Erreur($"Lecture impossible : {ex.Message}"); }
+        finally { if (g == generation) lectureAnnexes = false; }
+    }
+
+    private int? Nombre(string cle) => annexes is not { } a ? null : cle switch
+    {
+        "tarifs" => a.Tarifs.Count, "devis" => a.PrixDevis.Count, "indices" => a.Indices.Count, "articles" => a.Articles.Count,
+        "documents" => a.Documents.Count, _ => null,
+    };
+
+    private static RenderFragment Identite(FicheProduit f) => __builder =>
+    {
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Identité</h3>
+                @if (f.Client != CodeTiers.Vide)
+                {
+                    <div class="info"><span class="libelle-info">Client</span>
+                        <a href="@($"ventes/clients/{f.Client.Code.Replace(' ', '/')}")">@f.Client</a></div>
+                }
+                @Info("Catégorie", f.Categorie.ToString())
+                @Info("Sous-catégorie", f.SousCategorie.ToString())
+                @Info("Désignation 2", f.Designation2)
+                @Info("Date du dossier", Date(f.DateDossier))
+                @Info("Fabricant", f.Fabricant.ToString())
+                @Info("Profil", f.Profil)
+            </div>
+            <div class="carte">
+                <h3>Formats</h3>
+                @Info("Format fini", f.FormatFini == "" ? "" : $"{f.FormatFini} {f.Unite}".Trim())
+                @Info("Format à plat", f.FormatOuvert == "" ? "" : $"{f.FormatOuvert} {f.Unite}".Trim())
+                @Info("Cahiers / feuillets", f.CahiersFeuillets == 0 ? "" : f.CahiersFeuillets.ToString())
+                @Info("Exemplaires par liasse", f.ExemplairesLiasse == 0 ? "" : f.ExemplairesLiasse.ToString())
+                @Info("Bandes Caroll", f.BandesCaroll)
+                @Info("Sens d'enroulement", f.SensEnroulement.ToString())
+                @Info("Modèle d'étiquette", f.ModeleEtiquette)
+            </div>
+            <div class="carte">
+                <h3>Spécification client</h3>
+                @Info("N° de fiche", f.FicheSpecification)
+                @Info("Envoyée le", Date(f.SpecificationEnvoyee))
+                @Info("Validée le", Date(f.SpecificationValidee))
+                @Info("Commentaire", f.CommentaireSpecification)
+                @if (f.Devis != 0)
+                {
+                    <div class="info"><span class="libelle-info">Devis d'origine</span>
+                        <a href="@($"ventes/devis/{f.Devis}/{f.Version}/{f.Hypothese}/C")">@($"{f.Devis:00000} v{f.Version} h{f.Hypothese}")</a></div>
+                }
+                @Info("Événements", f.NombreEvenements == 0 ? "" : f.NombreEvenements.ToString())
+            </div>
+        </div>
+    };
+
+    private RenderFragment Annexe => __builder =>
+    {
+        if (lectureAnnexes) { <p class="compteur"><span class="chargement">Chargement…</span></p> }
+        if (annexesIllisibles) { <p class="texte-discret">Le produit n'existe plus ou ne vous est plus accessible.</p> }
+        if (annexes is not { } a) return;
+        if (a.Tronque) { <p class="avertissement">Listes coupées à @LimitesRecherche.Maximum.ToString("N0") lignes.</p> }
+        switch (onglet)
+        {
+            case "tarifs":
+                if (a.Tarifs.Count == 0) { <p class="texte-discret">Aucun tarif quantités.</p> }
+                foreach (var t in a.Tarifs)
+                {
+                    <section class="carte bloc-tarif">
+                        <h3>@(t.Client == CodeTiers.Vide ? "Tarif général du produit" : t.Client.ToString())@(t.Application is { } d ? $" · applicable le {d:dd/MM/yyyy}" : "")@(t.ProrataSurface ? " · prorata de surface" : "")</h3>
+                        @if (t.Commentaire != "") { <p class="texte-discret">@t.Commentaire</p> }
+                        <table class="grille grille-annexe">
+                            <thead><tr><th class="nombre">De</th><th class="nombre">À</th><th class="nombre">Prix de vente</th><th class="nombre">Prix de revient</th><th>Unité</th><th>Devis</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in t.Tranches)
+                                {
+                                    <tr>
+                                        <td class="nombre">@x.Minimum.ToString("N0")</td><td class="nombre">@x.Maximum.ToString("N0")</td>
+                                        <td class="nombre">@x.PrixVente.ToString("N2")</td><td class="nombre">@(x.PrixRevient == 0 ? "" : x.PrixRevient.ToString("N2"))</td>
+                                        <td>@x.Unite</td><td>@x.Devis</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </section>
+                }
+                break;
+            case "devis":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Date</th><th>Devis</th><th class="nombre">Quantité</th><th class="nombre">Réf.</th><th class="nombre">Prix</th><th>Unité</th><th>Observation</th></tr></thead>
+                    <tbody>
+                        @if (a.PrixDevis.Count == 0) { <tr class="ligne-vide"><td colspan="7">Aucun prix devis.</td></tr> }
+                        @foreach (var p in a.PrixDevis)
+                        {
+                            <tr>
+                                <td>@(p.TarifGeneral ? "Tarif général" : Date(p.Date))</td><td>@p.Devis</td><td class="nombre">@p.Quantite.ToString("N0")</td>
+                                <td class="nombre">@p.NombreReferences</td><td class="nombre">@p.Prix.ToString("N2")</td><td>@p.Unite</td>
+                                <td class="multiligne">@p.Observation</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                break;
+            case "indices":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Indice</th><th>Date</th><th>Observation</th></tr></thead>
+                    <tbody>
+                        @if (a.Indices.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucun historique d'indice.</td></tr> }
+                        @foreach (var i in a.Indices) { <tr><td>@i.Indice</td><td>@Date(i.Date)</td><td class="multiligne">@i.Observation</td></tr> }
+                    </tbody>
+                </table>
+                break;
+            case "articles":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Article</th><th>Désignation</th><th>Réf. imprimée</th><th>Statut</th></tr></thead>
+                    <tbody>
+                        @if (a.Articles.Count == 0) { <tr class="ligne-vide"><td colspan="4">Aucun article ne porte ce produit.</td></tr> }
+                        @foreach (var x in a.Articles)
+                        {
+                            <tr class="@(x.Statut != "" ? "cloture" : "")">
+                                <td><a href="@($"ventes/articles/fiche?article={Uri.EscapeDataString(x.Article)}&indice={Uri.EscapeDataString(x.Indice)}")">@x.Article@(x.Indice != "" ? $" / {x.Indice}" : "")</a></td>
+                                <td>@x.Designation</td><td>@x.ReferenceImprimee</td><td>@x.Statut</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                break;
+            case "documents":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Document</th><th>Ajouté le</th></tr></thead>
+                    <tbody>
+                        @if (a.Documents.Count == 0) { <tr class="ligne-vide"><td colspan="2">Aucun document.</td></tr> }
+                        @foreach (var d in a.Documents)
+                        {
+                            <tr>
+                                <td><a href="api/ventes/produits/documents/@d.Id" target="_blank" rel="noopener" title="Ouvrir le document">@d.Nom</a></td>
+                                <td>@(d.Date?.ToString("dd/MM/yyyy HH:mm"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                break;
+        }
+    };
+
+    private static RenderFragment Info(string libelle, string valeur) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return;
+        <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
+    };
+
+    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yyyy") : "";
+}
