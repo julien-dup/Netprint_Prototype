@@ -2,12 +2,30 @@ namespace NetPrint.Noyau.Tiers;
 
 // =====================================================================
 // Détail d'un client (FEN_SaisieClient, en lecture) : contacts PRT051F et leurs rôles de destinataire (R13), adresses
-// A500F, jours de livraison PRT053F, textes BL (CLITXB) et facture (CLITXF), historique des modifications PRT056F.
+// A500F, jours de livraison PRT053F, textes BL (CLITXB) et facture (CLITXF), historique des modifications PRT056F,
+// cahier des charges (CLICCE, CLICCD, chapitres CCCHAP).
 // =====================================================================
 public sealed record DetailClient(
     IReadOnlyList<ContactClient> Contacts, IReadOnlyList<AdresseClient> Adresses, IReadOnlyList<JoursLivraison> JoursLivraison,
     IReadOnlyList<string> TexteBl, IReadOnlyList<string> TexteFacture, IReadOnlyList<ModificationClient> Modifications,
+    IReadOnlyList<ChapitreCahierCharges> CahierCharges,
     bool Tronque);   // une des listes a été coupée au garde-fou (LimitesRecherche.Maximum)
+
+// Chapitre du cahier des charges d'un client (ChargeCahierCharges) : texte CLICCD et documents où il s'imprime
+public sealed record ChapitreCahierCharges(
+    string Code, string Libelle, IReadOnlyList<string> Texte, AffichageChapitre Devis, AffichageChapitre Dossier, AffichageChapitre Bl,
+    AffichageChapitre Facture, AffichageChapitre EditionDossier);
+
+// Affiche : le chapitre s'imprime sur ce document ; DuChapitre : valeur héritée du chapitre (CCCHAP), le client n'ayant
+// ni « O » ni « N » (le WinDev l'affichait en magenta)
+public sealed record AffichageChapitre(bool Affiche, bool DuChapitre)
+{
+    public static AffichageChapitre Lire(string client, string chapitre)
+    {
+        var (c, h) = (client.Trim().ToUpperInvariant(), chapitre.Trim().ToUpperInvariant());
+        return c is "O" or "N" ? new(c == "O", false) : new(h == "O", true);
+    }
+}
 
 // Périmètre représentant (B000F.ILIMIT) : un profil limité ne voit que les clients de son représentant ; sans représentant
 // (0), aucun. Règle commune au tiers et aux vues des modules.

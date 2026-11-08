@@ -6,7 +6,7 @@
    actions commerciales (FEN_ActComm). Contacts, adresses, livraison et textes, historique des modifications : détail du tiers
    (Noyau), lu une fois à l'ouverture du premier de ces onglets.
    Documents (PRT059F) : composant OngletDocuments, commun avec la fiche d'un prospect.
-   Prochaine étape : cahier des charges.
+   Cahier des charges (CLICCE / CLICCD) : dans le détail du tiers.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Tiers
@@ -85,6 +85,9 @@
                 case "modifications":
                     @OngletModifications
                     break;
+                case "cahier":
+                    @OngletCahier
+                    break;
                 case "documents":
                     <OngletDocuments Tiers="CleTiers.Client(CompteGeneral, CompteClient)" OnNombre="n => nbDocuments = n" />
                     break;
@@ -103,10 +106,10 @@
     private static readonly (string Cle, string Libelle)[] Onglets =
         [("identite", "Identité"), ("contacts", "Contacts"), ("adresses", "Adresses"), ("livraison", "Livraison et textes"),
          ("encours", "Encours et CA"), ("historique", "Commandes, BL, factures"), ("actions", "Actions commerciales"),
-         ("documents", "Documents"), ("modifications", "Modifications")];
+         ("cahier", "Cahier des charges"), ("documents", "Documents"), ("modifications", "Modifications")];
 
     // Onglets alimentés par le détail du tiers (une seule lecture)
-    private static readonly HashSet<string> OngletsDetail = ["contacts", "adresses", "livraison", "modifications"];
+    private static readonly HashSet<string> OngletsDetail = ["contacts", "adresses", "livraison", "modifications", "cahier"];
 
     private FicheClient? fiche;
     private bool chargement = true;
@@ -467,6 +470,7 @@
     {
         ("contacts", { } d) => d.Contacts.Count,
         ("adresses", { } d) => d.Adresses.Count,
+        ("cahier", { } d) => d.CahierCharges.Count,
         ("documents", _) => nbDocuments,
         _ => null,
     };
@@ -565,6 +569,40 @@
     {
         if (lignes.Count == 0) { <p class="texte-discret">Aucun texte.</p> return; }
         <pre class="texte-client">@(string.Join('\n', lignes))</pre>
+    };
+
+    private static readonly (string Libelle, Func<ChapitreCahierCharges, AffichageChapitre> Valeur)[] DocumentsChapitre =
+        [("Devis", c => c.Devis), ("Dossier", c => c.Dossier), ("BL", c => c.Bl), ("Facture", c => c.Facture), ("Édition dossier", c => c.EditionDossier)];
+
+    private RenderFragment OngletCahier => __builder =>
+    {
+        @Chargement
+        if (detail is not { } d) return;
+        if (d.CahierCharges.Count == 0) { <p class="texte-discret">Aucun cahier des charges.</p> return; }
+        <p class="texte-discret">Imprimé sur : ✓ oui, — non ; en italique, valeur du chapitre (le client ne l'a pas précisée).</p>
+        <table class="grille grille-cahier">
+            <thead>
+                <tr>
+                    <th>Chapitre</th><th>Texte</th>
+                    @foreach (var (libelle, _) in DocumentsChapitre) { <th class="centre">@libelle</th> }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in d.CahierCharges)
+                {
+                    <tr>
+                        <td><span class="code-chapitre">@c.Code</span> @c.Libelle</td>
+                        <td><pre class="texte-client">@(string.Join('\n', c.Texte))</pre></td>
+                        @foreach (var (libelle, valeur) in DocumentsChapitre)
+                        {
+                            var v = valeur(c);
+                            <td class="centre @(v.DuChapitre ? "du-chapitre" : "")"
+                                title="@($"{libelle} : {(v.Affiche ? "imprimé" : "non imprimé")}{(v.DuChapitre ? " (valeur du chapitre)" : "")}")">@(v.Affiche ? "✓" : "—")</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
     };
 
     private RenderFragment OngletModifications => __builder =>

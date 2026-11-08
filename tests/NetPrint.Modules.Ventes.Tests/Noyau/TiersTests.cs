@@ -24,6 +24,28 @@ public class TiersTests(ITestOutputHelper sortie)
     }
 
     [Fact]
+    public void Affichage_d_un_chapitre_du_cahier_des_charges()
+    {
+        Assert.Equal(new AffichageChapitre(true, false), AffichageChapitre.Lire("O", "N"));
+        Assert.Equal(new AffichageChapitre(false, false), AffichageChapitre.Lire("N", "O"));
+        Assert.Equal(new AffichageChapitre(true, true), AffichageChapitre.Lire("", "O"));
+        Assert.Equal(new AffichageChapitre(false, true), AffichageChapitre.Lire("", ""));
+    }
+
+    [FactDb2]
+    public async Task Cahier_des_charges()
+    {
+        // Client 411100 194 (Fapagau) : chapitres avec texte sur NP11F de test (base partagée : invariants seulement)
+        var d = await Service().LireDetailClientAsync(411100, 194);
+        Assert.NotNull(d);
+        foreach (var c in d.CahierCharges)
+            sortie.WriteLine($"{c.Code} {c.Libelle} · {c.Texte.Count} lignes · devis {c.Devis} dossier {c.Dossier} BL {c.Bl} facture {c.Facture} édition {c.EditionDossier}");
+        Assert.Equal(d.CahierCharges.Select(c => c.Code).Distinct().Count(), d.CahierCharges.Count);
+        Assert.All(d.CahierCharges, c => Assert.DoesNotContain("", c.Texte.TakeLast(1)));
+        Assert.Equal(d.CahierCharges.OrderBy(c => c.Code, StringComparer.Ordinal).Select(c => c.Code), d.CahierCharges.Select(c => c.Code));
+    }
+
+    [Fact]
     public void Date_de_passage_en_client() =>
         Assert.Equal(new DateOnly(2005, 3, 15), TiersDb2.DateJJMMAAAA(15032005));
 

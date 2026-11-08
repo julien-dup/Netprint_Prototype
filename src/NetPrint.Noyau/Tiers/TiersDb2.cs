@@ -268,7 +268,7 @@ internal sealed class TiersDb2(IConfiguration config)
             ORDER BY HMDATE DESC, HMLIG DESC
             """, rd => new ModificationClient(BaseDb2.DateAAAAMMJJ(rd.Entier(0)),
                 ModificationClient.LibelleType(rd.Texte(1), rd.Entier(2), tiers.EstProspect ? 0 : rd.Entier(4)), rd.Texte(3)));
-        if (tiers.EstProspect) return new(contacts, [], [], [], [], modifications, tronque);
+        if (tiers.EstProspect) return new(contacts, [], [], [], [], modifications, [], tronque);
 
         // Adresses actives ; « par défaut » : adresse de livraison (CDNAL) ou de facturation (CDNAF) du client
         var adresses = await Lire($"""
@@ -304,7 +304,26 @@ internal sealed class TiersDb2(IConfiguration config)
         var texteBl = await Lire($"SELECT CTTXT FROM {b}.CLITXB WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CTNLIG", rd => Brut(rd, 0));
         var texteFacture = await Lire($"SELECT CTTXT FROM {b}.CLITXF WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CTNLIG", rd => Brut(rd, 0));
 
-        return new(contacts, adresses, jours, TexteSansFin(texteBl), TexteSansFin(texteFacture), modifications, tronque);
+        // Cahier des charges : chapitres du client (CLICCE) qui ont des lignes (CLICCD), même vides, comme le WinDev (jointure) ;
+        // un chapitre absent de CCCHAP est gardé (libellé vide, indicateurs du client seuls)
+        var lignes = await Lire($"SELECT CCACOD, CCLIB FROM {b}.CLICCD WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CCACOD, CCNLIG",
+            rd => (Code: rd.Texte(0), Texte: Brut(rd, 1)));
+        var textes = lignes.GroupBy(l => l.Code).ToDictionary(g => g.Key, g => TexteSansFin([.. g.Select(l => l.Texte)]));
+        var chapitres = await Lire($"""
+            SELECT E.CCACOD, COALESCE(H.TCCLIB, ''), E.CCADEV, COALESCE(H.TCADEV, ''), E.CCADOS, COALESCE(H.TCADOS, ''),
+                   E.CCABL, COALESCE(H.TCABL, ''), E.CCAFAC, COALESCE(H.TCAFAC, ''), E.CCAAU1, COALESCE(H.TCAAU1, '')
+            FROM {b}.CLICCE E LEFT OUTER JOIN {b}.CCCHAP H ON H.RSOC = E.RSOC AND H.TCCHAP = E.CCACOD
+            WHERE E.RSOC = ? AND E.RGEN = ? AND E.RCLI = ?
+            """, rd => new ChapitreCahierCharges(rd.Texte(0), rd.Texte(1), [],
+                AffichageChapitre.Lire(rd.Texte(2), rd.Texte(3)), AffichageChapitre.Lire(rd.Texte(4), rd.Texte(5)),
+                AffichageChapitre.Lire(rd.Texte(6), rd.Texte(7)), AffichageChapitre.Lire(rd.Texte(8), rd.Texte(9)),
+                AffichageChapitre.Lire(rd.Texte(10), rd.Texte(11))));
+        // Tri par code en C# (le tri DB2 suit l'EBCDIC : lettres avant chiffres)
+        var cahier = chapitres
+            .Select(c => textes.TryGetValue(c.Code, out var texte) ? c with { Texte = texte } : null).OfType<ChapitreCahierCharges>()
+            .OrderBy(c => c.Code, StringComparer.Ordinal).ToList();
+
+        return new(contacts, adresses, jours, TexteSansFin(texteBl), TexteSansFin(texteFacture), modifications, cahier, tronque);
     }
 
     // Lignes de texte sans les lignes vides de la fin
