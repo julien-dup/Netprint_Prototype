@@ -114,8 +114,10 @@ public static class VentesModule
             Ordre: 5,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Articles : recherche multicritère, fiche (identité, vente, descriptions, conditionnement, stock). À venir : tarifs, références client, nomenclature, modification, clôture."));
+            Description: "Articles : recherche multicritère, fiche (identité, vente, descriptions, conditionnement, stock, tarifs quantités, références client, textes par langue, nomenclature, comptabilisation, CA, commandes, documents). À venir : modification, clôture, création."));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Articles.EtatListeArticles>();
+        services.AddScoped<AnnexesArticleDb2>();
+        services.AddScoped<IAnnexesArticle, AnnexesArticleService>();
 
         services.AddScoped<DocumentsTiersDb2>();
         services.AddScoped<IDocumentsTiers, DocumentsTiersService>();
@@ -218,6 +220,11 @@ public static class VentesModule
                 if (await complements.LireFichierAsync(id, ct) is not { } f) return Results.NotFound();
                 return Fichier(http, f);
             });
+
+        // Ouverture d'un document d'un article (SPF018) : GET /api/ventes/articles/documents/123
+        api.MapGet("/articles/documents/{id:int}",
+            async (int id, HttpContext http, IAnnexesArticle annexes, CancellationToken ct) =>
+                await annexes.LireDocumentAsync(id, ct) is { } f ? Fichier(http, f) : Results.NotFound());
 
         // Ouverture d'un document d'un client ou d'un prospect (PRT059F) : GET /api/ventes/tiers/documents/123
         api.MapGet("/tiers/documents/{id:int}",

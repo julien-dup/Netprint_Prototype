@@ -3,12 +3,15 @@
    Fiche d'un article — reprise de FEN_SaisieArticle (GestionArticles), en consultation : onglets Article (identité,
    vente, classement), Descriptions (commerciale et technique), Conditionnement, Stock et navigateur.
    Clé dans l'adresse (?article=&indice=) : un code article peut contenir des caractères réservés des chemins.
-   Prochaines étapes : annexes (tarifs quantités, références client, textes par langue, nomenclature, CA, commandes,
-   documents, événements), modification, clôture.
+   Annexes (service Ventes, lues ensemble à l'ouverture du premier de leurs onglets) : tarifs quantités, références client,
+   textes par langue, nomenclature, comptabilisation, CA sur trois ans, commandes, documents.
+   Prochaines étapes : événements, modification, clôture.
    ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Articles
 @using NetPrint.Noyau.Tiers
 @inject IArticles Articles
+@inject IAnnexesArticle Annexes
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 
@@ -49,7 +52,10 @@
         <nav class="onglets onglets-detail">
             @foreach (var (cle, libelle) in Onglets)
             {
-                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => onglet = cle">@libelle</button>
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(cle)">
+                    @libelle
+                    @if (Nombre(cle) is { } n) { <span class="nombre-onglet">@n</span> }
+                </button>
             }
         </nav>
 
@@ -113,6 +119,12 @@
                         </div>
                     </div>
                     break;
+                case "tarifs" or "references" or "langues" or "nomenclature" or "comptabilisation" or "commandes" or "documents":
+                    @OngletAnnexe
+                    break;
+                case "ca":
+                    @OngletCa
+                    break;
                 default:
                     @OngletArticle(f)
                     break;
@@ -126,20 +138,282 @@
     [SupplyParameterFromQuery(Name = "indice")] public string? Indice { get; set; }
 
     private static readonly (string Cle, string Libelle)[] Onglets =
-        [("article", "Article"), ("descriptions", "Descriptions"), ("conditionnement", "Conditionnement"), ("stock", "Stock et navigateur")];
+        [("article", "Article"), ("descriptions", "Descriptions"), ("conditionnement", "Conditionnement"), ("stock", "Stock et navigateur"),
+         ("tarifs", "Tarifs quantités"), ("references", "Réf. client"), ("langues", "Langues"), ("nomenclature", "Nomenclature"),
+         ("comptabilisation", "Comptabilisation"), ("ca", "CA"), ("commandes", "Commandes"), ("documents", "Documents")];
 
     private FicheArticle? fiche;
     private bool chargement = true, erreur;
     private string onglet = "article";
     private string Libelle => $"{Code}{(string.IsNullOrWhiteSpace(Indice) ? "" : " / " + Indice)}";
 
+    // Annexes et CA : lus à la première ouverture ; generation change avec l'article affiché (lecture précédente ignorée)
+    private AnnexesArticle? annexes;
+    private ChiffreAffairesClient? ca;
+    private int anneeCa = DateTime.Today.Year, generation;
+    private int demandeCa;          // n° de la dernière lecture du CA demandée : seule celle-là est affichée
+    private bool caEnCours;
+    private readonly HashSet<string> demandes = [], enCours = [];
+
     protected override async Task OnParametersSetAsync()
     {
+        generation++;
+        (annexes, ca, caEnCours) = (null, null, false);
+        demandeCa++;
+        demandes.Clear();
+        enCours.Clear();
         (chargement, erreur, onglet) = (true, false, "article");
         try { fiche = string.IsNullOrWhiteSpace(Code) ? null : await Articles.LireAsync(Code, Indice ?? ""); }
         catch (Exception ex) { Notifications.Erreur($"Lecture de l'article impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
         finally { chargement = false; }
     }
+
+    private async Task OuvrirOngletAsync(string cle)
+    {
+        onglet = cle;
+        if (fiche is not { } f) return;
+        if (cle == "ca")
+        {
+            if (ca is null && !caEnCours) await LireCaAsync(anneeCa);
+            return;
+        }
+        if (cle is "article" or "descriptions" or "conditionnement" or "stock" || !demandes.Add("annexes")) return;
+        await LireAsync("annexes", async g =>
+        {
+            var a = await Annexes.LireAsync(f.Article, f.Indice) ?? throw new RegleMetierException("L'article n'existe plus.");
+            if (g == generation) annexes = a;
+        });
+    }
+
+    private async Task ChangerAnneeAsync(int annee)
+    {
+        if (annee is < 1990 or > 2100)
+        {
+            Notifications.Erreur("L'année doit être comprise entre 1990 et 2100.");
+            return;
+        }
+        if (annee == anneeCa && (caEnCours || ca?.Annee == annee)) return;   // déjà lue ou en cours de lecture
+        await LireCaAsync(annee);
+    }
+
+    // Seule la dernière demande compte (une réponse plus lente d'une demande précédente est ignorée) ; l'année affichée suit
+    // le CA réellement lu, et revient à la précédente si la lecture échoue
+    private async Task LireCaAsync(int annee)
+    {
+        if (fiche is not { } f) return;
+        var n = ++demandeCa;
+        (anneeCa, caEnCours) = (annee, true);
+        try
+        {
+            var c = await Annexes.LireChiffreAffairesAsync(f.Article, f.Indice, annee);
+            if (n == demandeCa) ca = c;
+        }
+        catch (Exception ex)
+        {
+            if (n == demandeCa) anneeCa = ca?.Annee ?? DateTime.Today.Year;
+            Notifications.Erreur(ex is RegleMetierException ? ex.Message : $"Lecture impossible : {ex.Message}");
+        }
+        finally { if (n == demandeCa) caEnCours = false; }
+    }
+
+    // En cas d'erreur, l'onglet pourra être relu à sa prochaine ouverture
+    private async Task LireAsync(string demande, Func<int, Task> lecture)
+    {
+        var g = generation;
+        enCours.Add(demande);
+        try { await lecture(g); }
+        catch (Exception ex)
+        {
+            if (g == generation) demandes.Remove(demande);
+            Notifications.Erreur(ex is RegleMetierException ? ex.Message : $"Lecture impossible : {ex.Message}");
+        }
+        finally { if (g == generation) enCours.Remove(demande); }
+    }
+
+    private int? Nombre(string cle) => annexes is not { } a ? null : cle switch
+    {
+        "tarifs" => a.Tarifs.Count,
+        "references" => a.ReferencesClient.Count,
+        "langues" => a.Textes.Count,
+        "nomenclature" => a.Composants.Count + a.UtiliseDans.Count,
+        "comptabilisation" => a.Comptabilisation.Count,
+        "commandes" => a.Commandes.Count,
+        "documents" => a.Documents.Count,
+        _ => null,
+    };
+
+    private RenderFragment Chargement(string demande) => __builder =>
+    {
+        if (enCours.Contains(demande)) { <p class="compteur"><span class="chargement">Chargement…</span></p> }
+    };
+
+    private RenderFragment OngletAnnexe => __builder =>
+    {
+        @Chargement("annexes")
+        if (annexes is not { } a) return;
+        if (a.Tronque) { <p class="avertissement">Listes coupées à @LimitesRecherche.Maximum.ToString("N0") lignes.</p> }
+        switch (onglet)
+        {
+            case "tarifs":
+                @Tarifs(a)
+                break;
+            case "references":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Client</th><th>Référence chez le client</th></tr></thead>
+                    <tbody>
+                        @if (a.ReferencesClient.Count == 0) { <tr class="ligne-vide"><td colspan="2">Aucune référence client.</td></tr> }
+                        @foreach (var r in a.ReferencesClient) { <tr><td>@r.Client</td><td>@r.Reference</td></tr> }
+                    </tbody>
+                </table>
+                break;
+            case "langues":
+                if (a.Textes.Count == 0) { <p class="texte-discret">Aucun texte dans une autre langue.</p> }
+                <div class="cartes-entete">
+                    @foreach (var t in a.Textes)
+                    {
+                        <div class="carte">
+                            <h3>Langue @(t.Langue == "" ? "(blanc)" : t.Langue)</h3>
+                            @Info("Désignation", t.Designation)
+                            @if (t.Description.Count > 0) { <pre class="texte-article">@(string.Join('\n', t.Description))</pre> }
+                        </div>
+                    }
+                </div>
+                break;
+            case "nomenclature":
+                <h3 class="titre-annexe">Composants</h3>
+                @Composants(a.Composants, "Aucun composant.")
+                <h3 class="titre-annexe">Composant de</h3>
+                @Composants(a.UtiliseDans, "L'article n'est composant d'aucun autre.")
+                break;
+            case "comptabilisation":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Enseigne</th><th>Code ligne de vente</th><th>Compte de vente</th></tr></thead>
+                    <tbody>
+                        @if (a.Comptabilisation.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucune comptabilisation particulière.</td></tr> }
+                        @foreach (var c in a.Comptabilisation) { <tr><td>@c.Enseigne</td><td>@c.LigneVente</td><td>@c.Compte</td></tr> }
+                    </tbody>
+                </table>
+                break;
+            case "commandes":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Date</th><th>Commande</th><th>Réf. client</th><th>Client</th><th class="nombre">Quantité</th><th class="nombre">Prix</th></tr></thead>
+                    <tbody>
+                        @if (a.Commandes.Count == 0) { <tr class="ligne-vide"><td colspan="6">Aucune commande.</td></tr> }
+                        @foreach (var c in a.Commandes)
+                        {
+                            <tr>
+                                <td>@Date(c.Date)</td>
+                                <td><a href="@($"ventes/commandes/{c.Numero}/{c.Cle}")">@($"{c.Numero:00000}/{c.Cle}")</a></td>
+                                <td>@c.ReferenceClient</td>
+                                <td>@c.Client</td>
+                                <td class="nombre">@c.Quantite.ToString("N0")</td>
+                                <td class="nombre">@c.Prix</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                break;
+            case "documents":
+                <table class="grille grille-annexe">
+                    <thead><tr><th>Document</th><th>Ajouté le</th></tr></thead>
+                    <tbody>
+                        @if (a.Documents.Count == 0) { <tr class="ligne-vide"><td colspan="2">Aucun document.</td></tr> }
+                        @foreach (var d in a.Documents)
+                        {
+                            <tr>
+                                <td><a href="api/ventes/articles/documents/@d.Id" target="_blank" rel="noopener" title="Ouvrir le document">@d.Nom</a></td>
+                                <td>@(d.Date?.ToString("dd/MM/yyyy HH:mm"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                break;
+        }
+    };
+
+    private static RenderFragment Tarifs(AnnexesArticle a) => __builder =>
+    {
+        if (a.Tarifs.Count == 0) { <p class="texte-discret">Aucun tarif quantités.</p> return; }
+        foreach (var t in a.Tarifs)
+        {
+            <section class="carte bloc-tarif">
+                <h3>@(t.Client == CodeTiers.Vide ? "Tous clients" : t.Client.ToString())@(t.Application is { } d ? $" · applicable le {d:dd/MM/yyyy}" : "")</h3>
+                @if (t.Commentaire != "") { <p class="texte-discret">@t.Commentaire</p> }
+                <table class="grille grille-annexe">
+                    <thead><tr><th class="nombre">De</th><th class="nombre">À</th><th class="nombre">Prix de vente</th><th class="nombre">Prix de revient</th><th>Unité</th><th>Devis</th></tr></thead>
+                    <tbody>
+                        @foreach (var x in t.Tranches)
+                        {
+                            <tr>
+                                <td class="nombre">@x.Minimum.ToString("N0")</td>
+                                <td class="nombre">@x.Maximum.ToString("N0")</td>
+                                <td class="nombre">@x.PrixVente.ToString("N2")</td>
+                                <td class="nombre">@(x.PrixRevient == 0 ? "" : x.PrixRevient.ToString("N2"))</td>
+                                <td>@x.Unite</td>
+                                <td>@x.Devis</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        }
+    };
+
+    private static RenderFragment Composants(IReadOnlyList<ComposantArticle> liste, string vide) => __builder =>
+    {
+        <table class="grille grille-annexe">
+            <thead><tr><th>Article</th><th>Désignation</th><th class="nombre">Quantité</th><th>Observation</th></tr></thead>
+            <tbody>
+                @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="4">@vide</td></tr> }
+                @foreach (var c in liste)
+                {
+                    <tr>
+                        <td><a href="@($"ventes/articles/fiche?article={Uri.EscapeDataString(c.Article)}&indice={Uri.EscapeDataString(c.Indice)}")">@c.Article@(c.Indice != "" ? $" / {c.Indice}" : "")</a></td>
+                        <td>@c.Designation</td>
+                        <td class="nombre">@c.Quantite.ToString("N0")</td>
+                        <td>@c.Observation</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private static readonly string[] NomsMois =
+        ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+
+    private RenderFragment OngletCa => __builder =>
+    {
+        @if (caEnCours) { <p class="compteur"><span class="chargement">Chargement…</span></p> }
+        if (ca is not { } c) return;
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        <div class="barre-ca">
+            <span class="texte-discret">Factures moins avoirs (FAC072)</span>
+            <span class="espace"></span>
+            <label class="champ-ligne">Année
+                <input type="number" class="num4" min="1990" max="2100" value="@anneeCa"
+                       @onchange="e => ChangerAnneeAsync(int.TryParse(e.Value?.ToString(), out var x) ? x : anneeCa)" />
+            </label>
+        </div>
+        @if (c.Mois.Count == 0)
+        {
+            <p class="texte-discret">Aucun chiffre d'affaires de @(c.Annee - 2) à @c.Annee.</p>
+        }
+        else
+        {
+            var series = c.Annees.Select(x => c.Serie(x, false, false, aujourdhui)).ToArray();
+            <table class="grille grille-ca">
+                <thead><tr><th>Mois</th>@foreach (var x in c.Annees) { <th class="nombre">@x</th> }</tr></thead>
+                <tbody>
+                    @for (var m = 0; m < 12; m++)
+                    {
+                        var mois = m;
+                        <tr><td>@NomsMois[mois]</td>@foreach (var s in series) { <td class="nombre">@(s[mois] is null or 0 ? "" : s[mois]!.Value.ToString("N0"))</td> }</tr>
+                    }
+                    <tr class="ligne-total"><td>Total</td>@foreach (var x in c.Annees) { <td class="nombre">@c.Total(x, false).ToString("N0")</td> }</tr>
+                </tbody>
+            </table>
+        }
+    };
 
     private RenderFragment OngletArticle(FicheArticle f) => __builder =>
     {

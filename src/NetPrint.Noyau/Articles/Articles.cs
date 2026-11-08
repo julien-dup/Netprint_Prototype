@@ -87,6 +87,12 @@ public sealed record FicheArticle(
     DateOnly? DerniereCommande, DateOnly? DerniereFabrication, string DernierDossier, CodeTiers AncienArticle, int Devis,
     int NombreEvenements, int NombreDocuments);
 
+// Article et indice tels qu'ils sont enregistrés dans SPF010 (clé commune à la fiche et aux annexes des modules)
+public static class CodesArticle
+{
+    public static string Normaliser(string code) => code.Trim().ToUpperInvariant();
+}
+
 // Libellés des codes (FEN_GestionArticles, FEN_SaisieArticle)
 public static class LibellesArticle
 {
@@ -126,7 +132,7 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
     public async Task<FicheArticle?> LireAsync(string article, string indice, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await donnees.LireAsync(u.Societe, article.Trim().ToUpperInvariant(), indice.Trim().ToUpperInvariant(), ct);
+        return await donnees.LireAsync(u.Societe, CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice), ct);
     }
 
     internal static CriteresRechercheArticles Normaliser(CriteresRechercheArticles criteres)
