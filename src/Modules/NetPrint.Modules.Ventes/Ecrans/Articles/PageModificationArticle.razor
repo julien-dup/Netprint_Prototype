@@ -1,0 +1,137 @@
+@page "/ventes/articles/modifier"
+@* =====================================================================
+   Modification d'un article — reprise de FEN_SaisieArticle (traitement 2), zones d'identité et de vente : désignation,
+   références, unité et prix, classement, références externes, descriptions commerciale et technique (19 lignes de 40).
+   Verrou optimiste (R22) : l'enregistrement est refusé si un autre poste a modifié l'article depuis l'ouverture.
+   Le type, le type de facturation, la famille et la sous-famille ne se modifient pas (R6).
+   ===================================================================== *@
+@using NetPrint.Noyau.Articles
+@inject IArticles Articles
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Modifier un article · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour" disabled="@enregistrement">← Fiche de l'article</button>
+    <span class="espace"></span>
+    @if (m is not null)
+    {
+        <button class="bouton-principal" @onclick="EnregistrerAsync" disabled="@enregistrement">💾 Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement de l'article…</span></p>
+    }
+    else if (m is null)
+    {
+        <div class="carte carte-message"><p>@message</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">Modification</span>
+                <span class="code-titre">@m.Article@(m.Indice != "" ? $" / {m.Indice}" : "")</span>
+            </div>
+        </section>
+        <div class="cartes-entete formulaire-article">
+            <div class="carte">
+                <h3>Identité</h3>
+                <label class="champ"><span>Désignation</span><input maxlength="40" @bind="m.Designation" /></label>
+                <label class="champ"><span>Réf. imprimée</span><input maxlength="15" @bind="m.ReferenceImprimee" /></label>
+                <label class="champ"><span>Réf. colorimétrie</span><input maxlength="15" @bind="m.ReferenceColorimetrie" /></label>
+            </div>
+            <div class="carte">
+                <h3>Vente</h3>
+                <label class="champ"><span>Unité de vente</span><input class="code" maxlength="2" @bind="m.Unite" /></label>
+                <label class="champ"><span>Prix de vente</span><input type="number" step="0.01" min="0" class="num6" @bind="m.PrixVente" /></label>
+                <label class="champ"><span>Prix de revient</span><input type="number" step="0.01" min="0" class="num6" @bind="m.PrixRevient" /></label>
+                <label class="champ"><span>Date du prix de revient</span><input type="date" @bind="m.DatePrixRevient" /></label>
+            </div>
+            <div class="carte">
+                <h3>Classement</h3>
+                <label class="champ"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="m.CodeStat1" /></label>
+                <label class="champ"><span>Code stat. 2</span><input class="code" maxlength="3" @bind="m.CodeStat2" /></label>
+                <label class="champ"><span>Code stat. 3</span><input class="code" maxlength="3" @bind="m.CodeStat3" /></label>
+                @for (var i = 0; i < 5; i++)
+                {
+                    var n = i;
+                    <label class="champ"><span>Classement @(n + 1)</span><input maxlength="15" @bind="m.Classements[n]" /></label>
+                }
+                <div class="champ">
+                    <span>Norme</span>
+                    <div class="ligne-champs">
+                        <input class="code" maxlength="4" @bind="m.Norme" />
+                        <BoutonRecherche Liste="ListeChoix.Norme" OnChoix="l => m.Norme = l.Code" />
+                    </div>
+                </div>
+            </div>
+            <div class="carte">
+                <h3>Références</h3>
+                <label class="champ"><span>EAN</span><input maxlength="18" @bind="m.Ean" /></label>
+                <label class="champ"><span>Autre code</span><input maxlength="20" @bind="m.AutreCode" /></label>
+                <label class="champ"><span>Code douanier</span><input maxlength="25" @bind="m.CodeDouanier" /></label>
+                <label class="champ"><span>N° de marché</span><input maxlength="20" @bind="m.Marche" /></label>
+            </div>
+        </div>
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Description commerciale <span class="texte-discret">(19 lignes de 40 caractères)</span></h3>
+                <textarea class="texte-article description-saisie" rows="19" @bind="m.DescriptionCommerciale"></textarea>
+            </div>
+            <div class="carte">
+                <h3>Description technique <span class="texte-discret">(19 lignes de 40 caractères)</span></h3>
+                <textarea class="texte-article description-saisie" rows="19" @bind="m.DescriptionTechnique"></textarea>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "article")] public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "indice")] public string? Indice { get; set; }
+
+    private ModificationArticle? m;
+    private bool chargement = true, enregistrement;
+    private string message = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        try
+        {
+            if (!(await Articles.DroitsAsync()).Modification) (m, message) = (null, "Vous n'êtes pas autorisé à modifier les articles.");
+            else
+            {
+                m = string.IsNullOrWhiteSpace(Code) ? null : await Articles.PreparerModificationAsync(Code, Indice ?? "");
+                if (m is null) message = $"L'article {Code} n'existe pas.";
+            }
+        }
+        catch (Exception ex) { (m, message) = (null, "L'article n'a pas pu être lu."); Notifications.Erreur($"Lecture de l'article impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (m is null) return;
+        enregistrement = true;
+        try
+        {
+            await Articles.ModifierAsync(m);
+            Notifications.Succes($"Article {m.Article} enregistré.");
+            Retour();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Modification de l'article"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    private void Retour() =>
+        Navigation.NavigateTo($"ventes/articles/fiche?article={Uri.EscapeDataString(Code ?? "")}&indice={Uri.EscapeDataString(Indice ?? "")}");
+}

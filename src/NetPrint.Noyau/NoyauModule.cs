@@ -3,6 +3,7 @@ using NetPrint.Noyau.Evenements;
 using NetPrint.Noyau.ListesDeChoix;
 using NetPrint.Noyau.Messagerie;
 using NetPrint.Noyau.Societes;
+using NetPrint.Noyau.Articles;
 using NetPrint.Noyau.Tiers;
 
 namespace NetPrint.Noyau;
@@ -15,6 +16,8 @@ public static class NoyauModule
         services.AddScoped<ISocietes, SocietesDb2>();
         services.AddScoped<IContactsTiers, ContactsTiersDb2>();   // destinataires des documents envoyés (PRT051F)
         services.AddScoped<TiersDb2>();
+        services.AddScoped<ArticlesDb2>();
+        services.AddScoped<IArticles, ArticlesService>();         // recherche et fiche des articles (GestionArticles)
         services.AddScoped<ITiers, TiersService>();               // recherche des clients et prospects, fiche d'identité (ConsultationClients)
         services.AddScoped<IMessagerie, MessagerieSmtp>();        // envoi SMTP (FAC010), garde-fou Messagerie:Mode
         services.AddScoped<IJournalEnvois, JournalEnvoisDb2>();   // journal des envois (ENV100)

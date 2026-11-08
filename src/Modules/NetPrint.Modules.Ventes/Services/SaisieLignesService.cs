@@ -400,6 +400,17 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         await RecalculerStocksCommandeAsync(u, c, articles, ct);
     }
 
+    // Annulation d'une commande que l'utilisateur vient de créer (passage en commande d'une proforma dont une ligne est refusée) :
+    // même suppression que DOS500S, sans exiger le droit de suppression (l'utilisateur annule sa propre création)
+    internal async Task AnnulerCreationAsync(CleCommande commande, CancellationToken ct)
+    {
+        var (u, c) = await ContexteActionAsync(commande, _ => true, ct);
+        var articles = await donnees.ArticlesAsync(u.Societe, commande, ct);
+        var ofs = await donnees.SupprimerCommandeAsync(u.Societe, u.Profil, commande, c, RefusSuppressionCommande, ct);
+        if (ofs.Count > 0) await production.SupprimerOfsSansCommandeAsync(ofs, CancellationToken.None);
+        await RecalculerStocksCommandeAsync(u, c, articles, ct);
+    }
+
     // DOS500S R7 : une commande livrée ou facturée ne se supprime pas
     internal static string? RefusSuppressionCommande(bool bl, bool facture) =>
         bl ? "Suppression impossible : un bon de livraison existe pour cette commande."

@@ -1,0 +1,156 @@
+@page "/ventes/produits/{Numero:int}/tarif"
+@* =====================================================================
+   Tarif quantités d'un produit — reprise de FEN_TarifQte : création (client du produit, date du jour), modification (client et
+   date non modifiables), copie d'un tarif existant. Tranches de quantités (28 au plus) : qté mini / maxi sans chevauchement, prix de
+   vente et unité obligatoires, prix de revient et devis d'origine facultatifs (R9, R10). Enregistrement en une transaction.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject IProduits Produits
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Tarif quantités du produit @Numero · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour" disabled="@enregistrement">← Fiche du produit</button>
+    <span class="espace"></span>
+    @if (s is not null) { <button class="bouton-principal" @onclick="EnregistrerAsync" disabled="@enregistrement">💾 Enregistrer</button> }
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement du tarif…</span></p>
+    }
+    else if (s is null)
+    {
+        <div class="carte carte-message"><p>@message</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">@(s.Modification ? "Modification d'un tarif quantités" : Copie ? "Copie d'un tarif quantités" : "Création d'un tarif quantités")</span>
+                <span class="code-titre">Produit @s.Produit</span>
+                <span class="nom-article">@s.DesignationProduit</span>
+            </div>
+        </section>
+        <div class="cartes-entete formulaire-article">
+            <div class="carte">
+                <h3>Tarif</h3>
+                <div class="champ">
+                    <span>Client (vide : tarif général du produit)</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" placeholder="Général" @bind="s.CompteGeneral" disabled="@s.Modification" />
+                        <input type="number" class="num6" placeholder="Auxiliaire" @bind="s.CompteClient" disabled="@s.Modification" />
+                        @if (!s.Modification) { <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" /> }
+                    </div>
+                </div>
+                <label class="champ"><span>Date d'application</span><input type="date" @bind="s.Application" disabled="@s.Modification" /></label>
+            </div>
+            <div class="carte">
+                <h3>Options</h3>
+                <label class="champ"><span>Commentaire</span><input maxlength="40" @bind="s.Commentaire" /></label>
+                <label class="case"><input type="checkbox" @bind="s.ProrataSurface" /> Prorata de surface</label>
+            </div>
+        </div>
+
+        <section class="carte bloc-tarif">
+            <h3>Tranches de quantités</h3>
+            <table class="grille grille-annexe grille-tranches">
+                <thead>
+                    <tr><th class="nombre">De</th><th class="nombre">À</th><th class="nombre">Prix de vente</th><th class="nombre">Prix de revient</th>
+                        <th>Unité</th><th>Devis : n°, version, hypothèse</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in s.Tranches)
+                    {
+                        <tr>
+                            <td class="nombre"><input type="number" min="1" class="num6" @bind="t.Minimum" /></td>
+                            <td class="nombre"><input type="number" min="1" class="num6" @bind="t.Maximum" /></td>
+                            <td class="nombre"><input type="number" min="0" step="0.01" class="num6" @bind="t.PrixVente" /></td>
+                            <td class="nombre"><input type="number" min="0" step="0.01" class="num6" @bind="t.PrixRevient" /></td>
+                            <td>
+                                <select @bind="t.Unite">
+                                    <option value=""></option>
+                                    @foreach (var (unite, libelle) in s.Unites) { <option value="@unite">@($"{unite} · {libelle}")</option> }
+                                    @if (t.Unite != "" && s.Unites.All(u => u.Code != t.Unite)) { <option value="@t.Unite">@t.Unite (inconnue)</option> }
+                                </select>
+                            </td>
+                            <td>
+                                <div class="ligne-champs">
+                                    <input type="number" class="num6" @bind="t.Devis" />
+                                    <input type="number" min="0" max="9" class="code" @bind="t.Version" />
+                                    <input type="number" min="0" max="9" class="code" @bind="t.Hypothese" />
+                                </div>
+                            </td>
+                            <td><button class="bouton-danger-discret" title="Retirer la tranche" @onclick="() => s.Tranches.Remove(t)">✕</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (s.Tranches.Count < SaisieTarifProduit.MaximumTranches)
+            {
+                <div><button @onclick="() => s.Tranches.Add(new())">+ Ajouter une tranche</button></div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [SupplyParameterFromQuery(Name = "gen")] public int? CompteGeneral { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? CompteClient { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public int? Date { get; set; }
+    [SupplyParameterFromQuery(Name = "copie")] public bool Copie { get; set; }
+
+    private SaisieTarifProduit? s;
+    private bool chargement = true, enregistrement;
+    private string message = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        try
+        {
+            if (!(await Produits.DroitsAsync()).Modification) (s, message) = (null, "Vous ne pouvez pas modifier les produits.");
+            else
+            {
+                var cle = Date is { } d ? new CleTarifProduit(CompteGeneral ?? 0, CompteClient ?? 0, d) : null;
+                // Lien d'un tarif sans sa date : tarif introuvable, pas une création
+                var incomplet = cle is null && (CompteGeneral is not null || CompteClient is not null || Copie);
+                s = incomplet ? null : await Produits.PreparerTarifAsync(Numero, cle, Copie && cle is not null);
+                if (s is null) message = cle is null && !incomplet ? $"Le produit {Numero} n'existe pas ou ne vous est pas accessible."
+                    : "Ce tarif n'existe pas (ou plus) ou ne vous est pas accessible.";
+            }
+        }
+        catch (RegleMetierException ex) { (s, message) = (null, ex.Message); }
+        catch (Exception ex) { (s, message) = (null, "Le tarif n'a pas pu être lu."); Notifications.Erreur($"Lecture du tarif impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (s is null || l.Codes.Count < 2) return;
+        (s.CompteGeneral, s.CompteClient) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null);
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (s is null) return;
+        enregistrement = true;
+        try
+        {
+            await Produits.EnregistrerTarifAsync(s);
+            Notifications.Succes($"Tarif quantités du produit {s.Produit} enregistré.");
+            Retour();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Tarif quantités"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    private void Retour() => Navigation.NavigateTo($"ventes/produits/{Numero}?onglet=tarifs");
+}

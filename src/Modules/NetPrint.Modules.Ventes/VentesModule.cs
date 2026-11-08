@@ -105,6 +105,50 @@ public static class VentesModule
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
         services.AddScoped<VueCommercialeClientDb2>();
         services.AddScoped<IVueCommercialeClient, VueCommercialeClientService>();
+        // Articles (ex-GestionArticles) : recherche et fiche, article du Noyau
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-ARTICLES",
+            Nom: "Articles",
+            Url: "/ventes/articles",
+            Icone: "🏷",
+            Ordre: 5,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Articles : recherche multicritère, fiche (identité, vente, descriptions, conditionnement, stock, tarifs quantités, références client, textes par langue, nomenclature, comptabilisation, CA, commandes, documents). À venir : modification, clôture, création."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Articles.EtatListeArticles>();
+        services.AddScoped<AnnexesArticleDb2>();
+
+        // Produits (ex-projet Produits, MOD010) : recherche, fiche, tarifs quantités, prix devis
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-PRODUITS",
+            Nom: "Produits",
+            Url: "/ventes/produits",
+            Icone: "📐",
+            Ordre: 6,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Produits (n° produit) : recherche, fiche, tarifs quantités, prix devis, indices, articles, documents, modification, clôture. À venir : saisie des tarifs."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Produits.EtatListeProduits>();
+
+        // Proformas (ex-projet Proforma, PRO200) : recherche et consultation
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-PROFORMAS",
+            Nom: "Proformas",
+            Url: "/ventes/proformas",
+            Icone: "🧾",
+            Ordre: 7,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Factures proforma d'un client ou d'un prospect : recherche, consultation (lignes, textes, totaux). À venir : saisie, passage en commande, impression."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Proformas.EtatListeProformas>();
+        services.AddScoped<ProformasDb2>();
+        services.AddScoped<IProformas, ProformasService>();
+        services.AddScoped<IPassageEnCommandeProforma, PassageEnCommandeProformaService>();
+        services.AddScoped<IEditionProformas, EditionProformasService>();
+        services.AddScoped<ProduitsDb2>();
+        services.AddScoped<IProduits, ProduitsService>();
+        services.AddScoped<IAnnexesArticle, AnnexesArticleService>();
+
         services.AddScoped<DocumentsTiersDb2>();
         services.AddScoped<IDocumentsTiers, DocumentsTiersService>();
         return services;
@@ -206,6 +250,28 @@ public static class VentesModule
                 if (await complements.LireFichierAsync(id, ct) is not { } f) return Results.NotFound();
                 return Fichier(http, f);
             });
+
+        // Impression d'une proforma (ETAT_Proforma2) : GET /api/ventes/proformas/105/pdf
+        api.MapGet("/proformas/{numero:int}/pdf",
+            async (int numero, HttpContext http, IEditionProformas edition, CancellationToken ct) =>
+            {
+                try { return await edition.EditerAsync(numero, ct) is { } doc ? DocumentsPdf.Reponse(http, doc) : Results.NotFound(); }
+                catch (Exception ex) when (ex is RegleMetierException or System.Data.Odbc.OdbcException)
+                {
+                    return Results.Text($"Édition de la proforma impossible : {ex.Message}", "text/plain; charset=utf-8",
+                        statusCode: StatusCodes.Status502BadGateway);
+                }
+            });
+
+        // Ouverture d'un document d'un produit (MODDOC) : GET /api/ventes/produits/documents/123
+        api.MapGet("/produits/documents/{id:int}",
+            async (int id, HttpContext http, IProduits produits, CancellationToken ct) =>
+                await produits.LireDocumentAsync(id, ct) is { } f ? Fichier(http, f) : Results.NotFound());
+
+        // Ouverture d'un document d'un article (SPF018) : GET /api/ventes/articles/documents/123
+        api.MapGet("/articles/documents/{id:int}",
+            async (int id, HttpContext http, IAnnexesArticle annexes, CancellationToken ct) =>
+                await annexes.LireDocumentAsync(id, ct) is { } f ? Fichier(http, f) : Results.NotFound());
 
         // Ouverture d'un document d'un client ou d'un prospect (PRT059F) : GET /api/ventes/tiers/documents/123
         api.MapGet("/tiers/documents/{id:int}",

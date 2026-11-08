@@ -1,0 +1,235 @@
+@page "/ventes/articles"
+@* =====================================================================
+   Articles — reprise de FEN_GestionArticles (GestionArticles) : recherche multicritère par le service article du Noyau,
+   liste, fiche au double-clic. Par défaut : articles actifs et gérés en stock (R1).
+   Prochaines étapes : annexes de la fiche (tarifs, références client, nomenclature…), modification, clôture, création.
+   ===================================================================== *@
+@using NetPrint.Noyau.Articles
+@inject IArticles Articles
+@inject EtatListeArticles Etat
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Articles · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <label class="champ"><span>Article</span><input class="court" maxlength="16" placeholder="Commence par, *contient" @bind="C.Article" /></label>
+    <label class="champ"><span>Réf. imprimée</span><input class="court" maxlength="16" placeholder="Commence par, *contient" @bind="C.ReferenceImprimee" /></label>
+    <label class="champ">
+        <span>Désignation</span>
+        <input class="recherche" placeholder="Mots de la désignation ou des descriptions ; mot* : commence par"
+               title="Chaque mot doit se trouver dans la désignation ou dans une ligne de description" @bind="C.Designation" />
+    </label>
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" placeholder="Général" @bind="C.CompteGeneral" />
+            <input type="number" class="num6" placeholder="Auxiliaire" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <div class="champ">
+        <span>Famille / sous-famille</span>
+        <div class="ligne-champs">
+            <input class="code" maxlength="2" @bind="C.Famille" />
+            <BoutonRecherche Liste="ListeChoix.Categorie" OnChoix="l => C.Famille = l.Code" />
+            <input class="code" maxlength="2" @bind="C.SousFamille" />
+            <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@C.Famille" OnChoix="ChoisirSousFamille" />
+        </div>
+    </div>
+    <label class="champ">
+        <span>Type</span>
+        <select @bind="C.Type">
+            <option value="@TypeArticle.Tous">Tous</option>
+            <option value="@TypeArticle.Negoce">Négoce</option>
+            <option value="@TypeArticle.ProduitFini">Produit fini client</option>
+            <option value="@TypeArticle.SemiFini">Semi-fini</option>
+        </select>
+    </label>
+    <div class="champ cases-articles">
+        <span>Inclure</span>
+        <div class="ligne-champs">
+            <label class="case"><input type="checkbox" @bind="C.AvecRemplaces" /> Remplacés</label>
+            <label class="case"><input type="checkbox" @bind="C.AvecClotures" /> Clôturés</label>
+            <label class="case"><input type="checkbox" @bind="C.AvecNonGeres" /> Non gérés en stock</label>
+        </div>
+    </div>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
+            <img src="gomme.png" alt="" /> Effacer
+        </button>
+        <button type="button" class="bouton-lien" @onclick="() => Etat.PlusDeCriteres = !Etat.PlusDeCriteres">
+            @(Etat.PlusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")@(NbCriteresSecondaires > 0 ? $" ({NbCriteresSecondaires})" : "")
+        </button>
+    </div>
+    @if (Etat.PlusDeCriteres)
+    {
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Classement</span>
+            <label class="champ"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="C.CodeStat1" /></label>
+            <label class="champ"><span>Code stat. 2</span><input class="code" maxlength="3" @bind="C.CodeStat2" /></label>
+            <label class="champ"><span>Code stat. 3</span><input class="code" maxlength="3" @bind="C.CodeStat3" /></label>
+            @for (var i = 0; i < 5; i++)
+            {
+                var n = i;
+                <label class="champ"><span>Classement @(n + 1)</span><input class="court" maxlength="15" @bind="C.Classements[n]" /></label>
+            }
+            <label class="champ"><span>Onglet navigateur</span><input class="code" maxlength="3" @bind="C.CodeOnglet" /></label>
+        </div>
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Formats</span>
+            <label class="champ"><span>Fini : largeur</span><input type="number" class="num6" step="0.01" @bind="C.LargeurFini" /></label>
+            <label class="champ"><span>hauteur</span><input type="number" class="num6" step="0.01" @bind="C.HauteurFini" /></label>
+            <label class="champ"><span>3ᵉ côté</span><input type="number" class="num6" step="0.01" @bind="C.TroisiemeCote" /></label>
+            <label class="champ"><span>Ouvert : largeur</span><input type="number" class="num6" step="0.01" @bind="C.LargeurOuvert" /></label>
+            <label class="champ"><span>hauteur</span><input type="number" class="num6" step="0.01" @bind="C.HauteurOuvert" /></label>
+        </div>
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Références</span>
+            <label class="champ"><span>N° de produit</span><input type="number" class="num6" @bind="C.Produit" /></label>
+            <label class="champ"><span>EAN</span><input class="court" maxlength="18" placeholder="Commence par" @bind="C.Ean" /></label>
+            <label class="champ"><span>N° de box</span><input class="court" maxlength="15" @bind="C.NumeroBox" /></label>
+            <label class="champ"><span>Marché</span><input class="court" maxlength="20" @bind="C.Marche" /></label>
+            <div class="champ">
+                <span>Norme</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="4" @bind="C.Norme" />
+                    <BoutonRecherche Liste="ListeChoix.Norme" OnChoix="l => C.Norme = l.Code" />
+                </div>
+            </div>
+            <div class="champ">
+                <span>Fabricant</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="3" @bind="C.Fabricant" />
+                    <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => C.Fabricant = l.Code" />
+                </div>
+            </div>
+            <label class="champ"><span>Approvisionneur</span><input class="code" maxlength="3" @bind="C.Approvisionneur" /></label>
+            <label class="champ"><span>N° de process</span><input type="number" class="num6" @bind="C.Process" /></label>
+        </div>
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Commandes et OF</span>
+            <div class="champ">
+                <span>Commande</span>
+                <div class="ligne-champs">
+                    <input type="number" class="num6" @bind="C.Commande" />
+                    <input class="code" maxlength="1" placeholder="clé" @bind="C.CleCommande" />
+                </div>
+            </div>
+            <div class="champ">
+                <span>OF</span>
+                <div class="ligne-champs">
+                    <input type="number" class="num6" @bind="C.Of" />
+                    <input class="code" maxlength="1" placeholder="clé" @bind="C.CleOf" />
+                </div>
+            </div>
+            <label class="champ"><span>Sans commande ni OF depuis le</span><input type="date" @bind="C.SansCommandeNiOfDepuis" /></label>
+        </div>
+    }
+</form>
+
+<div class="contenu contenu-articles">
+    <p class="compteur">
+        @if (Etat.Resultat is not { } r)
+        {
+            <span>Saisissez au moins un critère puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> articles</span>
+            @if (r.Tronque)
+            {
+                <span class="avertissement"> (seuls les @LimitesRecherche.Maximum.ToString("N0") premiers sont chargés : affinez la recherche)</span>
+            }
+        }
+        @if (chargement) { <span class="chargement"> Chargement…</span> }
+    </p>
+    @if (Etat.Resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-articles">
+                <thead>
+                    <tr>
+                        <th>Article</th><th>Ind.</th><th>Réf. imprimée</th><th>Désignation</th><th>Client</th><th>Fam.</th><th>Format fini</th>
+                        <th>Unité</th><th class="nombre">Prix de vente</th><th>Type</th><th>Produit</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (res.Lignes.Count == 0 && !chargement)
+                    {
+                        <tr class="ligne-vide"><td colspan="11">Aucun article ne correspond à ces critères.</td></tr>
+                    }
+                    @foreach (var a in res.Lignes)
+                    {
+                        <tr class="@(a.Statut != "" ? "cloture" : "") @(a.GereEnStock ? "" : "non-gere")" @ondblclick="() => Ouvrir(a)"
+                            title="Double-clic : fiche de l'article">
+                            <td><a href="@Adresse(a)">@a.Article</a></td>
+                            <td>@a.Indice</td>
+                            <td>@a.ReferenceImprimee</td>
+                            <td>
+                                @a.Designation
+                                @if (a.Statut != "") { <span class="badge">@a.Statut</span> }
+                                @if (!a.GereEnStock) { <span class="badge" title="Article non géré en stock">Non géré</span> }
+                            </td>
+                            <td title="@a.Client.Libelle">@a.Client.Code</td>
+                            <td>@a.Famille@(a.SousFamille != "" ? $" / {a.SousFamille}" : "")</td>
+                            <td>@a.FormatFini</td>
+                            <td>@a.Unite</td>
+                            <td class="nombre">@(a.PrixVente == 0 ? "" : a.PrixVente.ToString("N2"))</td>
+                            <td>@a.Type</td>
+                            <td>@(a.Produit == 0 ? "" : a.Produit)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private CriteresRechercheArticles C => Etat.Criteres;
+    private bool chargement;
+
+    // Critères du panneau « Plus de critères », restés actifs même replié
+    private int NbCriteresSecondaires =>
+        new[] { C.CodeStat1, C.CodeStat2, C.CodeStat3, C.CodeOnglet, C.Ean, C.NumeroBox, C.Marche, C.Norme, C.Fabricant, C.Approvisionneur }
+            .Concat(C.Classements).Count(x => !string.IsNullOrWhiteSpace(x))
+        + new[] { C.LargeurFini, C.HauteurFini, C.TroisiemeCote, C.LargeurOuvert, C.HauteurOuvert }.Count(x => x is > 0)
+        + new[] { C.Produit, C.Process, C.Commande, C.Of }.Count(x => x is > 0) + (C.SansCommandeNiOfDepuis is null ? 0 : 1);
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try { Etat.Resultat = await Articles.RechercherAsync(C); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Recherche impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Effacer()
+    {
+        Etat.Criteres = new();
+        Etat.Resultat = null;
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (C.CompteGeneral, C.CompteClient) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null);
+    }
+
+    // La liste des sous-familles montre aussi la famille (2ᵉ colonne) : elle est reprise si elle manquait
+    private void ChoisirSousFamille(LigneChoix l)
+    {
+        C.SousFamille = l.Code;
+        if (C.Famille == "" && l.Valeurs.Count > 1) C.Famille = l.Valeurs[1];
+    }
+
+    internal static string Adresse(ArticleResume a) =>
+        $"ventes/articles/fiche?article={Uri.EscapeDataString(a.Article)}&indice={Uri.EscapeDataString(a.Indice)}";
+
+    private void Ouvrir(ArticleResume a) => Navigation.NavigateTo(Adresse(a));
+}

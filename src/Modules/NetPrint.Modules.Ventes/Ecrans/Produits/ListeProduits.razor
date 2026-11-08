@@ -1,0 +1,160 @@
+@page "/ventes/produits"
+@* =====================================================================
+   Produits (n° produit / modèle) — reprise de FEN_GestionProduits (Produits) : recherche multicritère, liste, fiche au double-clic.
+   Les clôturés (MTAG = '*') sont masqués sauf case « avec clôturés » (R14).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject IProduits Produits
+@inject EtatListeProduits Etat
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Produits · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <label class="champ"><span>N° de produit</span><input type="number" class="num6" @bind="C.Numero" /></label>
+    <label class="champ">
+        <span>Désignation</span>
+        <input class="recherche" placeholder="Mots de la désignation ; mot* : commence par" @bind="C.Designation" />
+    </label>
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" placeholder="Général" @bind="C.CompteGeneral" />
+            <input type="number" class="num6" placeholder="Auxiliaire" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <div class="champ">
+        <span>Catégorie / sous-catégorie</span>
+        <div class="ligne-champs">
+            <input class="code" maxlength="2" @bind="C.Categorie" />
+            <BoutonRecherche Liste="ListeChoix.Categorie" OnChoix="l => C.Categorie = l.Code" />
+            <input class="code" maxlength="2" @bind="C.SousCategorie" />
+            <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@C.Categorie" OnChoix="ChoisirSousCategorie" />
+        </div>
+    </div>
+    <label class="champ case"><input type="checkbox" @bind="C.AvecClotures" /> Avec clôturés</label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
+            <img src="gomme.png" alt="" /> Effacer
+        </button>
+        <button type="button" class="bouton-lien" @onclick="() => Etat.PlusDeCriteres = !Etat.PlusDeCriteres">
+            @(Etat.PlusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")@(NbCriteresSecondaires > 0 ? $" ({NbCriteresSecondaires})" : "")
+        </button>
+    </div>
+    @if (Etat.PlusDeCriteres)
+    {
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Articles du produit</span>
+            <label class="champ"><span>Article</span><input class="court" maxlength="15" @bind="C.Article" /></label>
+            <label class="champ"><span>Réf. imprimée</span><input class="court" maxlength="16" placeholder="Commence par, *contient" @bind="C.ReferenceImprimee" /></label>
+            <label class="champ"><span>Réf. colorimétrie</span><input class="court" maxlength="15" @bind="C.ReferenceColorimetrie" /></label>
+        </div>
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Formats et fabrication</span>
+            <label class="champ"><span>Fini : largeur</span><input type="number" class="num6" step="0.01" @bind="C.LargeurFini" /></label>
+            <label class="champ"><span>hauteur</span><input type="number" class="num6" step="0.01" @bind="C.HauteurFini" /></label>
+            <label class="champ"><span>Ouvert : largeur</span><input type="number" class="num6" step="0.01" @bind="C.LargeurOuvert" /></label>
+            <label class="champ"><span>hauteur</span><input type="number" class="num6" step="0.01" @bind="C.HauteurOuvert" /></label>
+            <div class="champ">
+                <span>Fabricant</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="3" @bind="C.Fabricant" />
+                    <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => C.Fabricant = l.Code" />
+                </div>
+            </div>
+            <label class="champ"><span>Sorte (1ᵉʳ élément)</span><input class="code" maxlength="6" @bind="C.Sorte" /></label>
+            <label class="champ"><span>Sous-sorte</span><input class="code" maxlength="3" @bind="C.SousSorte" /></label>
+            <label class="champ"><span>N° d'outil</span><input type="number" class="num6" @bind="C.Outil" /></label>
+        </div>
+    }
+</form>
+
+<div class="contenu contenu-articles">
+    <p class="compteur">
+        @if (Etat.Resultat is not { } r)
+        {
+            <span>Saisissez au moins un critère puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> produits</span>
+            @if (r.Tronque)
+            {
+                <span class="avertissement"> (seuls les @LimitesRecherche.Maximum.ToString("N0") premiers sont chargés : affinez la recherche)</span>
+            }
+        }
+        @if (chargement) { <span class="chargement"> Chargement…</span> }
+    </p>
+    @if (Etat.Resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-articles">
+                <thead>
+                    <tr><th>N°</th><th>Ind.</th><th>Client</th><th>Désignation</th><th>Format fini</th><th>Format ouvert</th><th>Catégorie</th>
+                        <th>Sous-catégorie</th><th>Fab.</th><th>Sorte</th><th>Docs</th></tr>
+                </thead>
+                <tbody>
+                    @if (res.Lignes.Count == 0 && !chargement)
+                    {
+                        <tr class="ligne-vide"><td colspan="11">Aucun produit ne correspond à ces critères.</td></tr>
+                    }
+                    @foreach (var p in res.Lignes)
+                    {
+                        <tr class="@(p.Cloture ? "cloture" : "")" @ondblclick="() => Navigation.NavigateTo(Adresse(p))" title="Double-clic : fiche du produit">
+                            <td><a href="@Adresse(p)">@p.Numero</a></td>
+                            <td>@p.Indice</td>
+                            <td title="@p.Client.Code">@p.Client.Libelle</td>
+                            <td>@p.Designation@if (p.Cloture) { <span class="badge">Clôturé</span> }</td>
+                            <td>@p.FormatFini</td>
+                            <td>@p.FormatOuvert</td>
+                            <td>@p.Categorie</td>
+                            <td>@p.SousCategorie</td>
+                            <td>@p.Fabricant</td>
+                            <td>@p.Sorte</td>
+                            <td>@(p.NombreDocuments == 0 ? "" : $"📎 {p.NombreDocuments}")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private CriteresProduits C => Etat.Criteres;
+    private bool chargement;
+
+    private int NbCriteresSecondaires =>
+        new[] { C.Article, C.ReferenceImprimee, C.ReferenceColorimetrie, C.Fabricant, C.Sorte, C.SousSorte }.Count(x => !string.IsNullOrWhiteSpace(x))
+        + new[] { C.LargeurFini, C.HauteurFini, C.LargeurOuvert, C.HauteurOuvert }.Count(x => x is > 0) + (C.Outil is > 0 ? 1 : 0);
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try { Etat.Resultat = await Produits.RechercherAsync(C); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Recherche impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Effacer() => (Etat.Criteres, Etat.Resultat) = (new(), null);
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (C.CompteGeneral, C.CompteClient) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null);
+    }
+
+    private void ChoisirSousCategorie(LigneChoix l)
+    {
+        C.SousCategorie = l.Code;
+        if (C.Categorie == "" && l.Valeurs.Count > 1) C.Categorie = l.Valeurs[1];
+    }
+
+    private static string Adresse(ProduitResume p) => $"ventes/produits/{p.Numero}";
+}

@@ -1,0 +1,53 @@
+/* Articles (ex-GestionArticles) */
+.contenu-articles { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.contenu-articles .compteur { flex: 0 0 auto; }
+.contenu-articles .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-articles td { white-space: nowrap; }
+.grille-articles .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+/* Remplacés et clôturés en rouge, non gérés en stock en gris */
+.grille-articles tr.cloture td { color: var(--danger); }
+.grille-articles tr.non-gere td { color: var(--texte-2); }
+.cases-articles .case { white-space: nowrap; }
+.fiche-article { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.entete-article { padding: 14px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.nom-article { font-size: 16px; font-weight: 600; }
+.fiche-article .zone-detail { flex: 0 0 auto; overflow: visible; }
+.fiche-article .cartes-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.fiche-article .info { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.fiche-article .libelle-info { min-width: 140px; color: var(--texte-2); }
+.fiche-article .valeur-info { white-space: pre-line; overflow-wrap: anywhere; }
+.fiche-article .texte-discret { margin: 4px 0 0; font-size: 12px; color: var(--texte-3); }
+.texte-article { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+/* Annexes */
+.fiche-article .nombre-onglet { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #eef2f8; font-size: 11px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.fiche-article .onglets button.actif .nombre-onglet { background: var(--accent-clair); color: var(--accent-fonce); }
+.grille-annexe { width: auto; min-width: 480px; }
+.grille-annexe td, .grille-annexe th { white-space: nowrap; }
+.grille .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+.titre-annexe { margin: 8px 0 4px; font-size: 13px; }
+.bloc-tarif { display: flex; flex-direction: column; gap: 6px; }
+.barre-tarif { display: flex; align-items: center; gap: 8px; }
+.barre-tarif h3 { margin: 0; }
+.barre-tarif .espace { flex: 1; }
+.grille-tranches td { padding: 2px 4px; }
+.grille-tranches input.num6 { width: 104px; text-align: right; }
+.grille-tranches input.code { width: 52px; }
+/* Saisie des proformas */
+.grille-proforma input.article { width: 140px; }
+.grille-proforma input.designation { width: 300px; }
+.grille-proforma tr.ligne-texte td { background: var(--surface); }
+.grille-proforma button.actif { border-color: var(--accent); color: var(--accent-fonce); }
+.texte-40 { max-width: 44ch; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.choix-tiers { max-width: 520px; }
+.barre-ca { display: flex; align-items: center; gap: 12px; }
+.champ-ligne { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
+.num4 { width: 72px; }
+.grille-ca { width: auto; min-width: 360px; }
+.grille-ca .ligne-total td { font-weight: 600; border-top: 1px solid var(--bord-fort); }
+.fiche-article .onglets-detail { flex-wrap: wrap; overflow: visible; }
+/* Modification */
+.formulaire-article .champ { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; font-size: 13px; }
+.formulaire-article .champ > span { color: var(--texte-2); }
+.formulaire-article input:not(.code):not(.num6):not([type="checkbox"]) { width: 100%; }
+.description-saisie { width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--bord-fort); border-radius: 6px; }
+.grille .multiligne { white-space: pre-line; }

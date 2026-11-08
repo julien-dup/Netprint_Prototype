@@ -1,0 +1,166 @@
+@page "/ventes/proformas/{Numero:int}"
+@* =====================================================================
+   Fiche d'une proforma — reprise de Fen_SaisieProforma (Proforma), en consultation : en-tête (tiers, conditions, transport,
+   adresse de facturation), lignes et textes complémentaires, pied, totaux (HT, TVA du code ligne de vente, net à payer).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@using NetPrint.Noyau.Tiers
+@inject IProformas Proformas
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Proforma @Numero · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("ventes/proformas")' title="Retour à la liste des proformas">← Liste des proformas</button>
+    <span class="espace"></span>
+    @if (fiche is { } p)
+    {
+        @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?numero={p.Numero}")' disabled="@action">✏ Modifier</button> }
+        <a class="bouton-ancre" href="@($"api/ventes/proformas/{p.Numero}/pdf")" target="_blank" rel="noopener" title="Proforma en PDF">🖨 Imprimer</a>
+        <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?copie={p.Numero}")' disabled="@action">⧉ Copier</button>
+        @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/{p.Numero}/commande")' disabled="@action">➜ Passer en commande</button> }
+        @if (!p.PasseeEnCommande) { <button class="bouton-danger-discret" @onclick="SupprimerAsync" disabled="@action">✕ Supprimer</button> }
+    }
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement de la proforma…</span></p>
+    }
+    else if (erreur)
+    {
+        <div class="carte carte-message"><p>La proforma @Numero n'a pas pu être lue.</p></div>
+    }
+    else if (fiche is not { } f)
+    {
+        <div class="carte carte-message"><p>La proforma @Numero n'existe pas ou ne vous est pas accessible.</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">Proforma</span>
+                <span class="code-titre">@f.Numero</span>
+                <span class="nom-article">@f.NomTiers</span>
+                @if (f.PasseeEnCommande) { <span class="badge">Passée en commande</span> }
+            </div>
+        </section>
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Proforma</h3>
+                <div class="info"><span class="libelle-info">@(f.Tiers.EstProspect ? "Prospect" : "Client")</span>
+                    <a href="@(f.Tiers.EstProspect ? $"ventes/clients/prospects/{f.Tiers.Prospect}" : $"ventes/clients/{f.Tiers.CompteGeneral}/{f.Tiers.CompteClient}")">@f.Tiers</a></div>
+                @Info("Date", Date(f.Date))
+                @Info("Réf. de commande", f.ReferenceCommande)
+                @Info("Date de commande", Date(f.DateCommande))
+                @Info("Créée par", f.Profil)
+            </div>
+            <div class="carte">
+                <h3>Conditions</h3>
+                @Info("Règlement", f.ModeReglement.ToString())
+                @Info("Délai", f.DelaiReglement == 0 ? "" : $"{f.DelaiReglement} jours")
+                @Info("Le", f.JourReglement == 0 ? "" : f.JourReglement.ToString())
+                @Info("Arrêté", f.Arrete == 0 ? "" : f.Arrete.ToString())
+                @Info("Escompte", f.Escompte == 0 ? "" : $"{f.Escompte:0.#} %")
+                @Info("Mention de règlement", f.MentionReglement)
+                @Info("Devise", f.Devise == "" ? "" : $"{f.Devise}{(f.CoursDevise != 0 ? $" (cours {f.CoursDevise:0.#####})" : "")}")
+            </div>
+            <div class="carte">
+                <h3>Transport et facturation</h3>
+                @Info("Transporteur", f.Transporteur.ToString())
+                @Info("Type de port", f.TypePort)
+                @Info("Incoterm", f.ObservationIncoterm)
+                @Info("Adresse de facturation", string.Join("\n", f.AdresseFacturation))
+                @Info("Pays", f.Pays)
+            </div>
+        </div>
+        <section class="carte">
+            <h3>Lignes</h3>
+            <table class="grille grille-annexe">
+                <thead><tr><th>N°</th><th>Article</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">Prix unitaire</th><th>Unité</th><th class="nombre">Montant HT</th><th>Code ligne</th></tr></thead>
+                <tbody>
+                    @if (f.Lignes.Count == 0) { <tr class="ligne-vide"><td colspan="8">Aucune ligne.</td></tr> }
+                    @foreach (var l in f.Lignes)
+                    {
+                        <tr>
+                            <td>@l.Numero</td>
+                            <td>@if (l.Article != "") { <a href="@($"ventes/articles/fiche?article={Uri.EscapeDataString(l.Article)}&indice={Uri.EscapeDataString(l.Indice)}")">@l.Article@(l.Indice != "" ? $" / {l.Indice}" : "")</a> }</td>
+                            <td class="multiligne">@l.Designation@if (l.Texte.Count > 0) { <br /><span class="texte-discret">@(string.Join('\n', l.Texte))</span> }</td>
+                            <td class="nombre">@l.Quantite.ToString("N0")</td>
+                            <td class="nombre">@(l.Gratuite ? "Gratuit" : l.PrixUnitaire.ToString("N2"))</td>
+                            <td>@l.Unite</td>
+                            <td class="nombre">@l.Montant.ToString("N2")</td>
+                            <td>@l.CodeLigne</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><td colspan="6" class="nombre">Total HT</td><td class="nombre">@f.Totaux.MontantHt.ToString("N2")</td><td></td></tr>
+                    <tr><td colspan="6" class="nombre">TVA @f.Totaux.TauxTva.ToString("0.##") %</td><td class="nombre">@f.Totaux.Tva.ToString("N2")</td><td></td></tr>
+                    <tr class="ligne-total"><td colspan="6" class="nombre">Net à payer</td><td class="nombre">@f.Totaux.NetAPayer.ToString("N2")</td><td>@f.Devise</td></tr>
+                </tfoot>
+            </table>
+        </section>
+        @if (f.Pied.Count > 0)
+        {
+            <section class="carte"><h3>Texte de pied</h3><pre class="texte-article">@(string.Join('\n', f.Pied))</pre></section>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+
+    private FicheProforma? fiche;
+    private bool chargement = true, erreur;
+    private int generation;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var g = ++generation;
+        (chargement, erreur) = (true, false);
+        try
+        {
+            var f = await Proformas.LireAsync(Numero);
+            if (g == generation) fiche = f;
+        }
+        catch (Exception ex)
+        {
+            if (g != generation) return;
+            Notifications.Erreur($"Lecture de la proforma impossible : {ex.Message}");
+            (fiche, erreur) = (null, true);
+        }
+        finally { if (g == generation) chargement = false; }
+    }
+
+    private bool action;
+
+    // R4 : en-tête, lignes, textes et pied ; refusée pour une proforma passée en commande
+    private async Task SupprimerAsync()
+    {
+        var numero = Numero;
+        if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de la proforma {numero} ?", "Proforma", "Supprimer")) return;
+        action = true;
+        try
+        {
+            await Proformas.SupprimerAsync(numero);
+            Notifications.Succes($"Proforma {numero} supprimée.");
+            Navigation.NavigateTo("ventes/proformas");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Proforma"); }
+        catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); }
+        finally { action = false; }
+    }
+
+    private static RenderFragment Info(string libelle, string valeur) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return;
+        <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
+    };
+
+    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yyyy") : "";
+}

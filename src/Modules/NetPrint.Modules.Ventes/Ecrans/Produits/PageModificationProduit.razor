@@ -1,0 +1,153 @@
+@page "/ventes/produits/{Numero:int}/modifier"
+@* =====================================================================
+   Modification d'un produit — reprise de FEN_SaisieProduit (traitement 2), partie commerciale : client, catégorie (même nature
+   de fabrication, R6), désignations, formats, sens d'enroulement, devis d'origine, spécification client, modèle d'étiquette,
+   fabricant. Verrou optimiste (R15) : enregistrement refusé si un autre poste a modifié le produit depuis l'ouverture.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject IProduits Produits
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Modifier le produit @Numero · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour" disabled="@enregistrement">← Fiche du produit</button>
+    <span class="espace"></span>
+    @if (m is not null) { <button class="bouton-principal" @onclick="EnregistrerAsync" disabled="@enregistrement">💾 Enregistrer</button> }
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement du produit…</span></p>
+    }
+    else if (m is null)
+    {
+        <div class="carte carte-message"><p>@message</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau"><span class="sur-titre">Modification</span><span class="code-titre">Produit @m.Numero</span></div>
+        </section>
+        <div class="cartes-entete formulaire-article">
+            <div class="carte">
+                <h3>Identité</h3>
+                <div class="champ">
+                    <span>Client</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="m.CompteGeneral" />
+                        <input type="number" class="num6" @bind="m.CompteClient" />
+                        <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+                    </div>
+                </div>
+                <div class="champ">
+                    <span>Catégorie / sous-catégorie</span>
+                    <div class="ligne-champs">
+                        <input class="code" maxlength="2" @bind="m.Categorie" />
+                        <BoutonRecherche Liste="ListeChoix.Categorie" OnChoix="l => m.Categorie = l.Code" />
+                        <input class="code" maxlength="2" @bind="m.SousCategorie" />
+                        <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@m.Categorie" OnChoix="l => m.SousCategorie = l.Code" />
+                    </div>
+                </div>
+                <label class="champ"><span>Désignation 1</span><input maxlength="40" @bind="m.Designation1" /></label>
+                <label class="champ"><span>Désignation 2</span><input maxlength="40" @bind="m.Designation2" /></label>
+                <div class="champ">
+                    <span>Fabricant</span>
+                    <div class="ligne-champs">
+                        <input class="code" maxlength="3" @bind="m.Fabricant" />
+                        <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => m.Fabricant = l.Code" />
+                    </div>
+                </div>
+            </div>
+            <div class="carte">
+                <h3>Formats</h3>
+                <label class="champ"><span>Fini : largeur × hauteur × 3ᵉ côté</span>
+                    <div class="ligne-champs">
+                        <input type="number" step="0.01" class="num6" @bind="m.LargeurFini" />
+                        <input type="number" step="0.01" class="num6" @bind="m.HauteurFini" />
+                        <input type="number" step="0.01" class="num6" @bind="m.TroisiemeCote" />
+                    </div>
+                </label>
+                <label class="champ"><span>À plat : largeur × hauteur</span>
+                    <div class="ligne-champs">
+                        <input type="number" step="0.01" class="num6" @bind="m.LargeurOuvert" />
+                        <input type="number" step="0.01" class="num6" @bind="m.HauteurOuvert" />
+                    </div>
+                </label>
+                <label class="champ"><span>Unité</span>
+                    <select @bind="m.Unite"><option value="M">Millimètres</option><option value="P">Pouces</option></select>
+                </label>
+                <label class="champ"><span>Cahiers / feuillets</span><input type="number" min="0" class="num6" @bind="m.CahiersFeuillets" /></label>
+                <label class="champ"><span>Exemplaires par liasse</span><input type="number" min="0" class="num6" @bind="m.ExemplairesLiasse" /></label>
+                <label class="champ"><span>Sens d'enroulement (1 à 8, blanc : au choix)</span><input class="code" maxlength="1" @bind="m.SensEnroulement" /></label>
+            </div>
+            <div class="carte">
+                <h3>Spécification client</h3>
+                <label class="champ"><span>N° de fiche</span><input maxlength="20" @bind="m.FicheSpecification" /></label>
+                <label class="champ"><span>Envoyée le</span><input type="date" @bind="m.SpecificationEnvoyee" /></label>
+                <label class="champ"><span>Validée le</span><input type="date" @bind="m.SpecificationValidee" /></label>
+                <label class="champ"><span>Commentaire</span><input maxlength="20" @bind="m.CommentaireSpecification" /></label>
+                <label class="champ"><span>Modèle d'étiquette</span><input maxlength="25" @bind="m.ModeleEtiquette" /></label>
+                <label class="champ"><span>Devis d'origine : n°, version, hypothèse</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="m.Devis" />
+                        <input type="number" min="0" max="9" class="code" @bind="m.Version" />
+                        <input type="number" min="0" max="9" class="code" @bind="m.Hypothese" />
+                    </div>
+                </label>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+
+    private ModificationProduit? m;
+    private bool chargement = true, enregistrement;
+    private string message = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        try
+        {
+            if (!(await Produits.DroitsAsync()).Modification) (m, message) = (null, "Vous ne pouvez pas modifier les produits.");
+            else
+            {
+                m = await Produits.PreparerModificationAsync(Numero);
+                if (m is null) message = $"Le produit {Numero} n'existe pas ou ne vous est pas accessible.";
+            }
+        }
+        catch (RegleMetierException ex) { (m, message) = (null, ex.Message); }
+        catch (Exception ex) { (m, message) = (null, "Le produit n'a pas pu être lu."); Notifications.Erreur($"Lecture du produit impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (m is null || l.Codes.Count < 2) return;
+        (m.CompteGeneral, m.CompteClient) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null);
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (m is null) return;
+        enregistrement = true;
+        try
+        {
+            await Produits.ModifierAsync(m);
+            Notifications.Succes($"Produit {m.Numero} enregistré.");
+            Retour();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Modification du produit"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    private void Retour() => Navigation.NavigateTo($"ventes/produits/{Numero}");
+}
