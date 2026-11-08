@@ -44,7 +44,7 @@ internal sealed class TiersDb2(IConfiguration config)
         var b = Bib;
         var requetes = new List<(string Sql, List<object?> Valeurs)>();
         if (c.Types != TypesTiers.Prospects) requetes.Add(Clients(b, societe, c));
-        // Prospects : pas de compte général, codes statistiques, SIREN, type de commande ni qualité
+        // Prospects : pas de compte général ni de type de commande
         if (c.Types != TypesTiers.Clients && !TiersService.CritereClientSeul(c)) requetes.Add(Prospects(b, societe, c));
 
         var liste = new List<TiersResume>();
@@ -105,6 +105,11 @@ internal sealed class TiersDb2(IConfiguration config)
         if (c.Fabricant != "") Filtre("P.DINAT = ?", c.Fabricant);
         if (c.Pays != "") Filtre("P.DPAYS = ?", c.Pays);
         if (c.Departement != "") Filtre("P.DDEPT = ?", c.Departement);
+        if (c.CodeStat1 != "") Filtre("UPPER(P.DSTAT1) = ?", c.CodeStat1);
+        if (c.CodeStat2 != "") Filtre("UPPER(P.DSTAT2) = ?", c.CodeStat2);
+        if (c.CodeStat3 != "") Filtre("UPPER(P.DSTAT3) = ?", c.CodeStat3);
+        if (c.Siren != "") Filtre("P.DSIREN = ?", c.Siren);
+        if (c.Qualite != "") Filtre("P.DQUALI = ?", c.Qualite);
         if (c.CodePostal != "") Filtre("P.DPOSTA LIKE ? ESCAPE '\\'", Echapper(c.CodePostal) + "%");
         // Prospect supprimé : DTAG = '*'
         if (c.Etat == EtatTiers.Actifs) w.Add("P.DTAG <> '*'");
@@ -113,7 +118,7 @@ internal sealed class TiersDb2(IConfiguration config)
         return ($"""
             SELECT 'P', 0, P.RPROSP, P.DRS, P.DMODIR, P.DPOSTA, P.DVILLE, P.DPAYS, P.DTELEP, P.DREPR,
                    COALESCE((SELECT MAX(R.INOM) FROM {b}.B000F R WHERE R.RSOC = P.RSOC AND R.RREPR = P.DREPR AND P.DREPR <> 0), ''),
-                   CASE WHEN P.DTAG = '*' THEN 1 ELSE 0 END, ''
+                   CASE WHEN P.DTAG = '*' THEN 1 ELSE 0 END, P.DQUALI
             FROM {b}.AX00F P WHERE {string.Join(" AND ", w)}
             """, v);
     }
@@ -161,13 +166,66 @@ internal sealed class TiersDb2(IConfiguration config)
             Cloture: rd.Entier(46) != 0 || rd.Texte(52) == "*");
     }
 
-    // null si le client n'existe pas ou n'est pas dans le périmètre du représentant imposé
-    public async Task<DetailClient?> LireDetailClientAsync(int societe, int general, int client, int? impose, CancellationToken ct)
+    public async Task<FicheProspect?> LireProspectAsync(int societe, int numero, CancellationToken ct)
+    {
+        var b = Bib;
+        string Libelle(string table, string colonne) =>
+            $"COALESCE((SELECT MAX(T.TLIB1) FROM {b}.AA00081 T WHERE T.RSOC = P.RSOC AND T.RTABLE = '{table}' AND T.RARG = P.{colonne}), '')";
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"""
+            SELECT P.DRS, P.DMODIR, P.DFJ, P.DRUE1, P.DRUE2, P.DPOSTA, P.DVILLE, P.DPAYS, {Libelle("PY", "DPAYS")},
+                   P.DDEPT, {Libelle("DP", "DDEPT")}, P.DTELEP, P.DTELEC, P.DEMAIL, P.DSIREN, P.DSIRET, P.DRFEXP, P.ICAPE,
+                   P.DMODE, {Libelle("RG", "DMODE")}, P.DNBJOU, P.DJOULE, P.DARRET,
+                   P.DREPR, COALESCE((SELECT MAX(R.INOM) FROM {b}.B000F R WHERE R.RSOC = P.RSOC AND R.RREPR = P.DREPR), ''),
+                   P.DINAT, COALESCE((SELECT MAX(F.ACNOM) FROM {b}.AI00F F WHERE F.RPRF = P.DINAT), ''),
+                   P.DSTAT1, {Libelle("C1", "DSTAT1")}, P.DSTAT2, {Libelle("C2", "DSTAT2")}, P.DSTAT3, {Libelle("C3", "DSTAT3")},
+                   P.DNATCP, {Libelle("NA", "DNATCP")},
+                   P.DTRANS, COALESCE((SELECT MAX(T.MNOM) FROM {b}.B200F T WHERE T.RSOC = P.RSOC AND T.RTRANS = P.DTRANS AND P.DTRANS <> 0), ''),
+                   P.DQUALI, P.DLANG, P.DDECMA, P.DSFAFC, P.DGSFAC, P.ICDATC, P.DDTOUV, P.DDFERM, P.DNBDEV, P.ICOBS, P.ICCONC,
+                   P.ICEFF, P.ICBUDG, P.DCPTG, P.DCPTA, P.DDATE, P.DTAG
+            FROM {b}.AX00F P WHERE P.RSOC = ? AND P.RPROSP = ?
+            """, societe, numero);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        if (!await rd.ReadAsync(ct)) return null;
+        CodeTiers Code(int i) => rd.Texte(i) == "" ? CodeTiers.Vide : new(rd.Texte(i), rd.Texte(i + 1));
+        CodeTiers Numero(int i) => rd.Entier(i) == 0 ? CodeTiers.Vide : new(rd.Entier(i).ToString(), rd.Texte(i + 1));
+        DateOnly? Date(int i) => BaseDb2.DateAAAAMMJJ(rd.Entier(i));
+        // Client issu du prospect : DCPTA est un compte auxiliaire en caractères (0000520) ; son nom est lu après la fermeture
+        // de la lecture d'AX00F
+        var (general, auxiliaire) = (rd.Entier(50), int.TryParse(rd.Texte(51), out var aux) ? aux : 0);
+        CodeTiers? client = general != 0 && auxiliaire != 0 ? new($"{general} {auxiliaire}", "") : null;
+        var fiche = new FicheProspect(numero, rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
+            Code(7), Code(9), rd.Texte(11), rd.Texte(12), rd.Texte(13), rd.Texte(14), rd.Texte(15), rd.Texte(16), rd.Texte(17),
+            Code(18), rd.Entier(20), rd.Entier(21), rd.Entier(22), Numero(23), Code(25), Code(27), Code(29), Code(31), Code(33),
+            Numero(35), rd.Texte(37), rd.Texte(38), rd.Entier(39), rd.Entier(40), rd.Texte(41) == "O",
+            Date(42), Date(43), Date(44), rd.Entier(45), rd.Texte(46), rd.Texte(47), rd.Entier(48), rd.Entier(49),
+            client, DateJJMMAAAA(rd.Entier(52)), rd.Texte(53) == "*");
+        await rd.DisposeAsync();
+        if (client is null) return fiche;
+        await using var nom = Commande(cnx, $"SELECT CNOM FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?", societe, general, auxiliaire);
+        return fiche with { Client = client with { Libelle = Convert.ToString(await nom.ExecuteScalarAsync(ct))?.Trim() ?? "" } };
+    }
+
+    // AX00F.DDATE : date du passage en client, en JJMMAAAA
+    internal static DateOnly? DateJJMMAAAA(int valeur) => BaseDb2.Date(valeur % 10000, valeur / 10000 % 100, valeur / 1000000);
+
+    // null si le tiers n'existe pas ou n'est pas dans le périmètre du représentant imposé. Un prospect n'a que des contacts
+    // et un historique (PRT051F, PRT056F par RPROSP) : ni adresses, ni jours de livraison, ni textes.
+    public async Task<DetailClient?> LireDetailAsync(int societe, CleTiers tiers, int? impose, CancellationToken ct)
     {
         var b = Bib;
         var max = LimitesRecherche.Maximum;
+        object?[] cle = tiers.EstProspect ? [societe, tiers.Prospect] : [societe, tiers.CompteGeneral, tiers.CompteClient];
+        // Condition sur la clé du tiers (même forme dans PRT051F, PRT053F, PRT056F, A500F, CLITXB, CLITXF)
+        // Une ligne d'un client peut garder le n° du prospect d'origine : celles d'un prospect n'ont pas de compte (RGEN = 0)
+        string Cle(string alias) => tiers.EstProspect
+            ? $"{alias}RSOC = ? AND {alias}RPROSP = ? AND {alias}RGEN = 0"
+            : $"{alias}RSOC = ? AND {alias}RGEN = ? AND {alias}RCLI = ?";
         await using var cnx = await OuvrirAsync(ct);
-        await using (var cmd = Commande(cnx, $"SELECT CREPRE FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?", societe, general, client))
+        var representant = tiers.EstProspect
+            ? $"SELECT DREPR FROM {b}.AX00F WHERE RSOC = ? AND RPROSP = ?"
+            : $"SELECT CREPRE FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?";
+        await using (var cmd = Commande(cnx, representant, cle))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             if (!await rd.ReadAsync(ct) || !PerimetreRepresentant.Accessible(rd.Entier(0), impose)) return null;
 
@@ -175,7 +233,7 @@ internal sealed class TiersDb2(IConfiguration config)
         // Lit au plus Maximum lignes (une de plus pour savoir si la liste est coupée)
         async Task<List<T>> Lire<T>(string sql, Func<System.Data.Common.DbDataReader, T> ligne)
         {
-            await using var cmd = Commande(cnx, $"{sql} FETCH FIRST {max + 1} ROWS ONLY", societe, general, client);
+            await using var cmd = Commande(cnx, $"{sql} FETCH FIRST {max + 1} ROWS ONLY", cle);
             await using var rd = await cmd.ExecuteReaderAsync(ct);
             var liste = new List<T>();
             while (await rd.ReadAsync(ct)) liste.Add(ligne(rd));
@@ -193,7 +251,7 @@ internal sealed class TiersDb2(IConfiguration config)
                    COALESCE((SELECT MAX(T.TLIB1) FROM {b}.AA00081 T WHERE T.RSOC = C.RSOC AND T.RTABLE = 'FC' AND T.RARG = C.CNFONC), ''),
                    C.CNSERV, C.CNTELP, C.CNPOST, C.CNPORT, C.CNEMAI, C.CNNALL,
                    C.CNOFFRE, C.CNOFFRED, C.CNARC, C.CNARCD, C.CNBL, C.CNBLD, C.CNFAC, C.CNFACD, C.CNPVC, C.CNPVCD, C.CNBAGC, C.CNBAGCD
-            FROM {b}.PRT051F C WHERE C.RSOC = ? AND C.RGEN = ? AND C.RCLI = ? AND C.CNTAG <> '*'
+            FROM {b}.PRT051F C WHERE {Cle("C.")} AND C.CNTAG <> '*'
             ORDER BY C.CNLIG
             """, rd =>
             {
@@ -203,6 +261,14 @@ internal sealed class TiersDb2(IConfiguration config)
                 return new ContactClient(rd.Entier(0), rd.Texte(1), rd.Texte(2), rd.Texte(3) == "" ? CodeTiers.Vide : new(rd.Texte(3), rd.Texte(4)),
                     rd.Texte(5), rd.Texte(6), rd.Entier(7), rd.Texte(8), rd.Texte(9), rd.Entier(10), roles);
             });
+
+        // Historique : une création peut porter le prospect d'origine (RPROSP de la ligne d'un client)
+        var modifications = await Lire($"""
+            SELECT HMDATE, HMTYPE, HMREPA, HMPROF, RPROSP FROM {b}.PRT056F WHERE {Cle("")}
+            ORDER BY HMDATE DESC, HMLIG DESC
+            """, rd => new ModificationClient(BaseDb2.DateAAAAMMJJ(rd.Entier(0)),
+                ModificationClient.LibelleType(rd.Texte(1), rd.Entier(2), tiers.EstProspect ? 0 : rd.Entier(4)), rd.Texte(3)));
+        if (tiers.EstProspect) return new(contacts, [], [], [], [], modifications, tronque);
 
         // Adresses actives ; « par défaut » : adresse de livraison (CDNAL) ou de facturation (CDNAF) du client
         var adresses = await Lire($"""
@@ -237,14 +303,6 @@ internal sealed class TiersDb2(IConfiguration config)
 
         var texteBl = await Lire($"SELECT CTTXT FROM {b}.CLITXB WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CTNLIG", rd => Brut(rd, 0));
         var texteFacture = await Lire($"SELECT CTTXT FROM {b}.CLITXF WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CTNLIG", rd => Brut(rd, 0));
-
-        // Historique : une création peut porter le prospect d'origine (RPROSP de la ligne)
-        var modifications = await Lire($"""
-            SELECT HMDATE, HMTYPE, HMREPA, HMPROF, RPROSP FROM {b}.PRT056F
-            WHERE RSOC = ? AND RGEN = ? AND RCLI = ?
-            ORDER BY HMDATE DESC, HMLIG DESC
-            """, rd => new ModificationClient(BaseDb2.DateAAAAMMJJ(rd.Entier(0)),
-                ModificationClient.LibelleType(rd.Texte(1), rd.Entier(2), rd.Entier(4)), rd.Texte(3)));
 
         return new(contacts, adresses, jours, TexteSansFin(texteBl), TexteSansFin(texteFacture), modifications, tronque);
     }

@@ -1,0 +1,212 @@
+@page "/ventes/clients/prospects/{Numero:int}"
+@* =====================================================================
+   Fiche d'un prospect — reprise de FEN_SaisieProspect (ConsultationClients), en lecture seule.
+   Identité AX00F (tiers du Noyau) ; contacts et modifications (détail du tiers, lu une fois), actions commerciales
+   (service Ventes), documents (OngletDocuments, commun avec la fiche client). Un prospect devenu client mène à sa fiche.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@using NetPrint.Noyau.Tiers
+@inject ITiers Tiers
+@inject IVueCommercialeClient VueCommerciale
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+
+<PageTitle>@(fiche?.Nom ?? "Prospect") · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/clients.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("ventes/clients")' title="Retour à la liste des clients et prospects">← Liste des clients</button>
+    <span class="espace"></span>
+</fieldset>
+
+<div class="contenu contenu-detail fiche-client">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement du prospect…</span></p>
+    }
+    else if (erreur)
+    {
+        <div class="carte carte-message"><p>Le prospect @Numero.ToString("00000") n'a pas pu être lu.</p></div>
+    }
+    else if (fiche is not { } f)
+    {
+        <div class="carte carte-message"><p>Le prospect @Numero.ToString("00000") n'existe pas ou ne vous est pas accessible.</p></div>
+    }
+    else
+    {
+        <section class="entete-client">
+            <div class="titre-panneau">
+                <span class="sur-titre">Prospect</span>
+                <span class="code-titre">@f.Numero.ToString("00000")</span>
+                <span class="nom-client-fiche">@f.Nom</span>
+                @if (f.Supprime) { <span class="badge badge-alerte">Supprimé</span> }
+                @if (f.Qualite != "") { <span class="badge badge-alerte" title="Qualité (DQUALI)">@LibellesTiers.Qualite(f.Qualite)</span> }
+                @if (f.Client is { } c)
+                {
+                    <span class="badge badge-defaut">Devenu client@(f.PassageClient is { } d ? $" le {d:dd/MM/yyyy}" : "") :
+                        @if (f.ClientAccessible) { <a href="@($"ventes/clients/{c.Code.Replace(' ', '/')}")">@c</a> } else { @c.Code }</span>
+                }
+            </div>
+        </section>
+
+        <nav class="onglets onglets-detail">
+            @foreach (var (cle, libelle) in Onglets)
+            {
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(cle)">
+                    @libelle
+                    @if (Nombre(cle) is { } n) { <span class="nombre-onglet">@n</span> }
+                </button>
+            }
+        </nav>
+
+        <div class="zone-detail">
+            @switch (onglet)
+            {
+                case "contacts":
+                    @Chargement("detail")
+                    if (detail is { } d1) { <TableContacts Contacts="d1.Contacts" AvecRoles="false" /> }
+                    break;
+                case "actions":
+                    @Chargement("actions")
+                    if (actions is { } a) { <TableActions Actions="a" /> }
+                    break;
+                case "documents":
+                    <OngletDocuments Tiers="CleTiers.DuProspect(Numero)" OnNombre="n => nbDocuments = n" />
+                    break;
+                case "modifications":
+                    @Chargement("detail")
+                    if (detail is { } d2) { <TableModifications Modifications="d2.Modifications" /> }
+                    break;
+                default:
+                    @Identite(f)
+                    break;
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+
+    private static readonly (string Cle, string Libelle)[] Onglets =
+        [("identite", "Identité"), ("contacts", "Contacts"), ("actions", "Actions commerciales"), ("documents", "Documents"),
+         ("modifications", "Modifications")];
+
+    private FicheProspect? fiche;
+    private bool chargement = true, erreur;
+    private string onglet = "identite";
+    private DetailClient? detail;
+    private ResultatRecherche<ActionCommerciale>? actions;
+    private int? nbDocuments;
+    private readonly HashSet<string> demandes = [], enCours = [];
+    private int generation;   // change avec le prospect affiché : une lecture d'un prospect précédent est ignorée
+
+    protected override async Task OnParametersSetAsync()
+    {
+        generation++;
+        (chargement, erreur, onglet, detail, actions, nbDocuments) = (true, false, "identite", null, null, null);
+        demandes.Clear();
+        enCours.Clear();
+        try { fiche = await Tiers.LireProspectAsync(Numero); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du prospect impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
+        finally { chargement = false; }
+    }
+
+    private async Task OuvrirOngletAsync(string cle)
+    {
+        onglet = cle;
+        var demande = cle is "contacts" or "modifications" ? "detail" : cle;
+        if (demande is not ("detail" or "actions") || !demandes.Add(demande)) return;
+        var (g, numero) = (generation, Numero);
+        enCours.Add(demande);
+        try
+        {
+            if (demande == "detail")
+            {
+                var d = await Tiers.LireDetailProspectAsync(numero) ?? throw new RegleMetierException("Ce prospect ne vous est pas accessible.");
+                if (g == generation) detail = d;
+            }
+            else
+            {
+                var a = await VueCommerciale.LireActionsProspectAsync(numero);
+                if (g == generation) actions = a;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (g == generation) demandes.Remove(demande);
+            Notifications.Erreur(ex is RegleMetierException ? ex.Message : $"Lecture impossible : {ex.Message}");
+        }
+        finally { if (g == generation) enCours.Remove(demande); }
+    }
+
+    private int? Nombre(string cle) => cle switch
+    {
+        "contacts" => detail?.Contacts.Count,
+        "actions" => actions?.Lignes.Count,
+        "documents" => nbDocuments,
+        _ => null,
+    };
+
+    private RenderFragment Chargement(string demande) => __builder =>
+    {
+        if (enCours.Contains(demande)) { <p class="compteur"><span class="chargement">Chargement…</span></p> }
+    };
+
+    private static RenderFragment Identite(FicheProspect f) => __builder =>
+    {
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Identité</h3>
+                @Info("Mot directeur", f.MotDirecteur)
+                @Info("Forme juridique", f.FormeJuridique)
+                @Info("Adresse", string.Join("\n", new[] { f.Rue1, f.Rue2, $"{f.CodePostal} {f.Ville}".Trim() }.Where(x => x != "")))
+                @Info("Pays", f.Pays.ToString())
+                @Info("Département", f.Departement.ToString())
+                @Info("Téléphone", f.Telephone)
+                @Info("Télécopie", f.Telecopie)
+                @Info("E-mail", f.Email)
+                @Info("SIREN / SIRET", f.Siren == "" ? "" : $"{f.Siren} {f.Siret}".Trim())
+                @Info("TVA intracom.", f.TvaIntracommunautaire)
+                @Info("APE", f.Ape)
+            </div>
+            <div class="carte">
+                <h3>Règlement</h3>
+                @Info("Mode", f.ModeReglement.ToString())
+                @Info("Délai", f.DelaiReglement == 0 ? "" : $"{f.DelaiReglement} jours")
+                @Info("Jour", f.JourReglement switch { 0 => "", 31 => "fin de mois", var j => $"le {j}" })
+                @Info("Arrêté", f.Arrete == 0 ? "" : $"le {f.Arrete}")
+                @Info(f.AssureSfac ? "Découvert SFAC" : "Découvert maison",
+                    (f.AssureSfac ? f.DecouvertSfac : f.DecouvertMaison) is var k and > 0 ? $"{k * 1000:N0} €" : "")
+            </div>
+            <div class="carte">
+                <h3>Rattachements</h3>
+                @Info("Représentant", f.Representant.ToString())
+                @Info("Fabricant", f.Fabricant.ToString())
+                @Info("Code stat. 1", f.Stat1.ToString())
+                @Info("Code stat. 2", f.Stat2.ToString())
+                @Info("Code stat. 3", f.Stat3.ToString())
+                @Info("Nature", f.Nature.ToString())
+                @Info("Transporteur", f.Transporteur.ToString())
+                @Info("Langue", f.Langue == "" ? "" : LibellesTiers.Langue(f.Langue))
+            </div>
+            <div class="carte">
+                <h3>Prospection</h3>
+                @Info("Créé le", AffichageTiers.Date(f.Creation))
+                @Info("Ouvert le", AffichageTiers.Date(f.Ouverture))
+                @Info("Fermé le", AffichageTiers.Date(f.Fermeture))
+                @Info("Devis", f.NombreDevis == 0 ? "" : f.NombreDevis.ToString())
+                @Info("Effectif", f.Effectif == 0 ? "" : f.Effectif.ToString("N0"))
+                @Info("Budget", f.Budget == 0 ? "" : f.Budget.ToString("N0"))
+                @Info("Concurrence", f.Concurrence)
+                @Info("Observation", f.Observation)
+            </div>
+        </div>
+    };
+
+    private static RenderFragment Info(string libelle, string valeur) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return;
+        <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
+    };
+}

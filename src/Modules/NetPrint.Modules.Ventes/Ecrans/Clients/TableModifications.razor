@@ -1,0 +1,17 @@
+@* Historique des modifications d'un client ou d'un prospect (PRT056F) ; commun aux fiches client et prospect *@
+@using NetPrint.Noyau.Tiers
+
+<table class="grille grille-modifications">
+    <thead><tr><th>Date</th><th>Modification</th><th>Profil</th></tr></thead>
+    <tbody>
+        @if (Modifications.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucune modification enregistrée.</td></tr> }
+        @foreach (var m in Modifications)
+        {
+            <tr><td>@AffichageTiers.Date(m.Date)</td><td>@m.Libelle</td><td>@m.Profil</td></tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ModificationClient> Modifications { get; set; } = [];
+}

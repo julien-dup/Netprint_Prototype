@@ -16,9 +16,45 @@ public class TiersTests(ITestOutputHelper sortie)
         Assert.Equal("Vous devez renseigner au moins un critère.", ex.Message);
         TiersService.Controler(new CriteresTiers { Texte = "dior" });
         TiersService.Controler(new CriteresTiers { CodePostal = "45" });
+        // Comme le WinDev : codes stat., qualité et SIREN valent aussi pour les prospects ; compte général et type de commande non
+        TiersService.Controler(new CriteresTiers { Texte = "x", Qualite = "3", CodeStat1 = "A", Siren = "1", Types = TypesTiers.Prospects });
         var prospects = Assert.Throws<RegleMetierException>(() =>
-            TiersService.Controler(new CriteresTiers { Texte = "x", Qualite = "3", Types = TypesTiers.Prospects }));
-        Assert.StartsWith("Le compte général, les codes statistiques", prospects.Message);
+            TiersService.Controler(new CriteresTiers { Texte = "x", TypeCommande = "1", Types = TypesTiers.Prospects }));
+        Assert.Equal("Le compte général et le type de commande ne s'appliquent qu'aux clients.", prospects.Message);
+    }
+
+    [Fact]
+    public void Date_de_passage_en_client() =>
+        Assert.Equal(new DateOnly(2005, 3, 15), TiersDb2.DateJJMMAAAA(15032005));
+
+    [FactDb2]
+    public async Task Fiche_contacts_et_modifications_d_un_prospect()
+    {
+        // Prospect 1 « ESSAI PROSPECT », devenu le client 411100 520, supprimé
+        var f = await Service().LireProspectAsync(1);
+        Assert.NotNull(f);
+        sortie.WriteLine($"{f.Numero} {f.Nom} {f.Ville} · représentant {f.Representant} · client {f.Client} le {f.PassageClient} · supprimé {f.Supprime}");
+        Assert.Equal("ESSAI PROSPECT", f.Nom);
+        Assert.Equal("411100 520", f.Client?.Code);
+        Assert.Equal(new DateOnly(2005, 3, 15), f.PassageClient);
+        Assert.True(f.Supprime);
+        Assert.Null(await Service().LireProspectAsync(99_999));
+
+        // Prospect 73 : contacts PRT051F par RPROSP ; pas d'adresses ni de textes
+        var d = await Service().LireDetailProspectAsync(73);
+        Assert.NotNull(d);
+        sortie.WriteLine($"{d.Contacts.Count} contacts, {d.Modifications.Count} modifications");
+        Assert.NotEmpty(d.Contacts);
+        Assert.Empty(d.Adresses);
+        Assert.Empty(d.TexteFacture);
+    }
+
+    [FactDb2]
+    public async Task Prospects_cherches_par_code_statistique()
+    {
+        var r = await Service().RechercherAsync(new CriteresTiers { CodeStat1 = "001", Types = TypesTiers.Tous, Etat = EtatTiers.Tous });
+        sortie.WriteLine($"{r.Lignes.Count} tiers dont {r.Lignes.Count(t => t.Prospect)} prospects");
+        Assert.Contains(r.Lignes, t => !t.Prospect && t.CompteGeneral == 411100 && t.Numero == 20);
     }
 
     [Fact]

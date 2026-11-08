@@ -123,7 +123,7 @@
     private ResultatRecherche<ActionCommerciale>? actions;
     private DetailClient? detail;
     private int? nbDocuments;   // connu une fois l'onglet Documents ouvert
-    private string filtreContacts = "", filtreAdresses = "";
+    private string filtreAdresses = "";
     private int anneeCa = DateTime.Today.Year;
     private bool caCommande, caCumul;
 
@@ -136,7 +136,7 @@
         demandes.Clear();
         enCours.Clear();
         (encours, ca, historique, actions, detail) = (null, null, null, null, null);
-        (filtreContacts, filtreAdresses, nbDocuments) = ("", "", null);
+        (filtreAdresses, nbDocuments) = ("", null);
         try { fiche = await Tiers.LireClientAsync(CompteGeneral, CompteClient); }
         catch (Exception ex) { Notifications.Erreur($"Lecture du client impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
         finally { chargement = false; }
@@ -460,32 +460,7 @@
     private RenderFragment OngletActions => __builder =>
     {
         @Chargement
-        if (actions is not { Lignes: var liste } resultat) return;
-        @if (resultat.Tronque)
-        {
-            <p class="avertissement">Seules les @LimitesRecherche.Maximum.ToString("N0") actions les plus récentes sont affichées.</p>
-        }
-        <table class="grille grille-actions">
-            <thead>
-                <tr><th>Prévue le</th><th>Faite le</th><th>État</th><th>Motif</th><th>Représentant</th><th>Contact</th><th>Devis</th><th>Désignation</th></tr>
-            </thead>
-            <tbody>
-                @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="8">Aucune action commerciale.</td></tr> }
-                @foreach (var a in liste)
-                {
-                    <tr>
-                        <td>@Date(a.Prevue)</td>
-                        <td>@Date(a.FaiteLe)</td>
-                        <td>@(a.APrendre ? "À prendre" : "Pris")</td>
-                        <td>@a.Motif</td>
-                        <td>@a.Representant</td>
-                        <td>@a.Contact@if (a.Telephone != "") { <br /><span class="texte-discret">@a.Telephone</span> }</td>
-                        <td>@if (a.Devis != 0) { @($"{a.Devis} v{a.Version}") }</td>
-                        <td class="designation">@a.Designation</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        if (actions is { } a) { <TableActions Actions="a" /> }
     };
 
     private int? Nombre(string cle) => (cle, detail) switch
@@ -501,36 +476,7 @@
         @Chargement
         if (detail is not { } d) return;
         @AvertissementDetail
-        var liste = d.Contacts.Where(c => Contient(filtreContacts, c.Nom, c.Fonction.ToString(), c.Service, c.Email, c.Telephone, c.Portable)).ToList();
-        <div class="barre-filtre">
-            <input class="recherche" placeholder="Filtrer : nom, fonction, service, e-mail, téléphone" @bind="filtreContacts" @bind:event="oninput" />
-            <span class="texte-discret">@liste.Count sur @d.Contacts.Count</span>
-        </div>
-        <table class="grille grille-contacts">
-            <thead>
-                <tr><th>Nom</th><th>Fonction</th><th>Service</th><th>Téléphone</th><th>Portable</th><th>E-mail</th><th title="Documents envoyés à ce contact ; ★ : destinataire par défaut">Destinataire de</th></tr>
-            </thead>
-            <tbody>
-                @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="7">Aucun contact.</td></tr> }
-                @foreach (var c in liste)
-                {
-                    <tr>
-                        <td>@($"{c.Civilite} {c.Nom}".Trim())@if (c.AdresseLiee != 0) { <span class="texte-discret" title="Adresse liée"> · adr. @c.AdresseLiee</span> }</td>
-                        <td>@c.Fonction</td>
-                        <td>@c.Service</td>
-                        <td>@c.Telephone@if (c.Poste != 0) { <span class="texte-discret"> poste @c.Poste</span> }</td>
-                        <td>@c.Portable</td>
-                        <td>@if (c.Email != "") { <a href="@($"mailto:{c.Email}")">@c.Email</a> }</td>
-                        <td class="roles">
-                            @foreach (var r in c.Roles)
-                            {
-                                <span class="badge @(r.Defaut ? "badge-defaut" : "")" title="@(r.Defaut ? "Destinataire par défaut" : null)">@r.Document@(r.Defaut ? " ★" : "")</span>
-                            }
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <TableContacts Contacts="d.Contacts" />
     };
 
     private RenderFragment OngletAdresses => __builder =>
@@ -538,7 +484,7 @@
         @Chargement
         if (detail is not { } d) return;
         @AvertissementDetail
-        var liste = d.Adresses.Where(a => Contient(filtreAdresses, a.Numero.ToString(), a.Nom, a.CodePostal, a.Ville, a.Pays, string.Join(" ", a.Rues))).ToList();
+        var liste = d.Adresses.Where(a => AffichageTiers.Contient(filtreAdresses, a.Numero.ToString(), a.Nom, a.CodePostal, a.Ville, a.Pays, string.Join(" ", a.Rues))).ToList();
         <div class="barre-filtre">
             <input class="recherche" placeholder="Filtrer : n°, nom, rue, code postal, ville, pays" @bind="filtreAdresses" @bind:event="oninput" />
             <span class="texte-discret">@liste.Count sur @d.Adresses.Count</span>
@@ -624,23 +570,8 @@
     private RenderFragment OngletModifications => __builder =>
     {
         @Chargement
-        if (detail is not { } d) return;
-        <table class="grille grille-modifications">
-            <thead><tr><th>Date</th><th>Modification</th><th>Profil</th></tr></thead>
-            <tbody>
-                @if (d.Modifications.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucune modification enregistrée.</td></tr> }
-                @foreach (var m in d.Modifications)
-                {
-                    <tr><td>@Date(m.Date)</td><td>@m.Libelle</td><td>@m.Profil</td></tr>
-                }
-            </tbody>
-        </table>
+        if (detail is { } d) { <TableModifications Modifications="d.Modifications" /> }
     };
-
-    // Chaque mot du filtre dans l'une des zones, sans tenir compte de la casse
-    private static bool Contient(string filtre, params string[] zones) =>
-        filtre.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .All(mot => zones.Any(z => z.Contains(mot, StringComparison.CurrentCultureIgnoreCase)));
 
     private static readonly string[] NomsMois =
         ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
@@ -680,5 +611,5 @@
         <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
     };
 
-    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yyyy") : "";
+    private static string Date(DateOnly? d) => AffichageTiers.Date(d);
 }

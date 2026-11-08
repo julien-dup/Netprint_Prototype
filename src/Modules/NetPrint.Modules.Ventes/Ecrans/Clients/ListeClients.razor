@@ -1,8 +1,8 @@
 @page "/ventes/clients"
 @* =====================================================================
    Clients et prospects — reprise de FEN_Consultationclients (ConsultationClients) : recherche multicritère par le
-   service tiers du Noyau (périmètre représentant appliqué côté serveur), liste, fiche au double-clic.
-   Prochaines étapes : onglets commerciaux de la fiche (encours, CA, commandes, BL, factures), contacts, adresses.
+   service tiers du Noyau (périmètre représentant appliqué côté serveur), liste, fiche du client ou du prospect au
+   double-clic ou par le lien du nom.
    ===================================================================== *@
 @using NetPrint.Noyau.Tiers
 @inject ITiers Tiers
@@ -129,11 +129,10 @@
                     @foreach (var t in res.Lignes)
                     {
                         <tr class="@(t.Prospect ? "prospect" : "") @(t.Cloture ? "cloture" : "")" @ondblclick="() => Ouvrir(t)"
-                            title="@(t.Prospect ? "Prospect" : "Double-clic : fiche du client")">
+                            title="@(t.Prospect ? "Double-clic : fiche du prospect" : "Double-clic : fiche du client")">
                             <td>@(t.Prospect ? $"prospect {t.Numero}" : $"{t.CompteGeneral} {t.Numero}")</td>
                             <td>
-                                @if (t.Prospect) { @t.Nom }
-                                else { <a href="@Adresse(t)">@t.Nom</a> }
+                                <a href="@Adresse(t)">@t.Nom</a>
                                 @if (t.Cloture) { <span class="badge">@(t.Prospect ? "Supprimé" : "Clôturé")</span> }
                             </td>
                             <td>@t.MotDirecteur</td>
@@ -194,10 +193,8 @@
         Etat.Resultat = null;
     }
 
-    private static string Adresse(TiersResume t) => $"ventes/clients/{t.CompteGeneral}/{t.Numero}";
+    private static string Adresse(TiersResume t) =>
+        t.Prospect ? $"ventes/clients/prospects/{t.Numero}" : $"ventes/clients/{t.CompteGeneral}/{t.Numero}";
 
-    private void Ouvrir(TiersResume t)
-    {
-        if (!t.Prospect) Navigation.NavigateTo(Adresse(t));
-    }
+    private void Ouvrir(TiersResume t) => Navigation.NavigateTo(Adresse(t));
 }

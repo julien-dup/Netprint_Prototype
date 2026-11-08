@@ -63,6 +63,8 @@ public class VueCommercialeClientTests(ITestOutputHelper sortie)
         public Task<FicheClient?> LireClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<int?> RepresentantImposeAsync(CancellationToken ct = default) => Task.FromResult(representant);
         public Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<FicheProspect?> LireProspectAsync(int numero, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<DetailClient?> LireDetailProspectAsync(int numero, CancellationToken ct = default) => throw new NotSupportedException();
 
         // Représentant réel du client (AA0003), représentant imposé simulé
         public async Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default)

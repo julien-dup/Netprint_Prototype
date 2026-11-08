@@ -23,6 +23,12 @@ public interface ITiers
     // null si le client n'existe pas ou n'est pas dans le périmètre du représentant de l'utilisateur
     Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default);
 
+    // null si le prospect n'existe pas ou n'est pas dans le périmètre du représentant de l'utilisateur
+    Task<FicheProspect?> LireProspectAsync(int numero, CancellationToken ct = default);
+
+    // Contacts et historique des modifications d'un prospect (pas d'adresses, de jours de livraison ni de textes)
+    Task<DetailClient?> LireDetailProspectAsync(int numero, CancellationToken ct = default);
+
     // Le tiers existe et entre dans le périmètre du représentant de l'utilisateur (pour les vues des modules)
     Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default);
 }
@@ -153,6 +159,27 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
         return await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
     }
 
+    public async Task<FicheProspect?> LireProspectAsync(int numero, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var fiche = await donnees.LireProspectAsync(u.Societe, numero, ct);
+        if (fiche is null) return null;
+        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        if (!PerimetreRepresentant.Accessible(int.TryParse(fiche.Representant.Code, out var r) ? r : 0, impose)) return null;
+        // Client issu du prospect hors du périmètre : ni son nom ni le lien vers sa fiche
+        if (impose is not null && fiche.Client is { } c && int.TryParse(c.Code.Split(' ')[^1], out var aux)
+            && !await donnees.EstAccessibleAsync(u.Societe, u.Profil, CleTiers.Client(int.Parse(c.Code.Split(' ')[0]), aux), ct))
+            return fiche with { Client = c with { Libelle = "" }, ClientAccessible = false };
+        return fiche;
+    }
+
+    public async Task<DetailClient?> LireDetailProspectAsync(int numero, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        return await donnees.LireDetailAsync(u.Societe, CleTiers.DuProspect(numero), impose, ct);
+    }
+
     public async Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
@@ -163,7 +190,7 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
     {
         var u = await utilisateur.ExigerAsync();
         var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        return await donnees.LireDetailClientAsync(u.Societe, compteGeneral, compteClient, impose, ct);
+        return await donnees.LireDetailAsync(u.Societe, CleTiers.Client(compteGeneral, compteClient), impose, ct);
     }
 
     internal static CriteresTiers Normaliser(CriteresTiers criteres)
@@ -176,6 +203,7 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
         c.Departement = c.Departement.Trim().ToUpperInvariant();
         c.CodePostal = c.CodePostal.Trim();
         c.Siren = c.Siren.Trim();
+        c.Qualite = c.Qualite.Trim();
         (c.CodeStat1, c.CodeStat2, c.CodeStat3) = (c.CodeStat1.Trim().ToUpperInvariant(), c.CodeStat2.Trim().ToUpperInvariant(),
             c.CodeStat3.Trim().ToUpperInvariant());
         return c;
@@ -189,11 +217,9 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
             && c.TypeCommande == "" && c.Qualite == "";
         if (aucun) throw new RegleMetierException("Vous devez renseigner au moins un critère.");
         if (c.Types == TypesTiers.Prospects && CritereClientSeul(c))
-            throw new RegleMetierException("Le compte général, les codes statistiques, le SIREN, le type de commande et la qualité ne s'appliquent qu'aux clients.");
+            throw new RegleMetierException("Le compte général et le type de commande ne s'appliquent qu'aux clients.");
     }
 
-    // Critères sans équivalent pour un prospect (AX00F)
-    internal static bool CritereClientSeul(CriteresTiers c) =>
-        c.CompteGeneral is > 0 || c.CodeStat1 != "" || c.CodeStat2 != "" || c.CodeStat3 != "" || c.Siren != "" || c.TypeCommande != ""
-        || c.Qualite != "";
+    // Critères sans équivalent pour un prospect (AX00F) ; les codes stat., la qualité et le SIREN s'appliquent aux deux
+    internal static bool CritereClientSeul(CriteresTiers c) => c.CompteGeneral is > 0 || c.TypeCommande != "";
 }

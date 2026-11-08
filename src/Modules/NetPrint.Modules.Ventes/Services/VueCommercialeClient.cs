@@ -21,6 +21,9 @@ public interface IVueCommercialeClient
     Task<HistoriqueClient> LireHistoriqueAsync(int compteGeneral, int compteClient, CancellationToken ct = default);
 
     Task<ResultatRecherche<ActionCommerciale>> LireActionsAsync(int compteGeneral, int compteClient, CancellationToken ct = default);
+
+    // Actions commerciales d'un prospect (PRT052F.RPROSP)
+    Task<ResultatRecherche<ActionCommerciale>> LireActionsProspectAsync(int prospect, CancellationToken ct = default);
 }
 
 // Encours (R9) : montants PRT055F recalculés par un traitement daté dans DOS850F ; découverts AA0003 en milliers d'euros
@@ -96,7 +99,15 @@ internal sealed class VueCommercialeClientService(VueCommercialeClientDb2 donnee
     }
 
     public async Task<ResultatRecherche<ActionCommerciale>> LireActionsAsync(int compteGeneral, int compteClient, CancellationToken ct = default) =>
-        await donnees.LireActionsAsync((await ControlerAsync(compteGeneral, compteClient, ct)).Societe, compteGeneral, compteClient, ct);
+        await donnees.LireActionsAsync((await ControlerAsync(compteGeneral, compteClient, ct)).Societe, CleTiers.Client(compteGeneral, compteClient), ct);
+
+    public async Task<ResultatRecherche<ActionCommerciale>> LireActionsProspectAsync(int prospect, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var cle = CleTiers.DuProspect(prospect);
+        if (!await tiers.EstAccessibleAsync(cle, ct)) throw new RegleMetierException("Ce prospect ne vous est pas accessible.");
+        return await donnees.LireActionsAsync(u.Societe, cle, ct);
+    }
 
     // Société de la session et représentant imposé ; un représentant limité ne voit que ses clients (sans représentant : aucun)
     private async Task<(int Societe, int? Impose)> ControlerAsync(int compteGeneral, int compteClient, CancellationToken ct)

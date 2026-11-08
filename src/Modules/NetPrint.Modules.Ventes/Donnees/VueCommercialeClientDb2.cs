@@ -120,8 +120,12 @@ internal sealed class VueCommercialeClientDb2(IConfiguration config)
     private const string MontantCommande =
         "CASE WHEN COALESCE(U.TNUM, 0) IN (0, 999999999) THEN DOUBLE(A.CCPXVE) ELSE DOUBLE(A.CCPXVE) * A.CCQTEC / U.TNUM END";
 
-    public async Task<ResultatRecherche<ActionCommerciale>> LireActionsAsync(int societe, int general, int client, CancellationToken ct)
+    // Actions d'un client (RGEN / RCLI) ou d'un prospect (RPROSP)
+    public async Task<ResultatRecherche<ActionCommerciale>> LireActionsAsync(int societe, CleTiers tiers, CancellationToken ct)
     {
+        var (filtre, valeurs) = tiers.EstProspect
+            ? ("A.RPROSP = ? AND A.RGEN = 0", new object?[] { societe, tiers.Prospect })
+            : ("A.RGEN = ? AND A.RCLI = ?", new object?[] { societe, tiers.CompteGeneral, tiers.CompteClient });
         var b = Bib;
         var liste = new List<ActionCommerciale>();
         await using var cnx = await OuvrirAsync(ct);
@@ -131,9 +135,9 @@ internal sealed class VueCommercialeClientDb2(IConfiguration config)
                    COALESCE((SELECT MAX(T.TLIB1) FROM {b}.AA00081 T WHERE T.RSOC = A.RSOC AND T.RTABLE = 'MO' AND T.RARG = A.CHACT
                              AND T.TTAG <> '*'), ''),
                    A.CHDES1, A.CHDES2, A.CHDES3, A.CHDES4
-            FROM {b}.PRT052F A WHERE A.RSOC = ? AND A.RGEN = ? AND A.RCLI = ?
+            FROM {b}.PRT052F A WHERE A.RSOC = ? AND {filtre}
             ORDER BY A.CHDATP DESC, A.CHLIG DESC FETCH FIRST {LimitesRecherche.Maximum + 1} ROWS ONLY
-            """, ct, societe, general, client);
+            """, ct, valeurs);
         while (await rd.ReadAsync(ct))
             liste.Add(new(rd.Entier(0), rd.Entier(1) == 0 ? CodeTiers.Vide : new(rd.Entier(1).ToString(), rd.Texte(2)), rd.Entier(3), rd.Entier(4),
                 rd.Texte(5) == "A", rd.Texte(6), rd.Texte(7), rd.Texte(8), rd.Texte(9), BaseDb2.DateAAAAMMJJ(rd.Entier(10)),

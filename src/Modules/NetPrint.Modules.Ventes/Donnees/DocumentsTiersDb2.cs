@@ -15,9 +15,10 @@ internal sealed class DocumentsTiersDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    // Comme FEN_Documents : un client par RGEN / RCLI, un prospect par RPROSP
+    // Comme FEN_Documents : un client par RGEN / RCLI, un prospect par RPROSP (sans compte : un document d'un client peut
+    // garder le n° du prospect d'origine)
     private static (string Sql, object?[] Valeurs) Filtre(CleTiers t) =>
-        t.EstProspect ? ("RPROSP = ?", [t.Prospect]) : ("RGEN = ? AND RCLI = ?", [t.CompteGeneral, t.CompteClient]);
+        t.EstProspect ? ("RPROSP = ? AND RGEN = 0", [t.Prospect]) : ("RGEN = ? AND RCLI = ?", [t.CompteGeneral, t.CompteClient]);
 
     // Les plus récents d'abord ; au plus Maximum (une ligne de plus lue pour savoir si la liste est coupée)
     public async Task<ResultatRecherche<DocumentTiers>> LireAsync(int societe, CleTiers tiers, CancellationToken ct)

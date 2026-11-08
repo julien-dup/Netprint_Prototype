@@ -12,7 +12,7 @@
 .fiche-client .cartes-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
 .fiche-client .info { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
 .fiche-client .libelle-info { min-width: 120px; color: var(--texte-2); }
-.fiche-client .valeur-info { white-space: pre-line; }
+.fiche-client .valeur-info { white-space: pre-line; overflow-wrap: anywhere; }
 .fiche-client .zone-detail { flex: 0 0 auto; overflow: visible; }
 .fiche-client .texte-discret { margin: 4px 0 0; font-size: 12px; color: var(--texte-3); }
 /* Encours */
