@@ -10,7 +10,7 @@ namespace NetPrint.Noyau.Articles;
 // Articles SPF010, libellés : familles AA0009, sous-familles AE0003, unités AA00083 'UV', codes stat AA00081 A1 à A3, clients
 // AA0003, produits MOD010, normes NOR010F, fabricants AI00F, process PRC100, matières C000F. Requêtes paramétrées (le WinDev
 // concaténait les critères, A5).
-internal sealed class ArticlesDb2(IConfiguration config)
+internal sealed partial class ArticlesDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -192,7 +192,7 @@ internal sealed class ArticlesDb2(IConfiguration config)
             T("ASTK") == "O", E("AQTREA"), E("AAPPRO"), E("AMINIL"), T("AINIAP"), T("ACEMPL"), T("ARFONG"), T("ARFCLA"), T("ALBCLA"),
             BaseDb2.DateAAAAMMJJ(E("ADTCDE")), BaseDb2.DateAAAAMMJJ(E("ADTFAB")), E("ADRDOS") == 0 ? "" : $"{E("ADRDOS"):00000}/{T("ADRCLE")}",
             T("AANCART") == "" ? CodeTiers.Vide : new($"{T("AANCART")} {T("AANCIND")}".Trim(), T("L_ANCIEN")), E("ADEV"),
-            E("NBEVT"), E("NBDOC"));
+            E("NBEVT"), E("NBDOC"), T("AREMPL") == "C");
     }
 
     // Lignes sans les lignes vides de la fin

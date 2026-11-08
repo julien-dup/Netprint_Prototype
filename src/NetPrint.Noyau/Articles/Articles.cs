@@ -5,7 +5,8 @@ using NetPrint.Socle.Session;
 namespace NetPrint.Noyau.Articles;
 
 // =====================================================================
-// Article (GestionArticles, FEN_GestionArticles et FEN_SaisieArticle) : recherche multicritère et fiche, en lecture.
+// Article (GestionArticles, FEN_GestionArticles et FEN_SaisieArticle) : recherche multicritère, fiche, modification des
+// zones d'identité et de vente, clôture et réactivation (droits PRT000P1 « SPF010 », R3).
 // Table SPF010 (clé : article sur 15 + indice sur 2). Pas de suppression physique : statut AREMPL N actif, O remplacé,
 // C clôturé (R10). Les parties stock, production et qualité de la fiche relèvent de leurs modules (rétro-doc § 11).
 // =====================================================================
@@ -16,6 +17,20 @@ public interface IArticles
 
     // null si l'article n'existe pas
     Task<FicheArticle?> LireAsync(string article, string indice, CancellationToken ct = default);
+
+    Task<DroitsArticle> DroitsAsync(CancellationToken ct = default);
+
+    // Saisie initialisée avec l'article ; null s'il n'existe pas
+    Task<ModificationArticle?> PreparerModificationAsync(string article, string indice, CancellationToken ct = default);
+
+    // RegleMetierException : droit refusé, saisie incorrecte, article modifié entre-temps par un autre poste
+    Task ModifierAsync(ModificationArticle modification, CancellationToken ct = default);
+
+    // R10 : refusée avec du stock, une réservation, une quantité commandée, ou pour un composant de nomenclature
+    Task CloturerAsync(string article, string indice, CancellationToken ct = default);
+
+    // Un article clôturé redevient actif (AREMPL 'N', même s'il était remplacé avant sa clôture : le statut précédent n'est pas conservé)
+    Task ReactiverAsync(string article, string indice, CancellationToken ct = default);
 }
 
 public enum TypeArticle { Tous, Negoce, ProduitFini, SemiFini }
@@ -85,7 +100,7 @@ public sealed record FicheArticle(
     IReadOnlyList<string> RemarquesConditionnement, bool GereEnStock, int StockAlerte, int QuantiteReappro, int MiniLivraison,
     string Approvisionneur, string Emplacement, string CodeOnglet, string ReferenceClassement, string LibelleClassement,
     DateOnly? DerniereCommande, DateOnly? DerniereFabrication, string DernierDossier, CodeTiers AncienArticle, int Devis,
-    int NombreEvenements, int NombreDocuments);
+    int NombreEvenements, int NombreDocuments, bool EstCloture);
 
 // Article et indice tels qu'ils sont enregistrés dans SPF010 (clé commune à la fiche et aux annexes des modules)
 public static class CodesArticle
@@ -133,6 +148,88 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
     {
         var u = await utilisateur.ExigerAsync();
         return await donnees.LireAsync(u.Societe, CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice), ct);
+    }
+
+    public async Task<DroitsArticle> DroitsAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return DroitsArticle.Lire(await donnees.OptionsDroitsAsync(u.Profil, ct));
+    }
+
+    public async Task<ModificationArticle?> PreparerModificationAsync(string article, string indice, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.PreparerModificationAsync(u.Societe, CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice), ct);
+    }
+
+    public async Task ModifierAsync(ModificationArticle m, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les articles.");
+        NormaliserSaisie(m);
+        var (controle, zone) = await donnees.NomsDeFichierAsync(u.Societe, ct);
+        ControlerSaisie(m, controleReference: controle && zone == "2");
+        var modifiees = ArticlesDb2.ZonesModifiees(m);
+        var colonnes = modifiees.Select(z => z.Colonne).ToHashSet();
+        if (await donnees.CodesInconnusAsync(u.Societe, m, colonnes, ct) is [var inconnu, ..]) throw new RegleMetierException(inconnu);
+        if (!await donnees.ModifierAsync(u.Societe, m, modifiees, ct))
+            throw new RegleMetierException("L'article a été modifié par un autre poste depuis son ouverture : rouvrez-le pour voir ses valeurs actuelles.");
+    }
+
+    public async Task CloturerAsync(string article, string indice, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (!(await DroitsAsync(ct)).Cloture) throw new RegleMetierException("Vous n'êtes pas autorisé à clôturer les articles.");
+        (article, indice) = (CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice));
+        var (stock, composant) = await donnees.EmpechementsClotureAsync(u.Societe, article, indice, ct);
+        if (stock) throw new RegleMetierException("Impossible de clôturer cet article : stock > 0 ou réservation en cours.");
+        if (composant) throw new RegleMetierException("Impossible de clôturer cet article : cet article est un composant.");
+        if (!await donnees.ChangerStatutAsync(u.Societe, article, indice, ["N", " ", "O"], "C", ct))
+            throw new RegleMetierException("L'article n'existe pas ou est déjà clôturé.");
+    }
+
+    public async Task ReactiverAsync(string article, string indice, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les articles.");
+        if (!await donnees.ChangerStatutAsync(u.Societe, CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice), ["C"], "N", ct))
+            throw new RegleMetierException("L'article n'existe pas ou n'est pas clôturé.");
+    }
+
+    // Codes en majuscules, textes sans espaces de fin
+    internal static void NormaliserSaisie(ModificationArticle m)
+    {
+        static string Code(string x) => x.Trim().ToUpperInvariant();
+        m.Designation = m.Designation.Trim();
+        (m.ReferenceImprimee, m.ReferenceColorimetrie, m.Unite) = (m.ReferenceImprimee.Trim(), m.ReferenceColorimetrie.Trim(), Code(m.Unite));
+        (m.CodeStat1, m.CodeStat2, m.CodeStat3, m.Norme) = (Code(m.CodeStat1), Code(m.CodeStat2), Code(m.CodeStat3), Code(m.Norme));
+        m.Classements = [.. m.Classements.Select(c => c.Trim())];
+        (m.Ean, m.AutreCode, m.CodeDouanier, m.Marche) = (m.Ean.Trim(), m.AutreCode.Trim(), m.CodeDouanier.Trim(), m.Marche.Trim());
+        static string Texte(string t) => string.Join('\n', ModificationArticle.Lignes(t).Select(l => l.TrimEnd())).TrimEnd('\n');
+        (m.DescriptionCommerciale, m.DescriptionTechnique) = (Texte(m.DescriptionCommerciale), Texte(m.DescriptionTechnique));
+    }
+
+    // Controle de FEN_SaisieArticle (partie identité et vente) ; longueurs des zones SPF010
+    internal static void ControlerSaisie(ModificationArticle m, bool controleReference)
+    {
+        if (m.Designation == "") throw new RegleMetierException("La désignation doit être renseignée.");
+        if (m.Unite == "") throw new RegleMetierException("L'unité de vente doit être renseignée.");
+        if (controleReference && m.ReferenceImprimee.IndexOfAny(['|', ':', '\\', '/', '*', '?', '"', '<', '>']) >= 0)
+            throw new RegleMetierException("La référence imprimé ne doit pas contenir les caractères | : \\ / * ? \" < >");
+        if (m.PrixVente < 0 || m.PrixRevient < 0) throw new RegleMetierException("Les prix ne peuvent pas être négatifs.");
+        foreach (var (texte, longueur, libelle) in new[]
+                 {
+                     (m.Designation, 40, "La désignation"), (m.ReferenceImprimee, 15, "La référence imprimée"), (m.ReferenceColorimetrie, 15, "La référence colorimétrie"),
+                     (m.Ean, 18, "Le code EAN"), (m.AutreCode, 20, "L'autre code article"), (m.CodeDouanier, 25, "Le code douanier"), (m.Marche, 20, "Le n° de marché"),
+                 })
+            if (texte.Length > longueur) throw new RegleMetierException($"{libelle} ne peut dépasser {longueur} caractères.");
+        if (m.Classements.Length != 5 || m.Classements.Any(c => c.Length > 15)) throw new RegleMetierException("Un classement ne peut dépasser 15 caractères.");
+        foreach (var (texte, libelle) in new[] { (m.DescriptionCommerciale, "commerciale"), (m.DescriptionTechnique, "technique") })
+        {
+            var lignes = ModificationArticle.Lignes(texte);
+            if (texte != "" && (lignes.Count > ModificationArticle.LignesDescription || lignes.Any(l => l.Length > ModificationArticle.LargeurDescription)))
+                throw new RegleMetierException($"La description {libelle} ne peut dépasser {ModificationArticle.LignesDescription} lignes de {ModificationArticle.LargeurDescription} caractères.");
+        }
     }
 
     internal static CriteresRechercheArticles Normaliser(CriteresRechercheArticles criteres)

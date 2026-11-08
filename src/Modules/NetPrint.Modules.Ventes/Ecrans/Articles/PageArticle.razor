@@ -5,7 +5,8 @@
    Clé dans l'adresse (?article=&indice=) : un code article peut contenir des caractères réservés des chemins.
    Annexes (service Ventes, lues ensemble à l'ouverture du premier de leurs onglets) : tarifs quantités, références client,
    textes par langue, nomenclature, comptabilisation, CA sur trois ans, commandes, documents.
-   Prochaines étapes : événements, modification, clôture.
+   Actions selon les droits PRT000P1 « SPF010 » : modifier (page de modification), clôturer (R10), réactiver un article clôturé.
+   Prochaines étapes : événements, création, copie, remplacement.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Articles
@@ -13,6 +14,7 @@
 @inject IArticles Articles
 @inject IAnnexesArticle Annexes
 @inject NavigationManager Navigation
+@inject Dialogues Dialogues
 @inject Notifications Notifications
 
 <PageTitle>@(fiche?.Designation ?? "Article") · NetPrint</PageTitle>
@@ -21,6 +23,22 @@
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("ventes/articles")' title="Retour à la liste des articles">← Liste des articles</button>
     <span class="espace"></span>
+    @if (fiche is { } a && droits is { } d)
+    {
+        @if (d.Modification)
+        {
+            <button @onclick="Modifier" disabled="@action">✏ Modifier</button>
+        }
+        @if (a.EstCloture && d.Modification)
+        {
+            <button @onclick="ReactiverAsync" disabled="@action" title="L'article redevient actif">↺ Réactiver</button>
+        }
+        else if (!a.EstCloture && d.Cloture)
+        {
+            <button class="bouton-danger-discret" @onclick="CloturerAsync" disabled="@action"
+                    title="Refusé s'il reste du stock, une réservation ou si l'article est composant d'un autre">⊘ Clôturer</button>
+        }
+    }
 </fieldset>
 
 <div class="contenu contenu-detail fiche-article">
@@ -143,6 +161,8 @@
          ("comptabilisation", "Comptabilisation"), ("ca", "CA"), ("commandes", "Commandes"), ("documents", "Documents")];
 
     private FicheArticle? fiche;
+    private DroitsArticle? droits;
+    private bool action;
     private bool chargement = true, erreur;
     private string onglet = "article";
     private string Libelle => $"{Code}{(string.IsNullOrWhiteSpace(Indice) ? "" : " / " + Indice)}";
@@ -166,6 +186,47 @@
         try { fiche = string.IsNullOrWhiteSpace(Code) ? null : await Articles.LireAsync(Code, Indice ?? ""); }
         catch (Exception ex) { Notifications.Erreur($"Lecture de l'article impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
         finally { chargement = false; }
+        // Droits lus à part : leur échec masque seulement les boutons, pas la fiche
+        if (fiche is not null && droits is null)
+            try { droits = await Articles.DroitsAsync(); }
+            catch (Exception ex) { Notifications.Erreur($"Lecture des droits impossible : {ex.Message}"); }
+    }
+
+    private void Modifier()
+    {
+        if (fiche is { } f)
+            Navigation.NavigateTo($"ventes/articles/modifier?article={Uri.EscapeDataString(f.Article)}&indice={Uri.EscapeDataString(f.Indice)}");
+    }
+
+    private async Task CloturerAsync()
+    {
+        if (fiche is not { } f) return;
+        var libelle = f.Article + (f.Indice != "" ? " " + f.Indice : "");
+        if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la clôture de l'article {libelle} ?", "Clôture", "Clôturer")) return;
+        await StatutAsync(() => Articles.CloturerAsync(f.Article, f.Indice), $"Article {libelle} clôturé.");
+    }
+
+    private async Task ReactiverAsync()
+    {
+        if (fiche is not { } f) return;
+        await StatutAsync(() => Articles.ReactiverAsync(f.Article, f.Indice), $"Article {f.Article} réactivé.");
+    }
+
+    // Changement de statut puis relecture de la fiche
+    private async Task StatutAsync(Func<Task> changement, string succes)
+    {
+        action = true;
+        try
+        {
+            try { await changement(); }
+            catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Article"); return; }
+            catch (Exception ex) { Notifications.Erreur($"Opération impossible : {ex.Message}"); return; }
+            Notifications.Succes(succes);
+            // Changement fait : un échec de relecture n'est pas un échec de l'opération
+            try { if (fiche is { } f) fiche = await Articles.LireAsync(f.Article, f.Indice); }
+            catch (Exception ex) { Notifications.Erreur($"Relecture de l'article impossible ({ex.Message}) : rouvrez la fiche."); }
+        }
+        finally { action = false; }
     }
 
     private async Task OuvrirOngletAsync(string cle)
