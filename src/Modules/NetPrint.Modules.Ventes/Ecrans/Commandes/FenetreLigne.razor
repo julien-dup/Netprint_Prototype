@@ -288,6 +288,9 @@
     [Parameter] public LigneSaisie? Initiale { get; set; }
     [Parameter] public IReadOnlyList<CodeLibelle> CodesVente { get; set; } = [];
     [Parameter] public IReadOnlyList<CodeLibelle> Unites { get; set; } = [];
+    // Canal transmis au moteur des appels (la disponibilité article passe CanalAppel.Navigateur) : il décide du refus des
+    // appels EDI ; il n'est pas encore enregistré avec l'appel
+    [Parameter] public CanalAppel Canal { get; set; } = CanalAppel.Saisie;
     // Résultat : n° de la ligne enregistrée, ou null si annulé
     [Parameter] public EventCallback<int?> OnFermer { get; set; }
 
@@ -435,7 +438,9 @@
         erreurs = [];
         try
         {
-            var numero = await Lignes.EnregistrerAsync(Commande, l);
+            var numero = Canal != CanalAppel.Saisie && Appel
+                ? await Appels.EnregistrerAsync(Commande, l, Canal)
+                : await Lignes.EnregistrerAsync(Commande, l);
             Notifications.Succes(Appel ? $"Appel {numero} enregistré." : $"Ligne {numero} enregistrée.");
             if (NumeroLigne > 0 && l.Statut == StatutsLigne.ALaDemande && Prix(l) != prixInitial) await ProposerReportAsync(numero);
             await OnFermer.InvokeAsync(numero);
