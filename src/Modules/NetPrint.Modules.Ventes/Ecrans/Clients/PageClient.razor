@@ -5,7 +5,8 @@
    encours et CA sur trois ans (FEN_Encours, FEN_CA), dernières commandes, BL et factures avec liens vers leurs fiches,
    actions commerciales (FEN_ActComm). Contacts, adresses, livraison et textes, historique des modifications : détail du tiers
    (Noyau), lu une fois à l'ouverture du premier de ces onglets.
-   Prochaines étapes : documents, fiche d'un prospect.
+   Documents (PRT059F) : composant OngletDocuments, commun avec la fiche d'un prospect.
+   Prochaine étape : cahier des charges.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Tiers
@@ -84,6 +85,9 @@
                 case "modifications":
                     @OngletModifications
                     break;
+                case "documents":
+                    <OngletDocuments Tiers="CleTiers.Client(CompteGeneral, CompteClient)" OnNombre="n => nbDocuments = n" />
+                    break;
                 default:
                     @OngletIdentite(f)
                     break;
@@ -99,7 +103,7 @@
     private static readonly (string Cle, string Libelle)[] Onglets =
         [("identite", "Identité"), ("contacts", "Contacts"), ("adresses", "Adresses"), ("livraison", "Livraison et textes"),
          ("encours", "Encours et CA"), ("historique", "Commandes, BL, factures"), ("actions", "Actions commerciales"),
-         ("modifications", "Modifications")];
+         ("documents", "Documents"), ("modifications", "Modifications")];
 
     // Onglets alimentés par le détail du tiers (une seule lecture)
     private static readonly HashSet<string> OngletsDetail = ["contacts", "adresses", "livraison", "modifications"];
@@ -118,6 +122,7 @@
     private HistoriqueClient? historique;
     private ResultatRecherche<ActionCommerciale>? actions;
     private DetailClient? detail;
+    private int? nbDocuments;   // connu une fois l'onglet Documents ouvert
     private string filtreContacts = "", filtreAdresses = "";
     private int anneeCa = DateTime.Today.Year;
     private bool caCommande, caCumul;
@@ -131,7 +136,7 @@
         demandes.Clear();
         enCours.Clear();
         (encours, ca, historique, actions, detail) = (null, null, null, null, null);
-        (filtreContacts, filtreAdresses) = ("", "");
+        (filtreContacts, filtreAdresses, nbDocuments) = ("", "", null);
         try { fiche = await Tiers.LireClientAsync(CompteGeneral, CompteClient); }
         catch (Exception ex) { Notifications.Erreur($"Lecture du client impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
         finally { chargement = false; }
@@ -311,6 +316,12 @@
                                @onchange="e => ChangerAnneeAsync(int.TryParse(e.Value?.ToString(), out var a) ? a : anneeCa)" />
                     </label>
                 </div>
+                @if (c.Mois.All(m => m.Facture == 0 && m.Commande == 0))
+                {
+                    <p class="texte-discret">Aucun chiffre d'affaires de @(c.Annee - 2) à @c.Annee.</p>
+                }
+                else
+                {
                 <div class="contenu-ca">
                     <table class="grille grille-ca">
                         <thead>
@@ -334,6 +345,7 @@
                     </table>
                     @GrapheCa(c, series)
                 </div>
+                }
             </section>
         }
     };
@@ -480,6 +492,7 @@
     {
         ("contacts", { } d) => d.Contacts.Count,
         ("adresses", { } d) => d.Adresses.Count,
+        ("documents", _) => nbDocuments,
         _ => null,
     };
 

@@ -1,0 +1,148 @@
+@* =====================================================================
+   Documents d'un client ou d'un prospect (ex-FEN_Documents de ConsultationClients, table PRT059F) : liste,
+   ouverture dans un nouvel onglet, ajout par sélection ou glisser-déposer (7 Mo au plus par fichier),
+   suppression selon le droit PRT000P1 « PCDOCUMENT ». Lu à la première ouverture de l'onglet.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@using NetPrint.Noyau.Tiers
+@inject IDocumentsTiers Documents
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<div class="onglet-documents">
+@if (chargement)
+{
+    <p class="compteur"><span class="chargement">Chargement…</span></p>
+}
+else if (documents is null)
+{
+    <p class="texte-discret">Les documents n'ont pas pu être lus.</p>
+}
+else
+{
+    @if (documents.Tronque)
+    {
+        <p class="avertissement">Seuls les @LimitesRecherche.Maximum.ToString("N0") documents les plus récents sont affichés.</p>
+    }
+    <table class="grille grille-documents">
+        <thead><tr><th>Document</th><th>Ajouté le</th><th class="col-action"></th></tr></thead>
+        <tbody>
+            @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucun document.</td></tr> }
+            @foreach (var d in liste)
+            {
+                <tr>
+                    <td><a href="api/ventes/tiers/documents/@d.Id" target="_blank" rel="noopener" title="Ouvrir le document">@d.Nom</a></td>
+                    <td>@(d.Date?.ToString("dd/MM/yyyy HH:mm"))</td>
+                    <td class="col-action">
+                        @if (documents.PeutSupprimer)
+                        {
+                            <button class="bouton-icone bouton-danger-discret" title="Supprimer ce document" disabled="@enCours"
+                                    @onclick="() => SupprimerAsync(d)">🗑</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <label class="zone-depot @(survol ? "survol" : "")" @ondragenter="() => survol = true"
+           @ondragleave="() => survol = false" @ondrop="() => survol = false">
+        <InputFile multiple OnChange="AjouterAsync" disabled="@enCours" />
+        <span class="texte-depot">
+            @if (enCours)
+            {
+                <span class="chargement">Enregistrement de @enregistrement…</span>
+            }
+            else
+            {
+                <span>📥 Déposez des fichiers ici, ou <u>cliquez pour les choisir</u></span>
+                <span class="aide">7 Mo au plus par fichier. Un e-mail Outlook : enregistrez-le d'abord en fichier .msg.</span>
+            }
+        </span>
+    </label>
+}
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CleTiers Tiers { get; set; } = default!;
+    // Nombre de documents, pour le compteur de l'onglet
+    [Parameter] public EventCallback<int> OnNombre { get; set; }
+
+    private DocumentsTiers? documents;
+    private List<DocumentTiers> liste = [];
+    private bool chargement = true, enCours, survol;
+    private string enregistrement = "";
+    private CleTiers? lu;
+    private const int MaximumFichiers = 50;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Tiers == lu) return;
+        var cle = lu = Tiers;
+        (chargement, documents, liste) = (true, null, []);
+        try
+        {
+            var lus = await Documents.LireAsync(cle);
+            if (cle != lu) return;   // un autre tiers a été demandé pendant la lecture : son résultat seul compte
+            if (lus is null) Notifications.Erreur($"Le {cle} n'existe pas ou ne vous est pas accessible.");
+            documents = lus;
+            liste = lus?.Documents.ToList() ?? [];
+            await OnNombre.InvokeAsync(liste.Count);
+        }
+        catch (Exception ex) { if (cle == lu) Notifications.Erreur($"Lecture des documents impossible : {ex.Message}"); }
+        finally { if (cle == lu) chargement = false; }
+    }
+
+    // Fichiers choisis ou déposés : enregistrés un par un ; un fichier trop gros est signalé et ignoré
+    private async Task AjouterAsync(InputFileChangeEventArgs e)
+    {
+        var cle = Tiers;
+        if (e.FileCount > MaximumFichiers)
+        {
+            await Dialogues.AlerterAsync($"Vous pouvez ajouter {MaximumFichiers} fichiers au plus à la fois ({e.FileCount} choisis).", "Documents");
+            return;
+        }
+        enCours = true;
+        try
+        {
+            foreach (var f in e.GetMultipleFiles(MaximumFichiers))
+            {
+                if (f.Size > LimitesDocuments.TailleMaximum)
+                {
+                    await Dialogues.AlerterAsync($"La taille du fichier {f.Name} est supérieure à 7 Mo.", "Documents");
+                    continue;
+                }
+                enregistrement = f.Name;
+                StateHasChanged();
+                using var memoire = new MemoryStream();
+                await using (var flux = f.OpenReadStream(LimitesDocuments.TailleMaximum))
+                    await flux.CopyToAsync(memoire);
+                try
+                {
+                    var d = await Documents.AjouterAsync(cle, f.Name, memoire.ToArray());
+                    if (cle == Tiers) liste.Insert(0, d);
+                }
+                catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Documents"); }
+            }
+        }
+        catch (Exception ex) { Notifications.Erreur($"Ajout impossible : {ex.Message}"); }
+        finally
+        {
+            (enCours, enregistrement) = (false, "");
+            await OnNombre.InvokeAsync(liste.Count);
+        }
+    }
+
+    private async Task SupprimerAsync(DocumentTiers d)
+    {
+        if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression du fichier « {d.Nom} » ?", "Documents", "Supprimer")) return;
+        try
+        {
+            await Documents.SupprimerAsync(Tiers, d.Id);
+            liste.Remove(d);
+            await OnNombre.InvokeAsync(liste.Count);
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Documents"); }
+        catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); }
+    }
+}

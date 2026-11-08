@@ -22,6 +22,18 @@ public interface ITiers
     // Contacts, adresses, jours de livraison, textes BL et facture, historique des modifications ;
     // null si le client n'existe pas ou n'est pas dans le périmètre du représentant de l'utilisateur
     Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default);
+
+    // Le tiers existe et entre dans le périmètre du représentant de l'utilisateur (pour les vues des modules)
+    Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default);
+}
+
+// Client (compte général et auxiliaire) ou prospect (n°), comme les tables partagées PRT051F, PRT052F, PRT056F, PRT059F
+public sealed record CleTiers(int CompteGeneral, int CompteClient, int Prospect)
+{
+    public static CleTiers Client(int compteGeneral, int compteClient) => new(compteGeneral, compteClient, 0);
+    public static CleTiers DuProspect(int numero) => new(0, 0, numero);
+    public bool EstProspect => Prospect != 0;
+    public override string ToString() => EstProspect ? $"prospect {Prospect:00000}" : $"client {CompteGeneral} {CompteClient}";
 }
 
 public enum TypesTiers { Clients, Prospects, Tous }
@@ -139,6 +151,12 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
     {
         var u = await utilisateur.ExigerAsync();
         return await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+    }
+
+    public async Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.EstAccessibleAsync(u.Societe, u.Profil, cle, ct);
     }
 
     public async Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default)

@@ -2,6 +2,7 @@ using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
+using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
 using Xunit.Abstractions;
 
@@ -62,6 +63,19 @@ public class VueCommercialeClientTests(ITestOutputHelper sortie)
         public Task<FicheClient?> LireClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<int?> RepresentantImposeAsync(CancellationToken ct = default) => Task.FromResult(representant);
         public Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default) => throw new NotSupportedException();
+
+        // Représentant réel du client (AA0003), représentant imposé simulé
+        public async Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default)
+        {
+            if (representant is null) return true;
+            if (representant == 0) return false;
+            await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
+            await cnx.OpenAsync(ct);
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = $"SELECT CREPRE FROM {BaseDb2.Bibliotheque(BaseDeTest.Configuration)}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?";
+            foreach (var v in new object[] { BaseDeTest.Societe, cle.CompteGeneral, cle.CompteClient }) cmd.Parameters.Valeur(v);
+            return await cmd.ExecuteScalarAsync(ct) is { } r && PerimetreRepresentant.Accessible(Convert.ToInt32(r), representant);
+        }
     }
 
     private static VueCommercialeClientService Service(int? impose = null) =>

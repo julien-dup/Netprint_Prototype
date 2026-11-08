@@ -102,9 +102,9 @@ internal sealed class VueCommercialeClientService(VueCommercialeClientDb2 donnee
     private async Task<(int Societe, int? Impose)> ControlerAsync(int compteGeneral, int compteClient, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
+        // Sans représentant imposé, rien à contrôler (une seule lecture de B000F)
         var impose = await tiers.RepresentantImposeAsync(ct);
-        if (impose is not null
-            && !PerimetreRepresentant.Accessible(await donnees.LireRepresentantAsync(u.Societe, compteGeneral, compteClient, ct) ?? 0, impose))
+        if (impose is not null && !await tiers.EstAccessibleAsync(CleTiers.Client(compteGeneral, compteClient), ct))
             throw new RegleMetierException("Ce client ne vous est pas accessible.");
         return (u.Societe, impose);
     }

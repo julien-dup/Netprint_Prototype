@@ -17,13 +17,6 @@ internal sealed class VueCommercialeClientDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    public async Task<int?> LireRepresentantAsync(int societe, int general, int client, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        await using var rd = await Lire(cnx, $"SELECT CREPRE FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?", ct, societe, general, client);
-        return await rd.ReadAsync(ct) ? rd.Entier(0) : null;
-    }
-
     public async Task<EncoursClient?> LireEncoursAsync(int societe, int general, int client, CancellationToken ct)
     {
         var b = Bib;

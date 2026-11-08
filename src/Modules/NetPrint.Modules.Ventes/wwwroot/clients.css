@@ -74,3 +74,13 @@
 .fiche-client .nombre-onglet { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #eef2f8; font-size: 11px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
 .fiche-client .onglets button.actif .nombre-onglet { background: var(--accent-clair); color: var(--accent-fonce); }
 .grille-adresses .multiligne { min-width: 220px; }
+/* Documents */
+.onglet-documents { display: flex; flex-direction: column; gap: 10px; }
+.grille-documents { max-width: 900px; }
+.grille-documents .col-action { width: 44px; text-align: center; }
+.onglet-documents .zone-depot {
+  position: relative; display: flex; align-items: center; justify-content: center; min-height: 90px; max-width: 900px; padding: 16px;
+  text-align: center; cursor: pointer; border: 2px dashed var(--bord-fort); border-radius: var(--rayon); background: var(--surface-2);
+}
+.onglet-documents .zone-depot:hover, .onglet-documents .zone-depot.survol { border-color: var(--accent); background: var(--accent-clair); }
+.onglet-documents .zone-depot input[type='file'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
