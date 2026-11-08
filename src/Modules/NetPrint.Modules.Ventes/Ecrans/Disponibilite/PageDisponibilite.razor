@@ -1,0 +1,693 @@
+@page "/ventes/disponibilite"
+@* =====================================================================
+   Disponibilité article — reprise du navigateur logistique (FEN_NavigateurLogistique, présentation « commande ouverte »),
+   Pour un client : article par article, totaux, OF (stock du lot, en-cours), lignes de commande et appels qu'ils servent,
+   lignes non affectées à un OF. Actions sur les appels par le moteur des appels (canal Navigateur) : nouvel appel sur une
+   ligne « à la demande », modification, solde, suppression ; contrôles (commande soldée ou sous-traitée, appel EDI,
+   ligne livrée ou facturée) faits par le moteur, comme dans la fiche commande.
+   Sur chaque OF : marques papier / impression / façonnage (DIR100), dernier cycle du BAG, et sur demande les mouvements
+   de stock du lot ; sur chaque ligne : le dernier commentaire « navigateur » (EVE100).
+   Analyses sur la grille chargée : appels non couverts à une date d'arrêté, stock alerte, réapprovisionnement.
+   Deux présentations (Traitement du navigateur) : commande ouverte, par OF ; commande ferme, par commande puis par OF, le
+   stock du dépôt principal consommé par les commandes successives, et un récapitulatif des OF. La présentation proposée
+   est celle du client (AA0003.CDTCDE), modifiable.
+   Commentaires d'une ligne (FEN_AjoutEvt) : événements du Noyau rattachés à la ligne de commande, bouton 💬.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Ecrans.Commandes
+@using NetPrint.Noyau.Evenements
+@inject IDisponibiliteArticles Disponibilite
+@inject ISaisieCommandes Saisie
+@inject ISaisieLignesCommande Lignes
+@inject IAppelsLivraison Appels
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Disponibilité articles · NetPrint</PageTitle>
+@* commandes.css : fenêtre de saisie d'une ligne ou d'un appel, partagée avec la fiche commande *@
+<HeadContent>
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" />
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/disponibilite.css" />
+</HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" title="Compte général" @bind="C.CompteGeneral" />
+            <input type="number" class="num7" title="Compte client (auxiliaire) ; déduit de l'article, de la référence, de l'OF ou de la commande s'il est vide" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <label class="champ"><span>Article</span><input class="court" @bind="C.Article" /></label>
+    <label class="champ"><span>Réf. imprimée</span><input class="court" @bind="C.ReferenceImprimee" /></label>
+    <label class="champ"><span>Onglet</span><input class="code" maxlength="3" @bind="C.Onglet" /></label>
+    <label class="champ"><span>N° produit</span><input type="number" class="num6" @bind="C.Produit" /></label>
+    <label class="champ"><span>N° OF</span><input type="number" class="num6" @bind="C.Of" /></label>
+    <label class="champ"><span>N° commande</span><input type="number" class="num6" @bind="C.Commande" /></label>
+    <label class="champ"><span>N° appel</span><input class="court" @bind="C.NumeroAppel" /></label>
+    <label class="champ"><span>Réf. cde client</span><input class="court" @bind="C.ReferenceCommande" /></label>
+    <label class="champ champ-case" title="Tous les OF de l'article, soldés compris">
+        <input type="checkbox" @bind="C.Archive" />
+        <span>Archive</span>
+    </label>
+    <label class="champ">
+        <span>Présentation</span>
+        <select @bind="C.Presentation">
+            <option value="@PresentationDisponibilite.SelonClient">Selon le client</option>
+            <option value="@PresentationDisponibilite.CommandeOuverte">Commande ouverte</option>
+            <option value="@PresentationDisponibilite.CommandeFerme">Commande ferme</option>
+        </select>
+    </label>
+    <label class="champ champ-case" title="Sorties, retours et ajustements de stock du lot de chaque OF (lecture plus longue)">
+        <input type="checkbox" @bind="C.AvecMouvements" />
+        <span>Mouvements</span>
+    </label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
+            <img src="gomme.png" alt="" /> Effacer
+        </button>
+        <button type="button" class="bouton-lien" @onclick="BasculerCriteresAsync">
+            @(plusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")@(NbCriteresSecondaires > 0 ? $" ({NbCriteresSecondaires})" : "")
+        </button>
+    </div>
+
+    @if (plusDeCriteres)
+    {
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Article</span>
+            @CodeStat("Code stat. 1", listes?.CodesStat1, () => C.CodeStat1, v => C.CodeStat1 = v)
+            @CodeStat("Code stat. 2", listes?.CodesStat2, () => C.CodeStat2, v => C.CodeStat2 = v)
+            @CodeStat("Code stat. 3", listes?.CodesStat3, () => C.CodeStat3, v => C.CodeStat3 = v)
+            <label class="champ">
+                <span>Approvisionneur</span>
+                <input class="code" maxlength="3" list="approvisionneurs-dispo" title="Initiales de l'approvisionneur de l'article (AINIAP) ; liste : ceux des articles du client"
+                       @bind="C.Approvisionneur" />
+                <datalist id="approvisionneurs-dispo">
+                    @foreach (var a in listes?.Approvisionneurs ?? [])
+                    {
+                        <option value="@a"></option>
+                    }
+                </datalist>
+            </label>
+            <div class="champ">
+                <span>Fabricant</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="3" title="Fabricant de l'article ou de son produit" @bind="C.Fabricant" />
+                    <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => C.Fabricant = l.Code" />
+                </div>
+            </div>
+        </div>
+    }
+</form>
+
+@if (resultat is { Articles.Count: > 0 })
+{
+    <fieldset class="barre-outils barre-analyses">
+        <span class="libelle-analyses">Analyses</span>
+        <div class="bascule">
+            <button class="@(analyse == AnalyseDisponibilite.Aucune ? "actif" : "")" @onclick="() => AnalyserAsync(AnalyseDisponibilite.Aucune)">Tous les articles</button>
+            <button class="@(analyse == AnalyseDisponibilite.AppelsNonCouverts ? "actif" : "")" title="Articles dont un appel à livrer au plus tard à la date d'arrêté n'est pas couvert par le stock"
+                    @onclick="() => AnalyserAsync(AnalyseDisponibilite.AppelsNonCouverts)">Appels non couverts</button>
+            <button class="@(analyse == AnalyseDisponibilite.StockAlerte ? "actif" : "")" title="Articles en besoin ou dont le disponible est sous le stock d'alerte"
+                    @onclick="() => AnalyserAsync(AnalyseDisponibilite.StockAlerte)">Stock alerte</button>
+            <button class="@(analyse == AnalyseDisponibilite.Reappro ? "actif" : "")" title="Articles dont le stock et l'en-cours sont sous le seuil de réapprovisionnement"
+                    @onclick="() => AnalyserAsync(AnalyseDisponibilite.Reappro)">Réappro</button>
+        </div>
+        <label class="champ-ligne"><span>Date d'arrêté</span><input type="date" @bind="dateArrete" @bind:format="yyyy-MM-dd" @bind:after="ReanalyserAsync" /></label>
+        <label class="champ-case" title="Le stock des dépôts surplus compte comme disponible">
+            <input type="checkbox" @bind="avecSurplus" @bind:after="ReanalyserAsync" /> <span>Surplus compté</span>
+        </label>
+    </fieldset>
+}
+
+<div class="contenu contenu-disponibilite">
+    <p class="compteur">
+        @if (resultat is not { } r)
+        {
+            <span>Saisissez un client, un article, une référence imprimée, un OF ou une commande, puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.CompteGeneral @r.CompteClient</strong> <span>@r.NomClient</span>
+            <span class="badge">@(r.CommandeFerme ? "commande ferme" : "commande ouverte")</span>
+            <span class="separateur-compteur">·</span>
+            <strong>@Affiches.Count.ToString("N0")</strong><span> article@(Affiches.Count > 1 ? "s" : "")</span>
+            @if (analyse != AnalyseDisponibilite.Aucune)
+            {
+                <span class="discret"> sur @r.Articles.Count.ToString("N0") chargés</span>
+            }
+            @if (r.Tronque)
+            {
+                <span class="avertissement"> (affichage limité à @LimitesRecherche.Maximum.ToString("N0") lignes : affinez la recherche)</span>
+            }
+        }
+        @if (chargement)
+        {
+            <span class="chargement"> Chargement…</span>
+        }
+    </p>
+
+    @if (resultat is { Articles.Count: 0 } && !chargement)
+    {
+        <p class="carte carte-message">Aucun article avec un OF ou une ligne de commande ouverte ne correspond à ces critères.</p>
+    }
+    else if (resultat is { Articles.Count: > 0 } && Affiches.Count == 0)
+    {
+        <p class="carte carte-message">Aucun article chargé n'est concerné par cette analyse.</p>
+    }
+    else if (resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-dispo">
+                <thead>
+                    <tr>
+                        <th class="col-ref">OF / commande</th>
+                        <th>Appel</th>
+                        <th>Date appel</th>
+                        <th title="Date de livraison (mise à disposition pour un OF)">Livraison</th>
+                        <th>Confirmée</th>
+                        <th>OPR</th>
+                        <th class="nombre" title="Quantité lancée (OF), commandée (ligne)">Quantité</th>
+                        <th class="nombre">Reste à livrer</th>
+                        <th class="nombre">En cours</th>
+                        <th class="nombre" title="Stock du lot (OF), stock restant après l'appel (ligne)">Stock</th>
+                        <th class="nombre" title="Stock et en-cours − reste à livrer ; négatif = besoin">Dispo / besoin</th>
+                        <th class="nombre">Prix</th>
+                        <th class="col-actions"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in Affiches)
+                    {
+                        <tr class="ligne-article">
+                            <td colspan="13">
+                                <span class="code-article">@a.Article@(a.Indice != "" ? $" · {a.Indice}" : "")</span>
+                                <span class="designation-article">@a.Designation</span>
+                                @if (a.ReferenceImprimee != "") { <span class="discret">réf. @a.ReferenceImprimee</span> }
+                                @if (a.Produit != 0) { <span class="discret">produit @a.Produit</span> }
+                                @if (a.LibelleClassement != "") { <span class="discret">@a.LibelleClassement</span> }
+                            </td>
+                        </tr>
+                        <tr class="ligne-totaux">
+                            <td colspan="7">
+                                <span class="libelle-total">Totaux</span>
+                                @if (a.Totaux.Surplus != 0) { <span class="depot">surplus <b>@Qte(a.Totaux.Surplus)</b></span> }
+                                @if (a.Totaux.Qualite != 0) { <span class="depot">qualité <b>@Qte(a.Totaux.Qualite)</b></span> }
+                                @if (a.Totaux.Avance != 0) { <span class="depot">avance <b>@Qte(a.Totaux.Avance)</b></span> }
+                                @if (a.StockHorsOf != 0) { <span class="depot" title="Stock magasin des lots qui ne sont pas des OF de l'article">dont hors OF <b>@Qte(a.StockHorsOf)</b></span> }
+                            </td>
+                            <td class="nombre">@Vide(a.Totaux.ResteALivrer)</td>
+                            <td class="nombre">@Vide(a.Totaux.EnCours)</td>
+                            <td class="nombre">@Qte(a.Totaux.Stock)</td>
+                            <td class="nombre @(a.Totaux.Disponible < 0 ? "besoin" : "dispo")">
+                                <span class="libelle-dispo">@(a.Totaux.Disponible < 0 ? "Besoin" : "Dispo")</span> @Qte(a.Totaux.Disponible)
+                            </td>
+                            <td colspan="2"></td>
+                        </tr>
+                        @foreach (var of in a.Ofs)
+                        {
+                            <tr class="ligne-of @(of.Solde ? "of-solde" : "")">
+                                <td class="col-ref">
+                                    <span class="code-of">OF @of.Libelle</span>
+                                    @if (of.LotBloque) { <span class="badge badge-bloque" title="Lot bloqué au contrôle qualité (CQU150)">Lot bloqué</span> }
+                                    @if (of.Solde) { <span class="badge">Soldé</span> }
+                                    @foreach (var m in of.Marques)
+                                    {
+                                        <span class="marque marque-@m.Ton" title="@($"{m.Atelier} : {m.Bulle}")"><span class="atelier">@m.Atelier</span> @m.Texte</span>
+                                    }
+                                    @if (of.Bag is { } bag)
+                                    {
+                                        <span class="marque @(bag.Action == "O" ? "marque-vert" : bag.Retour is null ? "marque-rouge" : "")" title="@BulleBag(bag)">@bag.Libelle</span>
+                                    }
+                                </td>
+                                <td></td>
+                                <td></td>
+                                <td>@Date(of.MiseADisposition)</td>
+                                <td></td>
+                                <td></td>
+                                <td class="nombre">@Vide(of.QuantiteLancee)</td>
+                                <td class="nombre">@Vide(of.Lignes.Sum(l => l.Reste))</td>
+                                <td class="nombre">@Vide(of.EnCours)</td>
+                                <td class="nombre">@Vide(of.Stock)</td>
+                                <td class="nombre @(of.Disponible < 0 ? "besoin" : "")">@Vide(of.Disponible)</td>
+                                <td colspan="2"></td>
+                            </tr>
+                            @foreach (var m in of.Mouvements)
+                            {
+                                @Mouvement(m)
+                            }
+                            @foreach (var l in of.Lignes)
+                            {
+                                @Ligne(a, l)
+                            }
+                        }
+                        @if (a.NonAffectees.Count > 0)
+                        {
+                            <tr class="ligne-of ligne-na">
+                                <td class="col-ref" colspan="7"><span class="code-of">Sans OF</span> <span class="discret">lignes servies par aucun OF de l'article</span></td>
+                                <td class="nombre">@Vide(a.NonAffectees.Sum(l => l.Reste))</td>
+                                <td colspan="5"></td>
+                            </tr>
+                            @foreach (var l in a.NonAffectees)
+                            {
+                                @Ligne(a, l)
+                            }
+                        }
+                        @foreach (var cde in a.Commandes)
+                        {
+                            @BlocCommandeFerme(a, cde)
+                        }
+                        @if (a.RecapitulatifOfs.Count > 0)
+                        {
+                            <tr class="ligne-of ligne-recap">
+                                <td class="col-ref" colspan="13"><span class="code-of">Récapitulatif des OF</span>
+                                    <span class="discret">toutes commandes : entrées en stock (MS), ajustements, livré, surplus, qualité, avance</span></td>
+                            </tr>
+                            @foreach (var ro in a.RecapitulatifOfs)
+                            {
+                                <tr class="ligne-recap-of">
+                                    <td class="col-ref">
+                                        <span class="code-of">OF @ro.Libelle</span>
+                                        @if (ro.LotBloque) { <span class="badge badge-bloque">Lot bloqué</span> }
+                                        @if (ro.NombreCommandes > 1) { <span class="discret">@ro.NombreCommandes commandes</span> }
+                                        @if (ro.Bag is { } bag) { <span class="marque" title="@BulleBag(bag)">@bag.Libelle</span> }
+                                    </td>
+                                    <td colspan="2" class="discret">
+                                        fab. @Qte(ro.Fabrique)@(ro.Ajustements != 0 ? $" · ajust. {ro.Ajustements:N0}" : "") · livré @Qte(ro.Livre)
+                                    </td>
+                                    <td>@Date(ro.MiseADisposition)</td>
+                                    <td colspan="2" class="discret">
+                                        @(string.Join(" · ", new[] { (ro.Surplus, "surplus"), (ro.Qualite, "qualité"), (ro.Avance, "avance") }
+                                            .Where(x => x.Item1 != 0).Select(x => $"{x.Item2} {x.Item1:N0}")))
+                                    </td>
+                                    <td class="nombre">@Vide(ro.QuantiteLancee)</td>
+                                    <td></td>
+                                    <td class="nombre">@Vide(ro.EnCours)</td>
+                                    <td class="nombre">@Vide(ro.Stock)</td>
+                                    <td colspan="3"></td>
+                                </tr>
+                                @foreach (var m in ro.Mouvements)
+                                {
+                                    @Mouvement(m)
+                                }
+                            }
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@if (commentaires is { } co)
+{
+    <div class="voile">
+        <div class="fenetre fenetre-commentaires" role="dialog" aria-modal="true">
+            <div class="titre-fenetre">💬 Commentaires · @co.Objet.Libelle</div>
+            <div class="corps-fenetre">
+                <Evenements Objet="co.Objet" Modifiable="@(resultat?.PeutModifier == true)" OnNombre="CommentairesLus" />
+            </div>
+            <div class="pied-fenetre">
+                <button type="button" @onclick="FermerCommentairesAsync">Fermer</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (ligneOuverte is { } saisie)
+{
+    <FenetreLigne Commande="saisie.Commande" NumeroLigne="saisie.Numero" LigneOrigine="saisie.Origine" CodesVente="codesVente" Unites="unites"
+                  ClientArticles="@(resultat is { } r2 ? $"{r2.CompteGeneral} {r2.CompteClient}" : null)" Canal="CanalAppel.Navigateur"
+                  OnFermer="FermerLigneAsync" />
+}
+
+@code {
+    private CriteresDisponibilite C = new();
+    private ResultatDisponibilite? resultat;
+    private bool chargement;
+
+    // Analyse en cours : filtre des articles chargés, refait après chaque relecture
+    private AnalyseDisponibilite analyse;
+    private DateOnly? dateArrete;
+    private bool avecSurplus;
+    private IReadOnlyList<DisponibiliteArticle>? analyses;
+    private IReadOnlyList<DisponibiliteArticle> Affiches => analyses ?? resultat?.Articles ?? [];
+
+    private async Task AnalyserAsync(AnalyseDisponibilite choix)
+    {
+        if (resultat is null) return;
+        // Date d'arrêté proposée : aujourd'hui (le navigateur la reprenait de son paramétrage)
+        if (choix == AnalyseDisponibilite.AppelsNonCouverts && dateArrete is null) dateArrete = DateOnly.FromDateTime(DateTime.Today);
+        try
+        {
+            analyses = choix == AnalyseDisponibilite.Aucune ? null : Disponibilite.Analyser(resultat.Articles, choix, dateArrete, avecSurplus);
+            analyse = choix;
+        }
+        catch (RegleMetierException ex)
+        {
+            // Plus d'analyse plutôt qu'un filtre périmé
+            (analyse, analyses) = (AnalyseDisponibilite.Aucune, null);
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+    }
+
+    private Task ReanalyserAsync() => analyse == AnalyseDisponibilite.Aucune ? Task.CompletedTask : AnalyserAsync(analyse);
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try
+        {
+            resultat = await Disponibilite.RechercherAsync(C);
+            (analyse, analyses) = (AnalyseDisponibilite.Aucune, null);
+            C.CompteGeneral = resultat.CompteGeneral;
+            C.CompteClient = resultat.CompteClient;
+            criteresAffiches = C.Copier();
+            await LireListesAsync();
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Recherche impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    // Critères secondaires : listes lues à la première ouverture (approvisionneurs : relus si le client change)
+    private bool plusDeCriteres;
+    private ListesDisponibilite? listes;
+    private (int?, int?) clientDesListes;
+
+    private int NbCriteresSecondaires =>
+        new[] { C.CodeStat1, C.CodeStat2, C.CodeStat3, C.Approvisionneur, C.Fabricant }.Count(x => !string.IsNullOrWhiteSpace(x));
+
+    private async Task BasculerCriteresAsync()
+    {
+        plusDeCriteres = !plusDeCriteres;
+        await LireListesAsync();
+    }
+
+    // Listes relues à l'ouverture du panneau et quand le client change (saisi, choisi ou déduit par la recherche)
+    private async Task LireListesAsync()
+    {
+        if (!plusDeCriteres || (listes is not null && clientDesListes == (C.CompteGeneral, C.CompteClient))) return;
+        try
+        {
+            listes = await Disponibilite.LireListesAsync(C.CompteGeneral, C.CompteClient);
+            clientDesListes = (C.CompteGeneral, C.CompteClient);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des codes statistiques impossible : {ex.Message}");
+        }
+    }
+
+    private RenderFragment CodeStat(string libelle, IReadOnlyList<CodeLibelle>? codes, Func<string> lire, Action<string> ecrire) => __builder =>
+    {
+        <label class="champ">
+            <span>@libelle</span>
+            @if (codes is null)
+            {
+                @* Liste non lue : saisie libre du code *@
+                <input class="code" maxlength="3" value="@lire()" @onchange="e => ecrire(e.Value?.ToString() ?? string.Empty)" />
+            }
+            else
+            {
+                <select value="@lire()" @onchange="e => ecrire(e.Value?.ToString() ?? string.Empty)">
+                    <option value=""></option>
+                    @if (lire() is { Length: > 0 } actuel && codes.All(c => c.Code != actuel))
+                    {
+                        <option value="@actuel">@actuel · (code inconnu)</option>
+                    }
+                    @foreach (var c in codes)
+                    {
+                        <option value="@c.Code">@c.Code · @c.Libelle</option>
+                    }
+                </select>
+            }
+        </label>
+    };
+
+    private void Effacer()
+    {
+        C = new();
+        resultat = null;
+        criteresAffiches = null;
+        (analyse, analyses) = (AnalyseDisponibilite.Aucune, null);
+    }
+
+    // ------------------------------------------------------------------
+    // Actions sur les appels (moteur IAppelsLivraison, canal Navigateur) ; la grille est relue après chaque action
+    // ------------------------------------------------------------------
+    private CriteresDisponibilite? criteresAffiches;
+    private (DisponibiliteArticle Article, CleCommande Commande, int Numero, int Origine)? ligneOuverte;
+    private IReadOnlyList<CodeLibelle> codesVente = [], unites = [];
+
+    private async Task OuvrirAsync(DisponibiliteArticle a, CleCommande commande, int numero, int origine)
+    {
+        if (codesVente.Count == 0)
+        {
+            try { var contexte = await Saisie.LireContexteAsync(); (codesVente, unites) = (contexte.CodesVente, contexte.Unites); }
+            catch (Exception ex) { Notifications.Erreur($"Lecture des codes vente impossible : {ex.Message}"); return; }
+        }
+        ligneOuverte = (a, commande, numero, origine);
+    }
+
+    private async Task FermerLigneAsync(int? numero)
+    {
+        var article = ligneOuverte?.Article;
+        ligneOuverte = null;
+        if (numero is not null && article is not null) await RelireAsync(article);
+    }
+
+    private Task SolderAsync(DisponibiliteArticle a, LigneDisponibilite l) =>
+        ActionAsync(a, $"Solder la ligne {l.NumeroLigne} de la commande {l.Commande.Libelle}{NumeroAppel(l)} ?", "Solder la ligne",
+            () => Lignes.SolderAsync(l.Commande, l.NumeroLigne), $"Ligne {l.NumeroLigne} de la commande {l.Commande.Libelle} soldée.");
+
+    private Task SupprimerAsync(DisponibiliteArticle a, LigneDisponibilite l) =>
+        ActionAsync(a, $"Supprimer l'appel de la ligne {l.NumeroLigne} de la commande {l.Commande.Libelle}{NumeroAppel(l)} ?",
+            "Supprimer l'appel", () => Appels.SupprimerAsync(l.Commande, l.NumeroLigne, CanalAppel.Navigateur),
+            $"Appel de la ligne {l.NumeroLigne} de la commande {l.Commande.Libelle} supprimé.");
+
+    private static string NumeroAppel(LigneDisponibilite l) => l.NumeroAppel != "" ? $" (n° d'appel {l.NumeroAppel})" : "";
+
+    private async Task ActionAsync(DisponibiliteArticle a, string question, string titre, Func<Task> action, string succes)
+    {
+        if (!await Dialogues.ConfirmerAsync(question, titre, "Confirmer")) return;
+        try
+        {
+            await action();
+            Notifications.Succes(succes);
+            await RelireAsync(a);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"{titre} impossible : {ex.Message}");
+        }
+    }
+
+    // Après une action : relecture du seul article touché, pour le client affiché ; il disparaît s'il n'a plus ni OF retenu
+    // ni ligne ouverte
+    private async Task RelireAsync(DisponibiliteArticle a)
+    {
+        if (criteresAffiches is null || resultat is null) return;
+        chargement = true;
+        try
+        {
+            var c = new CriteresDisponibilite
+            {
+                CompteGeneral = resultat.CompteGeneral, CompteClient = resultat.CompteClient, Article = a.Article, Archive = criteresAffiches.Archive,
+                AvecMouvements = criteresAffiches.AvecMouvements,
+                CodeStat1 = criteresAffiches.CodeStat1, CodeStat2 = criteresAffiches.CodeStat2, CodeStat3 = criteresAffiches.CodeStat3,
+                Approvisionneur = criteresAffiches.Approvisionneur, Fabricant = criteresAffiches.Fabricant,
+                // La présentation affichée, pas celle du client
+                Presentation = resultat.CommandeFerme ? PresentationDisponibilite.CommandeFerme : PresentationDisponibilite.CommandeOuverte,
+            };
+            var relu = await Disponibilite.RechercherAsync(c);
+            var articles = resultat.Articles.SelectMany(x => x.Article == a.Article && x.Indice == a.Indice
+                ? relu.Articles.Where(r => r.Indice == a.Indice) : [x]).ToList();
+            resultat = resultat with { Articles = articles };
+            if (analyse != AnalyseDisponibilite.Aucune) await AnalyserAsync(analyse);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Relecture impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        C.CompteGeneral = int.TryParse(l.Codes[0], out var g) ? g : null;
+        C.CompteClient = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var c) ? c : null;
+    }
+
+    // Ligne de commande : appel (reste à livrer, stock restant) ou ligne « à la demande » (quantité du contrat, maxi)
+    private RenderFragment Ligne(DisponibiliteArticle a, LigneDisponibilite l) => __builder =>
+    {
+        <tr class="@(l.ALaDemande ? "ligne-demande" : "ligne-appel") @(l.Soldee ? "ligne-soldee" : "")">
+            <td class="col-ref">
+                <a href="@($"ventes/commandes/{l.Commande.Numero}/{l.Commande.Cle}")" target="_blank" rel="noopener"
+                   title="Ouvrir la commande dans un nouvel onglet">@l.Commande.Libelle</a>
+                <span class="discret">l. @l.NumeroLigne</span>
+                @if (l.ReferenceCommandeClient != "") { <span class="discret">@l.ReferenceCommandeClient</span> }
+                @if (l.Commentaire != "") { <span class="commentaire" title="@l.Commentaire">💬 @PremiereLigne(l.Commentaire)</span> }
+            </td>
+            <td>@l.NumeroAppel</td>
+            <td>@(l.ALaDemande ? "à la demande" : Date(l.DateAppel))</td>
+            <td>@(l.ALaDemande ? (l.DateLivraison is { } fin ? $"fin {fin:dd/MM/yy}" : "") : Date(l.DateLivraison))</td>
+            <td>@(l.ALaDemande ? "" : Date(l.DateConfirmee))</td>
+            <td>@(l.ALaDemande ? "" : l.Opr != 0 ? l.Opr.ToString() : "")</td>
+            <td class="nombre" title="@(l.ALaDemande && l.MaxiLivrable != 0 ? $"Maxi livrable {Qte(l.MaxiLivrable)}" : null)">@(l.Soldee ? "" : Vide(l.Quantite))</td>
+            <td class="nombre">@Vide(l.Reste)</td>
+            <td></td>
+            <td class="nombre @(l.StockApres < 0 ? "besoin" : "")">@(l.StockApres is { } s ? Qte(s) : "")</td>
+            <td></td>
+            <td class="nombre prix">@Prix(l)</td>
+            <td class="col-actions">
+                <button type="button" class="bouton-icone" title="Commentaires de la ligne" @onclick="() => OuvrirCommentaires(a, l)">💬</button>
+                @if (resultat is { PeutModifier: true } && l.CommandeModifiable)
+                {
+                    @* Une origine soldée accepte un nouvel appel (elle est remise en cours s'il reste à appeler), comme NEG520 DE *@
+                    @if (l.ALaDemande)
+                    {
+                        <button type="button" class="bouton-icone" title="Nouvel appel de livraison sur cette ligne"
+                                @onclick="() => OuvrirAsync(a, l.Commande, 0, l.NumeroLigne)">📦</button>
+                    }
+                    else if (!l.Soldee)
+                    {
+                        <button type="button" class="bouton-icone" title="Modifier la ligne" @onclick="() => OuvrirAsync(a, l.Commande, l.NumeroLigne, 0)">✏️</button>
+                        <button type="button" class="bouton-icone" title="Solder la ligne" @onclick="() => SolderAsync(a, l)">✔</button>
+                    }
+                    @if (!l.Soldee && l.EstAppel && l.Livree == 0)
+                    {
+                        <button type="button" class="bouton-icone bouton-danger-discret" title="Supprimer l'appel" @onclick="() => SupprimerAsync(a, l)">🗑</button>
+                    }
+                }
+            </td>
+        </tr>
+    };
+
+    private RenderFragment Mouvement(MouvementLot m) => __builder =>
+    {
+        <tr class="ligne-mouvement">
+            <td class="col-ref">
+                <span class="code-mvt" title="@m.Libelle">@m.Code</span> @m.Libelle
+                @if (m.Commande is { } cde)
+                {
+                    <a class="discret" href="@($"ventes/commandes/{cde.Numero}/{cde.Cle}")" target="_blank" rel="noopener">@cde.Libelle</a>
+                }
+            </td>
+            <td>@m.NumeroAppel</td>
+            <td>@(m.Bl != 0 ? $"BL {m.Bl}" : "")</td>
+            <td>@Date(m.Date)</td>
+            <td>@(m.Facture != 0 ? $"fact. {m.Facture}" : "")</td>
+            <td></td>
+            <td class="nombre @(m.Quantite < 0 ? "sortie" : "")">@Qte(m.Quantite)</td>
+            <td colspan="6"></td>
+        </tr>
+    };
+
+    // Commande ferme : la commande, ses OF (stock du lot qui lui reste au dépôt principal), puis ses lignes
+    private RenderFragment BlocCommandeFerme(DisponibiliteArticle a, CommandeFerme cde) => __builder =>
+    {
+        <tr class="ligne-commande-ferme">
+            <td class="col-ref" colspan="6">
+                <a class="code-of" href="@($"ventes/commandes/{cde.Commande.Numero}/{cde.Commande.Cle}")" target="_blank" rel="noopener"
+                   title="Ouvrir la commande dans un nouvel onglet">Commande @cde.Commande.Libelle</a>
+                @if (cde.ReferenceCommandeClient != "") { <span class="discret">@cde.ReferenceCommandeClient</span> }
+            </td>
+            <td class="nombre" title="Quantité des lignes ouvertes de la commande">@Vide(cde.QuantiteCommandee)</td>
+            <td class="nombre">@Vide(cde.Lignes.Sum(l => l.Reste))</td>
+            <td colspan="5"></td>
+        </tr>
+        @foreach (var of in cde.Ofs)
+        {
+            <tr class="ligne-of ligne-of-commande">
+                <td class="col-ref">
+                    <span class="code-of">@(of.Numero == 0 ? of.Libelle : $"OF {of.Libelle}")</span>
+                    @if (of.LotBloque) { <span class="badge badge-bloque" title="Lot bloqué au contrôle qualité (CQU150)">Lot bloqué</span> }
+                    @foreach (var m in of.Marques)
+                    {
+                        <span class="marque marque-@m.Ton" title="@($"{m.Atelier} : {m.Bulle}")"><span class="atelier">@m.Atelier</span> @m.Texte</span>
+                    }
+                    @if (of.Bag is { } bag)
+                    {
+                        <span class="marque @(bag.Action == "O" ? "marque-vert" : bag.Retour is null ? "marque-rouge" : "")" title="@BulleBag(bag)">@bag.Libelle</span>
+                    }
+                </td>
+                <td colspan="2" class="discret">
+                    @if (of.Numero != 0) { <span title="Entrées en stock (MS) et livraisons (EX − RE) du lot pour cette commande">fab. @Qte(of.Fabrique) · livré @Qte(of.Livre)</span> }
+                </td>
+                <td>@Date(of.MiseADisposition)</td>
+                <td colspan="2"></td>
+                <td class="nombre">@Vide(of.QuantiteLancee)</td>
+                <td></td>
+                <td class="nombre">@Vide(of.EnCours)</td>
+                <td class="nombre" title="Stock du lot au dépôt principal qui reste pour cette commande">@Vide(of.Stock)</td>
+                <td colspan="3"></td>
+            </tr>
+        }
+        @foreach (var l in cde.Lignes)
+        {
+            @Ligne(a, l)
+        }
+    };
+
+    // Commentaires d'une ligne : la grille relit l'article à la fermeture (dernier commentaire affiché)
+    // La liste est relue par le composant après chaque création, modification ou suppression : au-delà de la première
+    // lecture, il y a eu un changement
+    private (DisponibiliteArticle Article, ObjetEvenements Objet)? commentaires;
+    private int lecturesCommentaires;
+
+    private void OuvrirCommentaires(DisponibiliteArticle a, LigneDisponibilite l)
+    {
+        lecturesCommentaires = 0;
+        commentaires = (a, ObjetEvenements.DeLigneCommande(l.Commande.Numero, l.Commande.Cle, l.NumeroLigne, a.Article, a.Indice));
+    }
+
+    private void CommentairesLus(int nombre) => lecturesCommentaires++;
+
+    private async Task FermerCommentairesAsync()
+    {
+        var article = commentaires?.Article;
+        var change = lecturesCommentaires > 1;
+        commentaires = null;
+        if (article is not null && change) await RelireAsync(article);
+    }
+
+    private static string PremiereLigne(string texte) => texte.Split('\n')[0];
+
+    private static string BulleBag(EtatBag b) => string.Join("\n", new[]
+    {
+        $"Cycle {b.Cycle}",
+        b.ReceptionDocuments is { } r ? $"Documents reçus le {r:dd/MM/yy}" : "Documents attendus",
+        b.Envoye is { } e ? $"Envoyé le {e:dd/MM/yy}" : b.EnvoiPrevu is { } p ? $"Envoi prévu le {p:dd/MM/yy}" : "",
+        b.Retour is { } t ? $"Revenu le {t:dd/MM/yy}" : b.Envoye is not null ? "Retour attendu" : "",
+    }.Where(x => x != ""));
+
+    private static string Prix(LigneDisponibilite l) =>
+        l.Gratuite ? "gratuit" : l.PrixADefinir ? "à définir" : $"{l.Prix:N2} {l.Unite}".Trim();
+
+    private static string Qte(long q) => q.ToString("N0");
+    private static string Vide(long q) => q == 0 ? "" : q.ToString("N0");
+    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yy") : "";
+}

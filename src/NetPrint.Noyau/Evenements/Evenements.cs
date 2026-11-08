@@ -30,10 +30,16 @@ public interface IEvenements
 
 // Objet auquel les événements sont rattachés (paramètre PAR2 d'EVE300). Seuls les codes repris sont proposés.
 public sealed record ObjetEvenements(string Code, int Dossier = 0, string Cle = "", string Article = "", string Indice = "",
-    int Commande = 0, string CleCommande = "")
+    int Commande = 0, string CleCommande = "", int LigneCommande = 0)
 {
     public const string CodeCommande = "CDEC";
     public const string CodeLancement = "LAN";
+    public const string CodeLigneCommande = "CDCL";
+
+    // Ligne de commande client : commentaires du navigateur logistique (FEN_AjoutEvt), toujours « affichés dans le
+    // navigateur » (EVNAVI = O), compteur de la ligne NEG100.DNCCOM
+    public static ObjetEvenements DeLigneCommande(int commande, string cle, int ligne, string article, string indice) =>
+        new(CodeLigneCommande, Article: article, Indice: indice, Commande: commande, CleCommande: cle, LigneCommande: ligne);
 
     // Commande client (DOS500S / NEG510 option EC)
     public static ObjetEvenements DeCommande(int numero, string cle) => new(CodeCommande, Commande: numero, CleCommande: cle);
@@ -46,6 +52,7 @@ public sealed record ObjetEvenements(string Code, int Dossier = 0, string Cle = 
     {
         CodeCommande => $"Commande client {Commande:00000}/{CleCommande}",
         CodeLancement => $"Dossier {Dossier:00000}/{Cle} · article {Article}{(Indice != "" ? " " + Indice : "")}",
+        CodeLigneCommande => $"Ligne {LigneCommande} de la commande {Commande:00000}/{CleCommande} · article {Article}{(Indice != "" ? " " + Indice : "")}",
         _ => Code,
     };
 }
@@ -171,8 +178,13 @@ internal sealed class EvenementsService(EvenementsDb2 donnees, IUtilisateurCoura
     public async Task<ResultatRecherche<Evenement>> ListerAsync(ObjetEvenements objet, CancellationToken ct = default) =>
         await donnees.ListerAsync((await UtilisateurAsync()).Societe, Verifier(objet), ct);
 
+    // Types 90xx (automatiques) écartés ; pour une ligne de commande, le navigateur propose en plus 9014 « Commentaires Appel navigateur »
+    public const string TypeCommentaireNavigateur = "9014";
+
     public async Task<IReadOnlyList<TypeEvenement>> TypesAsync(ObjetEvenements objet, CancellationToken ct = default) =>
-        (await donnees.TypesAsync((await UtilisateurAsync()).Societe, Verifier(objet).Code, ct)).Where(t => !t.Code.StartsWith("90")).ToList();
+        (await donnees.TypesAsync((await UtilisateurAsync()).Societe, Verifier(objet).Code, ct))
+            .Where(t => !t.Code.StartsWith("90") || (objet.Code == ObjetEvenements.CodeLigneCommande && t.Code == TypeCommentaireNavigateur))
+            .ToList();
 
     public async Task<SaisieEvenement> NouveauAsync(ObjetEvenements objet, CancellationToken ct = default)
     {
@@ -213,6 +225,7 @@ internal sealed class EvenementsService(EvenementsDb2 donnees, IUtilisateurCoura
         await ControlerAsync(saisie, type, permis, ct);
         Completer(saisie, type!);
         saisie.Createur = u.Profil.ToUpperInvariant();
+        if (objet.Code == ObjetEvenements.CodeLigneCommande) saisie.Navigateur = true;
         return await donnees.CreerAsync(u.Societe, objet, saisie, ct);
     }
 
@@ -232,6 +245,7 @@ internal sealed class EvenementsService(EvenementsDb2 donnees, IUtilisateurCoura
         // Événement automatique : seules les zones du rappel sont contrôlées (les autres ne se saisissent pas)
         await ControlerAsync(saisie, type, true, ct, actuel.Automatique ? ["dateRappel", "heureRappel"] : null);
         if (type is not null) Completer(saisie, type);
+        if (objet.Code == ObjetEvenements.CodeLigneCommande && !actuel.Automatique) saisie.Navigateur = true;
         await donnees.ModifierAsync(u.Societe, objet, numero, saisie, ct);
     }
 
@@ -270,6 +284,7 @@ internal sealed class EvenementsService(EvenementsDb2 donnees, IUtilisateurCoura
     {
         ObjetEvenements.CodeCommande when o.Commande > 0 => o,
         ObjetEvenements.CodeLancement when o.Dossier > 0 && o.Article.Trim() != "" => o,
+        ObjetEvenements.CodeLigneCommande when o.Commande > 0 && o.LigneCommande > 0 => o,
         _ => throw new ArgumentException($"Objet d'événements non pris en charge : {o.Code}", nameof(o)),
     };
 }

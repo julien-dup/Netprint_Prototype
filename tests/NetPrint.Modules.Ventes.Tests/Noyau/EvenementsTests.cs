@@ -200,6 +200,52 @@ public class EvenementsTests(ITestOutputHelper sortie)
             numero = 0;
             Assert.Equal(avant, await CompteurAsync());
             sortie.WriteLine($"Compteur vérifié sur la commande {dossier}/{cle} ({avant})");
+
+            // Commentaire de ligne (navigateur logistique) : types TEALCC (90xx compris), EVNAVI forcé, compteur NEG100.DNCCOM
+            int ligne = 0;
+            string article = "", indice = "";
+            await using (var cmd = new OdbcCommand("""
+                SELECT DNNLIG, DNART, DNIND FROM NP11F.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? AND DNART <> ' '
+                ORDER BY DNNLIG FETCH FIRST 1 ROW ONLY
+                """, cnx))
+            {
+                cmd.Parameters.AddWithValue("s", BaseDeTest.Societe);
+                cmd.Parameters.AddWithValue("d", dossier);
+                cmd.Parameters.AddWithValue("c", cle);
+                await using var rd = await cmd.ExecuteReaderAsync();
+                if (await rd.ReadAsync()) (ligne, article, indice) = (Convert.ToInt32(rd.GetValue(0)), rd.GetString(1).Trim(), rd.GetString(2).Trim());
+            }
+            if (ligne == 0) return;
+            async Task<int> CompteurLigneAsync()
+            {
+                await using var cmd = new OdbcCommand("SELECT DNCCOM FROM NP11F.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? AND DNNLIG = ?", cnx);
+                cmd.Parameters.AddWithValue("s", BaseDeTest.Societe);
+                cmd.Parameters.AddWithValue("d", dossier);
+                cmd.Parameters.AddWithValue("c", cle);
+                cmd.Parameters.AddWithValue("l", ligne);
+                return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+            }
+            var objetLigne = ObjetEvenements.DeLigneCommande(dossier.Value, cle, ligne, article, indice);
+            var typesLigne = await service.TypesAsync(objetLigne);
+            sortie.WriteLine($"Types pour une ligne : {string.Join(", ", typesLigne.Select(t => $"{t.Code} {t.Libelle}"))}");
+            if (typesLigne.Count == 0) return;
+            var avantLigne = await CompteurLigneAsync();
+            var avantCommande = await CompteurAsync();
+            s = await service.NouveauAsync(objetLigne);
+            s.Type = typesLigne[0].Code;
+            s = await service.AppliquerTypeAsync(objetLigne, s);
+            (s.Textes[0], s.Navigateur, s.Rappel, s.Agenda, s.Profils) = ("TEST NETPRINT SAAS - A SUPPRIMER", false, false, false, []);
+            numero = await service.CreerAsync(objetLigne, s);
+            var luLigne = Assert.Single((await service.ListerAsync(objetLigne)).Lignes, e => e.Numero == numero);
+            Assert.True(luLigne.Navigateur);
+            Assert.Equal(avantLigne + 1, await CompteurLigneAsync());
+            Assert.Equal(avantCommande, await CompteurAsync());
+            // Pas listé avec la commande (commentaires de commande : EVCDCL = 0)
+            Assert.DoesNotContain((await service.ListerAsync(objet)).Lignes, e => e.Numero == numero);
+            await service.SupprimerAsync(objetLigne, numero);
+            numero = 0;
+            Assert.Equal(avantLigne, await CompteurLigneAsync());
+            sortie.WriteLine($"Compteur de ligne vérifié sur {dossier}/{cle} ligne {ligne} ({avantLigne})");
         }
         finally
         {

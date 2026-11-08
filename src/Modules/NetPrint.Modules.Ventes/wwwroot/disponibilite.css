@@ -1,0 +1,63 @@
+/* Disponibilité article (ex-navigateur logistique) */
+.contenu-disponibilite { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.contenu-disponibilite .compteur { flex: 0 0 auto; }
+.contenu-disponibilite .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-dispo { min-width: 1200px; }
+.grille-dispo td { white-space: nowrap; }
+.grille-dispo .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+.grille-dispo .col-ref { min-width: 220px; }
+.grille-dispo .discret { margin-left: 6px; }
+
+/* Article : en-tête puis totaux */
+.grille-dispo tr.ligne-article td { padding-top: 14px; background: var(--surface); border-top: 2px solid var(--bord-fort); }
+.code-article { font-weight: 600; font-size: 14px; margin-right: 10px; }
+.designation-article { color: var(--texte); }
+.grille-dispo tbody tr.ligne-totaux td { background: var(--accent-clair); font-weight: 600; }
+.libelle-total { margin-right: 12px; color: var(--texte-2); font-weight: 500; }
+.depot { margin-right: 14px; color: var(--texte-2); font-weight: 400; }
+.depot b { color: var(--texte); font-weight: 600; }
+.libelle-dispo { font-size: 11px; font-weight: 500; color: var(--texte-2); margin-right: 4px; }
+.grille-dispo td.besoin, .grille-dispo td.besoin .libelle-dispo { color: var(--danger); }
+.grille-dispo td.dispo { color: var(--vert); }
+
+/* OF et lignes */
+.grille-dispo tbody tr.ligne-of td { background: var(--surface-2); }
+.code-of { font-weight: 600; }
+.grille-dispo tr.of-solde .code-of { color: var(--texte-2); }
+.badge-bloque { background: var(--danger-clair); color: var(--danger); margin-left: 6px; }
+.grille-dispo tr.ligne-appel td.col-ref { padding-left: 24px; }
+.grille-dispo tr.ligne-demande td { color: var(--texte-2); }
+.grille-dispo tr.ligne-demande td.col-ref { padding-left: 24px; }
+.grille-dispo tr.ligne-soldee td { color: var(--texte-3); }
+.grille-dispo .prix { font-style: italic; }
+.grille-dispo .col-actions { width: 124px; text-align: right; }
+.grille-dispo .col-actions .bouton-icone { min-height: 24px; min-width: 24px; padding: 1px 4px; }
+
+/* Marques d'avancement et BAG sur la ligne d'OF (couleurs de Proc_Marqueurs) */
+.marque { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--surface); border: 1px solid var(--bord); }
+.marque .atelier { font-weight: 400; color: var(--texte-2); }
+.marque-vert { color: var(--vert); }
+.marque-rouge { color: var(--danger); }
+.marque-violet { color: #7030a0; }
+/* Mouvements du lot et commentaires */
+.grille-dispo tr.ligne-mouvement td { color: var(--texte-2); font-size: 12px; background: #fffdf3; }
+.grille-dispo tr.ligne-mouvement td.col-ref { padding-left: 24px; }
+.code-mvt { display: inline-block; min-width: 24px; font-weight: 600; color: var(--texte); }
+.grille-dispo td.sortie { color: var(--texte); }
+.commentaire { margin-left: 8px; color: var(--danger); max-width: 260px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
+
+/* Analyses */
+.barre-analyses { gap: 12px; }
+.libelle-analyses { font-weight: 600; color: var(--texte-2); }
+.champ-ligne { display: inline-flex; align-items: center; gap: 6px; }
+.champ-ligne span { color: var(--texte-2); }
+
+/* Commande ferme : commande, ses OF, récapitulatif des OF */
+.grille-dispo tbody tr.ligne-commande-ferme td { background: var(--surface-2); border-top: 1px solid var(--bord-fort); }
+.grille-dispo tbody tr.ligne-of-commande td { background: var(--surface); }
+.grille-dispo tr.ligne-of-commande td.col-ref { padding-left: 24px; }
+.grille-dispo tbody tr.ligne-recap td { background: var(--surface-2); border-top: 1px solid var(--bord-fort); }
+.grille-dispo tr.ligne-recap-of td.col-ref { padding-left: 24px; }
+
+/* Fenêtre des commentaires d'une ligne */
+.fenetre.fenetre-commentaires { width: min(900px, 96vw); }
