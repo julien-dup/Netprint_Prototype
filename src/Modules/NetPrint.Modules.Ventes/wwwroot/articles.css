@@ -26,6 +26,12 @@
 .grille .nombre { text-align: right; font-variant-numeric: tabular-nums; }
 .titre-annexe { margin: 8px 0 4px; font-size: 13px; }
 .bloc-tarif { display: flex; flex-direction: column; gap: 6px; }
+.barre-tarif { display: flex; align-items: center; gap: 8px; }
+.barre-tarif h3 { margin: 0; }
+.barre-tarif .espace { flex: 1; }
+.grille-tranches td { padding: 2px 4px; }
+.grille-tranches input.num6 { width: 104px; text-align: right; }
+.grille-tranches input.code { width: 52px; }
 .barre-ca { display: flex; align-items: center; gap: 12px; }
 .champ-ligne { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
 .num4 { width: 72px; }
@@ -35,6 +41,6 @@
 /* Modification */
 .formulaire-article .champ { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; font-size: 13px; }
 .formulaire-article .champ > span { color: var(--texte-2); }
-.formulaire-article input:not(.code):not(.num6) { width: 100%; }
+.formulaire-article input:not(.code):not(.num6):not([type="checkbox"]) { width: 100%; }
 .description-saisie { width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--bord-fort); border-radius: 6px; }
 .grille .multiligne { white-space: pre-line; }

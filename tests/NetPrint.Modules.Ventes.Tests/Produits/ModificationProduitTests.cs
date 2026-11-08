@@ -8,6 +8,7 @@ namespace NetPrint.Modules.Ventes.Tests.Produits;
 
 // Modification, clôture et réactivation d'un produit : règles, puis écritures sur un produit d'essai de Clarins (411100 376),
 // remis dans son état d'origine
+[Collection("Produit d'essai de Clarins")]
 public class ModificationProduitTests
 {
     [Fact]

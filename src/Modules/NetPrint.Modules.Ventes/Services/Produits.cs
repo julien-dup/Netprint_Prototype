@@ -2,6 +2,7 @@ using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
+using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Ventes.Services;
@@ -35,6 +36,17 @@ public interface IProduits
     // Clôture logique MTAG = '*' (R14) et réactivation
     Task CloturerAsync(int numero, CancellationToken ct = default);
     Task ReactiverAsync(int numero, CancellationToken ct = default);
+
+    // Saisie d'un tarif quantités (FEN_TarifQte) : cle null = création (client du produit, date du jour) ; copie = nouveau tarif
+    // repris d'un existant (date du jour). null si le produit ou le tarif n'existe pas ou n'est pas accessible ; RegleMetierException
+    // si le produit est clôturé
+    Task<SaisieTarifProduit?> PreparerTarifAsync(int produit, CleTarifProduit? cle, bool copie, CancellationToken ct = default);
+
+    // En-tête et tranches en une transaction ; RegleMetierException : droit refusé, saisie incorrecte, tarif existant (création),
+    // tarif modifié entre-temps par un autre poste (modification)
+    Task EnregistrerTarifAsync(SaisieTarifProduit saisie, CancellationToken ct = default);
+
+    Task SupprimerTarifAsync(int produit, CleTarifProduit cle, CancellationToken ct = default);
 }
 
 public sealed class CriteresProduits
@@ -79,7 +91,7 @@ public sealed record AnnexesProduit(
     IReadOnlyList<ArticleProduit> Articles, IReadOnlyList<DocumentArticle> Documents, bool Tronque);
 
 // Tarif quantités (R9) : client (vide = tarif général du produit), date, commentaire, prorata de surface, tranches
-public sealed record TarifProduit(CodeTiers Client, DateOnly? Application, string Commentaire, bool ProrataSurface, IReadOnlyList<TrancheTarif> Tranches);
+public sealed record TarifProduit(CleTarifProduit Cle, CodeTiers Client, DateOnly? Application, string Commentaire, bool ProrataSurface, IReadOnlyList<TrancheTarif> Tranches);
 
 // Prix devis (R11) : date 99999999 = tarif général
 public sealed record PrixDevisProduit(int Ligne, DateOnly? Date, bool TarifGeneral, string Devis, long Quantite, int NombreReferences, decimal Prix,
@@ -175,6 +187,85 @@ internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilis
         if (!await donnees.ChangerEtatAsync(u.Societe, numero, cloturer, ct))
             throw new RegleMetierException(cloturer ? "Le produit n'existe pas ou est déjà clôturé." : "Le produit n'existe pas ou n'est pas clôturé.");
     }
+
+    public async Task<SaisieTarifProduit?> PreparerTarifAsync(int produit, CleTarifProduit? cle, bool copie, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var impose = await tiers.RepresentantImposeAsync(ct);
+        if (await donnees.LireAsync(u.Societe, produit, ct) is not { } fiche || !await AccessibleAsync(fiche.Client, impose, ct)) return null;
+        if (fiche.Cloture) throw new RegleMetierException("Modification impossible, le produit est clôturé.");
+        var unites = await donnees.UnitesTarifAsync(u.Societe, ct);
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        if (cle is null)
+        {
+            var client = fiche.Client == CodeTiers.Vide ? null : CleClient(fiche.Client);
+            return new SaisieTarifProduit
+            {
+                Produit = produit, DesignationProduit = fiche.Designation1, CompteGeneral = client?.CompteGeneral, CompteClient = client?.CompteClient,
+                Application = aujourdhui, Tranches = [new()], Unites = unites,
+            };
+        }
+        if (!await TarifAccessibleAsync(cle, impose, ct) || await donnees.LireTarifAsync(u.Societe, produit, cle, ct) is not { } origine) return null;
+        return new SaisieTarifProduit
+        {
+            Produit = produit, DesignationProduit = fiche.Designation1,
+            CompteGeneral = cle.CompteGeneral == 0 ? null : cle.CompteGeneral, CompteClient = cle.CompteClient == 0 ? null : cle.CompteClient,
+            Application = copie ? aujourdhui : BaseDb2.DateAAAAMMJJ(cle.Date), Commentaire = origine.Commentaire.Trim(), ProrataSurface = origine.Prorata == "O",
+            Tranches = [.. origine.Tranches.Select(t => new SaisieTranche
+            {
+                Minimum = t.Minimum, Maximum = t.Maximum, PrixVente = t.PrixVente, PrixRevient = t.PrixRevient == 0 ? null : t.PrixRevient, Unite = t.Unite,
+                Devis = t.Devis == 0 ? null : t.Devis, Version = t.Version, Hypothese = t.Hypothese,
+            })],
+            Unites = unites, Origine = copie ? null : origine,
+        };
+    }
+
+    public async Task EnregistrerTarifAsync(SaisieTarifProduit s, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var impose = await tiers.RepresentantImposeAsync(ct);
+        await ExigerTarifModifiableAsync(u.Societe, s.Produit, impose, ct);
+        var tranches = ReglesTarifProduit.Controler(s);
+        var cle = s.Origine?.Cle ?? new CleTarifProduit(s.CompteGeneral ?? 0, s.CompteClient ?? 0, BaseDb2.AAAAMMJJ(s.Application!.Value));
+        if (!await TarifAccessibleAsync(cle, impose, ct)) throw new RegleMetierException("Ce client ne vous est pas accessible.");
+        // Références contrôlées pour le client d'un nouveau tarif et pour les tranches nouvelles ou changées
+        var nouvelles = s.Origine is { } o ? [.. tranches.Where(t => !o.Tranches.Contains(t))] : tranches;
+        if (await donnees.ControlerReferencesTarifAsync(u.Societe, cle, s.Origine is null, nouvelles, ct) is { } erreur) throw new RegleMetierException(erreur);
+        var resultat = s.Origine is { } origine
+            ? await donnees.ModifierTarifAsync(u.Societe, s.Produit, origine, s.Commentaire, s.ProrataSurface, ProduitsDb2.Trier(tranches), ct)
+            : await donnees.CreerTarifAsync(u.Societe, s.Produit, cle, s.Commentaire, s.ProrataSurface, tranches, ct);
+        switch (resultat)
+        {
+            case ProduitsDb2.ResultatTarif.ProduitCloture: throw new RegleMetierException("Modification impossible, le produit est clôturé.");
+            case ProduitsDb2.ResultatTarif.Existe: throw new RegleMetierException("Ce tarif existe déjà.");
+            case ProduitsDb2.ResultatTarif.Modifie:
+                throw new RegleMetierException("Le tarif a été modifié (ou supprimé) par un autre poste depuis son ouverture : rouvrez-le pour voir ses valeurs actuelles.");
+        }
+    }
+
+    public async Task SupprimerTarifAsync(int produit, CleTarifProduit cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var impose = await tiers.RepresentantImposeAsync(ct);
+        await ExigerTarifModifiableAsync(u.Societe, produit, impose, ct);
+        if (!await TarifAccessibleAsync(cle, impose, ct)) throw new RegleMetierException("Ce client ne vous est pas accessible.");
+        switch (await donnees.SupprimerTarifAsync(u.Societe, produit, cle, ct))
+        {
+            case null: throw new RegleMetierException("Ce tarif n'existe plus.");
+            case ProduitsDb2.ResultatTarif.ProduitCloture: throw new RegleMetierException("Modification impossible, le produit est clôturé.");
+        }
+    }
+
+    // Les tarifs se saisissent depuis la fiche en modification (FEN_SaisieProduit) : droit de modification MOD500 (R16)
+    private async Task ExigerTarifModifiableAsync(int societe, int produit, int? impose, CancellationToken ct)
+    {
+        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous ne pouvez pas modifier les produits.");
+        if (await donnees.LireClientAsync(societe, produit, ct) is not { } client || !await AccessibleAsync(client, impose, ct)) throw new RegleMetierException("Ce produit ne vous est pas accessible.");
+    }
+
+    // Tarif général (client 0) ou tarif d'un client du périmètre du représentant imposé
+    private async Task<bool> TarifAccessibleAsync(CleTarifProduit cle, int? impose, CancellationToken ct) =>
+        impose is null || cle.CompteClient == 0 || await tiers.EstAccessibleAsync(CleTiers.Client(cle.CompteGeneral, cle.CompteClient), ct);
 
     private async Task<bool> AccessiblePourEcrireAsync(int societe, int numero, CancellationToken ct) =>
         await donnees.LireClientAsync(societe, numero, ct) is { } client && await AccessibleAsync(client, await tiers.RepresentantImposeAsync(ct), ct);

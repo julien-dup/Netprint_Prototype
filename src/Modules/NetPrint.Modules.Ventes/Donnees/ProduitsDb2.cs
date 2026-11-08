@@ -172,7 +172,7 @@ internal sealed partial class ProduitsDb2(IConfiguration config)
             SELECT X.CGEN, X.CCLI, COALESCE((SELECT MAX(K.CNOM) FROM {b}.AA0003 K WHERE K.RSOC = X.RSOC AND K.RGEN = X.CGEN AND K.RCLI = X.CCLI), ''),
                    X.CDATEA, X.CCOMM, X.CPRORAT
             FROM {b}.MOD090E X WHERE X.RSOC = ? AND X.CMOD = ?{perimetre} ORDER BY X.CDATEA DESC, X.CGEN, X.CCLI
-            """, rd => new TarifProduit(Client(rd, 0), BaseDb2.DateAAAAMMJJ(rd.Entier(3)), rd.Texte(4), rd.Texte(5) == "O",
+            """, rd => new TarifProduit(new(rd.Entier(0), rd.Entier(1), rd.Entier(3)), Client(rd, 0), BaseDb2.DateAAAAMMJJ(rd.Entier(3)), rd.Texte(4), rd.Texte(5) == "O",
                 [.. tranches[(rd.Entier(0), rd.Entier(1), rd.Entier(3))]]), cle));
 
         var prixDevis = await Lire($"""

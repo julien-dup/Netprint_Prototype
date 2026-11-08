@@ -3,7 +3,8 @@
    Fiche d'un produit — reprise de FEN_SaisieProduit (Produits), en consultation : identité, formats et spécification client ;
    annexes lues ensemble à l'ouverture du premier de leurs onglets : tarifs quantités (MOD090E / MOD090D), prix devis (MOD080),
    indices (MOD060), articles du produit, documents (MODDOC). La partie fabrication relève de Production.
-   Actions selon les droits PRT000P1 « MOD500 » : modifier, clôturer (MTAG = '*'), réactiver.
+   Actions selon les droits PRT000P1 « MOD500 » : modifier, clôturer (MTAG = '*'), réactiver ; tarifs quantités : créer, modifier,
+   copier, supprimer (FEN_TarifQte).
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Tiers
@@ -75,6 +76,7 @@
 
 @code {
     [Parameter] public int Numero { get; set; }
+    [SupplyParameterFromQuery(Name = "onglet")] public string? OngletDemande { get; set; }
 
     private static readonly (string Cle, string Libelle)[] Onglets =
         [("produit", "Produit"), ("tarifs", "Tarifs quantités"), ("devis", "Prix devis"), ("indices", "Indices"), ("articles", "Articles"),
@@ -108,6 +110,32 @@
         if (fiche is not null && droits is null)
             try { droits = await Produits.DroitsAsync(); }
             catch (Exception ex) { Notifications.Erreur($"Lecture des droits impossible : {ex.Message}"); }
+        // Retour de la saisie d'un tarif : onglet des tarifs rouvert
+        if (g == generation && fiche is not null && OngletDemande is { } o && Onglets.Any(x => x.Cle == o)) await OuvrirOngletAsync(o);
+    }
+
+    private bool TarifsModifiables => fiche is { Cloture: false } && droits is { Modification: true };
+
+    private string LienTarif(CleTarifProduit cle, bool copie) =>
+        $"ventes/produits/{Numero}/tarif?gen={cle.CompteGeneral}&cli={cle.CompteClient}&date={cle.Date}{(copie ? "&copie=true" : "")}";
+
+    private async Task SupprimerTarifAsync(TarifProduit t)
+    {
+        var libelle = (t.Client == CodeTiers.Vide ? "le tarif général" : $"le tarif de {t.Client}") + (t.Application is { } d ? $" du {d:dd/MM/yyyy}" : "");
+        if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de {libelle} ?", "Tarif quantités", "Supprimer")) return;
+        var (g, numero) = (generation, Numero);
+        action = true;
+        try
+        {
+            try { await Produits.SupprimerTarifAsync(numero, t.Cle); }
+            catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Tarif quantités"); return; }
+            catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); return; }
+            Notifications.Succes("Tarif supprimé.");
+            if (g != generation) return;
+            (annexes, annexesIllisibles) = (null, false);
+            await OuvrirOngletAsync("tarifs");
+        }
+        finally { action = false; }
     }
 
     private async Task EtatAsync(bool cloturer)
@@ -206,11 +234,21 @@
         switch (onglet)
         {
             case "tarifs":
+                if (TarifsModifiables) { <div><button @onclick='() => Navigation.NavigateTo($"ventes/produits/{Numero}/tarif")' disabled="@action">+ Nouveau tarif</button></div> }
                 if (a.Tarifs.Count == 0) { <p class="texte-discret">Aucun tarif quantités.</p> }
                 foreach (var t in a.Tarifs)
                 {
                     <section class="carte bloc-tarif">
-                        <h3>@(t.Client == CodeTiers.Vide ? "Tarif général du produit" : t.Client.ToString())@(t.Application is { } d ? $" · applicable le {d:dd/MM/yyyy}" : "")@(t.ProrataSurface ? " · prorata de surface" : "")</h3>
+                        <div class="barre-tarif">
+                            <h3>@(t.Client == CodeTiers.Vide ? "Tarif général du produit" : t.Client.ToString())@(t.Application is { } d ? $" · applicable le {d:dd/MM/yyyy}" : "")@(t.ProrataSurface ? " · prorata de surface" : "")</h3>
+                            @if (TarifsModifiables)
+                            {
+                                <span class="espace"></span>
+                                <button @onclick="() => Navigation.NavigateTo(LienTarif(t.Cle, false))" disabled="@action">✏ Modifier</button>
+                                <button @onclick="() => Navigation.NavigateTo(LienTarif(t.Cle, true))" disabled="@action">⧉ Copier</button>
+                                <button class="bouton-danger-discret" @onclick="() => SupprimerTarifAsync(t)" disabled="@action">✕ Supprimer</button>
+                            }
+                        </div>
                         @if (t.Commentaire != "") { <p class="texte-discret">@t.Commentaire</p> }
                         <table class="grille grille-annexe">
                             <thead><tr><th class="nombre">De</th><th class="nombre">À</th><th class="nombre">Prix de vente</th><th class="nombre">Prix de revient</th><th>Unité</th><th>Devis</th></tr></thead>
