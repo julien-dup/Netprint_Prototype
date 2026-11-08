@@ -13,7 +13,7 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // sortes AA00081 'SP' et sous-sortes AE0004 du 1ᵉʳ élément (MOD020), fabricants AI00F. Annexes MOD090E / MOD090D, MOD080,
 // MOD060, SPF010, MODDOC. Requêtes de FEN_GestionProduits et FEN_SaisieProduit en SQL paramétré (le WinDev concaténait, A1).
 // =====================================================================
-internal sealed class ProduitsDb2(IConfiguration config)
+internal sealed partial class ProduitsDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 

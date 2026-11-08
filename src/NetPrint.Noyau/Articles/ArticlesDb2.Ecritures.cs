@@ -39,7 +39,10 @@ internal sealed partial class ArticlesDb2
     private static object? DatePrix(ModificationArticle m, Func<DateOnly, int> partie, string colonne) =>
         m.DatePrixRevient == m.DatePrixRevientLue ? m.Origine.GetValueOrDefault(colonne) : m.DatePrixRevient is { } d ? partie(d) : 0;
 
-    // Zones dont la saisie diffère de la valeur lue (à la casse et aux espaces de bord près pour un texte : la normalisation
+    // Codes, comparés sans tenir compte de la casse (la saisie est mise en majuscules) ; les textes libres gardent leur casse
+    private static readonly HashSet<string> Codes = ["AUNITE", "ASTA1", "ASTA2", "ASTA3", "ACNORM"];
+
+    // Zones dont la saisie diffère de la valeur lue (aux espaces de bord près ; à la casse près pour un code : la normalisation
     // d'une zone non touchée ne la réécrit pas)
     internal static List<(string Colonne, object? Valeur)> ZonesModifiees(ModificationArticle m)
     {
@@ -50,7 +53,7 @@ internal sealed partial class ArticlesDb2
             var origine = m.Origine.GetValueOrDefault(colonne);
             var identique = (nouvelle, origine) switch
             {
-                (string n, string o) => n == o.Trim() || n == o.Trim().ToUpperInvariant(),
+                (string n, string o) => n == o.Trim() || Codes.Contains(colonne) && n == o.Trim().ToUpperInvariant(),
                 (string n, null) => n == "",
                 (null, null) => true,
                 (_, null) => Convert.ToDecimal(nouvelle) == 0,

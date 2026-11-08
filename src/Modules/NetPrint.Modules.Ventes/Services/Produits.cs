@@ -23,6 +23,18 @@ public interface IProduits
     Task<AnnexesProduit?> LireAnnexesAsync(int numero, CancellationToken ct = default);
 
     Task<FichierDocument?> LireDocumentAsync(int id, CancellationToken ct = default);
+
+    Task<DroitsProduit> DroitsAsync(CancellationToken ct = default);
+
+    // Saisie initialisée avec le produit ; null s'il n'existe pas ou n'est pas accessible ; RegleMetierException s'il est clôturé
+    Task<ModificationProduit?> PreparerModificationAsync(int numero, CancellationToken ct = default);
+
+    // RegleMetierException : droit refusé, saisie incorrecte, produit modifié entre-temps par un autre poste
+    Task ModifierAsync(ModificationProduit modification, CancellationToken ct = default);
+
+    // Clôture logique MTAG = '*' (R14) et réactivation
+    Task CloturerAsync(int numero, CancellationToken ct = default);
+    Task ReactiverAsync(int numero, CancellationToken ct = default);
 }
 
 public sealed class CriteresProduits
@@ -110,6 +122,101 @@ internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilis
         if (await donnees.LireClientAsync(u.Societe, d.Produit, ct) is not { } client
             || !await AccessibleAsync(client, await tiers.RepresentantImposeAsync(ct), ct)) return null;
         return new FichierDocument(d.Nom, d.Contenu);
+    }
+
+    public async Task<DroitsProduit> DroitsAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return DroitsProduit.Lire(await donnees.OptionsDroitsAsync(u.Profil, ct));
+    }
+
+    public async Task<ModificationProduit?> PreparerModificationAsync(int numero, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (!await AccessiblePourEcrireAsync(u.Societe, numero, ct)) return null;
+        if (await donnees.PreparerModificationAsync(u.Societe, numero, ct) is not var (saisie, cloture)) return null;
+        if (cloture) throw new RegleMetierException("Modification impossible, le produit est clôturé.");
+        return saisie;
+    }
+
+    public async Task ModifierAsync(ModificationProduit m, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous ne pouvez pas modifier les produits.");
+        if (!await AccessiblePourEcrireAsync(u.Societe, m.Numero, ct)) throw new RegleMetierException("Ce produit ne vous est pas accessible.");
+        NormaliserSaisie(m);
+        var modifiees = ProduitsDb2.ZonesModifiees(m);
+        var colonnes = modifiees.Select(z => z.Colonne).ToHashSet();
+        ControlerSaisie(m, colonnes);
+        if (await donnees.ControlerReferencesAsync(u.Societe, m, colonnes, ct) is { } erreur) throw new RegleMetierException(erreur);
+        // R6 : une nouvelle catégorie doit avoir la même nature de fabrication que l'ancienne
+        var ancienne = Convert.ToString(m.Origine.GetValueOrDefault("MCAT"))?.Trim() ?? "";
+        if (colonnes.Contains("MCAT") && ancienne != ""
+            && await donnees.NatureFabricationAsync(u.Societe, ancienne, ct) != await donnees.NatureFabricationAsync(u.Societe, m.Categorie, ct))
+            throw new RegleMetierException("La nature de fabrication est différente de l'ancienne catégorie.");
+        // Un représentant limité ne peut pas rattacher le produit au client d'un autre représentant
+        if ((colonnes.Contains("MGEN") || colonnes.Contains("MCLI")) && await tiers.RepresentantImposeAsync(ct) is not null
+            && !await tiers.EstAccessibleAsync(CleTiers.Client(m.CompteGeneral ?? 0, m.CompteClient ?? 0), ct))
+            throw new RegleMetierException("Ce client ne vous est pas accessible.");
+        if (!await donnees.ModifierAsync(u.Societe, m, modifiees, ct))
+            throw new RegleMetierException("Le produit a été modifié (ou clôturé) par un autre poste depuis son ouverture : rouvrez-le pour voir ses valeurs actuelles.");
+    }
+
+    public Task CloturerAsync(int numero, CancellationToken ct = default) => ChangerEtatAsync(numero, cloturer: true, ct);
+    public Task ReactiverAsync(int numero, CancellationToken ct = default) => ChangerEtatAsync(numero, cloturer: false, ct);
+
+    private async Task ChangerEtatAsync(int numero, bool cloturer, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var droits = await DroitsAsync(ct);
+        if (cloturer ? !droits.Cloture : !droits.Modification)
+            throw new RegleMetierException(cloturer ? "Vous ne pouvez pas clôturer les produits." : "Vous ne pouvez pas modifier les produits.");
+        if (!await AccessiblePourEcrireAsync(u.Societe, numero, ct)) throw new RegleMetierException("Ce produit ne vous est pas accessible.");
+        if (!await donnees.ChangerEtatAsync(u.Societe, numero, cloturer, ct))
+            throw new RegleMetierException(cloturer ? "Le produit n'existe pas ou est déjà clôturé." : "Le produit n'existe pas ou n'est pas clôturé.");
+    }
+
+    private async Task<bool> AccessiblePourEcrireAsync(int societe, int numero, CancellationToken ct) =>
+        await donnees.LireClientAsync(societe, numero, ct) is { } client && await AccessibleAsync(client, await tiers.RepresentantImposeAsync(ct), ct);
+
+    internal static void NormaliserSaisie(ModificationProduit m)
+    {
+        static string Code(string x) => x.Trim().ToUpperInvariant();
+        (m.Categorie, m.SousCategorie, m.Unite, m.SensEnroulement, m.Fabricant) =
+            (Code(m.Categorie), Code(m.SousCategorie), Code(m.Unite), Code(m.SensEnroulement), Code(m.Fabricant));
+        (m.Designation1, m.Designation2, m.FicheSpecification, m.CommentaireSpecification, m.ModeleEtiquette) =
+            (m.Designation1.Trim(), m.Designation2.Trim(), m.FicheSpecification.Trim(), m.CommentaireSpecification.Trim(), m.ModeleEtiquette.Trim());
+    }
+
+    // FEN_SaisieProduit.Controle : client, catégorie, sous-catégorie et désignation 1 obligatoires (R3), devis complet (R4), et tailles
+    // des zones MOD010. Seules les zones changées sont contrôlées : un produit ancien dont une zone non touchée ne respecte pas une
+    // règle reste enregistrable.
+    internal static void ControlerSaisie(ModificationProduit m, ISet<string> modifiees)
+    {
+        bool Change(params string[] zones) => zones.Any(modifiees.Contains);
+        if (Change("MGEN") && m.CompteGeneral is null or 0) throw new RegleMetierException("Le compte général doit être renseigné.");
+        if (Change("MCLI") && m.CompteClient is null or 0) throw new RegleMetierException("Le compte client doit être renseigné.");
+        if (Change("MCAT") && m.Categorie == "") throw new RegleMetierException("La catégorie doit être renseignée.");
+        if (Change("MSCAT") && m.SousCategorie == "") throw new RegleMetierException("La sous-catégorie doit être renseignée.");
+        if (Change("MDES1") && m.Designation1 == "") throw new RegleMetierException("La désignation 1 doit être renseignée.");
+        if (Change("MDEV", "MVERS", "MHYP") && m.Devis is null or 0 && (m.Version != 0 || m.Hypothese != 0))
+            throw new RegleMetierException("Le n° de devis doit être renseigné.");
+        if (Change("MCODHT") && m.Unite is not ("M" or "P")) throw new RegleMetierException("L'unité du format doit être M (millimètres) ou P (pouces).");
+        if (Change("MDEV", "MVERS", "MHYP") && (m.Devis is < 0 or > 99999 || m.Version is < 0 or > 9 || m.Hypothese is < 0 or > 9))
+            throw new RegleMetierException("Le devis d'origine est incorrect (n° sur 5 chiffres, version et hypothèse de 0 à 9).");
+        // Formats NUMERIC(6, 2) : 0 à 9 999,99, deux décimales au plus
+        foreach (var (valeur, colonne) in new[] { (m.LargeurFini, "MLRFF"), (m.HauteurFini, "MHAFF"), (m.TroisiemeCote, "M3CFF"),
+                     (m.LargeurOuvert, "MLRFA"), (m.HauteurOuvert, "MHAFA") })
+            if (Change(colonne) && (valeur < 0 || valeur > 9999.99m || decimal.Round(valeur, 2) != valeur))
+                throw new RegleMetierException("Un format doit être compris entre 0 et 9 999,99 avec deux décimales au plus.");
+        if (Change("MNCAH") && m.CahiersFeuillets is < 0 or > 99 || Change("MNEXL") && m.ExemplairesLiasse is < 0 or > 9999)
+            throw new RegleMetierException("Les cahiers / feuillets (0 à 99) ou les exemplaires par liasse (0 à 9 999) sont incorrects.");
+        foreach (var (texte, longueur, libelle) in new[]
+                 {
+                     (m.Designation1, 40, "La désignation 1"), (m.Designation2, 40, "La désignation 2"), (m.FicheSpecification, 20, "Le n° de fiche de spécification"),
+                     (m.CommentaireSpecification, 20, "Le commentaire de spécification"), (m.ModeleEtiquette, 25, "Le modèle d'étiquette"),
+                 })
+            if (texte.Length > longueur) throw new RegleMetierException($"{libelle} ne peut dépasser {longueur} caractères.");
     }
 
     // Sans représentant imposé, tout produit est accessible (même si son client n'existe plus) ; sinon, un produit sans client

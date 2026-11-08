@@ -168,9 +168,9 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
         if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les articles.");
         NormaliserSaisie(m);
         var (controle, zone) = await donnees.NomsDeFichierAsync(u.Societe, ct);
-        ControlerSaisie(m, controleReference: controle && zone == "2");
         var modifiees = ArticlesDb2.ZonesModifiees(m);
         var colonnes = modifiees.Select(z => z.Colonne).ToHashSet();
+        ControlerSaisie(m, controleReference: controle && zone == "2", colonnes);
         if (await donnees.CodesInconnusAsync(u.Societe, m, colonnes, ct) is [var inconnu, ..]) throw new RegleMetierException(inconnu);
         if (!await donnees.ModifierAsync(u.Societe, m, modifiees, ct))
             throw new RegleMetierException("L'article a été modifié par un autre poste depuis son ouverture : rouvrez-le pour voir ses valeurs actuelles.");
@@ -209,12 +209,18 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
         (m.DescriptionCommerciale, m.DescriptionTechnique) = (Texte(m.DescriptionCommerciale), Texte(m.DescriptionTechnique));
     }
 
-    // Controle de FEN_SaisieArticle (partie identité et vente) ; longueurs des zones SPF010
-    internal static void ControlerSaisie(ModificationArticle m, bool controleReference)
+    // Controle de FEN_SaisieArticle (partie identité et vente) ; longueurs et tailles des zones SPF010. modifiees : zones changées
+    // (null : toutes) ; une zone ancienne non touchée qui ne respecte pas une règle n'empêche pas l'enregistrement
+    internal static void ControlerSaisie(ModificationArticle m, bool controleReference, ISet<string>? modifiees = null)
     {
-        if (m.Designation == "") throw new RegleMetierException("La désignation doit être renseignée.");
-        if (m.Unite == "") throw new RegleMetierException("L'unité de vente doit être renseignée.");
-        if (controleReference && m.ReferenceImprimee.IndexOfAny(['|', ':', '\\', '/', '*', '?', '"', '<', '>']) >= 0)
+        bool Change(string zone) => modifiees is null || modifiees.Contains(zone);
+        if (Change("ADES") && m.Designation == "") throw new RegleMetierException("La désignation doit être renseignée.");
+        if (Change("AUNITE") && m.Unite == "") throw new RegleMetierException("L'unité de vente doit être renseignée.");
+        // Prix NUMERIC(9, 2) : moins de 10 millions, deux décimales au plus
+        foreach (var (prix, zone) in new[] { (m.PrixVente, "APVENT"), (m.PrixRevient, "APRVT") })
+            if (Change(zone) && (prix >= 10_000_000 || decimal.Round(prix, 2) != prix))
+                throw new RegleMetierException("Un prix doit être inférieur à 10 000 000 avec deux décimales au plus.");
+        if (Change("ARFIMP") && controleReference && m.ReferenceImprimee.IndexOfAny(['|', ':', '\\', '/', '*', '?', '"', '<', '>']) >= 0)
             throw new RegleMetierException("La référence imprimé ne doit pas contenir les caractères | : \\ / * ? \" < >");
         if (m.PrixVente < 0 || m.PrixRevient < 0) throw new RegleMetierException("Les prix ne peuvent pas être négatifs.");
         foreach (var (texte, longueur, libelle) in new[]

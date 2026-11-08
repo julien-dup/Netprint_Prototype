@@ -3,11 +3,13 @@
    Fiche d'un produit — reprise de FEN_SaisieProduit (Produits), en consultation : identité, formats et spécification client ;
    annexes lues ensemble à l'ouverture du premier de leurs onglets : tarifs quantités (MOD090E / MOD090D), prix devis (MOD080),
    indices (MOD060), articles du produit, documents (MODDOC). La partie fabrication relève de Production.
+   Actions selon les droits PRT000P1 « MOD500 » : modifier, clôturer (MTAG = '*'), réactiver.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Tiers
 @inject IProduits Produits
 @inject NavigationManager Navigation
+@inject Dialogues Dialogues
 @inject Notifications Notifications
 
 <PageTitle>Produit @Numero · NetPrint</PageTitle>
@@ -16,6 +18,12 @@
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("ventes/produits")' title="Retour à la liste des produits">← Liste des produits</button>
     <span class="espace"></span>
+    @if (fiche is { } p && droits is { } d)
+    {
+        @if (!p.Cloture && d.Modification) { <button @onclick='() => Navigation.NavigateTo($"ventes/produits/{Numero}/modifier")' disabled="@action">✏ Modifier</button> }
+        @if (p.Cloture && d.Modification) { <button @onclick="() => EtatAsync(false)" disabled="@action">↺ Réactiver</button> }
+        else if (!p.Cloture && d.Cloture) { <button class="bouton-danger-discret" @onclick="() => EtatAsync(true)" disabled="@action">⊘ Clôturer</button> }
+    }
 </fieldset>
 
 <div class="contenu contenu-detail fiche-article">
@@ -77,6 +85,8 @@
     private bool chargement = true, erreur, lectureAnnexes, annexesIllisibles;
     private string onglet = "produit";
     private int generation;
+    private DroitsProduit? droits;
+    private bool action;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -94,6 +104,33 @@
             (fiche, erreur) = (null, true);
         }
         finally { if (g == generation) chargement = false; }
+        // Droits lus à part : leur échec masque seulement les boutons
+        if (fiche is not null && droits is null)
+            try { droits = await Produits.DroitsAsync(); }
+            catch (Exception ex) { Notifications.Erreur($"Lecture des droits impossible : {ex.Message}"); }
+    }
+
+    private async Task EtatAsync(bool cloturer)
+    {
+        if (cloturer && !await Dialogues.ConfirmerAsync($"Confirmez-vous la clôture du produit {Numero} ?", "Clôture", "Clôturer")) return;
+        var (g, numero) = (generation, Numero);
+        action = true;
+        try
+        {
+            try { await (cloturer ? Produits.CloturerAsync(numero) : Produits.ReactiverAsync(numero)); }
+            catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Produit"); return; }
+            catch (Exception ex) { Notifications.Erreur($"Opération impossible : {ex.Message}"); return; }
+            Notifications.Succes(cloturer ? $"Produit {numero} clôturé." : $"Produit {numero} réactivé.");
+            // Relecture ignorée si un autre produit a été ouvert entre-temps ; fiche gardée si le produit n'est plus lisible
+            try
+            {
+                var f = await Produits.LireAsync(numero);
+                if (g == generation && f is not null) fiche = f;
+                else if (g == generation) Notifications.Erreur("Le produit n'est plus lisible : rouvrez la fiche.");
+            }
+            catch (Exception ex) { if (g == generation) Notifications.Erreur($"Relecture du produit impossible ({ex.Message}) : rouvrez la fiche."); }
+        }
+        finally { action = false; }
     }
 
     private async Task OuvrirOngletAsync(string cle)

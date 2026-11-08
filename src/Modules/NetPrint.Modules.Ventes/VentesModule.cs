@@ -127,7 +127,7 @@ public static class VentesModule
             Ordre: 6,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Produits (n° produit) : recherche, fiche, tarifs quantités, prix devis, indices, articles, documents. À venir : modification, clôture, saisie des tarifs."));
+            Description: "Produits (n° produit) : recherche, fiche, tarifs quantités, prix devis, indices, articles, documents, modification, clôture. À venir : saisie des tarifs."));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Produits.EtatListeProduits>();
         services.AddScoped<ProduitsDb2>();
         services.AddScoped<IProduits, ProduitsService>();
