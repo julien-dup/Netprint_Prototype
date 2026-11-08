@@ -9,8 +9,9 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // Écritures des tarifs quantités MOD090E / MOD090D (FEN_TarifQte, suppression de FEN_SaisieProduit) : en-tête et tranches dans
 // une seule transaction (le WinDev enchaînait les requêtes sans transaction). Les tranches sont supprimées puis réécrites (R9).
 // La suppression prend la date numérique pour les tranches comme pour l'en-tête (le WinDev passait une date texte, A3).
-// MOD010 n'est pas journalisée : en modification, ce sont les lignes MOD090E et MOD090D du tarif qui sont verrouillées (le
-// programme 5250 MOD025 met à jour les tranches sans passer par l'en-tête).
+// La fiche produit MOD010 est verrouillée pendant la transaction (écritures d'un même produit l'une après l'autre, pas de
+// clôture en cours de route) ; en modification, les lignes MOD090E et MOD090D du tarif le sont aussi (le programme 5250 MOD025
+// met à jour les tranches sans passer par la fiche ni par l'en-tête).
 // =====================================================================
 internal sealed partial class ProduitsDb2
 {
@@ -161,11 +162,9 @@ internal sealed partial class ProduitsDb2
                 cle.CompteGeneral, cle.CompteClient);
     }
 
-    private async Task<bool> ProduitActifAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, int produit, CancellationToken ct)
-    {
-        await using var cmd = Commande(cnx, tx, $"SELECT 1 FROM {Bib}.MOD010 WHERE RSOC = ? AND RMODEL = ? AND MTAG <> '*'", [societe, produit]);
-        return await cmd.ExecuteScalarAsync(ct) is not null;
-    }
+    // Produit non clôturé, dont la ligne reste verrouillée jusqu'à la fin de la transaction
+    private async Task<bool> ProduitActifAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, int produit, CancellationToken ct) =>
+        await Executer(cnx, tx, $"UPDATE {Bib}.MOD010 SET MTAG = MTAG WHERE RSOC = ? AND RMODEL = ? AND MTAG <> '*'", ct, societe, produit) == 1;
 
     // Validée seulement si le travail renvoie Fait ; annulée sinon (refus métier, exception)
     private static async Task<ResultatTarif?> EnTransactionAsync(OdbcConnection cnx, Func<OdbcTransaction, Task<ResultatTarif?>> travail, CancellationToken ct)
