@@ -150,6 +150,21 @@ Questions ouvertes :
 | ⚪ | Certificat de conformité, quantités de livraison | PRT054F, PRT059 : lus par FEN_SaisieClient, pas demandés (David, 08/11) |
 | ⚪ | Modification en masse | FEN_Modifclients (R6 à R8) : à confirmer |
 
+### 1.6 Articles (ex-GestionArticles, branche `ventes/articles`, sur `ventes/vue-client`)
+
+Écrans `/ventes/articles` (recherche) et `/ventes/articles/fiche?article=…&indice=…` (fiche). Identité de l'article dans le **Noyau** (`IArticles`, comme le prévoit la rétro-doc § 11), parties vente, stock et production dans leurs modules à terme.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Itération 1 : recherche et fiche en consultation~~ | Fait le 08/11 : recherche SPF010 (R1) — article et référence imprimée (début, ou « *texte » contient), mots dans la désignation et les 38 lignes de description (« mot* » : commence par), client, famille / sous-famille, type ; « Plus de critères » : codes stat. 1-3, classements 1-5, onglet navigateur, formats fini et ouvert, n° de produit, EAN, n° de box, marché, norme, fabricant, approvisionneur, process, commande ou OF (R2 : pas les deux), sans commande ni OF depuis une date ; actifs et gérés en stock par défaut, cases remplacés, clôturés, non gérés. Fiche : identité, vente, classement, références, descriptions, conditionnement, stock et navigateur, libellés des codes (AA0009, AE0003, AA00083, AA00081 A1-A3, AA0003, MOD010, NOR010F, AI00F, PRC100, C000F) |
+| 🟠 | **À annoncer à Julien** : Noyau `Articles` | Nouveau service `IArticles` (recherche, fiche), `CriteresRechercheArticles`, `FicheArticle`, `LibellesArticle` |
+| 🟠 | Itération 2 : annexes en lecture | Tarifs quantités SPF020E / SPF020D, références client SPF022, textes par langue SPF021, nomenclature SPFNOM, comptabilisation SPF016, CA FAC072, commandes NEG100, documents SPF018, événements EVE100 |
+| 🟠 | Itération 3 : modification, clôture | Droits PRT000P1 « SPF010 » (R3), verrou optimiste (R22), clôture refusée avec du stock ou si composant (R10), géré en stock (R9) |
+| 🟠 | Itération 4 : création, copie, remplacement | Codification SOP16 (R4), n° de produit (R11), copie des annexes (R13), depuis un produit ou un devis (R14) ; **à valider avec David** : A2 (compteur NK lu deux fois), A3, SOP16 / SOP18 |
+| ⚪ | Contrôles d'existence de la recherche | Le WinDev vérifiait la famille, la sous-famille, les codes stat., le client, la commande et l'OF (« … n'existe pas ») ; ici un code inconnu donne une liste vide |
+| ⚪ | Recherches d'articles en double | La saisie de commande (`LignesCommandeDb2.RechercherArticlesAsync`) et la saisie de devis gardent leur propre recherche SPF010 : à faire passer par `IArticles` (mêmes règles : actif = ni remplacé ni clôturé, référence imprimée sans tenir compte de la casse). Les petites aides SQL (échappement des jokers, connexion) sont aussi recopiées d'un fichier à l'autre : à mettre dans le Socle |
+| ⚪ | « Sans commande ni OF depuis » seul | Accepté comme seul critère, comme le WinDev ; la requête parcourt alors tous les articles de la société (deux sous-requêtes par article) : à surveiller sur une base de production |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)

@@ -1,0 +1,20 @@
+/* Articles (ex-GestionArticles) */
+.contenu-articles { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.contenu-articles .compteur { flex: 0 0 auto; }
+.contenu-articles .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-articles td { white-space: nowrap; }
+.grille-articles .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+/* Remplacés et clôturés en rouge, non gérés en stock en gris */
+.grille-articles tr.cloture td { color: var(--danger); }
+.grille-articles tr.non-gere td { color: var(--texte-2); }
+.cases-articles .case { white-space: nowrap; }
+.fiche-article { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.entete-article { padding: 14px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.nom-article { font-size: 16px; font-weight: 600; }
+.fiche-article .zone-detail { flex: 0 0 auto; overflow: visible; }
+.fiche-article .cartes-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.fiche-article .info { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.fiche-article .libelle-info { min-width: 140px; color: var(--texte-2); }
+.fiche-article .valeur-info { white-space: pre-line; overflow-wrap: anywhere; }
+.fiche-article .texte-discret { margin: 4px 0 0; font-size: 12px; color: var(--texte-3); }
+.texte-article { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }

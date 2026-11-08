@@ -1,0 +1,212 @@
+@page "/ventes/articles/fiche"
+@* =====================================================================
+   Fiche d'un article — reprise de FEN_SaisieArticle (GestionArticles), en consultation : onglets Article (identité,
+   vente, classement), Descriptions (commerciale et technique), Conditionnement, Stock et navigateur.
+   Clé dans l'adresse (?article=&indice=) : un code article peut contenir des caractères réservés des chemins.
+   Prochaines étapes : annexes (tarifs quantités, références client, textes par langue, nomenclature, CA, commandes,
+   documents, événements), modification, clôture.
+   ===================================================================== *@
+@using NetPrint.Noyau.Articles
+@using NetPrint.Noyau.Tiers
+@inject IArticles Articles
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+
+<PageTitle>@(fiche?.Designation ?? "Article") · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("ventes/articles")' title="Retour à la liste des articles">← Liste des articles</button>
+    <span class="espace"></span>
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement de l'article…</span></p>
+    }
+    else if (erreur)
+    {
+        <div class="carte carte-message"><p>L'article @Libelle n'a pas pu être lu.</p></div>
+    }
+    else if (fiche is not { } f)
+    {
+        <div class="carte carte-message"><p>L'article @Libelle n'existe pas.</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">Article</span>
+                <span class="code-titre">@f.Article@(f.Indice != "" ? $" / {f.Indice}" : "")</span>
+                <span class="nom-article">@f.Designation</span>
+                <span class="badge">@f.Type</span>
+                @if (f.Statut != "") { <span class="badge badge-alerte">@f.Statut</span> }
+                @if (!f.GereEnStock) { <span class="badge">Non géré en stock</span> }
+            </div>
+        </section>
+
+        <nav class="onglets onglets-detail">
+            @foreach (var (cle, libelle) in Onglets)
+            {
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => onglet = cle">@libelle</button>
+            }
+        </nav>
+
+        <div class="zone-detail">
+            @switch (onglet)
+            {
+                case "descriptions":
+                    <div class="cartes-entete">
+                        <div class="carte"><h3>Description commerciale</h3>@Texte(f.DescriptionCommerciale)</div>
+                        <div class="carte"><h3>Description technique</h3>@Texte(f.DescriptionTechnique)</div>
+                    </div>
+                    break;
+                case "conditionnement":
+                    <div class="cartes-entete">
+                        <div class="carte">
+                            <h3>Conditionnement</h3>
+                            @Info("Type d'emballage", f.TypeEmballage)
+                            @Info("Emballage par", Nombre(f.EmballagePar))
+                            @Info("UC par carton", Nombre(f.UcParCarton))
+                            @Info("UC par palette", Nombre(f.UcParPalette))
+                            @Info("Poids par UC", f.PoidsUc == 0 ? "" : $"{f.PoidsUc:0.##}")
+                            @Info("Poids d'un exemplaire", f.PoidsExemplaire == 0 ? "" : $"{f.PoidsExemplaire:0.###}")
+                            @Info("Fractionnable", string.Join(", ", new[] { (f.FractionnableCommande, "à la commande"), (f.FractionnableLivraison, "à la livraison") }
+                                .Where(x => x.Item1).Select(x => x.Item2)))
+                            @Info("Gestion par unité", f.GestionUnite)
+                        </div>
+                        <div class="carte">
+                            <h3>Matières</h3>
+                            @Info("Matière UC", f.MatiereUc.ToString())
+                            @Info("Matière palette", f.MatierePalette.ToString())
+                            @Info("Remarques", string.Join("\n", f.RemarquesConditionnement))
+                        </div>
+                    </div>
+                    break;
+                case "stock":
+                    <div class="cartes-entete">
+                        <div class="carte">
+                            <h3>Stock</h3>
+                            @Info("Géré en stock", f.GereEnStock ? "Oui" : "Non")
+                            @Info("Stock d'alerte", Nombre(f.StockAlerte))
+                            @Info("Quantité de réappro.", Nombre(f.QuantiteReappro))
+                            @Info("Mini de livraison", Nombre(f.MiniLivraison))
+                            @Info("Approvisionneur", f.Approvisionneur)
+                            @Info("Emplacement", f.Emplacement)
+                        </div>
+                        <div class="carte">
+                            <h3>Navigateur</h3>
+                            @Info("Onglet", f.CodeOnglet)
+                            @Info("Réf. de classement", f.ReferenceClassement)
+                            @Info("Libellé de classement", f.LibelleClassement)
+                        </div>
+                        <div class="carte">
+                            <h3>Activité</h3>
+                            @Info("Dernière commande", Date(f.DerniereCommande))
+                            @Info("Dernière fabrication", Date(f.DerniereFabrication))
+                            @if (f.DernierDossier != "")
+                            {
+                                <div class="info"><span class="libelle-info">Dernier dossier</span>
+                                    <a href="@($"ventes/commandes/{f.DernierDossier}")">@f.DernierDossier</a></div>
+                            }
+                        </div>
+                    </div>
+                    break;
+                default:
+                    @OngletArticle(f)
+                    break;
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "article")] public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "indice")] public string? Indice { get; set; }
+
+    private static readonly (string Cle, string Libelle)[] Onglets =
+        [("article", "Article"), ("descriptions", "Descriptions"), ("conditionnement", "Conditionnement"), ("stock", "Stock et navigateur")];
+
+    private FicheArticle? fiche;
+    private bool chargement = true, erreur;
+    private string onglet = "article";
+    private string Libelle => $"{Code}{(string.IsNullOrWhiteSpace(Indice) ? "" : " / " + Indice)}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        (chargement, erreur, onglet) = (true, false, "article");
+        try { fiche = string.IsNullOrWhiteSpace(Code) ? null : await Articles.LireAsync(Code, Indice ?? ""); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture de l'article impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
+        finally { chargement = false; }
+    }
+
+    private RenderFragment OngletArticle(FicheArticle f) => __builder =>
+    {
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Identité</h3>
+                @Info("Réf. imprimée", f.ReferenceImprimee)
+                @Info("Réf. colorimétrie", f.ReferenceColorimetrie)
+                @if (f.Client != CodeTiers.Vide)
+                {
+                    <div class="info"><span class="libelle-info">Client</span>
+                        <a href="@($"ventes/clients/{f.Client.Code.Replace(' ', '/')}")">@f.Client</a></div>
+                }
+                @Info("N° de produit", f.Produit.ToString())
+                @Info("Famille", f.Famille.ToString())
+                @Info("Sous-famille", f.SousFamille.ToString())
+                @Info("Format fini", f.FormatFini == "" ? "" : $"{f.FormatFini} {f.UniteFormat}".Trim())
+                @Info("Format ouvert", f.FormatOuvert == "" ? "" : $"{f.FormatOuvert} {f.UniteFormat}".Trim())
+                @Info("Ancien article", f.AncienArticle.ToString())
+            </div>
+            <div class="carte">
+                <h3>Vente</h3>
+                @Info("Unité de vente", f.Unite.ToString())
+                @Info("Type de facturation", f.TypeFacturation)
+                @Info("Prix de vente", f.PrixVente == 0 ? "" : f.PrixVente.ToString("N2"))
+                @Info("Prix de revient", f.PrixRevient == 0 ? "" : $"{f.PrixRevient:N2}{(f.DatePrixRevient is { } d ? $" au {d:dd/MM/yyyy}" : "")}")
+                @Info("Prix de cession", f.PrixCession == 0 ? "" : f.PrixCession.ToString("N2"))
+                @Info("Compte de vente", f.CompteVente == 0 ? "" : f.CompteVente.ToString())
+                @Info("Compte d'achat", f.CompteAchat == 0 ? "" : f.CompteAchat.ToString())
+                @Info("Devis d'origine", f.Devis == 0 ? "" : f.Devis.ToString("00000"))
+            </div>
+            <div class="carte">
+                <h3>Classement</h3>
+                @Info("Code stat. 1", f.Stat1.ToString())
+                @Info("Code stat. 2", f.Stat2.ToString())
+                @Info("Code stat. 3", f.Stat3.ToString())
+                @Info("Classements", string.Join(", ", f.Classements))
+                @Info("Norme", f.Norme.ToString())
+                @Info("Marché", f.Marche)
+            </div>
+            <div class="carte">
+                <h3>Références</h3>
+                @Info("EAN", f.Ean)
+                @Info("Autre code", f.AutreCode)
+                @Info("Code douanier", f.CodeDouanier)
+                @Info("N° de box", f.NumeroBox)
+                @Info("Fabricant", f.Fabricant.ToString())
+                @Info("Process", f.Process.ToString())
+                @Info("Formule", f.Formule == 0 ? "" : f.Formule.ToString())
+                @Info("Événements", f.NombreEvenements == 0 ? "" : f.NombreEvenements.ToString())
+                @Info("Documents", f.NombreDocuments == 0 ? "" : f.NombreDocuments.ToString())
+            </div>
+        </div>
+    };
+
+    private static RenderFragment Texte(IReadOnlyList<string> lignes) => __builder =>
+    {
+        if (lignes.Count == 0) { <p class="texte-discret">Aucune description.</p> return; }
+        <pre class="texte-article">@(string.Join('\n', lignes))</pre>
+    };
+
+    private static RenderFragment Info(string libelle, string valeur) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return;
+        <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
+    };
+
+    private static string Nombre(int n) => n == 0 ? "" : n.ToString("N0");
+    private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yyyy") : "";
+}

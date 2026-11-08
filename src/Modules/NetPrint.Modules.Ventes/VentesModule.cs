@@ -105,6 +105,18 @@ public static class VentesModule
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
         services.AddScoped<VueCommercialeClientDb2>();
         services.AddScoped<IVueCommercialeClient, VueCommercialeClientService>();
+        // Articles (ex-GestionArticles) : recherche et fiche, article du Noyau
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-ARTICLES",
+            Nom: "Articles",
+            Url: "/ventes/articles",
+            Icone: "🏷",
+            Ordre: 5,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Articles : recherche multicritère, fiche (identité, vente, descriptions, conditionnement, stock). À venir : tarifs, références client, nomenclature, modification, clôture."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Articles.EtatListeArticles>();
+
         services.AddScoped<DocumentsTiersDb2>();
         services.AddScoped<IDocumentsTiers, DocumentsTiersService>();
         return services;
