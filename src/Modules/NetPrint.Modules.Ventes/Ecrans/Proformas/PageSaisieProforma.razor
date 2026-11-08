@@ -1,0 +1,358 @@
+@page "/ventes/proformas/saisie"
+@* =====================================================================
+   Saisie d'une proforma — reprise de Fen_SaisieProforma (et FEN_RecClientProspect) : création pour un client ou un prospect,
+   modification (?numero=), copie (?copie=, pour le même tiers ou un autre). En-tête (conditions de règlement, code ligne de
+   vente, transport, adresse de facturation), lignes (article, désignation, quantité, prix de la cascade de tarifs tant qu'il
+   n'est pas saisi, unité, gratuit, texte complémentaire), pied, totaux. Enregistrement en une transaction.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@using NetPrint.Noyau.Tiers
+@inject IProformas Proformas
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>@Titre · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour" disabled="@enregistrement">@(NumeroModifie is { } n ? $"← Proforma {n}" : "← Liste des proformas")</button>
+    <span class="espace"></span>
+    @if (s is not null) { <button class="bouton-principal" @onclick="EnregistrerAsync" disabled="@enregistrement">💾 Enregistrer</button> }
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement…</span></p>
+    }
+    else if (s is null && choixTiers)
+    {
+        <section class="carte formulaire-article choix-tiers">
+            <h3>@(Copie is { } c ? $"Copie de la proforma {c} : pour quel client ou prospect ?" : "Nouvelle proforma : pour quel client ou prospect ?")</h3>
+            <div class="champ">
+                <span>Client</span>
+                <div class="ligne-champs">
+                    <input type="number" class="num6" placeholder="Général" @bind="general" @bind:after="() => prospect = null" />
+                    <input type="number" class="num6" placeholder="Auxiliaire" @bind="client" @bind:after="() => prospect = null" />
+                    <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+                </div>
+            </div>
+            <div class="champ">
+                <span>ou prospect</span>
+                <div class="ligne-champs">
+                    <input type="number" class="num6" @bind="prospect" @bind:after="() => (general, client) = (null, null)" />
+                    <BoutonRecherche Liste="ListeChoix.Prospect" OnChoix="ChoisirProspect" />
+                </div>
+            </div>
+            @if (message != "") { <p class="avertissement">@message</p> }
+            <div><button class="bouton-principal" @onclick="ContinuerAsync">Continuer</button></div>
+        </section>
+    }
+    else if (s is null)
+    {
+        <div class="carte carte-message"><p>@message</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">@(s.Modification ? "Modification" : Copie is { } c ? $"Copie de la proforma {c}" : "Nouvelle proforma")</span>
+                <span class="code-titre">@(s.Modification ? s.Numero.ToString() : "")</span>
+                <span class="nom-article">@s.NomTiers</span>
+                <span class="texte-discret">@s.Tiers</span>
+            </div>
+        </section>
+        <div class="cartes-entete formulaire-article">
+            <div class="carte">
+                <h3>Proforma</h3>
+                <label class="champ"><span>Date</span><input type="date" @bind="s.Date" @bind:after="ChangerDateAsync" /></label>
+                <label class="champ"><span>Réf. de commande</span><input maxlength="15" @bind="s.ReferenceCommande" /></label>
+                <label class="champ"><span>Date de commande</span><input type="date" @bind="s.DateCommande" /></label>
+                <label class="champ"><span>Code ligne de vente (TVA)</span>
+                    <select @bind="s.CodeLigneVente" @bind:after="LireTauxAsync">
+                        <option value=""></option>
+                        @foreach (var (cle, libelle) in s.CodesLigneVente) { <option value="@cle">@($"{cle} · {libelle}")</option> }
+                    </select>
+                </label>
+            </div>
+            <div class="carte">
+                <h3>Conditions</h3>
+                <label class="champ"><span>Mode de règlement</span>
+                    <select @bind="s.ModeReglement">
+                        <option value=""></option>
+                        @foreach (var (cle, libelle) in s.ModesReglement) { <option value="@cle">@($"{cle} · {libelle}")</option> }
+                        @if (s.ModeReglement != "" && s.ModesReglement.All(m => m.Code != s.ModeReglement)) { <option value="@s.ModeReglement">@($"{s.ModeReglement} (inconnu)")</option> }
+                    </select>
+                </label>
+                <label class="champ"><span>Délai (jours) / le</span>
+                    <div class="ligne-champs">
+                        <input type="number" min="0" max="999" class="num6" @bind="s.DelaiReglement" />
+                        <input type="number" min="0" max="99" class="code" @bind="s.JourReglement" />
+                    </div>
+                </label>
+                <label class="champ"><span>Mention de règlement</span><input class="code" maxlength="1" @bind="s.MentionReglement" /></label>
+                <div class="champ">
+                    <span>Transporteur</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="s.Transporteur" />
+                        <BoutonRecherche Liste="ListeChoix.Transporteur" OnChoix="l => s.Transporteur = int.TryParse(l.Code, out var t) ? t : null" />
+                    </div>
+                </div>
+                <label class="champ"><span>Type de port (incoterm) / observation</span>
+                    <div class="ligne-champs">
+                        <input class="code" maxlength="3" @bind="s.TypePort" />
+                        <input maxlength="30" @bind="s.ObservationIncoterm" />
+                    </div>
+                </label>
+            </div>
+            <div class="carte">
+                <h3>Adresse de facturation</h3>
+                @if (s.AdressesFacturation.Count > 1)
+                {
+                    <label class="champ"><span>Reprendre une adresse du client</span>
+                        <select @onchange="ReprendreAdresse">
+                            <option value="">—</option>
+                            @for (var i = 0; i < s.AdressesFacturation.Count; i++) { <option value="@i">@s.AdressesFacturation[i].Libelle</option> }
+                        </select>
+                    </label>
+                }
+                <label class="champ"><span>Forme juridique / raison sociale</span>
+                    <div class="ligne-champs">
+                        <input class="code" maxlength="4" @bind="s.Adresse.FormeJuridique" />
+                        <input maxlength="34" @bind="s.Adresse.RaisonSociale" />
+                    </div>
+                </label>
+                <label class="champ"><span>Rue</span><input maxlength="38" @bind="s.Adresse.Rue1" /></label>
+                <input maxlength="38" @bind="s.Adresse.Rue2" />
+                <input maxlength="38" @bind="s.Adresse.Rue3" />
+                <input maxlength="38" @bind="s.Adresse.Rue4" />
+                <label class="champ"><span>Code postal / ville / pays</span>
+                    <div class="ligne-champs">
+                        <input class="num6" maxlength="10" @bind="s.Adresse.CodePostal" />
+                        <input maxlength="38" @bind="s.Adresse.Ville" />
+                        <input class="code" maxlength="3" @bind="s.Adresse.Pays" />
+                    </div>
+                </label>
+            </div>
+        </div>
+
+        <section class="carte bloc-tarif">
+            <h3>Lignes</h3>
+            <table class="grille grille-annexe grille-tranches grille-proforma">
+                <thead>
+                    <tr><th>Article / indice</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">Prix unitaire</th><th>Unité</th>
+                        <th>Gratuit</th><th class="nombre">Montant HT</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in s.Lignes)
+                    {
+                        <tr>
+                            <td>
+                                <div class="ligne-champs">
+                                    <input class="article" maxlength="15" @bind="l.Article" @bind:after="() => CompleterAsync(l)" />
+                                    <input class="code" maxlength="2" @bind="l.Indice" @bind:after="() => CompleterAsync(l)" />
+                                    <BoutonRecherche Liste="ListeChoix.Article" Parent="@(s.Tiers.EstProspect ? null : $"{s.Tiers.CompteGeneral} {s.Tiers.CompteClient}")"
+                                                     OnChoix="c => ChoisirArticleAsync(l, c)" />
+                                </div>
+                            </td>
+                            <td><input class="designation" maxlength="40" @bind="l.Designation" /></td>
+                            <td class="nombre"><input type="number" min="1" class="num6" @bind="l.Quantite" @bind:after="() => CompleterAsync(l)" /></td>
+                            <td class="nombre">
+                                <input type="number" min="0" step="0.01" class="num6" @bind="l.PrixUnitaire" @bind:after="() => l.PrixSaisi = true" disabled="@l.Gratuite"
+                                       title="@(l.SourcePrix == "" ? "" : $"Prix proposé : {l.SourcePrix}")" />
+                            </td>
+                            <td>
+                                <select @bind="l.Unite">
+                                    <option value=""></option>
+                                    @foreach (var u in s.Unites) { <option value="@u.Code">@($"{u.Code} · {u.Libelle}")</option> }
+                                    @if (l.Unite != "" && s.Unites.All(u => u.Code != l.Unite)) { <option value="@l.Unite">@($"{l.Unite} (inconnue)")</option> }
+                                </select>
+                            </td>
+                            <td><input type="checkbox" @bind="l.Gratuite" @bind:after="() => ChangerGratuiteAsync(l)" /></td>
+                            <td class="nombre">@ReglesProforma.Montant(l, s.Unites).ToString("N2")</td>
+                            <td>
+                                <div class="ligne-champs">
+                                    <button title="Texte complémentaire" class="@(l.Texte != "" ? "actif" : "")" @onclick="() => Basculer(l)">¶ Texte</button>
+                                    <button class="bouton-danger-discret" title="Supprimer la ligne" @onclick="() => s.Lignes.Remove(l)">✕</button>
+                                </div>
+                            </td>
+                        </tr>
+                        @if (textesOuverts.Contains(l))
+                        {
+                            <tr class="ligne-texte">
+                                <td colspan="8">
+                                    <textarea class="description-saisie texte-40" rows="5" @bind="l.Texte"
+                                              placeholder="Texte complémentaire : 19 lignes de 40 caractères au plus"></textarea>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+            @if (s.Lignes.Count < SaisieProforma.MaximumLignes) { <div><button @onclick="AjouterLigne">+ Ajouter une ligne</button></div> }
+        </section>
+
+        <div class="cartes-entete">
+            <section class="carte">
+                <h3>Texte de pied</h3>
+                <textarea class="description-saisie texte-40" rows="6" @bind="s.Pied" placeholder="19 lignes de 40 caractères au plus"></textarea>
+            </section>
+            <section class="carte">
+                <h3>Totaux</h3>
+                @{ var totaux = TotauxProforma.Calculer(ReglesProforma.MontantHt(s), taux); }
+                <div class="info"><span class="libelle-info">Total HT</span><span class="valeur-info">@totaux.MontantHt.ToString("N2")</span></div>
+                <div class="info"><span class="libelle-info">TVA @totaux.TauxTva.ToString("0.##") %</span><span class="valeur-info">@totaux.Tva.ToString("N2")</span></div>
+                <div class="info"><span class="libelle-info">Net à payer</span><span class="valeur-info"><strong>@totaux.NetAPayer.ToString("N2")</strong></span></div>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "numero")] public int? NumeroModifie { get; set; }
+    [SupplyParameterFromQuery(Name = "copie")] public int? Copie { get; set; }
+    [SupplyParameterFromQuery(Name = "gen")] public int? Gen { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? Cli { get; set; }
+    [SupplyParameterFromQuery(Name = "prospect")] public int? Prospect { get; set; }
+
+    private SaisieProforma? s;
+    private bool chargement = true, enregistrement, choixTiers;
+    private string message = "";
+    private int? general, client, prospect;
+    private decimal taux;
+    private readonly HashSet<LigneSaisieProforma> textesOuverts = [];
+
+    private string Titre => NumeroModifie is { } n ? $"Modifier la proforma {n}" : Copie is { } c ? $"Copie de la proforma {c}" : "Nouvelle proforma";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        (chargement, s, message, choixTiers) = (true, null, "", false);
+        try
+        {
+            if (NumeroModifie is { } numero)
+            {
+                s = await Proformas.PreparerModificationAsync(numero);
+                if (s is null) message = $"La proforma {numero} n'existe pas ou ne vous est pas accessible.";
+            }
+            else if (Prospect is > 0 || Cli is > 0) await OuvrirAsync(Prospect is > 0 ? CleTiers.DuProspect(Prospect.Value) : CleTiers.Client(Gen ?? 0, Cli ?? 0));
+            else
+            {
+                (choixTiers, general, client, prospect) = (true, null, null, null);
+                // Copie : le tiers de la proforma copiée est proposé
+                if (Copie is { } c && await Proformas.LireAsync(c) is { } source)
+                    (general, client, prospect) = source.Tiers.EstProspect ? ((int?)null, (int?)null, (int?)source.Tiers.Prospect)
+                        : (source.Tiers.CompteGeneral, source.Tiers.CompteClient, null);
+            }
+            await LireTauxAsync();
+        }
+        catch (RegleMetierException ex) { (s, message) = (null, ex.Message); }
+        catch (Exception ex) { (s, message) = (null, "La proforma n'a pas pu être préparée."); Notifications.Erreur($"Préparation impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task OuvrirAsync(CleTiers cle)
+    {
+        s = Copie is { } c ? await Proformas.PreparerCopieAsync(c, cle) : await Proformas.PreparerCreationAsync(cle);
+        if (s is null) (choixTiers, message) = (true, "Ce client ou ce prospect n'existe pas, est supprimé ou ne vous est pas accessible.");
+        else if (s.Lignes.Count == 0) AjouterLigne();
+    }
+
+    private async Task ContinuerAsync()
+    {
+        message = "";
+        if (prospect is > 0 == (client is > 0)) { message = "Choisissez un client ou un prospect."; return; }
+        if (client is > 0 && general is null or 0) { message = "Le compte général du client doit être renseigné."; return; }
+        try
+        {
+            await OuvrirAsync(prospect is > 0 ? CleTiers.DuProspect(prospect.Value) : CleTiers.Client(general!.Value, client!.Value));
+            await LireTauxAsync();
+        }
+        catch (RegleMetierException ex) { message = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Préparation impossible : {ex.Message}"); }
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (general, client, prospect) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null, null);
+    }
+
+    private void ChoisirProspect(LigneChoix l) => (prospect, general, client) = (int.TryParse(l.Code, out var n) ? n : null, null, null);
+
+    private void AjouterLigne() => s?.Lignes.Add(new LigneSaisieProforma());
+
+    private void Basculer(LigneSaisieProforma l)
+    {
+        if (!textesOuverts.Remove(l)) textesOuverts.Add(l);
+    }
+
+    private void ReprendreAdresse(ChangeEventArgs e)
+    {
+        if (s is not null && int.TryParse(e.Value?.ToString(), out var i) && i >= 0 && i < s.AdressesFacturation.Count)
+            s.Adresse = s.AdressesFacturation[i].Copier();
+    }
+
+    private async Task ChoisirArticleAsync(LigneSaisieProforma l, LigneChoix c)
+    {
+        (l.Article, l.Indice) = (c.Codes.ElementAtOrDefault(0) ?? "", c.Codes.ElementAtOrDefault(1) ?? "");
+        await CompleterAsync(l);
+    }
+
+    // Désignation, texte, unité et prix proposés ; la ligne complétée remplace la ligne saisie (si elle est toujours affichée)
+    private async Task CompleterAsync(LigneSaisieProforma l)
+    {
+        if (s is null) return;
+        var (article, quantite, prix, saisi, gratuite) = (l.CleArticle, l.Quantite, l.PrixUnitaire, l.PrixSaisi, l.Gratuite);
+        try
+        {
+            var c = await Proformas.CompleterLigneAsync(s, l);
+            // Réponse ignorée si la ligne a été supprimée ou ressaisie pendant la lecture
+            if (!s.Lignes.Contains(l) || l.CleArticle != article || l.Quantite != quantite || l.PrixUnitaire != prix || l.PrixSaisi != saisi
+                || l.Gratuite != gratuite) return;
+            (l.Article, l.Indice, l.Designation, l.Texte, l.Unite, l.PrixUnitaire, l.PrixSaisi, l.SourcePrix, l.ArticleComplete) =
+                (c.Article, c.Indice, c.Designation, c.Texte, c.Unite, c.PrixUnitaire, c.PrixSaisi, c.SourcePrix, c.ArticleComplete);
+        }
+        catch (Exception ex) { Notifications.Erreur($"Lecture de l'article impossible : {ex.Message}"); }
+    }
+
+    // Gratuite : prix 0 ; décochée : prix de la cascade proposé à nouveau
+    private async Task ChangerGratuiteAsync(LigneSaisieProforma l)
+    {
+        if (l.Gratuite) { l.PrixUnitaire = 0; return; }
+        (l.PrixUnitaire, l.PrixSaisi) = (null, false);
+        await CompleterAsync(l);
+    }
+
+    // La date de la proforma date le taux de TVA et les tarifs : prix non saisis recalculés
+    private async Task ChangerDateAsync()
+    {
+        await LireTauxAsync();
+        if (s is null) return;
+        foreach (var l in s.Lignes.Where(x => !x.PrixSaisi && !x.Gratuite && x.Article != "").ToList()) await CompleterAsync(l);
+    }
+
+    private async Task LireTauxAsync()
+    {
+        if (s is null) return;
+        try { taux = await Proformas.TauxTvaAsync(s.CodeLigneVente, s.Date ?? DateOnly.FromDateTime(DateTime.Today)); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du taux de TVA impossible : {ex.Message}"); }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (s is null) return;
+        enregistrement = true;
+        try
+        {
+            var numero = await Proformas.EnregistrerAsync(s);
+            Notifications.Succes($"Proforma {numero} enregistrée.");
+            Navigation.NavigateTo($"ventes/proformas/{numero}");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Proforma"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    private void Retour() => Navigation.NavigateTo(NumeroModifie is { } n ? $"ventes/proformas/{n}" : "ventes/proformas");
+}

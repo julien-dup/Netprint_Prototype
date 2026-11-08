@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace NetPrint.Modules.Ventes.Tests.Proformas;
 
 // Proformas (FEN_Proforma, Fen_SaisieProforma) : règles, puis lecture sur NP11F de test (invariants : base partagée)
+[Collection("Proformas d'essai")]   // la saisie crée puis supprime des proformas : pas en même temps que la lecture de la liste
 public class ProformasTests(ITestOutputHelper sortie)
 {
     [Fact]
@@ -38,7 +39,8 @@ public class ProformasTests(ITestOutputHelper sortie)
     private static ProformasService Service()
     {
         var u = new Utilisateur();
-        return new(new ProformasDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
+        return new(new ProformasDb2(BaseDeTest.Configuration), new LignesCommandeDb2(BaseDeTest.Configuration),
+            new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
     }
 
     // Saisies des proformas et des produits (tarifs quantités, fiche verrouillée, indices, prix devis) écrites en transaction :

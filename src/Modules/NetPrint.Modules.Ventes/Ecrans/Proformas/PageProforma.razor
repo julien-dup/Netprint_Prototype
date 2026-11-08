@@ -7,6 +7,7 @@
 @using NetPrint.Noyau.Tiers
 @inject IProformas Proformas
 @inject NavigationManager Navigation
+@inject Dialogues Dialogues
 @inject Notifications Notifications
 
 <PageTitle>Proforma @Numero · NetPrint</PageTitle>
@@ -15,6 +16,12 @@
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("ventes/proformas")' title="Retour à la liste des proformas">← Liste des proformas</button>
     <span class="espace"></span>
+    @if (fiche is { } p)
+    {
+        @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?numero={p.Numero}")' disabled="@action">✏ Modifier</button> }
+        <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?copie={p.Numero}")' disabled="@action">⧉ Copier</button>
+        @if (!p.PasseeEnCommande) { <button class="bouton-danger-discret" @onclick="SupprimerAsync" disabled="@action">✕ Supprimer</button> }
+    }
 </fieldset>
 
 <div class="contenu contenu-detail fiche-article">
@@ -126,6 +133,25 @@
             (fiche, erreur) = (null, true);
         }
         finally { if (g == generation) chargement = false; }
+    }
+
+    private bool action;
+
+    // R4 : en-tête, lignes, textes et pied ; refusée pour une proforma passée en commande
+    private async Task SupprimerAsync()
+    {
+        var numero = Numero;
+        if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de la proforma {numero} ?", "Proforma", "Supprimer")) return;
+        action = true;
+        try
+        {
+            await Proformas.SupprimerAsync(numero);
+            Notifications.Succes($"Proforma {numero} supprimée.");
+            Navigation.NavigateTo("ventes/proformas");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Proforma"); }
+        catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); }
+        finally { action = false; }
     }
 
     private static RenderFragment Info(string libelle, string valeur) => __builder =>

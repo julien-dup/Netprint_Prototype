@@ -32,6 +32,13 @@
 .grille-tranches td { padding: 2px 4px; }
 .grille-tranches input.num6 { width: 104px; text-align: right; }
 .grille-tranches input.code { width: 52px; }
+/* Saisie des proformas */
+.grille-proforma input.article { width: 140px; }
+.grille-proforma input.designation { width: 300px; }
+.grille-proforma tr.ligne-texte td { background: var(--surface); }
+.grille-proforma button.actif { border-color: var(--accent); color: var(--accent-fonce); }
+.texte-40 { max-width: 44ch; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.choix-tiers { max-width: 520px; }
 .barre-ca { display: flex; align-items: center; gap: 12px; }
 .champ-ligne { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
 .num4 { width: 72px; }

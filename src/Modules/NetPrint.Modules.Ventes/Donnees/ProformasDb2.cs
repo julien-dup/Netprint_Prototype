@@ -13,7 +13,7 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // zones), PRO201 (pied) ; libellés AA00081 'RG', B200F ; TVA FAC020 (code TVA du code ligne) + FAC025 (taux daté).
 // Requêtes de FEN_Proforma et Fen_SaisieProforma en SQL paramétré (le WinDev concaténait, A11).
 // =====================================================================
-internal sealed class ProformasDb2(IConfiguration config)
+internal sealed partial class ProformasDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -123,7 +123,7 @@ internal sealed class ProformasDb2(IConfiguration config)
 
     // R9 : taux du code TVA (FAC020.LTVA) d'un code ligne de vente (LTYPE 'V'), comme la facturation : CTTVA2 à partir de CTDAT2
     // s'il est renseigné, sinon CTXTVA ; code absent ou supprimé : 0
-    private async Task<decimal> TauxTvaAsync(OdbcConnection cnx, int societe, string codeLigne, DateOnly date, CancellationToken ct)
+    internal async Task<decimal> TauxTvaAsync(OdbcConnection cnx, int societe, string codeLigne, DateOnly date, CancellationToken ct)
     {
         await using var cmd = Commande(cnx, $"""
             SELECT CASE WHEN V.CTTVA2 <> 0 AND V.CTDAT2 <> 0 AND V.CTDAT2 <= CAST(? AS DECIMAL(8, 0)) THEN V.CTTVA2 ELSE V.CTXTVA END
