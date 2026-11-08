@@ -101,8 +101,10 @@ public static class VentesModule
             Ordre: 4,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Clients et prospects : recherche multicritère, fiche du client. À venir : encours, CA, commandes, contacts."));
+            Description: "Clients et prospects : recherche multicritère, fiche du client avec encours, CA sur trois ans, dernières commandes, BL et factures, actions commerciales. À venir : contacts, adresses."));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
+        services.AddScoped<VueCommercialeClientDb2>();
+        services.AddScoped<IVueCommercialeClient, VueCommercialeClientService>();
         return services;
     }
 

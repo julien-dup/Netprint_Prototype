@@ -84,6 +84,12 @@ public static class LibellesTiers
 
     public static string TypeCommande(string code) => code switch { "1" => "Commande ferme", "2" => "Commande ouverte", _ => "" };
 
+    // CMON (FEN_SaisieClient)
+    public static string Monnaie(string code) => code switch { "E" => "Euro", "F" => "Franc", _ => code };
+
+    // CDOP10, langue des documents (FEN_SaisieClient : 1 anglais, sinon français)
+    public static string Langue(string code) => code == "1" ? "Anglais" : "Français";
+
     public static string Frequence(string code) => code switch { "Q" => "Quotidienne", "H" => "Hebdomadaire", "M" => "Mensuelle", _ => code };
 
     public static string FacturationAuto(string code) => code switch

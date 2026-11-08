@@ -1,11 +1,15 @@
 @page "/ventes/clients/{CompteGeneral:int}/{CompteClient:int}"
 @* =====================================================================
    Fiche d'un client — reprise de FEN_SaisieClient (ConsultationClients), en lecture seule.
-   Onglet Identité : tiers du Noyau (identité, conditions, rattachements, facturation, dates).
-   Prochaines étapes : onglets commerciaux (encours, CA sur 3 ans, commandes, BL, factures), contacts, adresses.
+   Onglet Identité : tiers du Noyau. Onglets commerciaux (service Ventes, chargés à leur première ouverture) :
+   encours et CA sur trois ans (FEN_Encours, FEN_CA), dernières commandes, BL et factures avec liens vers leurs fiches,
+   actions commerciales (FEN_ActComm).
+   Prochaines étapes : contacts, adresses, jours de livraison, textes, documents.
    ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Tiers
 @inject ITiers Tiers
+@inject IVueCommercialeClient VueCommerciale
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 
@@ -45,6 +49,121 @@
             </div>
         </section>
 
+        <nav class="onglets onglets-detail">
+            @foreach (var (cle, libelle) in Onglets)
+            {
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(cle)">@libelle</button>
+            }
+        </nav>
+
+        <div class="zone-detail">
+            @switch (onglet)
+            {
+                case "encours":
+                    @OngletEncours
+                    break;
+                case "historique":
+                    @OngletHistorique
+                    break;
+                case "actions":
+                    @OngletActions
+                    break;
+                default:
+                    @OngletIdentite(f)
+                    break;
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int CompteGeneral { get; set; }
+    [Parameter] public int CompteClient { get; set; }
+
+    private static readonly (string Cle, string Libelle)[] Onglets =
+        [("identite", "Identité"), ("encours", "Encours et CA"), ("historique", "Commandes, BL, factures"), ("actions", "Actions commerciales")];
+
+    private FicheClient? fiche;
+    private bool chargement = true;
+    private bool erreur;
+    private string onglet = "identite";
+
+    // Onglets commerciaux : lus à leur première ouverture, une seule fois (demandes en cours ou faites)
+    private readonly HashSet<string> demandes = [];
+    private int lecturesEnCours;
+    private bool lectureEnCours => lecturesEnCours > 0;
+    private int generation;   // change avec le client affiché : une lecture d'un client précédent est ignorée
+    private EncoursClient? encours;
+    private ChiffreAffairesClient? ca;
+    private HistoriqueClient? historique;
+    private ResultatRecherche<ActionCommerciale>? actions;
+    private int anneeCa = DateTime.Today.Year;
+    private bool caCommande, caCumul;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        erreur = false;
+        generation++;
+        onglet = "identite";
+        demandes.Clear();
+        (encours, ca, historique, actions) = (null, null, null, null);
+        try { fiche = await Tiers.LireClientAsync(CompteGeneral, CompteClient); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du client impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
+        finally { chargement = false; }
+    }
+
+    private async Task OuvrirOngletAsync(string cle)
+    {
+        onglet = cle;
+        if (cle == "identite" || !demandes.Add(cle)) return;
+        var (g, gen, cli) = (generation, CompteGeneral, CompteClient);
+        if (cle == "encours")
+            await LireAsync(cle, async () =>
+            {
+                var e = await VueCommerciale.LireEncoursAsync(gen, cli);
+                var c = await VueCommerciale.LireChiffreAffairesAsync(gen, cli, anneeCa);
+                if (g == generation) (encours, ca) = (e, c);
+            });
+        else if (cle == "historique")
+            await LireAsync(cle, async () => { var h = await VueCommerciale.LireHistoriqueAsync(gen, cli); if (g == generation) historique = h; });
+        else if (cle == "actions")
+            await LireAsync(cle, async () => { var a = await VueCommerciale.LireActionsAsync(gen, cli); if (g == generation) actions = a; });
+    }
+
+    private async Task ChangerAnneeAsync(int annee)
+    {
+        if (annee == anneeCa || annee is < 1990 or > 2100) return;
+        anneeCa = annee;
+        var g = generation;
+        await LireAsync(null, async () =>
+        {
+            var c = await VueCommerciale.LireChiffreAffairesAsync(CompteGeneral, CompteClient, annee);
+            if (g == generation && annee == anneeCa) ca = c;
+        });
+    }
+
+    // En cas d'erreur, l'onglet pourra être relu à sa prochaine ouverture
+    private async Task LireAsync(string? onglet, Func<Task> lecture)
+    {
+        var g = generation;
+        lecturesEnCours++;
+        try { await lecture(); }
+        catch (Exception ex)
+        {
+            if (onglet is not null && g == generation) demandes.Remove(onglet);
+            Notifications.Erreur(ex is RegleMetierException ? ex.Message : $"Lecture impossible : {ex.Message}");
+        }
+        finally { lecturesEnCours--; }
+    }
+
+    private RenderFragment Chargement => __builder =>
+    {
+        if (lectureEnCours) { <p class="compteur"><span class="chargement">Chargement…</span></p> }
+    };
+
+    private RenderFragment OngletIdentite(FicheClient f) => __builder =>
+    {
         <div class="cartes-entete">
             <div class="carte">
                 <h3>Identité</h3>
@@ -66,7 +185,7 @@
                 @Info("Jour", f.JourReglement == 0 ? "" : $"le {f.JourReglement}")
                 @Info("Arrêté", f.Arrete == 0 ? "" : $"le {f.Arrete}")
                 @Info("TVA", f.RegimeTva switch { "F" => "France", "E" => "Export", "S" => "Suspendue", var x => x })
-                @Info("Monnaie", f.Monnaie)
+                @Info("Monnaie", LibellesTiers.Monnaie(f.Monnaie))
             </div>
             <div class="carte">
                 <h3>Rattachements</h3>
@@ -85,7 +204,7 @@
                 @Info("Facturation auto.", LibellesTiers.FacturationAuto(f.FacturationAuto))
                 @Info("Fréquence", LibellesTiers.Frequence(f.FrequenceFacturation))
                 @Info("Exemplaires", f.ExemplairesFacture == 0 ? "" : f.ExemplairesFacture.ToString())
-                @Info("Langue", f.Langue)
+                @Info("Langue", LibellesTiers.Langue(f.Langue))
             </div>
             <div class="carte">
                 <h3>Activité</h3>
@@ -100,25 +219,249 @@
                 @Info("Commentaire", f.Commentaire)
             </div>
         </div>
-    }
-</div>
+    };
 
-@code {
-    [Parameter] public int CompteGeneral { get; set; }
-    [Parameter] public int CompteClient { get; set; }
-
-    private FicheClient? fiche;
-    private bool chargement = true;
-    private bool erreur;
-
-    protected override async Task OnParametersSetAsync()
+    private RenderFragment OngletEncours => __builder =>
     {
-        chargement = true;
-        erreur = false;
-        try { fiche = await Tiers.LireClientAsync(CompteGeneral, CompteClient); }
-        catch (Exception ex) { Notifications.Erreur($"Lecture du client impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
-        finally { chargement = false; }
+        @Chargement
+        if (ca is null) return;
+        <div class="cartes-entete">
+            <div class="carte carte-encours">
+                <h3>Encours</h3>
+                @if (encours is not { } e)
+                {
+                    <p class="texte-discret">Aucun encours calculé pour ce client.</p>
+                }
+                else
+                {
+                    @Montant("Commercial", e.Commercial)
+                    @Montant("Comptable", e.Comptable)
+                    @Montant("Total", e.Total, "total-encours")
+                    @Montant("dont échu", e.Echu)
+                    @Montant(e.AssureSfac ? "Découvert SFAC" : "Découvert maison", e.DecouvertRetenu)
+                    <div class="info @(e.Depassement > 0 ? "depassement" : "")">
+                        <span class="libelle-info">Dépassement</span>
+                        <span class="valeur-montant">@(e.Depassement > 0 ? e.Depassement.ToString("N0") + " €" : "aucun")</span>
+                    </div>
+                    @if (e.CalculeLe is { } le)
+                    {
+                        <p class="texte-discret">Calculé le @le.ToString("dd/MM/yyyy à HH:mm")</p>
+                    }
+                }
+            </div>
+        </div>
+        @if (ca is { } c)
+        {
+            <section class="bloc-ca">
+                <div class="barre-ca">
+                    <h3>Chiffre d'affaires</h3>
+                    <div class="choix-ca" role="group" aria-label="Montants">
+                        <button class="@(caCommande ? "" : "actif")" @onclick="() => caCommande = false" title="Factures moins avoirs">Facturé</button>
+                        <button class="@(caCommande ? "actif" : "")" @onclick="() => caCommande = true" title="Commandes à leur date de commande">Commandé</button>
+                    </div>
+                    <label class="case"><input type="checkbox" @bind="caCumul" /> Cumul</label>
+                    <span class="espace"></span>
+                    <label class="champ-ligne">Année
+                        <input type="number" class="num4" min="1990" max="2100" value="@anneeCa"
+                               @onchange="e => ChangerAnneeAsync(int.TryParse(e.Value?.ToString(), out var a) ? a : anneeCa)" />
+                    </label>
+                </div>
+                <div class="contenu-ca">
+                    <table class="grille grille-ca">
+                        <thead>
+                            <tr><th>Mois</th>@foreach (var a in c.Annees) { <th class="nombre">@a</th> }</tr>
+                        </thead>
+                        <tbody>
+                            @{ var series = c.Annees.Select(a => c.Serie(a, caCommande, caCumul, Aujourdhui)).ToArray(); }
+                            @for (var m = 0; m < 12; m++)
+                            {
+                                var mois = m;
+                                <tr>
+                                    <td>@NomsMois[mois]</td>
+                                    @foreach (var s in series) { <td class="nombre">@Euros(s[mois])</td> }
+                                </tr>
+                            }
+                            <tr class="ligne-total">
+                                <td>Total</td>
+                                @foreach (var a in c.Annees) { <td class="nombre">@Euros(c.Total(a, caCommande))</td> }
+                            </tr>
+                        </tbody>
+                    </table>
+                    @GrapheCa(c, series)
+                </div>
+            </section>
+        }
+    };
+
+    // Courbes des trois années : l'année choisie en couleur, les deux précédentes en gris (tirets pour la plus ancienne)
+    private RenderFragment GrapheCa(ChiffreAffairesClient c, decimal?[][] series) => __builder =>
+    {
+        const double L = 560, H = 240, G = 64, D = 16, Hh = 12, B = 28;
+        var max = series.SelectMany(s => s).Where(v => v is > 0).Select(v => (double)v!.Value).DefaultIfEmpty(0).Max();
+        var echelle = Echelle(max);
+        double X(int m) => G + m * (L - G - D) / 11;
+        double Y(decimal v) => H - B - (echelle == 0 ? 0 : Math.Max(0, (double)v) / echelle * (H - B - Hh));
+        var annees = c.Annees.ToArray();
+        <figure class="graphe-ca">
+            <svg viewBox="0 0 @N(L) @N(H)" role="img" aria-label="Chiffre d'affaires par mois sur trois ans">
+                @for (var i = 0; i <= 4; i++)
+                {
+                    var v = echelle * i / 4;
+                    var y = H - B - i * (H - B - Hh) / 4;
+                    <line class="grille-graphe" x1="@N(G)" x2="@N(L - D)" y1="@N(y)" y2="@N(y)" />
+                    @Etiquette(G - 8, y + 4, "end", Abrege(v))
+                }
+                @for (var m = 0; m < 12; m++)
+                {
+                    @Etiquette(X(m), H - 8, "middle", MoisCourts[m])
+                }
+                @for (var k = series.Length - 1; k >= 0; k--)
+                {
+                    var s = series[k];
+                    var points = string.Join(" ", Enumerable.Range(0, 12).Where(m => s[m] is not null)
+                        .Select(m => FormattableString.Invariant($"{X(m):0.#},{Y(s[m]!.Value):0.#}")));
+                    <polyline class="serie-ca serie-@k" points="@points" />
+                    @for (var m = 0; m < 12; m++)
+                    {
+                        if (s[m] is not { } v) continue;
+                        <circle class="point-ca serie-@k" cx="@N(X(m))" cy="@N(Y(v))" r="3">
+                            <title>@NomsMois[m] @annees[k] : @v.ToString("N0") €</title>
+                        </circle>
+                    }
+                }
+            </svg>
+            <figcaption class="legende-ca">
+                @for (var k = 0; k < annees.Length; k++) { <span class="cle-legende serie-@k">@annees[k]</span> }
+            </figcaption>
+        </figure>
+    };
+
+    private RenderFragment OngletHistorique => __builder =>
+    {
+        @Chargement
+        if (historique is not { } h) return;
+        <p class="texte-discret">Les @HistoriqueClient.Nombre plus récents de chaque.</p>
+        <div class="listes-historique">
+            <section class="carte">
+                <h3>Commandes</h3>
+                <table class="grille">
+                    <thead><tr><th>N°</th><th>Date</th><th>Réf. client</th><th class="nombre">Montant HT</th></tr></thead>
+                    <tbody>
+                        @if (h.Commandes.Count == 0) { <tr class="ligne-vide"><td colspan="4">Aucune commande.</td></tr> }
+                        @foreach (var c in h.Commandes)
+                        {
+                            <tr class="@(c.Soldee ? "soldee" : "")" title="@(c.Soldee ? "Commande soldée" : null)">
+                                <td><a href="@($"ventes/commandes/{c.Numero}/{c.Cle}")">@($"{c.Numero:00000}/{c.Cle}")</a></td>
+                                <td>@Date(c.Date)</td>
+                                <td>@c.ReferenceClient</td>
+                                <td class="nombre">@c.Montant.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+            <section class="carte">
+                <h3>Bons de livraison</h3>
+                <table class="grille">
+                    <thead><tr><th>N°</th><th>Expédié le</th><th>Ville</th></tr></thead>
+                    <tbody>
+                        @if (h.Bl.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucun BL.</td></tr> }
+                        @foreach (var b in h.Bl)
+                        {
+                            <tr>
+                                <td><a href="@($"logistique/bl/{b.Numero}")">@b.Numero</a></td>
+                                <td>@Date(b.Date)</td>
+                                <td>@b.Ville</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+            <section class="carte">
+                <h3>Factures</h3>
+                <table class="grille">
+                    <thead><tr><th>N°</th><th>Date</th><th class="nombre">Montant HT</th></tr></thead>
+                    <tbody>
+                        @if (h.Factures.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucune facture.</td></tr> }
+                        @foreach (var x in h.Factures)
+                        {
+                            <tr>
+                                <td>
+                                    <a href="@($"facturation/factures/{x.Numero}/{x.Date:yyyyMMdd}")">@x.Numero</a>
+                                    @if (x.Avoir) { <span class="badge">Avoir</span> }
+                                </td>
+                                <td>@x.Date.ToString("dd/MM/yyyy")</td>
+                                <td class="nombre">@x.Montant.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        </div>
+    };
+
+    private RenderFragment OngletActions => __builder =>
+    {
+        @Chargement
+        if (actions is not { Lignes: var liste } resultat) return;
+        @if (resultat.Tronque)
+        {
+            <p class="avertissement">Seules les @LimitesRecherche.Maximum.ToString("N0") actions les plus récentes sont affichées.</p>
+        }
+        <table class="grille grille-actions">
+            <thead>
+                <tr><th>Prévue le</th><th>Faite le</th><th>État</th><th>Motif</th><th>Représentant</th><th>Contact</th><th>Devis</th><th>Désignation</th></tr>
+            </thead>
+            <tbody>
+                @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="8">Aucune action commerciale.</td></tr> }
+                @foreach (var a in liste)
+                {
+                    <tr>
+                        <td>@Date(a.Prevue)</td>
+                        <td>@Date(a.FaiteLe)</td>
+                        <td>@(a.APrendre ? "À prendre" : "Pris")</td>
+                        <td>@a.Motif</td>
+                        <td>@a.Representant</td>
+                        <td>@a.Contact@if (a.Telephone != "") { <br /><span class="texte-discret">@a.Telephone</span> }</td>
+                        <td>@if (a.Devis != 0) { @($"{a.Devis} v{a.Version}") }</td>
+                        <td class="designation">@a.Designation</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private static readonly string[] NomsMois =
+        ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+
+    private static readonly string[] MoisCourts = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep", "Oct", "Nov", "Déc"];
+
+    private static DateOnly Aujourdhui => DateOnly.FromDateTime(DateTime.Today);
+
+    private static string Euros(decimal? v) => v is null or 0 ? "" : v.Value.ToString("N0");
+
+    // Haut de l'axe : premier palier « rond » (1 ; 1,5 ; 2 ; 2,5 ; 3 ; 4 ; 5 ; 6 ; 8 ; 10 × 10^n) au-dessus du maximum
+    private static double Echelle(double max)
+    {
+        if (max <= 0) return 0;
+        var p = Math.Pow(10, Math.Floor(Math.Log10(max)));
+        return new[] { 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 }.Select(k => k * p).First(x => x >= max);
     }
+
+    // Coordonnées SVG : point décimal quelle que soit la culture
+    private static string N(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    // <text> est réservé par Razor : étiquette SVG écrite en balisage (texte encodé)
+    private static MarkupString Etiquette(double x, double y, string ancre, string texte) =>
+        new(FormattableString.Invariant($"<text class=\"axe-graphe\" x=\"{x:0.#}\" y=\"{y:0.#}\" text-anchor=\"{ancre}\">")
+            + System.Net.WebUtility.HtmlEncode(texte) + "</text>");
+
+    private static string Abrege(double v) => v >= 1_000_000 ? $"{v / 1_000_000:0.#} M" : v >= 1_000 ? $"{v / 1_000:0.#} k" : $"{v:0}";
+
+    private static RenderFragment Montant(string libelle, decimal valeur, string classe = "") => __builder =>
+    {
+        <div class="info @classe"><span class="libelle-info">@libelle</span><span class="valeur-montant">@valeur.ToString("N0") €</span></div>
+    };
 
     private static RenderFragment Info(string libelle, string valeur) => __builder =>
     {

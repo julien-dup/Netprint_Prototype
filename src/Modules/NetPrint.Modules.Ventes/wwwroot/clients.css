@@ -13,3 +13,47 @@
 .fiche-client .info { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
 .fiche-client .libelle-info { min-width: 120px; color: var(--texte-2); }
 .fiche-client .valeur-info { white-space: pre-line; }
+.fiche-client .zone-detail { flex: 0 0 auto; overflow: visible; }
+.fiche-client .texte-discret { margin: 4px 0 0; font-size: 12px; color: var(--texte-3); }
+/* Encours */
+.carte-encours { max-width: 360px; }
+.fiche-client .valeur-montant { margin-left: auto; font-variant-numeric: tabular-nums; }
+.fiche-client .total-encours { font-weight: 600; border-top: 1px solid var(--bord); padding-top: 4px; }
+.fiche-client .depassement .valeur-montant { color: var(--danger); font-weight: 600; }
+/* Chiffre d'affaires */
+.bloc-ca { display: flex; flex-direction: column; gap: 8px; }
+.barre-ca { display: flex; align-items: center; gap: 12px; }
+.barre-ca h3 { margin: 0; }
+.choix-ca { display: inline-flex; border: 1px solid var(--bord); border-radius: 8px; overflow: hidden; }
+.choix-ca button { border: none; border-radius: 0; padding: 4px 12px; background: var(--surface); }
+.choix-ca button.actif { background: var(--accent-clair); color: var(--accent-fonce); }
+.champ-ligne { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
+.num4 { width: 72px; }
+.contenu-ca { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.grille-ca { width: auto; min-width: 360px; }
+.grille-ca td, .grille-ca th { padding: 4px 12px; }
+.grille .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+.grille-ca .ligne-total td { font-weight: 600; border-top: 1px solid var(--bord-fort); }
+.graphe-ca { flex: 1; min-width: 420px; max-width: 720px; margin: 0; }
+.graphe-ca svg { width: 100%; height: auto; display: block; }
+.grille-graphe { stroke: var(--bord); stroke-width: 1; }
+.axe-graphe { fill: var(--texte-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.serie-ca { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.point-ca { stroke: var(--surface); stroke-width: 2; }
+.serie-ca.serie-0 { stroke: var(--accent); }
+.serie-ca.serie-1 { stroke: var(--texte-2); }
+.serie-ca.serie-2 { stroke: var(--texte-3); stroke-dasharray: 5 4; }
+.point-ca.serie-0 { fill: var(--accent); }
+.point-ca.serie-1 { fill: var(--texte-2); }
+.point-ca.serie-2 { fill: var(--texte-3); }
+.legende-ca { display: flex; gap: 16px; justify-content: center; font-size: 12px; color: var(--texte-2); }
+.cle-legende::before { content: ""; display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid; }
+.cle-legende.serie-0::before { border-color: var(--accent); }
+.cle-legende.serie-1::before { border-color: var(--texte-2); }
+.cle-legende.serie-2::before { border-color: var(--texte-3); border-top-style: dashed; }
+/* Historique et actions */
+.listes-historique { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; align-items: start; }
+.listes-historique .grille td { white-space: nowrap; }
+.listes-historique tr.soldee td { color: var(--texte-3); }
+.grille-actions td { vertical-align: top; }
+.grille-actions .designation { white-space: pre-line; min-width: 280px; }
