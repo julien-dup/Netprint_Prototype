@@ -1,0 +1,146 @@
+@page "/ventes/proformas/{Numero:int}/commande"
+@* =====================================================================
+   Passage en commande d'une proforma — reprise de Fen_PasserEnCommande : client de la commande (celui de la proforma, le client
+   du prospect, ou un client de destination), enseigne si la société en gère, délai de livraison. La commande est créée par la
+   saisie de commande, avec tous ses contrôles ; les avertissements des lignes peuvent être acceptés, puis la création relancée.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Contrats
+@using NetPrint.Modules.Ventes.Services
+@inject IPassageEnCommandeProforma Passage
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Passer la proforma @Numero en commande · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/articles.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/{Numero}")' disabled="@creation">← Proforma @Numero</button>
+    <span class="espace"></span>
+    @if (p is not null) { <button class="bouton-principal" @onclick="() => CreerAsync()" disabled="@creation">Créer la commande</button> }
+</fieldset>
+
+<div class="contenu contenu-detail fiche-article">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement…</span></p>
+    }
+    else if (p is null)
+    {
+        <div class="carte carte-message"><p>@message</p></div>
+    }
+    else
+    {
+        <section class="entete-article">
+            <div class="titre-panneau">
+                <span class="sur-titre">Passage en commande</span>
+                <span class="code-titre">Proforma @p.Numero</span>
+                <span class="texte-discret">@p.Tiers · @p.NombreLignes ligne@(p.NombreLignes > 1 ? "s" : "")</span>
+            </div>
+        </section>
+        <section class="carte formulaire-article choix-tiers">
+            @if (p.Client is { } c)
+            {
+                <div class="info"><span class="libelle-info">Client de la commande</span><span class="valeur-info">@c</span></div>
+                @if (p.Tiers.EstProspect && p.Tiers.CompteClient == 0) { <p class="texte-discret">Le prospect est passé en client : la commande est pour ce client.</p> }
+            }
+            else
+            {
+                <p class="texte-discret">Le prospect n'est pas encore passé en client : choisissez le client de la commande.</p>
+                <div class="champ">
+                    <span>Client de destination</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" placeholder="Général" @bind="d.CompteGeneral" />
+                        <input type="number" class="num6" placeholder="Auxiliaire" @bind="d.CompteClient" />
+                        <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+                    </div>
+                </div>
+            }
+            @if (p.GereEnseignes)
+            {
+                <label class="champ"><span>Enseigne</span>
+                    <select @bind="d.Enseigne">
+                        <option value=""></option>
+                        @foreach (var e in p.Enseignes) { <option value="@e.Code">@($"{e.Code} · {e.Libelle}")</option> }
+                    </select>
+                </label>
+            }
+            <label class="champ"><span>Délai de livraison</span><input type="date" @bind="d.DateLivraison" /></label>
+            <div class="champ">
+                <span>Adresse de livraison (vide : siège du client)</span>
+                <div class="ligne-champs">
+                    <input type="number" class="num6" @bind="d.AdresseLivraison" />
+                    <BoutonRecherche Liste="ListeChoix.AdresseLivraison" Parent="@ClientCommande" OnChoix="l => d.AdresseLivraison = int.TryParse(l.Code, out var n) ? n : null" />
+                </div>
+            </div>
+            <label class="champ"><span>Interlocuteur (si le client l'exige)</span><input maxlength="39" @bind="d.Interlocuteur" /></label>
+            <div class="champ">
+                <span>Fabricant (vide : celui du client ou du profil)</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="3" @bind="d.Fabricant" />
+                    <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => d.Fabricant = l.Code" />
+                </div>
+            </div>
+            @if (d.AvertissementsAcceptes.Count > 0 || d.ForcerQualite)
+            {
+                <p class="texte-discret">Avertissements acceptés : la création les passera outre.</p>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+
+    private PreparationCommandeProforma? p;
+    private DemandeCommandeProforma d = new();
+    private bool chargement = true, creation;
+    private string message = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        (chargement, p, d) = (true, null, new DemandeCommandeProforma { Numero = Numero });
+        try { p = await Passage.PreparerAsync(Numero); }
+        catch (RegleMetierException ex) { message = ex.Message; }
+        catch (Exception ex) { message = "La proforma n'a pas pu être lue."; Notifications.Erreur($"Lecture impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    // Client dont les adresses de livraison sont proposées : celui de la commande, ou le client de destination saisi
+    private string? ClientCommande => p?.Client is { } c ? $"{c.CompteGeneral} {c.CompteClient}"
+        : d.CompteGeneral is > 0 && d.CompteClient is > 0 ? $"{d.CompteGeneral} {d.CompteClient}" : null;
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (d.CompteGeneral, d.CompteClient) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var a) ? a : null);
+    }
+
+    private async Task CreerAsync()
+    {
+        creation = true;
+        try
+        {
+            var cle = await Passage.PasserEnCommandeAsync(d);
+            Notifications.Succes($"Proforma {Numero} passée en commande : commande {cle.Libelle}.");
+            Navigation.NavigateTo($"ventes/commandes/{cle.Numero}/{cle.Cle}");
+        }
+        catch (SaisieInvalideException ex) when (ex.Forcable)
+        {
+            // Avertissements (qualité client, stock, dates…) : acceptés un par un, puis la création est relancée
+            if (await Dialogues.ConfirmerAsync(string.Join("\n", ex.Erreurs.Select(e => e.Message)) + "\n\nPasser outre et créer la commande ?",
+                    "Passage en commande", "Passer outre"))
+            {
+                foreach (var e in ex.Erreurs)
+                    if (e.Zone == nameof(DebutCommande.CompteClient)) d.ForcerQualite = true;
+                    else d.AvertissementsAcceptes.Add(e.Zone);
+                creation = false;
+                await CreerAsync();
+            }
+        }
+        catch (SaisieInvalideException ex) { await Dialogues.AlerterAsync(string.Join("\n", ex.Erreurs.Select(e => e.Message)), "Passage en commande"); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Passage en commande"); }
+        catch (Exception ex) { Notifications.Erreur($"Création de la commande impossible : {ex.Message}"); }
+        finally { creation = false; }
+    }
+}

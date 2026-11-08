@@ -20,6 +20,7 @@
     {
         @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?numero={p.Numero}")' disabled="@action">✏ Modifier</button> }
         <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?copie={p.Numero}")' disabled="@action">⧉ Copier</button>
+        @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/{p.Numero}/commande")' disabled="@action">➜ Passer en commande</button> }
         @if (!p.PasseeEnCommande) { <button class="bouton-danger-discret" @onclick="SupprimerAsync" disabled="@action">✕ Supprimer</button> }
     }
 </fieldset>

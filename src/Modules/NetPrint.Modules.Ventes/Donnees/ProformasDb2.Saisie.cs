@@ -139,6 +139,44 @@ internal sealed partial class ProformasDb2
             CodeLigneVente = lignes.Select(l => l.Code).FirstOrDefault(c => c != "") ?? "" }, commandee);
     }
 
+    // Proforma à passer en commande : tiers, référence et date de commande, règlement, code ligne de vente, lignes
+    // CodesLignes : code ligne de vente de chaque ligne (DNCLIG) ; CodeLigneVente : le premier renseigné
+    public sealed record ProformaACommander(CleTiers Tiers, string ReferenceCommande, DateOnly? DateCommande, string ModeReglement,
+        int DelaiReglement, int JourReglement, string CodeLigneVente, IReadOnlyList<LigneSaisieProforma> Lignes, bool Commandee,
+        IReadOnlyList<string> CodesLignes);
+
+    public async Task<ProformaACommander?> LireACommanderAsync(int societe, int numero, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        if (await LireContenuAsync(cnx, societe, numero, ct) is not var (e, lignes, _, commandee)) return null;
+        return new(e.Tiers, e.ReferenceCommande, e.DateCommande, e.ModeReglement, e.DelaiReglement, e.JourReglement,
+            lignes.Select(l => l.Code).FirstOrDefault(c => c != "") ?? "", [.. lignes.Select(l => l.Ligne)], commandee, [.. lignes.Select(l => l.Code)]);
+    }
+
+    // Client d'un prospect passé en client (AX00F.DCPTG / DCPTA, client existant et non supprimé) ; null sinon
+    public async Task<CleTiers?> ClientDuProspectAsync(int societe, int prospect, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"SELECT DCPTG, DCPTA FROM {b}.AX00F WHERE RSOC = ? AND RPROSP = ?", [societe, prospect]);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        if (!await rd.ReadAsync(ct) || rd.Entier(0) == 0 || !int.TryParse(rd.Texte(1), out var auxiliaire) || auxiliaire == 0) return null;
+        var cle = CleTiers.Client(rd.Entier(0), auxiliaire);
+        await rd.DisposeAsync();
+        return await Existe(cnx, null, $"SELECT 1 FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND CTAG <> '*'", ct,
+            societe, cle.CompteGeneral, cle.CompteClient) ? cle : null;
+    }
+
+    // PRCDE : la proforma est réservée (« O ») avant la création de la commande, pour qu'elle ne soit pas passée deux fois, et
+    // rendue (« ») si la création échoue ; false si elle n'a pas l'état attendu
+    public async Task<bool> MarquerCommandeeAsync(int societe, int numero, bool commandee, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"UPDATE {Bib}.PRO200 SET PRCDE = ? WHERE RSOC = ? AND RPROFO = ? AND PRCDE {(commandee ? "<>" : "=")} 'O'",
+            [commandee ? "O" : " ", societe, numero]);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
     private async Task<(EnteteLu Entete, List<(string Code, LigneSaisieProforma Ligne)> Lignes, string Pied, bool Commandee)?> LireContenuAsync(
         OdbcConnection cnx, int societe, int numero, CancellationToken ct)
     {

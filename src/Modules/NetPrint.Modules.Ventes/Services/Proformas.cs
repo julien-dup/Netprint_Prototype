@@ -220,8 +220,10 @@ internal sealed class ProformasService(ProformasDb2 donnees, LignesCommandeDb2 t
     private async Task<bool> TiersAccessibleAsync(CleTiers cle, CancellationToken ct) =>
         await tiers.RepresentantImposeAsync(ct) is null || await tiers.EstAccessibleAsync(cle, ct);
 
-    // Comme la consultation : proforma de l'un de ses clients ou de l'un de ses prospects
-    private async Task<bool> ProformaAccessibleAsync(int societe, int numero, CancellationToken ct)
+    private Task<bool> ProformaAccessibleAsync(int societe, int numero, CancellationToken ct) => AccessibleAsync(donnees, tiers, societe, numero, ct);
+
+    // Proforma existante et, pour un représentant imposé, de l'un de ses clients ou de l'un de ses prospects (comme la liste)
+    internal static async Task<bool> AccessibleAsync(ProformasDb2 donnees, ITiers tiers, int societe, int numero, CancellationToken ct)
     {
         var cles = await donnees.LireTiersAsync(societe, numero, ct);
         if (cles.Count == 0) return false;

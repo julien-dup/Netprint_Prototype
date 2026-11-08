@@ -143,6 +143,7 @@ public static class VentesModule
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Proformas.EtatListeProformas>();
         services.AddScoped<ProformasDb2>();
         services.AddScoped<IProformas, ProformasService>();
+        services.AddScoped<IPassageEnCommandeProforma, PassageEnCommandeProformaService>();
         services.AddScoped<ProduitsDb2>();
         services.AddScoped<IProduits, ProduitsService>();
         services.AddScoped<IAnnexesArticle, AnnexesArticleService>();
