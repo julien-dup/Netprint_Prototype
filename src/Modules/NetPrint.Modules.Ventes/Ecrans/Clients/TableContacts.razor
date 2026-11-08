@@ -1,0 +1,47 @@
+@* Contacts d'un client ou d'un prospect (PRT051F) avec filtre par mots ; commun aux fiches client et prospect *@
+@using NetPrint.Noyau.Tiers
+
+@{ var liste = Contacts.Where(c => AffichageTiers.Contient(filtre, c.Nom, c.Fonction.ToString(), c.Service, c.Email, c.Telephone, c.Portable)).ToList(); }
+<div class="barre-filtre">
+    <input class="recherche" placeholder="Filtrer : nom, fonction, service, e-mail, téléphone" @bind="filtre" @bind:event="oninput" />
+    <span class="texte-discret">@liste.Count sur @Contacts.Count</span>
+</div>
+<table class="grille grille-contacts">
+    <thead>
+        <tr>
+            <th>Nom</th><th>Fonction</th><th>Service</th><th>Téléphone</th><th>Portable</th><th>E-mail</th>
+            @if (AvecRoles) { <th title="Documents envoyés à ce contact ; ★ : destinataire par défaut">Destinataire de</th> }
+        </tr>
+    </thead>
+    <tbody>
+        @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="@(AvecRoles ? 7 : 6)">Aucun contact.</td></tr> }
+        @foreach (var c in liste)
+        {
+            <tr>
+                <td>@($"{c.Civilite} {c.Nom}".Trim())@if (c.AdresseLiee != 0) { <span class="texte-discret" title="Adresse liée"> · adr. @c.AdresseLiee</span> }</td>
+                <td>@c.Fonction</td>
+                <td>@c.Service</td>
+                <td>@c.Telephone@if (c.Poste != 0) { <span class="texte-discret"> poste @c.Poste</span> }</td>
+                <td>@c.Portable</td>
+                <td>@if (c.Email != "") { <a href="@($"mailto:{c.Email}")">@c.Email</a> }</td>
+                @if (AvecRoles)
+                {
+                    <td class="roles">
+                        @foreach (var r in c.Roles)
+                        {
+                            <span class="badge @(r.Defaut ? "badge-defaut" : "")" title="@(r.Defaut ? "Destinataire par défaut" : null)">@r.Document@(r.Defaut ? " ★" : "")</span>
+                        }
+                    </td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ContactClient> Contacts { get; set; } = [];
+    // Rôles de destinataire (offre, ARC, BL…) : pour un client seulement
+    [Parameter] public bool AvecRoles { get; set; } = true;
+
+    private string filtre = "";
+}

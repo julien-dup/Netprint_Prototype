@@ -91,6 +91,22 @@ public static class VentesModule
             Description: "Disponibilité article par client : OF, stock par lot et par dépôt, commandes et appels de livraison, besoin. À venir : saisie des appels, analyses."));
         services.AddScoped<IDisponibiliteArticles, DisponibiliteArticlesService>();
         services.AddScoped<ISourceDisponibilite, DisponibiliteArticlesDb2>();
+
+        // Clients et prospects (ex-ConsultationClients) : recherche et fiche, tiers du Noyau
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-CLIENTS",
+            Nom: "Clients",
+            Url: "/ventes/clients",
+            Icone: "👥",
+            Ordre: 4,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Clients et prospects : recherche multicritère, fiche du client avec encours, CA sur trois ans, dernières commandes, BL et factures, actions commerciales. À venir : contacts, adresses."));
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
+        services.AddScoped<VueCommercialeClientDb2>();
+        services.AddScoped<IVueCommercialeClient, VueCommercialeClientService>();
+        services.AddScoped<DocumentsTiersDb2>();
+        services.AddScoped<IDocumentsTiers, DocumentsTiersService>();
         return services;
     }
 
@@ -188,14 +204,33 @@ public static class VentesModule
             async (int id, HttpContext http, IComplementsDevis complements, CancellationToken ct) =>
             {
                 if (await complements.LireFichierAsync(id, ct) is not { } f) return Results.NotFound();
-                if (!TypesFichiers.TryGetContentType(f.Nom, out var type)) type = "application/octet-stream";
-                var enLigne = type == "application/pdf" || type.StartsWith("image/") || type.StartsWith("text/");
-                http.Response.Headers.ContentDisposition =
-                    new ContentDispositionHeaderValue(enLigne ? "inline" : "attachment") { FileNameStar = f.Nom }.ToString();
-                return Results.File(f.Contenu, type);
+                return Fichier(http, f);
+            });
+
+        // Ouverture d'un document d'un client ou d'un prospect (PRT059F) : GET /api/ventes/tiers/documents/123
+        api.MapGet("/tiers/documents/{id:int}",
+            async (int id, HttpContext http, IDocumentsTiers documents, CancellationToken ct) =>
+            {
+                if (await documents.LireFichierAsync(id, ct) is not { } f) return Results.NotFound();
+                return Fichier(http, f);
             });
 
         return app;
+    }
+
+    // Affichés dans le navigateur : PDF, images matricielles, texte brut. Tout le reste (HTML, SVG, scripts…) est
+    // téléchargé : un document déposé ne doit jamais s'exécuter dans la session NetPrint de celui qui l'ouvre.
+    private static readonly HashSet<string> TypesEnLigne =
+        ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp", "text/plain"];
+
+    internal static IResult Fichier(HttpContext http, FichierDocument f)
+    {
+        if (!TypesFichiers.TryGetContentType(f.Nom, out var type)) type = "application/octet-stream";
+        var enLigne = TypesEnLigne.Contains(type);
+        http.Response.Headers.ContentDisposition =
+            new ContentDispositionHeaderValue(enLigne ? "inline" : "attachment") { FileNameStar = f.Nom }.ToString();
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.File(f.Contenu, enLigne ? type : "application/octet-stream");
     }
 
     private static readonly FileExtensionContentTypeProvider TypesFichiers = new();

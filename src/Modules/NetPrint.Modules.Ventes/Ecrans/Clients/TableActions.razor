@@ -1,0 +1,32 @@
+@* Actions commerciales d'un client ou d'un prospect (PRT052F, FEN_ActComm) ; commun aux fiches client et prospect *@
+@using NetPrint.Modules.Ventes.Services
+
+@if (Actions.Tronque)
+{
+    <p class="avertissement">Seules les @LimitesRecherche.Maximum.ToString("N0") actions les plus récentes sont affichées.</p>
+}
+<table class="grille grille-actions">
+    <thead>
+        <tr><th>Prévue le</th><th>Faite le</th><th>État</th><th>Motif</th><th>Représentant</th><th>Contact</th><th>Devis</th><th>Désignation</th></tr>
+    </thead>
+    <tbody>
+        @if (Actions.Lignes.Count == 0) { <tr class="ligne-vide"><td colspan="8">Aucune action commerciale.</td></tr> }
+        @foreach (var a in Actions.Lignes)
+        {
+            <tr>
+                <td>@AffichageTiers.Date(a.Prevue)</td>
+                <td>@AffichageTiers.Date(a.FaiteLe)</td>
+                <td>@(a.APrendre ? "À prendre" : "Pris")</td>
+                <td>@a.Motif</td>
+                <td>@a.Representant</td>
+                <td>@a.Contact@if (a.Telephone != "") { <br /><span class="texte-discret">@a.Telephone</span> }</td>
+                <td>@if (a.Devis != 0) { @($"{a.Devis} v{a.Version}") }</td>
+                <td class="designation">@a.Designation</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public ResultatRecherche<ActionCommerciale> Actions { get; set; } = new([], false);
+}
