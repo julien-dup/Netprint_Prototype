@@ -100,12 +100,17 @@ internal static partial class ArcCommande
     }
 
     // $LREG : « Traite 60 jours fin de mois le 10 », « Virement au comptant »
-    internal static string Reglement(EnteteArc e, Libelles l)
+    internal static string Reglement(EnteteArc e, Libelles l) =>
+        Reglement(e.ModeReglement, e.JoursEcheance, e.Arrete, e.JourEcheance, l.Jours, l.AuComptant, l.FinDeMois, l.Le);
+
+    // Même libellé pour les autres documents (proforma), avec leurs propres traductions
+    internal static string Reglement(string mode, int jours, int arrete, int le, string libelleJours, string auComptant, string finDeMois,
+        string libelleLe)
     {
-        var texte = e.ModeReglement.Trim();
-        texte += e.JoursEcheance != 0 ? $" {e.JoursEcheance} {l.Jours}" : $" {l.AuComptant}";
-        if (e.Arrete >= 30) texte += $" {l.FinDeMois}";
-        if (e.JourEcheance != 0) texte += $" {l.Le} {e.JourEcheance}";
+        var texte = mode.Trim();
+        texte += jours != 0 ? $" {jours} {libelleJours}" : $" {auComptant}";
+        if (arrete >= 30) texte += $" {finDeMois}";
+        if (le != 0) texte += $" {libelleLe} {le}";
         return texte.Trim();
     }
 

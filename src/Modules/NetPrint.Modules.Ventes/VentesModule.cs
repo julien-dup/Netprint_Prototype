@@ -144,6 +144,7 @@ public static class VentesModule
         services.AddScoped<ProformasDb2>();
         services.AddScoped<IProformas, ProformasService>();
         services.AddScoped<IPassageEnCommandeProforma, PassageEnCommandeProformaService>();
+        services.AddScoped<IEditionProformas, EditionProformasService>();
         services.AddScoped<ProduitsDb2>();
         services.AddScoped<IProduits, ProduitsService>();
         services.AddScoped<IAnnexesArticle, AnnexesArticleService>();
@@ -248,6 +249,18 @@ public static class VentesModule
             {
                 if (await complements.LireFichierAsync(id, ct) is not { } f) return Results.NotFound();
                 return Fichier(http, f);
+            });
+
+        // Impression d'une proforma (ETAT_Proforma2) : GET /api/ventes/proformas/105/pdf
+        api.MapGet("/proformas/{numero:int}/pdf",
+            async (int numero, HttpContext http, IEditionProformas edition, CancellationToken ct) =>
+            {
+                try { return await edition.EditerAsync(numero, ct) is { } doc ? DocumentsPdf.Reponse(http, doc) : Results.NotFound(); }
+                catch (Exception ex) when (ex is RegleMetierException or System.Data.Odbc.OdbcException)
+                {
+                    return Results.Text($"Édition de la proforma impossible : {ex.Message}", "text/plain; charset=utf-8",
+                        statusCode: StatusCodes.Status502BadGateway);
+                }
             });
 
         // Ouverture d'un document d'un produit (MODDOC) : GET /api/ventes/produits/documents/123

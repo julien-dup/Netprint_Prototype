@@ -19,6 +19,7 @@
     @if (fiche is { } p)
     {
         @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?numero={p.Numero}")' disabled="@action">✏ Modifier</button> }
+        <a class="bouton-ancre" href="@($"api/ventes/proformas/{p.Numero}/pdf")" target="_blank" rel="noopener" title="Proforma en PDF">🖨 Imprimer</a>
         <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/saisie?copie={p.Numero}")' disabled="@action">⧉ Copier</button>
         @if (!p.PasseeEnCommande) { <button @onclick='() => Navigation.NavigateTo($"ventes/proformas/{p.Numero}/commande")' disabled="@action">➜ Passer en commande</button> }
         @if (!p.PasseeEnCommande) { <button class="bouton-danger-discret" @onclick="SupprimerAsync" disabled="@action">✕ Supprimer</button> }
