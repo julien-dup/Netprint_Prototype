@@ -144,6 +144,102 @@ internal sealed class TiersDb2(IConfiguration config)
             Cloture: rd.Entier(46) != 0 || rd.Texte(52) == "*");
     }
 
+    // null si le client n'existe pas ou n'est pas dans le périmètre du représentant imposé
+    public async Task<DetailClient?> LireDetailClientAsync(int societe, int general, int client, int? impose, CancellationToken ct)
+    {
+        var b = Bib;
+        var max = LimitesRecherche.Maximum;
+        await using var cnx = await OuvrirAsync(ct);
+        await using (var cmd = Commande(cnx, $"SELECT CREPRE FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?", societe, general, client))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            if (!await rd.ReadAsync(ct) || !PerimetreRepresentant.Accessible(rd.Entier(0), impose)) return null;
+
+        var tronque = false;
+        // Lit au plus Maximum lignes (une de plus pour savoir si la liste est coupée)
+        async Task<List<T>> Lire<T>(string sql, Func<System.Data.Common.DbDataReader, T> ligne)
+        {
+            await using var cmd = Commande(cnx, $"{sql} FETCH FIRST {max + 1} ROWS ONLY", societe, general, client);
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            var liste = new List<T>();
+            while (await rd.ReadAsync(ct)) liste.Add(ligne(rd));
+            if (liste.Count <= max) return liste;
+            tronque = true;
+            return liste[..max];
+        }
+        // Textes : espaces de tête conservés (alignement du texte imprimé)
+        static string Brut(System.Data.Common.DbDataReader rd, int i) => rd.IsDBNull(i) ? "" : Convert.ToString(rd.GetValue(i))!.TrimEnd();
+        static IReadOnlyList<string> NonVides(params string[] x) => [.. x.Where(s => s != "")];
+
+        // Contacts actifs ; fonction : table AA00081 'FC'
+        var contacts = await Lire($"""
+            SELECT C.CNLIG, C.CNCIV, C.CNNOM, C.CNFONC,
+                   COALESCE((SELECT MAX(T.TLIB1) FROM {b}.AA00081 T WHERE T.RSOC = C.RSOC AND T.RTABLE = 'FC' AND T.RARG = C.CNFONC), ''),
+                   C.CNSERV, C.CNTELP, C.CNPOST, C.CNPORT, C.CNEMAI, C.CNNALL,
+                   C.CNOFFRE, C.CNOFFRED, C.CNARC, C.CNARCD, C.CNBL, C.CNBLD, C.CNFAC, C.CNFACD, C.CNPVC, C.CNPVCD, C.CNBAGC, C.CNBAGCD
+            FROM {b}.PRT051F C WHERE C.RSOC = ? AND C.RGEN = ? AND C.RCLI = ? AND C.CNTAG <> '*'
+            ORDER BY C.CNLIG
+            """, rd =>
+            {
+                string[] documents = ["Offre", "ARC", "BL", "Facture", "PV de contrôle", "BAG"];
+                var roles = documents.Select((d, i) => (d, envoi: rd.Texte(11 + 2 * i), defaut: rd.Texte(12 + 2 * i)))
+                    .Where(x => x.envoi == "O").Select(x => new RoleContact(x.d, x.defaut == "O")).ToList();
+                return new ContactClient(rd.Entier(0), rd.Texte(1), rd.Texte(2), rd.Texte(3) == "" ? CodeTiers.Vide : new(rd.Texte(3), rd.Texte(4)),
+                    rd.Texte(5), rd.Texte(6), rd.Entier(7), rd.Texte(8), rd.Texte(9), rd.Entier(10), roles);
+            });
+
+        // Adresses actives ; « par défaut » : adresse de livraison (CDNAL) ou de facturation (CDNAF) du client
+        var adresses = await Lire($"""
+            SELECT A.ALNLIG, A.RPRIO, TRIM(A.ALFJ || ' ' || A.ALRS), A.ALRUE1, A.ALRUE2, A.ALRUE3, A.ALRUE4, A.ALPOST, A.ALVILL, A.ALPAY,
+                   A.ALTELP, A.ALTELC, A.ALEMAI, A.ALTRS,
+                   COALESCE((SELECT MAX(T.MNOM) FROM {b}.B200F T WHERE T.RSOC = A.RSOC AND T.RTRANS = A.ALTRS AND A.ALTRS <> 0), ''),
+                   A.ALCONS, A.ALFACT, A.ALEOFF, A.ALEARC, A.ALCOMM, A.ALCOM2, A.ALCOM3, A.ALPARTE, C.CDNAL, C.CDNAF
+            FROM {b}.A500F A JOIN {b}.AA0003 C ON C.RSOC = A.RSOC AND C.RGEN = A.RGEN AND C.RCLI = A.RCLI
+            WHERE A.RSOC = ? AND A.RGEN = ? AND A.RCLI = ? AND A.ALTAG <> '*'
+            ORDER BY A.ALNLIG
+            """, rd =>
+            {
+                var numero = rd.Entier(0);
+                return new AdresseClient(numero, rd.Entier(1), rd.Texte(2), NonVides(rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6)),
+                    rd.Texte(7), rd.Texte(8), rd.Texte(9), rd.Texte(10), rd.Texte(11), rd.Texte(12),
+                    rd.Entier(13) == 0 ? CodeTiers.Vide : new(rd.Entier(13).ToString(), rd.Texte(14)),
+                    Livraison: rd.Texte(15) == "O", LivraisonParDefaut: rd.Texte(15) == "O" && rd.Entier(23) == numero,
+                    Facturation: rd.Texte(16) == "O", FacturationParDefaut: rd.Texte(16) == "O" && rd.Entier(24) == numero,
+                    Offre: rd.Texte(17) == "O", Arc: rd.Texte(18) == "O",
+                    string.Join("\n", NonVides(rd.Texte(19), rd.Texte(20), rd.Texte(21))), rd.Texte(22));
+            });
+
+        // Jours de livraison : une ligne pour tout le client (RNAL 0) et une par adresse
+        var jours = await Lire($"""
+            SELECT J.RNAL, COALESCE((SELECT MAX(TRIM(A.ALFJ || ' ' || A.ALRS)) FROM {b}.A500F A WHERE A.RSOC = J.RSOC AND A.RGEN = J.RGEN
+                                     AND A.RCLI = J.RCLI AND A.ALNLIG = J.RNAL AND A.ALTAG <> '*'), ''),
+                   J.JLMODE, J.JLLUND, J.JLMARD, J.JLMERC, J.JLJEUD, J.JLVEND, J.JLSAME,
+                   J.JLARLU, J.JLARMA, J.JLARME, J.JLARJE, J.JLARVE, J.JLARSA
+            FROM {b}.PRT053F J WHERE J.RSOC = ? AND J.RGEN = ? AND J.RCLI = ? ORDER BY J.RNAL
+            """, rd => new JoursLivraison(rd.Entier(0), rd.Texte(1), JoursLivraison.LibelleMode(rd.Texte(2)),
+                [.. Enumerable.Range(3, 6).Select(i => rd.Texte(i) == "O")], [.. Enumerable.Range(9, 6).Select(i => JoursLivraison.Jour(rd.Texte(i)))]));
+
+        var texteBl = await Lire($"SELECT CTTXT FROM {b}.CLITXB WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CTNLIG", rd => Brut(rd, 0));
+        var texteFacture = await Lire($"SELECT CTTXT FROM {b}.CLITXF WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY CTNLIG", rd => Brut(rd, 0));
+
+        // Historique : une création peut porter le prospect d'origine (RPROSP de la ligne)
+        var modifications = await Lire($"""
+            SELECT HMDATE, HMTYPE, HMREPA, HMPROF, RPROSP FROM {b}.PRT056F
+            WHERE RSOC = ? AND RGEN = ? AND RCLI = ?
+            ORDER BY HMDATE DESC, HMLIG DESC
+            """, rd => new ModificationClient(BaseDb2.DateAAAAMMJJ(rd.Entier(0)),
+                ModificationClient.LibelleType(rd.Texte(1), rd.Entier(2), rd.Entier(4)), rd.Texte(3)));
+
+        return new(contacts, adresses, jours, TexteSansFin(texteBl), TexteSansFin(texteFacture), modifications, tronque);
+    }
+
+    // Lignes de texte sans les lignes vides de la fin
+    internal static IReadOnlyList<string> TexteSansFin(List<string> lignes)
+    {
+        var n = lignes.Count;
+        while (n > 0 && lignes[n - 1] == "") n--;
+        return lignes[..n];
+    }
+
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);

@@ -61,6 +61,7 @@ public class VueCommercialeClientTests(ITestOutputHelper sortie)
         public Task<ResultatRecherche<TiersResume>> RechercherAsync(CriteresTiers criteres, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<FicheClient?> LireClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<int?> RepresentantImposeAsync(CancellationToken ct = default) => Task.FromResult(representant);
+        public Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static VueCommercialeClientService Service(int? impose = null) =>

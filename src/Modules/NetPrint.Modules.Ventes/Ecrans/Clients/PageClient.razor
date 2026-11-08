@@ -3,8 +3,9 @@
    Fiche d'un client — reprise de FEN_SaisieClient (ConsultationClients), en lecture seule.
    Onglet Identité : tiers du Noyau. Onglets commerciaux (service Ventes, chargés à leur première ouverture) :
    encours et CA sur trois ans (FEN_Encours, FEN_CA), dernières commandes, BL et factures avec liens vers leurs fiches,
-   actions commerciales (FEN_ActComm).
-   Prochaines étapes : contacts, adresses, jours de livraison, textes, documents.
+   actions commerciales (FEN_ActComm). Contacts, adresses, livraison et textes, historique des modifications : détail du tiers
+   (Noyau), lu une fois à l'ouverture du premier de ces onglets.
+   Prochaines étapes : documents, fiche d'un prospect.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Noyau.Tiers
@@ -52,7 +53,10 @@
         <nav class="onglets onglets-detail">
             @foreach (var (cle, libelle) in Onglets)
             {
-                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(cle)">@libelle</button>
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(cle)">
+                    @libelle
+                    @if (Nombre(cle) is { } n) { <span class="nombre-onglet">@n</span> }
+                </button>
             }
         </nav>
 
@@ -68,6 +72,18 @@
                 case "actions":
                     @OngletActions
                     break;
+                case "contacts":
+                    @OngletContacts
+                    break;
+                case "adresses":
+                    @OngletAdresses
+                    break;
+                case "livraison":
+                    @OngletLivraison
+                    break;
+                case "modifications":
+                    @OngletModifications
+                    break;
                 default:
                     @OngletIdentite(f)
                     break;
@@ -81,7 +97,12 @@
     [Parameter] public int CompteClient { get; set; }
 
     private static readonly (string Cle, string Libelle)[] Onglets =
-        [("identite", "Identité"), ("encours", "Encours et CA"), ("historique", "Commandes, BL, factures"), ("actions", "Actions commerciales")];
+        [("identite", "Identité"), ("contacts", "Contacts"), ("adresses", "Adresses"), ("livraison", "Livraison et textes"),
+         ("encours", "Encours et CA"), ("historique", "Commandes, BL, factures"), ("actions", "Actions commerciales"),
+         ("modifications", "Modifications")];
+
+    // Onglets alimentés par le détail du tiers (une seule lecture)
+    private static readonly HashSet<string> OngletsDetail = ["contacts", "adresses", "livraison", "modifications"];
 
     private FicheClient? fiche;
     private bool chargement = true;
@@ -90,13 +111,14 @@
 
     // Onglets commerciaux : lus à leur première ouverture, une seule fois (demandes en cours ou faites)
     private readonly HashSet<string> demandes = [];
-    private int lecturesEnCours;
-    private bool lectureEnCours => lecturesEnCours > 0;
+    private readonly HashSet<string> enCours = [];   // lectures en cours, par demande (detail, encours, historique, actions, ca)
     private int generation;   // change avec le client affiché : une lecture d'un client précédent est ignorée
     private EncoursClient? encours;
     private ChiffreAffairesClient? ca;
     private HistoriqueClient? historique;
     private ResultatRecherche<ActionCommerciale>? actions;
+    private DetailClient? detail;
+    private string filtreContacts = "", filtreAdresses = "";
     private int anneeCa = DateTime.Today.Year;
     private bool caCommande, caCumul;
 
@@ -107,7 +129,9 @@
         generation++;
         onglet = "identite";
         demandes.Clear();
-        (encours, ca, historique, actions) = (null, null, null, null);
+        enCours.Clear();
+        (encours, ca, historique, actions, detail) = (null, null, null, null, null);
+        (filtreContacts, filtreAdresses) = ("", "");
         try { fiche = await Tiers.LireClientAsync(CompteGeneral, CompteClient); }
         catch (Exception ex) { Notifications.Erreur($"Lecture du client impossible : {ex.Message}"); (fiche, erreur) = (null, true); }
         finally { chargement = false; }
@@ -116,9 +140,17 @@
     private async Task OuvrirOngletAsync(string cle)
     {
         onglet = cle;
-        if (cle == "identite" || !demandes.Add(cle)) return;
+        if (cle == "identite") return;
+        var demande = OngletsDetail.Contains(cle) ? "detail" : cle;
+        if (!demandes.Add(demande)) return;
         var (g, gen, cli) = (generation, CompteGeneral, CompteClient);
-        if (cle == "encours")
+        if (demande == "detail")
+            await LireAsync(demande, async () =>
+            {
+                var d = await Tiers.LireDetailClientAsync(gen, cli) ?? throw new RegleMetierException("Ce client ne vous est pas accessible.");
+                if (g == generation) detail = d;
+            });
+        else if (cle == "encours")
             await LireAsync(cle, async () =>
             {
                 var e = await VueCommerciale.LireEncoursAsync(gen, cli);
@@ -136,7 +168,7 @@
         if (annee == anneeCa || annee is < 1990 or > 2100) return;
         anneeCa = annee;
         var g = generation;
-        await LireAsync(null, async () =>
+        await LireAsync("ca", async () =>
         {
             var c = await VueCommerciale.LireChiffreAffairesAsync(CompteGeneral, CompteClient, annee);
             if (g == generation && annee == anneeCa) ca = c;
@@ -144,22 +176,35 @@
     }
 
     // En cas d'erreur, l'onglet pourra être relu à sa prochaine ouverture
-    private async Task LireAsync(string? onglet, Func<Task> lecture)
+    private async Task LireAsync(string demande, Func<Task> lecture)
     {
         var g = generation;
-        lecturesEnCours++;
+        enCours.Add(demande);
         try { await lecture(); }
         catch (Exception ex)
         {
-            if (onglet is not null && g == generation) demandes.Remove(onglet);
+            if (g == generation) demandes.Remove(demande);
             Notifications.Erreur(ex is RegleMetierException ? ex.Message : $"Lecture impossible : {ex.Message}");
         }
-        finally { lecturesEnCours--; }
+        finally { if (g == generation) enCours.Remove(demande); }
     }
 
+    // Indicateur de l'onglet affiché : seulement pour ses propres lectures
     private RenderFragment Chargement => __builder =>
     {
-        if (lectureEnCours) { <p class="compteur"><span class="chargement">Chargement…</span></p> }
+        var demande = OngletsDetail.Contains(onglet) ? "detail" : onglet;
+        if (enCours.Contains(demande) || onglet == "encours" && enCours.Contains("ca"))
+        {
+            <p class="compteur"><span class="chargement">Chargement…</span></p>
+        }
+    };
+
+    private RenderFragment AvertissementDetail => __builder =>
+    {
+        if (detail is { Tronque: true })
+        {
+            <p class="avertissement">Listes coupées à @LimitesRecherche.Maximum.ToString("N0") lignes.</p>
+        }
     };
 
     private RenderFragment OngletIdentite(FicheClient f) => __builder =>
@@ -430,6 +475,159 @@
             </tbody>
         </table>
     };
+
+    private int? Nombre(string cle) => (cle, detail) switch
+    {
+        ("contacts", { } d) => d.Contacts.Count,
+        ("adresses", { } d) => d.Adresses.Count,
+        _ => null,
+    };
+
+    private RenderFragment OngletContacts => __builder =>
+    {
+        @Chargement
+        if (detail is not { } d) return;
+        @AvertissementDetail
+        var liste = d.Contacts.Where(c => Contient(filtreContacts, c.Nom, c.Fonction.ToString(), c.Service, c.Email, c.Telephone, c.Portable)).ToList();
+        <div class="barre-filtre">
+            <input class="recherche" placeholder="Filtrer : nom, fonction, service, e-mail, téléphone" @bind="filtreContacts" @bind:event="oninput" />
+            <span class="texte-discret">@liste.Count sur @d.Contacts.Count</span>
+        </div>
+        <table class="grille grille-contacts">
+            <thead>
+                <tr><th>Nom</th><th>Fonction</th><th>Service</th><th>Téléphone</th><th>Portable</th><th>E-mail</th><th title="Documents envoyés à ce contact ; ★ : destinataire par défaut">Destinataire de</th></tr>
+            </thead>
+            <tbody>
+                @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="7">Aucun contact.</td></tr> }
+                @foreach (var c in liste)
+                {
+                    <tr>
+                        <td>@($"{c.Civilite} {c.Nom}".Trim())@if (c.AdresseLiee != 0) { <span class="texte-discret" title="Adresse liée"> · adr. @c.AdresseLiee</span> }</td>
+                        <td>@c.Fonction</td>
+                        <td>@c.Service</td>
+                        <td>@c.Telephone@if (c.Poste != 0) { <span class="texte-discret"> poste @c.Poste</span> }</td>
+                        <td>@c.Portable</td>
+                        <td>@if (c.Email != "") { <a href="@($"mailto:{c.Email}")">@c.Email</a> }</td>
+                        <td class="roles">
+                            @foreach (var r in c.Roles)
+                            {
+                                <span class="badge @(r.Defaut ? "badge-defaut" : "")" title="@(r.Defaut ? "Destinataire par défaut" : null)">@r.Document@(r.Defaut ? " ★" : "")</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private RenderFragment OngletAdresses => __builder =>
+    {
+        @Chargement
+        if (detail is not { } d) return;
+        @AvertissementDetail
+        var liste = d.Adresses.Where(a => Contient(filtreAdresses, a.Numero.ToString(), a.Nom, a.CodePostal, a.Ville, a.Pays, string.Join(" ", a.Rues))).ToList();
+        <div class="barre-filtre">
+            <input class="recherche" placeholder="Filtrer : n°, nom, rue, code postal, ville, pays" @bind="filtreAdresses" @bind:event="oninput" />
+            <span class="texte-discret">@liste.Count sur @d.Adresses.Count</span>
+        </div>
+        <table class="grille grille-adresses">
+            <thead>
+                <tr><th>N°</th><th>Nom</th><th>Adresse</th><th>Pays</th><th>Téléphone</th><th>Transporteur</th><th>Usage</th><th>Commentaire</th></tr>
+            </thead>
+            <tbody>
+                @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="8">Aucune adresse.</td></tr> }
+                @foreach (var a in liste)
+                {
+                    <tr>
+                        <td>@a.Numero</td>
+                        <td>@a.Nom@if (a.Email != "") { <br /><a class="texte-discret" href="@($"mailto:{a.Email}")">@a.Email</a> }</td>
+                        <td class="multiligne">@(string.Join('\n', a.Rues.Append($"{a.CodePostal} {a.Ville}".Trim())))</td>
+                        <td>@a.Pays</td>
+                        <td>@a.Telephone</td>
+                        <td>@a.Transporteur</td>
+                        <td class="roles">
+                            @Usage(a.Livraison, a.LivraisonParDefaut, "Livraison")
+                            @Usage(a.Facturation, a.FacturationParDefaut, "Facturation")
+                            @Usage(a.Offre, false, "Offre")
+                            @Usage(a.Arc, false, "ARC")
+                        </td>
+                        <td class="multiligne">@a.Commentaire@if (a.CodeEan != "") { <br /><span class="texte-discret">EAN @a.CodeEan</span> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private static RenderFragment Usage(bool oui, bool defaut, string libelle) => __builder =>
+    {
+        if (!oui) return;
+        <span class="badge @(defaut ? "badge-defaut" : "")" title="@(defaut ? "Adresse par défaut du client" : null)">@libelle@(defaut ? " ★" : "")</span>
+    };
+
+    private RenderFragment OngletLivraison => __builder =>
+    {
+        @Chargement
+        if (detail is not { } d) return;
+        <div class="cartes-entete">
+            <div class="carte">
+                <h3>Jours de livraison</h3>
+                @if (d.JoursLivraison.Count == 0) { <p class="texte-discret">Aucun jour de livraison paramétré.</p> }
+                @foreach (var j in d.JoursLivraison)
+                {
+                    <div class="bloc-jours">
+                        <div class="titre-jours">
+                            @(j.Adresse == 0 ? "Toutes les adresses" : $"Adresse {j.Adresse}{(j.NomAdresse != "" ? " · " + j.NomAdresse : "")}")
+                            @if (j.Mode != "") { <span class="texte-discret"> · @j.Mode</span> }
+                        </div>
+                        <div class="jours">
+                            @for (var i = 0; i < 6; i++)
+                            {
+                                var arrivee = j.Arrivee[i];
+                                <span class="jour @(j.Jours[i] ? "actif" : "")" title="@(arrivee != "" ? $"Départ {JoursLivraison.NomsJours[i].ToLowerInvariant()}, arrivée {arrivee.ToLowerInvariant()}" : null)">
+                                    @JoursLivraison.NomsJours[i][..2]@(arrivee != "" ? $" → {arrivee[..2]}" : "")
+                                </span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="carte">
+                <h3>Texte du BL</h3>
+                @Texte(d.TexteBl)
+            </div>
+            <div class="carte">
+                <h3>Texte de la facture</h3>
+                @Texte(d.TexteFacture)
+            </div>
+        </div>
+    };
+
+    private static RenderFragment Texte(IReadOnlyList<string> lignes) => __builder =>
+    {
+        if (lignes.Count == 0) { <p class="texte-discret">Aucun texte.</p> return; }
+        <pre class="texte-client">@(string.Join('\n', lignes))</pre>
+    };
+
+    private RenderFragment OngletModifications => __builder =>
+    {
+        @Chargement
+        if (detail is not { } d) return;
+        <table class="grille grille-modifications">
+            <thead><tr><th>Date</th><th>Modification</th><th>Profil</th></tr></thead>
+            <tbody>
+                @if (d.Modifications.Count == 0) { <tr class="ligne-vide"><td colspan="3">Aucune modification enregistrée.</td></tr> }
+                @foreach (var m in d.Modifications)
+                {
+                    <tr><td>@Date(m.Date)</td><td>@m.Libelle</td><td>@m.Profil</td></tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    // Chaque mot du filtre dans l'une des zones, sans tenir compte de la casse
+    private static bool Contient(string filtre, params string[] zones) =>
+        filtre.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .All(mot => zones.Any(z => z.Contains(mot, StringComparison.CurrentCultureIgnoreCase)));
 
     private static readonly string[] NomsMois =
         ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];

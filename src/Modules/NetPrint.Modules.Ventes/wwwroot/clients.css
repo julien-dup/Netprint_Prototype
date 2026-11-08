@@ -57,3 +57,20 @@
 .listes-historique tr.soldee td { color: var(--texte-3); }
 .grille-actions td { vertical-align: top; }
 .grille-actions .designation { white-space: pre-line; min-width: 280px; }
+/* Contacts, adresses, livraison */
+.barre-filtre { display: flex; align-items: center; gap: 12px; }
+.barre-filtre .recherche { width: 360px; }
+.grille-contacts td, .grille-adresses td, .grille-modifications td { vertical-align: top; }
+.grille .multiligne { white-space: pre-line; }
+.grille .roles .badge { display: inline-block; margin: 0 4px 2px 0; }
+.badge-defaut { background: var(--accent-clair); color: var(--accent-fonce); }
+.bloc-jours { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.bloc-jours + .bloc-jours { border-top: 1px solid var(--bord); }
+.titre-jours { font-size: 13px; }
+.jours { display: flex; gap: 4px; flex-wrap: wrap; }
+.jour { padding: 2px 8px; border: 1px solid var(--bord); border-radius: 6px; font-size: 12px; color: var(--texte-3); }
+.jour.actif { border-color: var(--accent); background: var(--accent-clair); color: var(--accent-fonce); }
+.texte-client { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+.fiche-client .nombre-onglet { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #eef2f8; font-size: 11px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.fiche-client .onglets button.actif .nombre-onglet { background: var(--accent-clair); color: var(--accent-fonce); }
+.grille-adresses .multiligne { min-width: 220px; }

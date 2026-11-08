@@ -18,6 +18,10 @@ public interface ITiers
 
     // Représentant imposé à l'utilisateur (profil limité), sinon null
     Task<int?> RepresentantImposeAsync(CancellationToken ct = default);
+
+    // Contacts, adresses, jours de livraison, textes BL et facture, historique des modifications ;
+    // null si le client n'existe pas ou n'est pas dans le périmètre du représentant de l'utilisateur
+    Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default);
 }
 
 public enum TypesTiers { Clients, Prospects, Tous }
@@ -128,13 +132,20 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
         var fiche = await donnees.LireClientAsync(u.Societe, compteGeneral, compteClient, ct);
         if (fiche is null) return null;
         var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        return impose is null || fiche.Representant.Code == impose.Value.ToString() ? fiche : null;
+        return PerimetreRepresentant.Accessible(int.TryParse(fiche.Representant.Code, out var r) ? r : 0, impose) ? fiche : null;
     }
 
     public async Task<int?> RepresentantImposeAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         return await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+    }
+
+    public async Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        return await donnees.LireDetailClientAsync(u.Societe, compteGeneral, compteClient, impose, ct);
     }
 
     internal static CriteresTiers Normaliser(CriteresTiers criteres)

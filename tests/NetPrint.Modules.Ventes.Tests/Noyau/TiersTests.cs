@@ -33,6 +33,27 @@ public class TiersTests(ITestOutputHelper sortie)
         Assert.Equal("Hebdomadaire", LibellesTiers.Frequence("H"));
     }
 
+    [Fact]
+    public void Perimetre_representant()
+    {
+        Assert.True(PerimetreRepresentant.Accessible(4, impose: null));
+        Assert.True(PerimetreRepresentant.Accessible(4, impose: 4));
+        Assert.False(PerimetreRepresentant.Accessible(4, impose: 122));
+        Assert.False(PerimetreRepresentant.Accessible(0, impose: 0));
+    }
+
+    [Fact]
+    public void Libelles_du_detail()
+    {
+        Assert.Equal("Création à partir du prospect 00918", ModificationClient.LibelleType("C", 0, 918));
+        Assert.Equal("Changement de représentant (ancien 12)", ModificationClient.LibelleType("R", 12, 0));
+        Assert.Equal("Modification", ModificationClient.LibelleType(" ", 0, 0));
+        Assert.Equal("Mercredi", JoursLivraison.Jour("3"));
+        Assert.Equal("", JoursLivraison.Jour(""));
+        Assert.Equal("Départ usine", JoursLivraison.LibelleMode("2"));
+        Assert.Equal(["a", "", "b"], TiersDb2.TexteSansFin(["a", "", "b", "", ""]));
+    }
+
     private sealed class Utilisateur : IUtilisateurCourant
     {
         public Task<UtilisateurConnecte> LireAsync() =>
@@ -61,5 +82,31 @@ public class TiersTests(ITestOutputHelper sortie)
         Assert.Equal("PARFUMS CHRISTIAN DIOR", f.Nom);
         Assert.False(f.Cloture);
         Assert.Null(await Service().LireClientAsync(999_999, 1));
+    }
+
+    [FactDb2]
+    public async Task Detail_du_client_Dior()
+    {
+        var d = await Service().LireDetailClientAsync(411100, 20);
+        Assert.NotNull(d);
+        sortie.WriteLine($"{d.Contacts.Count} contacts, {d.Adresses.Count} adresses, {d.JoursLivraison.Count} jours, " +
+            $"texte BL {d.TexteBl.Count} lignes, facture {d.TexteFacture.Count} lignes, {d.Modifications.Count} modifications");
+        sortie.WriteLine(string.Join("\n", d.Contacts.Take(6).Select(c => $"{c.Ligne} {c.Civilite} {c.Nom} {c.Fonction} {string.Join(",", c.Roles.Select(r => r.Document + (r.Defaut ? "*" : "")))}")));
+        sortie.WriteLine(string.Join("\n", d.Adresses.Take(3).Select(a => $"{a.Numero} {a.Nom} {a.Ville} {a.Transporteur} livr {a.Livraison}/{a.LivraisonParDefaut}")));
+        sortie.WriteLine(string.Join("\n", d.JoursLivraison.Select(j => $"{j.Adresse} {j.NomAdresse} {j.Mode} {string.Join("", j.Jours.Select(x => x ? "O" : "."))}")));
+        sortie.WriteLine(string.Join("\n", d.Modifications.Take(5).Select(m => $"{m.Date} {m.Libelle} {m.Profil}")));
+
+        // Invariants (la base de test est partagée : les nombres exacts peuvent changer)
+        Assert.False(d.Tronque);
+        Assert.NotEmpty(d.Contacts);
+        Assert.Equal(d.Contacts.OrderBy(c => c.Ligne).Select(c => c.Ligne), d.Contacts.Select(c => c.Ligne));
+        Assert.Contains(d.Contacts, c => c.Roles.Any(r => r.Defaut));
+        Assert.NotEmpty(d.Adresses);
+        Assert.Single(d.Adresses, a => a.LivraisonParDefaut);
+        Assert.DoesNotContain(d.Adresses, a => a.FacturationParDefaut && !a.Facturation);
+        Assert.Contains(d.JoursLivraison, j => j.Adresse == 0 && j.Mode == "Date de livraison" && j.Jours.SequenceEqual([false, true, false, true, false, false]));
+        Assert.NotEmpty(d.TexteFacture);
+        Assert.NotEmpty(d.Modifications);
+        Assert.Null(await Service().LireDetailClientAsync(999_999, 1));
     }
 }

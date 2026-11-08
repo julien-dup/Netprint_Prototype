@@ -103,7 +103,8 @@ internal sealed class VueCommercialeClientService(VueCommercialeClientDb2 donnee
     {
         var u = await utilisateur.ExigerAsync();
         var impose = await tiers.RepresentantImposeAsync(ct);
-        if (impose is { } r && (r == 0 || await donnees.LireRepresentantAsync(u.Societe, compteGeneral, compteClient, ct) != r))
+        if (impose is not null
+            && !PerimetreRepresentant.Accessible(await donnees.LireRepresentantAsync(u.Societe, compteGeneral, compteClient, ct) ?? 0, impose))
             throw new RegleMetierException("Ce client ne vous est pas accessible.");
         return (u.Societe, impose);
     }
