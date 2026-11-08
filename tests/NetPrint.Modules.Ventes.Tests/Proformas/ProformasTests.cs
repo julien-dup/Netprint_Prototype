@@ -41,6 +41,23 @@ public class ProformasTests(ITestOutputHelper sortie)
         return new(new ProformasDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
     }
 
+    // Saisies des proformas et des tarifs quantités des produits écrites en transaction : tables journalisées (journalisation
+    // faite le 08/11 dans NP11JRN/JRN, comme les tables de la saisie de commande ; sinon SQL7008)
+    [FactDb2]
+    public async Task Tables_des_proformas_et_des_tarifs_produit_journalisees()
+    {
+        string[] tables = ["PRO200", "PRO200D", "PRO200T", "PRO201", "MOD090E", "MOD090D"];
+        await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(BaseDeTest.Configuration);
+        await cnx.OpenAsync();
+        await using var cmd = cnx.CreateCommand();
+        cmd.CommandText = $"SELECT TRIM(OBJECT_NAME) FROM QSYS2.JOURNALED_OBJECTS WHERE OBJECT_LIBRARY = 'NP11F' AND OBJECT_TYPE = '*FILE' " +
+                          $"AND OBJECT_NAME IN ({string.Join(", ", tables.Select(t => $"'{t}'"))})";
+        var journalisees = new HashSet<string>();
+        await using (var rd = await cmd.ExecuteReaderAsync())
+            while (await rd.ReadAsync()) journalisees.Add(rd.GetString(0));
+        Assert.Empty(tables.Except(journalisees));
+    }
+
     [FactDb2]
     public async Task Liste_et_fiche_d_une_proforma()
     {
