@@ -57,7 +57,7 @@
         }
         else
         {
-            <strong>@r.Lignes.Count.ToString("N0")</strong><span> proformas</span>
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> proforma@(r.Lignes.Count > 1 ? "s" : "")</span>
             @if (r.Tronque) { <span class="avertissement"> (seules les @LimitesRecherche.Maximum.ToString("N0") plus récentes sont chargées)</span> }
         }
         @if (chargement) { <span class="chargement"> Chargement…</span> }

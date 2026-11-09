@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests du module Ventes : règles des services (sans base), construction des requêtes SQL.
+  <!-- Tests du module Ventes : règles des services (sans base), construction des requêtes SQL, écrans (bUnit).
        Un dossier par sujet : Commandes/, Devis/... -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -11,6 +11,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <!-- Tests des écrans (Ecrans/) : composants affichés en mémoire, services simulés, sans base ni navigateur -->
+    <PackageReference Include="bunit" />
     <!-- Tests d'intégration DB2 : chaîne lue dans les user secrets de NetPrint.Web (ignorés si absente) -->
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />

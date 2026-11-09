@@ -102,6 +102,7 @@
         if (!await Dialogues.ConfirmerAsync($"Envoyer {AEnvoyer} message{(AEnvoyer > 1 ? "s" : "")} d'ARC à vos clients ?", "Envoi des ARC", "Envoyer"))
             return;
         enCours = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             plan = await Arc.EnvoyerParClientAsync(plan!, soldees);   // le plan affiché et confirmé

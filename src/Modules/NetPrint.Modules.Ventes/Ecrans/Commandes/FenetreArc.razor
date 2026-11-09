@@ -142,6 +142,7 @@
                        (d.Count > 1 ? $" (copie : {string.Join(", ", d.Skip(1))})" : "") + " ?";
         if (!await Dialogues.ConfirmerAsync(question, "Envoi de l'ARC", "Envoyer")) return;
         enCours = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             await Arc.EnvoyerMessageAsync(cles, d.Take(1).ToList(), d.Skip(1).ToList(), soldees);

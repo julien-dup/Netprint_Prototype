@@ -86,6 +86,17 @@ Modules prévus (ordre du cadrage) : Noyau · **Ventes** (pilote) · Production 
 4. Ajouter l'assemblage dans `Modules` de `tests/NetPrint.Architecture.Tests/ReglesArchitecture.cs`.
 5. Ajouter les projets à `NetPrint_Prototype.slnx`.
 
+## Tests
+
+- **Règles et services** (xUnit) : sans base, ou sur NP11F de test (`[FactDb2]`, ignorés sans chaîne de connexion ;
+  `[FactDb2Ecriture]`, seulement avec `NETPRINT_TESTS_ECRITURE=1`).
+- **Écrans** (bUnit, dossier `Ecrans/` du projet de tests du module) : l'écran est affiché en mémoire, sans base, sans
+  navigateur et sans session ; ses services sont remplacés par des doublures (`Doublures.cs`), `Dialogues` et
+  `Notifications` sont les vrais. Le test clique, répond aux dialogues et vérifie le HTML, les appels aux services et
+  l'adresse de navigation. Ils tournent aussi sur GitHub. Modèle : `tests/NetPrint.Modules.Ventes.Tests/Ecrans/`
+  (base `ContexteEcran`). Un écran nouveau ou modifié arrive avec ses tests : rien chargé à l'ouverture, boutons selon
+  l'état (et les droits quand l'écran les contrôle), boutons grisés pendant un traitement, messages d'erreur, navigation.
+
 ## Préfixes d'adresses
 
 Écrans : `/ventes/...`, `/production/...` ; API : `/api/ventes/...`, `/api/production/...`.

@@ -145,6 +145,7 @@
         var numero = Numero;
         if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de la proforma {numero} ?", "Proforma", "Supprimer")) return;
         action = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             await Proformas.SupprimerAsync(numero);
