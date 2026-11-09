@@ -1456,7 +1456,9 @@
         }
         catch (Exception ex)
         {
-            Notifications.Erreur($"L'enregistrement a échoué, rien n'a été écrit : {ex.Message}");
+            Notifications.Erreur(s?.EstEnregistre == true
+                ? $"Le devis est enregistré, mais la suite a échoué : {ex.Message}"
+                : $"L'enregistrement a échoué, rien n'a été écrit : {ex.Message}");
         }
         finally
         {

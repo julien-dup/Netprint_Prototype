@@ -14,7 +14,7 @@ namespace NetPrint.Modules.Ventes.Services;
 internal sealed class SaisieDevisService(
     ChargementDevisDb2 chargement, ReferentielsDevis referentiels,
     ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation, EnregistrementDevisDb2 enregistrement,
-    CreationDevisDb2 creation, IUtilisateurCourant utilisateur)
+    CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes)
 {
     // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; InvalidOperationException (message à
     // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,
@@ -63,6 +63,13 @@ internal sealed class SaisieDevisService(
         // Lot S5b : la réactualisation modifie le devis lui-même : verrou comme la modification
         string? detenteur = enCommande || mode is not (ModeSaisie.Modifier or ModeSaisie.Reactualisation)
             ? "" : await enregistrement.PoserVerrouAsync(u.Societe, cle, u.Profil, ct);
+        // PRTLCK est posé par profil : un 2e onglet du même profil le trouverait « déjà détenu ». Une seule saisie ouverte
+        // dans l'application détient le verrou ; les autres simulent (la fermeture de l'une ne libère pas celui de l'autre).
+        // Limites : après une coupure du navigateur, la saisie perdue garde le verrou jusqu'à la fin de son circuit
+        // (quelques minutes) ; le registre est propre à une instance de l'application
+        var jeton = new object();
+        var cleVerrou = EnregistrementDevisDb2.CleVerrou(u.Societe, cle);
+        if (detenteur is null && !saisiesOuvertes.Prendre(cleVerrou, jeton)) detenteur = $"{u.Profil.Trim()} (vous, dans une autre fenêtre)";
         try
         {
             var empreinte = await enregistrement.LireEmpreinteAsync(u.Societe, cle, ct);
@@ -73,7 +80,11 @@ internal sealed class SaisieDevisService(
                 ? await Task.Run(() => chargement.InitialesProfil(u.Profil), ct) : null;
             if (charge is null)
             {
-                if (detenteur is null) await enregistrement.LibererVerrouAsync(u.Societe, cle, u.Profil, ct);
+                if (detenteur is null)
+                {
+                    await enregistrement.LibererVerrouAsync(u.Societe, cle, u.Profil, ct);
+                    saisiesOuvertes.Rendre(cleVerrou, jeton);
+                }
                 return null;
             }
             var estClient = e.Rcli != 0;
@@ -116,7 +127,7 @@ internal sealed class SaisieDevisService(
             var session = new SessionSaisieDevis(cle, entete, charge, referentiel, mode, fabricantProfil, impose, cible, autreTiers)
             {
                 Societe = u.Societe, Profil = u.Profil, Empreinte = empreinte,
-                VerrouDetenu = detenteur is null, DetenteurVerrou = detenteur is "" ? null : detenteur,
+                VerrouDetenu = detenteur is null, DetenteurVerrou = detenteur is "" ? null : detenteur, JetonVerrou = jeton,
                 VersionPrevue = versionPrevue, HypothesePrevue = hypothesePrevue,
                 Prospect = cible is not null ? cible.Prospect : estClient ? 0 : e.Rprosp,
                 TiersCreation = tiersCopie, EvenementsDossier = evenements,
@@ -143,7 +154,11 @@ internal sealed class SaisieDevisService(
         }
         catch
         {
-            if (detenteur is null) await enregistrement.LibererVerrouAsync(u.Societe, cle, u.Profil, CancellationToken.None);
+            if (detenteur is null)
+            {
+                try { await enregistrement.LibererVerrouAsync(u.Societe, cle, u.Profil, CancellationToken.None); }
+                finally { saisiesOuvertes.Rendre(cleVerrou, jeton); }
+            }
             throw;
         }
     }
@@ -244,8 +259,15 @@ internal sealed class SaisieDevisService(
     public async Task LibererAsync(SessionSaisieDevis s)
     {
         if (!s.VerrouDetenu) return;
+        // La ligne PRTLCK d'abord, la place dans le registre ensuite (un autre onglet ne reprend qu'un verrou libéré)
+        try { await enregistrement.LibererVerrouAsync(s.Societe, s.Cle, s.Profil, CancellationToken.None); }
+        finally { RendreVerrou(s); }
+    }
+
+    private void RendreVerrou(SessionSaisieDevis s)
+    {
         s.VerrouDetenu = false;
-        await enregistrement.LibererVerrouAsync(s.Societe, s.Cle, s.Profil, CancellationToken.None);
+        saisiesOuvertes.Rendre(EnregistrementDevisDb2.CleVerrou(s.Societe, s.Cle), s.JetonVerrou);
     }
 
     // F5 de la fenêtre F14 (lot S5d) : coefficients DEV042 de la catégorie du devis, sinon « ** »
@@ -293,11 +315,11 @@ internal sealed class SaisieDevisService(
         switch (issue)
         {
             case IssueEnregistrement.Enregistre:
-                s.VerrouDetenu = false;      // libéré par l'enregistrement
+                if (s.VerrouDetenu) RendreVerrou(s);      // PRTLCK libéré par l'enregistrement
                 s.EstEnregistre = true;
                 return null;
             case IssueEnregistrement.VerrouPerdu:
-                s.VerrouDetenu = false;
+                if (s.VerrouDetenu) RendreVerrou(s);
                 return "Le verrou de saisie a été perdu (supprimé ou repris par un autre poste) : rien n'a été enregistré.";
             case IssueEnregistrement.ModifieAilleurs:
                 return "Le devis a été modifié par ailleurs (DEV100 ou un autre poste) depuis l'ouverture de la saisie : rien n'a été enregistré. Rouvrez le devis.";
@@ -329,6 +351,12 @@ internal sealed class SaisieDevisService(
                 }
             }
             catch (InvalidOperationException ex) { erreurHypothese = ex.Message; }
+            catch (System.Data.Odbc.OdbcException ex)
+            {
+                // Le devis source est déjà enregistré : base indisponible, les hypothèses restantes ne sont pas tentées
+                resultats.Add(new ResultatHypotheseAuto(h.Quantite, creee, ex.Message));
+                break;
+            }
             resultats.Add(new ResultatHypotheseAuto(h.Quantite, creee, erreurHypothese));
         }
         return resultats;
@@ -597,6 +625,7 @@ internal sealed class SessionSaisieDevis
     public int? RepresentantImpose { get; }
     public bool VerrouDetenu { get; internal set; }
     public string? DetenteurVerrou { get; init; }
+    internal object? JetonVerrou { get; init; }   // saisie qui détient le verrou dans l'application (SaisiesDevisOuvertes)
     public bool EstEnregistre { get; internal set; }
     public bool EnCommande { get; init; }
     public bool SansLivraison { get; init; }
