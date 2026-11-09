@@ -268,8 +268,25 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         var prixFixe = v.PrixFixe;
         var prixProportionnel = v.PrixProportionnel;
 
-        void LireTableau(TableauCalcul t) => TableauxMachine.Lire(t, t.Special ? 0 : Critere(t.critereX, elmt, rubc),
-            Critere(t.critereY, elmt, rubc), v, CadencesFigees);
+        void LireTableau(TableauCalcul t)
+        {
+            var x = t.Special ? 0 : Critere(t.critereX, elmt, rubc);
+            var y = Critere(t.critereY, elmt, rubc);
+            // Ligne forcée (TNMDIF = '*') : tableau relu seulement si un de ses critères a changé depuis l'ouverture (critères
+            // mémorisés au premier calcul, fait à l'ouverture du devis) ; comme TABMAC, tableau par tableau, et sans retour à la
+            // valeur forcée si le critère revient à sa valeur d'origine. Réponses et précalculs : non concernés ici
+            if (ligne.Forcee)
+            {
+                var cle = $"{t.reference}|{t.regle?.Id}|{t.Sequence}";
+                if (!ligne.CriteresTableaux.TryGetValue(cle, out var initiaux))
+                {
+                    ligne.CriteresTableaux[cle] = (x, y);
+                    return;
+                }
+                if (initiaux == (x, y)) return;
+            }
+            TableauxMachine.Lire(t, x, y, v, CadencesFigees);
+        }
         var tableaux = referentiel.TableauxCalculDe(regle, reference);
         if (tableaux.Count > 0)
             foreach (var t in tableaux) LireTableau(t);

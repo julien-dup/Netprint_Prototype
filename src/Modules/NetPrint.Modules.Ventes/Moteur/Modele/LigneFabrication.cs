@@ -84,6 +84,11 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public virtual String GetTypeLigne() { return String.Empty; }
         public virtual bool AvecGacheVariable() {return false;}
 
+        // DDMDIF = '*' (TNMDIF de DEV100) : ligne modifiée à la main. Ses tableaux ne sont relus que si un critère a changé
+        // depuis l'ouverture du devis (indicateurs 34 / 35 de TABMAC) : critères mémorisés au premier calcul, par tableau
+        public bool Forcee { get; set; }
+        public Dictionary<string, (decimal Abscisse, decimal Ordonnee)> CriteresTableaux { get; } = [];
+
         public virtual String CodeTri { get { return String.Empty; } }
 
         public virtual decimal Valeur { get { return 0.0M; } }
