@@ -437,6 +437,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     }
 
     // ---------- MachineRepository.LoadOperationsMachines ----------
+    // Revue du 09/11 : toutes les opérations actives (CALO de DEV100 lit C800L1, D000L1, D100L1 sans autre filtre) ; Devis2017
+    // ne gardait que les natures C, T, A, L et les opérations des modèles de rubriques : une ligne d'une autre nature
+    // (I à la société 11 : « Décalage préparation ») n'était pas calculée et comptait 0 € dans le prix
     // Seulement les opérations utilisées dans les modèles de rubriques (C50011) ou d'impression (C50021)
     private void ChargerOperationsMachines(OdbcConnection cnx, ReferentielDevis r)
     {
@@ -447,12 +450,10 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    B.SOTPMI, trim(B.SOCOMM), B.SOGACH, B.SOGACF, SOSEQF, A.RSMARG
             FROM {b}.c800f a
             JOIN {b}.d100f b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND SOTAG = ' '
-            JOIN {b}.d000f c ON b.rsoc = c.rsoc AND b.rope = c.rope AND onatop IN ('C', 'T', 'A', 'L') AND OTAG = ' '
+            JOIN {b}.d000f c ON b.rsoc = c.rsoc AND b.rope = c.rope AND OTAG = ' '
             WHERE a.rsoc = ? AND A.RSTAG = ' '
-              AND (b.rsect CONCAT digits(b.rope) IN (SELECT lcref FROM {b}.c50011 WHERE rsoc = ? AND lctypl = 'O')
-                   OR b.rsect CONCAT digits(b.rope) IN (SELECT liref FROM {b}.c50021 WHERE rsoc = ? AND litypl = 'O'))
             ORDER BY b.rsect, b.rope
-            """, r.Societe, r.Societe, r.Societe);
+            """, r.Societe);
         var liste = new List<OperationMachine>();
         var savSect = string.Empty;
         var section = new Section();
