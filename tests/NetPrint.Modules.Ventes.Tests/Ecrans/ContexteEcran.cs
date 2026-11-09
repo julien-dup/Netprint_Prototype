@@ -26,8 +26,10 @@ public abstract class ContexteEcran : BunitContext
     protected Dialogues Dialogues => Services.GetRequiredService<Dialogues>();
     protected Notifications Notifications => Services.GetRequiredService<Notifications>();
 
-    // Texte affiché, espaces insécables (séparateur des milliers en français) remplacés par des espaces simples
-    protected static string Texte(AngleSharp.Dom.IElement element) => element.TextContent.Replace('\u202F', ' ').Replace('\u00A0', ' ');
+    // Texte affiché tel qu'on le lit : blancs du HTML et espaces insécables (séparateur des milliers en français) réduits à un
+    // espace simple
+    protected static string Texte(AngleSharp.Dom.IElement element) =>
+        string.Join(' ', element.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     // Adresse courante, relative à la racine de l'application (« ventes/proformas/12 »)
     protected string Adresse

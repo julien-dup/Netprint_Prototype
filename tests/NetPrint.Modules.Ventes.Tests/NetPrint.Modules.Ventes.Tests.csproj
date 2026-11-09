@@ -13,6 +13,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <!-- Tests des écrans (Ecrans/) : composants affichés en mémoire, services simulés, sans base ni navigateur -->
     <PackageReference Include="bunit" />
+    <!-- Doublures des services aux grandes interfaces (commandes) -->
+    <PackageReference Include="NSubstitute" />
     <!-- Tests d'intégration DB2 : chaîne lue dans les user secrets de NetPrint.Web (ignorés si absente) -->
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />
