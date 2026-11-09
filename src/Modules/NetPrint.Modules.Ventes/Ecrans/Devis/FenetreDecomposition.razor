@@ -2,7 +2,8 @@
    Décomposition analytique et prix remis (ex-FEN_Decomposition), lot E — règles R15 à R24.
    Arbre du chiffrage (éléments, papier, matières, machines / sections / opérations, sous-traitance, transport) ;
    pour chaque ligne : PR, PV et PV unitaire recalculés à chaque saisie du prix remis ou de l'unité de vente,
-   puis la ventilation sur les chapitres de la légende (valeur + %). Une saisie sur une ligne de regroupement
+   puis la ventilation sur les 15 chapitres A à O (valeur + %), toujours affichés et saisissables (lot D1 : la
+   légende, facultative, ne sert qu'à nommer les chapitres et leurs valeurs). Une saisie sur une ligne de regroupement
    s'applique à toutes les lignes qu'elle contient.
    Valider : contrôle (R18), puis écriture en transaction (prix remis, unité, légende, ventilations).
    Impression de la décomposition et modèles de légende : livraison suivante.
@@ -61,7 +62,7 @@
                 }
                 @if (legende.Count == 0)
                 {
-                    <p class="aide">Ce devis n'a pas encore de légende : cliquez sur « Légende… » pour définir les chapitres de la décomposition.</p>
+                    <p class="aide">Ce devis n'a pas encore de légende : les chapitres A à O se saisissent tels quels ; « Légende… » permet de les nommer.</p>
                 }
                 <div class="zone-defilement zone-decomposition">
                     <table class="grille grille-complement grille-decomposition">
@@ -71,15 +72,15 @@
                                 <th rowspan="2" class="nombre col-montant col-pr">Prix de revient</th>
                                 <th rowspan="2" class="nombre col-montant col-pv">Prix de vente</th>
                                 <th rowspan="2" class="nombre col-montant col-pvu" title="@calcul.LibelleUnitaire">@calcul.LibelleUnitaire</th>
-                                @for (var i = 0; i < legende.Count; i++)
+                                @for (var i = 0; i < LimitesDecomposition.Chapitres; i++)
                                 {
                                     <th colspan="2" class="entete-chapitre-decomposition" title="@BulleChapitre(i)">
-                                        @LimitesDecomposition.Lettre(i) · @legende[i].Titre
+                                        @EnteteChapitre(i)
                                     </th>
                                 }
                             </tr>
                             <tr>
-                                @for (var i = 0; i < legende.Count; i++)
+                                @for (var i = 0; i < LimitesDecomposition.Chapitres; i++)
                                 {
                                     <th class="sous-entete-chapitre">Valeur</th>
                                     <th class="sous-entete-chapitre">%</th>
@@ -112,7 +113,7 @@
                                     <td class="nombre col-montant col-pr">@Affichage.Montant(m.PrixRevient)</td>
                                     <td class="nombre col-montant col-pv">@Affichage.Montant(m.PrixVente)</td>
                                     <td class="nombre col-montant col-pvu">@Affichage.Montant(m.PrixVenteUnitaire)</td>
-                                    @for (var i = 0; i < legende.Count; i++)
+                                    @for (var i = 0; i < LimitesDecomposition.Chapitres; i++)
                                     {
                                         var j = i;
                                         var valeur = Affiche(ligne, j, valeurs);
@@ -120,7 +121,7 @@
                                         var enErreur = erreur is { } e && e.IdLigne == ligne.Id && e.Chapitre == j;
                                         <td class="cellule-chapitre @(enErreur ? "en-erreur" : "")">
                                             <input class="saisie-chapitre @(valeur is null ? "mixte" : "")" inputmode="numeric" maxlength="2"
-                                                   list="@IdListe(j)" value="@valeur" placeholder="@(valeur is null ? "≠" : "")"
+                                                   list="@ListeDe(j)" value="@valeur" placeholder="@(valeur is null ? "≠" : "")"
                                                    title="@LibelleValeur(j, valeur)"
                                                    @onchange="ev => Changer(ligne, j, ev.Value, valeurs)" />
                                         </td>
@@ -326,11 +327,20 @@
     // ---------- Légende ----------
     private string IdListe(int chapitre) => $"legende-{idFenetre}-{chapitre}";
 
-    private string BulleChapitre(int i) =>
-        string.Join("\n", legende[i].Valeurs.Select((v, k) => $"{k + 1}. {v}").Prepend(legende[i].Titre));
+    // Lot D1 : les 15 chapitres sont toujours affichés ; un chapitre absent de la légende n'a que sa lettre
+    private bool Defini(int i) => i < legende.Count && legende[i].Titre.Trim() != "";
+
+    private string EnteteChapitre(int i) =>
+        Defini(i) ? $"{LimitesDecomposition.Lettre(i)} · {legende[i].Titre}" : LimitesDecomposition.Lettre(i);
+
+    private string? ListeDe(int i) => i < legende.Count && legende[i].Valeurs.Count > 0 ? IdListe(i) : null;
+
+    private string BulleChapitre(int i) => i < legende.Count
+        ? string.Join("\n", legende[i].Valeurs.Select((v, k) => $"{k + 1}. {v}").Prepend(legende[i].Titre))
+        : $"Chapitre {LimitesDecomposition.Lettre(i)} (non nommé dans la légende)";
 
     private string? LibelleValeur(int chapitre, string? valeur) =>
-        int.TryParse(valeur, out var v) && v >= 1 && v <= legende[chapitre].Valeurs.Count
+        chapitre < legende.Count && int.TryParse(valeur, out var v) && v >= 1 && v <= legende[chapitre].Valeurs.Count
             ? $"{v}. {legende[chapitre].Valeurs[v - 1]}"
             : null;
 
@@ -338,14 +348,16 @@
     {
         legendeOuverte = false;
         if (r is null) return;
-        // La ventilation suit son chapitre ; les chapitres supprimés (ou au-delà de la légende) sont remis à zéro
+        // La ventilation suit son chapitre ; celle d'un chapitre supprimé de la légende est remise à zéro.
+        // Lot D1 : les chapitres au-delà de l'ancienne légende (saisis sans légende) gardent leur lettre.
+        var ancien = legende.Count;
         foreach (var id in valeurs.Keys)
         {
             var v = new int[LimitesDecomposition.Chapitres];
             var p = new int[LimitesDecomposition.Chapitres];
             for (var j = 0; j < LimitesDecomposition.Chapitres; j++)
             {
-                var k = r.Correspondance[j];
+                var k = j < ancien ? r.Correspondance[j] : j;
                 if (k < 0) continue;
                 v[k] = valeurs[id][j];
                 p[k] = pourcents[id][j];

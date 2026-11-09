@@ -297,7 +297,9 @@ internal sealed class DecompositionDevisService(
 
     internal static ErreurDecomposition? ControlerVentilation(IReadOnlyList<ChapitreLegende> legende, IEnumerable<VentilationLigne> lignes)
     {
-        var n = Math.Min(legende.Count, Chapitres);
+        // ÉCART (lot D1, décision du 09/11/2026) : les 15 chapitres sont contrôlés, avec ou sans légende ; une valeur
+        // de 1 à 99 est acceptée même si la légende ne la nomme pas (la légende est facultative).
+        var n = Chapitres;
         foreach (var l in lignes)
         {
             if (l.Valeurs.Count != Chapitres || l.Pourcents.Count != Chapitres)
@@ -321,8 +323,6 @@ internal sealed class DecompositionDevisService(
                     return new ErreurDecomposition(l.Id, j, "La valeur doit être renseignée.");
                 if (valeur != 0)
                 {
-                    if (valeur > legende[j].Valeurs.Count)
-                        return new ErreurDecomposition(l.Id, j, "La valeur n'existe pas dans la légende.");
                     if (nombre > 1 && pourcent == 0)
                         return new ErreurDecomposition(l.Id, j, "Le pourcentage doit être renseigné.");
                 }
@@ -336,12 +336,16 @@ internal sealed class DecompositionDevisService(
         return null;
     }
 
+    internal static bool EstVide(ChapitreLegende c) =>
+        string.IsNullOrWhiteSpace(c.Titre) && c.Valeurs.All(string.IsNullOrWhiteSpace);
+
     // Légende (contrôle de FEN_Legendes + tailles des colonnes de D50007)
     internal static string? ControlerLegende(IReadOnlyList<ChapitreLegende> legende)
     {
         if (legende.Count > Chapitres) return $"La légende compte au plus {Chapitres} chapitres.";
         foreach (var c in legende)
         {
+            if (EstVide(c)) continue;   // lot D1 : chapitre intermédiaire non nommé (non écrit dans D50007)
             if (string.IsNullOrWhiteSpace(c.Titre)) return "La désignation doit être renseignée.";
             if (c.Valeurs.Count > LimitesDecomposition.Valeurs)
                 return $"Un chapitre compte au plus {LimitesDecomposition.Valeurs} valeurs.";
