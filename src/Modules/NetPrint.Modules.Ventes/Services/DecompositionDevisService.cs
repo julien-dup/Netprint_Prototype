@@ -292,14 +292,13 @@ internal sealed class DecompositionDevisService(
     // ------------------------------------------------------------------
     // Contrôle (procédure Controle) : R18
     // ------------------------------------------------------------------
-    public ErreurDecomposition? Controler(IReadOnlyList<ChapitreLegende> legende, IEnumerable<VentilationLigne> lignes) =>
-        ControlerVentilation(legende, lignes);
+    public ErreurDecomposition? Controler(IEnumerable<VentilationLigne> lignes) => ControlerVentilation(lignes);
 
-    internal static ErreurDecomposition? ControlerVentilation(IReadOnlyList<ChapitreLegende> legende, IEnumerable<VentilationLigne> lignes)
+    // Lot D1 : la légende ne limite plus la saisie (elle ne sert qu'à nommer les chapitres et leurs valeurs)
+    internal static ErreurDecomposition? ControlerVentilation(IEnumerable<VentilationLigne> lignes)
     {
         // ÉCART (lot D1, décision du 09/11/2026) : les 15 chapitres sont contrôlés, avec ou sans légende ; une valeur
         // de 1 à 99 est acceptée même si la légende ne la nomme pas (la légende est facultative).
-        var n = Chapitres;
         foreach (var l in lignes)
         {
             if (l.Valeurs.Count != Chapitres || l.Pourcents.Count != Chapitres)
@@ -313,9 +312,9 @@ internal sealed class DecompositionDevisService(
             }
 
             var nombre = 0;
-            for (var j = 0; j < n; j++) if (l.Valeurs[j] != 0) nombre++;
+            for (var j = 0; j < Chapitres; j++) if (l.Valeurs[j] != 0) nombre++;
             var cumul = 0;
-            for (var j = 0; j < n; j++)
+            for (var j = 0; j < Chapitres; j++)
             {
                 var valeur = l.Valeurs[j];
                 var pourcent = l.Pourcents[j];
@@ -336,16 +335,13 @@ internal sealed class DecompositionDevisService(
         return null;
     }
 
-    internal static bool EstVide(ChapitreLegende c) =>
-        string.IsNullOrWhiteSpace(c.Titre) && c.Valeurs.All(string.IsNullOrWhiteSpace);
-
     // Légende (contrôle de FEN_Legendes + tailles des colonnes de D50007)
     internal static string? ControlerLegende(IReadOnlyList<ChapitreLegende> legende)
     {
         if (legende.Count > Chapitres) return $"La légende compte au plus {Chapitres} chapitres.";
         foreach (var c in legende)
         {
-            if (EstVide(c)) continue;   // lot D1 : chapitre intermédiaire non nommé (non écrit dans D50007)
+            if (c.EstVide) continue;   // lot D1 : chapitre intermédiaire non nommé (non écrit dans D50007)
             if (string.IsNullOrWhiteSpace(c.Titre)) return "La désignation doit être renseignée.";
             if (c.Valeurs.Count > LimitesDecomposition.Valeurs)
                 return $"Un chapitre compte au plus {LimitesDecomposition.Valeurs} valeurs.";
@@ -373,7 +369,7 @@ internal sealed class DecompositionDevisService(
             .Select(c => new ChapitreLegende(c.Titre.Trim(), [.. c.Valeurs.Select(v => v.Trim())]))
             .ToList();
         if (ControlerLegende(legende) is { } erreurLegende) throw new RegleMetierException(erreurLegende);
-        if (ControlerVentilation(legende, saisie.Lignes) is { } erreur) throw new RegleMetierException(erreur.Message);
+        if (ControlerVentilation(saisie.Lignes) is { } erreur) throw new RegleMetierException(erreur.Message);
 
         var actuel = await donnees.LirePrixAsync(societe, cle, ct)
                      ?? throw new RegleMetierException("Le devis n'existe pas ou ne vous est pas accessible.");

@@ -224,7 +224,7 @@ internal sealed class DecompositionDevisDb2(IConfiguration config)
         for (var c = 0; c < ecriture.Legende.Count; c++)
         {
             var chapitre = ecriture.Legende[c];
-            if (string.IsNullOrWhiteSpace(chapitre.Titre) && chapitre.Valeurs.All(string.IsNullOrWhiteSpace)) continue;   // lot D1 : chapitre non nommé
+            if (chapitre.EstVide) continue;   // lot D1 : chapitre non nommé
             var lettre = LimitesDecomposition.Lettre(c);
             await InsererLegendeAsync(cnx, tx, devis, lettre, 0, chapitre.Titre, ct);
             for (var v = 0; v < chapitre.Valeurs.Count; v++)

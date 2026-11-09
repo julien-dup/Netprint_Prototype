@@ -333,14 +333,14 @@
     private string EnteteChapitre(int i) =>
         Defini(i) ? $"{LimitesDecomposition.Lettre(i)} · {legende[i].Titre}" : LimitesDecomposition.Lettre(i);
 
-    private string? ListeDe(int i) => i < legende.Count && legende[i].Valeurs.Count > 0 ? IdListe(i) : null;
+    private string? ListeDe(int i) => Defini(i) && legende[i].Valeurs.Count > 0 ? IdListe(i) : null;
 
-    private string BulleChapitre(int i) => i < legende.Count
+    private string BulleChapitre(int i) => Defini(i)
         ? string.Join("\n", legende[i].Valeurs.Select((v, k) => $"{k + 1}. {v}").Prepend(legende[i].Titre))
         : $"Chapitre {LimitesDecomposition.Lettre(i)} (non nommé dans la légende)";
 
     private string? LibelleValeur(int chapitre, string? valeur) =>
-        chapitre < legende.Count && int.TryParse(valeur, out var v) && v >= 1 && v <= legende[chapitre].Valeurs.Count
+        Defini(chapitre) && int.TryParse(valeur, out var v) && v >= 1 && v <= legende[chapitre].Valeurs.Count
             ? $"{v}. {legende[chapitre].Valeurs[v - 1]}"
             : null;
 
@@ -348,23 +348,7 @@
     {
         legendeOuverte = false;
         if (r is null) return;
-        // La ventilation suit son chapitre ; celle d'un chapitre supprimé de la légende est remise à zéro.
-        // Lot D1 : les chapitres au-delà de l'ancienne légende (saisis sans légende) gardent leur lettre.
-        var ancien = legende.Count;
-        foreach (var id in valeurs.Keys)
-        {
-            var v = new int[LimitesDecomposition.Chapitres];
-            var p = new int[LimitesDecomposition.Chapitres];
-            for (var j = 0; j < LimitesDecomposition.Chapitres; j++)
-            {
-                var k = j < ancien ? r.Correspondance[j] : j;
-                if (k < 0) continue;
-                v[k] = valeurs[id][j];
-                p[k] = pourcents[id][j];
-            }
-            valeurs[id] = v;
-            pourcents[id] = p;
-        }
+        // Lot D1 : un chapitre ne change jamais de lettre (même vidé), la ventilation des lignes reste donc en place
         legende = [.. r.Legende];
         modifie = true;
         message = null;
@@ -380,7 +364,7 @@
         var lignes = d.Lignes.Where(l => l.EstFeuille)
             .Select(l => new VentilationLigne(l.Id, l.Cible!, valeurs[l.Id], pourcents[l.Id]))
             .ToList();
-        if (Decomposition.Controler(legende, lignes) is { } e)
+        if (Decomposition.Controler(lignes) is { } e)
         {
             erreur = e;
             message = $"{parLigne[e.IdLigne].Libelle} : {e.Message}";
