@@ -134,7 +134,7 @@ public static class RecalculABlanc
         moteur.ValoriseDevis(devis);   // pied Devis2017 : ne sert plus qu'aux méthodes B et C, non encore portées
 
         var lignes = new List<EcartLigne>();
-        decimal valeurLignes = 0, matieres = 0, sousTraitance = 0, ateliers = 0, machine = 0, mainOeuvre = 0;
+        decimal valeurLignes = 0, valeurLignesDev100 = 0, matieres = 0, sousTraitance = 0, ateliers = 0, machine = 0, mainOeuvre = 0;
         foreach (var en in charge.Enregistre.Lignes)
         {
             bool calculee = resultats.TryGetValue((en.Element, en.Ligne), out var x);
@@ -145,6 +145,8 @@ public static class RecalculABlanc
                 : 0;
             // V(5), V(6), V(9) à V(18) de DEV100 : une sous-traitance n'est comptée que si son résultat est positif
             if (!(l is LigneFabricationSousTraitance && x.Res.Resultat <= 0)) valeurLignes += valeur;
+            // Valeurs enregistrées par DEV100, même règle (sous-traitance de résultat positif) : pour en déduire son papier
+            if (!(en.Type.Trim() == "S" && en.Resultat <= 0)) valeurLignesDev100 += en.Valeur;
             switch (l)
             {
                 case LigneFabricationMatiere: matieres += valeur; break;
@@ -204,7 +206,9 @@ public static class RecalculABlanc
         {
             new("PRA = port + papier + matières + sous-traitance + ateliers", "DEPRA", v.Pra, pra),
             new("   dont port (D50001, enregistré)", "V(29)", v.Port, v.Port, true),
-            new("   dont papier (SPPIED ; DEV100 déduit du PRA)", "V(4)", v.Pra - v.Port - valeurLignes, papier, true),
+            // DEV100 : PRA − port − valeurs des lignes enregistrées (avec les valeurs recalculées, un écart de ligne passait pour un
+            // écart de papier)
+            new("   dont papier (SPPIED ; DEV100 déduit du PRA)", "V(4)", v.Pra - v.Port - valeurLignesDev100, papier, true),
             new("Poids papier (tours × poids de la feuille)", "DEPOIP", v.PoidsPapier, poidsQuantite),
             new("Frais de manutention (poids acheté × taux)", "DEMFMA", v.FraisManutention, P(x => x.FraisManutention, devis.MontantFraisManutention), !porte),
             new("Frais administratifs", "DEMFA", v.FraisAdministratifs, P(x => x.FraisAdministratifs, 0), !porte),
