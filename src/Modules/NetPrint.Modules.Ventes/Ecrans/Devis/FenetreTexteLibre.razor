@@ -6,7 +6,7 @@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
 
-<div class="voile" @onclick="FermerAsync">
+<div class="voile">
     <div class="fenetre complement large saisie-texte-libre" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
          @onclick:stopPropagation="true" @onkeydown="Clavier">
         <div class="titre-fenetre">📝 Texte libre · @Titre</div>

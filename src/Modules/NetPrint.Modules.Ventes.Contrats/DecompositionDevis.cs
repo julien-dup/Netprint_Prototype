@@ -100,7 +100,8 @@ public sealed record DecompositionDevis(
     IReadOnlyList<UniteVente> Unites,     // AA00083 « UV »
     IReadOnlyList<ChapitreLegende> Legende,
     IReadOnlyList<LigneDecomposition> Lignes,
-    ParametresDecomposition Parametres);
+    ParametresDecomposition Parametres,
+    string Empreinte = "");               // état du devis à la lecture (lignes, prix, ventilation) : à renvoyer à la validation
 
 public sealed record MontantsDecomposition(decimal PrixRevient, decimal PrixVente, decimal PrixVenteUnitaire);
 
@@ -124,7 +125,8 @@ public sealed record SaisieDecomposition(
     IReadOnlyList<ChapitreLegende> Legende,
     IReadOnlyList<VentilationLigne> Lignes,
     decimal PrixRemisLu,                  // valeurs lues à l'ouverture : refus si le devis a changé entre-temps
-    string UniteLue);
+    string UniteLue,
+    string EmpreinteLue);                 // DecompositionDevis.Empreinte (obligatoire : contrôle « modifié par ailleurs »)
 
 // Prix du devis après enregistrement (mise à jour de la liste des devis)
 public sealed record PrixDevis(decimal PvMini, decimal PvConseille, decimal PvRemis);

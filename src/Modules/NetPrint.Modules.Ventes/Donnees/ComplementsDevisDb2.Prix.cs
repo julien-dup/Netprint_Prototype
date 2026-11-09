@@ -1,3 +1,5 @@
+using System.Data.Odbc;
+using System.Globalization;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Socle.Donnees;
 
@@ -106,26 +108,58 @@ internal sealed partial class ComplementsDevisDb2
     // + hypothèse + type de coût + « 000000 ». DEV100NAV produit /home/pdf/temp/Devis<soc><devis><vers><hypo>.pdf,
     // que l'on relit par SQL (plus de partage réseau \\<host>\home\pdf\temp sur le poste).
     // La clé doit avoir été contrôlée par l'appelant (chiffres, type de coût C ou T) : elle entre dans une commande.
+    // Revue du 09/11 : le nom du fichier ne contient pas le type de coût (un même n° existe en C et en T) : une seule
+    // production à la fois par fichier dans l'application, et seul un fichier écrit après l'appel est relu.
+    // Verrous répartis par fichier (nombre fixe : pas d'accumulation) ; propres à l'application (le WinDev n'y est pas soumis)
+    private static readonly SemaphoreSlim[] productions = [.. Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1))];
+
     public async Task<byte[]?> EditerRecapitulatifAsync(int societe, CleDevis cle, CancellationToken ct)
     {
         var parametre = $"{societe:0000}{cle.Numero:00000}{cle.Version}{cle.Hypothese}{cle.TypeCout}000000";
         var commande = $"CALL PGM({BibPgm}/DEV100NAV) PARM('{parametre}')";
         var chemin = $"/home/pdf/temp/Devis{societe:0000}{cle.Numero:00000}{cle.Version}{cle.Hypothese}.pdf";
 
-        await using (var cnx = await OuvrirAsync(ct))
-        await using (var cmd = Commande(cnx, "CALL QSYS2.QCMDEXC(?)", commande))
+        var verrou = productions[(int)((uint)StringComparer.Ordinal.GetHashCode(chemin) % (uint)productions.Length)];
+        await verrou.WaitAsync(ct);
+        try
         {
-            cmd.CommandTimeout = 120;
-            await cmd.ExecuteNonQueryAsync(ct);
-        }
+            DateTime debut;
+            await using (var cnx = await OuvrirAsync(ct))
+            {
+                await using (var cmd = Commande(cnx, "SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1"))
+                    debut = Convert.ToDateTime(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+                // L'IFS date les fichiers à la seconde : début ramené à la seconde
+                debut = debut.AddTicks(-(debut.Ticks % TimeSpan.TicksPerSecond));
+                await using (var cmd = Commande(cnx, "CALL QSYS2.QCMDEXC(?)", commande))
+                {
+                    cmd.CommandTimeout = 120;
+                    await cmd.ExecuteNonQueryAsync(ct);
+                }
+            }
 
-        // Le PDF est normalement prêt au retour de la commande ; on laisse quelques secondes au cas où
-        for (var essai = 0; essai < 20; essai++)
-        {
-            if (await LireFichierIfsAsync(chemin, ct) is { } pdf) return pdf;
-            await Task.Delay(500, ct);
+            // Le PDF est normalement prêt au retour de la commande ; on laisse quelques secondes au cas où
+            for (var essai = 0; essai < 20; essai++)
+            {
+                if (await EcritDepuisAsync(chemin, debut, ct) && await LireFichierIfsAsync(chemin, ct) is { } pdf) return pdf;
+                await Task.Delay(500, ct);
+            }
+            return null;
         }
-        return null;
+        finally
+        {
+            verrou.Release();
+        }
+    }
+
+    // Fichier de l'IFS modifié depuis « debut » (horloge de l'IBM i) : pas l'ancien fichier d'une production précédente
+    private async Task<bool> EcritDepuisAsync(string chemin, DateTime debut, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx,
+            "SELECT DATA_CHANGE_TIMESTAMP FROM TABLE(QSYS2.IFS_OBJECT_STATISTICS(START_PATH_NAME => ?, SUBTREE_DIRECTORIES => 'NO'))", chemin);
+        cmd.CommandTimeout = 0;
+        try { return await cmd.ExecuteScalarAsync(ct) is DateTime modifie && modifie >= debut; }
+        catch (OdbcException) { return false; }   // fichier absent
     }
 
     // Lecture d'un fichier de l'IFS par SQL (QSYS2.IFS_READ_BINARY) ; null si le fichier n'existe pas (encore)

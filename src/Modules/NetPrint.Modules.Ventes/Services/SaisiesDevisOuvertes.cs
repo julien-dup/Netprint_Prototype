@@ -11,6 +11,8 @@ internal sealed class SaisiesDevisOuvertes
 
     public bool Prendre(string cleVerrou, object jeton) => detentrices.TryAdd(cleVerrou, jeton);
 
+    public bool Ouverte(string cleVerrou) => detentrices.ContainsKey(cleVerrou);
+
     public void Rendre(string cleVerrou, object? jeton)
     {
         if (jeton is not null) detentrices.TryRemove(new KeyValuePair<string, object>(cleVerrou, jeton));

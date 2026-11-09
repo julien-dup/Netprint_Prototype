@@ -146,6 +146,7 @@ public static class PapierMachineDevis
         if (r.SousSortes.All(x => x.sorte.code != sorte)) return (null, $"Sorte de papier {sorte} inexistante (990)");
         if (r.GetSousSorte(sorte, sousSorte) is null) return (null, $"Sous-sorte {sorte} / {sousSorte} inexistante (1424)");
         if (grammage <= 0) return (null, "Grammage obligatoire (36)");
+        if (grammage > 9999) return (null, "Grammage trop grand (4 chiffres, DDGRAM)");
         // Lot S3c-7 : laize nulle = papier à rechercher par l'imposition (code 0, feuille ; SPRCPA)
         var aRechercher = laize <= 0;
         var nouveau = actuel.SansPrix() with

@@ -18,7 +18,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class DecompositionDevisService(
     DecompositionDevisDb2 donnees, ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation,
-    IUtilisateurCourant utilisateur) : IDecompositionDevis
+    EnregistrementDevisDb2 enregistrement, SaisiesDevisOuvertes saisiesOuvertes, IUtilisateurCourant utilisateur) : IDecompositionDevis
 {
     private const int LeTout = LimitesDecomposition.TnumLeTout;
     private const int Chapitres = LimitesDecomposition.Chapitres;
@@ -35,6 +35,8 @@ internal sealed class DecompositionDevisService(
     {
         var (societe, entete) = await EnteteAsync(cle, ct);
         if (entete is null) return null;
+        // Empreinte AVANT la lecture : une modification faite entre les deux sera détectée à la validation
+        var empreinte = await donnees.LireEmpreinteAsync(societe, cle, ct);
         var d = await donnees.LireAsync(societe, cle, ct);
         if (d is null) return null;
 
@@ -51,7 +53,7 @@ internal sealed class DecompositionDevisService(
             FgPapier: fg[0], FgMainOeuvre: fg[1], FgMachine: fg[2], FgSousTraitance: fg[3], FgMatiere: fg[4]);
 
         return new DecompositionDevis(entete, d.Entete.PrixRemis, d.Entete.Unite, unites,
-            ConstruireLegende(d.Legende), ConstruireArbre(d), parametres);
+            ConstruireLegende(d.Legende), ConstruireArbre(d), parametres, empreinte);
     }
 
     // D50007 : ligne 0 = titre du chapitre, lignes 1 à 99 = valeurs. La lettre donne la position du chapitre.
@@ -371,6 +373,15 @@ internal sealed class DecompositionDevisService(
         if (ControlerLegende(legende) is { } erreurLegende) throw new RegleMetierException(erreurLegende);
         if (ControlerVentilation(saisie.Lignes) is { } erreur) throw new RegleMetierException(erreur.Message);
 
+        // Devis en saisie web (PRTLCK ; DEV100 en 5250 ne le pose pas : l'empreinte le détecte) : son enregistrement
+        // échouerait ensuite. Le verrou du même profil sans saisie ouverte dans l'application est un reste d'une saisie
+        // interrompue : il ne bloque pas.
+        if (string.IsNullOrEmpty(saisie.EmpreinteLue)) throw new RegleMetierException(MessageConflit);
+        var u = await utilisateur.ExigerAsync();
+        if (await enregistrement.DetenteurVerrouAsync(societe, cle, ct) is { } detenteur
+            && (detenteur != u.Profil.Trim().ToUpperInvariant() || saisiesOuvertes.Ouverte(EnregistrementDevisDb2.CleVerrou(societe, cle))))
+            throw new RegleMetierException($"Le devis est en cours de modification par {detenteur} : terminez cette saisie avant d'enregistrer la décomposition.");
+
         var actuel = await donnees.LirePrixAsync(societe, cle, ct)
                      ?? throw new RegleMetierException("Le devis n'existe pas ou ne vous est pas accessible.");
         if (actuel.Depvr != saisie.PrixRemisLu || actuel.Deunit != saisie.UniteLue.Trim())
@@ -388,7 +399,7 @@ internal sealed class DecompositionDevisService(
             throw new RegleMetierException("Les prix mini et conseillés convertis dans cette unité de vente sont trop grands.");
 
         var ecriture = new EcritureDecomposition(prixRemis, unite.Code, pvMini, pvMiniMillePlus, pvConseille,
-            pvConseilleMillePlus, actuel, legende, saisie.Lignes);
+            pvConseilleMillePlus, actuel, legende, saisie.Lignes, saisie.EmpreinteLue);
         if (!await donnees.EnregistrerAsync(societe, cle, ecriture, ct)) throw new RegleMetierException(MessageConflit);
 
         return new PrixDevis(pvMini, pvConseille, prixRemis);
