@@ -377,6 +377,7 @@
     {
         if (!await Dialogues.ConfirmerAsync($"Supprimer le pré-BL {Numero} ?\nSon n° de BL n'est pas réutilisé.", "Suppression", "Supprimer")) return;
         occupe = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             await Saisie.SupprimerAsync(Numero);

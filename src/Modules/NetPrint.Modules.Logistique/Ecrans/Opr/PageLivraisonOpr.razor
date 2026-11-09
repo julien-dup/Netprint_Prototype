@@ -173,6 +173,7 @@
         if (!await Dialogues.ConfirmerAsync($"Générer les BL de l'OPR {Numero} ({situation.LibelleMode}) ?\nLes palettes conditionnées sortent du stock.",
                 "Génération des BL", "Générer")) return;
         occupe = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             var r = await Livraison.GenererBlAsync(new GenerationBlOpr(Numero, date, port == "E" ? 0 : transporteur, port, modeLivraison, observations, incoterm));

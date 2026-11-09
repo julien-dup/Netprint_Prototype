@@ -122,6 +122,7 @@
     {
         if (!await Dialogues.ConfirmerAsync("Confirmez-vous la suppression de cet échec ?", "Échec du devis", "Supprimer")) return;
         enCours = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             await Complements.SupprimerEchecAsync(Cle);

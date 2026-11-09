@@ -125,6 +125,7 @@
         if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de {libelle} ?", "Tarif quantités", "Supprimer")) return;
         var (g, numero) = (generation, Numero);
         action = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             try { await Produits.SupprimerTarifAsync(numero, t.Cle); }

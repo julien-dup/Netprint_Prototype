@@ -1432,6 +1432,7 @@
             + (auto.Count > 0 ? $" Puis {auto.Count} hypothèse(s) automatique(s) : quantités {string.Join(", ", auto.Select(x => x.Quantite.ToString("N0")))}." : "");
         if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", ModificationEnPlace ? "Enregistrer" : "Créer")) return;
         enregistrement = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             var erreurEnregistrement = await Saisie.EnregistrerAsync(s);

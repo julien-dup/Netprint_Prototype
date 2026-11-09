@@ -139,7 +139,7 @@
         }
         else
         {
-            <strong>@r.Lignes.Count.ToString("N0")</strong><span> articles</span>
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> article@(r.Lignes.Count > 1 ? "s" : "")</span>
             @if (r.Tronque)
             {
                 <span class="avertissement"> (seuls les @LimitesRecherche.Maximum.ToString("N0") premiers sont chargés : affinez la recherche)</span>

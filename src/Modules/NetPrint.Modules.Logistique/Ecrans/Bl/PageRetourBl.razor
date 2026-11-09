@@ -196,6 +196,7 @@
         if (!await Dialogues.ConfirmerAsync($"Enregistrer le retour de {Total:#,##0} sur le BL {NumeroBl} ?\nLa marchandise rentre en stock.",
                 "Retour de marchandises", "Enregistrer")) return;
         occupe = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
             var numero = await Retours.EnregistrerAsync(new SaisieRetour(NumeroBl, date, transporteur, colis, poids, motif, facturable, facturationAuto,
