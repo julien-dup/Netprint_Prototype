@@ -122,7 +122,7 @@ public static class CalculDevis
             r5 += p.PoidsSansGache;            // R(5) : poids pour le port
             r6 += T(quantites[e].Ptfo, 3);     // R(6) (9,3) : poids format ouvert (méthode de poids 1)
             if (p.Compte) { papier += p.ValeurAchetee; papierM += p.ValeurMillePlus; }
-            if (p.Provenance is not ("C" or "S")) { papierFg += p.ValeurAchetee; papierFgM += p.ValeurMillePlus; }
+            if (CalculDev100.BaseFraisGenerauxPapier(p.Provenance, devis.typeProduit)) { papierFg += p.ValeurAchetee; papierFgM += p.ValeurMillePlus; }
             poidsAchete += p.PoidsAchete;
             poidsAcheteM += p.PoidsMillePlus;
         }

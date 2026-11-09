@@ -120,13 +120,13 @@
                                         var pourcent = Affiche(ligne, j, pourcents);
                                         var enErreur = erreur is { } e && e.IdLigne == ligne.Id && e.Chapitre == j;
                                         <td class="cellule-chapitre @(enErreur ? "en-erreur" : "")">
-                                            <input class="saisie-chapitre @(valeur is null ? "mixte" : "")" inputmode="numeric" maxlength="2"
+                                            <input @key="CleCase(ligne.Id, j, false)" class="saisie-chapitre @(valeur is null ? "mixte" : "")" inputmode="numeric" maxlength="2"
                                                    list="@ListeDe(j)" value="@valeur" placeholder="@(valeur is null ? "≠" : "")"
                                                    title="@LibelleValeur(j, valeur)"
                                                    @onchange="ev => Changer(ligne, j, ev.Value, valeurs)" />
                                         </td>
                                         <td class="cellule-chapitre @(enErreur ? "en-erreur" : "")">
-                                            <input class="saisie-chapitre @(pourcent is null ? "mixte" : "")" inputmode="numeric" maxlength="2"
+                                            <input @key="CleCase(ligne.Id, j, true)" class="saisie-chapitre @(pourcent is null ? "mixte" : "")" inputmode="numeric" maxlength="2"
                                                    value="@pourcent" placeholder="@(pourcent is null ? "≠" : "")"
                                                    @onchange="ev => Changer(ligne, j, ev.Value, pourcents)" />
                                         </td>
@@ -150,7 +150,7 @@
         <div class="pied-fenetre">
             <span class="aide">Une valeur saisie sur une ligne de regroupement s'applique à toutes les lignes qu'elle contient.</span>
             <span class="espace"></span>
-            <button type="button" @onclick="AnnulerAsync">Annuler</button>
+            <button type="button" disabled="@enCours" @onclick="AnnulerAsync">Annuler</button>
             <button type="button" class="bouton-principal" disabled="@(d is null || enCours)" @onclick="ValiderAsync">Valider</button>
         </div>
     </div>
@@ -170,6 +170,10 @@
     private CalculDecomposition? calcul;
     private bool chargement = true;
     private bool enCours;
+    // Dernière saisie refusée : seule sa case est recréée (clé), les autres gardent le focus
+    private (int Ligne, int Chapitre, bool Pourcent, int N) refus;
+    private int CleCase(int ligne, int chapitre, bool pourcent) =>
+        refus.Ligne == ligne && refus.Chapitre == chapitre && refus.Pourcent == pourcent ? refus.N : 0;
     private bool modifie;
     private bool legendeOuverte;
     private string? message;
@@ -315,7 +319,10 @@
         if (texte == "") nombre = 0;
         else if (!int.TryParse(texte, out nombre) || nombre < 0 || nombre > 99)
         {
+            // Saisie refusée : les cases sont recréées et réaffichent la valeur gardée (sinon le texte refusé restait
+            // affiché et c'est l'ancienne valeur qui était enregistrée)
             message = "Saisissez un nombre de 1 à 99.";
+            refus = (l.Id, j, ReferenceEquals(cible, pourcents), refus.N + 1);
             return;
         }
         foreach (var f in Feuilles(l)) cible[f][j] = nombre;
@@ -376,7 +383,7 @@
         try
         {
             var resultat = await Decomposition.ValiderAsync(Cle,
-                new SaisieDecomposition(prix, unite, legende, lignes, d.PrixRemis, d.Unite));
+                new SaisieDecomposition(prix, unite, legende, lignes, d.PrixRemis, d.Unite, d.Empreinte));
             Notifications.Succes($"Décomposition du devis {Cle.Libelle} enregistrée.");
             await OnFermer.InvokeAsync(resultat);
         }
@@ -396,8 +403,11 @@
 
     private async Task AnnulerAsync()
     {
+        // Pas d'abandon pendant l'enregistrement : il irait jusqu'au bout et la fenêtre se dirait abandonnée
+        if (enCours) return;
         if (modifie && !await Dialogues.ConfirmerAsync("Abandonner les modifications de la décomposition ?",
                 "Décomposition analytique", "Abandonner")) return;
+        if (enCours) return;
         await OnFermer.InvokeAsync(null);
     }
 

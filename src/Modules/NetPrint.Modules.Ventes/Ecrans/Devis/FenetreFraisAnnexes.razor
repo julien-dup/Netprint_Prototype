@@ -10,7 +10,7 @@
 @using System.Globalization
 @using NetPrint.Modules.Ventes.Moteur
 
-<div class="voile" @onclick="FermerAsync">
+<div class="voile">
     <div class="fenetre complement large saisie-frais-annexes" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
          @onclick:stopPropagation="true" @onkeydown="Clavier">
         <div class="titre-fenetre">💶 Frais annexes</div>
@@ -31,7 +31,7 @@
                                 <button class="bouton-icone" title="Rechercher un article (F4)" @onclick="() => OuvrirRecherche(lf)">🔍</button>
                             </td>
                             <td><input class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = (int)Math.Truncate(Nombre(ev.Value))" /></td>
+                            <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = Entier(ev.Value)" /></td>
                             <td><input type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
                             <td><input type="number" class="nombre" step="0.01" value="@Saisie(lf.Marge)" @onchange="ev => lf.Marge = Nombre(ev.Value)" /></td>
                             <td class="nombre">@FraisAnnexesDevis.PrixVente(lf.Quantite, lf.PrixUnitaire, lf.Marge).ToString("N2")</td>
@@ -178,7 +178,12 @@
         validation = true;
         try
         {
-            erreur = await OnValider(lignes);
+            try { erreur = await OnValider(lignes); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Lecture des articles (SPF010) impossible : la fenêtre reste ouverte, la saisie est gardée
+                erreur = $"Validation impossible : {ex.Message}";
+            }
             if (erreur is null) await FermerAsync();
         }
         finally
@@ -260,6 +265,9 @@
 
     private static decimal Nombre(object? valeur) =>
         decimal.TryParse(Texte(valeur), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    // Nombre entier borné (un nombre trop grand est refusé par le contrôle, au lieu de couper la session)
+    private static int Entier(object? valeur) => (int)Math.Clamp(Math.Truncate(Nombre(valeur)), int.MinValue, int.MaxValue);
 
     private static string Saisie(decimal v) => v == 0 ? string.Empty : v.ToString(CultureInfo.InvariantCulture);
 }

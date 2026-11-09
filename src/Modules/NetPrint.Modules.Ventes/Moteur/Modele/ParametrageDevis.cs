@@ -62,6 +62,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public String MethodeImposition { get; set; }
 
         public bool CalculGacheAutomatique { get; set; }
+        // TPFGPA : frais généraux aussi sur le papier fourni par le client (provenance C) ; 'N' = non (DEV100)
+        public bool FraisGenerauxPapierClient { get; set; } = true;
         public bool GacheMillePlus { get; set; }
         public bool FraisFixesMultiplies { get; set; }
         public bool SaisieEpaisseur { get; set; }

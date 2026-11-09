@@ -7,7 +7,7 @@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
 
-<div class="voile" @onclick="FermerAsync">
+<div class="voile">
     <div class="fenetre complement large fenetre-papier" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
          @onclick:stopPropagation="true" @onkeydown="Clavier">
         <div class="titre-fenetre">📄 Papier de l'élément @Element.Id · @((Element.Designation ?? "").Trim())</div>
@@ -246,5 +246,6 @@
         decimal.TryParse(Convert.ToString(valeur, System.Globalization.CultureInfo.InvariantCulture),
             System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
 
-    private static int Entier(object? valeur) => (int)Math.Truncate(Decimal(valeur));
+    // Borné : un nombre trop grand est refusé par le contrôle, au lieu de couper la session
+    private static int Entier(object? valeur) => (int)Math.Clamp(Math.Truncate(Decimal(valeur)), int.MinValue, int.MaxValue);
 }

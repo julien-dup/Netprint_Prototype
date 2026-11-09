@@ -181,7 +181,7 @@ public static class RecalculABlanc
             var p = CalculDev100.Papier(e, quantites[e.Id], charge.PerteBobine);
             if (p is null) continue;
             if (p.Compte) papier += p.ValeurAchetee;
-            if (p.Provenance is not ("C" or "S")) papierFg += p.ValeurAchetee;   // V(3) : base des frais généraux papier
+            if (CalculDev100.BaseFraisGenerauxPapier(p.Provenance, devis.typeProduit)) papierFg += p.ValeurAchetee;   // V(3) : base des frais généraux papier
             poidsAchete += p.PoidsAchete;                                          // R(4) : base de la manutention
             details.Add(FormattableString.Invariant(
                 $"papier élément {e.Id} : {e.FeuilleOuBobine?.Trim()} cond. {e.support?.ConditionnePar} unité {e.support?.UniteAchat?.Trim()} prix {e.support?.PrixAchat} provenance {p.Provenance} stocké {e.PapierStocke} ; poids sans gâche {p.PoidsSansGache} avec gâche {p.PoidsAvecGache} acheté {p.PoidsAchete} ; valeur utilisée {p.ValeurUtilisee} achetée {p.ValeurAchetee}"));

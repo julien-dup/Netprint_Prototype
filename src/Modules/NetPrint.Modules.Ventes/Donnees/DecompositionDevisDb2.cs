@@ -1,6 +1,9 @@
 using System.Data;
 using System.Data.Common;
 using System.Data.Odbc;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Socle.Donnees;
@@ -12,7 +15,7 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // Requêtes reprises du WinDev (branche C:\Mes Projets\ConsultationDevis), en SQL paramétré.
 // Écritures dans une transaction : D5000F, D50007, D60001, D60002 et D50001 sont journalisés (vérifié le 30/10/2026).
 // =====================================================================
-internal sealed class DecompositionDevisDb2(IConfiguration config)
+internal sealed class DecompositionDevisDb2(IConfiguration config, EnregistrementDevisDb2 enregistrement)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -194,6 +197,42 @@ internal sealed class DecompositionDevisDb2(IConfiguration config)
     }
 
     // ------------------------------------------------------------------
+    // Empreinte : celle de la saisie (en-tête, éléments, lignes, livraisons…) et la ventilation (DDD, DDE, DDT) et la
+    // légende (D50007), que la saisie ne couvre pas
+    // ------------------------------------------------------------------
+    public async Task<string> LireEmpreinteAsync(int societe, CleDevis cle, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await EmpreinteAsync(cnx, null, societe, cle, ct);
+    }
+
+    private async Task<string> EmpreinteAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis cle, CancellationToken ct)
+    {
+        var b = Bib;
+        var devis = CleSql(societe, cle);
+        var texte = new StringBuilder(await enregistrement.EmpreinteAsync(cnx, tx, societe, cle, ct)).Append('\n');
+        foreach (var sql in new[]
+                 {
+                     $"SELECT RELMT, {Colonnes("DDD")} FROM {b}.D60001 WHERE {Devis} ORDER BY RELMT",
+                     $"SELECT RELMT, DDLIG, {Colonnes("DDE")} FROM {b}.D60002 WHERE {Devis} ORDER BY RELMT, DDLIG",
+                     $"SELECT {Colonnes("DDT", "a.")} FROM {b}.D50001 a WHERE {Devis} ORDER BY RRN(a)",
+                     $"SELECT F7CHAPI, F7LIGNE, F7TXT FROM {b}.D50007 WHERE {Devis} ORDER BY F7CHAPI, F7LIGNE",
+                 })
+        {
+            await using var cmd = Commande(cnx, tx, sql, devis);
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+            {
+                for (var i = 0; i < rd.FieldCount; i++)
+                    texte.Append(Convert.ToString(rd.IsDBNull(i) ? "" : rd.GetValue(i), CultureInfo.InvariantCulture)?.Trim()).Append('|');
+                texte.Append('\n');
+            }
+            texte.Append("##\n");
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(texte.ToString())));
+    }
+
+    // ------------------------------------------------------------------
     // Écriture (BTN_Valider), dans une transaction. false : le devis a changé depuis la lecture des prix
     // (D5000F non mis à jour, rien n'est écrit).
     // ------------------------------------------------------------------
@@ -203,6 +242,14 @@ internal sealed class DecompositionDevisDb2(IConfiguration config)
         var devis = CleSql(societe, cle);
         await using var cnx = await OuvrirAsync(ct);
         using var tx = cnx.BeginTransaction(IsolationLevel.ReadCommitted);
+
+        // 0. Devis inchangé depuis la lecture (revue du 09/11) : lignes réécrites par la saisie, ventilation ou légende
+        // modifiées par un autre poste ; sans cela la ventilation irait sur des lignes qui ont changé
+        if (await EmpreinteAsync(cnx, tx, societe, cle, ct) != ecriture.Empreinte)
+        {
+            tx.Rollback();
+            return false;
+        }
 
         // 1. Prix remis, unité, prix mini et conseillés convertis — seulement si les prix n'ont pas changé
         var a = ecriture.Attendu;
@@ -318,4 +365,4 @@ internal sealed record PrixActuelsBruts(
 
 internal sealed record EcritureDecomposition(
     decimal PrixRemis, string Unite, decimal PvMini, decimal PvMiniMillePlus, decimal PvConseille, decimal PvConseilleMillePlus,
-    PrixActuelsBruts Attendu, IReadOnlyList<ChapitreLegende> Legende, IReadOnlyList<VentilationLigne> Lignes);
+    PrixActuelsBruts Attendu, IReadOnlyList<ChapitreLegende> Legende, IReadOnlyList<VentilationLigne> Lignes, string Empreinte);

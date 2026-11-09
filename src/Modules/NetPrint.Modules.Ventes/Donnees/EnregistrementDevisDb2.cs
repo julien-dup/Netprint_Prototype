@@ -206,6 +206,13 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    // Profil qui tient le verrou de saisie du devis (PRTLCK), null s'il est libre
+    public async Task<string?> DetenteurVerrouAsync(int societe, CleDevis cle, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await DetenteurAsync(cnx, null, CleVerrou(societe, cle), ct);
+    }
+
     private async Task<string?> DetenteurAsync(OdbcConnection cnx, OdbcTransaction? tx, string plcle, CancellationToken ct)
     {
         await using var cmd = Commande(cnx, tx, $"SELECT PLPROF FROM {Bib}.PRTLCK WHERE PLFIC = ? AND PLCLE = ?", FichierVerrou, plcle);
