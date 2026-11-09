@@ -37,6 +37,10 @@ public static class PoucesDevis
         return H(T(25.4m * p, 4) + T(42.333m * s, 6), 1) % 10000;             // ADD(H) dans HAUM2 5,1
     }
 
+    // Hauteur stockée → mm entiers (HAUM 4,0 de TABMAC) : poucetomm pour un devis en pouces, sinon troncature
+    public static decimal HauteurMm(decimal zone, string? codeHauteur) =>
+        EstPouces(codeHauteur) ? PouceVersMm(Hau(zone)) : T(zone, 0) % 10000;
+
     public static decimal PouceVersMm(decimal hau)
     {
         var (p, s) = Decomposer(hau);

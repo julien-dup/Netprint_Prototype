@@ -1248,7 +1248,8 @@ internal sealed class SessionSaisieDevis
             // de couleurs (IMPIMP 'C', bilan nul des rubriques 'U'), comme DEV100 ; CDET10
             if (e.SansImpression)
             {
-                PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques, rubriques: !couleurs, Hypothese);
+                PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques, rubriques: !couleurs, Hypothese,
+                    referentiel.RetirationDeduiteDeLaGache);
                 erreursImpression.Remove(e);
                 etatsImpression[e] = etat;
                 continue;
@@ -1271,7 +1272,8 @@ internal sealed class SessionSaisieDevis
             // Lot S3c-5 : gâche fixe reconstituée (IMPIMP 'C' / 'R'), × éléments identiques / ancien nombre si les
             // frais fixes ne sont pas multipliés ; lot S3c-6 : changement de couleurs = gâche de l'impression seule,
             // hypothèse = gâche gardée (CDET10 seul), comme DEV100
-            PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques, rubriques: !couleurs, Hypothese);
+            PapierMachineDevis.ReconstituerGacheFixe(e, Charge.PerteBobine, prec.Identiques, rubriques: !couleurs, Hypothese,
+                referentiel.RetirationDeduiteDeLaGache);
             boitesSaisies.RemoveWhere(x => x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne));
             etatsImpression[e] = etat;
         }

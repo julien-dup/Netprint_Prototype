@@ -48,6 +48,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         Etape(r, "TableauxRubrique", () => ChargerTableauxRubrique(cnx, r));
         Etape(r, "ControlesInterRubriques", () => ChargerControlesInterRubriques(cnx, r));
         Etape(r, "Port", () => ChargerPort(cnx, r));
+        Etape(r, "MethodeGache", () => ChargerMethodeGache(cnx, r));
         Etape(r, "Plis", () => ChargerPlis(cnx, r));
         Etape(r, "Entete", () => ChargerEntete(cnx, r));
         r.ChargeLe = DateTime.Now;
@@ -181,6 +182,14 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         r.Port = new ReferentielPort(tranches, baremes, frais, payantPour, methode, majoration, majorationRenseignee, noms, zones);
     }
 
+    // AA000Y.PGPRTR, 5e caractère (PGMETHG) : méthode de la gâche par groupe de l'impression (revue du 09/11), lu à part
+    // pour qu'une erreur sur les tables du port ne la laisse pas à sa valeur par défaut
+    private void ChargerMethodeGache(OdbcConnection cnx, ReferentielDevis r)
+    {
+        using var read = Lire(cnx, $"SELECT PGPRTR FROM {Bib}.AA000Y WHERE RSOC = ?", r.Societe);
+        if (read.Read()) r.RetirationDeduiteDeLaGache = read.GetString(0).PadRight(10)[4] == '2';
+    }
+
     // ---------- ParametrageDevisRepository.LoadParametresGeneraux ----------
     private void ChargerParametresGeneraux(OdbcConnection cnx, ReferentielDevis r)
     {
@@ -292,7 +301,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    VDFFXM, TPMILL,
                    TPMACU, TPLBFF, TPLBNC, substr(tpopt1, 2, 1), substr(tpopt1, 1, 1), ONCODH, VDCODH, ONNCAH, ONNCAR, substr(tpopt1, 3, 1),
                    vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub,
-                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1), TPELMT
+                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1), TPELMT, TPFGPA
             FROM {Bib}.aa0002
             WHERE rsoc = ?
             ORDER BY Rtypd, RCAT
@@ -342,6 +351,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tp.libelleLiasses = read.GetString(36);
             tp.SansControleElements = read.GetString(37) == "7";
             tp.FondPerduDansBord = read.GetString(38).Trim() == "O";   // lot S3c-7 : TPELMT
+            tp.FraisGenerauxPapierClient = read.GetString(39).Trim() != "N";   // TPFGPA (revue du 09/11)
             liste.Add(tp);
         }
         r.TypesProduit = liste;

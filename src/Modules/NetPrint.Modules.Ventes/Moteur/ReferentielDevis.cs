@@ -55,6 +55,10 @@ public sealed class ReferentielDevis
     // ---------- Port des livraisons (lot S3b-1) : B300F, B400F, B200F, AA0007.SOP12, AA000Y.PGPRTR ----------
     public ReferentielPort Port { get; internal set; } = ReferentielPort.Vide;
 
+    // AA000Y.PGPRTR, 5e caractère (PGMETHG, '2' sans paramètre) : '2' = gâche fixe par groupe de l'impression en feuille
+    // diminuée des groupes de retiration (MULGACFIX de DEV100)
+    public bool RetirationDeduiteDeLaGache { get; internal set; } = true;
+
     // ---------- En-tête (lot S3b-2) : représentants B000L1, fabricants AI00L2, normes NOR010F ----------
     public ReferentielEntete Entete { get; internal set; } = ReferentielEntete.Vide;
 

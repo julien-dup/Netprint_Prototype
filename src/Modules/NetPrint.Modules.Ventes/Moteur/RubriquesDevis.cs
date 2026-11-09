@@ -253,7 +253,7 @@ public static class RubriquesDevis
 
         if (!gacheAuto && !hypothese)
         {
-            var impression = liee && !e.SansImpression ? PapierMachineDevis.GacheImpression(e, e.rubriqueImpression, perteBobine) : 0;
+            var impression = liee && !e.SansImpression ? PapierMachineDevis.GacheImpression(e, e.rubriqueImpression, perteBobine, r.RetirationDeduiteDeLaGache) : 0;
             e.ToursGacheFixe = GacheApresChoix(e, retirees, ajouteesGache, liee, impression);
         }
         if (liee) cadence = true;

@@ -143,9 +143,11 @@ public static class Precalculs
         var utile = Tronque(con - perteBobine, 2);
         var toursParBobine = Math.Truncate(utile / (haft / 1000));   // wtrdansbob : zone 7,0
         if (toursParBobine <= 0) return 0;
-        decimal tours = e.ToursUtiles + e.ToursGacheFixe;
+        // PRECALC : E4NTR (tours avec la gâche variable, CALNTR) + E4NTRG ; reste de la division dans une zone 3,0 (mvr) :
+        // seuls ses 3 derniers chiffres comptent, comme dans le RPG
+        decimal tours = CalculDev100.Calntr(e).Ntr + e.ToursGacheFixe;
         var bobines = Math.Truncate(tours / toursParBobine);
-        if (tours - bobines * toursParBobine > 0) bobines += 1;
+        if ((tours - bobines * toursParBobine) % 1000 > 0) bobines += 1;
         return bobines - 1;
     }
 

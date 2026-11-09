@@ -85,6 +85,11 @@ public static class CalculDev100
     // Hauteur d'un devis en pouces (114 = 11 pouces 4/6) convertie en millimètres (poucetomm)
     private static decimal Mm(decimal zone) => PoucesDevis.PouceVersMm(PoucesDevis.Hau(zone));
 
+    // V(3) de DEV100 : papier compté dans la base des frais généraux, sauf papier de stock (S) et papier fourni par le client
+    // (C) quand le type de produit l'exclut (TPFGPA = 'N')
+    public static bool BaseFraisGenerauxPapier(string? provenance, TypeProduit? tp) =>
+        provenance switch { "S" => false, "C" => tp?.FraisGenerauxPapierClient ?? true, _ => true };
+
     // ---------- CALNTR ----------
     public static QuantitesElement Calntr(ElementDevis e, Func<string, int, string, PliImposition?>? plis = null)
     {

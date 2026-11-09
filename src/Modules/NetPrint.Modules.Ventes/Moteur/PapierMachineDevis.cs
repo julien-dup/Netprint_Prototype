@@ -200,13 +200,14 @@ public static class PapierMachineDevis
     }
 
     // Gâche fixe de la rubrique d'impression (MULGACFIX de DEV100), en tours
-    public static int GacheImpression(ElementDevis e, RubriqueImpression? ri, decimal perteBobine)
+    // retirationDeduite : PGMETHG = '2' (ReferentielDevis.RetirationDeduiteDeLaGache)
+    public static int GacheImpression(ElementDevis e, RubriqueImpression? ri, decimal perteBobine, bool retirationDeduite = true)
     {
         if (ri is null) return 0;
         decimal groupes;
         try { groupes = Precalculs.Calculer("NPQ", e, null, perteBobine) ?? 0; }
         catch (Exception) { groupes = 0; }
-        if ((e.FeuilleOuBobine ?? "").Trim() == "F" && e.CouleursBascule == 0 && (e.VersoIdentique ?? "").Trim() != "O")
+        if ((e.FeuilleOuBobine ?? "").Trim() == "F" && e.CouleursBascule == 0 && retirationDeduite && (e.VersoIdentique ?? "").Trim() != "O")
             groupes -= Math.Min(e.CouleursRecto, e.CouleursVerso);
         decimal g = ri.GacheFixeParGroupe * ((e.FraisFixesMultiplies ?? "").Trim() == "O" ? Math.Max(1, e.ElementsIdentiques) : 1);
         g = Math.Truncate(g * groupes);
@@ -246,7 +247,7 @@ public static class PapierMachineDevis
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
-        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques, rubriques: true, hypothese);
+        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques, rubriques: true, hypothese, r.RetirationDeduiteDeLaGache);
     }
 
     // Détail d'une rubrique recréé depuis son lien C50001 (réponses gardées)
@@ -273,7 +274,7 @@ public static class PapierMachineDevis
     //   seul CDET10 s'applique.
     // Gâche automatique : inchangée (calculée par le moteur).
     public static void ReconstituerGacheFixe(ElementDevis e, decimal perteBobine, int identiquesAvant, bool rubriques = true,
-        bool hypothese = false)
+        bool hypothese = false, bool retirationDeduite = true)
     {
         if (e.devis?.typeProduit?.CalculGacheAutomatique == true) return;
         decimal total = e.ToursGacheFixe;
@@ -284,7 +285,7 @@ public static class PapierMachineDevis
                 foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
                     if (rubc.lienMachineUtilise is { } lien)
                         total = decimal.Truncate(total + RubriquesDevis.GacheRubrique(e, lien, rubc.Reponses));
-            if (!e.SansImpression) total += GacheImpression(e, e.rubriqueImpression, perteBobine);
+            if (!e.SansImpression) total += GacheImpression(e, e.rubriqueImpression, perteBobine, retirationDeduite);
         }
         e.ToursGacheFixe = (int)Math.Max(0, ElementsIdentiquesGache(e, total, identiquesAvant));
     }
@@ -322,7 +323,7 @@ public static class PapierMachineDevis
         e.ImpressionAConstituer = true;
         e.CadenceARecalculer = true;
         new MoteurDevis(r, perteBobine).TraiteElement(e);
-        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques, rubriques: false, hypothese);
+        ReconstituerGacheFixe(e, perteBobine, e.ElementsIdentiques, rubriques: false, hypothese, r.RetirationDeduiteDeLaGache);
     }
 
     private static T? Seul<T>(IEnumerable<T> source) where T : class
