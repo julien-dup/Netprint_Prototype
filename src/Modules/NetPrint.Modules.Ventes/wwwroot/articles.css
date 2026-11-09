@@ -55,16 +55,17 @@
 /* Saisie et lecture d'un article (revue du 09/11) : groupes serrés « libellé : zone », comme FEN_SaisieArticle ; les groupes
    s'empilent en colonnes (pas de trou sous un groupe court) */
 .saisie-article { gap: 8px; }
-.saisie-article .groupe { margin: 0 0 8px; padding: 4px 10px 8px; border: 1px solid var(--bord); border-radius: 6px; background: var(--surface, #fff); min-width: 0; break-inside: avoid; }
+.saisie-article .groupe { margin: 0 0 10px; padding: 2px 10px 8px; border: 1px solid var(--bord); border-radius: 6px; background: var(--surface, #fff); min-width: 0; break-inside: avoid; }
 .saisie-article .groupe > legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--texte-2); }
-.saisie-article .colonnes { columns: 360px; column-gap: 8px; }
-.saisie-article .onglets-article { margin: 0; padding: 0; border: 0; min-width: 0; }
+.saisie-article .colonnes { columns: 360px; column-gap: 10px; padding-top: 4px; }
+.saisie-article .onglets-article { margin: 0; padding: 4px 0 0; border: 0; min-width: 0; }
+.saisie-article .textes-article { padding-top: 4px; }
 .saisie-article .zones { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 8px; align-items: center; font-size: 13px; }
 .saisie-article .zones > label { color: var(--texte-2); white-space: nowrap; }
 .saisie-article .ligne { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .saisie-article .pile { display: flex; flex-direction: column; gap: 3px; }
-.saisie-article .cases { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 8px; margin-top: 4px; font-size: 13px; }
-.saisie-article .cases label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.saisie-article .cases { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 8px; margin-top: 4px; font-size: 13px; }
+.saisie-article .cases label { display: inline-flex; align-items: center; gap: 6px; }
 .saisie-article :is(.onglets-article, .entete-saisie) :is(input:not([type='checkbox']), select) { min-height: 0; height: 24px; padding: 1px 6px; font-size: 13px; }
 .saisie-article .onglets-article .bouton-liste { min-height: 0; height: 24px; padding: 0 6px; }
 .saisie-article .onglets-article input.nombre { width: 68px; text-align: right; font-variant-numeric: tabular-nums; }
