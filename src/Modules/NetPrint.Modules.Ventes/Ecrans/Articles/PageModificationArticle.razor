@@ -1,9 +1,13 @@
 @page "/ventes/articles/modifier"
 @* =====================================================================
-   Modification d'un article — reprise de FEN_SaisieArticle (traitement 2), zones d'identité et de vente : désignation,
-   références, unité et prix, classement, références externes, descriptions commerciale et technique (19 lignes de 40).
+   Modification d'un article — reprise de FEN_SaisieArticle (traitement 2) : en-tête (désignation, référence imprimée ;
+   client, type, fabricant, type de facturation et statut en lecture), onglets « Fiche article », « Texte commercial »,
+   « Texte technique » (19 lignes de 40) et « Conditionnement », présentés en groupes serrés comme l'écran WinDev.
+   Listes : unité de vente (AA00083 UV), code douanier (DDVLLSP 116), unité de conditionnement, expression des tranches,
+   plan de palettisation ; recherches : codes stat., norme, process, nature de sous-traitance, matières, ancien article.
    Verrou optimiste (R22) : l'enregistrement est refusé si un autre poste a modifié l'article depuis l'ouverture.
-   Le type, le type de facturation, la famille et la sous-famille ne se modifient pas (R6).
+   Le type, le type de facturation, la famille et la sous-famille ne se modifient pas (R6). Onglets Appro/Stock,
+   Étiquettes, Outillage, Valeurs nutritionnelles et Formule : à venir.
    ===================================================================== *@
 @using NetPrint.Noyau.Articles
 @inject IArticles Articles
@@ -23,7 +27,7 @@
     }
 </fieldset>
 
-<div class="contenu contenu-detail fiche-article">
+<div class="contenu contenu-detail fiche-article saisie-article">
     @if (chargement)
     {
         <p class="compteur"><span class="chargement">Chargement de l'article…</span></p>
@@ -34,62 +38,255 @@
     }
     else
     {
-        <section class="entete-article">
-            <div class="titre-panneau">
-                <span class="sur-titre">Modification</span>
-                <span class="code-titre">@m.Article@(m.Indice != "" ? $" / {m.Indice}" : "")</span>
+        <section class="groupe entete-saisie">
+            <div class="grille">
+                <label>Article</label><span class="valeur">@m.Article@(m.Indice != "" ? $" / {m.Indice}" : "")</span>
+                <label for="designation">Désignation</label><input id="designation" class="long" maxlength="40" @bind="m.Designation" />
+                <label for="refimp">Réf. imprimée</label><input id="refimp" class="moyen" maxlength="15" @bind="m.ReferenceImprimee" />
+            </div>
+            <div class="grille">
+                <label>Client</label><span class="valeur">@(f?.Client.ToString() ?? "")</span>
+                <label>Type</label><span class="valeur">@(f?.Type ?? "")</span>
+                <label>Fabricant</label><span class="valeur">@(f?.Fabricant.ToString() ?? "")</span>
+            </div>
+            <div class="grille">
+                <label>Type facturation</label><span class="valeur">@(f?.TypeFacturation ?? "")</span>
+                <label>Remplacé / clôturé</label><span class="valeur">@(f is null ? "" : f.Statut == "" ? "Actif" : f.Statut)</span>
+                <label>Famille</label><span class="valeur">@(f is null ? "" : $"{f.Famille} / {f.SousFamille}")</span>
             </div>
         </section>
-        <div class="cartes-entete formulaire-article">
-            <div class="carte">
-                <h3>Identité</h3>
-                <label class="champ"><span>Désignation</span><input maxlength="40" @bind="m.Designation" /></label>
-                <label class="champ"><span>Réf. imprimée</span><input maxlength="15" @bind="m.ReferenceImprimee" /></label>
-                <label class="champ"><span>Réf. colorimétrie</span><input maxlength="15" @bind="m.ReferenceColorimetrie" /></label>
-            </div>
-            <div class="carte">
-                <h3>Vente</h3>
-                <label class="champ"><span>Unité de vente</span><input class="code" maxlength="2" @bind="m.Unite" /></label>
-                <label class="champ"><span>Prix de vente</span><input type="number" step="0.01" min="0" class="num6" @bind="m.PrixVente" /></label>
-                <label class="champ"><span>Prix de revient</span><input type="number" step="0.01" min="0" class="num6" @bind="m.PrixRevient" /></label>
-                <label class="champ"><span>Date du prix de revient</span><input type="date" @bind="m.DatePrixRevient" /></label>
-            </div>
-            <div class="carte">
-                <h3>Classement</h3>
-                <label class="champ"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="m.CodeStat1" /></label>
-                <label class="champ"><span>Code stat. 2</span><input class="code" maxlength="3" @bind="m.CodeStat2" /></label>
-                <label class="champ"><span>Code stat. 3</span><input class="code" maxlength="3" @bind="m.CodeStat3" /></label>
-                @for (var i = 0; i < 5; i++)
-                {
-                    var n = i;
-                    <label class="champ"><span>Classement @(n + 1)</span><input maxlength="15" @bind="m.Classements[n]" /></label>
-                }
-                <div class="champ">
-                    <span>Norme</span>
-                    <div class="ligne-champs">
-                        <input class="code" maxlength="4" @bind="m.Norme" />
-                        <BoutonRecherche Liste="ListeChoix.Norme" OnChoix="l => m.Norme = l.Code" />
-                    </div>
+
+        <nav class="onglets onglets-detail">
+            @foreach (var (cle, titre) in Onglets)
+            {
+                <button class="@(cle == onglet ? "actif" : "")" @onclick="() => onglet = cle">@titre</button>
+            }
+        </nav>
+
+        @switch (onglet)
+        {
+            case "fiche":
+                <div class="colonnes">
+                    <fieldset class="groupe">
+                        <legend>Format et classement</legend>
+                        <div class="grille">
+                            <label>Format fini</label>
+                            <span class="ligne">@Nombre(m.LargeurFini, v => m.LargeurFini = v, "0.01") × @Nombre(m.HauteurFini, v => m.HauteurFini = v, "0.01") × @Nombre(m.TroisiemeCote, v => m.TroisiemeCote = v, "0.01")</span>
+                            <label>Format ouvert</label>
+                            <span class="ligne">
+                                @Nombre(m.LargeurOuvert, v => m.LargeurOuvert = v, "0.01") × @Nombre(m.HauteurOuvert, v => m.HauteurOuvert = v, "0.01")
+                                <select aria-label="Unité du format" @bind="m.UniteFormat">
+                                    @if (ListesSaisieArticle.UnitesFormat.All(u => u.Code != m.UniteFormat)) { <option value="@m.UniteFormat">@m.UniteFormat</option> }
+                                    @foreach (var u in ListesSaisieArticle.UnitesFormat) { <option value="@u.Code">@u.Libelle</option> }
+                                </select>
+                            </span>
+                            <label>Poids unitaire</label><span class="ligne">@Nombre(m.PoidsUnitaire, v => m.PoidsUnitaire = v, "0.001") g</span>
+                            @for (var i = 1; i <= 3; i++)
+                            {
+                                var n = i;
+                                <label for="stat@(n)">Code stat. @n</label>
+                                <span class="ligne">
+                                    <input id="stat@(n)" class="code" maxlength="3" value="@CodeStat(n)" @onchange="e => ChangerCodeStat(n, e.Value)" />
+                                    <BoutonRecherche Liste="ListeChoix.CodeStatistique" Parent="@($"A{n}")" OnChoix="l => ChangerCodeStat(n, l.Code)" />
+                                </span>
+                            }
+                            <label for="norme">Norme</label>
+                            <span class="ligne">
+                                <input id="norme" class="code" maxlength="4" @bind="m.Norme" />
+                                <BoutonRecherche Liste="ListeChoix.Norme" OnChoix="l => m.Norme = l.Code" />
+                            </span>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Vente</legend>
+                        <div class="grille">
+                            <label>Prix de vente</label><span class="ligne">@Nombre(m.PrixVente, v => m.PrixVente = v, "0.01")</span>
+                            <label for="uv">Unité de vente</label>
+                            <select id="uv" @bind="m.Unite">
+                                @if (!listes.UnitesVente.Contains(m.Unite)) { <option value="@m.Unite">@m.Unite</option> }
+                                @foreach (var u in listes.UnitesVente) { <option value="@u">@u</option> }
+                            </select>
+                            <label>Prix de revient</label><span class="ligne">@Nombre(m.PrixRevient, v => m.PrixRevient = v, "0.01")</span>
+                            <label for="dpr">Date prix de revient</label><input id="dpr" type="date" @bind="m.DatePrixRevient" />
+                            <label for="tranches">Tranches dans les tarifs</label>
+                            <select id="tranches" @bind="m.ExpressionTranches">
+                                @if (m.ExpressionTranches == "") { <option value="">Exemplaire (par défaut)</option> }
+                                else if (ListesSaisieArticle.ExpressionsTranches.All(e => e.Code != m.ExpressionTranches)) { <option value="@m.ExpressionTranches">@m.ExpressionTranches</option> }
+                                @foreach (var e in ListesSaisieArticle.ExpressionsTranches) { <option value="@e.Code">@e.Libelle</option> }
+                            </select>
+                        </div>
+                        <div class="cases">
+                            <label><input type="checkbox" @bind="m.AppliquerTarifProduit" /> Appliquer le tarif produit</label>
+                            <label><input type="checkbox" @bind="m.ContratEnQuantite" /> Contrat en quantité</label>
+                            <label><input type="checkbox" @bind="m.FraisDePort" /> Frais de port</label>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Codes classement</legend>
+                        <div class="grille">
+                            @for (var i = 0; i < 5; i++)
+                            {
+                                var n = i;
+                                <label for="classement@(n)">@(n + 1)</label><input id="classement@(n)" class="moyen" maxlength="15" @bind="m.Classements[n]" />
+                            }
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Gestion</legend>
+                        <div class="cases">
+                            <label title="Géré en stock : modifiable dans le module Stocks"><input type="checkbox" checked="@(f?.GereEnStock == true)" disabled /> Géré en stock</label>
+                            <label><input type="checkbox" @bind="m.EditerSurBl" /> À éditer sur BL</label>
+                            <label><input type="checkbox" @bind="m.FractionnableCommande" /> Fractionnable à la commande</label>
+                            <label><input type="checkbox" @bind="m.FractionnableLivraison" /> Fractionnable à la livraison</label>
+                            <label><input type="checkbox" @bind="m.CodeBarreBl" /> Code barre BL</label>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Production</legend>
+                        <div class="grille">
+                            <label>Fiche composition</label><span class="ligne">@Nombre(m.FicheComposition, v => m.FicheComposition = v)</span>
+                            <label>Produit</label><span class="ligne">@Nombre(m.Produit, v => m.Produit = v)</span>
+                            <label>Process</label>
+                            <span class="ligne">
+                                @Nombre(m.Process, v => m.Process = v)
+                                <BoutonRecherche Liste="ListeChoix.Process" OnChoix="l => m.Process = Decimal(l.Code)" />
+                            </span>
+                            <label for="marche">Marché</label><input id="marche" class="moyen" maxlength="20" @bind="m.Marche" />
+                            <label for="ancien">Ancien article</label>
+                            <span class="ligne">
+                                <input id="ancien" class="moyen" maxlength="15" @bind="m.AncienArticle" />
+                                <input class="code" maxlength="2" aria-label="Indice de l'ancien article" @bind="m.AncienIndice" />
+                                <BoutonRecherche Liste="ListeChoix.Article" OnChoix="ChoisirAncienArticle" />
+                            </span>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Références</legend>
+                        <div class="grille">
+                            <label for="ean">Code EAN</label><input id="ean" class="moyen" maxlength="18" @bind="m.Ean" />
+                            <label for="colori">Réf. colorimétrie</label><input id="colori" class="moyen" maxlength="15" @bind="m.ReferenceColorimetrie" />
+                            <label for="box">N° de box</label><input id="box" class="moyen" maxlength="15" @bind="m.NumeroBox" />
+                            <label for="soustrait">Sous-traitance</label>
+                            <span class="ligne">
+                                <input id="soustrait" class="code" maxlength="2" @bind="m.SousTraitance" />
+                                <BoutonRecherche Liste="ListeChoix.NatureSousTraitance" OnChoix="l => m.SousTraitance = l.Code" />
+                            </span>
+                            <label>Mois de DLU</label><span class="ligne">@Nombre(m.MoisDlu, v => m.MoisDlu = v)</span>
+                            <label for="autre">Autre code</label><input id="autre" class="moyen" maxlength="20" @bind="m.AutreCode" />
+                        </div>
+                        <div class="cases">
+                            <label><input type="checkbox" @bind="m.FabriqueExterieur" /> Fabriqué à l'extérieur</label>
+                            <label><input type="checkbox" @bind="m.RectoSeul" /> Recto seul</label>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Comptabilité et douane</legend>
+                        <div class="grille">
+                            <label>Compte achat</label><span class="ligne">@Nombre(m.CompteAchat, v => m.CompteAchat = v)</span>
+                            <label>Compte vente</label><span class="ligne">@Nombre(m.CompteVente, v => m.CompteVente = v)</span>
+                            <label for="douane">Code douanier</label>
+                            <select id="douane" @bind="m.CodeDouanier">
+                                <option value=""></option>
+                                @if (m.CodeDouanier != "" && listes.CodesDouaniers.All(c => c.Code != m.CodeDouanier)) { <option value="@m.CodeDouanier">@m.CodeDouanier</option> }
+                                @foreach (var c in listes.CodesDouaniers) { <option value="@c.Code">@c.Code · @c.Libelle</option> }
+                            </select>
+                        </div>
+                    </fieldset>
                 </div>
-            </div>
-            <div class="carte">
-                <h3>Références</h3>
-                <label class="champ"><span>EAN</span><input maxlength="18" @bind="m.Ean" /></label>
-                <label class="champ"><span>Autre code</span><input maxlength="20" @bind="m.AutreCode" /></label>
-                <label class="champ"><span>Code douanier</span><input maxlength="25" @bind="m.CodeDouanier" /></label>
-                <label class="champ"><span>N° de marché</span><input maxlength="20" @bind="m.Marche" /></label>
-            </div>
-        </div>
-        <div class="cartes-entete">
-            <div class="carte">
-                <h3>Description commerciale <span class="texte-discret">(19 lignes de 40 caractères)</span></h3>
-                <textarea class="texte-article description-saisie" rows="19" @bind="m.DescriptionCommerciale"></textarea>
-            </div>
-            <div class="carte">
-                <h3>Description technique <span class="texte-discret">(19 lignes de 40 caractères)</span></h3>
-                <textarea class="texte-article description-saisie" rows="19" @bind="m.DescriptionTechnique"></textarea>
-            </div>
-        </div>
+                break;
+
+            case "commercial":
+                <fieldset class="groupe">
+                    <legend>Texte commercial <span class="texte-discret">(19 lignes de 40 caractères)</span></legend>
+                    <textarea class="texte-article description-saisie" rows="19" @bind="m.DescriptionCommerciale"></textarea>
+                </fieldset>
+                break;
+
+            case "technique":
+                <fieldset class="groupe">
+                    <legend>Texte technique <span class="texte-discret">(19 lignes de 40 caractères)</span></legend>
+                    <textarea class="texte-article description-saisie" rows="19" @bind="m.DescriptionTechnique"></textarea>
+                </fieldset>
+                break;
+
+            case "conditionnement":
+                <div class="colonnes">
+                    <fieldset class="groupe">
+                        <legend>Unité de conditionnement</legend>
+                        <div class="grille">
+                            <label>Emballage par</label>
+                            <span class="ligne" title="@(m.EmballageBloque ? "Article sur un pré-BL en cours : non modifiable" : null)">@Nombre(m.EmballagePar, v => m.EmballagePar = v, bloque: m.EmballageBloque)</span>
+                            <label for="unitecond">Unité de conditionnement</label>
+                            <select id="unitecond" @bind="m.UniteConditionnement">
+                                <option value=""></option>
+                                @if (m.UniteConditionnement != "" && ListesSaisieArticle.UnitesConditionnement.All(u => u.Code != m.UniteConditionnement)) { <option value="@m.UniteConditionnement">@m.UniteConditionnement</option> }
+                                @foreach (var u in ListesSaisieArticle.UnitesConditionnement) { <option value="@u.Code">@u.Libelle</option> }
+                            </select>
+                            <label>Code matière 1</label><span class="ligne">@Nombre(m.MatiereUc, v => m.MatiereUc = v)<BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="l => m.MatiereUc = Decimal(l.Code)" /></span>
+                            <label>Code matière 2</label><span class="ligne">@Nombre(m.MatiereUc2, v => m.MatiereUc2 = v)<BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="l => m.MatiereUc2 = Decimal(l.Code)" /></span>
+                            <label>Poids par UC</label><span class="ligne">@Nombre(m.PoidsUc, v => m.PoidsUc = v, "0.01") kg</span>
+                            <label>UC par carton</label><span class="ligne">@Nombre(m.UcParCarton, v => m.UcParCarton = v)</span>
+                            <label>Rangées</label><span class="ligne">@Nombre(m.Rangees, v => m.Rangees = v)</span>
+                            <label>Hauteurs</label><span class="ligne">@Nombre(m.Hauteurs, v => m.Hauteurs = v)</span>
+                            <label>Matière barquette</label><span class="ligne">@Nombre(m.MatiereBarquette, v => m.MatiereBarquette = v)<BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="l => m.MatiereBarquette = Decimal(l.Code)" /></span>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Caisse</legend>
+                        <div class="grille">
+                            <label>Observations</label>
+                            <span class="pile">
+                                @for (var i = 0; i < 3; i++) { var n = i; <input class="long" maxlength="30" aria-label="Observation de conditionnement @(n + 1)" @bind="m.ObservationsConditionnement[n]" /> }
+                            </span>
+                            <label>Rangées parallèles à</label><span class="ligne">@Nombre(m.RangeesParalleles, v => m.RangeesParalleles = v)</span>
+                            <label>Cloisons</label><span class="ligne">@Nombre(m.Cloisons, v => m.Cloisons = v)<input class="moyen" maxlength="30" aria-label="Observation des cloisons" @bind="m.ObservationCloisons" /></span>
+                            <label>Intercalaires</label><span class="ligne">@Nombre(m.Intercalaires, v => m.Intercalaires = v)<input class="moyen" maxlength="30" aria-label="Observation des intercalaires" @bind="m.ObservationIntercalaires" /></span>
+                            <label for="calage">Calage</label><input id="calage" class="long" maxlength="30" @bind="m.Calage" />
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Palette</legend>
+                        <div class="grille">
+                            <label>Matière palette</label><span class="ligne">@Nombre(m.MatierePalette, v => m.MatierePalette = v)<BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="l => m.MatierePalette = Decimal(l.Code)" /></span>
+                            <label>UC par palette</label>
+                            <span class="ligne" title="@(m.EmballageBloque ? "Article sur un pré-BL en cours : non modifiable" : null)">@Nombre(m.UcParPalette, v => m.UcParPalette = v, bloque: m.EmballageBloque)</span>
+                            <label>Couches</label><span class="ligne">@Nombre(m.Couches, v => m.Couches = v)</span>
+                            <label>Caisses par couche</label><span class="ligne">@Nombre(m.CaissesParCouche, v => m.CaissesParCouche = v)</span>
+                            <label for="plan">Code plan</label>
+                            <select id="plan" @bind="m.PlanPalettisation">
+                                @if (!ListesSaisieArticle.PlansPalettisation.Contains(m.PlanPalettisation)) { <option value="@m.PlanPalettisation">@m.PlanPalettisation</option> }
+                                @foreach (var p in ListesSaisieArticle.PlansPalettisation) { <option value="@p">@p</option> }
+                            </select>
+                            <label>Hauteur maxi</label><span class="ligne">@Nombre(m.HauteurMaxi, v => m.HauteurMaxi = v, "0.1") m</span>
+                            <label>Poids maxi</label><span class="ligne">@Nombre(m.PoidsMaxi, v => m.PoidsMaxi = v) kg</span>
+                            <label>Observations</label>
+                            <span class="pile">
+                                @for (var i = 0; i < 3; i++) { var n = i; <input class="long" maxlength="30" aria-label="Observation de palette @(n + 1)" @bind="m.ObservationsPalette[n]" /> }
+                            </span>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="groupe">
+                        <legend>Remarques et documents clients</legend>
+                        <div class="pile">
+                            @for (var i = 0; i < 2; i++) { var n = i; <input class="long" maxlength="40" aria-label="Remarque de conditionnement @(n + 1)" @bind="m.RemarquesConditionnement[n]" /> }
+                        </div>
+                        <div class="cases">
+                            <label><input type="checkbox" @bind="m.ConditionnementSelonProduit" /> Conditionnement selon le produit</label>
+                            <label><input type="checkbox" @bind="m.QuantitesEnUc" /> Quantités en UC sur les documents clients</label>
+                        </div>
+                    </fieldset>
+                </div>
+                break;
+        }
     }
 </div>
 
@@ -97,7 +294,13 @@
     [SupplyParameterFromQuery(Name = "article")] public string? Code { get; set; }
     [SupplyParameterFromQuery(Name = "indice")] public string? Indice { get; set; }
 
+    private static readonly (string Cle, string Titre)[] Onglets =
+        [("fiche", "Fiche article"), ("commercial", "Texte commercial"), ("technique", "Texte technique"), ("conditionnement", "Conditionnement")];
+
     private ModificationArticle? m;
+    private FicheArticle? f;
+    private ListesSaisieArticle listes = new([], []);
+    private string onglet = "fiche";
     private bool chargement = true, enregistrement;
     private string message = "";
 
@@ -111,10 +314,49 @@
             {
                 m = string.IsNullOrWhiteSpace(Code) ? null : await Articles.PreparerModificationAsync(Code, Indice ?? "");
                 if (m is null) message = $"L'article {Code} n'existe pas.";
+                else
+                {
+                    f = await Articles.LireAsync(m.Article, m.Indice);
+                    // Listes déroulantes à part : sans elles, l'article reste modifiable (valeur en base proposée seule)
+                    try { listes = await Articles.ListesSaisieAsync(); }
+                    catch (Exception ex) { Notifications.Erreur($"Listes de la saisie illisibles : {ex.Message}"); }
+                }
             }
         }
         catch (Exception ex) { (m, message) = (null, "L'article n'a pas pu être lu."); Notifications.Erreur($"Lecture de l'article impossible : {ex.Message}"); }
         finally { chargement = false; }
+    }
+
+    // Zone numérique (pas : décimales ; « 1 » : entier) ; bloque : non modifiable (pré-BL en cours)
+    private RenderFragment Nombre(decimal valeur, Action<decimal> changer, string pas = "1", bool bloque = false) => __builder =>
+    {
+        <input type="number" class="nombre" step="@pas" min="0" value="@Texte(valeur)" disabled="@bloque"
+               @onchange="e => changer(Decimal(e.Value))" />
+    };
+
+    private static string Texte(decimal v) => v == 0 ? "" : v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static decimal Decimal(object? v) =>
+        decimal.TryParse(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private string CodeStat(int n) => n switch { 1 => m!.CodeStat1, 2 => m!.CodeStat2, _ => m!.CodeStat3 };
+
+    private void ChangerCodeStat(int n, object? valeur)
+    {
+        var code = Convert.ToString(valeur) ?? "";
+        switch (n)
+        {
+            case 1: m!.CodeStat1 = code; break;
+            case 2: m!.CodeStat2 = code; break;
+            default: m!.CodeStat3 = code; break;
+        }
+    }
+
+    private void ChoisirAncienArticle(LigneChoix l)
+    {
+        m!.AncienArticle = l.Codes.Count > 0 ? l.Codes[0] : "";
+        m.AncienIndice = l.Codes.Count > 1 ? l.Codes[1] : "";
     }
 
     private async Task EnregistrerAsync()

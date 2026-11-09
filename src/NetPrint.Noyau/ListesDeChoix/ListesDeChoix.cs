@@ -20,6 +20,7 @@ public enum ListeChoix
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
+    CodeStatistique, NatureSousTraitance, Process,
 }
 
 public interface IListesDeChoix
@@ -147,6 +148,16 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         [ListeChoix.Coloris] = new("Choix d'un coloris", [new("Coloris"), new("Libellé")], false,
             b => new($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND TTAG <> '*' AND RTABLE = 'KL'"),
             ["RARG", "TLIB1", "TLIBR"], null, "RARG"),
+        // Saisie d'un article (revue du 09/11) : codes statistiques (parent : table A1, A2 ou A3), nature de sous-traitance, process
+        [ListeChoix.CodeStatistique] = new("Choix d'un code statistique", [new("Code"), new("Libellé")], false,
+            b => new($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND TTAG <> '*'"),
+            ["RARG", "TLIB1"], null, "RARG", ZoneParent: "RTABLE"),
+        [ListeChoix.NatureSousTraitance] = new("Choix d'une nature de sous-traitance", [new("Code"), new("Libellé")], false,
+            b => new($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND TTAG <> '*' AND RTABLE = 'NS'"),
+            ["RARG", "TLIB1"], null, "RARG"),
+        [ListeChoix.Process] = new("Choix d'un process", [new("Process", true), new("Désignation")], false,
+            b => new($"SELECT RPROCESS, PRDES1 FROM {b}.PRC100 WHERE RSOC = ?"),
+            ["PRDES1"], "RPROCESS", "RPROCESS"),
         [ListeChoix.MotifEchec] = new("Choix d'un motif d'échec", [new("Motif"), new("Libellé")], false,
             b => new($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND TTAG <> '*' AND RTABLE = 'ME'"),
             ["RARG", "TLIB1", "TLIBR"], null, "RARG"),

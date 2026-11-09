@@ -26,6 +26,9 @@ public interface IArticles
     // RegleMetierException : droit refusé, saisie incorrecte, article modifié entre-temps par un autre poste
     Task ModifierAsync(ModificationArticle modification, CancellationToken ct = default);
 
+    // Listes déroulantes de la saisie (unités de vente, codes douaniers)
+    Task<ListesSaisieArticle> ListesSaisieAsync(CancellationToken ct = default);
+
     // R10 : refusée avec du stock, une réservation, une quantité commandée, ou pour un composant de nomenclature
     Task CloturerAsync(string article, string indice, CancellationToken ct = default);
 
@@ -171,9 +174,18 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
         var modifiees = ArticlesDb2.ZonesModifiees(m);
         var colonnes = modifiees.Select(z => z.Colonne).ToHashSet();
         ControlerSaisie(m, controleReference: controle && zone == "2", colonnes);
+        if ((colonnes.Contains("AEMBP") || colonnes.Contains("ANPAL"))
+            && (m.EmballageBloque || await donnees.SurPreBlAsync(u.Societe, m.Article, m.Indice, ct)))
+            throw new RegleMetierException("L'article est sur un pré-BL en cours : « emballage par » et « UC par palette » ne se modifient pas.");
         if (await donnees.CodesInconnusAsync(u.Societe, m, colonnes, ct) is [var inconnu, ..]) throw new RegleMetierException(inconnu);
         if (!await donnees.ModifierAsync(u.Societe, m, modifiees, ct))
             throw new RegleMetierException("L'article a été modifié par un autre poste depuis son ouverture : rouvrez-le pour voir ses valeurs actuelles.");
+    }
+
+    public async Task<ListesSaisieArticle> ListesSaisieAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.ListesSaisieAsync(u.Societe, ct);
     }
 
     public async Task CloturerAsync(string article, string indice, CancellationToken ct = default)
@@ -205,6 +217,14 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
         (m.CodeStat1, m.CodeStat2, m.CodeStat3, m.Norme) = (Code(m.CodeStat1), Code(m.CodeStat2), Code(m.CodeStat3), Code(m.Norme));
         m.Classements = [.. m.Classements.Select(c => c.Trim())];
         (m.Ean, m.AutreCode, m.CodeDouanier, m.Marche) = (m.Ean.Trim(), m.AutreCode.Trim(), m.CodeDouanier.Trim(), m.Marche.Trim());
+        (m.UniteFormat, m.AncienArticle, m.AncienIndice, m.ExpressionTranches) =
+            (Code(m.UniteFormat), Code(m.AncienArticle), Code(m.AncienIndice), Code(m.ExpressionTranches));
+        (m.NumeroBox, m.SousTraitance, m.UniteConditionnement, m.PlanPalettisation) =
+            (Code(m.NumeroBox), Code(m.SousTraitance), Code(m.UniteConditionnement), Code(m.PlanPalettisation));
+        m.ObservationsConditionnement = [.. m.ObservationsConditionnement.Select(x => x.Trim())];
+        m.ObservationsPalette = [.. m.ObservationsPalette.Select(x => x.Trim())];
+        m.RemarquesConditionnement = [.. m.RemarquesConditionnement.Select(x => x.Trim())];
+        (m.ObservationCloisons, m.ObservationIntercalaires, m.Calage) = (m.ObservationCloisons.Trim(), m.ObservationIntercalaires.Trim(), m.Calage.Trim());
         static string Texte(string t) => string.Join('\n', ModificationArticle.Lignes(t).Select(l => l.TrimEnd())).TrimEnd('\n');
         (m.DescriptionCommerciale, m.DescriptionTechnique) = (Texte(m.DescriptionCommerciale), Texte(m.DescriptionTechnique));
     }
@@ -230,12 +250,41 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
                  })
             if (texte.Length > longueur) throw new RegleMetierException($"{libelle} ne peut dépasser {longueur} caractères.");
         if (m.Classements.Length != 5 || m.Classements.Any(c => c.Length > 15)) throw new RegleMetierException("Un classement ne peut dépasser 15 caractères.");
+        ControlerZones(m, Change);
         foreach (var (texte, libelle) in new[] { (m.DescriptionCommerciale, "commerciale"), (m.DescriptionTechnique, "technique") })
         {
             var lignes = ModificationArticle.Lignes(texte);
             if (texte != "" && (lignes.Count > ModificationArticle.LignesDescription || lignes.Any(l => l.Length > ModificationArticle.LargeurDescription)))
                 throw new RegleMetierException($"La description {libelle} ne peut dépasser {ModificationArticle.LignesDescription} lignes de {ModificationArticle.LargeurDescription} caractères.");
         }
+    }
+
+    // Contrôles des zones des onglets « Fiche article » et « Conditionnement » (tailles, listes fixes, ancien article)
+    internal static void ControlerZones(ModificationArticle m, Func<string, bool> change)
+    {
+        foreach (var (colonne, valeur) in ArticlesDb2.ZonesModifiables)
+        {
+            if (!change(colonne)) continue;
+            if (ArticlesDb2.Nombres.TryGetValue(colonne, out var n) && valeur(m) is decimal d)
+            {
+                var max = 1m; for (var i = 0; i < n.Entiers; i++) max *= 10;
+                if (d < 0) throw new RegleMetierException($"{n.Libelle} ne peut pas être négatif.");
+                if (d >= max || decimal.Round(d, n.Decimales) != d)
+                    throw new RegleMetierException($"{n.Libelle} doit être inférieur à {max:N0}" + (n.Decimales > 0 ? $" avec {n.Decimales} décimale(s) au plus." : ", sans décimale."));
+            }
+            if (ArticlesDb2.Textes.TryGetValue(colonne, out var t) && valeur(m) is string s && s.Length > t.Longueur)
+                throw new RegleMetierException($"{t.Libelle} ne peut dépasser {t.Longueur} caractères.");
+        }
+        if (change("ATYEMB") && m.UniteConditionnement != "" && ListesSaisieArticle.UnitesConditionnement.All(u => u.Code != m.UniteConditionnement))
+            throw new RegleMetierException("L'unité de conditionnement n'existe pas.");
+        if (change("AOPT2") && m.ExpressionTranches != "" && ListesSaisieArticle.ExpressionsTranches.All(u => u.Code != m.ExpressionTranches))
+            throw new RegleMetierException("L'expression des tranches de quantité doit être « Exemplaire » ou « Conditionnement ».");
+        if (change("APPLAN") && !ListesSaisieArticle.PlansPalettisation.Contains(m.PlanPalettisation))
+            throw new RegleMetierException("Le code plan de palettisation n'existe pas.");
+        if (change("ACODHT") && ListesSaisieArticle.UnitesFormat.All(u => u.Code != m.UniteFormat))
+            throw new RegleMetierException("L'unité du format doit être les millimètres ou les pouces.");
+        if ((change("AANCART") || change("AANCIND")) && m.AncienArticle == "" && m.AncienIndice != "")
+            throw new RegleMetierException("L'indice de l'ancien article ne doit pas être renseigné sans l'article.");
     }
 
     internal static CriteresRechercheArticles Normaliser(CriteresRechercheArticles criteres)
