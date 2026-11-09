@@ -142,6 +142,22 @@ kbd {
 .recherche-appli input:focus { outline: none; background: #fff; color: var(--texte); border-color: #3b82f6; }
 .recherche-appli input:focus::placeholder { color: var(--texte-2); }
 
+/* Lot Portail-c : modules proposés pendant la frappe */
+.suggestions-recherche {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 200; margin: 0; padding: 4px; list-style: none;
+  background: var(--surface); color: var(--texte); border: 1px solid var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre-forte);
+  font-size: 13px; font-weight: 400;
+}
+.suggestions-recherche li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.suggestions-recherche li:hover, .suggestions-recherche li.actif { background: var(--accent-clair); }
+.suggestions-recherche li.suggestion-titre {
+  padding: 4px 8px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--texte-3); cursor: default;
+}
+.suggestions-recherche li.suggestion-titre:hover { background: none; }
+.suggestion-icone { width: 20px; text-align: center; }
+.suggestion-domaine { margin-left: auto; font-size: 11px; color: var(--texte-2); }
+.suggestions-recherche li.suggestion-recherche-page { margin-top: 2px; border-top: 1px solid var(--bord); border-radius: 0 0 6px 6px; color: var(--texte-2); }
+
 /* Page des résultats de la recherche unique */
 .contenu-recherche { padding: 20px 24px; }
 .page-recherche { max-width: 1000px; display: flex; flex-direction: column; gap: 14px; }
@@ -158,6 +174,8 @@ kbd {
 .resultat-detail { color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resultat-date { text-align: right; font-size: 12px; color: var(--texte-2); }
 .client-recherche { grid-template-columns: 130px 1fr auto; }
+.module-recherche { grid-template-columns: 240px 110px 1fr; }
+.titre-section-recherche { margin: 4px 0 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--texte-2); }
 .client-recherche.inactif .resultat-libelle { color: var(--danger); }
 .liens-client { display: flex; flex-wrap: wrap; gap: 6px; }
 .liens-client a {
@@ -640,6 +658,106 @@ input.code { width: 90px; text-transform: uppercase; }
 .tuile-icone { font-size: 30px; }
 .tuile-titre { display: block; font-size: 15px; font-weight: 600; }
 .tuile-texte { display: block; color: var(--texte-2); }
+/* Lot Portail-c : une carte par domaine (option A : icône au trait, nom, contenu), même style que les cartes des modules ;
+   au clic, les cartes du domaine s'affichent dessous.
+   Couleurs du domaine : --c1 / --c2 (dégradé), --cc (composantes RVB pour les ombres et teintes). */
+.dom-ventes { --c1: #2563eb; --c2: #60a5fa; --cc: 37, 99, 235; }
+.dom-logistique { --c1: #ea580c; --c2: #fb923c; --cc: 234, 88, 12; }
+.dom-facturation { --c1: #059669; --c2: #34d399; --cc: 5, 150, 105; }
+.dom-fabrication { --c1: #ca8a04; --c2: #facc15; --cc: 202, 138, 4; }
+.dom-stocks { --c1: #7c3aed; --c2: #a78bfa; --cc: 124, 58, 237; }
+.dom-qualite { --c1: #65a30d; --c2: #a3e635; --cc: 101, 163, 13; }
+.dom-outils { --c1: #475569; --c2: #94a3b8; --cc: 71, 85, 105; }
+.dom-donnees { --c1: #0891b2; --c2: #22d3ee; --cc: 8, 145, 178; }
+.dom-formules { --c1: #db2777; --c2: #f472b6; --cc: 219, 39, 119; }
+.dom-applications { --c1: #0d9488; --c2: #2dd4bf; --cc: 13, 148, 136; }
+.dom-autres { --c1: #64748b; --c2: #94a3b8; --cc: 100, 116, 139; }
+/* Bandeau des modules ouverts : nom souligné de la couleur du domaine ; bandeau replié : trait sous l'icône */
+.bandeau-domaine .bandeau-nom {
+  text-decoration: underline; text-decoration-color: rgba(var(--cc), .6); text-decoration-thickness: 2px; text-underline-offset: 3px;
+  padding-bottom: 4px; margin-bottom: -4px;   /* .bandeau-nom coupe ce qui dépasse (overflow: hidden) : place pour le trait */
+}
+.bandeau-modules.replie .bandeau-domaine .bandeau-lien { box-shadow: inset 0 -2px 0 rgba(var(--cc), .55); }
+
+/* Style commun : cartes de domaine et cartes de module */
+.carte-domaine, .carte-module {
+  position: relative; overflow: hidden; display: flex; align-items: flex-start; gap: 16px; padding: 22px 40px 22px 22px;
+  border-radius: 20px; border: 1px solid rgba(255, 255, 255, .9); color: var(--texte); text-align: left; text-decoration: none;
+  white-space: normal; min-height: 0; font: inherit;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(var(--cc), .12), transparent 45%),
+    linear-gradient(165deg, #ffffff 55%, rgba(var(--cc), .05));
+  box-shadow: 0 8px 22px rgba(15, 23, 42, .07), 0 1px 2px rgba(15, 23, 42, .05);
+  opacity: 0; animation: entree-carte .5s cubic-bezier(.2, .8, .2, 1) forwards; animation-delay: calc(var(--rang, 0) * 70ms);
+  transition: transform .3s cubic-bezier(.2, .8, .2, 1), box-shadow .3s, border-color .3s;
+}
+@keyframes entree-carte { from { opacity: 0; translate: 0 18px; scale: .97; } to { opacity: 1; translate: 0 0; scale: 1; } }
+.carte-domaine::before, .carte-module::before {
+  content: ""; position: absolute; left: 0; top: 0; right: 0; height: 4px;
+  background: linear-gradient(90deg, var(--c1), var(--c2)); transform: scaleX(.18); transform-origin: left; transition: transform .45s cubic-bezier(.2, .8, .2, 1);
+}
+.carte-domaine:hover:not(:disabled), .carte-module:hover {
+  transform: translateY(-6px); border-color: rgba(var(--cc), .35);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(var(--cc), .12), transparent 45%),
+    linear-gradient(165deg, #ffffff 55%, rgba(var(--cc), .05));
+  box-shadow: 0 24px 46px rgba(var(--cc), .24), 0 3px 8px rgba(15, 23, 42, .06);
+}
+.carte-domaine:hover::before, .carte-module:hover::before { transform: scaleX(1); }
+.carte-domaine .tuile-icone, .carte-module .tuile-icone {
+  flex: none; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; font-size: 30px; color: rgb(var(--cc));
+  background: linear-gradient(135deg, rgba(var(--cc), .18), rgba(var(--cc), .05));
+  box-shadow: inset 0 0 0 1px rgba(var(--cc), .20);
+  transition: transform .35s cubic-bezier(.2, .8, .2, 1), background .3s, box-shadow .3s, color .3s;
+}
+.carte-domaine:hover .tuile-icone, .carte-module:hover .tuile-icone, .carte-domaine.actif .tuile-icone {
+  color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 10px 22px rgba(var(--cc), .45);
+}
+.carte-domaine:hover .tuile-icone, .carte-module:hover .tuile-icone { transform: scale(1.1) rotate(-6deg); }
+.carte-domaine .tuile-titre, .carte-module .tuile-titre { display: block; margin-bottom: 5px; font-size: 16px; font-weight: 700; color: var(--texte); }
+.carte-domaine .tuile-texte, .carte-module .tuile-texte { display: block; font-size: 13px; line-height: 1.5; color: var(--texte-2); }
+.tuile-fleche {
+  position: absolute; right: 18px; bottom: 16px; font-size: 20px; font-weight: 700; color: rgb(var(--cc));
+  opacity: 0; transform: translateX(-10px); transition: opacity .25s, transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+.carte-module:hover .tuile-fleche { opacity: 1; transform: none; }
+
+/* Cartes de domaine : icône au trait (LogoDomaine), contenu sur deux lignes au plus ; domaine ouvert = barre pleine et bordure */
+/* Neuf domaines : une ligne de cinq puis une de quatre, centrées, plus bas dans la page (décision du 09/11).
+   Flex + largeur fixe : la seconde ligne, incomplète, reste centrée. */
+.domaines-accueil {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; max-width: 1400px; margin: 7vh auto 0;
+}
+.domaines-accueil .carte-domaine { flex: 0 0 264px; }
+@media (max-width: 720px) { .domaines-accueil .carte-domaine { flex-basis: 100%; } }
+.carte-domaine.vide .tuile-texte { font-style: italic; color: var(--texte-3); }
+.logo-domaine { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.carte-domaine .tuile-texte { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.carte-domaine:active:not(:disabled) { transform: translateY(-2px) scale(.98); }
+.carte-domaine.actif, .carte-domaine.actif:hover:not(:disabled) {
+  border-color: rgba(var(--cc), .55); box-shadow: 0 18px 40px rgba(var(--cc), .26), 0 0 0 3px rgba(var(--cc), .14);
+}
+.carte-domaine.actif::before { transform: scaleX(1); }
+
+/* Reflet qui balaie la carte de module au survol (pas sur les cartes de domaine, décision du 09/11) */
+.carte-module::after {
+  content: ""; position: absolute; top: 0; left: -80%; width: 50%; height: 100%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .7), transparent); transform: skewX(-20deg);
+}
+.carte-module:hover::after { animation: reflet-portail .9s ease; }
+@keyframes reflet-portail { to { left: 140%; } }
+
+/* Cartes du domaine ouvert */
+.panneau-domaine { max-width: 1400px; margin: 34px auto 0; animation: apparition-domaine .3s ease-out; }
+@keyframes apparition-domaine { from { opacity: 0; } to { opacity: 1; } }
+.titre-domaine-ouvert { margin: 0 0 18px; font-size: 22px; font-weight: 800; letter-spacing: -.01em; color: var(--texte); }
+.panneau-domaine .tuiles { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 20px; }
+.aide-accueil { margin-top: 26px; }
+@media (prefers-reduced-motion: reduce) {
+  .carte-domaine, .carte-module, .carte-domaine .tuile-icone, .carte-module .tuile-icone { transition: none; }
+  .panneau-domaine, .carte-domaine, .carte-module, .carte-module:hover::after { animation: none; }
+  .carte-domaine, .carte-module { opacity: 1; }
+}
 
 /* ---------- Connexion, erreur ---------- */
 .page-connexion { padding: 16px; box-sizing: border-box; }

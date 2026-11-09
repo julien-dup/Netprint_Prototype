@@ -25,9 +25,32 @@
         {
             <div class="recherche-appli" role="search">
                 <span class="recherche-appli-icone" aria-hidden="true">🔍</span>
-                <input type="search" @bind="saisieRecherche" @bind:event="oninput" @onkeydown="ToucheRecherche"
-                       placeholder="N° de devis, commande, BL, facture ou nom de client" aria-label="Recherche"
-                       title="Entrée : un numéro ouvre la fiche (ou la liste des fiches de ce numéro), un nom liste les clients" />
+                <input type="search" @bind="saisieRecherche" @bind:event="oninput" @bind:after="SaisieChangee" @onkeydown="ToucheRecherche"
+                       @onfocus="() => suggestionsVisibles = true" @onblur="() => suggestionsVisibles = false" autocomplete="off"
+                       placeholder="N° de devis, commande, BL, facture, nom de client ou de module" aria-label="Recherche"
+                       title="Entrée : un numéro ouvre la fiche (ou la liste des fiches de ce numéro), un nom liste les clients et les modules" />
+                @* Lot Portail-c : modules proposés pendant la frappe (↑ ↓ puis Entrée, ou clic) *@
+                @if (suggestionsVisibles && modulesTrouves.Count > 0)
+                {
+                    <ul class="suggestions-recherche" role="listbox">
+                        <li class="suggestion-titre">Modules</li>
+                        @for (var rangSuggestion = 0; rangSuggestion < modulesTrouves.Count; rangSuggestion++)
+                        {
+                            var moduleTrouve = modulesTrouves[rangSuggestion];
+                            var estActive = rangSuggestion == suggestionActive;
+                            <li role="option" class="@(estActive ? "actif" : "")" aria-selected="@(estActive ? "true" : "false")"
+                                @onmousedown="() => OuvrirModule(moduleTrouve)" @onmousedown:preventDefault>
+                                <span class="suggestion-icone">@moduleTrouve.Icone</span>
+                                <span>@moduleTrouve.Nom</span>
+                                <span class="suggestion-domaine">@DomainesModule.De(moduleTrouve)</span>
+                            </li>
+                        }
+                        <li role="option" class="suggestion-recherche-page @(suggestionActive == modulesTrouves.Count ? "actif" : "")"
+                            @onmousedown="LancerRecherche" @onmousedown:preventDefault>
+                            🔍 Rechercher « @saisieRecherche » dans les devis, commandes, clients…
+                        </li>
+                    </ul>
+                }
             </div>
         }
         <div class="actions-appli">
@@ -87,7 +110,9 @@
             }
             @foreach (var ouvert in ModulesOuverts.Liste)
             {
-                <div class="bandeau-entree @(ouvert.Module.Code == moduleCourant?.Code ? "actif" : "")" title="@ouvert.Module.Nom">
+                @* Lot Portail-c : léger soulignement de la couleur du domaine du module *@
+                <div class="bandeau-entree bandeau-domaine @DomainesModule.Classe(DomainesModule.De(ouvert.Module)) @(ouvert.Module.Code == moduleCourant?.Code ? "actif" : "")"
+                     title="@ouvert.Module.Nom · @DomainesModule.De(ouvert.Module)">
                     <a href="@ouvert.Adresse" class="bandeau-lien">
                         <span class="bandeau-icone">@ouvert.Module.Icone</span>
                         @if (!ModulesOuverts.Replie)
@@ -127,6 +152,9 @@
     private IReadOnlyList<GroupeModules> groupesMenu = [];
     private bool menuOuvert;
     private string saisieRecherche = "";
+    private bool suggestionsVisibles;
+    private int suggestionActive = -1;   // -1 : aucune ; modulesTrouves.Count : ligne « Rechercher … »
+    private IReadOnlyList<DescriptionModule> modulesTrouves = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -177,10 +205,50 @@
         Aller($"parametres?retour={Uri.EscapeDataString(ici)}");
     }
 
+    private void SaisieChangee()
+    {
+        modulesTrouves = RechercheGlobale.RechercherModules(Modules, saisieRecherche);
+        suggestionActive = -1;
+        suggestionsVisibles = true;
+    }
+
     private void ToucheRecherche(KeyboardEventArgs e)
     {
-        if (e.Key != "Enter" || string.IsNullOrWhiteSpace(saisieRecherche)) return;
+        var visibles = suggestionsVisibles && modulesTrouves.Count > 0;
+        switch (e.Key)
+        {
+            case "ArrowDown" when visibles:
+                suggestionActive = Math.Min(suggestionActive + 1, modulesTrouves.Count);
+                break;
+            case "ArrowUp" when visibles:
+                suggestionActive = Math.Max(suggestionActive - 1, -1);
+                break;
+            case "Escape":
+                suggestionsVisibles = false;
+                break;
+            case "Enter":
+                if (visibles && suggestionActive >= 0 && suggestionActive < modulesTrouves.Count)
+                    OuvrirModule(modulesTrouves[suggestionActive]);
+                else
+                    LancerRecherche();
+                break;
+        }
+    }
+
+    private void LancerRecherche()
+    {
+        if (string.IsNullOrWhiteSpace(saisieRecherche)) return;
+        suggestionsVisibles = false;
         Navigation.NavigateTo(RechercheGlobale.UrlPage(saisieRecherche));
+    }
+
+    private void OuvrirModule(DescriptionModule module)
+    {
+        saisieRecherche = "";
+        modulesTrouves = [];
+        suggestionActive = -1;
+        suggestionsVisibles = false;
+        Aller(module.Url);
     }
 
     private Task AfficherAide() => Dialogues.AlerterAsync(Aide, "Raccourcis clavier");
