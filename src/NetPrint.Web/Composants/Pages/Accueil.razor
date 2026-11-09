@@ -5,7 +5,12 @@
    Dernière tuile « Autres applications » : une carte par application web externe (sous-application IIS, ex. GestionOutils,
    section « ApplicationsExternes » de la configuration). Plus tard : page « ma journée » par rôle (cadrage, refonte UX).
    ?retour=<adresse> : une application externe sans session renvoie ici (ex-Portail NetPrint) ; une fois connecté,
-   l'utilisateur y retourne. *@
+   l'utilisateur y retourne.
+   Lot unslop (09/11/2026) : titre = nom de la société (plus de « Bonjour »), icônes au trait IconeTrait sur les cartes de module
+   (application externe sans clé connue : icône de son domaine), repères de coupe sur le domaine ouvert (app.css).
+   Puis (demande de Julien, 09/11) : domaines en bandeau sur une ligne, en piles de feuilles (« liasse ») pour les distinguer
+   des modules ; au repos, icône et nom seulement ; le domaine ouvert grandit et liste ses modules (liens qui lancent le module),
+   les autres se réduisent à l'icône et au nom. La carte est un div : un lien ne peut pas être placé dans un bouton. *@
 @inject IUtilisateurCourant UtilisateurCourant
 @inject IEnumerable<DescriptionModule> Modules
 @using Microsoft.Extensions.Configuration
@@ -16,23 +21,38 @@
 
 <div class="contenu contenu-accueil">
     <div class="accueil">
-        <h1 class="titre-accueil">Bonjour @utilisateur.Profil</h1>
-        <p class="aide">Société @utilisateur.Societe · @utilisateur.NomSociete</p>
-        <div class="domaines-accueil" role="tablist">
+        <h1 class="titre-accueil">@(string.IsNullOrWhiteSpace(utilisateur.NomSociete) ? "Accueil" : utilisateur.NomSociete)</h1>
+        <p class="aide">Société @utilisateur.Societe · @utilisateur.Profil</p>
+        <div class="domaines-accueil @(Ouvert is null ? "" : "ouvert")" role="tablist">
             @for (var rangDomaine = 0; rangDomaine < domaines.Count; rangDomaine++)
             {
                 var domaine = domaines[rangDomaine];
                 var nomDomaine = domaine.Nom;
                 var estOuvert = nomDomaine == DomaineOuvert;
-                <button type="button" role="tab" aria-selected="@(estOuvert ? "true" : "false")" aria-label="@nomDomaine"
-                        title="@nomDomaine · @Compte(domaine)" style="--rang: @rangDomaine"
-                        class="carte-domaine @Classe(nomDomaine) @(estOuvert ? "actif" : "") @(domaine.Cartes.Count == 0 ? "vide" : "")" @onclick="() => Basculer(nomDomaine)">
-                    <span class="tuile-icone"><LogoDomaine Domaine="@nomDomaine" /></span>
-                    <span class="tuile-corps">
+                <div class="carte-domaine @Classe(nomDomaine) @(estOuvert ? "actif" : "") @(domaine.Cartes.Count == 0 ? "vide" : "")" style="--rang: @rangDomaine">
+                    <button type="button" role="tab" class="carte-domaine-bouton" aria-selected="@(estOuvert ? "true" : "false")"
+                            title="@nomDomaine · @Compte(domaine)" @onclick="() => Basculer(nomDomaine)">
+                        <span class="tuile-icone"><LogoDomaine Domaine="@nomDomaine" /></span>
                         <span class="tuile-titre">@nomDomaine</span>
-                        <span class="tuile-texte">@Contenu(domaine)</span>
-                    </span>
-                </button>
+                    </button>
+                    @if (estOuvert)
+                    {
+                        @if (domaine.Cartes.Count == 0)
+                        {
+                            <span class="tuile-texte">À venir</span>
+                        }
+                        else
+                        {
+                            <nav class="modules-domaine" aria-label="Modules @nomDomaine">
+                                @foreach (var carteDomaine in domaine.Cartes)
+                                {
+                                    <a href="@carteDomaine.Url" target="@(carteDomaine.Externe ? "_top" : null)"
+                                       data-enhance-nav="@(carteDomaine.Externe ? "false" : null)">@carteDomaine.Nom</a>
+                                }
+                            </nav>
+                        }
+                    }
+                </div>
             }
         </div>
         @if (Ouvert is { } ouvert)
@@ -51,12 +71,21 @@
                            (target="_top" évite l'interception du routeur) ; attribut null = absent *@
                         <a href="@carte.Url" class="tuile carte-module" style="--rang: @rangCarte"
                            target="@(carte.Externe ? "_top" : null)" data-enhance-nav="@(carte.Externe ? "false" : null)">
-                            <span class="tuile-icone">@carte.Icone</span>
+                            <span class="tuile-icone">
+                                @if (IconesTrait.Existe(carte.Icone))
+                                {
+                                    <IconeTrait Nom="@carte.Icone" Classe="icone-carte" />
+                                }
+                                else
+                                {
+                                    <LogoDomaine Domaine="@ouvert.Nom" />
+                                }
+                            </span>
                             <span class="tuile-corps">
                                 <span class="tuile-titre">@carte.Nom</span>
                                 <span class="tuile-texte">@carte.Description</span>
                             </span>
-                            <span class="tuile-fleche" aria-hidden="true">→</span>
+                            <IconeTrait Nom="arrow-right" Classe="tuile-fleche" />
                         </a>
                     }
                 </div>
@@ -76,7 +105,7 @@
     private const string AutresApplications = "Autres applications";
 
     private sealed record Carte(string Nom, string Description, string Url, string Icone, bool Externe);
-    private sealed record DomaineAccueil(string Nom, string Icone, IReadOnlyList<Carte> Cartes, bool Applications = false);
+    private sealed record DomaineAccueil(string Nom, IReadOnlyList<Carte> Cartes, bool Applications = false);
 
     private UtilisateurConnecte utilisateur = UtilisateurConnecte.Anonyme;
     private List<DomaineAccueil> domaines = [];
@@ -97,7 +126,7 @@
         var noms = new List<string>(DomainesModule.Connus);
         foreach (var nom in groupes.Select(g => g.Domaine).Concat(applicationsExternes.Select(DomaineApplication)))
             if (!noms.Contains(nom)) noms.Add(nom);
-        domaines = noms.Select(nom => new DomaineAccueil(nom, DomainesModule.Icone(nom),
+        domaines = noms.Select(nom => new DomaineAccueil(nom,
                 (groupes.FirstOrDefault(g => g.Domaine == nom)?.Modules ?? [])
                     .Select(m => new Carte(m.Nom, m.Description, m.Url, m.Icone, false))
                     .Concat(applicationsExternes.Where(a => DomaineApplication(a) == nom)
@@ -118,10 +147,6 @@
     // Couleurs du domaine (variables CSS --c1, --c2, --cc de app.css)
     private static string Classe(string domaine) =>
         domaine == AutresApplications ? "dom-applications" : DomainesModule.Classe(domaine);
-
-    // Rappel du contenu du domaine sous son nom : noms de ses modules (deux lignes au plus, CSS)
-    private static string Contenu(DomaineAccueil domaine) =>
-        domaine.Cartes.Count == 0 ? "À venir" : string.Join(", ", domaine.Cartes.Select(c => c.Nom));
 
     private static string Compte(DomaineAccueil domaine)
     {
@@ -146,7 +171,7 @@
         public string Nom { get; set; } = "";
         public string Description { get; set; } = "";
         public string Url { get; set; } = "";
-        public string Icone { get; set; } = "";
+        public string Icone { get; set; } = "";     // clé d'IconesTrait ; inconnue (ex. emoji) : icône du domaine
         public string Domaine { get; set; } = "";   // domaine de l'accueil (ex. « Outils ») ; vide : « Autres applications »
     }
 }

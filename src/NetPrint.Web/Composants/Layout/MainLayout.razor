@@ -24,10 +24,10 @@
         @if (utilisateur.EstConnecte)
         {
             <div class="recherche-appli" role="search">
-                <span class="recherche-appli-icone" aria-hidden="true">🔍</span>
+                <IconeTrait Nom="search" Classe="recherche-appli-icone" />
                 <input type="search" @bind="saisieRecherche" @bind:event="oninput" @bind:after="SaisieChangee" @onkeydown="ToucheRecherche"
                        @onfocus="() => suggestionsVisibles = true" @onblur="() => suggestionsVisibles = false" autocomplete="off"
-                       placeholder="N° de devis, commande, BL, facture, nom de client ou de module" aria-label="Recherche"
+                       placeholder="N°, client ou module" aria-label="Recherche"
                        title="Entrée : un numéro ouvre la fiche (ou la liste des fiches de ce numéro), un nom liste les clients et les modules" />
                 @* Lot Portail-c : modules proposés pendant la frappe (↑ ↓ puis Entrée, ou clic) *@
                 @if (suggestionsVisibles && modulesTrouves.Count > 0)
@@ -40,14 +40,14 @@
                             var estActive = rangSuggestion == suggestionActive;
                             <li role="option" class="@(estActive ? "actif" : "")" aria-selected="@(estActive ? "true" : "false")"
                                 @onmousedown="() => OuvrirModule(moduleTrouve)" @onmousedown:preventDefault>
-                                <span class="suggestion-icone">@moduleTrouve.Icone</span>
+                                <IconeTrait Nom="@moduleTrouve.Icone" Classe="suggestion-icone" />
                                 <span>@moduleTrouve.Nom</span>
                                 <span class="suggestion-domaine">@DomainesModule.De(moduleTrouve)</span>
                             </li>
                         }
                         <li role="option" class="suggestion-recherche-page @(suggestionActive == modulesTrouves.Count ? "actif" : "")"
                             @onmousedown="LancerRecherche" @onmousedown:preventDefault>
-                            🔍 Rechercher « @saisieRecherche » dans les devis, commandes, clients…
+                            <IconeTrait Nom="search" Classe="suggestion-icone" /> Rechercher « @saisieRecherche » dans les devis, commandes, clients…
                         </li>
                     </ul>
                 }
@@ -57,27 +57,27 @@
             <button class="bouton-icone bouton-aide" title="Raccourcis clavier" @onclick="AfficherAide">?</button>
             <div class="menu">
                 <button class="bouton-utilisateur @(menuOuvert ? "ouvert" : "")" @onclick="() => menuOuvert = !menuOuvert">
-                    <span class="avatar">@utilisateur.Initiales</span> @utilisateur.Profil ▾
+                    <span class="avatar">@utilisateur.Initiales</span> @utilisateur.Profil <IconeTrait Nom="chevron-down" />
                 </button>
                 @if (menuOuvert)
                 {
                     <div class="fond-menu" @onclick="() => menuOuvert = false"></div>
                     <ul class="menu-contextuel menu-deroulant a-droite">
-                        <li @onclick='() => Aller("")'>🏠 Accueil</li>
+                        <li @onclick='() => Aller("")'><IconeTrait Nom="house" /> Accueil</li>
                         @foreach (var groupe in groupesMenu)
                         {
                             <li class="titre-groupe">@groupe.Domaine</li>
                             @foreach (var m in groupe.Modules)
                             {
-                                <li class="dans-groupe" @onclick="() => Aller(m.Url)">@m.Icone @m.Nom</li>
+                                <li class="dans-groupe" @onclick="() => Aller(m.Url)"><IconeTrait Nom="@m.Icone" /> @m.Nom</li>
                             }
                         }
                         <li class="separateur"></li>
-                        <li @onclick="OuvrirParametres">⚙ Paramètres (société, comptes)</li>
+                        <li @onclick="OuvrirParametres"><IconeTrait Nom="settings" /> Paramètres (société, comptes)</li>
                         <li class="li-formulaire">
                             <form method="post" action="compte/deconnexion">
                                 <AntiforgeryToken />
-                                <button type="submit" class="bouton-menu">🚪 Se déconnecter</button>
+                                <button type="submit" class="bouton-menu"><IconeTrait Nom="log-out" /> Se déconnecter</button>
                             </form>
                         </li>
                     </ul>
@@ -89,11 +89,11 @@
     @* Bandeau « Modules ouverts » (lot Portail-a) : modules ouverts dans la session, dernière adresse de chacun *@
     <div class="ecran-corps">
         <nav class="bandeau-modules @(ModulesOuverts.Replie ? "replie" : "")">
-            <button class="bandeau-bascule" title="@TitreBascule" @onclick="BasculerBandeau">@(ModulesOuverts.Replie ? "»" : "«")</button>
+            <button class="bandeau-bascule" title="@TitreBascule" @onclick="BasculerBandeau"><IconeTrait Nom="@(ModulesOuverts.Replie ? "chevrons-right" : "chevrons-left")" /></button>
             @* Accueil : entrée permanente, en tête, sans « × » *@
             <div class="bandeau-entree bandeau-accueil @(SurAccueil ? "actif" : "")" title="Accueil">
                 <a href="" class="bandeau-lien">
-                    <span class="bandeau-icone">🏠</span>
+                    <IconeTrait Nom="house" Classe="bandeau-icone" />
                     @if (!ModulesOuverts.Replie)
                     {
                         <span class="bandeau-nom">Accueil</span>
@@ -114,7 +114,7 @@
                 <div class="bandeau-entree bandeau-domaine @DomainesModule.Classe(DomainesModule.De(ouvert.Module)) @(ouvert.Module.Code == moduleCourant?.Code ? "actif" : "")"
                      title="@ouvert.Module.Nom · @DomainesModule.De(ouvert.Module)">
                     <a href="@ouvert.Adresse" class="bandeau-lien">
-                        <span class="bandeau-icone">@ouvert.Module.Icone</span>
+                        <IconeTrait Nom="@ouvert.Module.Icone" Classe="bandeau-icone" />
                         @if (!ModulesOuverts.Replie)
                         {
                             <span class="bandeau-nom">@ouvert.Module.Nom</span>
@@ -122,7 +122,7 @@
                     </a>
                     @if (!ModulesOuverts.Replie)
                     {
-                        <button class="bandeau-fermer" title="Retirer du bandeau" @onclick="() => ModulesOuverts.Fermer(ouvert.Module.Code)">×</button>
+                        <button class="bandeau-fermer" title="Retirer du bandeau" @onclick="() => ModulesOuverts.Fermer(ouvert.Module.Code)"><IconeTrait Nom="x" /></button>
                     }
                 </div>
             }

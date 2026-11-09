@@ -1,0 +1,12 @@
+@* Lot unslop (09/11/2026) : icône au trait (IconesTrait, style Lucide), 16 px par défaut, couleur du texte (currentColor).
+   Taille : classe CSS (ex. « icone-carte » dans les cartes de l'accueil). *@
+
+@if (IconesTrait.Existe(Nom))
+{
+    <svg class="icone-trait @Classe" viewBox="0 0 24 24" aria-hidden="true">@((MarkupString)IconesTrait.Trace(Nom))</svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Nom { get; set; } = "";
+    [Parameter] public string? Classe { get; set; }
+}

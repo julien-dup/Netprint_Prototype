@@ -26,5 +26,5 @@ internal sealed class RechercheFacturation(IConsultationFactures factures) : IRe
 
     // Factures du client facturé (le donneur d'ordre se cherche dans la liste des factures)
     public IReadOnlyList<LienClient> LiensClient(int compteGeneral, int compteClient) =>
-        [new(8, "🧾", "Factures", RechercheGlobale.UrlListeClient("facturation/factures", compteGeneral, compteClient))];
+        [new(8, "receipt", "Factures", RechercheGlobale.UrlListeClient("facturation/factures", compteGeneral, compteClient))];
 }
