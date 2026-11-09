@@ -69,7 +69,7 @@ public sealed class EcransCommandesTests : ContexteEcran
 
     private IRenderedComponent<ListeCommandes> Rechercher(IRenderedComponent<ListeCommandes> ecran)
     {
-        ecran.Find("form").Submit();
+        Soumettre(ecran.Find("form"));
         return Charge(ecran);
     }
 
@@ -121,7 +121,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         var pastilles = ecran.FindAll(".pastille-etat").Select(Texte);
         Assert.Equal(["Toutes 3", "En cours 2", "Livrée 1"], pastilles);
 
-        ecran.FindAll(".pastille-etat").Single(p => p.TextContent.Contains("Livrée")).Click();
+        Clic(ecran.FindAll(".pastille-etat").Single(p => p.TextContent.Contains("Livrée")));
 
         Assert.Contains("1 commande · 1 ligne", Texte(ecran.Find(".compteur")));
     }
@@ -142,7 +142,7 @@ public sealed class EcransCommandesTests : ContexteEcran
             .ThrowsAsync(new RegleMetierException("Saisissez au moins un critère principal."));
         var ecran = Render<ListeCommandes>();
 
-        ecran.Find("form").Submit();
+        Soumettre(ecran.Find("form"));
 
         ecran.WaitForAssertion(() => Assert.Equal("Saisissez au moins un critère principal.", Dialogues.Courante?.Message));
     }
@@ -156,7 +156,7 @@ public sealed class EcransCommandesTests : ContexteEcran
 
         Etat.Selection = new CleCommande(2, "1");
         ecran.Render();
-        Bouton(ecran, "Ouvrir la commande").Click();
+        Clic(Bouton(ecran, "Ouvrir la commande"));
 
         Assert.Equal("ventes/commandes/2/1", Adresse);
     }
@@ -198,7 +198,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         var ecran = Rechercher(Render<ListeCommandes>());
         Etat.Criteres.ReferenceCommandeClient = "REF";
 
-        Bouton(ecran, "Effacer").Click();
+        Clic(Bouton(ecran, "Effacer"));
 
         Assert.Equal((411100, 12, (string?)null), (Etat.Criteres.CompteGeneral, Etat.Criteres.Representant, Etat.Criteres.ReferenceCommandeClient));
         Assert.Null(Etat.Resultat);
@@ -212,9 +212,9 @@ public sealed class EcransCommandesTests : ContexteEcran
         return Charge(Render<PageCommande>(p => p.Add(x => x.Numero, Cle.Numero).Add(x => x.Cle, Cle.Cle)));
     }
 
-    private static IRenderedComponent<PageCommande> MenuPlus(IRenderedComponent<PageCommande> ecran)
+    private IRenderedComponent<PageCommande> MenuPlus(IRenderedComponent<PageCommande> ecran)
     {
-        Bouton(ecran, "Plus").Click();
+        Clic(Bouton(ecran, "Plus"));
         return ecran;
     }
 
@@ -248,7 +248,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         var actionsLignes = ecran.FindAll("tbody tr").Select(tr => tr.QuerySelectorAll(".col-actions button").Select(b => b.GetAttribute("title")).ToList()).ToList();
         Assert.Equal(["Modifier la ligne", "Solder la ligne", "Supprimer la ligne"], actionsLignes[0]);
         Assert.Equal(["Supprimer la ligne", "Réactiver la ligne"], actionsLignes[1]);
-        Bouton(ecran, "Modifier l'en-tête").Click();
+        Clic(Bouton(ecran, "Modifier l'en-tête"));
         Assert.Equal("ventes/commandes/68916/9/entete", Adresse);
     }
 
@@ -298,7 +298,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         Etat.Resultat = new ResultatRechercheCommandes([Commande(1) with { Cle = Cle }, Commande(2)], false);
         var ecran = MenuPlus(Ouvrir(Fiche(lignes: Ligne(1))));
 
-        Entree(ecran, "Supprimer la commande").Click();
+        Clic(Entree(ecran, "Supprimer la commande"));
         Assert.Equal("Supprimer définitivement la commande 68916/9 et ses lignes ?", Dialogues.Courante?.Message);
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
@@ -313,7 +313,7 @@ public sealed class EcransCommandesTests : ContexteEcran
     {
         var ecran = MenuPlus(Ouvrir(Fiche(lignes: Ligne(1))));
 
-        Entree(ecran, "Supprimer la commande").Click();
+        Clic(Entree(ecran, "Supprimer la commande"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(false));
 
         await actions.DidNotReceive().SupprimerAsync(Arg.Any<CleCommande>(), Arg.Any<CancellationToken>());
@@ -326,7 +326,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         var ecran = MenuPlus(Ouvrir(Fiche(lignes: Ligne(1))));
         consultation.LireAsync(Cle, Arg.Any<CancellationToken>()).Returns(Fiche(EtatCommande.Soldee, lignes: Ligne(1, soldee: true)));
 
-        Entree(ecran, "Solder la commande").Click();
+        Clic(Entree(ecran, "Solder la commande"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
         ecran.WaitForAssertion(() => Assert.Contains("Soldée le 05/11/2026", ecran.Find(".entete-commande").TextContent));
@@ -341,7 +341,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         actions.SolderAsync(Cle, Arg.Any<CancellationToken>()).Returns(retenue.Task);
         var ecran = MenuPlus(Ouvrir(Fiche(lignes: Ligne(1))));
 
-        Entree(ecran, "Solder la commande").Click();
+        Clic(Entree(ecran, "Solder la commande"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
         ecran.WaitForAssertion(() => Assert.True(BarreGrisee(ecran)));
@@ -357,13 +357,13 @@ public sealed class EcransCommandesTests : ContexteEcran
         lignes.SupprimerAsync(Cle, 1, Arg.Any<CancellationToken>()).Returns(retenue.Task);
         var ecran = Ouvrir(Fiche(lignes: [Ligne(1), Ligne(2)]));
 
-        ecran.Find(".col-actions button[title='Supprimer la ligne']").Click();
+        Clic(ecran.Find(".col-actions button[title='Supprimer la ligne']"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
         ecran.WaitForAssertion(() => Assert.All(ecran.FindAll(".col-actions button"), b => Assert.True(b.HasAttribute("disabled"), b.GetAttribute("title"))));
         Assert.True(BarreGrisee(ecran));
         // Double-clic sur une ligne pendant la suppression : la fenêtre de la ligne ne s'ouvre pas
-        ecran.Find("tbody tr").DoubleClick();
+        DoubleClic(ecran.Find("tbody tr"));
         await saisie.DidNotReceive().LireContexteAsync(Arg.Any<CancellationToken>());
         retenue.SetResult();
         ecran.WaitForAssertion(() => Assert.False(BarreGrisee(ecran)));
@@ -376,7 +376,7 @@ public sealed class EcransCommandesTests : ContexteEcran
         lignes.SolderAsync(Cle, 1, Arg.Any<CancellationToken>()).ThrowsAsync(new RegleMetierException("La ligne 1 a un BL non facturé."));
         var ecran = Ouvrir(Fiche(lignes: Ligne(1)));
 
-        ecran.Find(".col-actions button[title='Solder la ligne']").Click();
+        Clic(ecran.Find(".col-actions button[title='Solder la ligne']"));
         Assert.Equal("Solder la ligne 1 (402172, Étiquette 1) ?", Dialogues.Courante?.Message);
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 

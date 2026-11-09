@@ -101,7 +101,7 @@ public sealed class FenetreLigneCommandeTests : ContexteEcran
     {
         var f = Ouvrir();
 
-        f.Find("input[maxlength='15'].court").Change("402172");
+        Changer(f.Find("input[maxlength='15'].court"), "402172");
 
         f.WaitForAssertion(() => Assert.Equal("Article 402172", Zone(f, "Désignation").GetAttribute("value")));
         Assert.Contains("montant 120,00", Texte(f.Find(".resume-prix")));
@@ -111,9 +111,9 @@ public sealed class FenetreLigneCommandeTests : ContexteEcran
     public void Prix_tape_n_est_plus_remplace_par_le_tarif()
     {
         var f = Ouvrir();
-        f.Find("input[maxlength='15'].court").Change("402172");
+        Changer(f.Find("input[maxlength='15'].court"), "402172");
 
-        Zone(f, "Prix").Change("150");
+        Changer(Zone(f, "Prix"), "150");
 
         f.WaitForAssertion(() => Assert.Contains("prix saisi", f.Find(".resume-prix").TextContent));
         Assert.Contains("montant 150,00", Texte(f.Find(".resume-prix")));
@@ -123,19 +123,19 @@ public sealed class FenetreLigneCommandeTests : ContexteEcran
     public void Adresse_saisie_retrouvee_apres_un_detour_par_l_adresse_du_client()
     {
         var f = Ouvrir();
-        Bouton(f, "Saisie").Click();
-        Zone(f, "Ville").Change("LYON");
+        Clic(Bouton(f, "Saisie"));
+        Changer(Zone(f, "Ville"), "LYON");
 
-        Bouton(f, "Du client").Click();
+        Clic(Bouton(f, "Du client"));
         Assert.Empty(f.FindAll("input[maxlength='38']"));
-        Bouton(f, "Saisie").Click();
+        Clic(Bouton(f, "Saisie"));
 
         Assert.Equal("LYON", Zone(f, "Ville").GetAttribute("value"));
     }
 
     // ---------- Enregistrement ----------
 
-    private void Enregistrer(IRenderedComponent<FenetreLigne> f) => f.Find("form").Submit();
+    private void Enregistrer(IRenderedComponent<FenetreLigne> f) => Soumettre(f.Find("form"));
 
     [Fact]
     public void Ligne_enregistree_ferme_la_fenetre_avec_son_numero()
@@ -211,7 +211,7 @@ public sealed class FenetreLigneCommandeTests : ContexteEcran
         lignes.EnregistrerAsync(Cle, Arg.Any<LigneSaisie>(), Arg.Any<CancellationToken>()).Returns(2);
         appels.ReporterPrixAsync(Cle, 2, Arg.Any<CancellationToken>()).Returns([5, 6]);
         var f = Ouvrir(numero: 2);
-        Zone(f, "Prix").Change("130");
+        Changer(Zone(f, "Prix"), "130");
 
         Enregistrer(f);
         f.WaitForAssertion(() => Assert.Equal("Report du prix", Dialogues.Courante?.Titre));
