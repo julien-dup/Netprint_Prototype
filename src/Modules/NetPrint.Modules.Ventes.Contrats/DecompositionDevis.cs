@@ -16,7 +16,7 @@ public interface IDecompositionDevis
     CalculDecomposition Calculer(DecompositionDevis decomposition, decimal prixRemis, string unite);
 
     // Contrôle de la ventilation des lignes (R18) : première erreur rencontrée, null si tout est correct
-    ErreurDecomposition? Controler(IReadOnlyList<ChapitreLegende> legende, IEnumerable<VentilationLigne> lignes);
+    ErreurDecomposition? Controler(IEnumerable<VentilationLigne> lignes);
 
     // Enregistrement (R19) dans une transaction. RegleMetierException : contrôle non respecté ou devis modifié
     // par ailleurs depuis la lecture. Renvoie les prix du devis après enregistrement.
@@ -36,7 +36,11 @@ public static class LimitesDecomposition
 }
 
 // Un chapitre de la légende : la lettre est sa position (0 = A). Valeurs[0] = valeur 1.
-public sealed record ChapitreLegende(string Titre, IReadOnlyList<string> Valeurs);
+public sealed record ChapitreLegende(string Titre, IReadOnlyList<string> Valeurs)
+{
+    // Lot D1 : chapitre sans nom ni valeur, qui garde seulement sa place (sa lettre) ; il n'est pas écrit dans D50007
+    public bool EstVide => string.IsNullOrWhiteSpace(Titre) && Valeurs.All(string.IsNullOrWhiteSpace);
+}
 
 public sealed record UniteVente(string Code, string Libelle, int Tnum);
 

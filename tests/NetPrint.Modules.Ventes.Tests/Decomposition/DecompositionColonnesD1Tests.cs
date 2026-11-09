@@ -19,23 +19,22 @@ public class DecompositionColonnesD1Tests
     [Fact]
     public void Sans_legende_une_valeur_dans_un_chapitre_quelconque_est_acceptee()
     {
-        var erreur = DecompositionDevisService.ControlerVentilation(new List<ChapitreLegende>(), new[] { Ligne(1, (4, 7, 0)) });
+        var erreur = DecompositionDevisService.ControlerVentilation(new[] { Ligne(1, (4, 7, 0)) });
         Assert.Null(erreur);
     }
 
     [Fact]
     public void Valeur_non_nommee_dans_la_legende_est_acceptee()
     {
-        var legende = new List<ChapitreLegende> { new("Atelier", new[] { "Impression" }) };
-        var erreur = DecompositionDevisService.ControlerVentilation(legende, new[] { Ligne(1, (0, 5, 0)) });
+        // La légende (« Atelier » : 1 = Impression) ne limite pas la saisie : la valeur 5 est acceptée
+        var erreur = DecompositionDevisService.ControlerVentilation(new[] { Ligne(1, (0, 5, 0)) });
         Assert.Null(erreur);
     }
 
     [Fact]
     public void Ventilation_sur_deux_chapitres_hors_legende_exige_les_pourcentages()
     {
-        var erreur = DecompositionDevisService.ControlerVentilation(new List<ChapitreLegende>(),
-            new[] { Ligne(1, (2, 1, 60), (11, 3, 0)) });
+        var erreur = DecompositionDevisService.ControlerVentilation(new[] { Ligne(1, (2, 1, 60), (11, 3, 0)) });
         Assert.NotNull(erreur);
         Assert.Equal(11, erreur!.Chapitre);
         Assert.Equal("Le pourcentage doit être renseigné.", erreur.Message);
@@ -44,7 +43,7 @@ public class DecompositionColonnesD1Tests
     [Fact]
     public void Ligne_sans_aucune_valeur_reste_refusee()
     {
-        var erreur = DecompositionDevisService.ControlerVentilation(new List<ChapitreLegende>(), new[] { Ligne(1) });
+        var erreur = DecompositionDevisService.ControlerVentilation(new[] { Ligne(1) });
         Assert.Equal("Au moins une valeur doit être renseignée.", erreur?.Message);
     }
 

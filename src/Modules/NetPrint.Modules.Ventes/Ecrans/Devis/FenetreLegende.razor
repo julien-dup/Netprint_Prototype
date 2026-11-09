@@ -2,9 +2,11 @@
    Légende de la décomposition analytique (ex-FEN_Legendes) : jusqu'à 15 chapitres (A à O), chacun avec une
    désignation et jusqu'à 99 valeurs (60 caractères). Copier / coller d'un chapitre (mémorisé pendant la session).
    La légende n'est enregistrée (D50007) qu'à la validation de la décomposition, comme le WinDev.
-   Un chapitre sans désignation ni valeur est supprimé à la validation : les suivants prennent sa lettre.
-   ÉCART : la ventilation des lignes suit son chapitre quand il change de lettre (le WinDev la laissait sur
-   l'ancienne lettre). Modèles de légende (DEV025E / DEV025D) : livraison suivante.
+   Lot D1 : la lettre d'un chapitre est sa position (colonnes A à O toujours saisissables). Un chapitre vidé garde sa
+   place, sans nom (il n'est pas écrit dans D50007) ; seuls les chapitres vides en fin de légende sont retirés. Les
+   chapitres ne changent donc jamais de lettre et la ventilation des lignes reste sur la sienne.
+   ÉCART : le WinDev supprimait un chapitre vidé et les suivants prenaient sa lettre.
+   Modèles de légende (DEV025E / DEV025D) : livraison suivante.
    ===================================================================== *@
 @inject EtatConsultationDevis Etat
 
@@ -35,7 +37,7 @@
                         <button type="button" class="bouton-icone" title="Copier ce chapitre" @onclick="() => Copier(c)">⧉</button>
                         <button type="button" class="bouton-icone" title="Coller le chapitre copié à la place de celui-ci"
                                 disabled="@(Etat.ChapitreCopie is null)" @onclick="() => Coller(c)">📋</button>
-                        <button type="button" class="bouton-icone" title="Vider ce chapitre (supprimé à la validation)"
+                        <button type="button" class="bouton-icone" title="Vider ce chapitre (il garde sa lettre, sans nom)"
                                 @onclick="() => Vider(c)">✖</button>
                     </div>
                     <div class="valeurs-chapitre">
@@ -60,7 +62,7 @@
             </div>
         </div>
         <div class="pied-fenetre">
-            <span class="aide">Un chapitre sans désignation ni valeur est supprimé ; les suivants prennent sa lettre.</span>
+            <span class="aide">Un chapitre sans désignation garde sa lettre, sans nom : la ventilation des lignes reste sur sa lettre.</span>
             <span class="espace"></span>
             <button type="button" @onclick="AnnulerAsync">Annuler</button>
             <button type="button" class="bouton-principal" @onclick="ValiderAsync">OK</button>
@@ -69,15 +71,14 @@
 </div>
 
 @code {
-    // Correspondance : ancien n° de chapitre (0 à 14) → nouveau n°, -1 si le chapitre est supprimé
-    public sealed record Resultat(IReadOnlyList<ChapitreLegende> Legende, int[] Correspondance);
+    // Légende validée : chapitre i = lettre i ; un chapitre sans nom est vide (EstVide)
+    public sealed record Resultat(IReadOnlyList<ChapitreLegende> Legende);
 
     [Parameter, EditorRequired] public IReadOnlyList<ChapitreLegende> Legende { get; set; } = [];
     [Parameter] public EventCallback<Resultat?> OnFermer { get; set; }
 
     private sealed class ChapitreEdite
     {
-        public int Origine { get; init; } = -1;     // position du chapitre à l'ouverture, -1 pour un nouveau chapitre
         public string Titre { get; set; } = string.Empty;
         public List<string> Valeurs { get; set; } = [];
     }
@@ -88,7 +89,7 @@
 
     protected override void OnInitialized()
     {
-        chapitres = [.. Legende.Select((c, i) => new ChapitreEdite { Origine = i, Titre = c.Titre, Valeurs = [.. c.Valeurs] })];
+        chapitres = [.. Legende.Select(c => new ChapitreEdite { Titre = c.Titre, Valeurs = [.. c.Valeurs] })];
         if (chapitres.Count == 0) chapitres.Add(new ChapitreEdite { Valeurs = [string.Empty] });
     }
 
@@ -127,14 +128,14 @@
             }
         }
 
-        var legende = new List<ChapitreLegende>();
-        var correspondance = Enumerable.Repeat(-1, LimitesDecomposition.Chapitres).ToArray();
-        foreach (var c in chapitres.Where(x => !string.IsNullOrWhiteSpace(x.Titre)))
-        {
-            if (c.Origine >= 0) correspondance[c.Origine] = legende.Count;
-            legende.Add(new ChapitreLegende(c.Titre.Trim(), [.. c.Valeurs.Select(v => v.Trim())]));
-        }
-        await OnFermer.InvokeAsync(new Resultat(legende, correspondance));
+        // Chaque chapitre reste à sa place (sa lettre) ; un chapitre sans désignation n'a plus de valeur
+        var legende = chapitres
+            .Select(c => string.IsNullOrWhiteSpace(c.Titre)
+                ? new ChapitreLegende(string.Empty, [])
+                : new ChapitreLegende(c.Titre.Trim(), [.. c.Valeurs.Select(v => v.Trim())]))
+            .ToList();
+        while (legende.Count > 0 && legende[^1].EstVide) legende.RemoveAt(legende.Count - 1);
+        await OnFermer.InvokeAsync(new Resultat(legende));
     }
 
     private Task AnnulerAsync() => OnFermer.InvokeAsync(null);
