@@ -1410,6 +1410,8 @@
         if (s is null) return;
         if (!await Dialogues.ConfirmerAsync("Revenir aux valeurs du devis et abandonner toutes les modifications ?", "Saisie du devis", "Annuler les modifications")) return;
         s.Annuler();
+        // L'élément affiché peut être une copie ou un ajout que l'annulation vient de retirer
+        if (element is not null && !s.Elements.Contains(element)) element = s.Elements.FirstOrDefault(x => x.Id < 31);
     }
 
     private async Task EnregistrerAsync()

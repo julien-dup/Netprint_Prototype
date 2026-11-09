@@ -1602,7 +1602,9 @@ internal sealed class SessionSaisieDevis
         if (e.Id >= 31 || !Devis.Elements.Contains(e)) return "Seul un élément du devis se supprime (ni pré-presse ni façonnage)";
         if (Devis.Elements.Count <= 1) return "Le devis doit garder au moins un élément";
         Devis.Elements.Remove(e);
-        if (sources.Remove(e)) Oublier(e);      // copie non enregistrée : elle disparaît simplement
+        // Copie ou ajout non enregistré : il disparaît simplement. Un élément présent à l'ouverture (vierge d'un nouveau
+        // devis) garde son origine : « Annuler les modifications » le rétablit
+        if (!origineOrdre.Contains(e) && sources.Remove(e)) Oublier(e);
         else boitesSaisies.RemoveWhere(x => x.Ligne.Element == e);
         Recalculer();
         return null;

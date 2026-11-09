@@ -12,7 +12,9 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //   - précalculs : PRECALC de DEV100 (voir Precalculs.cs) et règle RPG « la boîte n'est renseignée que si elle
 //     est à 0 » (Devis2017 écrasait toujours la saisie) ;
 //   - recalcul de cadence : les réductions des rubriques étaient perdues (résultat de Concat ignoré) ;
-//   - gâche automatique : une rubrique sans lien machine est ignorée (anomalie) au lieu de planter ;
+//   - gâche automatique : une rubrique sans lien machine est ignorée (anomalie) au lieu de planter ; alignée sur
+//     SPGAcetape de DEV100 (gâche variable = taux progressif − 100, gâche fixe des tableaux additionnée, expression
+//     par pose / au mille) ;
 //   - valorisation : les lignes de prépresse (31) et de façonnage (32) sont comptées, comme dans DEV100 ;
 //   - une ligne dont la référence (opération, matière, sous-traitance) est introuvable n'est pas calculée
 //     (anomalie) au lieu de planter ; code de précalcul ou de critère inconnu : anomalie au lieu de planter.
@@ -178,46 +180,59 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         }
     }
 
-    private void GacheAutomatique(ElementDevis elmt)
+    // Gâche automatique (SPGAcetape de DEV100, type de produit TPGACA = 'O') : rubriques qui ont une séquence de gâche
+    // (LCNSEQ <> 0) et des lignes, de la plus grande séquence à la plus petite : taux de gâche variable progressif
+    // (produit des 100 + taux) et gâche fixe cumulée des rubriques qui suivent.
+    // ÉCART restant : la rubrique d'impression (99999 : LIPGAV, LIGACG, LIGACH) n'entre pas dans le cumul.
+    internal void GacheAutomatique(ElementDevis elmt)
     {
-        var rubs = elmt.EtapesProcess.OrderBy(e => e.Ordre).SelectMany(e => e.RubriquesChoisies).ToList();
-        decimal tauxProgressif = 100.0M;
-        int perteFixeProgressive = 0;
+        var rubs = new List<RubriqueChoisie>();
+        foreach (var r in elmt.EtapesProcess.OrderBy(e => e.Ordre).SelectMany(e => e.RubriquesChoisies))
+        {
+            if (r.lienMachineUtilise is null)
+            {
+                if (r.rubrique is not null)
+                    Anomalie($"Élément {elmt.Id} : rubrique {r.rubrique.Id} sans lien machine, ignorée dans la gâche automatique");
+                continue;   // lignes hors rubrique : pas de gâche d'étape
+            }
+            if (r.lienMachineUtilise.SequenceGache != 0 && r.LignesFabrication.Count > 0) rubs.Add(r);
+        }
+        rubs = [.. rubs.OrderBy(r => r.lienMachineUtilise.SequenceGache)];   // sorta rgv (n° de séquence en tête)
+        decimal tauxProgressif = 100.0M;   // tauxProg 8,4
+        decimal perteFixeProgressive = 0;  // perteFixeProg 7,0
 
         for (int i = rubs.Count - 1; i >= 0; i--)
         {
             var lien = rubs[i].lienMachineUtilise;
-            if (lien is null && rubs[i].rubrique is null) continue;   // lignes hors rubrique : pas de gâche d'étape
-            if (lien is null)
-            {
-                Anomalie($"Élément {elmt.Id} : rubrique {rubs[i].rubrique?.Id} sans lien machine, ignorée dans la gâche automatique");
-                continue;
-            }
-            int gacheFixe = lien.GacheFixeEtape;
-            decimal tauxGache = lien.GacheVariableEtape;
+            // Tableaux de calcul : gâche fixe = somme des résultats (à partir de 0), taux variable = produit (à partir de 1)
+            decimal gacheFixe = lien.GacheFixeEtape;
+            decimal tauxGache = decimal.Round(lien.GacheVariableEtape, 1, MidpointRounding.ToZero);   // gvpgav 4,1
             if (!string.IsNullOrEmpty(lien.CodeRechercheTableauGacheFixe?.Trim()))
-                gacheFixe = (int)TraitementTableauxGache(rubs[i], lien.CodeRechercheTableauGacheFixe);
+                gacheFixe = TraitementTableauxGache(rubs[i], lien.CodeRechercheTableauGacheFixe, cumul: true);
             if (!string.IsNullOrEmpty(lien.CodeRechercheTableauGacheVariable?.Trim()))
                 tauxGache = TraitementTableauxGache(rubs[i], lien.CodeRechercheTableauGacheVariable);
 
-            int coeffGacheFixe = lien.ReponseMultiplieLaGacheFixe switch
+            // Expression de la gâche fixe (LCEXPG) : 2 = par pose, 3 = au mille de la hauteur de tirage (gvperf 10,4)
+            var hauteurTirage = elmt.formatTirage?.Hauteur ?? 0;
+            switch ((lien.ExpressionGacheFixe ?? "").Trim())
             {
-                "1" => (int)rubs[i].Reponses[0],
-                "2" => (int)rubs[i].Reponses[1],
-                "3" => (int)rubs[i].Reponses[2],
-                "4" => (int)rubs[i].Reponses[3],
-                "5" => (int)rubs[i].Reponses[4],
-                _ => 1,
-            };
+                case "2" when elmt.Poses > 0: gacheFixe = decimal.Round(gacheFixe / elmt.Poses, 4, MidpointRounding.ToZero); break;
+                case "3" when hauteurTirage > 0: gacheFixe = decimal.Round(gacheFixe * 1000 / hauteurTirage, 4, MidpointRounding.ToZero); break;
+            }
 
-            tauxProgressif = tauxProgressif * (100.0M + tauxGache) / 100.0M;
-            rubs[i].GacheFixe = perteFixeProgressive;
-            perteFixeProgressive += gacheFixe * coeffGacheFixe;
-            rubs[i].TauxGacheVariable = tauxProgressif;
+            // Coefficient : réponse de la rubrique (coeffgache 8,2)
+            var option = (lien.ReponseMultiplieLaGacheFixe ?? "").Trim();
+            decimal coeffGacheFixe = option is "1" or "2" or "3" or "4" or "5" ? rubs[i].Reponses[option[0] - '1'] : 1;
+
+            tauxProgressif = decimal.Round(tauxProgressif * (100.0M + tauxGache) / 100.0M, 4, MidpointRounding.ToZero);
+            rubs[i].GacheFixe = (int)perteFixeProgressive;
+            perteFixeProgressive = decimal.Truncate(perteFixeProgressive + gacheFixe * coeffGacheFixe);
+            rubs[i].TauxGacheVariable = decimal.Round(tauxProgressif, 1, MidpointRounding.AwayFromZero);   // TNPGAV 4,1 : z-add(h)
         }
 
-        elmt.GacheVariable = tauxProgressif;
-        elmt.ToursGacheFixe = perteFixeProgressive;
+        // e4gacv (3,0) : sub(h) 100 ; comme le RPG, les chiffres au-delà de 3 sont perdus (DDGACV NUMERIC(3,0))
+        elmt.GacheVariable = decimal.Round(tauxProgressif - 100, 0, MidpointRounding.AwayFromZero) % 1000;
+        elmt.ToursGacheFixe = (int)perteFixeProgressive;
     }
 
     // Lecture d'un tableau de calcul : abscisse (sauf tableau spécial) et ordonnée selon leurs critères
@@ -283,15 +298,17 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
     }
 
     // ---------- TraitementTableauxGache ----------
-    public decimal TraitementTableauxGache(RubriqueChoisie rubc, string code)
+    // Résultats positifs des tableaux du code : multipliés à partir de 1 (taux de gâche variable, gvpgav), ou additionnés
+    // à partir de 0 avec cumul (gâche fixe, gvperf)
+    public decimal TraitementTableauxGache(RubriqueChoisie rubc, string code, bool cumul = false)
     {
         var tableaux = referentiel.GetTableauxCalculPourGache(code);
         if (tableaux == null) return 0.0M;
-        decimal res = 1.0M;
+        decimal res = cumul ? 0.0M : 1.0M;
         foreach (var tabc in tableaux)
         {
             var rest = Lire(tabc, rubc.etape.element, rubc);
-            if (rest > 0.0M) res *= rest;
+            if (rest > 0.0M) res = cumul ? res + rest : decimal.Round(res * rest, 1, MidpointRounding.ToZero);   // mult dans gvpgav 4,1
         }
         return res;
     }
