@@ -699,6 +699,8 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
 
     // ---------- Étapes, rubriques choisies et lignes de fabrication D60002 (+ étapes D60001P) ----------
     // Colonnes 0 à 36 : celles de Devis2017 ; 37 : DDVALO (valeur DEV100) ; 38 : DDCOEF (coefficient matière, lot S2b).
+    // Revue du 09/11 : lignes d'une rubrique par n° (DDLIG) : les réponses de la rubrique sont celles de sa première ligne,
+    // comme DEV100 (TRUP / TVP à la lecture de D60002F1) ; sans ce tri, la ligne qui les fournissait était quelconque.
     private void ChargerRubriquesChoisies(OdbcConnection cnx, int societe, CleDevis cle, ElementDevis element, ReferentielDevis r,
         List<string> anomalies, List<ValeursEnregistreesLigne> enregistrees)
     {
@@ -711,12 +713,12 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    trim(substr(DDTREP, 4, 1)), trim(substr(DDTREP, 5, 1)), DDAP, DDSEQ,
                    CASE WHEN b.dpord IS NULL THEN 0 ELSE b.dpord END AS dpord,
                    CASE WHEN dpopep IS NULL THEN '9999' ELSE trim(dpopep) END AS dpopep,
-                   DDVALO, DDCOEF
+                   DDVALO, DDCOEF, COALESCE(DDMDIF, ' ')
             FROM {b}.d60002 a
             LEFT OUTER JOIN {b}.d60001p b ON a.rsoc = b.rsoc AND a.rdev = b.rdev AND a.rcout = b.rcout AND a.rvers = b.rvers
                  AND a.rhypo = b.rhypo AND a.relmt = b.relmt AND ddordp = dpord
             WHERE {CleDevisSql} AND a.relmt = ?
-            ORDER BY a.relmt, dpord, ddrubf
+            ORDER BY a.relmt, dpord, ddrubf, ddlig
             """, [.. Cle(societe, cle), element.Id]);
 
         var ordre = 0;
@@ -785,6 +787,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                     if (ligne != null)
                     {
                         ligne.NumeroLigne = read.GetInt32(0);
+                        ligne.Forcee = read.GetString(39) == "*";   // DDMDIF : ligne modifiée à la main (revue du 09/11)
                         // AJOUT lot S2b : gâche progressive de la ligne (SPGAcetape de DEV100), lue par SPPROP
                         ligne.GacheProgressive = read.GetDecimal(24);
                         ligne.GacheFixeApresEtape = read.GetDecimal(26);

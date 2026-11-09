@@ -440,7 +440,6 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     // Revue du 09/11 : toutes les opérations actives (CALO de DEV100 lit C800L1, D000L1, D100L1 sans autre filtre) ; Devis2017
     // ne gardait que les natures C, T, A, L et les opérations des modèles de rubriques : une ligne d'une autre nature
     // (I à la société 11 : « Décalage préparation ») n'était pas calculée et comptait 0 € dans le prix
-    // Seulement les opérations utilisées dans les modèles de rubriques (C50011) ou d'impression (C50021)
     private void ChargerOperationsMachines(OdbcConnection cnx, ReferentielDevis r)
     {
         var b = Bib;

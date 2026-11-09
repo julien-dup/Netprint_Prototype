@@ -708,6 +708,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             cpyLig.ReponseCadence = lig.ReponseCadence;
             cpyLig.ReponseQuantite = lig.ReponseQuantite;
             cpyLig.ReponseDiviseur = lig.ReponseDiviseur;
+            cpyLig.Forcee = lig.Forcee;
+            foreach (var (k, c) in lig.CriteresTableaux) cpyLig.CriteresTableaux[k] = c;
 
             // Propriétés spécifiques aux sous-classes
             if (lig is LigneFabricationOperation && cpyLig is LigneFabricationOperation)

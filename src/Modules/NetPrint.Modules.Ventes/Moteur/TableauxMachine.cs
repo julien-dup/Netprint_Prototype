@@ -12,7 +12,7 @@ namespace NetPrint.Modules.Ventes.Moteur;
 //   d'ordonnée porte cadence, quantité, temps, nombre, diviseur (TMCAD… = 'O'). Recherche en erreur : résultat 1, écrit
 //   seulement si la zone vaut 0. Résultats F / P : prix (matière, sous-traitance).
 // - Hypothèse automatique sans recalcul des cadences (cRecCad = 'N') : tableaux de cadence ignorés, cadence d'origine.
-// Écart : le mode « ligne forcée » (TNMDIF = '*' : tableau relu seulement si un critère a changé) n'est pas repris.
+// Ligne forcée (TNMDIF = '*') : tableau relu seulement si un critère a changé depuis l'ouverture (MoteurDevis, revue du 09/11).
 // =====================================================================
 public sealed class ValeursTableau
 {
