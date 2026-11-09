@@ -1,7 +1,7 @@
 @* =====================================================================
    Coefficients prix de la version (lot S5d), comme la fenêtre DEV10025 de DEV100 (F14 du récap) : 10 coefficients
-   (4,3) et la base (1 = prix de revient, 2 = PRA). Recharger (F5) : coefficients DEV042 de la catégorie du devis, sinon
-   de la catégorie « ** ». Annuler (F12) : valeurs d'avant l'ouverture de la fenêtre. Écrits dans D50009 à
+   (4,3) et la base (1 = prix de revient, 2 = PRA). Recharger (F5 de DEV100) : coefficients DEV042 de la catégorie du devis,
+   sinon de la catégorie « ** ». ÉCART : pas de touche F5, qui recharge la page dans le navigateur (saisie du devis perdue). Annuler (F12) : valeurs d'avant l'ouverture de la fenêtre. Écrits dans D50009 à
    l'enregistrement du devis ; ils ne changent pas le calcul (ils servent au tableau des prix de la fiche).
    ===================================================================== *@
 @using System.Globalization
@@ -115,7 +115,6 @@
     private async Task ClavierAsync(KeyboardEventArgs e)
     {
         if (e.Key == "Escape") await FermerAsync();
-        else if (e.Key == "F5") await RechargerAsync();
     }
 
     private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;

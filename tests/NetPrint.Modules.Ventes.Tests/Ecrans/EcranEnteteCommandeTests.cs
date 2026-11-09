@@ -56,9 +56,9 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
     private static AngleSharp.Dom.IElement Bouton(IRenderedComponent<EditionEntete> ecran, string texte) =>
         ecran.FindAll("button").Single(b => b.TextContent.Trim().EndsWith(texte, StringComparison.Ordinal));
 
-    private static IRenderedComponent<EditionEntete> Continuer(IRenderedComponent<EditionEntete> ecran)
+    private IRenderedComponent<EditionEntete> Continuer(IRenderedComponent<EditionEntete> ecran)
     {
-        ecran.Find("form.etape-client").Submit();
+        Soumettre(ecran.Find("form.etape-client"));
         return ecran;
     }
 
@@ -177,7 +177,7 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         saisie.CreerAsync(Arg.Any<EnteteSaisie>(), Arg.Any<CancellationToken>()).Returns(new CleCommande(70001, "3"));
         var ecran = Etape2();
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
 
         ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/70001/3", Adresse));
         Assert.True(Etat.APerimer);
@@ -191,7 +191,7 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
             [new(nameof(EnteteSaisie.Designation1), "Désignation obligatoire."), new(nameof(EnteteSaisie.Fabricant), "Fabricant inexistant.")]));
         var ecran = Etape2();
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
 
         ecran.WaitForAssertion(() => Assert.Equal("2 zones à corriger.", ecran.Find(".erreur-saisie").TextContent));
         Assert.Equal(["Désignation obligatoire.", "Fabricant inexistant."], ecran.FindAll(".message-erreur").Select(m => m.TextContent));
@@ -207,7 +207,7 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
             .ThrowsAsync(new SaisieInvalideException([new(nameof(DebutCommande.CompteClient), "Client clôturé.")]));
         var ecran = Etape2();
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
 
         ecran.WaitForAssertion(() => Assert.Equal("Client clôturé.", Dialogues.Courante?.Message));
     }
@@ -226,7 +226,7 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         var ecran = Modification(Entete());
         ecran.WaitForAssertion(() => Bouton(ecran, "Enregistrer"));
 
-        Bouton(ecran, "Enregistrer").Click();
+        Clic(Bouton(ecran, "Enregistrer"));
 
         ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/68916/9", Adresse));
         saisie.Received(1).ModifierAsync(Cle, Arg.Any<EnteteSaisie>(), Arg.Any<CancellationToken>());
@@ -240,7 +240,7 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         (entete.EnlevementOuLivraison, entete.Port, entete.NbLieux, entete.AdresseFacturation) = ("E", "", null, "");
         var ecran = Etape2(entete);
 
-        Bouton(ecran, "À livrer").Click();
+        Clic(Bouton(ecran, "À livrer"));
 
         Assert.Equal(("A", "F", (int?)1, "F"), (entete.EnlevementOuLivraison, entete.Port, entete.NbLieux, entete.AdresseFacturation));
     }
@@ -252,7 +252,7 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         saisie.CreerAsync(Arg.Any<EnteteSaisie>(), Arg.Any<CancellationToken>()).Returns(retenue.Task);
         var ecran = Etape2();
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
 
         Assert.True(Bouton(ecran, "Créer la commande").HasAttribute("disabled"));
         retenue.SetResult(new CleCommande(70001, "3"));

@@ -20,10 +20,10 @@ public class FenetreLegendeTests : ContexteEcran
 
     private static ChapitreLegende Chapitre(string titre, params string[] valeurs) => new(titre, valeurs);
 
-    private static void Valider(IRenderedComponent<FenetreLegende> fenetre) => fenetre.Find("button.bouton-principal").Click();
+    private void Valider(IRenderedComponent<FenetreLegende> fenetre) => Clic(fenetre.Find("button.bouton-principal"));
 
-    private static void Vider(IRenderedComponent<FenetreLegende> fenetre, int chapitre) =>
-        fenetre.FindAll(".chapitre-legende")[chapitre].QuerySelector("button[title^='Vider']")!.Click();
+    private void Vider(IRenderedComponent<FenetreLegende> fenetre, int chapitre) =>
+        Clic(fenetre.FindAll(".chapitre-legende")[chapitre].QuerySelector("button[title^='Vider']")!);
 
     [Fact]
     public void Ok_sans_modification_garde_un_chapitre_intermediaire_sans_nom_a_sa_place()
@@ -68,7 +68,7 @@ public class FenetreLegendeTests : ContexteEcran
     {
         var fenetre = Ouvrir(Chapitre("Atelier", "Impression"), Chapitre("Service", "Ventes"));
 
-        fenetre.FindAll("input.titre-chapitre")[1].Change("");
+        Changer(fenetre.FindAll("input.titre-chapitre")[1], "");
         Valider(fenetre);
 
         Assert.False(ferme);
@@ -81,7 +81,7 @@ public class FenetreLegendeTests : ContexteEcran
     {
         var fenetre = Ouvrir(Chapitre("Atelier", "Impression"));
 
-        fenetre.FindAll("button").Single(b => b.TextContent.Trim() == "Annuler").Click();
+        Clic(fenetre.FindAll("button").Single(b => b.TextContent.Trim() == "Annuler"));
 
         Assert.True(ferme);
         Assert.Null(resultat);

@@ -154,9 +154,20 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         }
         var issue = await CopierAsync(cnx, societe, source, cible, profil, copie, hypothese, empreinteSource, ecriture, ct, autresRemises);
         if (issue != IssueEnregistrement.Enregistre) return (null, issue);
-        if ((copie || renouvellement) && prospect != 0)
-            await ExecuterAsync(cnx, null, $"UPDATE {Bib}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
+        if ((copie || renouvellement) && prospect != 0) await CompterDevisProspectAsync(cnx, societe, prospect, ct);
         return (cible, issue);
+    }
+
+    // Compteur de devis du prospect (AX00F.DNBDEV), après la validation du devis : une erreur ici (enregistrement AX00F
+    // tenu par un autre poste…) ne doit pas faire croire que le devis n'est pas créé, ni pousser à le recréer.
+    // Le compteur reste alors en retard d'une unité.
+    private async Task CompterDevisProspectAsync(OdbcConnection cnx, int societe, int prospect, CancellationToken ct)
+    {
+        try
+        {
+            await ExecuterAsync(cnx, null, $"UPDATE {Bib}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
+        }
+        catch (OdbcException) { }
     }
 
     // Lot S5a : nouveau devis (SPCRED, puis SPSOR) : n° de AA00082 (version 0, hypothèse 1), D5000F avec les valeurs de
@@ -216,8 +227,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
             else if (cleReservee) await SupprimerAsync(cnx, societe, cible, false);
             throw;
         }
-        if (prospect != 0)
-            await ExecuterAsync(cnx, null, $"UPDATE {b}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
+        if (prospect != 0) await CompterDevisProspectAsync(cnx, societe, prospect, ct);
         return (cible, IssueEnregistrement.Enregistre);
     }
 

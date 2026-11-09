@@ -46,7 +46,7 @@ public sealed class EcransProformasTests : ContexteEcran
 
     private IRenderedComponent<ListeProformas> Rechercher(IRenderedComponent<ListeProformas> ecran)
     {
-        ecran.Find("form").Submit();
+        Soumettre(ecran.Find("form"));
         return Charge(ecran);
     }
 
@@ -88,7 +88,7 @@ public sealed class EcransProformasTests : ContexteEcran
         proformas.Retenue = new TaskCompletionSource();
         var ecran = Render<ListeProformas>();
 
-        ecran.Find("form").Submit();
+        Soumettre(ecran.Find("form"));
 
         ecran.WaitForAssertion(() => Assert.True(Bouton(ecran, "Rechercher").HasAttribute("disabled")));
         proformas.Retenue.SetResult();
@@ -103,7 +103,7 @@ public sealed class EcransProformasTests : ContexteEcran
         proformas.Rechercher = _ => throw new RegleMetierException("Choisissez un client ou un prospect, pas les deux.");
         var ecran = Render<ListeProformas>();
 
-        ecran.Find("form").Submit();
+        Soumettre(ecran.Find("form"));
 
         ecran.WaitForAssertion(() => Assert.Equal("Choisissez un client ou un prospect, pas les deux.", Dialogues.Courante?.Message));
     }
@@ -122,10 +122,10 @@ public sealed class EcransProformasTests : ContexteEcran
     {
         proformas.Rechercher = _ => new([new ProformaResume(1, null, "", "", "", "", 0, "", false)], false);
         var ecran = Render<ListeProformas>();
-        ecran.Find("input[type=number]").Change("115");
+        Changer(ecran.Find("input[type=number]"), "115");
         Rechercher(ecran);
 
-        Bouton(ecran, "Effacer").Click();
+        Clic(Bouton(ecran, "Effacer"));
 
         Assert.Equal("", ecran.Find("input[type=number]").GetAttribute("value") ?? "");
         Assert.Empty(ecran.FindAll("table"));
@@ -182,11 +182,11 @@ public sealed class EcransProformasTests : ContexteEcran
         proformas.Lire = n => ProformasSimulees.Fiche(n);
         var ecran = Fiche(115);
 
-        Bouton(ecran, "Modifier").Click();
+        Clic(Bouton(ecran, "Modifier"));
         Assert.Equal("ventes/proformas/saisie?numero=115", Adresse);
-        Bouton(ecran, "Copier").Click();
+        Clic(Bouton(ecran, "Copier"));
         Assert.Equal("ventes/proformas/saisie?copie=115", Adresse);
-        Bouton(ecran, "Passer en commande").Click();
+        Clic(Bouton(ecran, "Passer en commande"));
         Assert.Equal("ventes/proformas/115/commande", Adresse);
     }
 
@@ -196,7 +196,7 @@ public sealed class EcransProformasTests : ContexteEcran
         proformas.Lire = n => ProformasSimulees.Fiche(n);
         var ecran = Fiche(115);
 
-        Bouton(ecran, "Supprimer").Click();
+        Clic(Bouton(ecran, "Supprimer"));
         Assert.Equal("Confirmez-vous la suppression de la proforma 115 ?", Dialogues.Courante?.Message);
         await ecran.InvokeAsync(() => Dialogues.Repondre(false));
 
@@ -211,7 +211,7 @@ public sealed class EcransProformasTests : ContexteEcran
         proformas.Lire = n => ProformasSimulees.Fiche(n);
         var ecran = Fiche(115);
 
-        Bouton(ecran, "Supprimer").Click();
+        Clic(Bouton(ecran, "Supprimer"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
         ecran.WaitForAssertion(() => Assert.Equal("ventes/proformas", Adresse));
@@ -226,7 +226,7 @@ public sealed class EcransProformasTests : ContexteEcran
         proformas.Supprimer = _ => throw new RegleMetierException("La proforma 115 est passée en commande.");
         var ecran = Fiche(115);
 
-        Bouton(ecran, "Supprimer").Click();
+        Clic(Bouton(ecran, "Supprimer"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
         // Boutons grisés tant que le message est affiché, rendus une fois le message fermé
@@ -284,7 +284,7 @@ public sealed class EcransProformasTests : ContexteEcran
         passage.Retenue = new TaskCompletionSource();
         var ecran = Passage(115);
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
         ecran.WaitForAssertion(() => Assert.True(Bouton(ecran, "Créer la commande").HasAttribute("disabled")));
         Assert.True(Bouton(ecran, "Proforma 115").HasAttribute("disabled"));
         passage.Retenue.SetResult();
@@ -303,7 +303,7 @@ public sealed class EcransProformasTests : ContexteEcran
             : new CleCommande(68916, "9");
         var ecran = Passage(115);
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
         ecran.WaitForAssertion(() => Assert.Contains("Ligne 1 : stock insuffisant.", Dialogues.Courante?.Message));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
@@ -319,7 +319,7 @@ public sealed class EcransProformasTests : ContexteEcran
         passage.Passer = _ => throw new SaisieInvalideException([new("1:STK", "Ligne 1 : stock insuffisant.")]) { Forcable = true };
         var ecran = Passage(115);
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
         ecran.WaitForAssertion(() => Assert.NotNull(Dialogues.Courante));
         await ecran.InvokeAsync(() => Dialogues.Repondre(false));
 
@@ -334,7 +334,7 @@ public sealed class EcransProformasTests : ContexteEcran
         passage.Passer = _ => throw new SaisieInvalideException([new("1:ART", "Ligne 1 : l'article 402172 est clôturé.")]);
         var ecran = Passage(115);
 
-        Bouton(ecran, "Créer la commande").Click();
+        Clic(Bouton(ecran, "Créer la commande"));
 
         ecran.WaitForAssertion(() => Assert.Equal("Ligne 1 : l'article 402172 est clôturé.", Dialogues.Courante?.Message));
         Assert.Single(passage.Demandes);

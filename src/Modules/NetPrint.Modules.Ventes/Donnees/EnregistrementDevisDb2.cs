@@ -242,18 +242,26 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
         "DEUNIT, DEPVRM, DEDTPA, DEDTPM, DEDTPJ, DEOBSP, " +
         "DECLAL, DEPORT, DETRS, DELIEU, DEFAC, DEFRAC, DEMOIS, DEFATL, " +
         "DEDES1, DEDES2, DEDDEM, DEOPT1, DEOPT3, DEETUD, DECONT, DENORM, DERFIM, DENAEO, DEREPR, DETXRP, DETCO, DEINAT, " +
-        "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA";
+        "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA, " +
+        "DEOPT4, DEPRAM, DEPRM, DEPVMM, DEPVCM, DEMCOM, DEMFGM, DEMFFM, DEMFSM, DEMCRM, DEMFMM, DEMFAM, DEMRIM, DEMESM, " +
+        "DETFG, DETRIS, DETMGM, DETMGC, DETMCR, DETFMA, DETFAD, DETFST, DETFFI, DETESC, DETXHO, DEMTHO";
     private const string ColonnesElement =
         "RELMT, DDQTEE, DDIDEM, DDPOSE, DDPAGE, DDCRO, DDCVO, DDCBAS, DDVIR, DDPQDF, DDCLDF, DDLRFF, DDHAFF, DD3CFF, DDLRFT, DDHAFT, " +
         "DDGACV, DDNTR, DDNTRG, DDNTRM, DDNML, DDPDSP, DDSECT, DDSORT, DDSSOR, DDGRAM, DDPAPI, DDPA, " +
-        "DDPLI, DDFOND, DDTFON, DDDOUG, DDTDG";
+        "DDPLI, DDFOND, DDTFON, DDDOUG, DDTDG, " +
+        // Revue du 09/11 : toutes les colonnes que l'enregistrement peut écrire (papier, imposition, désignation)
+        "DDBCK, DDFOUB, DDCOUL, DDLRFP, DDHAFP, DDEPAIS, DDUNEPAI, DDFRN, DDUA, DDDA, DDCO, DDCON, DDCOMM, DDHSTK, " +
+        "DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR, DDDESI";
     private const string ColonnesLivraison =
         "RRN(a), DEPRIO, DEBART, DEDEP, DETRSA, DEQTEL, DEPDSL, DEUNPX, DEMTP1, DEMTPM, DEPDPP";
     private const string ColonnesLigne =
         "RELMT, DDLIG, DDNBR, DDTPS, DDCADH, DDQTED, DDDIV, DDRES1, DDRES2, DDRES3, DDRES4, DDRES5, DDPRMA, DDPRMO, " +
         "DDBASE, DDRSQT, DDRSMP, DDVALO";
 
-    // SHA-256 des colonnes que l'enregistrement lit ou écrit, dans un ordre stable
+    // SHA-256 des colonnes que l'enregistrement lit ou écrit, dans un ordre stable (une colonne de D5000F, D60001 ou D60002
+    // écrite par AppliquerAsync doit y figurer : sinon une modification faite ailleurs entre-temps serait écrasée sans
+    // message). Non couverts : couleurs (D60003), outils (D6001C), étapes (D60001P, D60001R), réécrits pour une copie ou
+    // un changement de machine
     internal async Task<string> EmpreinteAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis cle, CancellationToken ct)
     {
         var b = Bib;
@@ -318,10 +326,16 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
 
         tx.Commit();
 
-        // 5. Saisie terminée : libération du verrou (hors transaction, PRTLCK n'est pas forcément journalisé)
-        await using (var cmd = Commande(cnx, null, $"DELETE FROM {b}.PRTLCK WHERE PLFIC = ? AND PLCLE = ? AND PLPROF = ?",
-                         FichierVerrou, CleVerrou(societe, cle), profil.Trim().ToUpperInvariant()))
+        // 5. Saisie terminée : libération du verrou (hors transaction, PRTLCK n'est pas forcément journalisé). Le devis est
+        // enregistré : une erreur ici ne doit pas le faire croire perdu. Le verrou resté en place est repris par le même
+        // profil à sa prochaine saisie.
+        try
+        {
+            await using var cmd = Commande(cnx, null, $"DELETE FROM {b}.PRTLCK WHERE PLFIC = ? AND PLCLE = ? AND PLPROF = ?",
+                FichierVerrou, CleVerrou(societe, cle), profil.Trim().ToUpperInvariant());
             await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (OdbcException) { }
         return IssueEnregistrement.Enregistre;
     }
 

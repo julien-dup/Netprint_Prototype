@@ -96,6 +96,8 @@ Modules prévus (ordre du cadrage) : Noyau · **Ventes** (pilote) · Production 
   l'adresse de navigation. Ils tournent aussi sur GitHub. Modèle : `tests/NetPrint.Modules.Ventes.Tests/Ecrans/`
   (base `ContexteEcran`). Un écran nouveau ou modifié arrive avec ses tests : rien chargé à l'ouverture, boutons selon
   l'état (et les droits quand l'écran les contrôle), boutons grisés pendant un traitement, messages d'erreur, navigation.
+  Cliquer, saisir et soumettre avec `Clic`, `Changer`, `Soumettre` de `ContexteEcran` (pas `Click()`, `Change()`,
+  `Submit()` de bUnit) : ils attendent que l'écran ait traité l'événement, sinon les tests échouent au hasard sur GitHub.
 
 ## Préfixes d'adresses
 

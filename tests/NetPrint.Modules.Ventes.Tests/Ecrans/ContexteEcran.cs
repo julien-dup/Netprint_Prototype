@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,10 +19,24 @@ public abstract class ContexteEcran : BunitContext
         // Culture fr-FR, comme l'application : posée pour tout le projet de tests (CultureDesTests, BaseDeTest.cs)
         // Appels JavaScript des écrans (focus, grilles, téléchargements) : acceptés et ignorés
         JSInterop.Mode = JSRuntimeMode.Loose;
+        // Attente des états finaux (WaitForAssertion) : large, pour la vérification de GitHub (machine partagée, plus lente)
+        DefaultWaitTimeout = TimeSpan.FromSeconds(10);
         Services.AddScoped<Dialogues>();
         Services.AddScoped<Notifications>();
         Services.AddScoped<FenetresChoix>();
     }
+
+    // Événements de l'utilisateur. Un événement qui arrive pendant que l'écran finit un traitement asynchrone (suite d'une
+    // lecture, rendu) est mis en file par le moteur de rendu : sans attente, le test vérifierait l'écran avant qu'il soit
+    // traité (échecs aléatoires sur une machine chargée). Chaque helper attend donc que la file soit vide ; il n'attend pas
+    // la fin d'un gestionnaire retenu par une doublure (état « en cours »).
+    protected void Clic(IElement element) { element.Click(); Traiter(); }
+    protected void DoubleClic(IElement element) { element.DoubleClick(); Traiter(); }
+    protected void Soumettre(IElement element) { element.Submit(); Traiter(); }
+    protected void Changer<TValeur>(IElement element, TValeur valeur) { element.Change(valeur); Traiter(); }
+
+    // File du moteur de rendu traitée jusqu'ici (les suites déjà en file passent avant)
+    protected void Traiter() => Renderer.Dispatcher.InvokeAsync(() => { }).GetAwaiter().GetResult();
 
     protected Dialogues Dialogues => Services.GetRequiredService<Dialogues>();
     protected Notifications Notifications => Services.GetRequiredService<Notifications>();
