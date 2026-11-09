@@ -22,7 +22,7 @@
 <PageTitle>Commande @CleCourante.Libelle · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" /></HeadContent>
 
-<fieldset class="barre-outils">
+<fieldset class="barre-outils" disabled="@enCours" title="@(enCours ? "Action en cours…" : null)">
     <button @onclick="Retour" title="Retour à la liste des commandes">← Liste des commandes</button>
     <span class="separateur-vertical"></span>
     <button disabled="@(!PeutModifier)" title="@(PeutModifier ? "Modifier l'en-tête de la commande" : RaisonNonModifiable)"
@@ -356,33 +356,44 @@
     };
 
     // ---------- Actions sur la commande (DOS500S) ----------
-    private Task SolderCommandeAsync() => ActionCommandeAsync(
-        "Solder la commande : toutes ses lignes seront soldées. Continuer ?", "Solder la commande", () => Actions.SolderAsync(CleCourante), "soldée");
+    private Task SolderCommandeAsync() => ExecuterAsync(
+        "Solder la commande : toutes ses lignes seront soldées. Continuer ?", "Solder la commande", Actions.SolderAsync, c => $"Commande {c.Libelle} soldée.");
 
-    private Task ReactiverCommandeAsync() => ActionCommandeAsync(
-        "Remettre la commande en cours ? Ses lignes soldées le restent.", "Réactiver la commande", () => Actions.ReactiverAsync(CleCourante), "réactivée");
+    private Task ReactiverCommandeAsync() => ExecuterAsync(
+        "Remettre la commande en cours ? Ses lignes soldées le restent.", "Réactiver la commande", Actions.ReactiverAsync,
+        c => $"Commande {c.Libelle} réactivée.");
 
     private async Task SupprimerCommandeAsync()
     {
-        if (await ActionCommandeAsync($"Supprimer définitivement la commande {CleCourante.Libelle} et ses lignes ?", "Supprimer la commande",
-                () => Actions.SupprimerAsync(CleCourante), "supprimée", recharger: false))
+        var cle = CleCourante;
+        if (await ExecuterAsync($"Supprimer définitivement la commande {cle.Libelle} et ses lignes ?", "Supprimer la commande",
+                Actions.SupprimerAsync, c => $"Commande {c.Libelle} supprimée.", recharger: false))
         {
             // La commande disparaît de la liste conservée en session
             if (Etat.Resultat is { } r)
-                Etat.Resultat = r with { Commandes = r.Commandes.Where(c => c.Cle != CleCourante).ToList() };
+                Etat.Resultat = r with { Commandes = r.Commandes.Where(c => c.Cle != cle).ToList() };
             Etat.Selection = null;
-            Retour();
+            if (CleCourante == cle) Retour();
         }
     }
 
-    private async Task<bool> ActionCommandeAsync(string question, string titre, Func<Task> action, string participe, bool recharger = true)
+    // Action confirmée (solde, réactivation, suppression de la commande ou d'une ligne) sur la commande affichée à la confirmation :
+    // barre d'outils et boutons des lignes grisés jusqu'à la fin, et pas de second lancement (double clic, clic en attente)
+    private bool enCours;
+
+    private async Task<bool> ExecuterAsync(string question, string titre, Func<CleCommande, CancellationToken, Task> action,
+        Func<CleCommande, string> succes, bool recharger = true)
     {
-        if (!await Dialogues.ConfirmerAsync(question, titre, "Confirmer")) return false;
+        if (enCours) return false;
+        var cle = CleCourante;
+        if (!await Dialogues.ConfirmerAsync(question, titre, "Confirmer") || enCours) return false;
+        enCours = true;
+        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
         {
-            await action();
-            Notifications.Succes($"Commande {CleCourante.Libelle} {participe}.");
-            if (recharger) await ChargerAsync();
+            await action(cle, CancellationToken.None);
+            Notifications.Succes(succes(cle));
+            if (recharger && CleCourante == cle) await ChargerAsync();
             return true;
         }
         catch (RegleMetierException ex)
@@ -392,6 +403,10 @@
         catch (Exception ex)
         {
             Notifications.Erreur($"{titre} impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
         }
         return false;
     }
@@ -445,7 +460,7 @@
 
     // Double-clic sur une ligne : modification (comme le bouton ✏️), si la commande et la ligne le permettent
     private Task ModifierParDoubleClicAsync(LigneCommandeListe l) =>
-        PeutModifier && !l.Soldee ? OuvrirLigneAsync(l.NumeroLigne) : Task.CompletedTask;
+        PeutModifier && !l.Soldee && !enCours ? OuvrirLigneAsync(l.NumeroLigne) : Task.CompletedTask;
 
     private async Task OuvrirLigneAsync(int numero, int origine = 0, LigneSaisie? initiale = null)
     {
@@ -469,29 +484,14 @@
         }
     }
 
-    private Task SolderLigneAsync(LigneCommandeListe l) => OptionLigneAsync(l, "Solder la ligne", () => Lignes.SolderAsync(CleCourante, l.NumeroLigne), "soldée");
-    private Task ReactiverLigneAsync(LigneCommandeListe l) => OptionLigneAsync(l, "Réactiver la ligne", () => Lignes.ReactiverAsync(CleCourante, l.NumeroLigne), "réactivée");
-    private Task SupprimerLigneAsync(LigneCommandeListe l) => OptionLigneAsync(l, "Supprimer la ligne", () => Lignes.SupprimerAsync(CleCourante, l.NumeroLigne), "supprimée");
+    private Task SolderLigneAsync(LigneCommandeListe l) => OptionLigneAsync(l, "Solder la ligne", Lignes.SolderAsync, "soldée");
+    private Task ReactiverLigneAsync(LigneCommandeListe l) => OptionLigneAsync(l, "Réactiver la ligne", Lignes.ReactiverAsync, "réactivée");
+    private Task SupprimerLigneAsync(LigneCommandeListe l) => OptionLigneAsync(l, "Supprimer la ligne", Lignes.SupprimerAsync, "supprimée");
 
     // Options de la liste (NEG52004 / 05 / 06) : confirmation, action, rechargement de la fiche
-    private async Task OptionLigneAsync(LigneCommandeListe l, string titre, Func<Task> action, string participe)
-    {
-        if (!await Dialogues.ConfirmerAsync($"{titre} {l.NumeroLigne} ({ArticleIndice(l)}, {l.Designation}) ?", titre, "Confirmer")) return;
-        try
-        {
-            await action();
-            Notifications.Succes($"Ligne {l.NumeroLigne} {participe}.");
-            await ChargerAsync();
-        }
-        catch (RegleMetierException ex)
-        {
-            await Dialogues.AlerterAsync(ex.Message);
-        }
-        catch (Exception ex)
-        {
-            Notifications.Erreur($"{titre} impossible : {ex.Message}");
-        }
-    }
+    private Task OptionLigneAsync(LigneCommandeListe l, string titre, Func<CleCommande, int, CancellationToken, Task> action, string participe) =>
+        ExecuterAsync($"{titre} {l.NumeroLigne} ({ArticleIndice(l)}, {l.Designation}) ?", titre, (c, ct) => action(c, l.NumeroLigne, ct),
+            _ => $"Ligne {l.NumeroLigne} {participe}.");
 
     // Modification de l'en-tête : droit DOS500C, commande ni soldée ni sous-traitée (NEG510 R3)
     private bool PeutModifier => fiche is { Entete.Soldee: false, Entete.NonModifiable: false, Droits.Modifier: true };
@@ -563,18 +563,18 @@
                             {
                                 @if (l.ALaDemande)
                                 {
-                                    <button type="button" class="bouton-icone" title="Nouvel appel de livraison sur cette ligne (option DE)" @onclick="() => OuvrirAppelAsync(l.NumeroLigne)">📦</button>
+                                    <button type="button" class="bouton-icone" disabled="@enCours" title="Nouvel appel de livraison sur cette ligne (option DE)" @onclick="() => OuvrirAppelAsync(l.NumeroLigne)">📦</button>
                                 }
                                 @if (!l.Soldee)
                                 {
-                                    <button type="button" class="bouton-icone" title="Modifier la ligne" @onclick="() => OuvrirLigneAsync(l.NumeroLigne)">✏️</button>
-                                    <button type="button" class="bouton-icone" title="Solder la ligne" @onclick="() => SolderLigneAsync(l)">✔</button>
+                                    <button type="button" class="bouton-icone" disabled="@enCours" title="Modifier la ligne" @onclick="() => OuvrirLigneAsync(l.NumeroLigne)">✏️</button>
+                                    <button type="button" class="bouton-icone" disabled="@enCours" title="Solder la ligne" @onclick="() => SolderLigneAsync(l)">✔</button>
                                 }
-                                <button type="button" class="bouton-icone bouton-danger-discret" title="Supprimer la ligne" @onclick="() => SupprimerLigneAsync(l)">🗑</button>
+                                <button type="button" class="bouton-icone bouton-danger-discret" disabled="@enCours" title="Supprimer la ligne" @onclick="() => SupprimerLigneAsync(l)">🗑</button>
                             }
                             @if (l.Soldee && fiche.Droits.Modifier && !fiche.Entete.NonModifiable)
                             {
-                                <button type="button" class="bouton-icone" title="Réactiver la ligne" @onclick="() => ReactiverLigneAsync(l)">↺</button>
+                                <button type="button" class="bouton-icone" disabled="@enCours" title="Réactiver la ligne" @onclick="() => ReactiverLigneAsync(l)">↺</button>
                             }
                         </td>
                     </tr>
