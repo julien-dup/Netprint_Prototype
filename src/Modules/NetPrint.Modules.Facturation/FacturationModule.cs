@@ -21,31 +21,31 @@ public static class FacturationModule
             Code: "FACTURATION",
             Nom: "Factures",
             Url: "/facturation/factures",
-            Icone: "🧾",
+            Icone: "receipt",
             Ordre: 8,
             Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Consultation des factures et avoirs : critères combinables, éléments et lignes. À venir : édition, saisie, facturation automatique, envoi."));
+            Description: "Consultation des factures et des avoirs"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "FACTURATION-AUTO",
             Nom: "Facturation automatique",
             Url: "/facturation/automatique",
-            Icone: "⚙",
+            Icone: "repeat",
             Ordre: 7,
             Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Factures et avoirs des BL facturables selon le mode de facturation des clients (FAC400) : simulation, puis génération."));
+            Description: "Factures et avoirs des BL facturables (FAC400) : simulation, génération"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "FACTURATION-COMPTA",
             Nom: "Comptabilisation des factures",
             Url: "/facturation/comptabilisation",
-            Icone: "📒",
+            Icone: "book-open",
             Ordre: 9,
             Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Comptabilisation des factures éditées (FAC210) : journal partiel, écritures dans le sas ou fichier Sage, messages inter-sociétés."));
+            Description: "Écritures des factures éditées (FAC210) : sas ou fichier Sage"));
 
         services.AddScoped<FacturationAutoDb2>();
         services.AddScoped<ICompteursFactures, CompteursFacturesService>();       // FAC040 (compteur manquant, créé sur place)

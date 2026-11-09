@@ -47,8 +47,8 @@ internal sealed class RechercheVentes(IConsultationDevis devis, IConsultationCom
 
     public IReadOnlyList<LienClient> LiensClient(int compteGeneral, int compteClient) =>
     [
-        new(1, "📄", "Devis", RechercheGlobale.UrlListeClient("ventes/devis", compteGeneral, compteClient)),
-        new(2, "🧾", "Commandes", RechercheGlobale.UrlListeClient("ventes/commandes", compteGeneral, compteClient)),
+        new(1, "file-text", "Devis", RechercheGlobale.UrlListeClient("ventes/devis", compteGeneral, compteClient)),
+        new(2, "clipboard-list", "Commandes", RechercheGlobale.UrlListeClient("ventes/commandes", compteGeneral, compteClient)),
     ];
 
     private static string Detail(params string[] parties) =>

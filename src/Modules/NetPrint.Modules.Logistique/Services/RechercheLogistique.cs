@@ -31,5 +31,5 @@ internal sealed class RechercheLogistique(IConsultationBl bl) : IRechercheModule
     }
 
     public IReadOnlyList<LienClient> LiensClient(int compteGeneral, int compteClient) =>
-        [new(6, "🚚", "Bons de livraison", RechercheGlobale.UrlListeClient("logistique/bl", compteGeneral, compteClient))];
+        [new(6, "truck", "Bons de livraison", RechercheGlobale.UrlListeClient("logistique/bl", compteGeneral, compteClient))];
 }

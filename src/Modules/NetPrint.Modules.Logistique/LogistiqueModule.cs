@@ -20,41 +20,41 @@ public static class LogistiqueModule
             Code: "LOGISTIQUE-BL",
             Nom: "Bons de livraison",
             Url: "/logistique/bl",
-            Icone: "🚚",
+            Icone: "truck",
             Ordre: 6,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "Bons de livraison : consultation, saisie, BL divers, édition, envoi, retours de marchandises."));
+            Description: "Saisie, édition et envoi des BL, retours de marchandises"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-LIVRAISONS",
             Nom: "Livraisons à effectuer",
             Url: "/logistique/livraisons",
-            Icone: "📦",
+            Icone: "calendar-clock",
             Ordre: 3,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "Lignes de commande à livrer sur une période : stock, en-cours, OPR, pré-BL ; création du BL et fiche de préparation."));
+            Description: "Lignes à livrer : stock, en-cours, OPR, pré-BL, création du BL"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-OPR",
             Nom: "Ordres de préparation",
             Url: "/logistique/opr",
-            Icone: "🧺",
+            Icone: "clipboard-check",
             Ordre: 4,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "OPR : lignes de commande à préparer regroupées par client, adresse, date et transporteur ; création, ajout, modification."));
+            Description: "OPR : lignes à préparer par client, adresse, date et transporteur"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-PREBL",
             Nom: "Pré-BL palettes",
             Url: "/logistique/prebl",
-            Icone: "🏷",
+            Icone: "scan-barcode",
             Ordre: 5,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "Pré-BL des palettes code-barre : lignes, lots, palettes et leur pointage sur les terminaux, transformation en BL."));
+            Description: "Palettes code-barre pointées sur les terminaux, transformation en BL"));
 
         services.AddScoped<ConsultationBlDb2>();
         services.AddScoped<IConsultationBl, ConsultationBlService>();   // ConsultationBL / EXP010S

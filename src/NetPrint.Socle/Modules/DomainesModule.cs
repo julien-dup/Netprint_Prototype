@@ -35,22 +35,6 @@ public static class DomainesModule
     public static string De(DescriptionModule module) =>
         string.IsNullOrWhiteSpace(module.Domaine) ? Autres : module.Domaine.Trim();
 
-    // Icône de la tuile du domaine sur l'accueil (lot Portail-c)
-    public static string Icone(string domaine) => domaine switch
-    {
-        Ventes => "🛒",
-        Logistique => "🚚",
-        Facturation => "🧾",
-        Fabrication => "🏭",
-        Stocks => "📦",
-        Qualite => "✅",
-        Outils => "🛠️",
-        Donnees => "🗄️",
-        Formules => "🧪",
-        Autres => "🧩",
-        _ => "📁",
-    };
-
     // Classe CSS des couleurs du domaine (variables --c1, --c2, --cc de app.css) : accueil et bandeau des modules ouverts
     public static string Classe(string domaine) => domaine switch
     {

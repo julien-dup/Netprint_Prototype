@@ -26,11 +26,11 @@ public static class VentesModule
             Code: "VENTES",
             Nom: "Devis",
             Url: "/ventes/devis",
-            Icone: "📄",
+            Icone: "file-text",
             Ordre: 1,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Devis : consultation, saisie (modification, nouvelle version, copie) et contrôle du calcul. À venir : création, offres, ARC, proformas."));
+            Description: "Consultation, saisie et contrôle du calcul des devis"));
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
         services.AddScoped<ConsultationDevisDb2>();
@@ -54,11 +54,11 @@ public static class VentesModule
             Code: "VENTES-COMMANDES",
             Nom: "Commandes clients",
             Url: "/ventes/commandes",
-            Icone: "🧾",
+            Icone: "clipboard-list",
             Ordre: 2,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Commandes de négoce et de produit fini : recherche, lignes, livraisons. À venir : saisie, ARC."));
+            Description: "Commandes de négoce et de produit fini : lignes, livraisons"));
         services.AddScoped<IConsultationCommandes, ConsultationCommandesService>();
         services.AddScoped<IRechercheModule, RechercheVentes>();   // recherche unique de la barre d'application (Portail-b)
         services.AddScoped<ISourceCommandes, ConsultationCommandesDb2>();
@@ -85,11 +85,11 @@ public static class VentesModule
             Code: "VENTES-DISPONIBILITE",
             Nom: "Disponibilité articles",
             Url: "/ventes/disponibilite",
-            Icone: "📦",
+            Icone: "package-search",
             Ordre: 3,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Disponibilité article par client : OF, stock par lot et par dépôt, commandes et appels de livraison, besoin. À venir : saisie des appels, analyses."));
+            Description: "Stock par lot et par dépôt, OF, commandes et appels de livraison"));
         services.AddScoped<IDisponibiliteArticles, DisponibiliteArticlesService>();
         services.AddScoped<ISourceDisponibilite, DisponibiliteArticlesDb2>();
 
@@ -98,11 +98,11 @@ public static class VentesModule
             Code: "VENTES-CLIENTS",
             Nom: "Clients",
             Url: "/ventes/clients",
-            Icone: "👥",
+            Icone: "users",
             Ordre: 4,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Clients et prospects : recherche multicritère, fiche du client avec encours, CA sur trois ans, dernières commandes, BL et factures, actions commerciales. À venir : contacts, adresses."));
+            Description: "Clients et prospects : fiche, encours, CA, historique"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
         services.AddScoped<VueCommercialeClientDb2>();
         services.AddScoped<IVueCommercialeClient, VueCommercialeClientService>();
@@ -111,11 +111,11 @@ public static class VentesModule
             Code: "VENTES-ARTICLES",
             Nom: "Articles",
             Url: "/ventes/articles",
-            Icone: "🏷",
+            Icone: "tag",
             Ordre: 5,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Articles : recherche multicritère, fiche (identité, vente, descriptions, conditionnement, stock, tarifs quantités, références client, textes par langue, nomenclature, comptabilisation, CA, commandes, documents). À venir : modification, clôture, création."));
+            Description: "Fiche article : stock, tarifs, nomenclature, références client"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Articles.EtatListeArticles>();
         services.AddScoped<AnnexesArticleDb2>();
 
@@ -124,11 +124,11 @@ public static class VentesModule
             Code: "VENTES-PRODUITS",
             Nom: "Produits",
             Url: "/ventes/produits",
-            Icone: "📐",
+            Icone: "layers",
             Ordre: 6,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Produits (n° produit) : recherche, fiche, tarifs quantités, prix devis, indices, articles, documents, modification, clôture. À venir : saisie des tarifs."));
+            Description: "Fiche produit : tarifs quantités, prix devis, indices"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Produits.EtatListeProduits>();
 
         // Proformas (ex-projet Proforma, PRO200) : recherche et consultation
@@ -136,11 +136,11 @@ public static class VentesModule
             Code: "VENTES-PROFORMAS",
             Nom: "Proformas",
             Url: "/ventes/proformas",
-            Icone: "🧾",
+            Icone: "file-clock",
             Ordre: 7,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Factures proforma d'un client ou d'un prospect : recherche, consultation (lignes, textes, totaux). À venir : saisie, passage en commande, impression."));
+            Description: "Factures proforma des clients et des prospects"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Proformas.EtatListeProformas>();
         services.AddScoped<ProformasDb2>();
         services.AddScoped<IProformas, ProformasService>();

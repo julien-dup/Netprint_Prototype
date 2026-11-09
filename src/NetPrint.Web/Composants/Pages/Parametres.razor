@@ -10,11 +10,11 @@
     <form method="post" action="compte/parametres" class="fenetre parametres-session">
         <AntiforgeryToken />
         <input type="hidden" name="retour" value="@RetourValide" />
-        <div class="titre-fenetre">⚙ Paramètres de la session</div>
+        <div class="titre-fenetre">Paramètres de la session</div>
         <div class="corps-fenetre">
             @if (!string.IsNullOrEmpty(Erreur))
             {
-                <p class="erreur" role="alert">⚠ @Erreur</p>
+                <p class="erreur" role="alert"><IconeTrait Nom="triangle-alert" /> @Erreur</p>
             }
             <div class="formulaire">
                 <span>Profil</span>
