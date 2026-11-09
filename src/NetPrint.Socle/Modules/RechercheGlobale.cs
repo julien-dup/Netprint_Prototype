@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace NetPrint.Socle.Modules;
 
@@ -57,6 +58,77 @@ public static class RechercheGlobale
     // Une seule fiche trouvée : elle est ouverte directement
     public static string? OuvertureDirecte(IReadOnlyList<Correspondance> correspondances) =>
         correspondances.Count == 1 ? correspondances[0].Url : null;
+
+    // ------------------------------------------------------------------
+    // Lot Portail-c : modules trouvés par la recherche du haut (liste pendant la frappe et page /recherche).
+    // Chaque mot saisi doit commencer un mot du nom, du domaine, du code ou de la description du module (accents et
+    // casse ignorés ; la partie « À venir » de la description n'est pas cherchée). Rang : sigle du nom (« BL » →
+    // Bons de livraison), puis tous les mots dans le nom, puis le reste ; ensuite ordre des domaines et des modules.
+    public const int MaximumModules = 6;
+
+    public static IReadOnlyList<DescriptionModule> RechercherModules(IEnumerable<DescriptionModule> modules, string? saisie,
+        int maximum = MaximumModules)
+    {
+        var analyse = SaisieRecherche.Analyser(saisie);
+        if (analyse.Nature != NatureRecherche.Nom) return [];
+        var mots = Mots(analyse.Texte);
+        if (mots.Count == 0) return [];
+        return modules
+            .Select(m => (Module: m, Rang: RangModule(m, mots)))
+            .Where(x => x.Rang >= 0)
+            .OrderBy(x => x.Rang)
+            .ThenBy(x => DomainesModule.Rang(DomainesModule.De(x.Module)))
+            .ThenBy(x => x.Module.Ordre)
+            .ThenBy(x => x.Module.Nom, StringComparer.CurrentCulture)
+            .Take(maximum)
+            .Select(x => x.Module)
+            .ToList();
+    }
+
+    private static readonly HashSet<string> MotsVides = ["de", "des", "du", "d", "a", "la", "le", "les", "l", "et", "en", "au", "aux"];
+
+    private static int RangModule(DescriptionModule module, IReadOnlyList<string> mots)
+    {
+        var nom = Mots(module.Nom);
+        if (mots.Count == 1 && mots[0].Length >= 2 && Sigle(nom) == mots[0]) return 0;
+        if (Couvre(nom, mots)) return 1;
+        var description = Normaliser(module.Description);
+        var aVenir = description.IndexOf("a venir", StringComparison.Ordinal);
+        if (aVenir >= 0) description = description[..aVenir];
+        var tous = nom.Concat(Mots(module.Domaine)).Concat(Mots(module.Code)).Concat(Decouper(description)).ToList();
+        return Couvre(tous, mots) ? 2 : -1;
+    }
+
+    private static bool Couvre(IReadOnlyList<string> texte, IReadOnlyList<string> mots) =>
+        mots.All(s => texte.Any(t => t.StartsWith(s, StringComparison.Ordinal)));
+
+    private static string Sigle(IEnumerable<string> mots) =>
+        string.Concat(mots.Where(m => !MotsVides.Contains(m)).Select(m => m[0]));
+
+    private static List<string> Mots(string? texte) => Decouper(Normaliser(texte));
+
+    // Minuscules sans accents
+    private static string Normaliser(string? texte)
+    {
+        var decompose = (texte ?? "").Normalize(NormalizationForm.FormD);
+        var resultat = new StringBuilder(decompose.Length);
+        foreach (var c in decompose)
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) resultat.Append(char.ToLowerInvariant(c));
+        return resultat.ToString();
+    }
+
+    private static List<string> Decouper(string texte)
+    {
+        var mots = new List<string>();
+        var courant = new StringBuilder();
+        foreach (var c in texte)
+        {
+            if (char.IsLetterOrDigit(c)) courant.Append(c);
+            else if (courant.Length > 0) { mots.Add(courant.ToString()); courant.Clear(); }
+        }
+        if (courant.Length > 0) mots.Add(courant.ToString());
+        return mots;
+    }
 
     public static string UrlPage(string saisie) => "recherche?q=" + Uri.EscapeDataString(saisie.Trim());
 

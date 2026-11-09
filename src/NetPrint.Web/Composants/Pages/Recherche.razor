@@ -6,6 +6,7 @@
    liens vers les listes des modules filtrées sur ce client. *@
 @using NetPrint.Noyau.ListesDeChoix
 @inject IEnumerable<IRechercheModule> Fournisseurs
+@inject IEnumerable<DescriptionModule> Modules
 @inject IListesDeChoix Listes
 @inject NavigationManager Navigation
 
@@ -22,7 +23,7 @@
         else if (saisie.Nature == NatureRecherche.Vide)
         {
             <p class="aide">Saisissez dans la zone de recherche un numéro (devis, dossier / commande, BL, facture)
-                ou au moins @SaisieRecherche.LongueurMiniNom lettres d'un nom de client, puis Entrée.</p>
+                ou au moins @SaisieRecherche.LongueurMiniNom lettres d'un nom de client ou de module, puis Entrée.</p>
         }
         else if (saisie.Nature == NatureRecherche.Numero)
         {
@@ -48,6 +49,21 @@
         }
         else
         {
+            if (modulesTrouves.Count > 0)
+            {
+                <h2 class="titre-section-recherche">Modules</h2>
+                <div class="resultats-recherche">
+                    @foreach (var moduleTrouve in modulesTrouves)
+                    {
+                        <a class="resultat-recherche module-recherche" href="@moduleTrouve.Url">
+                            <span class="resultat-libelle">@moduleTrouve.Icone @moduleTrouve.Nom</span>
+                            <span class="resultat-type">@DomainesModule.De(moduleTrouve)</span>
+                            <span class="resultat-detail" title="@moduleTrouve.Description">@moduleTrouve.Description</span>
+                        </a>
+                    }
+                </div>
+                <h2 class="titre-section-recherche">Clients</h2>
+            }
             if (clients.Count == 0)
             {
                 <p class="aide">@(messageClients ?? $"Aucun client ne correspond à « {saisie.Texte} ».")</p>
@@ -91,6 +107,7 @@
 
     private SaisieRecherche saisie = SaisieRecherche.Analyser(null);
     private IReadOnlyList<Correspondance> correspondances = [];
+    private IReadOnlyList<DescriptionModule> modulesTrouves = [];   // lot Portail-c
     private List<ClientTrouve> clients = [];
     private bool clientsTronques;
     private string? messageClients;
@@ -105,6 +122,7 @@
         derniereSaisie = Q;
         saisie = SaisieRecherche.Analyser(Q);
         correspondances = [];
+        modulesTrouves = RechercheGlobale.RechercherModules(Modules, Q, 20);
         clients = [];
         clientsTronques = false;
         messageClients = null;
