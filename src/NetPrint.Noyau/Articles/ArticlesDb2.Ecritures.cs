@@ -27,6 +27,33 @@ internal sealed partial class ArticlesDb2
             ("ANOMARC", m => m.Marche),
         };
         for (var i = 0; i < 5; i++) { var n = i; zones.Add(($"AFORM{n + 1}", m => m.Classements[n])); }
+        // Revue du 09/11 : onglets « Fiche article » et « Conditionnement »
+        zones.AddRange(
+        [
+            ("ALRFF", m => m.LargeurFini), ("AHAFF", m => m.HauteurFini), ("A3COTE", m => m.TroisiemeCote),
+            ("ALRFO2", m => m.LargeurOuvert), ("AHAFO2", m => m.HauteurOuvert), ("ACODHT", m => m.UniteFormat), ("APDSEX", m => m.PoidsUnitaire),
+            ("AOPT1", m => Case(m, m.EditerSurBl, "AOPT1")), ("AFRACC", m => Case(m, m.FractionnableCommande, "AFRACC")),
+            ("AFRACL", m => Case(m, m.FractionnableLivraison, "AFRACL")), ("ACABBL", m => Case(m, m.CodeBarreBl, "ACABBL")),
+            ("ANFICO", m => m.FicheComposition), ("AMODEL", m => m.Produit), ("APROC", m => m.Process),
+            ("AANCART", m => m.AncienArticle), ("AANCIND", m => m.AncienIndice),
+            ("AAPPTP", m => Case(m, m.AppliquerTarifProduit, "AAPPTP")), ("AOPT8", m => Case(m, m.ContratEnQuantite, "AOPT8")),
+            ("AOPT2", m => m.ExpressionTranches), ("AOPT6", m => Case(m, m.FabriqueExterieur, "AOPT6")), ("ANBOX", m => m.NumeroBox),
+            ("ARECTOS", m => Case(m, m.RectoSeul, "ARECTOS")), ("ANATST", m => m.SousTraitance), ("ANBDLU", m => m.MoisDlu),
+            ("ACPACH", m => m.CompteAchat), ("ACPVTE", m => m.CompteVente), ("AOPT7", m => Case(m, m.FraisDePort, "AOPT7")),
+            ("AEMBP", m => m.EmballagePar), ("ATYEMB", m => m.UniteConditionnement), ("AMATUC", m => m.MatiereUc),
+            ("AMATUC2", m => m.MatiereUc2), ("APDSU", m => m.PoidsUc), ("ANCAR", m => m.UcParCarton), ("ACSRANG", m => m.Rangees),
+            ("ACSHAUT", m => m.Hauteurs), ("AMATBA", m => m.MatiereBarquette),
+            ("AUCOBS", m => m.ObservationsConditionnement[0]), ("AUCOBS2", m => m.ObservationsConditionnement[1]),
+            ("AUCOBS3", m => m.ObservationsConditionnement[2]),
+            ("ACSPARA", m => m.RangeesParalleles), ("ACSCLOI", m => m.Cloisons), ("ACLOIOBS", m => m.ObservationCloisons),
+            ("ACSINTE", m => m.Intercalaires), ("AINTEOBS", m => m.ObservationIntercalaires), ("ACALAGE", m => m.Calage),
+            ("AMATPA", m => m.MatierePalette), ("ANPAL", m => m.UcParPalette), ("APCOUCHE", m => m.Couches),
+            ("APCSPCOU", m => m.CaissesParCouche), ("APPLAN", m => m.PlanPalettisation),
+            ("APALOBS", m => m.ObservationsPalette[0]), ("APALOBS2", m => m.ObservationsPalette[1]), ("APALOBS3", m => m.ObservationsPalette[2]),
+            ("AHAMAXP", m => m.HauteurMaxi), ("APDMAXP", m => m.PoidsMaxi),
+            ("ACONDP", m => Case(m, m.ConditionnementSelonProduit, "ACONDP")), ("AOPT3", m => Case(m, m.QuantitesEnUc, "AOPT3")),
+            ("AREMCON1", m => m.RemarquesConditionnement[0]), ("AREMCON2", m => m.RemarquesConditionnement[1]),
+        ]);
         for (var i = 0; i < ModificationArticle.LignesDescription; i++)
         {
             var n = i;
@@ -36,11 +63,47 @@ internal sealed partial class ArticlesDb2
         return zones;
     }
 
+    // Zone numérique de SPF010 parmi les zones modifiables
+    internal static bool EstNumerique(string colonne) => Nombres.ContainsKey(colonne) || colonne is "APVENT" or "APRVT" || colonne.StartsWith("ADPR");
+
+    // Case à cocher « O » / « N » : la valeur lue est gardée si la case n'a pas changé (un blanc n'est pas réécrit en « N »)
+    private static string Case(ModificationArticle m, bool coche, string colonne)
+    {
+        var origine = Convert.ToString(m.Origine.GetValueOrDefault(colonne))?.Trim() ?? "";
+        return coche == (origine == "O") ? origine : coche ? "O" : "N";
+    }
+
+    // Tailles des zones numériques (entiers, décimales) et longueurs des zones texte de SPF010, avec leur libellé
+    internal static readonly Dictionary<string, (int Entiers, int Decimales, string Libelle)> Nombres = new()
+    {
+        ["ALRFF"] = (4, 2, "La largeur du format fini"), ["AHAFF"] = (4, 2, "La hauteur du format fini"), ["A3COTE"] = (4, 2, "La 3e cote"),
+        ["ALRFO2"] = (4, 2, "La largeur du format ouvert"), ["AHAFO2"] = (4, 2, "La hauteur du format ouvert"), ["APDSEX"] = (5, 3, "Le poids unitaire"),
+        ["ANFICO"] = (6, 0, "Le n° de fiche de composition"), ["AMODEL"] = (6, 0, "Le n° de produit"), ["APROC"] = (6, 0, "Le n° de process"),
+        ["ANBDLU"] = (2, 0, "Le nombre de mois de DLU"), ["ACPACH"] = (6, 0, "Le compte d'achat"), ["ACPVTE"] = (6, 0, "Le compte de vente"),
+        ["AEMBP"] = (8, 0, "L'emballage par"), ["AMATUC"] = (6, 0, "Le code matière 1"), ["AMATUC2"] = (6, 0, "Le code matière 2"),
+        ["APDSU"] = (5, 2, "Le poids par UC"), ["ANCAR"] = (3, 0, "Le nombre d'UC par carton"), ["ACSRANG"] = (3, 0, "Le nombre de rangées"),
+        ["ACSHAUT"] = (3, 0, "Le nombre de hauteurs"), ["AMATBA"] = (6, 0, "Le code matière barquette"), ["ACSPARA"] = (4, 0, "Les rangées parallèles"),
+        ["ACSCLOI"] = (4, 0, "Le nombre de cloisons"), ["ACSINTE"] = (4, 0, "Le nombre d'intercalaires"), ["AMATPA"] = (6, 0, "Le code matière palette"),
+        ["ANPAL"] = (3, 0, "Le nombre d'UC par palette"), ["APCOUCHE"] = (3, 0, "Le nombre de couches"), ["APCSPCOU"] = (3, 0, "Le nombre de caisses par couche"),
+        ["AHAMAXP"] = (1, 1, "La hauteur maxi"), ["APDMAXP"] = (4, 0, "Le poids maxi"),
+    };
+
+    internal static readonly Dictionary<string, (int Longueur, string Libelle)> Textes = new()
+    {
+        ["AANCART"] = (15, "L'ancien article"), ["AANCIND"] = (2, "L'indice de l'ancien article"), ["ANBOX"] = (15, "Le n° de box"),
+        ["ANATST"] = (2, "La nature de sous-traitance"), ["AUCOBS"] = (30, "Une observation de conditionnement"),
+        ["AUCOBS2"] = (30, "Une observation de conditionnement"), ["AUCOBS3"] = (30, "Une observation de conditionnement"),
+        ["ACLOIOBS"] = (30, "L'observation des cloisons"), ["AINTEOBS"] = (30, "L'observation des intercalaires"), ["ACALAGE"] = (30, "Le calage"),
+        ["APALOBS"] = (30, "Une observation de palette"), ["APALOBS2"] = (30, "Une observation de palette"), ["APALOBS3"] = (30, "Une observation de palette"),
+        ["AREMCON1"] = (40, "Une remarque de conditionnement"), ["AREMCON2"] = (40, "Une remarque de conditionnement"),
+    };
+
     private static object? DatePrix(ModificationArticle m, Func<DateOnly, int> partie, string colonne) =>
         m.DatePrixRevient == m.DatePrixRevientLue ? m.Origine.GetValueOrDefault(colonne) : m.DatePrixRevient is { } d ? partie(d) : 0;
 
     // Codes, comparés sans tenir compte de la casse (la saisie est mise en majuscules) ; les textes libres gardent leur casse
-    private static readonly HashSet<string> Codes = ["AUNITE", "ASTA1", "ASTA2", "ASTA3", "ACNORM"];
+    private static readonly HashSet<string> Codes =
+        ["AUNITE", "ASTA1", "ASTA2", "ASTA3", "ACNORM", "ACODHT", "AANCART", "AANCIND", "AOPT2", "ANBOX", "ANATST", "ATYEMB", "APPLAN"];
 
     // Zones dont la saisie diffère de la valeur lue (aux espaces de bord près ; à la casse près pour un code : la normalisation
     // d'une zone non touchée ne la réécrit pas)
@@ -73,11 +136,14 @@ internal sealed partial class ArticlesDb2
         await using var cmd = Commande(cnx,
             $"SELECT {string.Join(", ", ZonesModifiables.Select(z => z.Colonne))} FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
             [societe, article, indice]);
-        await using var rd = await cmd.ExecuteReaderAsync(ct);
-        if (!await rd.ReadAsync(ct)) return null;
         var origine = new Dictionary<string, object?>();
-        for (var i = 0; i < rd.FieldCount; i++)
-            origine[ZonesModifiables[i].Colonne] = rd.IsDBNull(i) ? null : rd.GetValue(i) is string s ? s.TrimEnd() : rd.GetValue(i);
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (!await rd.ReadAsync(ct)) return null;
+            for (var i = 0; i < rd.FieldCount; i++)
+                origine[ZonesModifiables[i].Colonne] = rd.IsDBNull(i) ? null : rd.GetValue(i) is string s ? s.TrimEnd() : rd.GetValue(i);
+        }
+        var bloque = await SurPreBlAsync(cnx, societe, article, indice, ct);
         string T(string c) => Convert.ToString(origine[c])?.Trim() ?? "";
         decimal N(string c) => origine[c] is null ? 0 : Convert.ToDecimal(origine[c]);
         string Texte(string[] colonnes) => string.Join('\n', TexteSansFin([.. colonnes.Select(c => Convert.ToString(origine[c]) ?? "")]));
@@ -92,7 +158,61 @@ internal sealed partial class ArticlesDb2
             Classements = [.. Enumerable.Range(1, 5).Select(i => T($"AFORM{i}"))],
             Norme = T("ACNORM"), Ean = T("AEAN"), AutreCode = T("AAUTCA"), CodeDouanier = T("AHSCODE"), Marche = T("ANOMARC"),
             DescriptionCommerciale = Texte(ColonnesCommerciales), DescriptionTechnique = Texte(ColonnesTechniques),
+            LargeurFini = N("ALRFF"), HauteurFini = N("AHAFF"), TroisiemeCote = N("A3COTE"), LargeurOuvert = N("ALRFO2"),
+            HauteurOuvert = N("AHAFO2"), UniteFormat = T("ACODHT"), PoidsUnitaire = N("APDSEX"),
+            EditerSurBl = T("AOPT1") == "O", FractionnableCommande = T("AFRACC") == "O", FractionnableLivraison = T("AFRACL") == "O",
+            CodeBarreBl = T("ACABBL") == "O", FicheComposition = N("ANFICO"), Produit = N("AMODEL"), Process = N("APROC"),
+            AncienArticle = T("AANCART"), AncienIndice = T("AANCIND"), AppliquerTarifProduit = T("AAPPTP") == "O",
+            ContratEnQuantite = T("AOPT8") == "O", ExpressionTranches = T("AOPT2"), FabriqueExterieur = T("AOPT6") == "O",
+            NumeroBox = T("ANBOX"), RectoSeul = T("ARECTOS") == "O", SousTraitance = T("ANATST"), MoisDlu = N("ANBDLU"),
+            CompteAchat = N("ACPACH"), CompteVente = N("ACPVTE"), FraisDePort = T("AOPT7") == "O",
+            EmballagePar = N("AEMBP"), UniteConditionnement = T("ATYEMB"), MatiereUc = N("AMATUC"), MatiereUc2 = N("AMATUC2"),
+            PoidsUc = N("APDSU"), UcParCarton = N("ANCAR"), Rangees = N("ACSRANG"), Hauteurs = N("ACSHAUT"), MatiereBarquette = N("AMATBA"),
+            ObservationsConditionnement = [T("AUCOBS"), T("AUCOBS2"), T("AUCOBS3")], RangeesParalleles = N("ACSPARA"), Cloisons = N("ACSCLOI"),
+            ObservationCloisons = T("ACLOIOBS"), Intercalaires = N("ACSINTE"), ObservationIntercalaires = T("AINTEOBS"), Calage = T("ACALAGE"),
+            MatierePalette = N("AMATPA"), UcParPalette = N("ANPAL"), Couches = N("APCOUCHE"), CaissesParCouche = N("APCSPCOU"),
+            PlanPalettisation = T("APPLAN"), ObservationsPalette = [T("APALOBS"), T("APALOBS2"), T("APALOBS3")],
+            HauteurMaxi = N("AHAMAXP"), PoidsMaxi = N("APDMAXP"), ConditionnementSelonProduit = T("ACONDP") == "O", QuantitesEnUc = T("AOPT3") == "O",
+            RemarquesConditionnement = [T("AREMCON1"), T("AREMCON2")], EmballageBloque = bloque,
         };
+    }
+
+    public async Task<bool> SurPreBlAsync(int societe, string article, string indice, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await SurPreBlAsync(cnx, societe, article, indice, ct);
+    }
+
+    // Article sur un pré-BL non terminé (comme FEN_SaisieArticle : EXP510 dont l'en-tête EXP509 n'a pas HENBL = 'O')
+    private async Task<bool> SurPreBlAsync(OdbcConnection cnx, int societe, string article, string indice, CancellationToken ct)
+    {
+        await using var cmd = Commande(cnx,
+            $"SELECT COUNT(*) FROM {Bib}.EXP510 d WHERE d.RSOC = ? AND d.DART = ? AND d.DIND = ? " +
+            $"AND EXISTS (SELECT 1 FROM {Bib}.EXP509 e WHERE e.RSOC = d.RSOC AND e.HNOBL = d.HNOBL AND e.HENBL <> 'O')",
+            [societe, article, indice]);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) > 0;
+    }
+
+    // Listes de la saisie : unités de vente (AA00083 'UV' comme FEN_SaisieArticle) et codes douaniers (DDVLLSP liste 116 ; la
+    // colonne du n° de liste, « ààCND », est lue par sa position : son nom ne passe pas par ODBC)
+    private const int ListeCodesDouaniers = 116;
+
+    public async Task<ListesSaisieArticle> ListesSaisieAsync(int societe, CancellationToken ct)
+    {
+        var unites = new List<string>();
+        var douane = new List<CodeLibelleArticle>();
+        await using var cnx = await OuvrirAsync(ct);
+        await using (var cmd = Commande(cnx,
+            $"SELECT RARG FROM {Bib}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND RARG <> '.' AND RARG <> '..' " +
+            "AND TNUM <> 999999999 ORDER BY RARG", [societe]))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct)) unites.Add(rd.Texte(0));
+        await using (var cmd = Commande(cnx, $"SELECT * FROM {Bib}.DDVLLSP WHERE CNDTYP = 'VAL' AND INTVAL <> ''", []))
+        await using (var rd = await cmd.ExecuteReaderAsync(ct))
+            while (await rd.ReadAsync(ct))
+                if (Convert.ToInt32(rd.GetValue(0)) == ListeCodesDouaniers)
+                    douane.Add(new(Convert.ToString(rd["INTVAL"])?.Trim() ?? "", Convert.ToString(rd["CNDTXT"])?.Trim() ?? ""));
+        return new ListesSaisieArticle(unites, [.. douane.OrderBy(d => d.Code)]);
     }
 
     // Seules les zones modifiées sont écrites ; false : l'article a été modifié par un autre poste depuis l'ouverture (ou n'existe plus)
@@ -164,6 +284,26 @@ internal sealed partial class ArticlesDb2
                 $"Le code statistique {code} n'existe pas.", societe, table, code);
         await Verifier("ACNORM", m.Norme, $"SELECT 1 FROM {b}.NOR010F WHERE RSOC = ? AND NOCOD = ? FETCH FIRST 1 ROW ONLY",
             "La norme n'existe pas.", societe, m.Norme);
+        // Revue du 09/11 : contrôles de FEN_SaisieArticle sur les nouvelles zones
+        foreach (var (colonne, matiere, libelle) in new[] { ("AMATUC", m.MatiereUc, "1"), ("AMATUC2", m.MatiereUc2, "2"),
+                     ("AMATBA", m.MatiereBarquette, "barquette"), ("AMATPA", m.MatierePalette, "palette") })
+            await Verifier(colonne, matiere == 0 ? "" : matiere.ToString("0"), $"SELECT 1 FROM {b}.C000F WHERE RSOC = ? AND RMATIE = ? AND GTAG <> '*'",
+                $"Le code matière {libelle} ({matiere:0}) n'existe pas.", societe, matiere);
+        await Verifier("APROC", m.Process == 0 ? "" : m.Process.ToString("0"), $"SELECT 1 FROM {b}.PRC100 WHERE RSOC = ? AND RPROCESS = ?",
+            "Le process n'existe pas.", societe, m.Process);
+        await Verifier("ANATST", m.SousTraitance, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'NS' AND RARG = ? AND TTAG <> '*'",
+            "La nature de sous-traitance n'existe pas.", societe, m.SousTraitance);
+        if (modifiees.Contains("AANCART") || modifiees.Contains("AANCIND"))
+            await Verifier(modifiees.Contains("AANCART") ? "AANCART" : "AANCIND", m.AncienArticle, $"SELECT 1 FROM {b}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
+                "L'ancien article n'existe pas.", societe, m.AncienArticle, m.AncienIndice);
+        if (modifiees.Contains("AHSCODE") && m.CodeDouanier != "")
+        {
+            var trouve = false;
+            await using (var cmd = Commande(cnx, $"SELECT * FROM {b}.DDVLLSP WHERE CNDTYP = 'VAL' AND INTVAL = ?", [m.CodeDouanier]))
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (!trouve && await rd.ReadAsync(ct)) trouve = Convert.ToInt32(rd.GetValue(0)) == ListeCodesDouaniers;
+            if (!trouve) inconnus.Add("Le code douanier n'existe pas (liste 116).");
+        }
         return inconnus;
     }
 

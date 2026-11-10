@@ -40,7 +40,7 @@ public class ModificationArticleTests
     [Fact]
     public void Seules_les_zones_changees_sont_ecrites()
     {
-        var origine = ArticlesDb2.ZonesModifiables.ToDictionary(z => z.Colonne, z => (object?)(z.Colonne.StartsWith("ADPR") || z.Colonne is "APVENT" or "APRVT" ? 0m : ""));
+        var origine = ArticlesDb2.ZonesModifiables.ToDictionary(z => z.Colonne, z => (object?)(ArticlesDb2.EstNumerique(z.Colonne) ? 0m : ""));
         (origine["ADES"], origine["AUNITE"], origine["ADPRAA"], origine["ADPRMM"], origine["ADPRJJ"]) = (" Étiquette ", "lm", 2024m, 2m, 30m);
         var m = new ModificationArticle { Designation = "Étiquette", Unite = "LM", Origine = origine, DatePrixRevientLue = null };
         // Désignation retaillée, unité mise en majuscules, date invalide non touchée : rien à écrire
@@ -64,6 +64,59 @@ public class ModificationArticleTests
         Assert.DoesNotContain("ATYPEA", colonnes);
         Assert.DoesNotContain("AFAM", colonnes);
         Assert.DoesNotContain("ACLI", colonnes);
+    }
+
+    // Revue du 09/11 : zones des onglets « Fiche article » et « Conditionnement »
+    [Fact]
+    public void Cases_et_listes_ne_sont_pas_reecrites_sans_changement()
+    {
+        var origine = ArticlesDb2.ZonesModifiables.ToDictionary(z => z.Colonne, z => (object?)(ArticlesDb2.EstNumerique(z.Colonne) ? 0m : ""));
+        origine["AOPT1"] = "O";
+        var m = new ModificationArticle { Designation = "x", Unite = "LM", Origine = origine, EditerSurBl = true };
+        (origine["ADES"], origine["AUNITE"]) = ("x", "LM");
+        // Case cochée lue « O », cases décochées lues à blanc, AOPT2 à blanc (« Exemplaire ») : rien à écrire
+        Assert.Empty(ArticlesDb2.ZonesModifiees(m));
+        m.RectoSeul = true;
+        m.ExpressionTranches = "C";   // AOPT2 lu à blanc : ExpressionTranches vaut "" tant qu'on n'y touche pas
+        m.EmballagePar = 2500;
+        Assert.Equal([("AOPT2", (object?)"C"), ("ARECTOS", "O"), ("AEMBP", 2500m)],
+            ArticlesDb2.ZonesModifiees(m).Where(z => z.Colonne is "AOPT2" or "ARECTOS" or "AEMBP"));
+        m.EditerSurBl = false;
+        Assert.Contains(("AOPT1", (object?)"N"), ArticlesDb2.ZonesModifiees(m));
+    }
+
+    [Fact]
+    public void Controles_des_zones_de_la_fiche_et_du_conditionnement()
+    {
+        ModificationArticle Saisie() => new() { Designation = "Étiquette", Unite = "LM" };
+        var trop = Saisie(); trop.EmballagePar = 100_000_000;
+        Assert.StartsWith("L'emballage par doit être inférieur", Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(trop, false)).Message);
+        var decimales = Saisie(); decimales.HauteurMaxi = 1.25m;
+        Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(decimales, false));
+        var negatif = Saisie(); negatif.CompteVente = -1;
+        Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(negatif, false));
+        var unite = Saisie(); unite.UniteConditionnement = "Z";
+        Assert.Equal("L'unité de conditionnement n'existe pas.", Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(unite, false)).Message);
+        var plan = Saisie(); plan.PlanPalettisation = "Z";
+        Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(plan, false));
+        var indice = Saisie(); indice.AncienIndice = "01";
+        Assert.StartsWith("L'indice de l'ancien article", Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(indice, false)).Message);
+        var obs = Saisie(); obs.ObservationsPalette[2] = new string('x', 31);
+        Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(obs, false));
+        var correcte = Saisie(); correcte.UniteConditionnement = "R"; correcte.PlanPalettisation = "B"; correcte.HauteurMaxi = 1.8m; correcte.PoidsUnitaire = 12.345m;
+        ArticlesService.ControlerSaisie(correcte, false);
+    }
+
+    [FactDb2]
+    public async Task Listes_de_la_saisie_et_lecture_des_nouvelles_zones()
+    {
+        var listes = await Service().ListesSaisieAsync();
+        Assert.NotEmpty(listes.UnitesVente);
+        Assert.DoesNotContain(".", listes.UnitesVente);
+        Assert.Contains(listes.CodesDouaniers, c => c.Code == "32 15 19 00");
+        var m = await Service().PreparerModificationAsync(ArticleEssai, "");
+        Assert.NotNull(m);
+        Assert.Contains(m!.ExpressionTranches, new[] { "", "E", "C" });
     }
 
     private sealed class Utilisateur : IUtilisateurCourant
@@ -94,7 +147,12 @@ public class ModificationArticleTests
             m.Designation = "Essai NetPrint " + DateTime.Now.ToString("HHmmss");
             m.DescriptionCommerciale = "Ligne 1 d'essai\nLigne 2 d'essai";
             m.PrixVente = 12.34m;
+            // Revue du 09/11 : zones des onglets « Fiche article » et « Conditionnement »
+            m.ObservationsPalette[0] = "Essai palette";
+            m.Couches = origine!.Couches + 7;
             await service.ModifierAsync(m);
+            var relue = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+            Assert.Equal(("Essai palette", origine.Couches + 7), (relue.ObservationsPalette[0], relue.Couches));
 
             var relu = (await service.LireAsync(ArticleEssai, ""))!;
             Assert.Equal(m.Designation, relu.Designation);
@@ -111,6 +169,7 @@ public class ModificationArticleTests
             // Remise des valeurs d'origine (la saisie relue porte les valeurs actuelles comme verrou)
             var remise = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
             (remise.Designation, remise.DescriptionCommerciale, remise.PrixVente) = (origine.Designation, origine.DescriptionCommerciale, origine.PrixVente);
+            (remise.ObservationsPalette[0], remise.Couches) = (origine.ObservationsPalette[0], origine.Couches);
             await service.ModifierAsync(remise);
         }
         Assert.Equal(origine.Designation, (await service.LireAsync(ArticleEssai, ""))!.Designation);
