@@ -1,8 +1,8 @@
 @page "/ventes/articles/fiche"
 @* =====================================================================
    Fiche d'un article — reprise de FEN_SaisieArticle (GestionArticles), en consultation : onglets « Fiche article »,
-   « Textes » (commercial et technique côte à côte), « Conditionnement » (mêmes zones que la modification, en lecture :
-   composant OngletsArticle), « Stock et navigateur ».
+   « Textes » (commercial et technique côte à côte), « Conditionnement », « Qualité », « Appro/Stock », « Navigateur »,
+   « Étiquettes », « BAG » (mêmes zones que la modification, en lecture : composant OngletsArticle).
    Clé dans l'adresse (?article=&indice=) : un code article peut contenir des caractères réservés des chemins.
    Annexes (service Ventes, lues ensemble à l'ouverture du premier de leurs onglets) : tarifs quantités, références client,
    textes par langue, nomenclature, comptabilisation, CA sur trois ans, commandes, documents.
@@ -88,7 +88,7 @@
         <div class="zone-detail">
             @switch (onglet)
             {
-                case "fiche" or "textes" or "conditionnement":
+                case var c when OngletsArticle.EstOnglet(c):
                     if (lecture is { } m)
                     {
                         <OngletsArticle Article="m" Fiche="f" Listes="listes" Onglet="@onglet" Lecture="true" />
@@ -97,35 +97,6 @@
                     {
                         <p class="compteur">Zones de l'article illisibles : rouvrez la fiche.</p>
                     }
-                    break;
-                case "stock":
-                    <div class="cartes-entete">
-                        <div class="carte">
-                            <h3>Stock</h3>
-                            @Info("Géré en stock", f.GereEnStock ? "Oui" : "Non")
-                            @Info("Stock d'alerte", Nombre(f.StockAlerte))
-                            @Info("Quantité de réappro.", Nombre(f.QuantiteReappro))
-                            @Info("Mini de livraison", Nombre(f.MiniLivraison))
-                            @Info("Approvisionneur", f.Approvisionneur)
-                            @Info("Emplacement", f.Emplacement)
-                        </div>
-                        <div class="carte">
-                            <h3>Navigateur</h3>
-                            @Info("Onglet", f.CodeOnglet)
-                            @Info("Réf. de classement", f.ReferenceClassement)
-                            @Info("Libellé de classement", f.LibelleClassement)
-                        </div>
-                        <div class="carte">
-                            <h3>Activité</h3>
-                            @Info("Dernière commande", Date(f.DerniereCommande))
-                            @Info("Dernière fabrication", Date(f.DerniereFabrication))
-                            @if (f.DernierDossier != "")
-                            {
-                                <div class="info"><span class="libelle-info">Dernier dossier</span>
-                                    <a href="@($"ventes/commandes/{f.DernierDossier}")">@f.DernierDossier</a></div>
-                            }
-                        </div>
-                    </div>
                     break;
                 case "tarifs" or "references" or "langues" or "nomenclature" or "comptabilisation" or "commandes" or "documents":
                     @OngletAnnexe
@@ -144,7 +115,7 @@
     [SupplyParameterFromQuery(Name = "indice")] public string? Indice { get; set; }
 
     private static readonly (string Cle, string Libelle)[] Onglets =
-        [.. OngletsArticle.Titres, ("stock", "Stock et navigateur"),
+        [.. OngletsArticle.Titres,
          ("tarifs", "Tarifs quantités"), ("references", "Réf. client"), ("langues", "Langues"), ("nomenclature", "Nomenclature"),
          ("comptabilisation", "Comptabilisation"), ("ca", "CA"), ("commandes", "Commandes"), ("documents", "Documents")];
 
@@ -250,7 +221,7 @@
             if (ca is null && !caEnCours) await LireCaAsync(anneeCa);
             return;
         }
-        if (cle is "fiche" or "textes" or "conditionnement" or "stock" || !demandes.Add("annexes")) return;
+        if (OngletsArticle.EstOnglet(cle) || !demandes.Add("annexes")) return;
         await LireAsync("annexes", async g =>
         {
             var a = await Annexes.LireAsync(f.Article, f.Indice) ?? throw new RegleMetierException("L'article n'existe plus.");
@@ -494,6 +465,5 @@
         <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
     };
 
-    private static string Nombre(int n) => n == 0 ? "" : n.ToString("N0");
     private static string Date(DateOnly? d) => d is { } x ? x.ToString("dd/MM/yyyy") : "";
 }

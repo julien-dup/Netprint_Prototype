@@ -29,6 +29,9 @@ public interface IArticles
     // Listes déroulantes de la saisie (unités de vente, codes douaniers)
     Task<ListesSaisieArticle> ListesSaisieAsync(CancellationToken ct = default);
 
+    // Champs d'un modèle d'étiquette pour le client de l'article (modèle du client, sinon modèle commun) ; vide si le modèle n'existe pas
+    Task<IReadOnlyList<ChampEtiquette>> ChampsEtiquetteAsync(string modele, int compteGeneral, int compteClient, CancellationToken ct = default);
+
     // R10 : refusée avec du stock, une réservation, une quantité commandée, ou pour un composant de nomenclature
     Task CloturerAsync(string article, string indice, CancellationToken ct = default);
 
@@ -178,7 +181,7 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
             && (m.EmballageBloque || await donnees.SurPreBlAsync(u.Societe, m.Article, m.Indice, ct)))
             throw new RegleMetierException("L'article est sur un pré-BL en cours : « emballage par » et « UC par palette » ne se modifient pas.");
         if (await donnees.CodesInconnusAsync(u.Societe, m, colonnes, ct) is [var inconnu, ..]) throw new RegleMetierException(inconnu);
-        if (!await donnees.ModifierAsync(u.Societe, m, modifiees, ct))
+        if (!await donnees.ModifierAsync(u.Societe, m, modifiees, AnnexesModifiees(m), ct))
             throw new RegleMetierException("L'article a été modifié par un autre poste depuis son ouverture : rouvrez-le pour voir ses valeurs actuelles.");
     }
 
@@ -186,6 +189,26 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
     {
         var u = await utilisateur.ExigerAsync();
         return await donnees.ListesSaisieAsync(u.Societe, ct);
+    }
+
+    public async Task<IReadOnlyList<ChampEtiquette>> ChampsEtiquetteAsync(string modele, int compteGeneral, int compteClient, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.ChampsEtiquetteAsync(u.Societe, modele.Trim(), compteGeneral, compteClient, ct);
+    }
+
+    // Prévision (SPF012) et valeurs d'étiquette (SPF015) à écrire : seulement si elles diffèrent de celles lues à l'ouverture.
+    // Même modèle : valeurs lues comparées comme elles seraient réécrites (une valeur égale à celle du modèle ne compte pas) ;
+    // autre modèle : la ligne lue est remplacée dès qu'elle diffère (retirer le modèle supprime ses valeurs)
+    internal static AnnexesModifiees AnnexesModifiees(ModificationArticle m)
+    {
+        var prevision = (m.MoisPrevision, m.MiniFabrication) != (m.PrevisionLue ?? (0, 0));
+        var valeurs = ModificationArticle.ValeursPropres(m.ChampsEtiquette, m.ValeursEtiquette);
+        var memeModele = m.ModeleEtiquette == (Convert.ToString(m.Origine.GetValueOrDefault("AMODLE"))?.Trim() ?? "");
+        var lues = memeModele ? ModificationArticle.ValeursPropres(m.ChampsEtiquette, m.ValeursEtiquetteLues)
+            : m.ValeursEtiquetteLues is { } l && l.Any(v => v != "") ? l : null;
+        var etiquette = !(valeurs ?? []).SequenceEqual(lues ?? []);
+        return new(prevision, etiquette, valeurs);
     }
 
     public async Task CloturerAsync(string article, string indice, CancellationToken ct = default)
@@ -225,6 +248,16 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
         m.ObservationsPalette = [.. m.ObservationsPalette.Select(x => x.Trim())];
         m.RemarquesConditionnement = [.. m.RemarquesConditionnement.Select(x => x.Trim())];
         (m.ObservationCloisons, m.ObservationIntercalaires, m.Calage) = (m.ObservationCloisons.Trim(), m.ObservationIntercalaires.Trim(), m.Calage.Trim());
+        // Onglets « Qualité », « Appro/Stock », « Navigateur », « Étiquettes », « BAG » (emplacement et modèle d'étiquette gardent
+        // leur casse : le WinDev les compare tels quels)
+        (m.FicheSpecClient, m.ObservationSpecInterne, m.Emplacement, m.GestionUnite) =
+            (m.FicheSpecClient.Trim(), m.ObservationSpecInterne.Trim(), m.Emplacement.Trim(), Code(m.GestionUnite));
+        // Initiales et onglet en majuscules : la recherche d'articles les compare ainsi
+        (m.InitialesApprovisionneur, m.OngletNavigateur, m.ReferenceClassement, m.LibelleClassement) =
+            (Code(m.InitialesApprovisionneur), Code(m.OngletNavigateur), m.ReferenceClassement.Trim(), m.LibelleClassement.Trim());
+        m.ModeleEtiquette = m.ModeleEtiquette.Trim();
+        m.ValeursEtiquette = [.. m.ValeursEtiquette.Select(x => x.Trim())];
+        m.ObservationsBag = [.. m.ObservationsBag.Select(x => x.Trim())];
         static string Texte(string t) => string.Join('\n', ModificationArticle.Lignes(t).Select(l => l.TrimEnd())).TrimEnd('\n');
         (m.DescriptionCommerciale, m.DescriptionTechnique) = (Texte(m.DescriptionCommerciale), Texte(m.DescriptionTechnique));
     }
@@ -285,6 +318,17 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
             throw new RegleMetierException("L'unité du format doit être les millimètres ou les pouces.");
         if ((change("AANCART") || change("AANCIND")) && m.AncienArticle == "" && m.AncienIndice != "")
             throw new RegleMetierException("L'indice de l'ancien article ne doit pas être renseigné sans l'article.");
+        if (change("AGESTU") && ListesSaisieArticle.GestionsUnite.All(g => g.Code != m.GestionUnite))
+            throw new RegleMetierException("La gestion par unité doit être « Aucune », « SSCC - BL auto » ou « Palette - BL manuel ».");
+        // Prévision (SPF012 LPNMOI 2 chiffres, LPMFAB 8 chiffres), valeurs d'étiquette (SPF015, 30 caractères)
+        foreach (var (valeur, chiffres, libelle) in new[] { (m.MoisPrevision, 2, "Le nombre de mois de prévision"), (m.MiniFabrication, 8, "Le mini de fabrication") })
+        {
+            var max = 1m; for (var i = 0; i < chiffres; i++) max *= 10;
+            if (valeur < 0 || valeur >= max || decimal.Round(valeur, 0) != valeur)
+                throw new RegleMetierException($"{libelle} doit être un entier positif inférieur à {max:N0}.");
+        }
+        if (m.ValeursEtiquette.Length != 5 || m.ValeursEtiquette.Any(v => v.Length > 30))
+            throw new RegleMetierException("Une valeur de champ d'étiquette ne peut dépasser 30 caractères.");
     }
 
     internal static CriteresRechercheArticles Normaliser(CriteresRechercheArticles criteres)

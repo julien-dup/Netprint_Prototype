@@ -2,9 +2,10 @@ namespace NetPrint.Noyau.Articles;
 
 // =====================================================================
 // Modification d'un article (FEN_SaisieArticle, traitement 2) : onglets « Fiche article », textes commercial et technique,
-// « Conditionnement » ; zones saisies, et valeurs lues à l'ouverture (Origine) qui servent de verrou optimiste (R22 : remplace
-// PRTLCK). Ne sont pas modifiables ici : le type, le type de facturation, la famille et la sous-famille (R6), le client, le
-// fabricant, « géré en stock » ; onglets Appro/Stock, Étiquettes, Outillage, Valeurs nutritionnelles, Formule : à venir.
+// « Conditionnement », « Qualité », « Appro/Stock », « Navigateur », « Étiquettes », « BAG » ; zones saisies, et valeurs lues
+// à l'ouverture (Origine) qui servent de verrou optimiste (R22 : remplace PRTLCK). Ne sont pas modifiables ici : le type, le
+// type de facturation, la famille et la sous-famille (R6), le client, le fabricant, « géré en stock », le lien Proofscope ;
+// onglets Données de fabrication, Fiche compo, Process, Outillage, Valeurs nutritionnelles, Formule : à venir.
 // =====================================================================
 public sealed class ModificationArticle
 {
@@ -25,7 +26,7 @@ public sealed class ModificationArticle
     public string[] Classements { get; set; } = ["", "", "", "", ""];
     public string Norme { get; set; } = "";
     public string Ean { get; set; } = "";
-    public string AutreCode { get; set; } = "";
+    public string AutreCode { get; set; } = "";              // AAUTCA (onglet « Navigateur »)
     public string CodeDouanier { get; set; } = "";
     public string Marche { get; set; } = "";
 
@@ -87,6 +88,54 @@ public sealed class ModificationArticle
     public bool QuantitesEnUc { get; set; }                  // AOPT3 : quantités en UC sur les documents clients
     public string[] RemarquesConditionnement { get; set; } = ["", ""];  // AREMCON1, AREMCON2
 
+    // ---------- Onglet « Qualité » ----------
+    public bool EnvoiSystematiquePv { get; set; }            // AEVSP
+    public string FicheSpecClient { get; set; } = "";        // ANFSPC : n° de la fiche de spécification client
+    public DateOnly? FicheSpecClientRecue { get; set; }      // AEFSPC (AAAAMMJJ)
+    public DateOnly? FicheSpecClientValidee { get; set; }    // ARFSPC
+    public DateOnly? FicheSpecInterneEnvoyee { get; set; }   // AEFSPI
+    public DateOnly? FicheSpecInterneValidee { get; set; }   // ARFSPI
+    public string ObservationSpecInterne { get; set; } = ""; // AOFSPI
+    public bool DelegationPrelevement { get; set; }          // AOPT5
+
+    // ---------- Onglet « Appro/Stock » ----------
+    public decimal StockAlerte { get; set; }                 // AQTREA
+    public decimal Reappro { get; set; }                     // AAPPRO
+    public decimal MiniLivraison { get; set; }               // AMINIL
+    public string Emplacement { get; set; } = "";            // ACEMPL (STO050)
+    public bool ControleDisponibleNegatif { get; set; }      // AOPT4
+    public string GestionUnite { get; set; } = "";           // AGESTU : blanc aucune, 1 SSCC - BL auto, 2 palette - BL manuel
+    public bool IgnorerGrilles { get; set; }                 // AIGGRI
+    public bool IgnorerPagesWeb { get; set; }                // AFOPT1
+    // SPF012 (type 5, ligne de l'article pour son client, sans code stat ni produit) : une ligne seulement si l'un des deux est renseigné
+    public decimal MoisPrevision { get; set; }               // LPNMOI
+    public decimal MiniFabrication { get; set; }             // LPMFAB, en exemplaires
+    // Ligne SPF012 lue à l'ouverture (null : aucune), verrou optimiste de la prévision
+    public (decimal Mois, decimal Mini)? PrevisionLue { get; init; }
+
+    // ---------- Onglet « Navigateur » ----------
+    public string InitialesApprovisionneur { get; set; } = "";   // AINIAP
+    public string OngletNavigateur { get; set; } = "";       // ARFONG
+    public string ReferenceClassement { get; set; } = "";    // ARFCLA
+    public string LibelleClassement { get; set; } = "";      // ALBCLA
+
+    // ---------- Onglet « Étiquettes » ----------
+    public string ModeleEtiquette { get; set; } = "";        // AMODLE (ETI010)
+    // Champs du modèle (ETI010 du client, sinon du modèle commun) : un champ sans libellé n'est pas saisi
+    public IReadOnlyList<ChampEtiquette> ChampsEtiquette { get; set; } = [];
+    // Valeur de chaque champ : celle de l'article (SPF015), sinon la valeur par défaut du modèle
+    public string[] ValeursEtiquette { get; set; } = ["", "", "", "", ""];
+    // Ligne SPF015 lue à l'ouverture (null : aucune), verrou optimiste des valeurs
+    public IReadOnlyList<string>? ValeursEtiquetteLues { get; init; }
+
+    // ---------- Onglet « BAG » ----------
+    public string[] ObservationsBag { get; set; } = ["", ""];   // AOBSBAG1, AOBSBAG2
+    public string LienProofscope { get; init; } = "";        // APROOFS : renseigné par l'intégration Proofscope, pas saisi
+
+    // Client de l'article (AGEN, ACLI) : clé de la ligne SPF012 et des modèles d'étiquette propres au client
+    public int CompteGeneral { get; init; }
+    public int CompteClient { get; init; }
+
     // Article sur un pré-BL non terminé (EXP510 / EXP509.HENBL <> 'O') : « emballage par » et « UC par palette » non
     // modifiables, comme le WinDev
     public bool EmballageBloque { get; init; }
@@ -101,7 +150,26 @@ public sealed class ModificationArticle
     public static readonly int LargeurDescription = 40;
 
     public static IReadOnlyList<string> Lignes(string texte) => texte.Replace("\r", "").Split('\n');
+
+    // Valeur affichée de chaque champ d'étiquette : celle de l'article si elle est renseignée, sinon celle du modèle ; vide pour
+    // un champ sans libellé (non saisi, comme le WinDev)
+    public static string[] ValeursAffichees(IReadOnlyList<ChampEtiquette> champs, IReadOnlyList<string>? valeursArticle) =>
+        [.. Enumerable.Range(0, 5).Select(i => i >= champs.Count || champs[i].Libelle == "" ? ""
+            : valeursArticle is { } v && i < v.Count && v[i] != "" ? v[i] : champs[i].Defaut)];
+
+    // Valeurs à garder dans SPF015 (FEN_SaisieArticle) : celles qui diffèrent du modèle, les autres à blanc ; null si toutes
+    // sont à blanc (pas de ligne)
+    public static IReadOnlyList<string>? ValeursPropres(IReadOnlyList<ChampEtiquette> champs, IReadOnlyList<string>? valeurs)
+    {
+        if (valeurs is null) return null;
+        var propres = Enumerable.Range(0, 5).Select(i =>
+            i >= champs.Count || champs[i].Libelle == "" || i >= valeurs.Count || valeurs[i].Trim() == champs[i].Defaut ? "" : valeurs[i].Trim()).ToList();
+        return propres.All(v => v == "") ? null : propres;
+    }
 }
+
+// Champ d'un modèle d'étiquette (ETI010 EMCHA1-5, EMVDC1-5)
+public sealed record ChampEtiquette(string Libelle, string Defaut);
 
 // Droits PRT000P1 du programme SPF010 (R3) : le profil prime sur son groupe ; « ** » interdit ; sans paramétrage, tout est permis
 public sealed record DroitsArticle(bool Creation, bool Modification, bool Cloture)
