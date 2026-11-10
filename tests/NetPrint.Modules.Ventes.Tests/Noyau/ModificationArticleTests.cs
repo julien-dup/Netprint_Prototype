@@ -107,6 +107,71 @@ public class ModificationArticleTests
         ArticlesService.ControlerSaisie(correcte, false);
     }
 
+    // Onglets « Qualité », « Appro/Stock », « Navigateur », « Étiquettes », « BAG »
+    [Fact]
+    public void Dates_et_cases_des_nouveaux_onglets_ne_sont_pas_reecrites_sans_changement()
+    {
+        var origine = ArticlesDb2.ZonesModifiables.ToDictionary(z => z.Colonne, z => (object?)(ArticlesDb2.EstNumerique(z.Colonne) ? 0m : ""));
+        (origine["ADES"], origine["AUNITE"], origine["AEFSPC"], origine["ARFSPI"], origine["AFOPT1"]) = ("x", "LM", 20210101m, 20210231m, "O");
+        var m = new ModificationArticle
+        {
+            Designation = "x", Unite = "LM", Origine = origine, FicheSpecClientRecue = new DateOnly(2021, 1, 1), IgnorerPagesWeb = true,
+        };
+        // Date lue telle quelle, date invalide (31/02) non touchée, case « O » cochée, gestion par unité à blanc : rien à écrire
+        Assert.Empty(ArticlesDb2.ZonesModifiees(m));
+        m.FicheSpecClientRecue = null;
+        m.FicheSpecInterneEnvoyee = new DateOnly(2026, 11, 10);
+        m.GestionUnite = "1";
+        Assert.Equal([("AEFSPC", (object?)0), ("AEFSPI", 20261110), ("AGESTU", "1")],
+            ArticlesDb2.ZonesModifiees(m).Where(z => z.Colonne is "AEFSPC" or "AEFSPI" or "AGESTU"));
+    }
+
+    [Fact]
+    public void Controles_des_nouveaux_onglets()
+    {
+        ModificationArticle Saisie() => new() { Designation = "Étiquette", Unite = "LM" };
+        var gestion = Saisie(); gestion.GestionUnite = "3";
+        Assert.StartsWith("La gestion par unité", Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(gestion, false)).Message);
+        var mois = Saisie(); mois.MoisPrevision = 100;
+        Assert.StartsWith("Le nombre de mois de prévision", Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(mois, false)).Message);
+        var valeur = Saisie(); valeur.ValeursEtiquette[4] = new string('x', 31);
+        Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(valeur, false));
+        var emplacement = Saisie(); emplacement.Emplacement = "123456789";
+        Assert.Equal("L'emplacement ne peut dépasser 8 caractères.", Assert.Throws<RegleMetierException>(() => ArticlesService.ControlerSaisie(emplacement, false)).Message);
+        var correcte = Saisie(); correcte.GestionUnite = "2"; correcte.MoisPrevision = 99; correcte.MiniFabrication = 60000; correcte.StockAlerte = 500;
+        ArticlesService.ControlerSaisie(correcte, false);
+    }
+
+    [Fact]
+    public void Prevision_et_valeurs_d_etiquette_ecrites_seulement_si_elles_changent()
+    {
+        ChampEtiquette[] champs = [new("N° de coupe", ""), new("Opérateur", "LT"), new("", "cache")];
+        var m = new ModificationArticle
+        {
+            PrevisionLue = (3, 60000), MoisPrevision = 3, MiniFabrication = 60000,
+            ChampsEtiquette = champs, ValeursEtiquetteLues = ["C12", "LT", "", "", ""],
+        };
+        m.ValeursEtiquette = ModificationArticle.ValeursAffichees(champs, m.ValeursEtiquetteLues);
+        // Valeur de l'article, sinon celle du modèle ; un champ sans libellé reste vide
+        Assert.Equal(["C12", "LT", "", "", ""], m.ValeursEtiquette);
+        // Rien de touché : ni prévision ni étiquette à écrire (la valeur « LT », égale à celle du modèle, ne compte pas)
+        Assert.Equal((false, false), (ArticlesService.AnnexesModifiees(m).Prevision, ArticlesService.AnnexesModifiees(m).Etiquette));
+
+        m.MiniFabrication = 0; m.MoisPrevision = 0;
+        Assert.True(ArticlesService.AnnexesModifiees(m).Prevision);
+        // Valeur remise à celle du modèle : plus rien de propre à l'article, pas de ligne
+        m.ValeursEtiquette[0] = "";
+        var annexes = ArticlesService.AnnexesModifiees(m);
+        Assert.True(annexes.Etiquette);
+        Assert.Null(annexes.ValeursEtiquette);
+        // Modèle retiré : la ligne lue (« C12 ») est supprimée
+        var origine = new Dictionary<string, object?> { ["AMODLE"] = "standard" };
+        var sansModele = new ModificationArticle { Origine = origine, ValeursEtiquetteLues = ["C12", "", "", "", ""] };
+        Assert.Equal((true, (IReadOnlyList<string>?)null), (ArticlesService.AnnexesModifiees(sansModele).Etiquette, ArticlesService.AnnexesModifiees(sansModele).ValeursEtiquette));
+        // Aucune prévision ni ligne d'étiquette à l'ouverture, rien de saisi : rien à écrire
+        Assert.Equal(AnnexesModifiees.Aucune, ArticlesService.AnnexesModifiees(new ModificationArticle()));
+    }
+
     [FactDb2]
     public async Task Listes_de_la_saisie_et_lecture_des_nouvelles_zones()
     {
@@ -117,6 +182,14 @@ public class ModificationArticleTests
         var m = await Service().PreparerModificationAsync(ArticleEssai, "");
         Assert.NotNull(m);
         Assert.Contains(m!.ExpressionTranches, new[] { "", "E", "C" });
+        // Article de Clarins : client lu (clé de la prévision et des modèles d'étiquette du client)
+        Assert.Equal((BaseDeTest.CompteGeneral, 376), (m.CompteGeneral, m.CompteClient));
+        Assert.Contains(m.GestionUnite, new[] { "", "1", "2" });
+        // Modèle commun *SSCC2 : deux champs avec leur valeur par défaut
+        var champs = await Service().ChampsEtiquetteAsync("*SSCC2", m.CompteGeneral, m.CompteClient);
+        Assert.Equal([("desiogantion test 1", "valeur test1"), ("desigantion test 2", "valeur test2")],
+            champs.Take(2).Select(c => (c.Libelle, c.Defaut)));
+        Assert.Empty(await Service().ChampsEtiquetteAsync("modèle inexistant", m.CompteGeneral, m.CompteClient));
     }
 
     private sealed class Utilisateur : IUtilisateurCourant
@@ -173,6 +246,46 @@ public class ModificationArticleTests
             await service.ModifierAsync(remise);
         }
         Assert.Equal(origine.Designation, (await service.LireAsync(ArticleEssai, ""))!.Designation);
+    }
+
+    // Onglets « Appro/Stock » et « Étiquettes » : SPF010, prévision SPF012 et valeurs SPF015 écrites ensemble, puis remises
+    // (l'article d'essai n'a ni prévision, ni modèle d'étiquette, ni valeurs à l'origine)
+    [FactDb2Ecriture]
+    public async Task Prevision_et_etiquette_ecrites_avec_l_article()
+    {
+        var service = Service();
+        var origine = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+        Assert.Equal((null, "", "", (IReadOnlyList<string>?)null), (origine.PrevisionLue, origine.ModeleEtiquette, origine.Emplacement, origine.ValeursEtiquetteLues));
+        try
+        {
+            var m = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+            var autrePoste = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+            (m.MoisPrevision, m.MiniFabrication, m.Emplacement, m.ModeleEtiquette) = (3, 12000, "AAAA", "*SSCC2");
+            m.ChampsEtiquette = await service.ChampsEtiquetteAsync("*SSCC2", m.CompteGeneral, m.CompteClient);
+            m.ValeursEtiquette = ModificationArticle.ValeursAffichees(m.ChampsEtiquette, null);
+            m.ValeursEtiquette[0] = "Essai NetPrint";
+            await service.ModifierAsync(m);
+            var relue = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+            Assert.Equal(((decimal Mois, decimal Mini)?)(3m, 12000m), relue.PrevisionLue);
+            Assert.Equal(("AAAA", "*SSCC2"), (relue.Emplacement, relue.ModeleEtiquette));
+            // Seule la valeur qui diffère du modèle est propre à l'article
+            Assert.Equal(["Essai NetPrint", "", "", "", ""], relue.ValeursEtiquetteLues);
+            Assert.Equal(["Essai NetPrint", "valeur test2"], relue.ValeursEtiquette.Take(2));
+
+            // L'autre poste avait lu l'article sans prévision : sa prévision est refusée et rien n'est écrit
+            (autrePoste.MoisPrevision, autrePoste.Calage) = (5, "Autre poste");
+            await Assert.ThrowsAsync<RegleMetierException>(() => service.ModifierAsync(autrePoste));
+            Assert.Equal(origine.Calage, (await service.PreparerModificationAsync(ArticleEssai, ""))!.Calage);
+        }
+        finally
+        {
+            var remise = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+            (remise.MoisPrevision, remise.MiniFabrication, remise.Emplacement, remise.ModeleEtiquette) = (0, 0, origine.Emplacement, origine.ModeleEtiquette);
+            (remise.ChampsEtiquette, remise.ValeursEtiquette) = (origine.ChampsEtiquette, origine.ValeursEtiquette);
+            await service.ModifierAsync(remise);
+        }
+        var finale = (await service.PreparerModificationAsync(ArticleEssai, ""))!;
+        Assert.Equal((null, "", "", (IReadOnlyList<string>?)null), (finale.PrevisionLue, finale.ModeleEtiquette, finale.Emplacement, finale.ValeursEtiquetteLues));
     }
 
     [FactDb2Ecriture]

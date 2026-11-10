@@ -214,9 +214,12 @@ internal sealed partial class ArticlesDb2(IConfiguration config)
         return cnx;
     }
 
-    private static OdbcCommand Commande(OdbcConnection cnx, string sql, object?[] valeurs)
+    private static OdbcCommand Commande(OdbcConnection cnx, string sql, object?[] valeurs) => Commande(cnx, null, sql, valeurs);
+
+    private static OdbcCommand Commande(OdbcConnection cnx, OdbcTransaction? tx, string sql, object?[] valeurs)
     {
         var cmd = cnx.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = sql;
         foreach (var v in valeurs) cmd.Parameters.Valeur(v);
         return cmd;

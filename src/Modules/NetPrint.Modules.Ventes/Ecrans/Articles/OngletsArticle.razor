@@ -1,8 +1,15 @@
 @* =====================================================================
-   Onglets « Fiche article », « Textes » (commercial et technique côte à côte) et « Conditionnement » de FEN_SaisieArticle :
-   en saisie (page de modification) ou en lecture (fiche de l'article : mêmes zones, grisées par le fieldset).
+   Onglets de FEN_SaisieArticle : « Fiche article », « Textes » (commercial et technique côte à côte), « Conditionnement »,
+   « Qualité », « Appro/Stock », « Navigateur », « Étiquettes », « BAG » ; en saisie (page de modification) ou en lecture
+   (fiche de l'article : mêmes zones, grisées par le fieldset).
+   Recherches : codes stat., norme, process, nature de sous-traitance, matières, ancien article, emplacement (STO050), modèle
+   d'étiquette (ETI010) ; listes : unité de vente, code douanier, unité du format, expression des tranches, unité de
+   conditionnement, plan de palettisation, gestion par unité. Changer de modèle d'étiquette relit ses champs et remet leurs
+   valeurs par défaut (comme le WinDev) ; un double-clic sur une date vide de l'onglet « Qualité » y met la date du jour.
    ===================================================================== *@
 @using NetPrint.Noyau.Articles
+@inject IArticles Articles
+@inject Notifications Notifications
 
 <fieldset class="onglets-article@(Lecture ? " lecture" : "")" disabled="@Lecture">
 @switch (onglet)
@@ -58,6 +65,10 @@
                     @Info("Formule", fi.Formule == 0 ? "" : fi.Formule.ToString())
                     @Info("Dernière commande", fi.DerniereCommande?.ToString("dd/MM/yyyy") ?? "")
                     @Info("Dernière fabrication", fi.DerniereFabrication?.ToString("dd/MM/yyyy") ?? "")
+                    @if (fi.DernierDossier != "")
+                    {
+                        <label>Dernier dossier</label><span class="valeur"><a href="@($"ventes/commandes/{fi.DernierDossier}")">@fi.DernierDossier</a></span>
+                    }
                 </div>
             </fieldset>
         }
@@ -140,7 +151,6 @@
                         <BoutonRecherche Liste="ListeChoix.NatureSousTraitance" OnChoix="l => m.SousTraitance = l.Code" />
                     </span>
                     <label>Mois de DLU</label><span class="ligne">@Nombre(m.MoisDlu, v => m.MoisDlu = v)</span>
-                    <label for="autre">Autre code</label><input id="autre" class="moyen" maxlength="20" @bind="m.AutreCode" />
                 </div>
                 <div class="cases">
                     <label><input type="checkbox" @bind="m.FabriqueExterieur" /> Fabriqué à l'extérieur</label>
@@ -248,6 +258,158 @@
             </fieldset>
         </div>
         break;
+
+    case "qualite":
+        <div class="colonnes">
+            <fieldset class="groupe">
+                <legend>Contrôle</legend>
+                <div class="cases">
+                    <label><input type="checkbox" @bind="m.EnvoiSystematiquePv" /> Envoi systématique des PV de contrôle</label>
+                    <label><input type="checkbox" @bind="m.DelegationPrelevement" /> Délégation prélèvement</label>
+                </div>
+            </fieldset>
+
+            <fieldset class="groupe">
+                <legend>Fiche spécification client</legend>
+                <div class="zones">
+                    <label for="specclient">N°</label><input id="specclient" class="moyen" maxlength="20" @bind="m.FicheSpecClient" />
+                    <label for="specrecue">Reçue le</label>@Date("specrecue", m.FicheSpecClientRecue, d => m.FicheSpecClientRecue = d)
+                    <label for="specvalclient">Validée le</label>@Date("specvalclient", m.FicheSpecClientValidee, d => m.FicheSpecClientValidee = d)
+                </div>
+            </fieldset>
+
+            <fieldset class="groupe">
+                <legend>Fiche spécification interne</legend>
+                <div class="zones">
+                    <label for="specenvoi">Envoyée le</label>@Date("specenvoi", m.FicheSpecInterneEnvoyee, d => m.FicheSpecInterneEnvoyee = d)
+                    <label for="specvalint">Validée le</label>@Date("specvalint", m.FicheSpecInterneValidee, d => m.FicheSpecInterneValidee = d)
+                    <label for="specobs">Observations</label><input id="specobs" class="moyen" maxlength="20" @bind="m.ObservationSpecInterne" />
+                </div>
+            </fieldset>
+        </div>
+        break;
+
+    case "appro":
+        <div class="colonnes">
+            <fieldset class="groupe">
+                <legend>Stock</legend>
+                <div class="zones">
+                    <label>Stock alerte</label><span class="ligne">@Nombre(m.StockAlerte, v => m.StockAlerte = v)</span>
+                    <label>Réapprovisionnement</label><span class="ligne">@Nombre(m.Reappro, v => m.Reappro = v)</span>
+                    <label>Minimum de livraison</label><span class="ligne">@Nombre(m.MiniLivraison, v => m.MiniLivraison = v)</span>
+                    <label for="emplacement">Emplacement</label>
+                    <span class="ligne">
+                        <input id="emplacement" class="moyen" maxlength="8" @bind="m.Emplacement" />
+                        <BoutonRecherche Liste="ListeChoix.Emplacement" OnChoix="l => m.Emplacement = l.Code" />
+                    </span>
+                    <label for="gestionunite">Gestion par unité</label>
+                    <select id="gestionunite" @bind="m.GestionUnite">
+                        @if (ListesSaisieArticle.GestionsUnite.All(g => g.Code != m.GestionUnite)) { <option value="@m.GestionUnite">@m.GestionUnite</option> }
+                        @foreach (var g in ListesSaisieArticle.GestionsUnite) { <option value="@g.Code">@g.Libelle</option> }
+                    </select>
+                </div>
+                <div class="cases">
+                    <label><input type="checkbox" @bind="m.ControleDisponibleNegatif" /> Contrôle disponible négatif</label>
+                </div>
+            </fieldset>
+
+            <fieldset class="groupe">
+                <legend>Approvisionnement et grille</legend>
+                <div class="zones">
+                    <label>Nb mois prévision</label><span class="ligne">@Nombre(m.MoisPrevision, v => m.MoisPrevision = v)</span>
+                    <label>Mini de fabrication</label><span class="ligne">@Nombre(m.MiniFabrication, v => m.MiniFabrication = v) ex.</span>
+                </div>
+                <div class="cases">
+                    <label><input type="checkbox" @bind="m.IgnorerGrilles" /> Ignorer le traitement des grilles</label>
+                </div>
+            </fieldset>
+
+            <fieldset class="groupe">
+                <legend>Site web</legend>
+                <div class="cases">
+                    <label><input type="checkbox" @bind="m.IgnorerPagesWeb" /> Ignorer dans les pages Web</label>
+                </div>
+            </fieldset>
+        </div>
+        break;
+
+    case "navigateur":
+        <div class="colonnes">
+            <fieldset class="groupe">
+                <legend>Navigateur</legend>
+                <div class="zones">
+                    <label for="initappro">Initiales approvisionneur</label><input id="initappro" class="code" maxlength="3" @bind="m.InitialesApprovisionneur" />
+                    <label for="ongletnav">Onglet navigateur</label><input id="ongletnav" class="code" maxlength="3" @bind="m.OngletNavigateur" />
+                    <label for="autre">Autre code article</label><input id="autre" class="moyen" maxlength="20" @bind="m.AutreCode" />
+                    <label for="refclass">Référence classement</label><input id="refclass" class="moyen" maxlength="20" @bind="m.ReferenceClassement" />
+                    <label for="libclass">Libellé classement</label><input id="libclass" class="long" maxlength="40" @bind="m.LibelleClassement" />
+                </div>
+            </fieldset>
+        </div>
+        break;
+
+    case "etiquettes":
+        <div class="colonnes">
+            <fieldset class="groupe">
+                <legend>Modèle d'étiquette</legend>
+                <div class="zones">
+                    <label for="modeleetiq">Modèle</label>
+                    <span class="ligne">
+                        <input id="modeleetiq" class="long" maxlength="25" value="@m.ModeleEtiquette" @onchange="e => ChangerModeleAsync(e.Value)" />
+                        <BoutonRecherche Liste="ListeChoix.ModeleEtiquette" OnChoix="l => ChangerModeleAsync(l.Code)" />
+                    </span>
+                </div>
+            </fieldset>
+
+            <fieldset class="groupe champs-etiquette">
+                <legend>Valeurs par défaut du modèle</legend>
+                @if (!m.ChampsEtiquette.Any(c => c.Libelle != ""))
+                {
+                    <p class="texte-discret">@(m.ModeleEtiquette == "" ? "Aucun modèle d'étiquette." : "Ce modèle n'a pas de champ à renseigner.")</p>
+                }
+                else
+                {
+                    <div class="zones">
+                        @for (var i = 0; i < m.ChampsEtiquette.Count && i < 5; i++)
+                        {
+                            var n = i;
+                            var champ = m.ChampsEtiquette[n];
+                            if (champ.Libelle == "") continue;
+                            <label for="valetiq@(n)">@champ.Libelle</label>
+                            <input id="valetiq@(n)" class="long@(m.ValeursEtiquette[n] == champ.Defaut ? " defaut-modele" : "")" maxlength="30"
+                                   title="@(champ.Defaut == "" ? null : $"Valeur du modèle : {champ.Defaut}")" @bind="m.ValeursEtiquette[n]" />
+                        }
+                    </div>
+                    <p class="texte-discret">En vert : valeur par défaut du modèle.</p>
+                }
+            </fieldset>
+        </div>
+        break;
+
+    case "bag":
+        <div class="colonnes">
+            <fieldset class="groupe">
+                <legend>BAG</legend>
+                <div class="zones">
+                    <label>Observations</label>
+                    <span class="pile">
+                        @for (var i = 0; i < 2; i++) { var n = i; <input class="long" maxlength="40" aria-label="Observation BAG @(n + 1)" @bind="m.ObservationsBag[n]" /> }
+                    </span>
+                    <label>Lien Proofscope</label>
+                    <span class="valeur lien-proofscope">
+                        @if (Uri.TryCreate(m.LienProofscope, UriKind.Absolute, out var lien) && lien.Scheme is "http" or "https")
+                        {
+                            <a href="@lien" target="_blank" rel="noopener noreferrer">@m.LienProofscope</a>
+                        }
+                        else
+                        {
+                            @m.LienProofscope
+                        }
+                    </span>
+                </div>
+            </fieldset>
+        </div>
+        break;
 }
 </fieldset>
 
@@ -258,8 +420,14 @@
     [Parameter] public string Onglet { get; set; } = "fiche";
     [Parameter] public bool Lecture { get; set; }
 
+    // Dans l'ordre de FEN_SaisieArticle
     public static readonly (string Cle, string Titre)[] Titres =
-        [("fiche", "Fiche article"), ("textes", "Textes commercial et technique"), ("conditionnement", "Conditionnement")];
+    [
+        ("fiche", "Fiche article"), ("textes", "Textes commercial et technique"), ("conditionnement", "Conditionnement"),
+        ("qualite", "Qualité"), ("appro", "Appro/Stock"), ("navigateur", "Navigateur"), ("etiquettes", "Étiquettes"), ("bag", "BAG"),
+    ];
+
+    public static bool EstOnglet(string cle) => Titres.Any(t => t.Cle == cle);
 
     private ModificationArticle m => Article;
 
@@ -297,6 +465,39 @@
             case 2: m!.CodeStat2 = code; break;
             default: m!.CodeStat3 = code; break;
         }
+    }
+
+    // Date AAAAMMJJ ; un double-clic sur une date vide y met la date du jour (FEN_SaisieArticle)
+    private RenderFragment Date(string id, DateOnly? valeur, Action<DateOnly?> changer) => __builder =>
+    {
+        <input id="@id" type="date" value="@(valeur?.ToString("yyyy-MM-dd"))" title="Double-clic : date du jour"
+               @onchange="e => changer(DateOnly.TryParse(Convert.ToString(e.Value), System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null)"
+               @ondblclick="() => { if (valeur is null) changer(DateOnly.FromDateTime(DateTime.Today)); }" />
+    };
+
+    // Nouveau modèle : ses champs (modèle du client, sinon modèle commun) avec leurs valeurs par défaut ; revenir au modèle lu à
+    // l'ouverture rend les valeurs de l'article. Champs illisibles : le modèle précédent est gardé. Seule la dernière demande compte
+    private int demandeModele;
+
+    private async Task ChangerModeleAsync(object? valeur)
+    {
+        var modele = (Convert.ToString(valeur) ?? "").Trim();
+        var precedent = m.ModeleEtiquette;
+        if (modele == precedent) return;
+        m.ModeleEtiquette = modele;
+        var demande = ++demandeModele;
+        IReadOnlyList<ChampEtiquette> champs;
+        try { champs = await Articles.ChampsEtiquetteAsync(modele, m.CompteGeneral, m.CompteClient); }
+        catch (Exception ex)
+        {
+            if (demande == demandeModele) m.ModeleEtiquette = precedent;
+            Notifications.Erreur($"Champs du modèle d'étiquette illisibles : {ex.Message}");
+            return;
+        }
+        if (demande != demandeModele) return;
+        var lu = (Convert.ToString(m.Origine.GetValueOrDefault("AMODLE")) ?? "").Trim();
+        m.ChampsEtiquette = champs;
+        m.ValeursEtiquette = ModificationArticle.ValeursAffichees(champs, modele == lu ? m.ValeursEtiquetteLues : null);
     }
 
     private void ChoisirAncienArticle(LigneChoix l)

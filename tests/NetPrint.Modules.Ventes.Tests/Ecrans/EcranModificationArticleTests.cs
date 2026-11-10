@@ -27,7 +27,7 @@ public sealed class EcranModificationArticleTests : ContexteEcran
         articles.PreparerModificationAsync("037625", "", Arg.Any<CancellationToken>()).Returns(new ModificationArticle
         {
             Article = "037625", Designation = "CE. LA CLARTE", Unite = "LM", EmballagePar = 2500, UniteConditionnement = "R",
-            EmballageBloque = preBl,
+            EmballageBloque = preBl, CompteGeneral = 411100, CompteClient = 376,
         });
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("ventes/articles/modifier?article=037625");
         var ecran = Render<PageModificationArticle>();
@@ -43,8 +43,70 @@ public sealed class EcranModificationArticleTests : ContexteEcran
     {
         var ecran = Ouvrir();
 
-        Assert.Equal(["Fiche article", "Textes commercial et technique", "Conditionnement"],
+        Assert.Equal(["Fiche article", "Textes commercial et technique", "Conditionnement", "Qualité", "Appro/Stock", "Navigateur", "Étiquettes", "BAG"],
             ecran.FindAll(".onglets button").Select(b => b.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void Appro_stock_recherche_d_emplacement_et_gestion_par_unite()
+    {
+        var ecran = Ouvrir();
+        Onglet(ecran, "Appro/Stock");
+
+        Assert.NotNull(ecran.Find("#emplacement").ParentElement!.QuerySelector("button.bouton-liste"));
+        Assert.Equal(["Aucune", "SSCC - BL auto", "Palette - BL manuel"], ecran.FindAll("#gestionunite option").Select(o => o.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void Changer_de_modele_d_etiquette_relit_ses_champs()
+    {
+        articles.ChampsEtiquetteAsync("standard", 411100, 376, Arg.Any<CancellationToken>())
+            .Returns([new ChampEtiquette("N° de coupe", "C1"), new ChampEtiquette("", ""), new ChampEtiquette("Opérateur", "")]);
+        var ecran = Ouvrir();
+        Onglet(ecran, "Étiquettes");
+        Assert.Contains("Aucun modèle", ecran.Find(".champs-etiquette").TextContent);
+
+        Changer(ecran.Find("#modeleetiq"), "standard");
+
+        ecran.WaitForAssertion(() => Assert.Equal(["N° de coupe", "Opérateur"], ecran.FindAll(".champs-etiquette label").Select(l => l.TextContent)));
+        // Valeur par défaut du modèle, en vert
+        Assert.Equal("C1", ecran.Find("#valetiq0").GetAttribute("value"));
+        Assert.Contains("defaut-modele", ecran.Find("#valetiq0").ClassName);
+    }
+
+    [Fact]
+    public void Revenir_au_modele_lu_rend_les_valeurs_de_l_article()
+    {
+        ChampEtiquette[] standard = [new("N° de coupe", "C1")];
+        articles.ChampsEtiquetteAsync("standard", 411100, 376, Arg.Any<CancellationToken>()).Returns(standard);
+        articles.ChampsEtiquetteAsync("autre", 411100, 376, Arg.Any<CancellationToken>()).Returns([new ChampEtiquette("Lot", "")]);
+        articles.PreparerModificationAsync("037625", "", Arg.Any<CancellationToken>()).Returns(new ModificationArticle
+        {
+            Article = "037625", Designation = "CE. LA CLARTE", Unite = "LM", CompteGeneral = 411100, CompteClient = 376,
+            Origine = new Dictionary<string, object?> { ["AMODLE"] = "standard" }, ModeleEtiquette = "standard",
+            ChampsEtiquette = standard, ValeursEtiquetteLues = ["C99", "", "", "", ""], ValeursEtiquette = ["C99", "", "", "", ""],
+        });
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("ventes/articles/modifier?article=037625");
+        var ecran = Render<PageModificationArticle>();
+        ecran.WaitForAssertion(() => Assert.Empty(ecran.FindAll(".chargement")));
+        Onglet(ecran, "Étiquettes");
+
+        Changer(ecran.Find("#modeleetiq"), "autre");
+        ecran.WaitForAssertion(() => Assert.Equal(["Lot"], ecran.FindAll(".champs-etiquette label").Select(l => l.TextContent)));
+        Changer(ecran.Find("#modeleetiq"), "standard");
+
+        ecran.WaitForAssertion(() => Assert.Equal("C99", ecran.Find("#valetiq0").GetAttribute("value")));
+    }
+
+    [Fact]
+    public void Double_clic_sur_une_date_vide_met_la_date_du_jour()
+    {
+        var ecran = Ouvrir();
+        Onglet(ecran, "Qualité");
+
+        DoubleClic(ecran.Find("#specrecue"));
+
+        Assert.Equal(DateTime.Today.ToString("yyyy-MM-dd"), ecran.Find("#specrecue").GetAttribute("value"));
     }
 
     [Fact]
@@ -98,6 +160,7 @@ public sealed class EcranFicheArticleTests : ContexteEcran
         {
             Article = "037005", Designation = "ET. BORDEAUX ASSEMBLAGE 2015", Unite = "LM", Couches = 4,
             DescriptionCommerciale = "Texte commercial", DescriptionTechnique = "Texte technique",
+            Emplacement = "AC1.1", ObservationsBag = ["Vu avec le client", ""], LienProofscope = "https://proofscope.exemple/vue?id=12",
         });
     }
 
@@ -145,5 +208,18 @@ public sealed class EcranFicheArticleTests : ContexteEcran
         Clic(ecran.FindAll(".onglets button").Single(b => b.TextContent.Trim() == "Textes commercial et technique"));
 
         Assert.Equal(["Texte commercial", "Texte technique"], ecran.FindAll(".textes-article textarea").Select(t => t.GetAttribute("aria-label")));
+    }
+
+    [Fact]
+    public void Onglets_appro_et_bag_en_lecture()
+    {
+        var ecran = Ouvrir();
+
+        Clic(ecran.FindAll(".onglets button").Single(b => b.TextContent.Trim() == "Appro/Stock"));
+        Assert.Equal("AC1.1", ecran.Find("#emplacement").GetAttribute("value"));
+        Assert.True(ecran.Find("fieldset.onglets-article").HasAttribute("disabled"));
+
+        Clic(ecran.FindAll(".onglets button").Single(b => b.TextContent.Trim() == "BAG"));
+        Assert.Equal("https://proofscope.exemple/vue?id=12", ecran.Find(".lien-proofscope a").GetAttribute("href"));
     }
 }

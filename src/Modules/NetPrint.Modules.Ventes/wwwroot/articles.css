@@ -72,6 +72,9 @@
 .saisie-article input.code { width: 48px; }
 .saisie-article input.moyen { width: 140px; }
 .saisie-article input.long { width: 100%; }
+/* Zone longue suivie de son bouton de recherche : le bouton reste sur la ligne */
+.saisie-article .ligne > input.long { flex: 1 1 0; width: auto; min-width: 0; }
+.saisie-article .onglets-article input[type='date'] { width: 150px; }
 .saisie-article .valeur { overflow-wrap: anywhere; }
 .saisie-article .entete-saisie { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 16px; margin-bottom: 0; }
 .saisie-article textarea.description-saisie { width: 44ch; max-width: 100%; height: auto; font-family: var(--police-mono, monospace); }
@@ -81,3 +84,7 @@
 .saisie-article .lecture .bouton-liste { display: none; }
 .saisie-article .textes-article { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .saisie-article .textes-article .groupe { margin: 0; }
+/* Étiquettes : valeur égale à celle du modèle en vert (comme le WinDev) */
+.saisie-article input.defaut-modele { color: var(--vert); }
+.saisie-article .groupe > .texte-discret { margin: 4px 0 0; font-size: 12px; }
+.saisie-article .lien-proofscope a { overflow-wrap: anywhere; }

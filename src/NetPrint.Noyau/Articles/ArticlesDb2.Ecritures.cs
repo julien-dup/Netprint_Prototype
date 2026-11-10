@@ -1,12 +1,14 @@
+using System.Data;
 using System.Data.Odbc;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Noyau.Articles;
 
 // =====================================================================
-// Écritures SPF010 (FEN_SaisieArticle, FEN_GestionArticles) : modification des zones d'identité et de vente, clôture et
-// réactivation. Une seule instruction par écriture, sans transaction (comme le WinDev) ; la modification ne s'applique que si
-// les zones lues à l'ouverture n'ont pas changé (conditions dans le WHERE : pas de fenêtre entre relecture et écriture).
+// Écritures SPF010 (FEN_SaisieArticle, FEN_GestionArticles) : modification des zones des onglets, clôture et réactivation.
+// La modification écrit SPF010, la prévision (SPF012) et les valeurs d'étiquette (SPF015) dans une transaction (le WinDev
+// les écrit l'une après l'autre) ; elle ne s'applique que si les valeurs lues à l'ouverture n'ont pas changé (conditions dans
+// le WHERE : pas de fenêtre entre relecture et écriture).
 // =====================================================================
 internal sealed partial class ArticlesDb2
 {
@@ -53,6 +55,17 @@ internal sealed partial class ArticlesDb2
             ("AHAMAXP", m => m.HauteurMaxi), ("APDMAXP", m => m.PoidsMaxi),
             ("ACONDP", m => Case(m, m.ConditionnementSelonProduit, "ACONDP")), ("AOPT3", m => Case(m, m.QuantitesEnUc, "AOPT3")),
             ("AREMCON1", m => m.RemarquesConditionnement[0]), ("AREMCON2", m => m.RemarquesConditionnement[1]),
+            // Onglets « Qualité », « Appro/Stock », « Navigateur », « Étiquettes » et « BAG »
+            ("AEVSP", m => Case(m, m.EnvoiSystematiquePv, "AEVSP")), ("ANFSPC", m => m.FicheSpecClient),
+            ("AEFSPC", m => DateZone(m, m.FicheSpecClientRecue, "AEFSPC")), ("ARFSPC", m => DateZone(m, m.FicheSpecClientValidee, "ARFSPC")),
+            ("AEFSPI", m => DateZone(m, m.FicheSpecInterneEnvoyee, "AEFSPI")), ("ARFSPI", m => DateZone(m, m.FicheSpecInterneValidee, "ARFSPI")),
+            ("AOFSPI", m => m.ObservationSpecInterne), ("AOPT5", m => Case(m, m.DelegationPrelevement, "AOPT5")),
+            ("AQTREA", m => m.StockAlerte), ("AAPPRO", m => m.Reappro), ("AMINIL", m => m.MiniLivraison), ("ACEMPL", m => m.Emplacement),
+            ("AOPT4", m => Case(m, m.ControleDisponibleNegatif, "AOPT4")), ("AGESTU", m => m.GestionUnite),
+            ("AIGGRI", m => Case(m, m.IgnorerGrilles, "AIGGRI")), ("AFOPT1", m => Case(m, m.IgnorerPagesWeb, "AFOPT1")),
+            ("AINIAP", m => m.InitialesApprovisionneur), ("ARFONG", m => m.OngletNavigateur), ("ARFCLA", m => m.ReferenceClassement),
+            ("ALBCLA", m => m.LibelleClassement), ("AMODLE", m => m.ModeleEtiquette),
+            ("AOBSBAG1", m => m.ObservationsBag[0]), ("AOBSBAG2", m => m.ObservationsBag[1]),
         ]);
         for (var i = 0; i < ModificationArticle.LignesDescription; i++)
         {
@@ -64,7 +77,19 @@ internal sealed partial class ArticlesDb2
     }
 
     // Zone numérique de SPF010 parmi les zones modifiables
-    internal static bool EstNumerique(string colonne) => Nombres.ContainsKey(colonne) || colonne is "APVENT" or "APRVT" || colonne.StartsWith("ADPR");
+    internal static bool EstNumerique(string colonne) =>
+        Nombres.ContainsKey(colonne) || Dates.Contains(colonne) || colonne is "APVENT" or "APRVT" || colonne.StartsWith("ADPR");
+
+    // Dates AAAAMMJJ de la fiche de spécification (0 : pas de date)
+    private static readonly HashSet<string> Dates = ["AEFSPC", "ARFSPC", "AEFSPI", "ARFSPI"];
+
+    // Date réécrite seulement si elle a été changée (une date invalide en base reste telle quelle)
+    private static object? DateZone(ModificationArticle m, DateOnly? date, string colonne)
+    {
+        var origine = m.Origine.GetValueOrDefault(colonne);
+        var lue = origine is null ? null : BaseDb2.DateAAAAMMJJ(Convert.ToInt32(origine));
+        return date == lue ? origine : date is { } d ? BaseDb2.AAAAMMJJ(d) : 0;
+    }
 
     // Case à cocher « O » / « N » : la valeur lue est gardée si la case n'a pas changé (un blanc n'est pas réécrit en « N »)
     private static string Case(ModificationArticle m, bool coche, string colonne)
@@ -86,6 +111,7 @@ internal sealed partial class ArticlesDb2
         ["ACSCLOI"] = (4, 0, "Le nombre de cloisons"), ["ACSINTE"] = (4, 0, "Le nombre d'intercalaires"), ["AMATPA"] = (6, 0, "Le code matière palette"),
         ["ANPAL"] = (3, 0, "Le nombre d'UC par palette"), ["APCOUCHE"] = (3, 0, "Le nombre de couches"), ["APCSPCOU"] = (3, 0, "Le nombre de caisses par couche"),
         ["AHAMAXP"] = (1, 1, "La hauteur maxi"), ["APDMAXP"] = (4, 0, "Le poids maxi"),
+        ["AQTREA"] = (9, 0, "Le stock alerte"), ["AAPPRO"] = (9, 0, "Le réapprovisionnement"), ["AMINIL"] = (9, 0, "Le minimum de livraison"),
     };
 
     internal static readonly Dictionary<string, (int Longueur, string Libelle)> Textes = new()
@@ -96,6 +122,10 @@ internal sealed partial class ArticlesDb2
         ["ACLOIOBS"] = (30, "L'observation des cloisons"), ["AINTEOBS"] = (30, "L'observation des intercalaires"), ["ACALAGE"] = (30, "Le calage"),
         ["APALOBS"] = (30, "Une observation de palette"), ["APALOBS2"] = (30, "Une observation de palette"), ["APALOBS3"] = (30, "Une observation de palette"),
         ["AREMCON1"] = (40, "Une remarque de conditionnement"), ["AREMCON2"] = (40, "Une remarque de conditionnement"),
+        ["ANFSPC"] = (20, "Le n° de fiche de spécification client"), ["AOFSPI"] = (20, "L'observation de la fiche de spécification interne"),
+        ["ACEMPL"] = (8, "L'emplacement"), ["AINIAP"] = (3, "Les initiales de l'approvisionneur"), ["ARFONG"] = (3, "L'onglet navigateur"),
+        ["ARFCLA"] = (20, "La référence de classement"), ["ALBCLA"] = (40, "Le libellé de classement"), ["AMODLE"] = (25, "Le modèle d'étiquette"),
+        ["AOBSBAG1"] = (40, "Une observation BAG"), ["AOBSBAG2"] = (40, "Une observation BAG"),
     };
 
     private static object? DatePrix(ModificationArticle m, Func<DateOnly, int> partie, string colonne) =>
@@ -103,7 +133,7 @@ internal sealed partial class ArticlesDb2
 
     // Codes, comparés sans tenir compte de la casse (la saisie est mise en majuscules) ; les textes libres gardent leur casse
     private static readonly HashSet<string> Codes =
-        ["AUNITE", "ASTA1", "ASTA2", "ASTA3", "ACNORM", "ACODHT", "AANCART", "AANCIND", "AOPT2", "ANBOX", "ANATST", "ATYEMB", "APPLAN"];
+        ["AUNITE", "ASTA1", "ASTA2", "ASTA3", "ACNORM", "ACODHT", "AANCART", "AANCIND", "AOPT2", "ANBOX", "ANATST", "ATYEMB", "APPLAN", "AGESTU", "AINIAP", "ARFONG"];
 
     // Zones dont la saisie diffère de la valeur lue (aux espaces de bord près ; à la casse près pour un code : la normalisation
     // d'une zone non touchée ne la réécrit pas)
@@ -134,18 +164,27 @@ internal sealed partial class ArticlesDb2
     {
         await using var cnx = await OuvrirAsync(ct);
         await using var cmd = Commande(cnx,
-            $"SELECT {string.Join(", ", ZonesModifiables.Select(z => z.Colonne))} FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
+            $"SELECT {string.Join(", ", ZonesModifiables.Select(z => z.Colonne))}, AGEN, ACLI, APROOFS FROM {Bib}.SPF010 " +
+            "WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
             [societe, article, indice]);
         var origine = new Dictionary<string, object?>();
+        int gen, cli;
+        string lien;
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await rd.ReadAsync(ct)) return null;
-            for (var i = 0; i < rd.FieldCount; i++)
+            var n = ZonesModifiables.Count;
+            for (var i = 0; i < n; i++)
                 origine[ZonesModifiables[i].Colonne] = rd.IsDBNull(i) ? null : rd.GetValue(i) is string s ? s.TrimEnd() : rd.GetValue(i);
+            (gen, cli, lien) = (rd.Entier(n), rd.Entier(n + 1), rd.Texte(n + 2));
         }
         var bloque = await SurPreBlAsync(cnx, societe, article, indice, ct);
+        var prevision = await PrevisionAsync(cnx, null, societe, gen, cli, article, ct);
+        var etiquette = await ValeursEtiquetteAsync(cnx, null, societe, article, indice, ct);
         string T(string c) => Convert.ToString(origine[c])?.Trim() ?? "";
         decimal N(string c) => origine[c] is null ? 0 : Convert.ToDecimal(origine[c]);
+        DateOnly? Date(string c) => BaseDb2.DateAAAAMMJJ((int)N(c));
+        var champs = await ChampsEtiquetteAsync(cnx, societe, T("AMODLE"), gen, cli, ct);
         string Texte(string[] colonnes) => string.Join('\n', TexteSansFin([.. colonnes.Select(c => Convert.ToString(origine[c]) ?? "")]));
         var datePrix = BaseDb2.Date((int)N("ADPRAA"), (int)N("ADPRMM"), (int)N("ADPRJJ"));
         return new ModificationArticle
@@ -174,7 +213,60 @@ internal sealed partial class ArticlesDb2
             PlanPalettisation = T("APPLAN"), ObservationsPalette = [T("APALOBS"), T("APALOBS2"), T("APALOBS3")],
             HauteurMaxi = N("AHAMAXP"), PoidsMaxi = N("APDMAXP"), ConditionnementSelonProduit = T("ACONDP") == "O", QuantitesEnUc = T("AOPT3") == "O",
             RemarquesConditionnement = [T("AREMCON1"), T("AREMCON2")], EmballageBloque = bloque,
+            EnvoiSystematiquePv = T("AEVSP") == "O", FicheSpecClient = T("ANFSPC"), FicheSpecClientRecue = Date("AEFSPC"),
+            FicheSpecClientValidee = Date("ARFSPC"), FicheSpecInterneEnvoyee = Date("AEFSPI"), FicheSpecInterneValidee = Date("ARFSPI"),
+            ObservationSpecInterne = T("AOFSPI"), DelegationPrelevement = T("AOPT5") == "O",
+            StockAlerte = N("AQTREA"), Reappro = N("AAPPRO"), MiniLivraison = N("AMINIL"), Emplacement = T("ACEMPL"),
+            ControleDisponibleNegatif = T("AOPT4") == "O", GestionUnite = T("AGESTU"), IgnorerGrilles = T("AIGGRI") == "O",
+            IgnorerPagesWeb = T("AFOPT1") == "O", MoisPrevision = prevision?.Mois ?? 0, MiniFabrication = prevision?.Mini ?? 0, PrevisionLue = prevision,
+            InitialesApprovisionneur = T("AINIAP"), OngletNavigateur = T("ARFONG"), ReferenceClassement = T("ARFCLA"), LibelleClassement = T("ALBCLA"),
+            ModeleEtiquette = T("AMODLE"), ChampsEtiquette = champs, ValeursEtiquetteLues = etiquette,
+            ValeursEtiquette = ModificationArticle.ValeursAffichees(champs, etiquette),
+            ObservationsBag = [T("AOBSBAG1"), T("AOBSBAG2")], LienProofscope = lien, CompteGeneral = gen, CompteClient = cli,
         };
+    }
+
+    // Prévision de l'article pour son client (SPF012 type 5, sans code stat ni produit), comme FEN_SaisieArticle
+    private const string ClePrevision = "RSOC = ? AND LPGEN = ? AND LPCLI = ? AND LPTYPE = '5' AND LPSTAT = ' ' AND LPPROD = 0 AND LPART = ?";
+
+    private async Task<(decimal Mois, decimal Mini)?> PrevisionAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, int gen, int cli,
+        string article, CancellationToken ct)
+    {
+        await using var cmd = Commande(cnx, tx, $"SELECT LPNMOI, LPMFAB FROM {Bib}.SPF012 WHERE {ClePrevision} FETCH FIRST 1 ROW ONLY",
+            [societe, gen, cli, article]);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        return await rd.ReadAsync(ct) ? (rd.Nombre(0), rd.Nombre(1)) : null;
+    }
+
+    // Valeurs propres à l'article des champs de son modèle d'étiquette (SPF015) ; null : aucune ligne
+    private async Task<IReadOnlyList<string>?> ValeursEtiquetteAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, string article,
+        string indice, CancellationToken ct)
+    {
+        await using var cmd = Commande(cnx, tx,
+            $"SELECT AEVAL1, AEVAL2, AEVAL3, AEVAL4, AEVAL5 FROM {Bib}.SPF015 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ? FETCH FIRST 1 ROW ONLY",
+            [societe, article, indice]);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        // Blancs de fin seulement : la valeur relue dans la transaction doit être identique à celle lue à l'ouverture
+        return await rd.ReadAsync(ct) ? [.. Enumerable.Range(0, 5).Select(i => rd.IsDBNull(i) ? "" : Convert.ToString(rd.GetValue(i))!.TrimEnd())] : null;
+    }
+
+    public async Task<IReadOnlyList<ChampEtiquette>> ChampsEtiquetteAsync(int societe, string modele, int gen, int cli, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await ChampsEtiquetteAsync(cnx, societe, modele, gen, cli, ct);
+    }
+
+    // Champs du modèle d'étiquette (ETI010) : modèle propre au client, sinon modèle commun (client 0) ; aucun si le modèle n'existe pas
+    private async Task<IReadOnlyList<ChampEtiquette>> ChampsEtiquetteAsync(OdbcConnection cnx, int societe, string modele, int gen, int cli,
+        CancellationToken ct)
+    {
+        if (modele == "") return [];
+        await using var cmd = Commande(cnx,
+            $"SELECT EMCHA1, EMCHA2, EMCHA3, EMCHA4, EMCHA5, EMVDC1, EMVDC2, EMVDC3, EMVDC4, EMVDC5 FROM {Bib}.ETI010 " +
+            "WHERE RSOC = ? AND EMMODL = ? AND (EMGEN = ? AND EMCLI = ? OR EMGEN = 0 AND EMCLI = 0) " +
+            "ORDER BY CASE WHEN EMGEN = 0 AND EMCLI = 0 THEN 1 ELSE 0 END FETCH FIRST 1 ROW ONLY", [societe, modele, gen, cli]);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        return await rd.ReadAsync(ct) ? [.. Enumerable.Range(0, 5).Select(i => new ChampEtiquette(rd.Texte(i), rd.Texte(i + 5)))] : [];
     }
 
     public async Task<bool> SurPreBlAsync(int societe, string article, string indice, CancellationToken ct)
@@ -215,12 +307,27 @@ internal sealed partial class ArticlesDb2
         return new ListesSaisieArticle(unites, [.. douane.OrderBy(d => d.Code)]);
     }
 
-    // Seules les zones modifiées sont écrites ; false : l'article a été modifié par un autre poste depuis l'ouverture (ou n'existe plus)
-    public async Task<bool> ModifierAsync(int societe, ModificationArticle m, IReadOnlyList<(string Colonne, object? Valeur)> modifiees, CancellationToken ct)
+    // Seules les zones modifiées sont écrites, avec la prévision (SPF012) et les valeurs d'étiquette (SPF015) si elles ont changé ;
+    // false : l'article a été modifié par un autre poste depuis l'ouverture (ou n'existe plus), rien n'est écrit
+    public async Task<bool> ModifierAsync(int societe, ModificationArticle m, IReadOnlyList<(string Colonne, object? Valeur)> modifiees,
+        AnnexesModifiees annexes, CancellationToken ct)
     {
         if (ZonesModifiables.Any(z => !m.Origine.ContainsKey(z.Colonne)))
             throw new InvalidOperationException("La saisie doit venir de PreparerModificationAsync (valeurs d'origine absentes).");
-        if (modifiees.Count == 0) return true;
+        if (modifiees.Count == 0 && !annexes.Prevision && !annexes.Etiquette) return true;
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var fait = (modifiees.Count == 0 || await ModifierSpf010Async(cnx, tx, societe, m, modifiees, ct))
+                   && (!annexes.Prevision || await EcrirePrevisionAsync(cnx, tx, societe, m, ct))
+                   && (!annexes.Etiquette || await EcrireEtiquetteAsync(cnx, tx, societe, m, annexes.ValeursEtiquette, ct));
+        if (fait) await tx.CommitAsync(ct);
+        else await tx.RollbackAsync(ct);
+        return fait;
+    }
+
+    private async Task<bool> ModifierSpf010Async(OdbcConnection cnx, OdbcTransaction tx, int societe, ModificationArticle m,
+        IReadOnlyList<(string Colonne, object? Valeur)> modifiees, CancellationToken ct)
+    {
         var valeurs = new List<object?>();
         var set = new List<string>();
         foreach (var (colonne, valeur) in modifiees) { set.Add($"{colonne} = ?"); valeurs.Add(valeur); }
@@ -232,11 +339,55 @@ internal sealed partial class ArticlesDb2
             if (m.Origine.GetValueOrDefault(colonne) is { } v) { where.Add($"{colonne} = ?"); valeurs.Add(v); }
             else where.Add($"{colonne} IS NULL");
         }
-        await using var cnx = await OuvrirAsync(ct);
-        await using var cmd = Commande(cnx,
+        await using var cmd = Commande(cnx, tx,
             $"UPDATE {Bib}.SPF010 SET {string.Join(", ", set)} WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ? AND {string.Join(" AND ", where)}",
             [.. valeurs]);
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    // Ligne SPF012 mise à jour, supprimée (mois et mini à 0) ou créée ; false si elle n'a plus les valeurs lues à l'ouverture
+    private async Task<bool> EcrirePrevisionAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, ModificationArticle m, CancellationToken ct)
+    {
+        object?[] cle = [societe, m.CompteGeneral, m.CompteClient, m.Article];
+        var vide = m.MoisPrevision == 0 && m.MiniFabrication == 0;
+        if (m.PrevisionLue is { } lue)
+        {
+            await using var cmd = vide
+                ? Commande(cnx, tx, $"DELETE FROM {Bib}.SPF012 WHERE {ClePrevision} AND LPNMOI = ? AND LPMFAB = ?", [.. cle, lue.Mois, lue.Mini])
+                : Commande(cnx, tx, $"UPDATE {Bib}.SPF012 SET LPNMOI = ?, LPMFAB = ? WHERE {ClePrevision} AND LPNMOI = ? AND LPMFAB = ?",
+                    [m.MoisPrevision, m.MiniFabrication, .. cle, lue.Mois, lue.Mini]);
+            return await cmd.ExecuteNonQueryAsync(ct) > 0;
+        }
+        // Aucune ligne à l'ouverture : il ne doit pas en être apparu une depuis
+        if (await PrevisionAsync(cnx, tx, societe, m.CompteGeneral, m.CompteClient, m.Article, ct) is not null) return false;
+        if (vide) return true;
+        await using var insert = Commande(cnx, tx,
+            $"INSERT INTO {Bib}.SPF012 (RSOC, LPGEN, LPCLI, LPTYPE, LPSTAT, LPNMOI, LPMFAB, LPPROD, LPART, LPNSEM) VALUES (?, ?, ?, '5', ' ', ?, ?, 0, ?, 0)",
+            [societe, m.CompteGeneral, m.CompteClient, m.MoisPrevision, m.MiniFabrication, m.Article]);
+        return await insert.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    // Ligne SPF015 remplacée (lignes de l'article supprimées comme le WinDev, puis recréée si une valeur diffère du modèle) ;
+    // false si elle n'a plus les valeurs lues à l'ouverture, ou si le modèle d'étiquette de l'article a changé entre-temps
+    private async Task<bool> EcrireEtiquetteAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, ModificationArticle m,
+        IReadOnlyList<string>? valeurs, CancellationToken ct)
+    {
+        object?[] cle = [societe, m.Article, m.Indice];
+        await using (var modele = Commande(cnx, tx, $"SELECT AMODLE FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?", cle))
+            // Modèle en base (déjà mis à jour dans la transaction s'il a changé) : celui des valeurs écrites
+            if ((Convert.ToString(await modele.ExecuteScalarAsync(ct)) ?? "").Trim() != m.ModeleEtiquette) return false;
+        var actuelles = await ValeursEtiquetteAsync(cnx, tx, societe, m.Article, m.Indice, ct);
+        if (!(actuelles ?? []).SequenceEqual(m.ValeursEtiquetteLues ?? [])) return false;
+        if (actuelles is not null)
+        {
+            await using var cmd = Commande(cnx, tx, $"DELETE FROM {Bib}.SPF015 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?", cle);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        if (valeurs is null) return true;
+        await using var insert = Commande(cnx, tx,
+            $"INSERT INTO {Bib}.SPF015 (RSOC, AARTIC, AINDIC, AEVAL1, AEVAL2, AEVAL3, AEVAL4, AEVAL5) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [.. cle, .. valeurs]);
+        return await insert.ExecuteNonQueryAsync(ct) == 1;
     }
 
     // R10 : stock, réservation ou quantité commandée sur un type de stock de nature N ou C (AK00F + AG00F), ou composant (SPFNOM)
@@ -296,6 +447,12 @@ internal sealed partial class ArticlesDb2
         if (modifiees.Contains("AANCART") || modifiees.Contains("AANCIND"))
             await Verifier(modifiees.Contains("AANCART") ? "AANCART" : "AANCIND", m.AncienArticle, $"SELECT 1 FROM {b}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
                 "L'ancien article n'existe pas.", societe, m.AncienArticle, m.AncienIndice);
+        await Verifier("ACEMPL", m.Emplacement, $"SELECT 1 FROM {b}.STO050 WHERE RSOC = ? AND ESEMP = ? FETCH FIRST 1 ROW ONLY",
+            "L'emplacement n'existe pas.", societe, m.Emplacement);
+        // Modèle du client de l'article ou modèle commun (ceux dont les champs sont proposés ; le WinDev acceptait celui d'un autre client)
+        await Verifier("AMODLE", m.ModeleEtiquette,
+            $"SELECT 1 FROM {b}.ETI010 WHERE RSOC = ? AND EMMODL = ? AND (EMGEN = ? AND EMCLI = ? OR EMGEN = 0 AND EMCLI = 0) FETCH FIRST 1 ROW ONLY",
+            "Le modèle étiquette n'existe pas pour le client de l'article.", societe, m.ModeleEtiquette, m.CompteGeneral, m.CompteClient);
         if (modifiees.Contains("AHSCODE") && m.CodeDouanier != "")
         {
             var trouve = false;
@@ -336,4 +493,10 @@ internal sealed partial class ArticlesDb2
         await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'SPF010' AND AGROUP = ? FETCH FIRST 1 ROW ONLY", [groupe]))
             return await Lire(cmd, ct);
     }
+}
+
+// Écritures hors SPF010 décidées par le service : prévision (SPF012), valeurs d'étiquette (SPF015 ; null : pas de ligne)
+internal sealed record AnnexesModifiees(bool Prevision, bool Etiquette, IReadOnlyList<string>? ValeursEtiquette)
+{
+    public static readonly AnnexesModifiees Aucune = new(false, false, null);
 }
