@@ -210,6 +210,26 @@ Questions ouvertes :
 | ✅ | Revue du module devis (09/11) : compléments et prix | (1) ~~F5 dans Coefficients prix~~ : corrigé. (2) à (8) corrigés le 09/11 (branche `correctif/devis-complements`) : erreur de base à la validation des frais annexes et nombres trop grands (quantité, grammage ≤ 9 999) n'interrompent plus la session ; décomposition : empreinte complète (saisie + ventilation DDD/DDE/DDT + légende D50007) lue à l'ouverture et vérifiée dans la transaction, refus si le devis est en saisie web (PRTLCK d'un autre profil, ou saisie ouverte dans l'application ; DEV100 en 5250 ne pose pas de verrou, l'empreinte le détecte), Annuler bloqué pendant l'enregistrement, valeur refusée réaffichée (l'ancienne est gardée) ; plus de fermeture par clic sur le fond de l'écran (5 fenêtres ; Échap reste un « Annuler » volontaire, sans confirmation) ; PDF DEV100NAV : une production à la fois par fichier et seul un fichier écrit après l'appel est relu (le nom, imposé par le RPG, n'a pas le type de coût ; le WinDev n'est pas soumis à ce verrou). Reste : l'empreinte de la décomposition relit trois tables déjà lues par celle de la saisie (à factoriser) |
 | 🟠 | Revue du module devis (09/11) : consultation et fiche | (1) Avec un n° de devis, un représentant tapé (non imposé) filtre encore (WinDev et R1 : seul le représentant imposé). (2) Après la décomposition, la liste garde l'ancienne valeur du devis et l'ancienne unité. (3) Documents : une erreur de lecture remet le compteur à 0 à la fermeture. (4) Suppression d'un document, enregistrement d'un échec ou d'un tag, recherche sans critère de la reprise : pas d'état « en cours » (double lancement, fermeture pendant l'écriture). (5) Perte de fin de bobine TPPERB : `UNION ALL` sans ordre (catégorie précise puis à blanc dans le WinDev). (6) Fiche ouverte par lien direct : sélection posée même pour un devis absent de la liste |
 
+### 1.9 Devis : restes des comptes rendus (lots de Julien, relus le 11/11)
+
+Repris des `docs/compte-rendu-*.md` : points ni corrigés par un lot suivant, ni notés plus haut.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| 🟠 | Hypothèses automatiques sans recalcul des cadences | cRecCad non porté (S3c-4 à S3c-6, S3b-3) : 13 des écarts de la société 11 en viennent (voir « Moteur : écarts restants ») |
+| 🟠 | Écarts de valeurs de la recette, reportés au lot D1 | Transport (478,31 / 158,00), caisses et palettes, coûts papier et acétate (compte rendu D1) |
+| 🟠 | Pied du devis, méthodes B et C | Jamais comparées à DEV100 : la société d'essai est en méthode A, valeurs des tests calculées à la main (S5f). Ratio hors table ou F500F absent : commission 0, le RPG garde celle du calcul précédent |
+| ❓ | Changement de couleurs : gâche des rubriques perdue | Anomalie probable de DEV100 reproduite exprès (S3c-6) : à confirmer dans DEV100 sur un élément avec une rubrique à gâche fixe |
+| ⚪ | Réponses d'une rubrique existante non modifiables | L'écran ne le propose pas (DEV100 : 'U', nouvelle gâche sans retirer l'ancienne si IMPIMP à blanc) (S3c-6) |
+| ⚪ | Imposition : limites | Changer le code hauteur de l'en-tête ne relance pas l'imposition des éléments ; division par 0 (format ouvert nul) : 0 au lieu de l'arrêt de DEV100 ; roto variable à développements automatiques : WHYP1H du calcul précédent non réutilisé (0, puis erreur 39) (S3c-8) |
+| ⚪ | N° d'élément libérés non réutilisés avant l'enregistrement | Au 30ᵉ élément : enregistrer puis recopier (S3c-3) |
+| ⚪ | Lignes de texte : blancs de tête perdus | Écrits, mais retirés à la relecture (trim) (S3c-3) |
+| ⚪ | Création depuis un modèle : zones non reprises | M2SENS, M2PLI, M2IDEM, outils supplémentaires, machines 2 à 4, libellés couleur et épaisseur (SPCREmod ne les reprend pas non plus) (S5b) |
+| ⚪ | Recherche d'articles des frais annexes : F10 | Gestion des articles (SPF010S) non portée (S5e) |
+| ❓ | Questions « explications » (02/11) jamais tranchées par écrit | Calcul du PV mini et du PV conseillé ; formules valeur et mille plus des opérations ; définitions (Norme, Base, Nb élément/ex, Réf. imprimé, provenance « Fabrication », formats tirage / appro) ; texte de la carte « Renouveler » (« nouveau devis à partir d'un devis déjà commandé, pour une réimpression ») non retrouvé dans le code |
+| ❓ | Questions de la saisie de devis (02/11) | Q2 : journalisation de D60001P, D60001R, D50002, D6001C, D60003, AA00082 ; Q3 : PRTLCK respecté par la consultation WinDev ? ; Q5 : corrections WinDev faites après le 23/06/2026 hors journal ? |
+| 🟠 | Essais manuels des lots S3b à S5d | Chaque compte rendu a sa liste « Essais à faire (Julien) » ; rien n'indique qu'ils ont été faits : à demander à Julien |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)
@@ -288,3 +308,11 @@ Questions ouvertes :
 | ⚪ | Tests d'écriture | Lancés seulement avec `NETPRINT_TESTS_ECRITURE=1` ; ils nettoient ce qu'ils créent |
 | 🟠 | Tests des écrans (bUnit, branche `ventes/tests-ecrans`) | En place sur les proformas (liste, fiche, passage en commande : 22 tests, sur GitHub aussi). Premier défaut trouvé : après une confirmation, les boutons n'étaient pas grisés pendant le traitement (Blazor ne réaffiche qu'au 1er `await`, celui de la confirmation) ; corrigé dans les 10 écrans concernés (Ventes et Logistique). Reste : un helper commun `Pluriel` (le « n article(s) » est recopié à la main dans une quinzaine d'écrans). À valider avec Julien : un test d'écran pour chaque écran nouveau ou modifié. Commandes faites (branche `ventes/tests-ecrans-commandes`, 54 tests : liste, fiche, en-tête, ligne ; défaut trouvé : actions de la fiche non grisées pendant un solde ou une suppression, corrigé). À faire : un mécanisme commun « confirmer puis exécuter » (état en cours, barre grisée, pas de second lancement) dans Web.Commun, au lieu du même code recopié dans une dizaine d'écrans. À étendre aux autres écrans de Ventes (devis, articles, produits, clients) et aux fenêtres secondaires des commandes (ligne suivante), puis aux autres modules (base `ContexteEcran` à partager quand un 2ᵉ projet de tests en aura besoin). Playwright plus tard, pour quelques parcours complets sur NP11F |
 | 🟠 | Tests des fenêtres secondaires des commandes (bUnit) | Demandé par David le 09/11, en attente : lancement (BAG en lecture seule), ARC, report de dates, changement de client. Même méthode que la liste, la fiche, l'en-tête et la ligne (doublures NSubstitute, `DonneesCommandes`) |
+
+## 7. Portail et interface
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| 🟠 | Recherche du haut : liste des devis en erreur | Avec « Devis types » comme filtre par défaut, la liste ouverte sur un client affiche « Le client ne doit pas être renseigné pour les devis types » (Portail-b) |
+| ⚪ | Recherche du haut : limites | Pas de recherche par n° de client (compte auxiliaire) ; prospects non cherchés ; « 68916/9 » cherche le n° 68916 sans filtrer la clé (Portail-b) |
+| ⚪ | Design : reste de la passe « unslop » | Émojis des actions de la fenêtre de saisie du devis (`FenetreSaisie.razor`), graisses 700 dans les grilles métier, icône « Gestion des outils plats » du serveur de recette (`appsettings.Production.json`) ; fond en dégradé bleu gardé par décision |
