@@ -152,6 +152,16 @@ public sealed class EcransProformasTests : ContexteEcran
         Assert.Contains(Notifications.Liste, n => n.Genre == "erreur" && n.Message.Contains("SQL0204"));
     }
 
+    // Type de port de la liste 31 affiché avec son libellé (l'impression le traduisait déjà)
+    [Fact]
+    public void Fiche_type_de_port_avec_son_libelle()
+    {
+        proformas.Lire = n => ProformasSimulees.Fiche(n) with { TypePort = "F" };
+        var ecran = Fiche(115);
+
+        Assert.Contains("F · Franco", ecran.Markup);
+    }
+
     // ÉCART en attente (points-en-attente §1.8) : pas de contrôle des droits PRT000P1 sur les proformas, comme le WinDev
     [Fact]
     public void Fiche_modifiable_propose_toutes_les_actions()

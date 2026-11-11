@@ -72,7 +72,7 @@
             <div class="carte">
                 <h3>Transport et facturation</h3>
                 @Info("Transporteur", f.Transporteur.ToString())
-                @Info("Type de port", f.TypePort)
+                @Info("Type de port", EditionProformasService.LibelleTypePort(f.TypePort))
                 @Info("Incoterm", f.ObservationIncoterm)
                 @Info("Adresse de facturation", string.Join("\n", f.AdresseFacturation))
                 @Info("Pays", f.Pays)

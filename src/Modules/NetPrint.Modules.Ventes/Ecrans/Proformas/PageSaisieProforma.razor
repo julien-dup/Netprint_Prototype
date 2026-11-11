@@ -101,7 +101,13 @@
                 </div>
                 <label class="champ"><span>Type de port (incoterm) / observation</span>
                     <div class="ligne-champs">
-                        <input class="code" maxlength="3" @bind="s.TypePort" />
+                        <input class="code" maxlength="3" list="types-port" @bind="s.TypePort" title="@EditionProformasService.LibelleTypePort(s.TypePort)" />
+                        <datalist id="types-port">
+                            @foreach (var (port, libelle) in EditionProformasService.TypesPort)
+                            {
+                                <option value="@port">@libelle</option>
+                            }
+                        </datalist>
                         <input maxlength="30" @bind="s.ObservationIncoterm" />
                     </div>
                 </label>
