@@ -45,6 +45,14 @@ public sealed class EtatConsultationDevis
     {
         Criteres.EtatDevis = Valeur(Preferences, DefautDevis);
         Criteres.TypeDevis = Valeur(Preferences, DefautTypeDevis);
+        ExclureDevisTypesAvecClient();
+    }
+
+    // Un devis type n'a pas de client (refusé par la recherche) : avec un client dans les critères, le filtre par défaut
+    // « Devis types » est ignoré et tous les devis du client sont proposés
+    public void ExclureDevisTypesAvecClient()
+    {
+        if (Criteres.CompteClient is > 0 && Criteres.TypeDevis == "T") Criteres.TypeDevis = "";
     }
 
     public void AppliquerVueParDefaut()

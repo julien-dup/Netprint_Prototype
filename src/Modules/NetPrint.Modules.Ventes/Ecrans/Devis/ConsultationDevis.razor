@@ -541,6 +541,7 @@ else if (complement is not null)
                 var u = await UtilisateurCourant.LireAsync();
                 C.CompteGeneral = u.CompteGeneral;
                 if (u.CompteClient > 0) C.CompteClient = u.CompteClient;
+                Etat.ExclureDevisTypesAvecClient();
             }
         }
         catch (Exception ex)

@@ -209,8 +209,12 @@ else if (complement is not null)
     private sealed record Complement(string Type, int Element);
     private Complement? complement;
 
+    // Seule la dernière lecture compte (passage rapide d'un devis à l'autre : une réponse tardive est ignorée)
+    private int lecture;
+
     protected override async Task OnParametersSetAsync()
     {
+        var demande = ++lecture;
         chargement = true;
         // Ouverture directe d'un devis (adresse) : présentation par défaut de l'utilisateur
         if (!Etat.VueDetailLue)
@@ -220,18 +224,23 @@ else if (complement is not null)
         }
         try
         {
-            detail = await Consultation.LireDetailAsync(Cle);
-            Etat.Selection = Cle;
+            var lu = await Consultation.LireDetailAsync(Cle);
+            if (demande != lecture) return;
+            detail = lu;
+            // Devis absent (lien direct, ou supprimé entre-temps) : il ne reste pas la sélection de la liste conservée
+            if (detail is not null) Etat.Selection = Cle;
+            else if (Etat.Selection == Cle) Etat.Selection = null;
             onglet = Onglets.FirstOrDefault()?.Cle ?? "";
         }
         catch (Exception ex)
         {
+            if (demande != lecture) return;
             detail = null;
             Notifications.Erreur($"Lecture du devis impossible : {ex.Message}");
         }
         finally
         {
-            chargement = false;
+            if (demande == lecture) chargement = false;
         }
     }
 
