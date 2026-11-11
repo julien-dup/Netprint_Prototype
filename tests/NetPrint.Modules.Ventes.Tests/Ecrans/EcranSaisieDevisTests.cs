@@ -343,6 +343,30 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     }
 
     [Fact]
+    public void Retour_quand_la_liberation_du_verrou_echoue()
+    {
+        saisie.Liberer = _ => throw new InvalidOperationException("base indisponible");
+        var page = Page();
+
+        Clic(Bouton(page, "← Fiche du devis"));
+
+        page.WaitForAssertion(() => Assert.Equal("ventes/devis/14119/0/1/C", Adresse));
+        Assert.Contains(Notifications.Liste, n => n.Genre == "erreur" && n.Message == "Verrou du devis non libéré : base indisponible");
+    }
+
+    // La réactualisation enregistre le devis lui-même : pas de « devis non créé » au retour
+    [Fact]
+    public void Retour_d_une_reactualisation_sans_modification()
+    {
+        var page = Page("mode=reactualisation");
+
+        Clic(Bouton(page, "← Fiche du devis"));
+
+        Assert.Null(Dialogues.Courante);
+        page.WaitForAssertion(() => Assert.Equal("ventes/devis/14119/0/1/C", Adresse));
+    }
+
+    [Fact]
     public async Task Fermeture_de_la_page_libere_le_verrou()
     {
         Page();
