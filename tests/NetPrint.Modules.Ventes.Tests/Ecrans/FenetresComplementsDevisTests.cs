@@ -78,7 +78,7 @@ public sealed class FenetresComplementsDevisTests : ContexteEcran
         SaisieDecomposition? envoyee = null;
         decomposition.Controler(Arg.Any<IEnumerable<VentilationLigne>>()).Returns((ErreurDecomposition?)null);
         decomposition.ValiderAsync(Cle, Arg.Do<SaisieDecomposition>(s => envoyee = s), Arg.Any<CancellationToken>())
-            .Returns(new PrixDevis(0, 0, 150));
+            .Returns(new PrixDevis(0, 0, 150, 1000, null));
         var f = Decomposition();
 
         Changer(f.FindAll("input.saisie-chapitre")[0], "ab");
@@ -103,7 +103,7 @@ public sealed class FenetresComplementsDevisTests : ContexteEcran
 
         Assert.True(f.FindAll("button").Single(b => b.TextContent.Trim() == "Annuler").HasAttribute("disabled"));
         Assert.Equal("empreinte", envoyee?.EmpreinteLue);
-        retenue.SetResult(new PrixDevis(0, 0, 150));
+        retenue.SetResult(new PrixDevis(0, 0, 150, 1000, null));
         f.WaitForAssertion(() => Assert.Single(fermetures));
         Assert.NotNull(fermetures[0]);
     }

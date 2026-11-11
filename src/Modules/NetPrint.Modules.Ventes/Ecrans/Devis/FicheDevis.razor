@@ -286,20 +286,24 @@ else if (complement is not null)
         if (r is not null) MettreAJourListe(l => l with { MotifEchec = r.Motif, DateEchec = r.Motif == "" ? null : r.Date });
     }
 
-    private void FermerDocuments(int nombre)
+    private void FermerDocuments(int? nombre)
     {
         complement = null;
-        MettreAJourListe(l => l with { NbDocuments = nombre });
+        if (nombre is { } n) MettreAJourListe(l => l with { NbDocuments = n });
     }
 
-    // Décomposition validée : prix mini, conseillé et remis de ce devis dans la liste conservée
+    // Décomposition validée : prix mini, conseillé et remis, unité de vente et valeur de ce devis dans la liste conservée
     private void FermerDecomposition(PrixDevis? prix)
     {
         complement = null;
         if (prix is null || Etat.Lignes is null) return;
         for (var i = 0; i < Etat.Lignes.Count; i++)
             if (Etat.Lignes[i].Cle == Cle)
-                Etat.Lignes[i] = Etat.Lignes[i] with { PvMini = prix.PvMini, PvConseille = prix.PvConseille, PvRemis = prix.PvRemis };
+                Etat.Lignes[i] = Etat.Lignes[i] with
+                {
+                    PvMini = prix.PvMini, PvConseille = prix.PvConseille, PvRemis = prix.PvRemis,
+                    Tnum = prix.Tnum, ValeurDevis = prix.ValeurDevis
+                };
     }
 
     private void MettreAJourListe(Func<LigneListeDevis, LigneListeDevis> modifier)

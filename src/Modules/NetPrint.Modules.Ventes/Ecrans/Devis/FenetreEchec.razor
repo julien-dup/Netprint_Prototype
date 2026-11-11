@@ -50,7 +50,7 @@
                 <button type="button" class="bouton-danger" @onclick="SupprimerAsync" disabled="@enCours">Supprimer l'échec</button>
             }
             <span class="espace"></span>
-            <button type="button" @onclick="AnnulerAsync">Annuler</button>
+            <button type="button" @onclick="AnnulerAsync" disabled="@enCours">Annuler</button>
             <button type="submit" class="bouton-principal" disabled="@(echec is null || enCours)">Valider</button>
         </div>
     </form>
@@ -120,11 +120,12 @@
 
     private async Task SupprimerAsync()
     {
-        if (!await Dialogues.ConfirmerAsync("Confirmez-vous la suppression de cet échec ?", "Échec du devis", "Supprimer")) return;
-        enCours = true;
-        StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
+        if (enCours) return;
+        enCours = true;   // dès la confirmation : pas de second lancement ni de fermeture
         try
         {
+            if (!await Dialogues.ConfirmerAsync("Confirmez-vous la suppression de cet échec ?", "Échec du devis", "Supprimer")) return;
+            StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
             await Complements.SupprimerEchecAsync(Cle);
             Notifications.Succes($"Échec supprimé pour le devis n° {Cle.Numero:00000}.");
             await OnFermer.InvokeAsync(new Resultat("", null));
@@ -139,7 +140,7 @@
         }
     }
 
-    private Task AnnulerAsync() => OnFermer.InvokeAsync(null);
+    private Task AnnulerAsync() => enCours ? Task.CompletedTask : OnFermer.InvokeAsync(null);   // pas pendant l'écriture
 
     private async Task Clavier(KeyboardEventArgs e)
     {

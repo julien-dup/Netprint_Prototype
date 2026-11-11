@@ -128,5 +128,6 @@ public sealed record SaisieDecomposition(
     string UniteLue,
     string EmpreinteLue);                 // DecompositionDevis.Empreinte (obligatoire : contrôle « modifié par ailleurs »)
 
-// Prix du devis après enregistrement (mise à jour de la liste des devis)
-public sealed record PrixDevis(decimal PvMini, decimal PvConseille, decimal PvRemis);
+// Prix du devis après enregistrement (mise à jour de la liste des devis) : PV dans la nouvelle unité de vente (Tnum)
+// et valeur du devis recalculée
+public sealed record PrixDevis(decimal PvMini, decimal PvConseille, decimal PvRemis, int Tnum, decimal? ValeurDevis);

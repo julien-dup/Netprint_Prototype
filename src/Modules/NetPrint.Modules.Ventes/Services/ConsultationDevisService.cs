@@ -31,15 +31,21 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
         var u = await utilisateur.ExigerAsync();
         var c = criteres.Copier();
 
-        // Restriction commerciale (R6) : le représentant imposé remplace toujours la saisie
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        if (impose is not null) c.Representant = impose;
+        Restreindre(c, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct));
         if (c.CompteClient is > 0 && c.CompteGeneral is null or 0) c.CompteGeneral = u.CompteGeneral;
 
         Controler(c);
 
         var brut = await donnees.RechercherAsync(u.Societe, c, ct);
         return new(brut.Lignes.Select(VersLigneListe).ToList(), brut.Tronque);
+    }
+
+    // Restriction commerciale (R6) : le représentant imposé remplace toujours la saisie. Avec un n° de devis, seul le
+    // représentant imposé filtre (FEN_ConsultationDevis et R1) : un représentant tapé est ignoré.
+    internal static void Restreindre(CriteresDevis c, int? impose)
+    {
+        if (impose is not null) c.Representant = impose;
+        else if (c.Numero is > 0) c.Representant = null;
     }
 
     // Procédure Controle de FEN_ConsultationDevis (mêmes messages)
@@ -64,6 +70,10 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
             throw new RegleMetierException("L'unité de l'épaisseur ne doit pas être renseignée.");
     }
 
+    // Valeur du devis : PV remis × quantité ÷ diviseur de l'unité de vente (« le tout » : le PV remis)
+    internal static decimal? Valeur(decimal pvRemis, int quantite, int tnum) =>
+        pvRemis <= 0 ? null : tnum == TnumLeTout ? pvRemis : tnum != 0 ? pvRemis * quantite / tnum : null;
+
     private static LigneListeDevis VersLigneListe(LigneListeBrute l)
     {
         var estClient = l.Rgen != 0 && l.Rcli != 0;
@@ -71,10 +81,6 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
         var formatOuvert = l.Delrfa != 0 && l.Dehafa != 0 ? $"{l.Delrfa:0.00}x{l.Dehafa:0.00}" : "";
 
         // Valeur du devis (R7b) : prix remis × quantité / diviseur de l'unité de vente, ou prix « pour le tout »
-        decimal? valeur = null;
-        if (l.Depvr > 0)
-            valeur = l.Tnum == TnumLeTout ? l.Depvr : l.Tnum != 0 ? l.Depvr * l.Deqted / l.Tnum : null;
-
         return new LigneListeDevis(
             Cle: new CleDevis(l.Rdev, l.Rvers, l.Rhypo, l.Rcout),
             CodeClientProspect: estClient ? $"{l.Rgen} {l.Rcli}" : l.Rprosp.ToString(),
@@ -106,7 +112,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
             AvecOffre: l.NbOffres > 0,
             EnCommande: l.Detag == "*",
             NbDocuments: l.NbDocuments,
-            ValeurDevis: valeur,
+            ValeurDevis: Valeur(l.Depvr, l.Deqted, l.Tnum),
             ReferenceImprime: l.Derfim,
             DateDemande: l.Deddem != 0 ? BaseDb2.DateAAAAMMJJ(l.Deddem) : null,
             Observations: l.Deobsp,

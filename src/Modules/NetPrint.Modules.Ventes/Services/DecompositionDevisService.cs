@@ -402,7 +402,8 @@ internal sealed class DecompositionDevisService(
             pvConseilleMillePlus, actuel, legende, saisie.Lignes, saisie.EmpreinteLue);
         if (!await donnees.EnregistrerAsync(societe, cle, ecriture, ct)) throw new RegleMetierException(MessageConflit);
 
-        return new PrixDevis(pvMini, pvConseille, prixRemis);
+        return new PrixDevis(pvMini, pvConseille, prixRemis, unite.Tnum,
+            ConsultationDevisService.Valeur(prixRemis, actuel.Quantite, unite.Tnum));
     }
 
     // ------------------------------------------------------------------

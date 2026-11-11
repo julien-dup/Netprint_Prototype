@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Ecrans.Devis;
+using NetPrint.Modules.Ventes.Services;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 using NetPrint.Web.Commun;
@@ -20,6 +21,7 @@ public sealed class EcransDevisTests : ContexteEcran
     private readonly IConsultationDevis consultation = Substitute.For<IConsultationDevis>();
     private readonly IUtilisateurCourant utilisateur = Substitute.For<IUtilisateurCourant>();
     private readonly IPreferencesGrilles preferences = Substitute.For<IPreferencesGrilles>();
+    private readonly IDecompositionDevis decomposition = Substitute.For<IDecompositionDevis>();
     private PreferencesGrille preferencesLues = new();
 
     public EcransDevisTests()
@@ -27,6 +29,7 @@ public sealed class EcransDevisTests : ContexteEcran
         Services.AddSingleton(consultation);
         Services.AddSingleton(utilisateur);
         Services.AddSingleton(preferences);
+        Services.AddSingleton(decomposition);
         Services.AddScoped<EtatConsultationDevis>();
         Services.AddSingleton<ISourceGlossaire, GlossaireDevis>();
         Services.AddSingleton<Glossaire>();
@@ -438,6 +441,37 @@ public sealed class EcransDevisTests : ContexteEcran
 
         Assert.Contains(Notifications.Liste, n => n.Genre == "erreur" && n.Message == "Lecture du devis impossible : SQL0913");
         Assert.Contains("n'existe pas", fiche.Find(".carte-message").TextContent);
+    }
+
+    // Décomposition validée en changeant d'unité (le mille → le tout) : la liste conservée prend les nouveaux prix,
+    // l'unité et la valeur du devis
+    [Fact]
+    public void Fiche_decomposition_validee_met_a_jour_prix_unite_et_valeur_de_la_liste()
+    {
+        Etat.Lignes = [Ligne(14119), Ligne(14120)];
+        consultation.LireDetailAsync(Cle, Arg.Any<CancellationToken>()).Returns(Detail());
+        var zeros = Enumerable.Repeat(0, LimitesDecomposition.Chapitres).ToArray();
+        var entete = new EnteteComplement(Cle, true, "411100 376", "CLARINS", "Dépliant", "");
+        var donnees = new DecompositionDevis(entete, 120, "UM", [new UniteVente("UM", "Le mille", 1000)], [],
+            [new LigneDecomposition(1, null, 0, NatureLigneDecomposition.Transport, "Transport", "",
+                new CibleVentilation(TableVentilation.Transport, 0, [0]), 100, zeros, zeros)],
+            new ParametresDecomposition("A", 1000, 100, 120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), "empreinte");
+        decomposition.LireAsync(Cle, Arg.Any<CancellationToken>()).Returns(donnees);
+        decomposition.Calculer(Arg.Any<DecompositionDevis>(), Arg.Any<decimal>(), Arg.Any<string>())
+            .Returns(ci => DecompositionDevisService.CalculerDecomposition(ci.Arg<DecompositionDevis>(), ci.ArgAt<decimal>(1), ci.ArgAt<string>(2)));
+        decomposition.Controler(Arg.Any<IEnumerable<VentilationLigne>>()).Returns((ErreurDecomposition?)null);
+        decomposition.ValiderAsync(Cle, Arg.Any<SaisieDecomposition>(), Arg.Any<CancellationToken>())
+            .Returns(new PrixDevis(95m, 105m, 450m, 999999999, 450m));
+        var fiche = Fiche();
+
+        Clic(Bouton(fiche, "Décomposition"));
+        fiche.WaitForAssertion(() => Assert.NotEmpty(fiche.FindAll(".fenetre button")));
+        Clic(fiche.FindAll("button").Single(b => b.TextContent.Trim() == "Valider"));
+
+        fiche.WaitForAssertion(() => Assert.Equal(450m, Etat.Lignes![0].PvRemis));
+        var l = Etat.Lignes![0];
+        Assert.Equal((95m, 105m, 999999999, 450m), (l.PvMini, l.PvConseille, l.Tnum, l.ValeurDevis));
+        Assert.Equal(Ligne(14120), Etat.Lignes[1]);   // autre devis inchangé
     }
 
     [Fact]
