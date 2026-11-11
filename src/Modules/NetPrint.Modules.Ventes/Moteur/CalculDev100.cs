@@ -74,6 +74,18 @@ public sealed record PapierElement(decimal PoidsAvecGache, decimal PoidsSansGach
 
 public static class CalculDev100
 {
+    // Majoration selon le nombre de jours d'échéance (DEV100, SELECT sur CNBJOU) : 120 jours ou plus → TFM(10), 90 → TFM(9),
+    // 60 ou 45 → TFM(8), 30 le 31 ou le 15 → TFM(8) ; sinon aucune
+    public static decimal MajorationReglement(int jours, int jourLe, decimal majoration60, decimal majoration90, decimal majoration120) =>
+        jours switch
+        {
+            >= 120 => majoration120,
+            90 => majoration90,
+            60 or 45 => majoration60,
+            30 when jourLe is 31 or 15 => majoration60,
+            _ => 0,
+        };
+
     // ---------- outils de précision RPG ----------
     private static readonly decimal[] Puissances =
         [1m, 10m, 100m, 1000m, 10000m, 100000m, 1000000m, 10000000m, 100000000m, 1000000000m, 10000000000m, 100000000000m];

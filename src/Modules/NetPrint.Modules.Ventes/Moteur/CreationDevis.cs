@@ -246,15 +246,7 @@ public static class CreationDevis
                 ristourne = tiers.Ristourne;
                 escompte = tiers.Escompte;
             }
-            var z = tiers.NombreJours switch
-            {
-                >= 120 => 10,
-                90 => 9,
-                60 or 45 => 8,
-                30 when tiers.JourLe is 31 or 15 => 8,
-                _ => 0,
-            };
-            majoration = z switch { 8 => p.MajorationCR60, 9 => p.MajorationCR90, 10 => p.MajorationCR120, _ => 0 };
+            majoration = CalculDev100.MajorationReglement(tiers.NombreJours, tiers.JourLe, p.MajorationCR60, p.MajorationCR90, p.MajorationCR120);
         }
         return new TauxPiedEnregistres(Commission: commission, FraisGeneraux: 0, Ristourne: ristourne, MargeMini: 0, MargeConseillee: 0,
             MajorationReglement: majoration, Manutention: p.Manutention, FraisAdministratifs: p.FraisAdministratifs,

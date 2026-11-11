@@ -17,7 +17,7 @@ public class EnregistrementDevisDb2Tests
     [FactDb2]
     public async Task Le_verrou_refuse_un_autre_profil_et_accepte_le_meme()
     {
-        var db = new EnregistrementDevisDb2(BaseDeTest.Configuration);
+        var db = new EnregistrementDevisDb2(BaseDeTest.Configuration, Microsoft.Extensions.Logging.Abstractions.NullLogger<EnregistrementDevisDb2>.Instance);
         var cle = ChargementDevisDb2Tests.DevisRecents(1).Single();
         const string moi = "ZZTESTS4A", autre = "ZZTESTS4B";
         try
@@ -40,7 +40,7 @@ public class EnregistrementDevisDb2Tests
     [FactDb2]
     public async Task L_empreinte_est_stable_tant_que_le_devis_ne_change_pas()
     {
-        var db = new EnregistrementDevisDb2(BaseDeTest.Configuration);
+        var db = new EnregistrementDevisDb2(BaseDeTest.Configuration, Microsoft.Extensions.Logging.Abstractions.NullLogger<EnregistrementDevisDb2>.Instance);
         foreach (var cle in ChargementDevisDb2Tests.DevisRecents(3))
             Assert.Equal(await db.LireEmpreinteAsync(BaseDeTest.Societe, cle), await db.LireEmpreinteAsync(BaseDeTest.Societe, cle));
     }

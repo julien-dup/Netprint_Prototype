@@ -201,4 +201,19 @@ public class CreationDevisS5aTests
         Assert.Equal(0m, d.MajorationReglement);
         Assert.Equal(15.00m, d.FraisAdministratifs);
     }
+
+    // DEV100 : SELECT sur CNBJOU, « WHENGE 120 » (Devis2017 ne majorait qu'à 120 jours exactement)
+    [Theory]
+    [InlineData(150, 0, 3.0)]
+    [InlineData(120, 0, 3.0)]
+    [InlineData(90, 0, 2.0)]
+    [InlineData(60, 0, 1.0)]
+    [InlineData(45, 0, 1.0)]
+    [InlineData(30, 15, 1.0)]
+    [InlineData(30, 31, 1.0)]
+    [InlineData(30, 10, 0.0)]
+    [InlineData(100, 0, 0.0)]
+    [InlineData(0, 0, 0.0)]
+    public void Majoration_de_reglement_a_partir_de_120_jours(int jours, int jourLe, double attendu) =>
+        Assert.Equal((decimal)attendu, CalculDev100.MajorationReglement(jours, jourLe, 1m, 2m, 3m));
 }
