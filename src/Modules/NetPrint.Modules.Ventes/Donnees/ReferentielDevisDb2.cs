@@ -489,9 +489,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     {
         var b = Bib;
         using var read = Lire(cnx, $"""
-            SELECT RMATIE, trim(GNOM), GCOEF1, GPA1, GCRECD, digits(GDA1), substr(gopt03, 1, 1), GCAL
+            SELECT RMATIE, trim(GNOM), GCOEF1, GPA1, GCRECD, digits(GDA1), substr(gopt03, 1, 1), GCAL, GTAG
             FROM {b}.c000f
-            WHERE rsoc = ? AND GTAG = ' '
+            WHERE rsoc = ? AND GTAG IN (' ', '*')
               AND (digits(rmatie) IN (SELECT lcref FROM {b}.c50011 WHERE rsoc = ? AND lctypl = 'M')
                    OR digits(rmatie) IN (SELECT liref FROM {b}.c50021 WHERE rsoc = ? AND litypl = 'M')
                    OR gcrecd <> ' ')
@@ -509,6 +509,11 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             if (DateTime.TryParseExact(read.GetString(5), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                 mat.DateTarif = date;
             mat.AvecGacheVariable = read.GetString(6) == "N";
+            // Matière supprimée (GTAG = '*') : DEV100 la lit par C000L1 (GTAG = ' '), qui ne la trouve pas ; CALM garde alors
+            // le coefficient et le prix de la ligne, et le GCAL de la dernière matière lue (imprévisible). Elle est gardée ici
+            // avec sa fiche pour les lignes enregistrées, sans arrondi (CalculDev100.Calm) : mesure du 11/11 sur la société 9 (matière 000002, encre la plus utilisée,
+            // supprimée aussi en production), 150 devis : 48 lignes en écart avec DEV100 sans elle, 37 avec l'arrondi, 13 sans
+            mat.Supprimee = read.GetString(8) == "*";
             mat.ArrondiUnite = read.GetString(7).Trim() != "N";   // AJOUT lot S2b (GCAL)
             liste.Add(mat);
         }

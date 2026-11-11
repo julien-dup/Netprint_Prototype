@@ -200,9 +200,10 @@ public sealed class ReferentielDevis
         return null;
     }
 
+    // Matière active (les supprimées ne sont trouvées que pour les lignes enregistrées : GetMatiereDesLignes)
     public Matiere? GetMatiere(int code)
     {
-        var m = Seul(Matieres.Where(e => e.Id == code));
+        var m = Seul(Matieres.Where(e => e.Id == code && !e.Supprimee));
         if (m is null) Anomalie($"Matière {code} non trouvée");
         return m;
     }
@@ -214,8 +215,20 @@ public sealed class ReferentielDevis
         return null;
     }
 
+    // Matière d'une ligne enregistrée : active, sinon supprimée (C000F.GTAG = '*') pour calculer comme DEV100 les devis
+    // qui l'utilisent encore ; la ligne garde son prix et son coefficient (DDPXFP, DDCOEF)
+    public Matiere? GetMatiereDesLignes(string code)
+    {
+        if (!int.TryParse(code, out var c)) return GetMatiere(code);
+        return Matieres.Any(e => e.Id == c && !e.Supprimee) ? GetMatiere(c) : Seul(Matieres.Where(e => e.Id == c)) ?? GetMatiere(c);
+    }
+
+    // Matière que l'on peut saisir (code de matière d'une réponse) : active ; sans anomalie de calcul
+    public Matiere? MatiereSaisissable(int code) => Matieres.Where(e => e.Id == code && !e.Supprimee).Take(2).Count() == 1
+        ? Matieres.First(e => e.Id == code && !e.Supprimee) : null;
+
     public List<Matiere> GetMatieresByCodeRecherche(string codeRecherche) =>
-        Matieres.Where(e => e.CodeRecherche == codeRecherche).ToList();
+        Matieres.Where(e => e.CodeRecherche == codeRecherche && !e.Supprimee).ToList();
 
     public OperationSousTraitance? GetOperationSousTraitance(int fournisseur, int ope)
     {
