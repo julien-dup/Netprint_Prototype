@@ -42,9 +42,10 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         return r;
     }
 
-    // Devis à enlever : en-tête complet, enregistrable dès qu'une zone change ; « elements » éléments d'essai (aucun par défaut)
+    // Devis à enlever : en-tête complet, enregistrable dès qu'une zone change ; « elements » éléments d'essai (aucun par défaut) ;
+    // « preparer » complète le devis et le référentiel avant l'ouverture (machine, lignes de fabrication…)
     internal static SessionSaisieDevis Session(CleDevis? cle = null, ModeSaisie mode = ModeSaisie.Modifier, bool verrou = true,
-        string? detenteur = null, int elements = 0)
+        string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null)
     {
         var devis = new Devis
         {
@@ -60,12 +61,14 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
             devis.Elements.Add(e);
         }
         devis.NombreCahiers = elements;
+        var referentiel = Referentiel();
+        preparer?.Invoke(devis, referentiel);
         var enregistre = new ValeursEnregistreesDevis(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], [],
             Taux: new TauxPiedEnregistres(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         var c = cle ?? Cle;
         return new SessionSaisieDevis(c, new EnteteComplement(c, true, "411100 376", "CLARINS", "Dépliant", ""),
             // Fiche du client (copie, création) : mêmes représentant, fabricant et quantité juste que le devis
-            new DevisCharge(devis, enregistre, []) { DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N") }, Referentiel(), mode)
+            new DevisCharge(devis, enregistre, []) { DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N") }, referentiel, mode)
         {
             Societe = 8, Profil = "DLP", Empreinte = "E", VerrouDetenu = verrou, DetenteurVerrou = detenteur,
         };

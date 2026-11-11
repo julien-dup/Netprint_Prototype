@@ -1,0 +1,262 @@
+using AngleSharp.Dom;
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Ecrans.Devis;
+using NetPrint.Modules.Ventes.Moteur;
+using NetPrint.Modules.Ventes.Moteur.Modele;
+using NetPrint.Modules.Ventes.Services;
+
+namespace NetPrint.Modules.Ventes.Tests.Ecrans;
+
+// Machine d'impression (onglet Éléments) et lignes de fabrication (onglet Fabrication) de la page de saisie du devis.
+// Session d'essai de EcranSaisieDevisTests, complétée d'un petit référentiel : machine P1 (imprime l'élément), machine P2
+// (sans rubrique d'impression : refusée), une ligne d'impression (roulage P1, sur les exemplaires, au nombre et à la cadence) et une rubrique
+// « Pelliculage » (une question « Nombre de faces », de 1 à 2, qui donne le nombre de sa ligne). Moteur de calcul réel.
+// Le réaffichage d'une liste ou d'une réponse refusée (@key relancé) n'est pas vérifiable ici : bUnit ne simule pas la
+// valeur tapée dans le navigateur.
+public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
+{
+    private static readonly CleDevis Cle = new(14119, 0, 1, "C");
+    private readonly SaisieDevisSimulee saisie = new();
+    private SessionSaisieDevis? session;
+    private string machine = "P1";
+
+    public EcranSaisieDevisFabricationTests()
+    {
+        Services.AddSingleton<ISaisieDevis>(saisie);
+        Services.AddScoped<EtatConsultationDevis>();
+        Services.AddSingleton<NetPrint.Web.Commun.ISourceGlossaire, GlossaireDevis>();
+        Services.AddSingleton<NetPrint.Web.Commun.Glossaire>();
+        saisie.Ouvrir = (c, m, _) => session = EcranSaisieDevisTests.Session(c, m, elements: 1, preparer: Preparer);
+    }
+
+    // ---------- Jeu d'essai ----------
+
+    private static readonly RegleCalcul AuNombreEtALaCadence = new()
+    {
+        Id = "RO", Nom = "Roulage", typeBase = TypeBase.Exemplaires, UtilisationNombre = true, UtilisationCadence = true,
+    };
+
+    private static OperationMachine Operation(string section, int numero, string nom) => new()
+    {
+        section = new Section { Id = section, Nom = section, Atelier = "I" }, Operation = numero, Nom = nom,
+        TypeFrais = OperationMachine.FraisProportionnel, TauxHoraireMachine = 100, CadenceStandard = 8000,
+    };
+
+    private void Preparer(Devis devis, ReferentielDevis r)
+    {
+        var p1 = new MachineImpression { Id = "P1", Nom = "Offset 4 couleurs" };
+        r.MachinesImpression.AddRange([p1, new MachineImpression { Id = "P2", Nom = "Numérique" }]);
+
+        var e = devis.Elements[0];
+        e.machineImpression = machine == "P1" ? p1 : new MachineImpression { Id = machine, Nom = "Ancienne" };
+        e.LignesImpression.Add(new LigneFabricationOperation(e)
+        {
+            regle = AuNombreEtALaCadence, operationMachine = Operation("P1", 1, "Roulage"), Nombre = 1, Cadence = 8000, NumeroLigne = 1,
+        });
+
+        var etape = new EtapeProcess(e) { Ordre = 1, Etape = "FAC" };
+        var rubrique = new Rubrique
+        {
+            Id = 410, Nom = "Pelliculage",
+            Question1 = new QuestionDefinition { Libelle = "Nombre de faces", BorneMini = 1, BorneMaxi = 2, ReponseParDefaut = 1 },
+        };
+        var pelliculage = new RubriqueChoisie(etape) { rubrique = rubrique, Reponses = [1, 0, 0, 0, 0] };
+        pelliculage.LignesFabrication.Add(new LigneFabricationOperation(e)
+        {
+            regle = AuNombreEtALaCadence, operationMachine = Operation("PEL", 2, "Pelliculeuse"), Nombre = 1, ReponseNombre = 1,
+            Cadence = 3000, NumeroLigne = 2,
+        });
+        // Ligne dont l'opération n'existe plus dans le paramétrage : affichée grisée, non calculée
+        pelliculage.LignesFabrication.Add(new LigneFabricationOperation(e) { regle = AuNombreEtALaCadence, NumeroLigne = 3 });
+        etape.RubriquesChoisies.Add(pelliculage);
+        e.EtapesProcess.Add(etape);
+    }
+
+    // ---------- Aides ----------
+
+    private IRenderedComponent<PageSaisieDevis> Page(string onglet)
+    {
+        var page = Render<PageSaisieDevis>(p => p
+            .Add(x => x.Numero, Cle.Numero).Add(x => x.Version, Cle.Version).Add(x => x.Hypothese, Cle.Hypothese).Add(x => x.TypeCout, Cle.TypeCout));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".chargement")));
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith(onglet, StringComparison.Ordinal)));
+        return page;
+    }
+
+    private static IElement ChampMachine(IRenderedComponent<PageSaisieDevis> page) =>
+        page.FindAll("label.champ-saisie").Single(l => l.QuerySelector("span")?.TextContent.Trim() == "Machine");
+
+    private static IElement ListeMachines(IRenderedComponent<PageSaisieDevis> page) => ChampMachine(page).QuerySelector("select")!;
+
+    private static IReadOnlyList<IElement> Lignes(IRenderedComponent<PageSaisieDevis> page) =>
+        page.FindAll("table.tableau-fabrication tbody tr:not(.ligne-groupe)");
+
+    // Cellules d’une ligne de fabrication : 0 type, 1 référence, 2 désignation, 3 règle, 4 à 8 boîtes N T C Q D, 9 base,
+    // 10 résultat, 11 valeur
+    private static IElement Cellule(IRenderedComponent<PageSaisieDevis> page, int ligne, int colonne) =>
+        Lignes(page)[ligne].QuerySelectorAll("td")[colonne];
+
+    private const int N = 4, T = 5, C = 6, Resultat = 10;
+
+    private static void ColonnesAttendues(IRenderedComponent<PageSaisieDevis> page) =>
+        Assert.Equal(12, page.FindAll("table.tableau-fabrication thead th").Count);
+
+    private ElementDevis Element => session!.Devis.Elements[0];
+
+    // ---------- Machine d'impression ----------
+
+    [Fact]
+    public void Machine_liste_des_machines_de_tirage_et_sans_impression()
+    {
+        var page = Page("Éléments");
+
+        var options = ListeMachines(page).QuerySelectorAll("option").Select(o => o.TextContent.Trim()).ToList();
+        Assert.Equal(["*** · sans impression", "P1 · Offset 4 couleurs", "P2 · Numérique"], options);
+        Assert.Equal("P1", ListeMachines(page).GetAttribute("value"));
+        Assert.DoesNotContain("modifie", ChampMachine(page).ClassName);
+        Assert.Equal("Machine d'impression (machines de tirage C800F)", ChampMachine(page).GetAttribute("title"));
+    }
+
+    // Machine du devis qui n'est plus une machine de tirage : gardée et signalée dans la liste
+    [Fact]
+    public void Machine_inconnue_affichee_comme_telle()
+    {
+        machine = "P9";
+        var page = Page("Éléments");
+
+        Assert.Contains(ListeMachines(page).QuerySelectorAll("option"), o => o.TextContent.Trim() == "P9 (inconnue)");
+        Assert.Equal("P9", ListeMachines(page).GetAttribute("value"));
+    }
+
+    [Fact]
+    public void Machine_refusee_message_et_machine_gardee()
+    {
+        var page = Page("Éléments");
+
+        Changer(ListeMachines(page), "P2");
+
+        Assert.Contains(Notifications.Liste, n => n.Genre == "erreur"
+            && n.Message == "Aucune rubrique d'impression pour la machine P2 en 0 / 0 / 0 couleurs (9010)");
+        Assert.Equal("P1", Element.machineImpression?.Id);
+        Assert.Single(Element.LignesImpression);
+        Assert.Equal(0, session!.NombreModifications);
+    }
+
+    // « *** » : élément sans impression ; les lignes d'impression sont recréées au nouveau calcul (aucune ici)
+    [Fact]
+    public void Machine_retiree_element_sans_impression()
+    {
+        var page = Page("Éléments");
+
+        Changer(ListeMachines(page), "***");
+
+        Assert.True(Element.SansImpression);
+        Assert.Contains("modifie", ChampMachine(page).ClassName);
+        Assert.Equal("Machine d'origine : P1 ; lignes d'impression et rubriques liées recréées, cadence recalculée",
+            ChampMachine(page).GetAttribute("title"));
+        Assert.Contains("lignes recréées", ChampMachine(page).ParentElement!.QuerySelector("legend .aide")!.TextContent);
+        Assert.Empty(Element.LignesImpression);                               // plus de roulage P1
+        Assert.Equal(1, session!.NombreModifications);
+        Assert.DoesNotContain(Notifications.Liste, n => n.Genre == "erreur");
+    }
+
+    // ---------- Lignes de fabrication ----------
+
+    [Fact]
+    public void Fabrication_lignes_d_impression_puis_rubriques_avec_leurs_questions()
+    {
+        var page = Page("Fabrication");
+
+        var groupes = page.FindAll("tr.ligne-groupe").Select(g => g.TextContent).ToList();
+        Assert.Equal("Impression", groupes[0].Trim());
+        Assert.Contains("410 Pelliculage", groupes[1]);
+        Assert.Contains("étape FAC", groupes[1]);
+        Assert.Contains("Nombre de faces", groupes[1]);
+
+        Assert.Equal(3, Lignes(page).Count);
+        Assert.Equal(["Opération", "P1001", "RO"], new[] { 0, 1, 3 }.Select(c => Cellule(page, 0, c).TextContent.Trim()));
+        Assert.Equal("PEL002", Cellule(page, 1, 1).TextContent.Trim());
+    }
+
+    [Fact]
+    public void Fabrication_boites_saisissables_selon_la_regle_de_calcul()
+    {
+        var page = Page("Fabrication");
+
+        Assert.NotNull(Cellule(page, 0, N).QuerySelector("input"));
+        Assert.NotNull(Cellule(page, 0, C).QuerySelector("input"));
+        Assert.Equal("—", Cellule(page, 0, T).TextContent.Trim());          // temps : pas utilisé par la règle
+        // Nombre donné par la réponse 1 de la rubrique : affiché, non saisissable
+        Assert.Contains("boite-reponse", Cellule(page, 1, N).ClassName);
+        Assert.Null(Cellule(page, 1, N).QuerySelector("input"));
+        Assert.Equal("Donnée par la réponse 1 de la rubrique", Cellule(page, 1, N).GetAttribute("title"));
+    }
+
+    // Opération absente du paramétrage : ligne grisée, ni référence ni désignation, signalée par le calcul
+    [Fact]
+    public void Fabrication_ligne_sans_reference_grisee()
+    {
+        var page = Page("Fabrication");
+
+        Assert.Contains("ligne-inactive", Lignes(page)[2].ClassName);
+        Assert.Equal("?", Cellule(page, 2, 1).TextContent.Trim());
+        Assert.Equal("(non codée)", Cellule(page, 2, 2).TextContent.Trim());
+        Assert.Contains(session!.Resultat.Anomalies, a => a.Contains("ligne 3") && a.Contains("sans référence au paramétrage"));
+    }
+
+    [Fact]
+    public void Fabrication_cadence_saisie_puis_remise_a_l_origine()
+    {
+        var page = Page("Fabrication");
+        ColonnesAttendues(page);
+        var avant = Cellule(page, 0, Resultat).TextContent.Trim();
+
+        Changer(Cellule(page, 0, C).QuerySelector("input")!, "4000");
+
+        Assert.Equal(4000m, Element.LignesImpression[0].Cadence);
+        Assert.Contains("modifie", Cellule(page, 0, C).ClassName);
+        Assert.Equal("Valeur d'origine : 8000 (saisie)", Cellule(page, 0, C).GetAttribute("title"));
+        Assert.Equal(1, session!.NombreModifications);
+        Assert.NotEqual(avant, Cellule(page, 0, Resultat).TextContent.Trim());     // résultat de la ligne recalculé
+
+        Changer(Cellule(page, 0, C).QuerySelector("input")!, "8000");
+
+        Assert.DoesNotContain("modifie", Cellule(page, 0, C).ClassName);
+        Assert.Equal(0, session.NombreModifications);
+        Assert.Equal(avant, Cellule(page, 0, Resultat).TextContent.Trim());
+    }
+
+    [Fact]
+    public void Fabrication_reponse_de_rubrique_acceptee()
+    {
+        var page = Page("Fabrication");
+        ColonnesAttendues(page);
+        var avant = Cellule(page, 1, Resultat).TextContent.Trim();
+        var reponse = page.Find("label.reponse-rubrique input");
+
+        Changer(reponse, "2");
+
+        Assert.Equal(2m, session!.Devis.Elements[0].EtapesProcess[0].RubriquesChoisies[0].Reponses[0]);
+        Assert.Equal("2", Cellule(page, 1, N).TextContent.Trim());           // nombre de la ligne donné par la réponse
+        Assert.NotEqual(avant, Cellule(page, 1, Resultat).TextContent.Trim());
+        var label = page.Find("label.reponse-rubrique");
+        Assert.Contains("modifie", label.ClassName);
+        Assert.Equal("Réponse d'origine : 1", label.GetAttribute("title"));
+        Assert.Equal(1, session.NombreModifications);
+    }
+
+    [Fact]
+    public void Fabrication_reponse_hors_bornes_refusee()
+    {
+        var page = Page("Fabrication");
+
+        Changer(page.Find("label.reponse-rubrique input"), "3");
+
+        Assert.Contains(Notifications.Liste, n => n.Genre == "erreur"
+            && n.Message == "Nombre de faces : réponse supérieure à la borne maximale 2 (27)");
+        Assert.Equal(1m, session!.Devis.Elements[0].EtapesProcess[0].RubriquesChoisies[0].Reponses[0]);
+        Assert.Equal(0, session.NombreModifications);
+    }
+}
