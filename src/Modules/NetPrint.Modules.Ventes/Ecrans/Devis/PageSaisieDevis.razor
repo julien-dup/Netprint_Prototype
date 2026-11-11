@@ -394,7 +394,7 @@
                     @ChoixEntete("Quantité juste", en.QuantiteJuste, oen.QuantiteJuste, OuiNon, AffecterQuantiteJuste)
                     <label class="champ-saisie @(en.Etude != oen.Etude ? "modifie" : "")" title="@TitreEtude">
                         <span>N° d'étude</span>
-                        <input type="number" min="0" step="1" value="@en.Etude" @onchange="ev => Saisie.ChangerEtudeAsync(s!, Entier(ev.Value))" />
+                        <input type="number" min="0" step="1" value="@en.Etude" @key="cleEtude" @onchange="ev => ChangerEtudeAsync(Entier(ev.Value))" />
                     </label>
                 </fieldset>
                 <fieldset>
@@ -885,6 +885,9 @@
     private int cleMachine;                // relance l'affichage de la machine après un refus
     private ElementDevis? fenetreRubriques; // élément dont on choisit les rubriques (lot S3c-2)
     private int cleReponses;               // relance l'affichage des réponses après un refus
+    private int cleEtude;                  // relance l'affichage du n° d'étude après une lecture impossible
+    private int lectureEtude;              // n° de la dernière saisie du n° d'étude
+    private int etudeDemandee;
     private bool fenetreTexte;             // texte libre ouvert (lot S3c-3) : de texteElement, ou du devis s'il est null
     private ElementDevis? texteElement;
     private bool fenetreFrais;             // frais annexes (lot S3c-3)
@@ -1147,6 +1150,26 @@
     private int MaximumFenetreTexte => texteElement is null ? ElementsDevis.LignesTexteDevis : ElementsDevis.LignesTexteElement;
 
     private void ValiderTexte(List<LigneTexteLibre> lignes) => s!.ModifierTexte(texteElement, lignes);
+
+    // N° d'étude (contrôle 2500) : l'étude est lue dans ETU010E ; base indisponible : la saisie continue, n° inchangé (et
+    // réaffiché). Deux saisies de suite : le dernier n° saisi l'emporte, même si sa lecture finit la première.
+    private async Task ChangerEtudeAsync(int etude)
+    {
+        var demande = ++lectureEtude;
+        etudeDemandee = etude;
+        try
+        {
+            await Saisie.ChangerEtudeAsync(s!, etude);
+            if (demande != lectureEtude && s!.Devis.etude != etudeDemandee && s.EtudeLue(etudeDemandee))
+                await Saisie.ChangerEtudeAsync(s, etudeDemandee);   // étude déjà lue : pas de nouvelle lecture
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (demande != lectureEtude) return;
+            cleEtude++;
+            Notifications.Erreur($"Lecture de l'étude {etude} impossible : {ex.Message}");
+        }
+    }
 
     private Task<string?> ValiderFraisAsync(List<LigneFrais> lignes) => Saisie.AppliquerFraisAsync(s!, lignes);
 

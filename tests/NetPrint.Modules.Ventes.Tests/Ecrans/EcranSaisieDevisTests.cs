@@ -42,9 +42,9 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         return r;
     }
 
-    // Devis à enlever, sans élément : en-tête complet, enregistrable dès qu'une zone change
+    // Devis à enlever : en-tête complet, enregistrable dès qu'une zone change ; « elements » éléments d'essai (aucun par défaut)
     internal static SessionSaisieDevis Session(CleDevis? cle = null, ModeSaisie mode = ModeSaisie.Modifier, bool verrou = true,
-        string? detenteur = null)
+        string? detenteur = null, int elements = 0)
     {
         var devis = new Devis
         {
@@ -52,6 +52,14 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
             InitialeAgentTech = "LE", formatFini = new FormatFini(210, 297), enlevementAlivrer = "E",
             uniteVente = new Moteur.Modele.UniteVente { Id = "UM", Designation = "Le mille", DiviseurQuantite = 1000 },
         };
+        // Éléments d'essai : format fini du devis, sans papier, ni machine, ni ligne de fabrication
+        for (var i = 1; i <= elements; i++)
+        {
+            var e = new ElementDevis(devis, i, i == 1 ? "Couverture" : $"Intérieur {i}") { ElementsIdentiques = 1, Pages = 4, FondPerdu = "N" };
+            e.formatFini = new FormatFini(210, 297);
+            devis.Elements.Add(e);
+        }
+        devis.NombreCahiers = elements;
         var enregistre = new ValeursEnregistreesDevis(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], [],
             Taux: new TauxPiedEnregistres(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         var c = cle ?? Cle;
@@ -467,6 +475,16 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
     public Func<SessionSaisieDevis, string?> Enregistrer { get; set; } = _ => null;
     public Action<SessionSaisieDevis> Liberer { get; set; } = _ => { };
     public Func<DemandeCreation, (IReadOnlyList<string>, IReadOnlyList<string>)> Controler { get; set; } = _ => ([], []);
+    public Func<DemandeCreation, SessionSaisieDevis> OuvrirCreation { get; set; } =
+        _ => EcranSaisieDevisTests.Session(new CleDevis(0, 0, 1, "C"), ModeSaisie.Creation);
+    public Func<IReadOnlyList<LigneFrais>, string?> AppliquerFrais { get; set; } = _ => null;
+    public Func<CoefficientsPrix> CoefficientsCategorie { get; set; } = () => CoefficientsPrix.Vide;
+    // Lecture de l'étude (ETU010E) : null = inconnue
+    public Func<int, EtudeDevis?> Etude { get; set; } = _ => new EtudeDevis(0, "");
+    // Lecture d'une étude retenue jusqu'à ce que le test la libère
+    public Dictionary<int, TaskCompletionSource> RetenuesEtude { get; } = [];
+    public Func<CriteresArticleFrais, List<ArticleFrais>> Articles { get; set; } = _ => [];
+    public Func<HypotheseAuto, ResultatHypotheseAuto> HypotheseAuto { get; set; } = h => new(h.Quantite, null, null);
     public TaskCompletionSource? Retenue { get; set; }
     public List<string> Appels { get; } = [];
 
@@ -506,12 +524,59 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
         finally { s.VerrouDetenu = false; }
     }
 
-    public Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task ChangerEtudeAsync(SessionSaisieDevis s, int etude) => throw new NotSupportedException();
+    public async Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default)
+    {
+        Appels.Add($"OuvrirCreation {d.TypeCout} {d.General}/{d.Client}/{d.Prospect} {d.Categorie}/{d.SousCategorie} {d.Date:yyyyMMdd}");
+        await Task.Yield();
+        return OuvrirCreation(d);
+    }
+
+    public async Task ChangerEtudeAsync(SessionSaisieDevis s, int etude)
+    {
+        // Comme le service : lecture seulement pour une étude pas encore lue
+        if (etude != 0 && !s.EtudeLue(etude))
+        {
+            Appels.Add($"Etude {etude}");
+            if (RetenuesEtude.TryGetValue(etude, out var retenue)) await retenue.Task;
+            await Task.Yield();
+            s.NoterEtude(etude, Etude(etude));
+        }
+        s.Devis.etude = etude;
+        s.EnteteChange();
+    }
+
     public Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte) => throw new NotSupportedException();
-    public Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s) => throw new NotSupportedException();
-    public Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres) => throw new NotSupportedException();
-    public Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes) => throw new NotSupportedException();
-    public Task<IReadOnlyList<ResultatHypotheseAuto>> CreerHypothesesAutoAsync(CleDevis source, IReadOnlyList<HypotheseAuto> hypotheses,
-        bool recalculCadences = false, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public async Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s)
+    {
+        Appels.Add($"Coefficients {s.CategorieDevis}");
+        await Task.Yield();
+        return CoefficientsCategorie();
+    }
+
+    public async Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres)
+    {
+        Appels.Add($"Articles {criteres.Article}");
+        await Task.Yield();
+        return Articles(criteres);
+    }
+
+    // Comme le service : contrôle simulé, puis contrôle et application de la session
+    public async Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes)
+    {
+        Appels.Add("AppliquerFrais");
+        await Task.Yield();
+        if (AppliquerFrais(lignes) is { } erreur) return erreur;
+        // Désignations des articles SPF010 : celles saisies (pas de lecture de la base)
+        return s.AppliquerFrais(lignes, lignes.Where(l => l.Article.Trim() != "").DistinctBy(l => l.Article.Trim().ToUpperInvariant())
+            .ToDictionary(l => l.Article.Trim().ToUpperInvariant(), l => l.Designation));
+    }
+
+    public async Task<IReadOnlyList<ResultatHypotheseAuto>> CreerHypothesesAutoAsync(CleDevis source, IReadOnlyList<HypotheseAuto> hypotheses,
+        bool recalculCadences = false, CancellationToken ct = default)
+    {
+        Appels.Add($"Hypotheses {source.Libelle} {string.Join(",", hypotheses.Select(h => h.Quantite))}");
+        await Task.Yield();
+        return [.. hypotheses.Select(HypotheseAuto)];
+    }
 }
