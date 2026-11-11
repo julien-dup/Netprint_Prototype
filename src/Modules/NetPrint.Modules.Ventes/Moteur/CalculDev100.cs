@@ -715,7 +715,8 @@ public static class CalculDev100
         var r = l.regle;
         bool nonCodee = l.matiere is null;
         decimal kf = nonCodee ? 1 : l.Coefficient;
-        bool arrondi = !nonCodee && l.matiere!.ArrondiUnite;
+        // Matière supprimée : pas d'arrondi (DEV100 ne la lit pas et garde le GCAL de la matière lue avant, voir ReferentielDevisDb2)
+        bool arrondi = !nonCodee && l.matiere!.ArrondiUnite && !l.matiere.Supprimee;
         string horsGache = nonCodee ? "O" : l.matiere!.AvecGacheVariable ? "N" : "O";
 
         decimal z = 1;

@@ -821,7 +821,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                                     o.operationMachine = r.GetOperationMachine(read.GetString(2));
                                     break;
                                 case LigneFabricationMatiere m:
-                                    m.matiere = r.GetMatiere(read.GetString(2).Trim());
+                                    m.matiere = r.GetMatiereDesLignes(read.GetString(2).Trim());
                                     m.PrixAchat = read.GetDecimal(10);
                                     // CORRECTION (lot S2b) : coefficient enregistré dans la ligne (DDCOEF), comme le prix (DDPXFP)
                                     m.Coefficient = read.GetDecimal(38) > 0 ? read.GetDecimal(38) : m.matiere == null ? 1 : m.matiere.Coefficient;

@@ -363,11 +363,16 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         if (ligne is LigneFabricationMatiere m && m.ReponseMatiere > 0)
         {
             int codeMat = (int)rubc.Reponses[m.ReponseMatiere - 1];
-            m.matiere = referentiel.GetMatiere(codeMat);
-            if (m.matiere != null)
+            // Matière supprimée d'une ligne enregistrée (GetMatiereDesLignes), même code : gardée avec le prix et le
+            // coefficient de la ligne, comme DEV100 qui ne la trouve plus
+            if (m.matiere is not { Supprimee: true } supprimee || supprimee.Id != codeMat)
             {
-                m.PrixAchat = m.matiere.PrixAchat;
-                m.Coefficient = m.matiere.Coefficient;
+                m.matiere = referentiel.GetMatiere(codeMat);
+                if (m.matiere != null)
+                {
+                    m.PrixAchat = m.matiere.PrixAchat;
+                    m.Coefficient = m.matiere.Coefficient;
+                }
             }
         }
         var r = ligne.regle;

@@ -1358,7 +1358,7 @@ internal sealed class SessionSaisieDevis
         RubriquesDevis.ControlerChoix(Devis, e, referentiel, choisies, CasesRubriques(e));
 
     public string? ControlerReponse(Rubrique rub, int i, decimal valeur) =>
-        i is < 0 or > 4 ? null : RubriquesDevis.ControlerReponse(RubriquesDevis.Questions(rub)[i], valeur, code => referentiel.GetMatiere(code));
+        i is < 0 or > 4 ? null : RubriquesDevis.ControlerReponse(RubriquesDevis.Questions(rub)[i], valeur, referentiel.MatiereSaisissable);
 
     // Rubriques ajoutées ou retirées (avec les réponses des ajoutées) : null si appliqué (nouveau calcul), sinon le message
     public string? AppliquerRubriques(ElementDevis e, IReadOnlyCollection<int> choisies, IReadOnlyList<RubriqueAjoutee> ajoutees)
