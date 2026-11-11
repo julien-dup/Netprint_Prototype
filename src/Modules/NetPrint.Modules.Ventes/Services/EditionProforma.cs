@@ -94,9 +94,19 @@ internal sealed class EditionProformasService(IProformas proformas, ProformasDb2
         return ArcCommande.Reglement(libelle, f.DelaiReglement, f.Arrete, f.JourReglement, L.Jours, comptant, L.FinDeMois, L.Le);
     }
 
-    // Types de port d'une lettre de la liste 31 (DDVLLSL0) en français ; incoterms (CIF, DAP…) tels quels
-    internal static string TypePort(string code) => code switch
+    // Types de port de la liste 31 (DDVLLSL0) en français (PRT009 ne sert qu'aux traductions, comme pour le BL) ; aussi
+    // les codes proposés à la saisie. Un incoterm (CIF, DAP…) se tape et s'imprime tel quel.
+    internal static readonly IReadOnlyDictionary<string, string> TypesPort = new Dictionary<string, string>
     {
-        "A" => "Avancé", "C&F" => "Coût & fret", "D" => "Dû", "E" => "Enlèvement", "F" => "Franco", _ => code,
+        ["A"] = "Avancé", ["C&F"] = "Coût & fret", ["D"] = "Dû", ["E"] = "Enlèvement", ["F"] = "Franco",
     };
+
+    internal static string TypePort(string code) => TypesPort.GetValueOrDefault(code) ?? code;
+
+    // Affichage écran : « F · Franco » ; un incoterm tel quel. Code comparé en majuscules, comme il sera enregistré.
+    internal static string LibelleTypePort(string code)
+    {
+        var c = code.Trim().ToUpperInvariant();
+        return TypesPort.TryGetValue(c, out var libelle) ? $"{c} · {libelle}" : code;
+    }
 }

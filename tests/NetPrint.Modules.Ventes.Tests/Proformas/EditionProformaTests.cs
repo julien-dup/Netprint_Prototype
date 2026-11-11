@@ -33,6 +33,12 @@ public class EditionProformaTests(ITestOutputHelper sortie)
         Assert.Equal("Règlement à la commande", EditionProformasService.Reglement(Fiche(0, 0), "Règlement à la commande", L));
         Assert.Equal("Franco", EditionProformasService.TypePort("F"));
         Assert.Equal("DAP", EditionProformasService.TypePort("DAP"));
+        // Fiche et saisie à l'écran : code et libellé
+        Assert.Equal("F · Franco", EditionProformasService.LibelleTypePort("F"));
+        Assert.Equal("C&F · Coût & fret", EditionProformasService.LibelleTypePort("C&F"));
+        Assert.Equal("DAP", EditionProformasService.LibelleTypePort("DAP"));
+        Assert.Equal("", EditionProformasService.LibelleTypePort(""));
+        Assert.Equal("F · Franco", EditionProformasService.LibelleTypePort("f"));   // enregistré en majuscules
     }
 
     private sealed class Utilisateur : IUtilisateurCourant
