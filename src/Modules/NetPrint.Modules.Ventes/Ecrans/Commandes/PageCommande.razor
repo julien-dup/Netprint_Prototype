@@ -40,6 +40,8 @@
             <ul class="menu-contextuel menu-deroulant">
                 @Action("📄 Ligne d'après un devis", PeutModifier, PeutModifier ? "Nouvelle ligne reprise d'un devis du client (F10 de NEG520)" : RaisonNonModifiable,
                     () => repriseDevis = true)
+                @Action("📥 Importer un fichier Excel", PeutModifier, PeutModifier ? "Lignes lues dans le fichier Excel du client (commande, appels, planches de sous-références)" : RaisonNonModifiable,
+                    () => importExcel = true)
                 @Action("📅 Reporter des dates", PeutModifier, PeutModifier ? "Reporter la date de livraison de plusieurs lignes (F19 de NEG520)" : RaisonNonModifiable,
                     () => reportDates = true)
                 @Action("🧾 Facturation automatique", true, "Paramètres de facturation automatique (F13 de DOS505)", () => facturationAuto = true)
@@ -235,6 +237,10 @@
 @if (repriseDevis && fiche is not null)
 {
     <FenetreRepriseDevis Commande="CleCourante" OnFermer="FermerRepriseDevisAsync" />
+}
+@if (importExcel && fiche is not null)
+{
+    <FenetreImportExcel Commande="CleCourante" Client="@fiche.Entete.Client" OnFermer="FermerImportExcelAsync" />
 }
 
 @code {
@@ -446,6 +452,15 @@
     {
         reportDates = false;
         if (reporte) await ChargerAsync();
+    }
+
+    // Import Excel : la fiche est relue après un import
+    private bool importExcel;
+
+    private async Task FermerImportExcelAsync(bool importe)
+    {
+        importExcel = false;
+        if (importe) await ChargerAsync();
     }
 
     // Ligne d'après un devis : la ligne pré-remplie s'ouvre comme une nouvelle ligne

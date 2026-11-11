@@ -79,6 +79,9 @@ public static class VentesModule
         services.AddScoped<ILancementCommande, LancementCommandeService>();   // lancement en fabrication (NEG515)
         services.AddScoped<IEditionArc, EditionArcService>();   // ARC des commandes (ARC105P), PDF produit par l'application
         services.AddScoped<LignesCommandeDb2>();
+        // Import de lignes depuis un fichier Excel du client (ex-ImportCommande WinDev + NEGIMP / NEG520), modèles NEGIMPM
+        services.AddScoped<IImportCommande, Services.Import.ImportCommandeService>();
+        services.AddScoped<ModelesImportDb2>();
 
         // Disponibilité article (ex-navigateur logistique) : OF, stock, commandes et appels article par article
         services.AddSingleton(new DescriptionModule(

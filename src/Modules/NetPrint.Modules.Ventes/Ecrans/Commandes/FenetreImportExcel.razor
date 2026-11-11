@@ -1,0 +1,486 @@
+@* =====================================================================
+   Import de lignes de commande depuis un fichier Excel du client (ex-ImportCommande WinDev, NEGIMP, NEG520) :
+   choix du modèle et du fichier, analyse (aperçu des lignes à créer et des anomalies, cellules en cause repérées dans le
+   fichier), puis import de toutes les lignes en une fois. Rien n'est écrit avant « Importer ».
+   Les modèles sont en base (NEGIMPM) ; ceux d'un ImportCde.Ini peuvent être chargés, utilisés et enregistrés.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services.Import
+@using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
+@inject IImportCommande Import
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<div class="voile" @onclick="Annuler">
+    <div class="fenetre fenetre-import-excel" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="titre-fenetre">📥 Importer un fichier Excel · commande @Commande.Libelle</div>
+        <div class="corps-fenetre">
+            <fieldset class="parametres-import" disabled="@enCours">
+                <div class="ligne-champs">
+                    <label class="champ"><span>Modèle</span>
+                        <select value="@choix" @onchange="ChoisirModele">
+                            <option value="">— choisir —</option>
+                            @foreach (var (cle, m) in Modeles)
+                            {
+                                <option value="@cle">@m.Nom@(m.Id == 0 ? " (.ini)" : m.Commun ? "" : " (client)")</option>
+                            }
+                        </select>
+                    </label>
+                    <span class="actions-modele">
+                        <button type="button" disabled="@(Modele is null)" title="Modifier le modèle choisi" @onclick="() => OuvrirModele(Modele)">✏️ Modifier</button>
+                        <button type="button" title="Nouveau modèle" @onclick="() => OuvrirModele(null)">＋ Nouveau</button>
+                        <label class="bouton-fichier" title="Reprendre les modèles d'un fichier ImportCde.Ini du WinDev">
+                            📄 Modèles d'un .ini
+                            <InputFile accept=".ini,.txt" OnChange="ChargerIniAsync" />
+                        </label>
+                    </span>
+                </div>
+                @if (modeles?.TableAbsente == true)
+                {
+                    <p class="avertissement-saisie">La table des modèles (NEGIMPM) n'est pas encore créée : chargez les modèles d'un fichier .ini pour importer.</p>
+                }
+                @if (Modele is { } mc)
+                {
+                    <p class="aide">@ResumeModele(mc)</p>
+                }
+
+                <label class="zone-depot-import @(survol ? "survol" : "")" @ondragenter="() => survol = true" @ondragleave="() => survol = false" @ondrop="() => survol = false">
+                    <InputFile accept=".xlsx,.xlsm,.xls,.csv" OnChange="ChoisirFichierAsync" />
+                    @if (nomFichier is null)
+                    {
+                        <span>📥 Déposez le fichier du client ici, ou <u>cliquez pour le choisir</u> <span class="aide">(.xlsx, .xls, .csv ; 10 Mo au plus)</span></span>
+                    }
+                    else
+                    {
+                        <span>📄 <b>@nomFichier</b> <span class="aide">· cliquez ou déposez un autre fichier pour le remplacer</span></span>
+                    }
+                </label>
+
+                <div class="ligne-champs">
+                    @if (!SurExistantes)
+                    {
+                        <label class="champ"><span>Adresse de livraison</span>
+                            <select value="@adresse" @onchange="e => Changer(() => adresse = Enum.Parse<AdresseImport>((string)e.Value!))">
+                                <option value="@AdresseImport.ParDefaut">Adresse par défaut du client</option>
+                                <option value="@AdresseImport.Numero">N° d'adresse…</option>
+                                <option value="@AdresseImport.Aucune">Siège du client</option>
+                            </select>
+                        </label>
+                        @if (adresse == AdresseImport.Numero)
+                        {
+                            <label class="champ"><span>N°</span>
+                                <input class="num4" type="number" min="1" value="@numeroAdresse" @onchange="e => Changer(() => numeroAdresse = Numero(e.Value))" />
+                            </label>
+                        }
+                        <label class="champ"><span>Devis (n°/version/hypothèse)</span>
+                            <input class="num9" placeholder="facultatif" value="@devis" @onchange="e => Changer(() => devis = (string?)e.Value)" />
+                        </label>
+                    }
+                    <label class="champ"><span>Prix de revient</span>
+                        <input class="num9" type="number" step="0.01" min="0" placeholder="facultatif" value="@prixRevient"
+                               @onchange="e => Changer(() => prixRevient = decimal.TryParse((string?)e.Value, System.Globalization.CultureInfo.InvariantCulture, out var p) ? p : null)" />
+                    </label>
+                    <label class="champ champ-case">
+                        <input type="checkbox" checked="@arrondi" @onchange="e => Changer(() => arrondi = (bool)e.Value!)" />
+                        <span>Arrondir au conditionnement</span>
+                    </label>
+                </div>
+            </fieldset>
+
+            @if (apercu is not null)
+            {
+                <div class="resultat-analyse @(apercu.Bloque ? "bloque" : "pret")">
+                    @if (apercu.Bloque)
+                    {
+                        <b>Import impossible : @Pluriel(apercu.Anomalies.Count(a => a.Bloquante), "anomalie bloquante", "anomalies bloquantes") à corriger dans le fichier ou le modèle.</b>
+                    }
+                    else
+                    {
+                        <b>@Pluriel(apercu.Lignes.Count, "ligne sera créée", "lignes seront créées")</b>
+                        <span>@Detail(apercu)</span>
+                    }
+                </div>
+
+                @if (apercu.Anomalies.Count > 0)
+                {
+                    <ul class="liste-anomalies">
+                        @foreach (var groupe in apercu.Anomalies.GroupBy(a => (a.Message, a.Bloquante)).OrderByDescending(g => g.Key.Bloquante))
+                        {
+                            <li class="@(groupe.Key.Bloquante ? "bloquante" : "avertissement")">
+                                <span class="symbole">@(groupe.Key.Bloquante ? "⛔" : "⚠")</span>
+                                <span>@groupe.Key.Message</span>
+                                @if (Positions(groupe) is { Length: > 0 } positions)
+                                {
+                                    <span class="positions">@positions</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    @if (!apercu.Bloque)
+                    {
+                        <label class="champ-case accepter-avertissements">
+                            <input type="checkbox" @bind="accepte" />
+                            <span>J'ai lu les avertissements : importer quand même</span>
+                        </label>
+                    }
+                }
+
+                <nav class="onglets">
+                    <button type="button" class="@(onglet == "lignes" ? "actif" : "")" @onclick='() => onglet = "lignes"'>
+                        Lignes à créer <span class="nombre-onglet">@apercu.Lignes.Count</span></button>
+                    <button type="button" class="@(onglet == "fichier" ? "actif" : "")" @onclick='() => onglet = "fichier"'>
+                        Fichier <span class="nombre-onglet">@apercu.Feuille.Count lignes</span></button>
+                </nav>
+                @if (onglet == "lignes")
+                {
+                    @if (apercu.Lignes.Count == 0)
+                    {
+                        <p class="aide">Aucune ligne ne peut être créée avec ce fichier et ce modèle.</p>
+                    }
+                    else
+                    {
+                        <div class="zone-defilement">
+                            <table class="grille grille-fiche grille-import">
+                                <thead>
+                                    <tr><th class="nombre">N°</th><th>Ligne du fichier</th><th>Type</th><th>Article</th><th>Désignation</th>
+                                        <th class="nombre">Quantité</th><th>UV</th><th class="nombre">Prix</th><th>Livraison</th><th>Appel</th>
+                                        <th class="nombre">Adresse</th><th class="nombre">Sous-réf.</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var l in apercu.Lignes)
+                                    {
+                                        <tr>
+                                            <td class="nombre">+@l.Rang</td>
+                                            <td>@l.LigneFichier</td>
+                                            <td>
+                                                <span class="badge @(l.Statut == "À la demande" ? "badge-demande" : l.Statut == "Appel" ? "badge-appel" : "")">@l.Statut</span>
+                                                @if (l.RangOrigine is { } ro) { <span class="aide"> de +@ro</span> }
+                                                @if (l.LigneOrigine is { } lo) { <span class="aide"> de la ligne @lo</span> }
+                                                @if (l.Soldee) { <span class="aide" title="Ses appels couvrent sa quantité : elle sera soldée"> · soldée</span> }
+                                            </td>
+                                            <td>@l.Article</td>
+                                            <td>@l.Designation</td>
+                                            <td class="nombre">@Entier(l.Quantite)</td>
+                                            <td>@l.Unite</td>
+                                            <td class="nombre">@l.Prix.ToString("N2")</td>
+                                            <td>@l.Date?.ToString("dd/MM/yyyy")</td>
+                                            <td>@l.NumeroAppel</td>
+                                            <td class="nombre">@l.NumeroAdresse</td>
+                                            <td class="nombre">@(l.SousReferences > 0 ? l.SousReferences : "")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="aide">Les n° de lignes réels suivent la dernière ligne de la commande au moment de l'import.</p>
+                    }
+                }
+                else
+                {
+                    <div class="zone-defilement">
+                        <table class="grille feuille-import">
+                            <thead>
+                                <tr><th></th>
+                                    @for (var k = 1; k <= apercu.NombreColonnes; k++)
+                                    {
+                                        <th class="@ClasseColonne(k)" title="@TitreColonne(k)">@FeuilleImport.Lettre(k)</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 1; i <= Math.Min(apercu.Feuille.Count, LignesAffichees); i++)
+                                {
+                                    var ligne = apercu.Feuille[i - 1];
+                                    <tr class="@ClasseLigne(i)">
+                                        <th>@i</th>
+                                        @for (var k = 1; k <= apercu.NombreColonnes; k++)
+                                        {
+                                            var position = (i, k);
+                                            <td class="@ClasseCellule(position)" title="@InfoCellule(position)">@(k <= ligne.Count ? ligne[k - 1] : "")</td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (apercu.Feuille.Count > LignesAffichees)
+                    {
+                        <p class="aide">Seules les @LignesAffichees premières lignes du fichier sont affichées ; l'analyse porte sur tout le fichier.</p>
+                    }
+                }
+            }
+            else if (!enCours)
+            {
+                <p class="aide">Choisissez le modèle et le fichier, puis lancez l'analyse : les lignes à créer et les anomalies s'affichent avant toute écriture.</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            @if (enCours)
+            {
+                <span class="chargement">@etape</span>
+            }
+            <span class="espace"></span>
+            <button type="button" @onclick="Annuler" disabled="@ecriture">Fermer</button>
+            <button type="button" disabled="@(enCours || Modele is null || contenu is null)" @onclick="AnalyserAsync">🔍 Analyser</button>
+            <button type="button" class="bouton-principal" disabled="@(!PeutImporter)" @onclick="ImporterAsync">
+                @(apercu is { Bloque: false, Lignes.Count: > 0 } ? $"Importer {Pluriel(apercu.Lignes.Count, "ligne", "lignes")}" : "Importer")
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (editionModele)
+{
+    <FenetreModeleImport Commande="Commande" Modele="modeleEdite" Client="@Client" TableAbsente="@(modeles?.TableAbsente == true)" OnFermer="FermerModeleAsync" />
+}
+
+@code {
+    [Parameter, EditorRequired] public CleCommande Commande { get; set; } = default!;
+    [Parameter] public string Client { get; set; } = "";          // client de la commande, « 411100 376 » (modèles propres au client)
+    // Vrai si des lignes ont été importées
+    [Parameter] public EventCallback<bool> OnFermer { get; set; }
+
+    private const int LignesAffichees = 1000;
+    private const long TailleMaximum = 10 * 1024 * 1024;
+
+    private ModelesImport? modeles;
+    private List<ModeleImport> modelesIni = [];
+    private string choix = "";
+    private string? nomFichier;
+    private byte[]? contenu;
+    private AdresseImport adresse = AdresseImport.ParDefaut;
+    private int? numeroAdresse;
+    private string? devis;
+    private decimal? prixRevient;
+    private bool arrondi;
+    private ApercuImport? apercu;
+    private Dictionary<(int, int), List<AnomalieImport>> cellules = [];
+    private HashSet<int> lignesBloquees = [];
+    private bool accepte;
+    private string onglet = "lignes";
+    private bool enCours, ecriture, survol;
+    private string etape = "";
+    private bool editionModele;
+    private ModeleImport? modeleEdite;
+
+    // Modèles proposés : ceux de la base, puis ceux chargés d'un .ini (clé « b<id> » ou « i<rang> »)
+    private IEnumerable<(string Cle, ModeleImport Modele)> Modeles =>
+        (modeles?.Liste ?? []).Select(m => ($"b{m.Id}", m)).Concat(modelesIni.Select((m, i) => ($"i{i}", m)));
+
+    private ModeleImport? Modele => Modeles.FirstOrDefault(x => x.Cle == choix).Modele;
+
+    private bool SurExistantes => Modele is { Type: TypeImport.Detail, Generation: GenerationLignes.AppelsSurExistantes };
+
+    private bool PeutImporter => !enCours && apercu is { Bloque: false, Lignes.Count: > 0 } && (!apercu.AvecAvertissements || accepte);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            modeles = await Import.ModelesAsync(Commande);
+            if (modeles.Liste.Count == 1) choix = $"b{modeles.Liste[0].Id}";
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture des modèles d'import impossible : {ex.Message}"); }
+    }
+
+    // Toute modification des paramètres rend l'aperçu caduc
+    private void Changer(Action modification)
+    {
+        modification();
+        apercu = null;
+        accepte = false;
+    }
+
+    private void ChoisirModele(ChangeEventArgs e) => Changer(() => choix = (string?)e.Value ?? "");
+
+    private static int? Numero(object? v) => int.TryParse(v as string, out var n) && n > 0 ? n : null;
+
+    private async Task ChoisirFichierAsync(InputFileChangeEventArgs e)
+    {
+        survol = false;
+        if (e.File.Size > TailleMaximum)
+        {
+            await Dialogues.AlerterAsync($"Le fichier {e.File.Name} dépasse 10 Mo.", "Import Excel");
+            return;
+        }
+        try
+        {
+            using var memoire = new MemoryStream();
+            await using (var flux = e.File.OpenReadStream(TailleMaximum)) await flux.CopyToAsync(memoire);
+            Changer(() => (nomFichier, contenu) = (e.File.Name, memoire.ToArray()));
+            if (Modele is not null) await AnalyserAsync();
+        }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du fichier impossible : {ex.Message}"); }
+    }
+
+    private async Task ChargerIniAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var memoire = new MemoryStream();
+            await using (var flux = e.File.OpenReadStream(1024 * 1024)) await flux.CopyToAsync(memoire);
+            var lus = Import.LireIni(memoire.ToArray());
+            modelesIni = [.. modelesIni.Where(m => lus.All(l => l.Nom != m.Nom)), .. lus];
+            var premier = modelesIni.FindIndex(m => m.Nom == lus[0].Nom);
+            Changer(() => choix = $"i{premier}");
+            Notifications.Succes($"{Pluriel(lus.Count, "modèle repris", "modèles repris")} de {e.File.Name} : {string.Join(", ", lus.Select(m => m.Nom))}.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Modèles d'import"); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture du fichier impossible : {ex.Message}"); }
+    }
+
+    private OptionsImport? Options()
+    {
+        if (Modele is not { } m) return null;
+        if (!ModelesImportRegles.LireDevis(SurExistantes ? null : devis, out var d)) return null;
+        return new OptionsImport
+        {
+            Modele = m, Adresse = adresse, NumeroAdresse = numeroAdresse, Devis = d, PrixRevient = prixRevient, Arrondi = arrondi,
+            // Avertissements affichés dans l'aperçu et acceptés : un nouvel avertissement à l'import le fait refuser
+            AvertissementsAcceptes = accepte && apercu is not null ? [.. apercu.Anomalies.Where(a => !a.Bloquante)] : [],
+        };
+    }
+
+    private async Task AnalyserAsync()
+    {
+        if (enCours || contenu is null || nomFichier is null) return;
+        if (Options() is not { } options)
+        {
+            await Dialogues.AlerterAsync("Le n° de devis doit être de la forme n°/version/hypothèse (par exemple 12345/1/1).", "Import Excel");
+            return;
+        }
+        enCours = true;
+        etape = "Analyse du fichier…";
+        try
+        {
+            apercu = await Import.AnalyserAsync(Commande, new FichierImport(nomFichier, contenu), options);
+            accepte = false;
+            cellules = apercu.Anomalies.Where(a => a.Ligne > 0).GroupBy(a => (a.Ligne, a.Colonne)).ToDictionary(g => g.Key, g => g.ToList());
+            lignesBloquees = apercu.Anomalies.Where(a => a.Ligne > 0 && a.Colonne == 0 && a.Bloquante).Select(a => a.Ligne).ToHashSet();
+            onglet = apercu.Bloque && apercu.Anomalies.Any(a => a.Ligne > 0) ? "fichier" : "lignes";
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Import Excel"); }
+        catch (Exception ex) { Notifications.Erreur($"Analyse impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private async Task ImporterAsync()
+    {
+        if (!PeutImporter || contenu is null || nomFichier is null || Options() is not { } options) return;
+        enCours = ecriture = true;
+        etape = $"Import de {Pluriel(apercu!.Lignes.Count, "ligne", "lignes")}…";
+        try
+        {
+            var r = await Import.ImporterAsync(Commande, new FichierImport(nomFichier, contenu), options);
+            Notifications.Succes($"{Pluriel(r.Lignes, "ligne importée", "lignes importées")} (lignes {r.PremiereLigne} à {r.DerniereLigne})"
+                                 + (r.SousReferences > 0 ? $", {Pluriel(r.SousReferences, "sous-référence", "sous-références")}." : "."));
+            await OnFermer.InvokeAsync(true);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message, "Import Excel");
+            apercu = null;   // relancer l'analyse : la commande a pu changer
+        }
+        catch (Exception ex) { Notifications.Erreur($"Import impossible, aucune ligne n'a été créée : {ex.Message}"); }
+        finally { enCours = ecriture = false; }
+    }
+
+    private Task Annuler() => ecriture ? Task.CompletedTask : OnFermer.InvokeAsync(false);
+
+    // --- Modèles ---
+    private void OuvrirModele(ModeleImport? m) => (editionModele, modeleEdite) = (true, m);
+
+    private async Task FermerModeleAsync((ModeleImport? Modele, bool Supprime) retour)
+    {
+        var ancien = modeleEdite;
+        (editionModele, modeleEdite) = (false, null);
+        if (retour.Modele is null && !retour.Supprime) return;
+        if (retour.Modele is { Id: > 0 } || retour.Supprime)
+        {
+            try { modeles = await Import.ModelesAsync(Commande); }
+            catch (Exception ex) { Notifications.Erreur($"Lecture des modèles d'import impossible : {ex.Message}"); }
+        }
+        // Modèle non enregistré modifié : il remplace l'ancien ; enregistré en base : il quitte la liste des modèles non enregistrés
+        var rang = ancien is { Id: 0 } ? modelesIni.IndexOf(ancien) : -1;
+        if (rang >= 0 && retour.Modele is { Id: 0 } remplace)
+        {
+            modelesIni[rang] = remplace;
+            Changer(() => choix = $"i{rang}");
+            return;
+        }
+        if (rang >= 0) modelesIni.RemoveAt(rang);
+        Changer(() => choix = retour.Modele is { Id: > 0 } enregistre ? $"b{enregistre.Id}"
+            : retour.Modele is { } nonEnregistre ? AjouterIni(nonEnregistre) : "");
+    }
+
+    private string AjouterIni(ModeleImport m)
+    {
+        modelesIni.Add(m);
+        return $"i{modelesIni.Count - 1}";
+    }
+
+    // --- Affichage ---
+    private static string ResumeModele(ModeleImport m)
+    {
+        var article = m.ReferenceImprimee ? "référence imprimée" : "code article";
+        return m.Type == TypeImport.Planches
+            ? $"Planches de sous-références : article ({article}) en colonne {FeuilleImport.Lettre(m.Colonnes.Article)}, planches de {FeuilleImport.Lettre(m.PlancheColonneDe)} à "
+              + $"{FeuilleImport.Lettre(m.PlancheColonneA)} (n° d'appel ligne {m.PlancheLigneAppel}, quantité ligne {m.PlancheLigneQuantite}), données à partir de la ligne {m.PremiereLigne}."
+            : $"{ModelesImportRegles.LibelleGeneration(m.Generation)} : article ({article}) en colonne {FeuilleImport.Lettre(m.Colonnes.Article)}, "
+              + $"quantité en {FeuilleImport.Lettre(m.Colonnes.Quantite)}, date en {FeuilleImport.Lettre(m.Colonnes.DateLivraison)}, données à partir de la ligne {m.PremiereLigne}.";
+    }
+
+    private static string Detail(ApercuImport a)
+    {
+        var demande = a.Lignes.Count(l => l.Statut == "À la demande");
+        var appels = a.Lignes.Count(l => l.Statut == "Appel");
+        var normales = a.Lignes.Count(l => l.Statut == "Normale");
+        var parties = new List<string>();
+        if (demande > 0) parties.Add(Pluriel(demande, "à la demande", "à la demande"));
+        if (appels > 0) parties.Add(Pluriel(appels, "appel", "appels"));
+        if (normales > 0) parties.Add(Pluriel(normales, "ligne normale", "lignes normales"));
+        if (a.SousReferences > 0) parties.Add(Pluriel(a.SousReferences, "sous-référence", "sous-références"));
+        return $" : {string.Join(", ", parties)}." + (a.LignesExistantes > 0 ? $" La commande a déjà {Pluriel(a.LignesExistantes, "ligne", "lignes")}." : "");
+    }
+
+    private static string Pluriel(int n, string un, string plusieurs) => $"{n:N0} {(n > 1 ? plusieurs : un)}";
+
+    // « ligne 4 (C), 5 (C)… » : 12 positions au plus
+    private static string Positions(IEnumerable<AnomalieImport> anomalies)
+    {
+        var liste = anomalies.Where(a => a.Ligne > 0).Select(a => a.Colonne > 0 ? $"{a.Ligne} ({FeuilleImport.Lettre(a.Colonne)})" : $"{a.Ligne}")
+            .Distinct().ToList();
+        if (liste.Count == 0) return "";
+        var debut = string.Join(", ", liste.Take(12));
+        return (liste.Count > 1 ? "lignes " : "ligne ") + debut + (liste.Count > 12 ? $"… ({liste.Count} en tout)" : "");
+    }
+
+    private string ClasseCellule((int Ligne, int Colonne) p) =>
+        cellules.TryGetValue(p, out var a) ? (a.Any(x => x.Bloquante) ? "cellule-bloquante" : "cellule-avertissement") : "";
+
+    private string? InfoCellule((int Ligne, int Colonne) p) =>
+        cellules.TryGetValue(p, out var a) ? string.Join("\n", a.Select(x => x.Message)) : null;
+
+    private string ClasseLigne(int i)
+    {
+        if (Modele is not { } m) return "";
+        if (lignesBloquees.Contains(i)) return "ligne-bloquante";
+        return i == m.LigneTitres ? "ligne-titres" : i < m.PremiereLigne ? "ligne-hors-donnees" : "";
+    }
+
+    private string ClasseColonne(int k)
+    {
+        if (Modele is not { } m) return "";
+        if (m.Type == TypeImport.Planches && k >= m.PlancheColonneDe && k <= m.PlancheColonneA) return "colonne-planche";
+        return ModelesImportRegles.Colonnes.Any(c => c.Lire(m.Colonnes) == k) ? "colonne-utilisee" : "";
+    }
+
+    // Données du modèle lues dans la colonne (bulle de l'en-tête)
+    private string? TitreColonne(int k)
+    {
+        if (Modele is not { } m) return null;
+        var noms = ModelesImportRegles.Colonnes.Where(c => c.Lire(m.Colonnes) == k).Select(c => FenetreModeleImport.Libelle(c.Nom)).ToList();
+        if (m.Type == TypeImport.Planches && k >= m.PlancheColonneDe && k <= m.PlancheColonneA) noms.Add("Planche");
+        return noms.Count == 0 ? null : string.Join(", ", noms);
+    }
+}
