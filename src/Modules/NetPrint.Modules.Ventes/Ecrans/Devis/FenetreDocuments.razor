@@ -53,7 +53,7 @@
                                         @if (documents.PeutSupprimer)
                                         {
                                             <button class="bouton-icone bouton-danger-discret" title="Supprimer ce document"
-                                                    @onclick="() => SupprimerAsync(d)">🗑</button>
+                                                    @onclick="() => SupprimerAsync(d)" disabled="@enCours">🗑</button>
                                         }
                                     </td>
                                 </tr>
@@ -80,15 +80,15 @@
             }
         </div>
         <div class="pied-fenetre">
-            <button class="bouton-principal" @onclick="FermerAsync">Fermer</button>
+            <button class="bouton-principal" @onclick="FermerAsync" disabled="@enCours">Fermer</button>
         </div>
     </div>
 </div>
 
 @code {
     [Parameter, EditorRequired] public CleDevis Cle { get; set; } = default!;
-    // Nombre de documents du devis à la fermeture (colonne « Docs » de la liste)
-    [Parameter] public EventCallback<int> OnFermer { get; set; }
+    // Nombre de documents du devis à la fermeture (colonne « Docs » de la liste) ; null = liste non lue (compteur inchangé)
+    [Parameter] public EventCallback<int?> OnFermer { get; set; }
 
     private ElementReference fenetre;
     private DocumentsDevis? documents;
@@ -126,6 +126,7 @@
     // Fichiers choisis ou déposés : enregistrés un par un ; un fichier trop gros est signalé et ignoré
     private async Task AjouterAsync(InputFileChangeEventArgs e)
     {
+        if (enCours) return;   // pendant une suppression (ou sa confirmation)
         enCours = true;
         try
         {
@@ -162,11 +163,15 @@
         }
     }
 
+    // « En cours » dès la confirmation : pas de second lancement ni de fermeture pendant la suppression
     private async Task SupprimerAsync(DocumentDevis d)
     {
-        if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression du fichier « {d.Nom} » ?", "Documents", "Supprimer")) return;
+        if (enCours) return;
+        enCours = true;
         try
         {
+            if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression du fichier « {d.Nom} » ?", "Documents", "Supprimer")) return;
+            StateHasChanged();
             await Complements.SupprimerDocumentAsync(Cle, d.Id);
             liste.Remove(d);
         }
@@ -178,9 +183,13 @@
         {
             Notifications.Erreur($"Suppression impossible : {ex.Message}");
         }
+        finally
+        {
+            enCours = false;
+        }
     }
 
-    private Task FermerAsync() => enCours ? Task.CompletedTask : OnFermer.InvokeAsync(liste.Count);
+    private Task FermerAsync() => enCours ? Task.CompletedTask : OnFermer.InvokeAsync(documents is null ? null : liste.Count);
 
     private async Task Clavier(KeyboardEventArgs e)
     {

@@ -586,6 +586,7 @@ else if (complement is not null)
 
     private async Task RechercherAsync()
     {
+        if (chargement) return;
         chargement = true;
         try
         {
@@ -697,11 +698,11 @@ else if (complement is not null)
     }
 
     // Documents : le compteur de la colonne Docs suit (documents rattachés au n° de devis)
-    private void FermerDocuments(int nombre)
+    private void FermerDocuments(int? nombre)
     {
         var numero = complement?.Cle.Numero;
         complement = null;
-        if (numero is not null) MettreAJourLignes(numero.Value, l => l with { NbDocuments = nombre });
+        if (numero is not null && nombre is { } n) MettreAJourLignes(numero.Value, l => l with { NbDocuments = n });
     }
 
     private void MettreAJourLignes(int numero, Func<LigneListeDevis, LigneListeDevis> modifier)

@@ -48,7 +48,7 @@
             }
         </div>
         <div class="pied-fenetre">
-            <button type="button" @onclick="AnnulerAsync">Annuler</button>
+            <button type="button" @onclick="AnnulerAsync" disabled="@enCours">Annuler</button>
             <button type="button" class="bouton-principal" @onclick="EnregistrerAsync" disabled="@(tags is null || enCours)">Enregistrer</button>
         </div>
     </div>
@@ -95,6 +95,7 @@
     // Le nouveau tag est créé tout de suite dans la liste commune (comme le WinDev) et allumé pour ce devis
     private async Task CreerAsync()
     {
+        if (enCours) return;   // Entrée pendant une création (un tag vide est refusé par le service, avec son message)
         erreur = null;
         enCours = true;
         try
@@ -121,6 +122,7 @@
 
     private async Task EnregistrerAsync()
     {
+        if (tags is null || enCours) return;
         enCours = true;
         try
         {
@@ -142,7 +144,7 @@
         }
     }
 
-    private Task AnnulerAsync() => OnFermer.InvokeAsync();
+    private Task AnnulerAsync() => enCours ? Task.CompletedTask : OnFermer.InvokeAsync();   // pas pendant l'écriture
 
     private async Task Clavier(KeyboardEventArgs e)
     {

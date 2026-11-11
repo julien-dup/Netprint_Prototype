@@ -204,12 +204,14 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
                     rd.Nombre(13), rd.Nombre(14), rd.Entier(15), rd.Entier(16), rd.Texte(17), rd.Texte(18), rd.Entier(19));
         if (entete is null) return null;
 
-        // 2. Perte de fin de bobine (AA0002.TPPERB) : type de produit + catégorie, à défaut catégorie à blanc
+        // 2. Perte de fin de bobine (AA0002.TPPERB) : type de produit + catégorie si > 0, sinon catégorie à blanc si > 0
+        // (FEN_DetailDevis) ; dans cet ordre : un UNION ALL sans ORDER BY ne garantit pas l'ordre des lignes
         decimal perteBobine = 0;
         await using (var cmd = Commande(cnx, $"""
-            SELECT TPPERB FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ?
+            SELECT TPPERB, 1 AS ORDRE FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ?
             UNION ALL
-            SELECT TPPERB FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ' '
+            SELECT TPPERB, 2 AS ORDRE FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ' '
+            ORDER BY ORDRE
             """, societe, entete.Ttypdt, entete.Decat, societe, entete.Ttypdt))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct))

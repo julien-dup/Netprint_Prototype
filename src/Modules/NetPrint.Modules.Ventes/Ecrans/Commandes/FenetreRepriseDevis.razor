@@ -86,7 +86,7 @@
         <div class="pied-fenetre">
             @if (choisi is not null)
             {
-                <button type="button" @onclick="() => choisi = null">← Autre devis</button>
+                <button type="button" @onclick="() => choisi = null" disabled="@enCours">← Autre devis</button>
             }
             <span class="espace"></span>
             <button type="button" @onclick="Annuler">Annuler</button>
@@ -104,15 +104,17 @@
     private DevisAReprendre? choisi;
     private IReadOnlyList<AdresseDevis> adresses = [];
     private bool enCours;
+    private bool annulee;   // Annuler pendant une lecture : la ligne préparée ensuite n'est pas ouverte
 
     private async Task ChercherAsync()
     {
         if (enCours) return;
-        if (string.IsNullOrWhiteSpace(recherche)
-            && !await Dialogues.ConfirmerAsync("Afficher tous les devis chiffrés du client ?", "Recherche sans critère", "Afficher")) return;
-        enCours = true;
+        enCours = true;   // dès la confirmation de la recherche sans critère : pas de second lancement
         try
         {
+            if (string.IsNullOrWhiteSpace(recherche)
+                && !await Dialogues.ConfirmerAsync("Afficher tous les devis chiffrés du client ?", "Recherche sans critère", "Afficher")) return;
+            StateHasChanged();
             devis = await Lignes.DevisAReprendreAsync(Commande, recherche);
         }
         catch (Exception ex)
@@ -157,7 +159,7 @@
         try
         {
             var ligne = await Lignes.NouvelleDepuisDevisAsync(Commande, d.Devis, adresse);
-            await OnFermer.InvokeAsync(ligne);
+            if (!annulee) await OnFermer.InvokeAsync(ligne);
         }
         catch (RegleMetierException ex)
         {
@@ -178,5 +180,10 @@
         : a.Vide ? "Siège du client"
         : string.Join(" · ", new[] { a.RaisonSociale, a.Rue1, $"{a.CodePostal} {a.Ville}".Trim() }.Where(x => x != ""));
 
-    private Task Annuler() => OnFermer.InvokeAsync(null);
+    // Toujours possible : la fenêtre n'écrit rien (la ligne préparée est enregistrée par la fenêtre de ligne)
+    private Task Annuler()
+    {
+        annulee = true;
+        return OnFermer.InvokeAsync(null);
+    }
 }
