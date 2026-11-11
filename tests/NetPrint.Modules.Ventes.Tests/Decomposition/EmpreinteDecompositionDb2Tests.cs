@@ -9,7 +9,7 @@ public class EmpreinteDecompositionDb2Tests
     [FactDb2]
     public async Task L_empreinte_est_stable_et_differe_de_celle_de_la_saisie()
     {
-        var enregistrement = new EnregistrementDevisDb2(BaseDeTest.Configuration);
+        var enregistrement = new EnregistrementDevisDb2(BaseDeTest.Configuration, Microsoft.Extensions.Logging.Abstractions.NullLogger<EnregistrementDevisDb2>.Instance);
         var db = new DecompositionDevisDb2(BaseDeTest.Configuration, enregistrement);
         foreach (var cle in ChargementDevisDb2Tests.DevisRecents(3))
         {

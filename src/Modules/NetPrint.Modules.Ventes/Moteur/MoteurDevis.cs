@@ -435,19 +435,10 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
 
         // Majoration selon les conditions de règlement
         dev.TauxFraisCR = 0.0M;
-        if (dev.tiers?.Reglement != null)
-        {
-            switch (dev.tiers.Reglement.NombreDeJours)
-            {
-                case 120: dev.TauxFraisCR = param.MajorationCR120; break;
-                case 90: dev.TauxFraisCR = param.MajorationCR90; break;
-                case 60: dev.TauxFraisCR = param.MajorationCR60; break;
-                case 45: dev.TauxFraisCR = param.MajorationCR60; break;
-                case 30:
-                    if (dev.tiers.Reglement.JourEcheance is 31 or 15) dev.TauxFraisCR = param.MajorationCR60;
-                    break;
-            }
-        }
+        // CORRECTION : 120 jours ou plus, comme DEV100 (Devis2017 ne majorait qu'à 120 jours exactement)
+        if (dev.tiers?.Reglement is { } r)
+            dev.TauxFraisCR = CalculDev100.MajorationReglement(r.NombreDeJours, r.JourEcheance,
+                param.MajorationCR60, param.MajorationCR90, param.MajorationCR120);
 
         if (param.MethodeCoefficient == "B") ValoriseMethodeB(dev, param);
         else ValoriseMethodeA(dev, param);

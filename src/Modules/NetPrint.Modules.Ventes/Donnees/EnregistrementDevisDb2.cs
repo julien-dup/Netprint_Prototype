@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Socle.Donnees;
 using CleDevis = NetPrint.Modules.Ventes.Contrats.CleDevis;
@@ -159,7 +160,7 @@ internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureEl
 
 internal enum IssueEnregistrement { Enregistre, ModifieAilleurs, VerrouPerdu, LigneIntrouvable }
 
-internal sealed class EnregistrementDevisDb2(IConfiguration config)
+internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<EnregistrementDevisDb2> journal)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -267,8 +268,9 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
 
     // SHA-256 des colonnes que l'enregistrement lit ou écrit, dans un ordre stable (une colonne de D5000F, D60001 ou D60002
     // écrite par AppliquerAsync doit y figurer : sinon une modification faite ailleurs entre-temps serait écrasée sans
-    // message). Non couverts : couleurs (D60003), outils (D6001C), étapes (D60001P, D60001R), réécrits pour une copie ou
-    // un changement de machine
+    // message). Couleurs (D60003), outils (D6001C) et étapes (D60001P, D60001R), réécrits pour une copie, un changement de
+    // machine ou de rubriques, y sont aussi (revue du 09/11) : toutes leurs colonnes, car les étapes sont supprimées puis
+    // recréées (une zone écrite ailleurs serait perdue) ; triées sur leur clé unique DDS, donc dans un ordre stable
     internal async Task<string> EmpreinteAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, CleDevis cle, CancellationToken ct)
     {
         var b = Bib;
@@ -288,6 +290,10 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
                      // Lot S5d : coefficients prix et marges par poste
                      ($"SELECT DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6, DPCOE7, DPCOE8, DPCOE9, DPCO10 FROM {b}.D50009 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?", version),
                      ($"SELECT DCREF, DCCOF1, DCCOF2 FROM {b}.D50003 WHERE {CleDevisSql} ORDER BY DCREF", cleDevis),
+                     ($"SELECT * FROM {b}.D60003 WHERE {CleDevisSql} ORDER BY RELMT", cleDevis),
+                     ($"SELECT * FROM {b}.D6001C WHERE {CleDevisSql} ORDER BY RELMT", cleDevis),
+                     ($"SELECT * FROM {b}.D60001P WHERE {CleDevisSql} ORDER BY RELMT, DPORD", cleDevis),
+                     ($"SELECT * FROM {b}.D60001R WHERE {CleDevisSql} ORDER BY RELMT, DPORD, DDRUBF", cleDevis),
                  })
         {
             await using var cmd = Commande(cnx, tx, sql, parametres);
@@ -335,14 +341,18 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config)
 
         // 5. Saisie terminée : libération du verrou (hors transaction, PRTLCK n'est pas forcément journalisé). Le devis est
         // enregistré : une erreur ici ne doit pas le faire croire perdu. Le verrou resté en place est repris par le même
-        // profil à sa prochaine saisie.
+        // profil à sa prochaine saisie. L'erreur est gardée dans les journaux techniques.
         try
         {
             await using var cmd = Commande(cnx, null, $"DELETE FROM {b}.PRTLCK WHERE PLFIC = ? AND PLCLE = ? AND PLPROF = ?",
                 FichierVerrou, CleVerrou(societe, cle), profil.Trim().ToUpperInvariant());
             await cmd.ExecuteNonQueryAsync(ct);
         }
-        catch (OdbcException) { }
+        catch (OdbcException ex)
+        {
+            journal.LogWarning(ex, "Devis {Cle} enregistré, mais verrou PRTLCK non libéré (profil {Profil})",
+                CleVerrou(societe, cle), profil.Trim().ToUpperInvariant());
+        }
         return IssueEnregistrement.Enregistre;
     }
 

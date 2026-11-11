@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Socle.Donnees;
 using CleDevis = NetPrint.Modules.Ventes.Contrats.CleDevis;
 
@@ -47,7 +48,7 @@ internal enum TypeCreation { Version, Hypothese, Copie, Renouvellement }
 // Dossier de commande d'un devis (AB001 : RDOSS, CCDCLE, CCMODL), pour le renouvellement
 internal sealed record DossierCommande(int Dossier, string Cle, int Modele);
 
-internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevisDb2 enregistrement)
+internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevisDb2 enregistrement, ILogger<CreationDevisDb2> journal)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -160,14 +161,18 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
 
     // Compteur de devis du prospect (AX00F.DNBDEV), après la validation du devis : une erreur ici (enregistrement AX00F
     // tenu par un autre poste…) ne doit pas faire croire que le devis n'est pas créé, ni pousser à le recréer.
-    // Le compteur reste alors en retard d'une unité.
+    // Le compteur reste alors en retard d'une unité ; l'erreur est gardée dans les journaux techniques.
     private async Task CompterDevisProspectAsync(OdbcConnection cnx, int societe, int prospect, CancellationToken ct)
     {
         try
         {
             await ExecuterAsync(cnx, null, $"UPDATE {Bib}.AX00F SET DNBDEV = DNBDEV + 1 WHERE RSOC = ? AND RPROSP = ?", ct, societe, prospect);
         }
-        catch (OdbcException) { }
+        catch (OdbcException ex)
+        {
+            journal.LogWarning(ex, "Devis créé, mais compteur de devis AX00F.DNBDEV du prospect {Prospect} (société {Societe}) non incrémenté",
+                prospect, societe);
+        }
     }
 
     // Lot S5a : nouveau devis (SPCRED, puis SPSOR) : n° de AA00082 (version 0, hypothèse 1), D5000F avec les valeurs de
@@ -186,7 +191,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         };
         var categorie = Convert.ToString(entete.GetValueOrDefault("DECAT"))?.Trim() is { Length: > 0 } c ? c : " ";
         foreach (var t in Tables) await ColonnesAsync(cnx, t, ct);      // avant la transaction (commande hors transaction refusée)
-        var transaction = journalisees ??= await TablesJournaliseesAsync(cnx, ct);
+        var transaction = journalisees ?? await TablesJournaliseesAsync(cnx, ct);
         using var tx = transaction ? cnx.BeginTransaction(IsolationLevel.ReadCommitted) : null;
         var cleReservee = false;
         try
@@ -309,7 +314,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         var colonnesTables = new Dictionary<string, IReadOnlyList<string>>();
         foreach (var t in Tables) colonnesTables[t] = await ColonnesAsync(cnx, t, ct);
 
-        var transaction = journalisees ??= await TablesJournaliseesAsync(cnx, ct);
+        var transaction = journalisees ?? await TablesJournaliseesAsync(cnx, ct);
         using var tx = transaction ? cnx.BeginTransaction(IsolationLevel.ReadCommitted) : null;
         var cleReservee = false;
         try
@@ -438,7 +443,13 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                     $"DELETE FROM {Bib}.{table} WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ?{(parHypothese ? " AND RHYPO = ?" : "")}",
                     CancellationToken.None, valeurs);
             }
-            catch (OdbcException) { /* on poursuit le nettoyage des autres tables */ }
+            catch (Exception ex) when (ex is OdbcException or InvalidOperationException)
+            {
+                // On poursuit le nettoyage des autres tables (D5000F en dernier) ; les lignes restées dans celle-ci sont à
+                // supprimer à la main
+                journal.LogError(ex, "Nettoyage du devis {TypeCout} {Numero}/{Version}/{Hypothese} (société {Societe}) incomplet : table {Table}",
+                    cle.TypeCout, cle.Numero, cle.Version, cle.Hypothese, societe, table);
+            }
         }
     }
 
@@ -484,11 +495,15 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
                 SELECT COUNT(*) FROM TABLE(QSYS2.OBJECT_STATISTICS(?, '*FILE')) o
                 WHERE o.OBJNAME IN ({parametres}) AND o.JOURNALED = 'YES'
                 """, [Bib.ToUpperInvariant(), .. Tables]);
-            return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == Tables.Length;
+            // Gardée seulement si elle a pu être lue : une erreur passagère ne prive pas les créations suivantes de transaction
+            journalisees = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == Tables.Length;
+            return journalisees.Value;
         }
-        catch (OdbcException)
+        catch (OdbcException ex)
         {
-            return false;   // journalisation inconnue : écriture sans transaction, avec nettoyage en cas d'échec
+            // Journalisation inconnue : écriture sans transaction, avec nettoyage en cas d'échec
+            journal.LogWarning(ex, "Journalisation des tables du devis illisible : écriture sans transaction");
+            return false;
         }
     }
 
