@@ -200,24 +200,47 @@
     {
         sorte = ev.Value as string ?? string.Empty;
         sousSorte = SousSortesDeLaSorte.Count() == 1 ? SousSortesDeLaSorte.First().code : string.Empty;
-        papiers = null;
+        AbandonnerLecture();
         if (sousSorte != "") await ChargerAsync();
     }
 
     private async Task ChangerSousSorteAsync(ChangeEventArgs ev)
     {
         sousSorte = ev.Value as string ?? string.Empty;
-        papiers = null;
+        AbandonnerLecture();
         if (sorte != "") await ChargerAsync();
     }
 
+    // Sorte ou sous-sorte changée : la lecture en cours (de l'ancienne) ne sera pas affichée
+    private void AbandonnerLecture()
+    {
+        lecture++;
+        papiers = null;
+        chargement = false;
+    }
+
+    // Seule la dernière lecture compte : changer deux fois de sorte ou de sous-sorte ne laisse pas une réponse tardive
+    // remplacer la liste de la sous-sorte affichée
+    private int lecture;
+
     private async Task ChargerAsync()
     {
+        var demande = ++lecture;
         chargement = true;
         erreur = null;
-        try { papiers = await LirePapiers(sorte, sousSorte); }
-        catch (Exception ex) { erreur = $"Lecture du fichier papier impossible : {ex.Message}"; }
-        finally { chargement = false; }
+        try
+        {
+            var lus = await LirePapiers(sorte, sousSorte);
+            if (demande == lecture) papiers = lus;
+        }
+        catch (Exception ex)
+        {
+            if (demande == lecture) erreur = $"Lecture du fichier papier impossible : {ex.Message}";
+        }
+        finally
+        {
+            if (demande == lecture) chargement = false;
+        }
     }
 
     private async Task ChoisirAsync(ChoixPapier choix)

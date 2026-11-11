@@ -87,6 +87,10 @@
                         <button type="button" @onclick="EffacerCriteres">Effacer</button>
                         <button type="button" @onclick="FermerRecherche">Fermer</button>
                     </form>
+                    @if (erreurRecherche is not null)
+                    {
+                        <p class="erreur" role="alert">⚠ @erreurRecherche</p>
+                    }
                     @if (recherche)
                     {
                         <p class="aide">Recherche…</p>
@@ -153,6 +157,7 @@
     private decimal? rLargeur, rHauteur, rTroisieme;
     private List<ArticleFrais>? articles;
     private bool recherche;
+    private string? erreurRecherche;   // dans le cadre de la recherche : ne touche pas au message de la validation
 
     private ElementReference fenetre;
     private List<LigneFrais> lignes = [];
@@ -242,14 +247,16 @@
     {
         ligneRecherche = null;
         articles = null;
+        erreurRecherche = null;
     }
 
     private async Task RechercherAsync()
     {
         if (RechercherArticles is null || recherche) return;
         recherche = true;
+        erreurRecherche = null;
         try { articles = await RechercherArticles(Criteres()); }
-        catch (Exception ex) { erreur = $"Recherche des articles impossible : {ex.Message}"; articles = null; }
+        catch (Exception ex) { erreurRecherche = $"Recherche des articles impossible : {ex.Message}"; articles = null; }
         finally { recherche = false; }
     }
 

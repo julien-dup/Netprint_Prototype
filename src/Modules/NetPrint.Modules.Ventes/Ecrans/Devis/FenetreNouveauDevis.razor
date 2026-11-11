@@ -103,7 +103,7 @@
 @code {
     [Parameter] public EventCallback OnFermer { get; set; }
 
-    [Inject] private SaisieDevisService Saisie { get; set; } = default!;
+    [Inject] private ISaisieDevis Saisie { get; set; } = default!;
 
     private string origine = "V";
     private int? modele;

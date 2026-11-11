@@ -870,7 +870,7 @@
         _ => $"Saisie du devis {Cle.Libelle}",
     };
 
-    [Inject] private SaisieDevisService Saisie { get; set; } = default!;
+    [Inject] private ISaisieDevis Saisie { get; set; } = default!;
 
     // Route /ventes/devis/nouveau : TypeCout absent de la route (null) ; création : clé provisoire de la session
     private CleDevis Cle => s is { Mode: ModeSaisie.Creation } ? s.Cle : new(Numero, Version, Hypothese, (TypeCout ?? "C").ToUpperInvariant());
@@ -897,7 +897,13 @@
         erreur = null;
         try
         {
-            if (s is not null) await Saisie.LibererAsync(s);   // changement de devis sans quitter la page
+            // Changement de devis sans quitter la page : l'ancienne session (verrou rendu) n'est plus utilisable
+            if (s is not null)
+            {
+                var precedente = s;
+                s = null;
+                await Saisie.LibererAsync(precedente);
+            }
             s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande);
             element = s?.Elements.FirstOrDefault();
             // Lot S5b : prix du jour, messages de la création depuis un modèle
@@ -1468,11 +1474,17 @@
 
     private async Task RetourAsync()
     {
-        if (s is { EstEnregistre: false, Mode: not ModeSaisie.Modifier } &&
+        // Modification et réactualisation enregistrent le devis lui-même ; les autres modes en créent un
+        if (s is { EstEnregistre: false } && !ModificationEnPlace &&
             !await Dialogues.ConfirmerAsync("Le devis n'a pas été créé. Quitter sans le créer ?", "Saisie du devis", "Quitter")) return;
-        if (s is { NombreModifications: > 0, EstEnregistre: false, Mode: ModeSaisie.Modifier } &&
+        if (s is { NombreModifications: > 0, EstEnregistre: false } && ModificationEnPlace &&
             !await Dialogues.ConfirmerAsync("Les modifications ne sont pas enregistrées. Quitter la saisie ?", "Saisie du devis", "Quitter")) return;
-        if (s is not null) await Saisie.LibererAsync(s);
+        if (s is not null)
+        {
+            // Base indisponible : on quitte quand même, le verrou est repris à la prochaine ouverture par le même profil
+            try { await Saisie.LibererAsync(s); }
+            catch (Exception ex) { Notifications.Erreur($"Verrou du devis non libéré : {ex.Message}"); }
+        }
         Navigation.NavigateTo(Creation ? "ventes/devis" : $"ventes/devis/{Numero}/{Version}/{Hypothese}/{TypeCout}");
     }
 
