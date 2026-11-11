@@ -14,7 +14,7 @@ namespace NetPrint.Modules.Ventes.Services;
 internal sealed class SaisieDevisService(
     ChargementDevisDb2 chargement, ReferentielsDevis referentiels,
     ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation, EnregistrementDevisDb2 enregistrement,
-    CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes)
+    CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes) : ISaisieDevis
 {
     // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; InvalidOperationException (message à
     // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,

@@ -1,0 +1,36 @@
+using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Moteur;
+using NetPrint.Modules.Ventes.Moteur.Modele;
+
+namespace NetPrint.Modules.Ventes.Services;
+
+// =====================================================================
+// Saisie d'un devis vue par ses écrans (PageSaisieDevis, FenetreNouveauDevis) : ouverture d'une session (verrou PRTLCK),
+// lectures pour les fenêtres de la saisie, enregistrement et libération. Le calcul et les valeurs d'origine sont dans la
+// session elle-même (SessionSaisieDevis). Mise en interface pour tester les écrans sans base (tests bUnit) ; interne comme la
+// session, qui n'est pas un type du contrat du module.
+// =====================================================================
+internal interface ISaisieDevis
+{
+    // null si le devis n'existe pas ou n'est pas accessible ; InvalidOperationException (message à afficher) si la saisie
+    // est impossible (nouvelle version, hypothèse, renouvellement…)
+    Task<SessionSaisieDevis?> OuvrirAsync(CleDevis cle, ModeSaisie mode = ModeSaisie.Modifier, DestinationCopie? destination = null,
+        CancellationToken ct = default);
+
+    // Écran 0 d'un nouveau devis (lot S5a) : erreurs bloquantes et avertissements, puis ouverture de la saisie
+    Task<(IReadOnlyList<string> Erreurs, IReadOnlyList<string> Avertissements)> ControlerCreationAsync(DemandeCreation d,
+        CancellationToken ct = default);
+    Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default);
+
+    Task ChangerEtudeAsync(SessionSaisieDevis s, int etude);
+    Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte);
+    Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s);
+    Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres);
+    Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes);
+
+    // null si enregistré, sinon le message à afficher
+    Task<string?> EnregistrerAsync(SessionSaisieDevis s, CancellationToken ct = default);
+    Task<IReadOnlyList<ResultatHypotheseAuto>> CreerHypothesesAutoAsync(CleDevis source, IReadOnlyList<HypotheseAuto> hypotheses,
+        bool recalculCadences = false, CancellationToken ct = default);
+    Task LibererAsync(SessionSaisieDevis s);
+}

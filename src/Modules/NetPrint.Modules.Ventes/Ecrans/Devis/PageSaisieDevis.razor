@@ -870,7 +870,7 @@
         _ => $"Saisie du devis {Cle.Libelle}",
     };
 
-    [Inject] private SaisieDevisService Saisie { get; set; } = default!;
+    [Inject] private ISaisieDevis Saisie { get; set; } = default!;
 
     // Route /ventes/devis/nouveau : TypeCout absent de la route (null) ; création : clé provisoire de la session
     private CleDevis Cle => s is { Mode: ModeSaisie.Creation } ? s.Cle : new(Numero, Version, Hypothese, (TypeCout ?? "C").ToUpperInvariant());
