@@ -336,6 +336,31 @@ public class ImportCommandeTests
         Assert.Equal("D2", Assert.Single(r.Lignes).Ligne.Article);
     }
 
+    // Cas VYNEX (société 11) : chaque campagne recrée les articles sous la même référence imprimée ; le WinDev a retenu
+    // l'article actif le plus récent
+    [Fact]
+    public void Reference_portee_par_plusieurs_articles_du_client_le_plus_recent_non_remplace()
+    {
+        var referentiel = Referentiel();
+        var articles = new Dictionary<string, IReadOnlyList<M.ArticleImport>>(referentiel.Articles)
+        {
+            ["178075_816724"] = [Art("029284", "178075_816724"), Art("031595", "178075_816724"),
+                Art("032999", "178075_816724", a => a with { Remplacement = "O" })],
+            ["178087_816725"] = [Art("031139", "178087_816725", a => a with { Remplacement = "O" }), Art("030945", "178087_816725")],
+            // l'article du client, même remplacé, passe avant l'article actif d'un autre client
+            ["REF-AUTRE"] = [Art("R1", "REF-AUTRE", a => a with { Remplacement = "O" }), Art("R2", "REF-AUTRE", a => a with { CompteClient = 999 })],
+            // codes non cadrés : 10000 est plus récent que 9999
+            ["REF-LONG"] = [Art("9999", "REF-LONG"), Art("10000", "REF-LONG")],
+        };
+        var r = Generer(FichierDetail(("178075_816724", 1000, 10m, "A", 20), ("178087_816725", 1000, 10m, "B", 20),
+                ("REF-AUTRE", 1000, 10m, "C", 20), ("REF-LONG", 1000, 10m, "D", 20)),
+            ModeleDetail(GenerationLignes.Appels), referentiel: referentiel with { Articles = articles });
+
+        Assert.Equal(["031595", "030945", "R1", "10000"], r.Lignes.Select(l => l.Ligne.Article));
+        Assert.Equal([4, 7], r.Anomalies.Where(a => a.Message == M.ReferenceMultiple && !a.Bloquante && a.Colonne == 3).Select(a => a.Ligne));
+        Assert.Contains(r.Anomalies, a => a.Ligne == 6 && !a.Bloquante && a.Message.Contains("remplacé"));
+    }
+
     [Fact]
     public void Cellules_illisibles_et_controles_des_lignes()
     {

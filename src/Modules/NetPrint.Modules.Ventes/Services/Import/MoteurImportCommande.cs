@@ -21,8 +21,8 @@ namespace NetPrint.Modules.Ventes.Services.Import;
 //     refusée sauf arrondi demandé (le WinDev refusait tout article dont AFRACC ≠ O, même sur un multiple) ;
 //   - montant de la ligne calculé (le WinDev écrivait 0, sauf en mode E) ; commission, maxi, norme, emplacement et
 //     textes de l'article complétés comme dans la saisie d'une ligne ;
-//   - une référence imprimée portée par plusieurs articles est refusée si aucun n'est au client de la commande, ou si
-//     plusieurs le sont (le WinDev prenait le premier venu).
+//   - une référence imprimée portée par plusieurs articles : le plus récent du client, non remplacé si possible (avec
+//     avertissement) ; refusée si aucun n'est au client (le WinDev prenait le premier rendu par la requête, sans tri).
 // =====================================================================
 internal static class MoteurImportCommande
 {
@@ -111,12 +111,15 @@ internal static class MoteurImportCommande
         // --- Article de chaque ligne du fichier (R4) ---
         var articles = new Dictionary<int, ArticleImport>();
         var colArticle = m.Colonnes.Article;
+        var choix = new Dictionary<string, (ArticleImport? Article, string? Refus, string? Avertissement)>(StringComparer.Ordinal);
         for (var i = m.PremiereLigne; i <= f.NombreLignes; i++)
         {
             var cle = CleArticle(f.Texte(i, colArticle), m);
             if (cle == "") continue;
-            var (article, refus) = ChoisirArticle(cle, m, r);
+            if (!choix.TryGetValue(cle, out var choisi)) choix[cle] = choisi = ChoisirArticle(cle, m, r);
+            var (article, refus, avertissement) = choisi;
             if (refus is not null) { Bloque(i, colArticle, refus); continue; }
+            if (avertissement is not null) Avertit(i, colArticle, avertissement);
             var refuse = false;
             foreach (var (bloquant, message) in ControlerArticle(article!, c))
             {
@@ -140,18 +143,32 @@ internal static class MoteurImportCommande
         return new(lignes, anomalies);
     }
 
-    // Référence imprimée : articles non clôturés de cette référence ; s'il y en a plusieurs, celui du client de la commande
-    internal static (ArticleImport? Article, string? Refus) ChoisirArticle(string cle, ModeleImport m, Referentiel r)
+    internal const string ReferenceMultiple =
+        "Référence imprimée portée par plusieurs articles du client : le plus récent (plus grand code) est retenu.";
+
+    internal static bool EstDuClient(ArticleLigne a, ContexteLigne c) => a.CompteGeneral == c.CompteGeneral && a.CompteClient == c.CompteClient;
+
+    // Référence imprimée : articles non clôturés de cette référence. S'il y en a plusieurs : ceux du client de la commande
+    // (refus s'il n'y en a aucun), sans les remplacés (AREMPL = O) s'il reste un article non remplacé, puis le plus récent
+    // (plus grand code, SPF010 n'a pas de date de création) avec un avertissement. C'est le choix constaté dans les commandes
+    // VYNEX importées par le WinDev (fichier « Etude Smic », commande 24729/9 en société 11 : 49 références sur 49), où
+    // chaque campagne recrée les articles sous la même référence.
+    internal static (ArticleImport? Article, string? Refus, string? Avertissement) ChoisirArticle(string cle, ModeleImport m, Referentiel r)
     {
         var candidats = r.Articles.GetValueOrDefault(cle) ?? [];
         if (candidats.Count == 0)
-            return (null, m.ReferenceImprimee ? $"Aucun article actif n'a la référence imprimée « {cle} »." : $"L'article « {cle} » n'existe pas.");
-        if (candidats.Count == 1) return (candidats[0], null);
-        var duClient = candidats.Where(a => a.Fiche.CompteGeneral == r.Contexte.CompteGeneral && a.Fiche.CompteClient == r.Contexte.CompteClient).ToList();
-        return duClient.Count == 1
-            ? (duClient[0], null)
-            : (null, $"La référence imprimée « {cle} » est portée par plusieurs articles ({string.Join(", ", (duClient.Count > 1 ? duClient : candidats).Select(a => a.Code))}) : "
-                     + "importez par code article ou rendez la référence unique.");
+            return (null, m.ReferenceImprimee ? $"Aucun article actif n'a la référence imprimée « {cle} »." : $"L'article « {cle} » n'existe pas.", null);
+        if (candidats.Count == 1) return (candidats[0], null, null);
+        var duClient = candidats.Where(a => EstDuClient(a.Fiche, r.Contexte)).ToList();
+        if (duClient.Count == 0)
+            return (null, $"La référence imprimée « {cle} » est portée par plusieurs articles ({string.Join(", ", candidats.Select(a => a.Code))}), "
+                          + "aucun au client de la commande : importez par code article ou rendez la référence unique.", null);
+        var nonRemplaces = duClient.Where(a => a.Fiche.Remplacement != "O").ToList();
+        var choix = nonRemplaces.Count > 0 ? nonRemplaces : duClient;
+        if (choix.Count == 1) return (choix[0], null, null);
+        // Codes numériques cadrés ou non : la longueur d'abord (« 10000 » est plus récent que « 9999 »)
+        var retenu = choix.OrderBy(a => a.Code.Length).ThenBy(a => a.Code, StringComparer.Ordinal).ThenBy(a => a.Indice, StringComparer.Ordinal).Last();
+        return (retenu, null, ReferenceMultiple);
     }
 
     // Contrôles de CTL520 propres à l'article (bloquant, message)
@@ -167,7 +184,7 @@ internal static class MoteurImportCommande
         if (f.Nomenclature) yield return (true, $"L'article {a.Code} a une nomenclature : il se saisit ligne par ligne.");
         if (f.SaisieEnUc) yield return (true, $"L'article {a.Code} se commande en UC : l'expression des quantités en UC est incompatible avec l'import.");
         if (f.Remplacement == "O") yield return (false, MessagesLigne.ArticleRemplace + $" ({a.Code})");
-        if (f.Type == "2" && c.TypeFacturation is "2" or "3" && (f.CompteGeneral != c.CompteGeneral || f.CompteClient != c.CompteClient))
+        if (f.Type == "2" && c.TypeFacturation is "2" or "3" && !EstDuClient(f, c))
             yield return (false, MessagesLigne.ArticleAutreClient + $" ({a.Code})");
     }
 
