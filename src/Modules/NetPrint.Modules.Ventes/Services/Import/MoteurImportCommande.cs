@@ -21,8 +21,8 @@ namespace NetPrint.Modules.Ventes.Services.Import;
 //     refusée sauf arrondi demandé (le WinDev refusait tout article dont AFRACC ≠ O, même sur un multiple) ;
 //   - montant de la ligne calculé (le WinDev écrivait 0, sauf en mode E) ; commission, maxi, norme, emplacement et
 //     textes de l'article complétés comme dans la saisie d'une ligne ;
-//   - une référence imprimée portée par plusieurs articles : le plus récent du client, non remplacé si possible (avec
-//     avertissement) ; refusée si aucun n'est au client (le WinDev prenait le premier rendu par la requête, sans tri).
+//   - une référence imprimée portée par plusieurs articles : un non remplacé (AREMPL = N) en priorité, puis le plus grand
+//     code, avec avertissement (le WinDev prenait le premier rendu par la requête, sans tri).
 // =====================================================================
 internal static class MoteurImportCommande
 {
@@ -144,27 +144,25 @@ internal static class MoteurImportCommande
     }
 
     internal const string ReferenceMultiple =
-        "Référence imprimée portée par plusieurs articles du client : le plus récent (plus grand code) est retenu.";
+        "Référence imprimée portée par plusieurs articles : le plus grand code est retenu.";
 
     internal static bool EstDuClient(ArticleLigne a, ContexteLigne c) => a.CompteGeneral == c.CompteGeneral && a.CompteClient == c.CompteClient;
 
-    // Référence imprimée : articles non clôturés de cette référence. S'il y en a plusieurs : ceux du client de la commande
-    // (refus s'il n'y en a aucun), sans les remplacés (AREMPL = O) s'il reste un article non remplacé, puis le plus récent
-    // (plus grand code, SPF010 n'a pas de date de création) avec un avertissement. C'est le choix constaté dans les commandes
-    // VYNEX importées par le WinDev (fichier « Etude Smic », commande 24729/9 en société 11 : 49 références sur 49), où
-    // chaque campagne recrée les articles sous la même référence.
+    // Référence imprimée : articles non clôturés de cette référence. S'il y en a plusieurs (règle de David, 12/11) : en
+    // priorité les non remplacés (AREMPL = N), puis, s'il en reste plusieurs, le plus grand code (SPF010 n'a pas de date
+    // de création), avec un avertissement ; à égalité de statut, ceux du client de la commande passent devant. C'est le
+    // choix constaté dans les commandes VYNEX importées par le WinDev (fichier « Etude Smic », commande 24729/9 en
+    // société 11 : 49 références sur 49), où chaque campagne recrée les articles sous la même référence.
     internal static (ArticleImport? Article, string? Refus, string? Avertissement) ChoisirArticle(string cle, ModeleImport m, Referentiel r)
     {
         var candidats = r.Articles.GetValueOrDefault(cle) ?? [];
         if (candidats.Count == 0)
             return (null, m.ReferenceImprimee ? $"Aucun article actif n'a la référence imprimée « {cle} »." : $"L'article « {cle} » n'existe pas.", null);
         if (candidats.Count == 1) return (candidats[0], null, null);
-        var duClient = candidats.Where(a => EstDuClient(a.Fiche, r.Contexte)).ToList();
-        if (duClient.Count == 0)
-            return (null, $"La référence imprimée « {cle} » est portée par plusieurs articles ({string.Join(", ", candidats.Select(a => a.Code))}), "
-                          + "aucun au client de la commande : importez par code article ou rendez la référence unique.", null);
-        var nonRemplaces = duClient.Where(a => a.Fiche.Remplacement != "O").ToList();
-        var choix = nonRemplaces.Count > 0 ? nonRemplaces : duClient;
+        var nonRemplaces = candidats.Where(a => a.Fiche.Remplacement == "N").ToList();
+        var choix = nonRemplaces.Count > 0 ? nonRemplaces : [.. candidats];
+        var duClient = choix.Where(a => EstDuClient(a.Fiche, r.Contexte)).ToList();
+        if (duClient.Count > 0) choix = duClient;
         if (choix.Count == 1) return (choix[0], null, null);
         // Codes numériques cadrés ou non : la longueur d'abord (« 10000 » est plus récent que « 9999 »)
         var retenu = choix.OrderBy(a => a.Code.Length).ThenBy(a => a.Code, StringComparer.Ordinal).ThenBy(a => a.Indice, StringComparer.Ordinal).Last();
