@@ -1,0 +1,271 @@
+@* =====================================================================
+   Modèle d'import de commandes Excel (ex-FEN_ValeursParDefaut du WinDev ImportCommande) : où lire l'article, la quantité,
+   la date… dans le fichier du client. Colonnes saisies en lettres Excel (A, B… AA) ou en numéros.
+   Enregistré en base (NEGIMPM), commun à tous les clients ou propre au client de la commande ; ou utilisé tel quel
+   pour cette fois (modèle repris d'un .ini, table pas encore créée).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services.Import
+@inject IImportCommande Import
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<div class="voile voile-dialogue" @onclick="Annuler">
+    <form class="fenetre fenetre-modele-import" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="EnregistrerAsync">
+        <div class="titre-fenetre">⚙ @(Modele is null ? "Nouveau modèle d'import" : $"Modèle d'import « {Modele.Nom} »")@(Modele is { Id: 0 } ? " (repris d'un .ini)" : "")</div>
+        <fieldset class="corps-fenetre" disabled="@enCours">
+            <div class="ligne-champs">
+                <label class="champ large"><span>Nom</span><input @bind="nom" maxlength="60" autofocus /></label>
+                <label class="champ"><span>Pour</span>
+                    <select @bind="Portee">
+                        <option value="commun">tous les clients</option>
+                        <option value="client">ce client seulement (@Client)</option>
+                    </select>
+                </label>
+            </div>
+            <div class="ligne-champs">
+                <label class="champ"><span>Type de fichier</span>
+                    <select @bind="type">
+                        <option value="@TypeImport.Detail">Détail : une ligne du fichier par ligne de commande</option>
+                        <option value="@TypeImport.Planches">Planches de sous-références</option>
+                    </select>
+                </label>
+                @if (type == TypeImport.Detail)
+                {
+                    <label class="champ"><span>Lignes créées</span>
+                        <select @bind="generation">
+                            @foreach (var g in Enum.GetValues<GenerationLignes>())
+                            {
+                                <option value="@g">@ModelesImportRegles.LibelleGeneration(g)</option>
+                            }
+                        </select>
+                    </label>
+                }
+            </div>
+            <div class="ligne-champs">
+                <label class="champ"><span>La colonne article contient</span>
+                    <select @bind="ColonneArticle">
+                        <option value="A">le code article</option>
+                        <option value="R">la référence imprimée</option>
+                    </select>
+                </label>
+                <label class="champ"><span>Ligne des titres</span><input class="num4" type="number" min="0" @bind="ligneTitres" /></label>
+                <label class="champ"><span>1re ligne de données</span><input class="num4" type="number" min="1" @bind="premiereLigne" /></label>
+            </div>
+            @if (type == TypeImport.Planches)
+            {
+                <div class="ligne-champs">
+                    <label class="champ"><span>Planches de la colonne</span><input class="col-excel" @bind="plancheDe" /></label>
+                    <label class="champ"><span>à la colonne</span><input class="col-excel" @bind="plancheA" /></label>
+                    <label class="champ"><span>Ligne du n° d'appel</span><input class="num4" type="number" min="1" @bind="plancheLigneAppel" /></label>
+                    <label class="champ"><span>Ligne de la quantité</span><input class="num4" type="number" min="1" @bind="plancheLigneQuantite" /></label>
+                </div>
+                <p class="aide">Chaque colonne de planche devient un appel de livraison : quantité = poses de l'article × quantité de la planche ;
+                    chaque pose donne une sous-référence.</p>
+            }
+
+            <h4 class="titre-section">Colonnes du fichier <span class="aide">(lettre ou n° ; vide = absente)</span></h4>
+            <div class="grille-colonnes-import">
+                @foreach (var (cle, libelle) in ColonnesVisibles)
+                {
+                    <label class="champ"><span>@libelle@(Obligatoire(cle) ? " *" : "")</span>
+                        <input class="col-excel" value="@colonnes.GetValueOrDefault(cle)" @onchange="e => SaisirColonne(cle, e)" />
+                    </label>
+                }
+            </div>
+
+            <h4 class="titre-section">Reprendre de la fiche article plutôt que du fichier</h4>
+            <div class="ligne-champs">
+                <label class="champ champ-case"><input type="checkbox" @bind="designationArticle" /><span>la désignation</span></label>
+                <label class="champ champ-case"><input type="checkbox" @bind="prixArticle" /><span>le prix de vente</span></label>
+                <label class="champ champ-case" title="Lignes normales (mode A) seulement ; les autres lignes sont au mille, comme dans le WinDev">
+                    <input type="checkbox" @bind="uniteArticle" /><span>l'unité de vente (lignes normales)</span></label>
+                <label class="champ champ-case"><input type="checkbox" @bind="prixRevientArticle" /><span>le prix de revient</span></label>
+            </div>
+
+            @if (erreurs.Count > 0)
+            {
+                <ul class="liste-anomalies">
+                    @foreach (var e in erreurs) { <li class="bloquante"><span class="symbole">⛔</span><span>@e</span></li> }
+                </ul>
+            }
+            @if (TableAbsente)
+            {
+                <p class="avertissement-saisie">La table des modèles (NEGIMPM) n'est pas encore créée : le modèle peut être utilisé pour cet import, sans être enregistré.</p>
+            }
+        </fieldset>
+        <div class="pied-fenetre">
+            @if (Modele is { Id: > 0 })
+            {
+                <button type="button" class="bouton-danger-discret" disabled="@enCours" @onclick="SupprimerAsync">🗑 Supprimer</button>
+            }
+            <span class="espace"></span>
+            <button type="button" @onclick="Annuler" disabled="@enCours">Annuler</button>
+            <button type="button" disabled="@enCours" title="Utiliser ce paramétrage pour cet import, sans l'enregistrer" @onclick="Utiliser">Utiliser sans enregistrer</button>
+            <button type="submit" class="bouton-principal" disabled="@(enCours || TableAbsente)">Enregistrer</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CleCommande Commande { get; set; } = default!;
+    [Parameter] public ModeleImport? Modele { get; set; }
+    [Parameter] public string Client { get; set; } = "";          // « 411100 376 »
+    [Parameter] public bool TableAbsente { get; set; }
+    // Modèle enregistré ou à utiliser (null : annulé), et vrai si le modèle a été supprimé
+    [Parameter] public EventCallback<(ModeleImport? Modele, bool Supprime)> OnFermer { get; set; }
+
+    private string nom = "";
+    private bool pourLeClient;
+    private TypeImport type = TypeImport.Detail;
+    private GenerationLignes generation = GenerationLignes.ALaDemandeEtAppels;
+    private bool referenceImprimee;
+    private int ligneTitres = 1, premiereLigne = 2;
+    private string plancheDe = "", plancheA = "";
+    private int plancheLigneAppel, plancheLigneQuantite;
+    private Dictionary<string, string> colonnes = [];
+    private bool designationArticle, prixArticle, uniteArticle, prixRevientArticle;
+
+    // Listes de choix en texte (une option value="@false" n'est pas rendue par Blazor)
+    private string Portee { get => pourLeClient ? "client" : "commun"; set => pourLeClient = value == "client"; }
+    private string ColonneArticle { get => referenceImprimee ? "R" : "A"; set => referenceImprimee = value == "R"; }
+    private List<string> erreurs = [];
+    private bool enCours;
+
+    internal static string Libelle(string cle) => cle switch
+    {
+        "Article" => "Article",
+        "Quantite" => "Quantité",
+        "DateLivraison" => "Date de livraison",
+        "Designation" => "Désignation",
+        "NumeroAppel" => "N° d'appel",
+        "Prix" => "Prix de vente",
+        "Unite" => "Unité de vente",
+        "PrixRevient" => "Prix de revient",
+        "NumeroAdresse" => "N° d'adresse de livraison",
+        "NumeroPose" => "N° de pose",
+        "CodeSousReference" => "Code sous-référence",
+        "Marque" => "Marque",
+        "DesignationDossier" => "Désignation du dossier",
+        "DesignationSousReference" => "Désignation sous-référence",
+        "RefCommandeClientFinal" => "Réf. commande client final",
+        "CodeEmballageClientFinal" => "Code emballage client final",
+        "CodeClientFinal" => "Code client final",
+        "RefDossierHorticole" => "Réf. dossier horticole",
+        "RefProduitClientFinal" => "Réf. produit client final",
+        _ when cle.StartsWith("Texte") => $"Texte commercial {cle[5..]}",
+        _ => cle,
+    };
+
+    private static readonly HashSet<string> SousReferences =
+    [
+        "NumeroPose", "CodeSousReference", "Marque", "DesignationDossier", "DesignationSousReference", "RefCommandeClientFinal",
+        "CodeEmballageClientFinal", "CodeClientFinal", "RefDossierHorticole", "RefProduitClientFinal",
+    ];
+
+    private IEnumerable<(string Cle, string Libelle)> ColonnesVisibles => ModelesImportRegles.Colonnes
+        .Select(c => c.Nom)
+        .Where(n => type == TypeImport.Planches
+            ? SousReferences.Contains(n) || n is "Article" or "Quantite" or "DateLivraison" or "Prix" or "Unite" or "PrixRevient"
+            : !SousReferences.Contains(n) && (n != "NumeroAdresse" || generation == GenerationLignes.AppelsSurExistantes))
+        .Select(n => (n, Libelle(n)));
+
+    private bool Obligatoire(string cle) => cle switch
+    {
+        "Article" or "DateLivraison" => true,
+        "Quantite" => type == TypeImport.Detail,
+        "Prix" => !prixArticle && !(type == TypeImport.Detail && generation == GenerationLignes.AppelsSurExistantes),
+        "NumeroAppel" => type == TypeImport.Detail && generation is GenerationLignes.Appels or GenerationLignes.ALaDemandeEtAppels,
+        "NumeroAdresse" => true,
+        "CodeSousReference" or "DesignationSousReference" => type == TypeImport.Planches,
+        _ => false,
+    };
+
+    protected override void OnInitialized()
+    {
+        if (Modele is not { } m) return;
+        (nom, pourLeClient, type, generation, referenceImprimee) = (m.Nom, !m.Commun, m.Type, m.Generation, m.ReferenceImprimee);
+        (ligneTitres, premiereLigne, plancheLigneAppel, plancheLigneQuantite) = (m.LigneTitres, m.PremiereLigne, m.PlancheLigneAppel, m.PlancheLigneQuantite);
+        (plancheDe, plancheA) = (FeuilleImport.Lettre(m.PlancheColonneDe), FeuilleImport.Lettre(m.PlancheColonneA));
+        colonnes = ModelesImportRegles.Colonnes.Where(c => c.Lire(m.Colonnes) > 0).ToDictionary(c => c.Nom, c => FeuilleImport.Lettre(c.Lire(m.Colonnes)));
+        (designationArticle, prixArticle, uniteArticle, prixRevientArticle) = (m.DesignationArticle, m.PrixArticle, m.UniteArticle, m.PrixRevientArticle);
+    }
+
+    private void SaisirColonne(string cle, ChangeEventArgs e) => colonnes[cle] = (e.Value as string ?? "").Trim().ToUpperInvariant();
+
+    // Modèle saisi ; null si une colonne est illisible (erreurs renseignées)
+    private ModeleImport? Saisi()
+    {
+        erreurs = [];
+        int Col(string libelle, string saisie)
+        {
+            var n = FeuilleImport.Colonne(saisie);
+            if (n == 0 && !string.IsNullOrWhiteSpace(saisie)) erreurs.Add($"{libelle} : « {saisie} » n'est pas une colonne (lettre A à XFD ou n°).");
+            return n;
+        }
+        var c = new ColonnesImport();
+        var visibles = ColonnesVisibles.Select(x => x.Cle).ToHashSet();
+        foreach (var x in ModelesImportRegles.Colonnes)
+            if (visibles.Contains(x.Nom)) c = x.Ecrire(c, Col(Libelle(x.Nom), colonnes.GetValueOrDefault(x.Nom) ?? ""));
+        var planches = type == TypeImport.Planches;
+        var (gen, cli) = CompteClient();
+        var m = new ModeleImport
+        {
+            Id = Modele?.Id ?? 0, Nom = nom.Trim(), CompteGeneral = pourLeClient ? gen : 0, CompteClient = pourLeClient ? cli : 0,
+            Type = type, Generation = generation, ReferenceImprimee = referenceImprimee, LigneTitres = ligneTitres, PremiereLigne = premiereLigne,
+            PlancheColonneDe = planches ? Col("Première planche", plancheDe) : 0, PlancheColonneA = planches ? Col("Dernière planche", plancheA) : 0,
+            PlancheLigneAppel = planches ? plancheLigneAppel : 0, PlancheLigneQuantite = planches ? plancheLigneQuantite : 0,
+            Colonnes = c, DesignationArticle = designationArticle, PrixArticle = prixArticle, UniteArticle = uniteArticle,
+            PrixRevientArticle = prixRevientArticle,
+        };
+        if (erreurs.Count == 0) erreurs = ModelesImportRegles.Controler(m);
+        return erreurs.Count == 0 ? m : null;
+    }
+
+    private (int, int) CompteClient()
+    {
+        var parties = Client.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parties.Length >= 2 && int.TryParse(parties[0], out var g) && int.TryParse(parties[1], out var c) ? (g, c) : (0, 0);
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (enCours || Saisi() is not { } m) return;
+        enCours = true;
+        try
+        {
+            var enregistre = await Import.EnregistrerModeleAsync(m);
+            Notifications.Succes($"Modèle « {enregistre.Nom} » enregistré.");
+            await OnFermer.InvokeAsync((enregistre, false));
+        }
+        catch (SaisieInvalideException ex) { erreurs = [.. ex.Erreurs.Select(e => e.Message)]; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Modèle d'import"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    // Pour cet import seulement : le modèle rejoint la liste des modèles non enregistrés
+    private async Task Utiliser()
+    {
+        if (Saisi() is not { } m) return;
+        await OnFermer.InvokeAsync((m with { Id = 0 }, false));
+    }
+
+    private async Task SupprimerAsync()
+    {
+        if (enCours || Modele is not { Id: > 0 } m) return;
+        enCours = true;
+        try
+        {
+            if (!await Dialogues.ConfirmerAsync($"Supprimer le modèle « {m.Nom} » ? Il ne sera plus proposé à personne.", "Modèle d'import", "Supprimer"))
+                return;
+            await Import.SupprimerModeleAsync(m.Id);
+            Notifications.Succes($"Modèle « {m.Nom} » supprimé.");
+            await OnFermer.InvokeAsync((null, true));
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Modèle d'import"); }
+        catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private Task Annuler() => enCours ? Task.CompletedTask : OnFermer.InvokeAsync((null, false));
+}

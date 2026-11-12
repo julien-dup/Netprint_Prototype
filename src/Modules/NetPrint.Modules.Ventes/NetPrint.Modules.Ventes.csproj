@@ -9,6 +9,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Import de commandes depuis un fichier Excel du client (.xlsx et anciens .xls) -->
+    <PackageReference Include="ExcelDataReader" />
+  </ItemGroup>
+
   <!-- Les tests du module voient les services et requêtes internes -->
   <ItemGroup>
     <InternalsVisibleTo Include="NetPrint.Modules.Ventes.Tests" />

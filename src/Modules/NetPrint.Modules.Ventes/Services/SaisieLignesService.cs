@@ -16,7 +16,7 @@ namespace NetPrint.Modules.Ventes.Services;
 //   - une ligne est enregistrée seule, en transaction, n° de ligne pris en base ; réservations recalculées (STOCK03)
 //     pour l'article touché seulement ;
 //   - non repris pour l'instant : articles libres « 999… », articles avec nomenclature (lignes composants),
-//     contrôle de la norme (NOR010), import Excel.
+//     contrôle de la norme (NOR010). L'import Excel est dans Services/Import (ImportCommandeService).
 // =====================================================================
 internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur,
     IInitialisationProduction production)
@@ -24,7 +24,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 {
     private static DateOnly Aujourdhui => DateOnly.FromDateTime(DateTime.Today);
 
-    private async Task<(UtilisateurConnecte U, ContexteLigne C)> ContexteAsync(CleCommande cle, bool ecriture, CancellationToken ct,
+    internal async Task<(UtilisateurConnecte U, ContexteLigne C)> ContexteAsync(CleCommande cle, bool ecriture, CancellationToken ct,
         bool soldeeAdmise = false)
     {
         var u = await utilisateur.ExigerAsync();
@@ -437,7 +437,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
     }
 
     // STOCK03 pour l'ancien et le nouvel article gérés en stock ; après la validation, sans bloquer l'utilisateur
-    private async Task RecalculerStocksAsync(UtilisateurConnecte u, ContexteLigne c, ArticleLigne? a, string article, string indice,
+    internal async Task RecalculerStocksAsync(UtilisateurConnecte u, ContexteLigne c, ArticleLigne? a, string article, string indice,
         LigneSaisie? ancienne, CancellationToken ct)
     {
         var articles = new List<(ArticleLigne Art, string Code, string Ind)>();

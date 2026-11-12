@@ -19,6 +19,13 @@
     <PackageVersion Include="ZXing.Net" Version="0.16.10" />
   </ItemGroup>
 
+  <ItemGroup Label="Import Excel (commandes)">
+    <!-- Lecture des .xlsx et des anciens .xls (licence MIT) -->
+    <PackageVersion Include="ExcelDataReader" Version="3.7.0" />
+    <!-- Tests seulement : écriture des classeurs d'essai (licence MIT) -->
+    <PackageVersion Include="ClosedXML" Version="0.105.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Configuration (NetPrint.Reprise)">
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.13" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.13" />

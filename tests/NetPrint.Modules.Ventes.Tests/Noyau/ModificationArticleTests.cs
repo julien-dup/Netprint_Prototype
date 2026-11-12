@@ -8,9 +8,8 @@ namespace NetPrint.Modules.Ventes.Tests.Noyau;
 // remis dans son état d'origine à la fin
 public class ModificationArticleTests
 {
-    // Article de Clarins sans stock ni nomenclature (NP11F de test) ; 111484 a du stock
+    // Article de Clarins sans stock ni nomenclature (NP11F de test)
     private const string ArticleEssai = "111485";
-    private const string ArticleAvecStock = "111484";
 
     [Fact]
     public void Droits_PRT000P1()
@@ -200,10 +199,36 @@ public class ModificationArticleTests
 
     private static ArticlesService Service() => new(new ArticlesDb2(BaseDeTest.Configuration), new Utilisateur());
 
+    // Article actif de la société d'essai, d'indice vide, avec du stock physique sur un type de stock de nature N ou C
+    // (le stock entré ne change pas avec les recalculs de réservations)
+    private static async Task<string?> ArticleAvecStockAsync()
+    {
+        await using var cnx = new System.Data.Odbc.OdbcConnection(
+            Microsoft.Extensions.Configuration.ConfigurationExtensions.GetConnectionString(BaseDeTest.Configuration, "Db2"));
+        await cnx.OpenAsync();
+        await using var cmd = cnx.CreateCommand();
+        cmd.CommandText = """
+            SELECT TRIM(K.PRREF) FROM NP11F.AK00F K
+            JOIN NP11F.AG00F G ON G.RSOC = K.RSOC AND G.TSTSTO = K.PRTSTO AND G.TSPOUM IN ('N', 'C')
+            JOIN NP11F.SPF010 A ON A.RSOC = K.RSOC AND A.AARTIC = K.PRREF AND A.AINDIC = K.PRIND
+            WHERE K.RSOC = ? AND K.PRIND = ' ' AND K.PRQENT > 0 AND A.AREMPL = 'N'
+            ORDER BY K.PRQENT DESC FETCH FIRST 1 ROW ONLY
+            """;
+        cmd.Parameters.AddWithValue("s", BaseDeTest.Societe);
+        return await cmd.ExecuteScalarAsync() as string;
+    }
+
+    // Test sans opt-in d'écriture : si l'article n'avait plus de stock, CloturerAsync le clôturerait pour de bon (111484, le
+    // 11/11/2026, une fois ses réservations recalculées). L'article est donc choisi parmi ceux qui ont du stock physique, et
+    // l'empêchement est vérifié avant l'appel.
     [FactDb2]
     public async Task Cloture_refusee_avec_du_stock()
     {
-        var ex = await Assert.ThrowsAsync<RegleMetierException>(() => Service().CloturerAsync(ArticleAvecStock, ""));
+        var article = await ArticleAvecStockAsync();
+        Assert.True(article is not null, "Aucun article actif de la société 8 avec du stock physique : test impossible sans écrire.");
+        var (stock, _) = await new ArticlesDb2(BaseDeTest.Configuration).EmpechementsClotureAsync(BaseDeTest.Societe, article, " ", default);
+        Assert.True(stock, $"L'article {article} n'a plus de stock : la clôture serait réellement faite.");
+        var ex = await Assert.ThrowsAsync<RegleMetierException>(() => Service().CloturerAsync(article, ""));
         Assert.Equal("Impossible de clôturer cet article : stock > 0 ou réservation en cours.", ex.Message);
     }
 

@@ -257,6 +257,155 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         sortie.WriteLine($"PRQRES avant {avant.FirstOrDefault()}, après {apres.FirstOrDefault()}");
     }
 
+    // Import Excel : modes 2 (à la demande soldée + appels), planches (sous-références NEG100S), D puis E (appels sur la
+    // ligne « à la demande » importée) dans une commande d'essai, puis suppression de la commande
+    [FactDb2Ecriture]
+    public async Task Import_Excel_de_bout_en_bout()
+    {
+        await using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
+        await cnx.OpenAsync();
+        var article = await ArticleDuClientAsync(cnx);
+        Assert.NotNull(article);
+        var (code, indice) = article.Value;
+        Assert.True(indice == "", "L'import lit les articles d'indice vide (comme le WinDev)");
+        var client = await ValeursAsync(cnx, "SELECT CDDTPC, CDDTDC, CDDDOS, CDDCLE FROM NP11F.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+            BaseDeTest.Societe, BaseDeTest.CompteGeneral, BaseDeTest.CompteClient);
+        var adtcde = await ValeursAsync(cnx, "SELECT ADTCDE FROM NP11F.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
+            BaseDeTest.Societe, code, " ");
+        var adresse = await ValeursAsync(cnx, "SELECT MIN(ALNLIG) FROM NP11F.A500F WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+            BaseDeTest.Societe, BaseDeTest.CompteGeneral, BaseDeTest.CompteClient);
+        CleCommande? cle = null;
+        try
+        {
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var e = await entete.PreparerAsync(new DebutCommande
+            {
+                CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
+            });
+            e.Designation1 = "TEST NETPRINT SAAS IMPORT - A SUPPRIMER";
+            e.DateLivraison = DateOnly.FromDateTime(DateTime.Today.AddDays(20));
+            e.Interlocuteur = "TEST SAAS";
+            e.Fabricant = "LEN";
+            cle = await entete.CreerAsync(e);
+            sortie.WriteLine($"Commande {cle.Libelle}, article {code}");
+
+            var saisie = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var import = new NetPrint.Modules.Ventes.Services.Import.ImportCommandeService(saisie, Lignes,
+                new ModelesImportDb2(BaseDeTest.Configuration), new Utilisateur());
+            var d1 = NextWorkingDay(DateOnly.FromDateTime(DateTime.Today.AddDays(15)));
+            var d2 = NextWorkingDay(d1.AddDays(7));
+            DateTime J(DateOnly d) => d.ToDateTime(TimeOnly.MinValue);
+            // Import après analyse, avec les avertissements de l'analyse acceptés (comme l'écran)
+            async Task<ResultatImport> Importer(FichierImport f, OptionsImport o)
+            {
+                var a = await import.AnalyserAsync(cle, f, o);
+                return await import.ImporterAsync(cle, f, o with { AvertissementsAcceptes = [.. a.Anomalies.Where(x => !x.Bloquante)] });
+            }
+
+            // Mode 2 : article col. A, quantité B, date C, prix D, n° d'appel E
+            var detail = new ModeleImport
+            {
+                Nom = "Essai 2", Generation = GenerationLignes.ALaDemandeEtAppels, LigneTitres = 1, PremiereLigne = 2,
+                Colonnes = new ColonnesImport { Article = 1, Quantite = 2, DateLivraison = 3, Prix = 4, NumeroAppel = 5 },
+            };
+            var fichier = Classeur(["Article", "Qté", "Date", "Prix", "Appel"],
+                [code, 1000, J(d1), 49.5, "APP-1"], [code, 1500, J(d2), 49.5, "APP-2"]);
+            var options = new OptionsImport { Modele = detail, Adresse = AdresseImport.Aucune };
+            var apercu = await import.AnalyserAsync(cle, fichier, options);
+            foreach (var a in apercu.Anomalies) sortie.WriteLine($"{(a.Bloquante ? "BLOQUANT" : "avert.")} l.{a.Ligne} c.{a.Colonne} {a.Message}");
+            Assert.False(apercu.Bloque);
+            Assert.Equal(3, apercu.Lignes.Count);
+            var r = await Importer(fichier, options);
+            Assert.Equal((3, 1, 3), (r.Lignes, r.PremiereLigne, r.DerniereLigne));
+            var origine = await ValeursAsync(cnx, "SELECT DNSTAT, DNSOLD, DNQTEC, DNQTEO, DNQTEA, DNLORI FROM NP11F.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? AND DNNLIG = 1",
+                BaseDeTest.Societe, cle.Numero, cle.Cle);
+            Assert.Equal(("3", "O", 0, 2500, 2500, 1), (Convert.ToString(origine[0])!.Trim(), Convert.ToString(origine[1])!.Trim(),
+                Convert.ToInt32(origine[2]), Convert.ToInt32(origine[3]), Convert.ToInt32(origine[4]), Convert.ToInt32(origine[5])));
+            var appel = (await saisie.LireAsync(cle, 3))!;
+            Assert.Equal((StatutsLigne.Normal, 1, 1500, "APP-2", d2, 49.5m), (appel.Statut, appel.LigneOrigine, appel.Quantite, appel.NumeroAppel,
+                appel.DateLivraison, appel.PrixBrut));
+
+            // Planches : 2 planches (quantités 1 000 et 500), 2 sous-références
+            var planches = new ModeleImport
+            {
+                Nom = "Essai planches", Type = TypeImport.Planches, LigneTitres = 3, PremiereLigne = 4, PlancheColonneDe = 6, PlancheColonneA = 7,
+                PlancheLigneAppel = 1, PlancheLigneQuantite = 2,
+                Colonnes = new ColonnesImport { Article = 1, DateLivraison = 2, Prix = 3, CodeSousReference = 4, DesignationSousReference = 5, Marque = 8 },
+            };
+            var fp = Classeur([null, null, null, null, null, "PL-1", "PL-2"], [null, null, null, null, null, 1000, 500],
+                ["Article", "Date", "Prix", "Sous-réf.", "Désignation", "P1", "P2", "Marque"],
+                [code, J(d1), 30, "SREF-1", "SOUS REF UN", 2, 1, "MARQUE"], [code, J(d1), 30, "SREF-2", "SOUS REF DEUX", 1, null, "MARQUE"]);
+            var op = new OptionsImport { Modele = planches, Adresse = AdresseImport.Aucune };
+            var ap = await import.AnalyserAsync(cle, fp, op);
+            foreach (var a in ap.Anomalies) sortie.WriteLine($"{(a.Bloquante ? "BLOQUANT" : "avert.")} l.{a.Ligne} c.{a.Colonne} {a.Message}");
+            Assert.False(ap.Bloque);
+            var rp = await Importer(fp, op);
+            Assert.Equal((3, 3, 4, 6), (rp.Lignes, rp.SousReferences, rp.PremiereLigne, rp.DerniereLigne));
+            var sous = await ValeursAsync(cnx, "SELECT COUNT(*), SUM(DSQTEC), MAX(DSSREF) FROM NP11F.NEG100S WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? AND DNNLIG = 5",
+                BaseDeTest.Societe, cle.Numero, cle.Cle);
+            Assert.Equal((2, 3000, "SREF-2"), (Convert.ToInt32(sous[0]), Convert.ToInt32(sous[1]), Convert.ToString(sous[2])!.Trim()));
+            Assert.Equal(3000, (await saisie.LireAsync(cle, 5))!.Quantite);   // (2 + 1) poses × 1 000
+
+            // D puis E : une ligne « à la demande » de 5 000, puis deux appels dessus (adresse lue dans le fichier)
+            if (adresse.Length > 0 && adresse[0] is not DBNull)
+            {
+                var d = detail with { Nom = "Essai D", Generation = GenerationLignes.ALaDemande };
+                var fd = Classeur(["Article", "Qté", "Date", "Prix", "Appel"], [code, 5000, J(d2), 40, ""]);
+                await Importer(fd, options with { Modele = d });
+                var existantes = new ModeleImport
+                {
+                    Nom = "Essai E", Generation = GenerationLignes.AppelsSurExistantes, LigneTitres = 1, PremiereLigne = 2,
+                    Colonnes = new ColonnesImport { Article = 1, Quantite = 2, DateLivraison = 3, NumeroAdresse = 4 },
+                };
+                var fe = Classeur(["Article", "Qté", "Date", "Adresse"], [code, 1000, J(d1), Convert.ToInt32(adresse[0])], [code, 1500, J(d2), Convert.ToInt32(adresse[0])]);
+                var ae = await import.AnalyserAsync(cle, fe, options with { Modele = existantes });
+                foreach (var a in ae.Anomalies) sortie.WriteLine($"{(a.Bloquante ? "BLOQUANT" : "avert.")} l.{a.Ligne} c.{a.Colonne} {a.Message}");
+                Assert.All(ae.Lignes, l => Assert.Equal(7, l.LigneOrigine));
+                var re = await Importer(fe, options with { Modele = existantes });
+                Assert.Equal((8, 9), (re.PremiereLigne, re.DerniereLigne));
+                Assert.Equal(2500, (await saisie.LireAsync(cle, 7))!.Quantite);   // reste à appeler 5 000 − 2 500
+            }
+
+            // Import refusé (article inexistant) : rien n'est écrit
+            var avant = Convert.ToInt32((await ValeursAsync(cnx, "SELECT COUNT(*) FROM NP11F.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?",
+                BaseDeTest.Societe, cle.Numero, cle.Cle))[0]);
+            var faux = Classeur(["Article", "Qté", "Date", "Prix", "Appel"], ["ARTICLE-INEXISTANT", 1000, J(d1), 10, "X"]);
+            await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => Importer(faux, options));
+            Assert.Equal(avant, Convert.ToInt32((await ValeursAsync(cnx, "SELECT COUNT(*) FROM NP11F.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?",
+                BaseDeTest.Societe, cle.Numero, cle.Cle))[0]));
+
+            IActionsCommande actions = saisie;
+            await actions.SupprimerAsync(cle);
+            Assert.Empty(await ValeursAsync(cnx, "SELECT 1 FROM NP11F.NEG100S WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?", BaseDeTest.Societe, cle.Numero, cle.Cle));
+        }
+        finally
+        {
+            if (cle is not null) await NettoyerAsync(cnx, cle, client, article!.Value, adtcde);
+        }
+    }
+
+    private static FichierImport Classeur(params object?[][] lignes)
+    {
+        using var classeur = new ClosedXML.Excel.XLWorkbook();
+        var feuille = classeur.AddWorksheet("Commande");
+        for (var i = 0; i < lignes.Length; i++)
+            for (var j = 0; j < lignes[i].Length; j++)
+            {
+                var c = feuille.Cell(i + 1, j + 1);
+                switch (lignes[i][j])
+                {
+                    case string t: c.Value = t; break;
+                    case DateTime d: c.Value = d; break;
+                    case int n: c.Value = n; break;
+                    case double x: c.Value = x; break;
+                    case decimal m: c.Value = (double)m; break;
+                }
+            }
+        using var flux = new MemoryStream();
+        classeur.SaveAs(flux);
+        return new FichierImport("essai.xlsx", flux.ToArray());
+    }
+
     private static DateOnly NextWorkingDay(DateOnly d) =>
         d.DayOfWeek switch { DayOfWeek.Saturday => d.AddDays(2), DayOfWeek.Sunday => d.AddDays(1), _ => d };
 
@@ -608,6 +757,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         }
         object[] k = [BaseDeTest.Societe, cle.Numero, cle.Cle];
         await Executer("DELETE FROM NP11F.NEG100T WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?", k);
+        await Executer("DELETE FROM NP11F.NEG100S WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?", k);
         await Executer("DELETE FROM NP11F.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?", k);
         await Executer("DELETE FROM NP11F.NEG100E WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ?", k);
         await Executer("DELETE FROM NP11F.DOS040 WHERE RSOC = ? AND RDOSS = ? AND HICLE = ?", k);

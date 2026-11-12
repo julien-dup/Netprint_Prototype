@@ -95,22 +95,30 @@ internal sealed partial class LignesCommandeDb2
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
-        var textes = string.Join(", ", Enumerable.Range(1, 19).Select(i => i < 10 ? $"ADESC{i}" : $"ADES{i}"));
-        await using var rd = await Lire(cnx, $"""
-            SELECT AREMPL, ATYPEA, ATYFAC, AGEN, ACLI, ASTK, AOPT2, AOPT3, AOPT4, AEMBP, AFRACC, AFRACL, AUNITE, ADES, ACNORM,
-                   ACEMPL, APRVT, APRCES, {textes},
-                   (SELECT COUNT(*) FROM {b}.SPFNOM n WHERE n.RSOC = a.RSOC AND n.AARTIC = a.AARTIC AND n.AINDIC = a.AINDIC)
-            FROM {b}.SPF010 a WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?
-            """, ct, societe, article, indice);
+        await using var rd = await Lire(cnx, $"SELECT {ColonnesArticle(b)} FROM {b}.SPF010 a WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
+            ct, societe, article, indice);
         if (!await rd.ReadAsync(ct)) return null;
-        return new ArticleLigne(
-            Remplacement: rd.Texte(0), Type: rd.Texte(1), TypeFacturation: rd.Texte(2), CompteGeneral: rd.Entier(3),
-            CompteClient: rd.Entier(4), Stocke: rd.Texte(5) == "O", TarifParEmballage: rd.Texte(6) == "C",
-            SaisieEnUc: rd.Texte(7) == "O", StockControle: rd.Texte(8) == "O", Emballage: rd.Entier(9),
-            FractionnableCommande: rd.Texte(10) != "N", FractionnableLivraison: rd.Texte(11) != "N", Unite: rd.Texte(12),
-            Designation: rd.Texte(13), Norme: rd.Texte(14), Emplacement: rd.Texte(15), PrixRevient: rd.Nombre(16),
-            PrixCession: rd.Nombre(17), Textes: Enumerable.Range(18, 19).Select(rd.Texte).ToList(), Nomenclature: rd.Entier(37) > 0);
+        return LireArticle(rd, 0);
     }
+
+    // Zones de SPF010 lues par CTL520 (38 colonnes, table « a ») et leur lecture à partir de la colonne « debut »
+    private static string ColonnesArticle(string b)
+    {
+        var textes = string.Join(", ", Enumerable.Range(1, 19).Select(i => i < 10 ? $"a.ADESC{i}" : $"a.ADES{i}"));
+        return $"""
+            a.AREMPL, a.ATYPEA, a.ATYFAC, a.AGEN, a.ACLI, a.ASTK, a.AOPT2, a.AOPT3, a.AOPT4, a.AEMBP, a.AFRACC, a.AFRACL, a.AUNITE,
+            a.ADES, a.ACNORM, a.ACEMPL, a.APRVT, a.APRCES, {textes},
+            (SELECT COUNT(*) FROM {b}.SPFNOM n WHERE n.RSOC = a.RSOC AND n.AARTIC = a.AARTIC AND n.AINDIC = a.AINDIC)
+            """;
+    }
+
+    private static ArticleLigne LireArticle(System.Data.Common.DbDataReader rd, int d) => new(
+        Remplacement: rd.Texte(d), Type: rd.Texte(d + 1), TypeFacturation: rd.Texte(d + 2), CompteGeneral: rd.Entier(d + 3),
+        CompteClient: rd.Entier(d + 4), Stocke: rd.Texte(d + 5) == "O", TarifParEmballage: rd.Texte(d + 6) == "C",
+        SaisieEnUc: rd.Texte(d + 7) == "O", StockControle: rd.Texte(d + 8) == "O", Emballage: rd.Entier(d + 9),
+        FractionnableCommande: rd.Texte(d + 10) != "N", FractionnableLivraison: rd.Texte(d + 11) != "N", Unite: rd.Texte(d + 12),
+        Designation: rd.Texte(d + 13), Norme: rd.Texte(d + 14), Emplacement: rd.Texte(d + 15), PrixRevient: rd.Nombre(d + 16),
+        PrixCession: rd.Nombre(d + 17), Textes: Enumerable.Range(d + 18, 19).Select(rd.Texte).ToList(), Nomenclature: rd.Entier(d + 37) > 0);
 
     public async Task<VerificationsLigne> VerifierAsync(int societe, CleCommande cle, ContexteLigne c, LigneSaisie l,
         ArticleLigne? article, CancellationToken ct)

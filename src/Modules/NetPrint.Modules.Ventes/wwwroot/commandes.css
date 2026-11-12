@@ -210,3 +210,43 @@ input.num9 { width: 110px; }
 .fenetre.fenetre-facturation-auto { width: 760px; }
 .fenetre.fenetre-changement-client { width: 560px; }
 .fenetre-facturation-auto fieldset.sans-cadre { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* Import d'un fichier Excel (ex-ImportCommande WinDev) */
+.fenetre.fenetre-import-excel { width: 1200px; max-width: 96vw; max-height: 92vh; }
+.parametres-import { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.actions-modele { display: flex; gap: 6px; align-items: flex-end; align-self: flex-end; }
+.bouton-fichier { position: relative; display: inline-flex; align-items: center; padding: 5px 10px; border: 1px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface); cursor: pointer; font-size: 13px; }
+.bouton-fichier:hover { border-color: var(--accent); }
+.bouton-fichier input[type='file'], .zone-depot-import input[type='file'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.zone-depot-import { position: relative; display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 8px 14px;
+  border: 2px dashed var(--bord); border-radius: var(--rayon); background: var(--surface-2); cursor: pointer; }
+.zone-depot-import:hover, .zone-depot-import.survol { border-color: var(--accent); background: var(--accent-clair); }
+input.num4 { width: 80px; }
+.resultat-analyse { padding: 8px 12px; border-radius: var(--rayon); }
+.resultat-analyse.pret { background: #dcfce7; color: var(--vert); }
+.resultat-analyse.bloque { background: var(--danger-clair); color: var(--danger); }
+.liste-anomalies { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 22vh; overflow: auto; }
+.liste-anomalies li { display: flex; gap: 8px; align-items: baseline; padding: 3px 8px; border-radius: 6px; }
+.liste-anomalies li.bloquante { background: var(--danger-clair); color: var(--danger); }
+.liste-anomalies li.avertissement { background: var(--orange-clair); color: var(--orange); }
+.liste-anomalies .positions { margin-left: auto; color: var(--texte-2); font-size: 12px; white-space: nowrap; }
+.accepter-avertissements { align-self: flex-start; }
+.grille-import td { white-space: nowrap; }
+.feuille-import { table-layout: auto; font-size: 12px; }
+.feuille-import th, .feuille-import td { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px;
+  border-right: 1px solid var(--bord); }
+.feuille-import tbody th { position: sticky; left: 0; background: var(--surface-2); color: var(--texte-2); text-align: right; }
+.feuille-import thead th.colonne-utilisee { background: var(--accent-clair); color: var(--accent-fonce); }
+.feuille-import thead th.colonne-planche { background: #e0f2fe; color: #075985; }
+.feuille-import tr.ligne-titres td { font-weight: 600; background: var(--surface-2); }
+.feuille-import tr.ligne-hors-donnees td { color: var(--texte-2); }
+.feuille-import tr.ligne-bloquante td { background: var(--danger-clair); }
+.feuille-import td.cellule-bloquante { background: var(--danger-clair); color: var(--danger); outline: 1px solid var(--danger); }
+.feuille-import td.cellule-avertissement { background: var(--orange-clair); color: var(--orange); }
+.fenetre.fenetre-modele-import { width: 900px; max-width: 96vw; }
+.fenetre-modele-import fieldset.corps-fenetre { border: none; margin: 0; }
+.titre-section { margin: 6px 0 0; font-size: 13px; }
+.grille-colonnes-import { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; }
+.grille-colonnes-import .champ { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+input.col-excel { width: 60px; text-transform: uppercase; }
