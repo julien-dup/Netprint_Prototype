@@ -1,0 +1,112 @@
+# Site de documentation du prototype (MkDocs Material).
+# Local : pip install "mkdocs<2" mkdocs-material ; python outils/journal.py ; mkdocs serve
+site_name: NetPrint SaaS — prototype
+site_description: Documentation du prototype NetPrint SaaS
+repo_url: https://github.com/axilog-net/Netprint_Prototype
+repo_name: axilog-net/Netprint_Prototype
+edit_uri: edit/main/docs/
+docs_dir: docs
+
+theme:
+  name: material
+  language: fr
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Mode sombre
+    - scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Mode clair
+
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - toc:
+      permalink: true
+  - pymdownx.tilde
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search:
+      lang: fr
+
+nav:
+  - Accueil: index.md
+  - Suivi:
+      - Avancement: avancement.md
+      - Journal de bord: journal.md
+      - Points en attente: points-en-attente.md
+      - Synthèse et décisions: decisions.md
+  - Ventes — Devis:
+      - Compléments de la consultation: compte-rendu-complements-consultation.md
+      - Explications des données clés: compte-rendu-explications.md
+      - Décomposition et prix remis (lot E): compte-rendu-decomposition.md
+      - Décomposition (lot D1): compte-rendu-D1.md
+      - Saisie d'un devis — analyse et plan: compte-rendu-saisie-devis.md
+      - Lots S3b et S3c:
+          - S3b-2 En-tête: compte-rendu-S3b-2.md
+          - S3b-3 Récap, prix remis, hypothèses: compte-rendu-S3b-3.md
+          - S3c-1 Papier et machine: compte-rendu-S3c-1.md
+          - S3c-2 Rubriques: compte-rendu-S3c-2.md
+          - S3c-3 Copie, texte libre, frais annexes: compte-rendu-S3c-3.md
+          - S3c-4 Couleurs, cadence, formats: compte-rendu-S3c-4.md
+          - S3c-5 Moteur d'impression: compte-rendu-S3c-5.md
+          - S3c-6 Gâche fixe: compte-rendu-S3c-6.md
+          - S3c-7 Imposition feuille: compte-rendu-S3c-7.md
+          - S3c-8 Imposition continu, pouces: compte-rendu-S3c-8.md
+          - S3c-9 Format ouvert: compte-rendu-S3c-9.md
+      - Lots S5:
+          - S5a Création d'un devis: compte-rendu-S5a.md
+          - S5b Renouvellement, modèle: compte-rendu-S5b.md
+          - S5c Écarts mineurs: compte-rendu-S5c.md
+          - S5d Analyse préalable: analyse-S5d.md
+          - S5d Compte rendu: compte-rendu-S5d.md
+          - S5e Recherche des articles: compte-rendu-S5e.md
+          - S5f Pied du devis: compte-rendu-S5f.md
+          - S5h Tableaux de calcul: compte-rendu-S5h.md
+          - S5i Copie vers une autre destination: compte-rendu-S5i.md
+          - S5j Mille plus de D5000F: compte-rendu-S5j.md
+  - Logistique:
+      - Vue d'ensemble: logistique-analyse.md
+      - Fiches:
+          - Pré-BL: logistique/fiches/PreBL.md
+          - Pré-BL, tables et programmes: logistique/fiches/PreBL-tables-et-programmes.md
+          - Éditions du pré-BL: logistique/fiches/Editions-PreBL.md
+          - EXP540: logistique/fiches/EXP540.md
+          - Web services PHP: logistique/fiches/WebServicesPHP.md
+  - Facturation:
+      - Vue d'ensemble: facturation/facturation-analyse.md
+      - Fiches:
+          - Consultation des factures: facturation/fiches/ConsultationFactures.md
+          - FAC080S: facturation/fiches/FAC080S.md
+          - FAC085: facturation/fiches/FAC085.md
+          - FAC199 historique: facturation/fiches/FAC199-historique.md
+          - FAC202P5 (mise en page): facturation/fiches/FAC202P5.md
+          - FAC402P écritures: facturation/fiches/FAC402P-ecritures.md
+          - Envoi des factures: facturation/fiches/EnvoideFactures.md
+          - Comptabilisation: facturation/fiches/Comptabilisation.md
+  - Portail:
+      - Portail-a Domaines, modules ouverts: compte-rendu-Portail-a.md
+      - Portail-b Recherche unique: compte-rendu-Portail-b.md
+      - Portail-c Accueil par domaines: compte-rendu-Portail-c.md
+      - Passe de design unslop: compte-rendu-unslop.md
+  - Technique:
+      - Produire un PDF: editions-pdf.md
+      - Déploiement en recette: deploiement-recette.md
+      - Référentiels extraits: reference/README.md

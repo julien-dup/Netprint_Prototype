@@ -1,0 +1,37 @@
+# Site de documentation : construit à chaque fusion dans main (et à la demande).
+# Le site est dans l'onglet Actions, artefact « site-documentation », à copier sur le serveur web de recette.
+# (GitHub Pages n'est pas disponible pour un dépôt privé avec le plan gratuit.)
+name: Documentation
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # historique complet et toutes les branches, pour le journal
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # MkDocs 2.0 casse Material for MkDocs : on reste en 1.x
+      - name: Installation de MkDocs
+        run: pip install "mkdocs<2" mkdocs-material
+
+      - name: Journal de bord
+        run: python outils/journal.py
+
+      - name: Construction du site
+        run: mkdocs build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-documentation
+          path: site/
+          retention-days: 30
