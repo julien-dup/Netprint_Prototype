@@ -19,4 +19,17 @@ public sealed class CahierDesChargesDb2Tests(ITestOutputHelper sortie)
         Assert.Contains(chapitres, c => c.Titre.StartsWith("Conditionnement", StringComparison.Ordinal) && c.Lignes.Count > 10);
         foreach (var c in chapitres) sortie.WriteLine($"{c.Code} {c.Titre} : {c.Lignes.Count} ligne(s)");
     }
+
+    // Recherche du n° d'étude : études du client, les plus récentes d'abord (lecture seule)
+    [FactDb2]
+    public void Etudes_du_client_lues_les_plus_recentes_d_abord()
+    {
+        var chargement = new ChargementDevisDb2(BaseDeTest.Configuration);
+
+        var etudes = chargement.LireEtudes(22, 411022, 81052, 0);
+
+        Assert.Equal(etudes.OrderByDescending(e => e.Numero).Select(e => e.Numero), etudes.Select(e => e.Numero));
+        Assert.True(etudes.Count <= 500);
+        sortie.WriteLine($"{etudes.Count} étude(s) ; {string.Join(" | ", etudes.Take(5).Select(e => $"{e.Numero} {e.Designation}"))}");
+    }
 }

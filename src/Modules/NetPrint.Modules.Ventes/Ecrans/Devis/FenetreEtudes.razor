@@ -1,0 +1,108 @@
+@* =====================================================================
+   Recette du 13/11 : recherche du n° d'étude de l'en-tête du devis : études du client ou du prospect (ETU010E),
+   les plus récentes d'abord, filtrées par n° ou mots de la désignation ; un clic choisit l'étude.
+   La fenêtre ne connaît pas la session : la page fournit la lecture et applique le choix.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+
+<div class="voile">
+    <div class="fenetre complement fenetre-etudes" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">🔍 Études du client</div>
+        <div class="corps-fenetre">
+            <label class="champ-saisie">
+                <span>N° ou désignation</span>
+                <input class="choix-large" value="@filtre" @oninput="ev => filtre = ev.Value as string ?? string.Empty" placeholder="mots de la désignation" />
+            </label>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+            else if (etudes is null)
+            {
+                <p class="chargement">Lecture des études…</p>
+            }
+            else
+            {
+                var liste = Filtrees.ToList();
+                if (liste.Count == 0)
+                {
+                    <p class="aide">@(etudes.Count == 0 ? "Aucune étude pour ce client." : "Aucune étude ne correspond.")</p>
+                }
+                else
+                {
+                    <div class="zone-defilement">
+                        <table class="grille grille-complement">
+                            <thead><tr><th class="nombre">N°</th><th>Créée le</th><th>Désignation</th><th class="nombre">Dossier</th><th>Soldée</th></tr></thead>
+                            <tbody>
+                                @foreach (var etude in liste)
+                                {
+                                    var et = etude;
+                                    <tr class="cliquable @(et.Soldee ? "ligne-inactive" : "")" title="Choisir cette étude" @onclick="() => ChoisirAsync(et)">
+                                        <td class="nombre code">@et.Numero</td>
+                                        <td>@(et.Creation?.ToString("dd/MM/yyyy") ?? "")</td>
+                                        <td>@et.Designation</td>
+                                        <td class="nombre">@(et.Dossier == 0 ? "" : et.Dossier.ToString())</td>
+                                        <td>@(et.Soldee ? "Oui" : "")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button class="bouton-principal" @onclick="FermerAsync">Fermer</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Func<Task<IReadOnlyList<EtudeTrouvee>>> LireEtudes { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<int> OnChoisir { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private IReadOnlyList<EtudeTrouvee>? etudes;
+    private string filtre = string.Empty;
+    private string? erreur;
+
+    private IEnumerable<EtudeTrouvee> Filtrees
+    {
+        get
+        {
+            var mots = filtre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return (etudes ?? []).Where(e => mots.All(m => e.Numero.ToString().StartsWith(m, StringComparison.Ordinal)
+                                                          || e.Designation.Contains(m, StringComparison.OrdinalIgnoreCase)));
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { etudes = await LireEtudes(); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { erreur = $"Lecture des études impossible : {ex.Message}"; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task ChoisirAsync(EtudeTrouvee e)
+    {
+        await OnChoisir.InvokeAsync(e.Numero);
+        await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+}

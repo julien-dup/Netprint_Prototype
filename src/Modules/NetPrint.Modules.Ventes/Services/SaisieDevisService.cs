@@ -289,9 +289,15 @@ internal sealed class SaisieDevisService(
 
     public async Task<IReadOnlyList<ChapitreCahierDesCharges>> CahierDesChargesAsync(SessionSaisieDevis s)
     {
-        var (general, client) = s.CompteClientDevis;
+        var (general, client, _) = s.TiersDevis;
         if (client == 0) return [];
         return await Task.Run(() => chargement.LireCahierDesCharges(s.Societe, general, client));
+    }
+
+    public async Task<IReadOnlyList<EtudeTrouvee>> EtudesAsync(SessionSaisieDevis s)
+    {
+        var (general, client, prospect) = s.TiersDevis;
+        return await Task.Run(() => chargement.LireEtudes(s.Societe, general, client, prospect));
     }
 
     public Task<int?> NumeroProvisoireAsync(SessionSaisieDevis s) => creation.NumeroProvisoireAsync(s.Societe, s.TypeCoutCible);
@@ -1048,6 +1054,13 @@ internal sealed class SessionSaisieDevis
             return parties.Length == 2 && int.TryParse(parties[0], out var g) && int.TryParse(parties[1], out var c) ? (g, c) : (0, 0);
         }
     }
+    // Tiers du devis enregistré : destination d'une copie vers un autre tiers, sinon le client ou le prospect du devis ;
+    // (0, 0, 0) pour un devis type (cahier des charges, études : recette du 13/11)
+    public (int General, int Client, int Prospect) TiersDevis =>
+        TypeCoutCible == "T" ? (0, 0, 0)
+        : AutreTiersCopie && Destination is { } d ? (d.General, d.Client, d.Prospect)
+        : (Devis.CollectifClient, Devis.ClientId, Devis.ClientId == 0 ? Devis.ProspectId : 0);
+
     public DevisCharge Charge { get; }
     public Devis Devis => Charge.Devis;
     public ValeursEnregistreesDevis Enregistre => Charge.Enregistre;

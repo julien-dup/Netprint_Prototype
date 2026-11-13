@@ -257,7 +257,7 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). David
 |---|---|---|
 | ✅ | ~~Sorte et sous-sorte du papier : saisie possible~~ | Fait le 13/11 : zone de saisie avec liste filtrée (code, « code · nom » ou mots du nom) ; saisie inconnue ou ambiguë refusée avec un message |
 | ✅ | ~~Rubrique à réponse F4 (ex. 1109 FILM DORURE « TYPE DE FILM (F4) »)~~ | Fait le 13/11 : la réponse d'une question à code de recherche se choisit dans les matières actives de ce code (« code · nom », saisie par code ou par le nom), dans le questionnaire et dans la grille |
-| 🟠 | Recherches manquantes dans l'en-tête | Interlocuteur : recherche dans les contacts du client ; n° d'étude : recherche |
+| ✅ | ~~Recherches manquantes dans l'en-tête~~ | Fait le 13/11 : bouton 🔍 de l'interlocuteur (contacts du client, ★ = envoi d'offre par défaut) ; bouton 🔍 du n° d'étude : fenêtre des études du client ou du prospect (ETU010E, 500 plus récentes, filtre par n° ou mots de la désignation) |
 | ✅ | ~~Fabrication : rappeler le calcul de l'élément~~ | Fait le 13/11 : tours, mille plus, métrage, poids et valeur du papier, gâche fixe et variable en tête de l'élément |
 | ✅ | ~~Fabrication : grille lisible~~ | Fait le 13/11 : grille en lecture par défaut (sans les réponses des rubriques), interrupteur « Modifier les lignes » pour la saisie ; sans zones de saisie, la grille est plus étroite |
 | ✅ | ~~Fabrication : commentaire sur chaque ligne~~ | Fait le 13/11 : colonne « Commentaire » (D60002.DDCOMF, 10 caractères), réécrite seulement si elle change |

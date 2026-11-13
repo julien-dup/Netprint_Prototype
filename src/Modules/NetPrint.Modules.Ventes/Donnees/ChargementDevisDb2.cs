@@ -380,6 +380,33 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return read.Read() ? new EtudeDevis(read.GetInt32(0), read.GetString(1)) : null;
     }
 
+    // Recette du 13/11 : études du client ou du prospect (ETU010E), les plus récentes d'abord, 500 au plus
+    public List<EtudeTrouvee> LireEtudes(int societe, int general, int client, int prospect)
+    {
+        var liste = new List<EtudeTrouvee>();
+        if (client == 0 && prospect == 0) return liste;
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = client != 0
+            ? Lire(cnx, $"""
+                SELECT RETUDE, ETDATC, trim(ETDES1), ETDOSS, ETSOLD FROM {Bib}.ETU010E
+                WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY RETUDE DESC FETCH FIRST 500 ROWS ONLY
+                """, societe, general, client)
+            : Lire(cnx, $"""
+                SELECT RETUDE, ETDATC, trim(ETDES1), ETDOSS, ETSOLD FROM {Bib}.ETU010E
+                WHERE RSOC = ? AND RPROSP = ? ORDER BY RETUDE DESC FETCH FIRST 500 ROWS ONLY
+                """, societe, prospect);
+        while (read.Read())
+        {
+            var date = read.GetInt32(1);
+            liste.Add(new EtudeTrouvee(read.GetInt32(0),
+                DateTime.TryParseExact(date.ToString("00000000", CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var d) ? d : null,
+                read.GetString(2), read.GetInt32(3), read.GetString(4).Trim() == "O"));
+        }
+        return liste;
+    }
+
     // Interlocuteurs du client ou du prospect (PRT051L3 : CNTAG différent de '*', par n° d'ordre), lot S3b-2.
     // Nom affiché comme DEV100 : civilité + nom.
     private List<ContactClient> LireContacts(OdbcConnection cnx, int societe, CleDevis cle, Devis devis)

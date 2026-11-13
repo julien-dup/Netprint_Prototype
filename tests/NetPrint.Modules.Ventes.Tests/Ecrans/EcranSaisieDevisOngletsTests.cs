@@ -73,6 +73,43 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
     // ---------- En-tête ----------
 
+    // Recette du 13/11 : interlocuteur choisi dans les contacts du client
+    [Fact]
+    public void Entete_interlocuteur_choisi_dans_les_contacts()
+    {
+        saisie.Ouvrir = (c, m, _) => session = EcranSaisieDevisTests.Session(c, m, elements: 2,
+            contacts: [new ContactClient(1, "Mme DURAND", false), new ContactClient(2, "M. MARTIN", true)]);
+        var page = Page();
+
+        Clic(Champ(page, "Interlocuteur").QuerySelector("button")!);
+        var options = page.FindAll(".liste-contacts button");
+        Assert.Equal(2, options.Count);
+        Assert.Contains("★", options[1].TextContent);
+        Clic(options[1]);
+
+        Assert.Equal("M. MARTIN", session!.Devis.ContactNom);
+        Assert.Empty(page.FindAll(".liste-contacts"));
+        Assert.Contains("modifie", Champ(page, "Interlocuteur").ClassName);
+    }
+
+    // Recette du 13/11 : n° d'étude choisi dans les études du client (filtre par mots de la désignation)
+    [Fact]
+    public void Entete_etude_choisie_dans_les_etudes_du_client()
+    {
+        saisie.Etudes = [new EtudeTrouvee(812, new DateTime(2026, 10, 2), "ETIQUETTE VIN ROUGE", 0, false),
+                         new EtudeTrouvee(640, null, "CONTRE-ETIQUETTE", 4410, true)];
+        var page = Page();
+
+        Clic(Champ(page, "N° d'étude").QuerySelector("button")!);
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".fenetre-etudes tbody tr").Count));
+        page.Find(".fenetre-etudes input").Input("vin");
+        Assert.Single(page.FindAll(".fenetre-etudes tbody tr"));
+        Clic(page.Find(".fenetre-etudes tbody tr"));
+
+        page.WaitForAssertion(() => Assert.Contains("Etude 812", saisie.Appels));
+        Assert.Empty(page.FindAll(".fenetre-etudes"));
+    }
+
     [Fact]
     public void Entete_designation_videe_bloque_l_enregistrement()
     {

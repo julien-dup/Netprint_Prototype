@@ -442,14 +442,29 @@
                         <input type="date" value="@DateSaisie(en.DateDemande)" @onchange="ev => ChangerDateDemande(ev.Value)" />
                     </label>
                     @ChoixEntete("Quantité juste", en.QuantiteJuste, oen.QuantiteJuste, OuiNon, AffecterQuantiteJuste)
-                    <label class="champ-saisie @(en.Etude != oen.Etude ? "modifie" : "")" title="@TitreEtude">
+                    <label class="champ-saisie avec-recherche @(en.Etude != oen.Etude ? "modifie" : "")" title="@TitreEtude">
                         <span>N° d'étude</span>
                         <input type="number" min="0" step="1" value="@en.Etude" @key="cleEtude" @onchange="ev => ChangerEtudeAsync(Entier(ev.Value))" />
+                        <button type="button" class="bouton-icone" title="Rechercher une étude du client" @onclick="() => fenetreEtudes = true">🔍</button>
                     </label>
                 </fieldset>
                 <fieldset class="large">
                     <legend>Client</legend>
-                    @TexteEntete("Interlocuteur", en.Contact, oen.Contact, 39, v => s.Devis.ContactNom = v, "contacts-client")
+                    @TexteEntete("Interlocuteur", en.Contact, oen.Contact, 39, v => s.Devis.ContactNom = v, "contacts-client",
+                        s.Contacts.Count == 0 ? null : () => listeContacts = !listeContacts)
+                    @if (listeContacts && s.Contacts.Count > 0)
+                    {
+                        @* Recette du 13/11 : recherche dans les contacts du client *@
+                        <div class="liste-contacts" role="listbox" aria-label="Contacts du client">
+                            @foreach (var contact in s.Contacts)
+                            {
+                                var ct = contact;
+                                <button type="button" role="option" @onclick="() => ChoisirContact(ct.Nom)">
+                                    @ct.Nom @(ct.OffreParDefaut ? " ★ envoi d'offre par défaut" : "")
+                                </button>
+                            }
+                        </div>
+                    }
                     @ChoixEntete("Adresse d'offre de prix", en.AdresseOffre.ToString(), oen.AdresseOffre.ToString(), AdressesOffre, AffecterAdresseOffre)
                     @if (s.TypeCoutCible != "T")
                     {
@@ -842,6 +857,10 @@
             <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" RechercherArticles="RechercherArticlesAsync" LireDesignation="LireDesignationAsync"
                                  ClientGeneral="s.CompteClientDevis.General" ClientCompte="s.CompteClientDevis.Client"
                                  OnFermer="() => fenetreFrais = false" />
+        }
+        @if (fenetreEtudes)
+        {
+            <FenetreEtudes LireEtudes="LireEtudesAsync" OnChoisir="ChangerEtudeAsync" OnFermer="() => fenetreEtudes = false" />
         }
         @if (fenetreCoefficients)
         {
@@ -1428,14 +1447,32 @@
         s.Devis.norme.nom = v;
     }
 
-    private RenderFragment TexteEntete(string libelle, string valeur, string origine, int max, Action<string> affecter, string? liste = null) => __builder =>
+    private RenderFragment TexteEntete(string libelle, string valeur, string origine, int max, Action<string> affecter, string? liste = null,
+        Action? rechercher = null) => __builder =>
     {
         var modifie = valeur != origine;
-        <label class="champ-saisie champ-texte @(modifie ? "modifie" : "")" style="--longueur: @max" title="@TitreTexte(modifie, origine, libelle)">
+        <label class="champ-saisie champ-texte @(rechercher is null ? "" : "avec-recherche") @(modifie ? "modifie" : "")" style="--longueur: @max" title="@TitreTexte(modifie, origine, libelle)">
             <span>@libelle</span>
             <input maxlength="@max" list="@liste" value="@valeur" @onchange="ev => SaisirTexte(affecter, ev.Value)" />
+            @if (rechercher is not null)
+            {
+                <button type="button" class="bouton-icone" title="Choisir dans les contacts du client" @onclick="rechercher">🔍</button>
+            }
         </label>
     };
+
+    // Recette du 13/11 : recherches de l'en-tête (contacts du client, études)
+    private bool listeContacts;
+    private bool fenetreEtudes;
+
+    private void ChoisirContact(string nom)
+    {
+        s!.Devis.ContactNom = nom.Length > 39 ? nom[..39] : nom;
+        listeContacts = false;
+        s.EnteteChange();
+    }
+
+    private Task<IReadOnlyList<EtudeTrouvee>> LireEtudesAsync() => Saisie.EtudesAsync(s!);
 
     private void SaisirTexte(Action<string> affecter, object? valeur)
     {

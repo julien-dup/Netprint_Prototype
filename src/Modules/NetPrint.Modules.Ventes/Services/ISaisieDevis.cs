@@ -23,6 +23,8 @@ internal interface ISaisieDevis
     Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default);
 
     Task ChangerEtudeAsync(SessionSaisieDevis s, int etude);
+    // Recherche du n° d'étude : études du client ou du prospect du devis (vide pour un devis type)
+    Task<IReadOnlyList<EtudeTrouvee>> EtudesAsync(SessionSaisieDevis s);
     Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte);
     Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s);
     Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres);

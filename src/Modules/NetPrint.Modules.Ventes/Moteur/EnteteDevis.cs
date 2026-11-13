@@ -34,6 +34,9 @@ public sealed record DefautsEnteteClient(bool Prospect, int Representant, decima
 }
 
 // Étude d'imposition (ETU010E) : null = inconnue
+// Recette du 13/11 : étude du client proposée par la recherche du n° d'étude (ETU010E)
+public sealed record EtudeTrouvee(int Numero, DateTime? Creation, string Designation, int Dossier, bool Soldee);
+
 public sealed record EtudeDevis(int Dossier, string Soldee)
 {
     public bool Utilisable => Dossier == 0 && Soldee.Trim() != "O";

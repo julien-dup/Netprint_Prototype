@@ -1106,6 +1106,13 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .reponse-rubrique input.reponse-matiere, .champ-saisie input.reponse-matiere { width: 240px; text-align: left; }
 .tableau-fabrication input.saisie-boite { width: 80px; text-align: right; }
 .tableau-fabrication input.commentaire-ligne { width: 13ch; }
+.champ-saisie.avec-recherche > span { flex: 1 1 auto; }
+.champ-saisie.avec-recherche > button { flex: none; padding: 2px 6px; }
+.liste-contacts { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+.liste-contacts button { border: 0; border-radius: 0; text-align: left; background: none; padding: 4px 8px; }
+.liste-contacts button:hover, .liste-contacts button:focus-visible { background: var(--accent-clair); }
+.fenetre.fenetre-etudes { width: min(760px, 96vw); }
+.fenetre-etudes .zone-defilement { max-height: 420px; }
 .cahier-des-charges { padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); flex-shrink: 0; }
 .cahier-des-charges summary { cursor: pointer; font-weight: 600; }
 .cahier-des-charges .titre-chapitre { margin: 8px 0 2px; padding: 2px 8px; background: var(--accent-clair); color: var(--accent-fonce); border-radius: var(--rayon); font-size: 13px; }

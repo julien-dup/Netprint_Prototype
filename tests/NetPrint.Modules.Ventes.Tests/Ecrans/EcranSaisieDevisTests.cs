@@ -45,7 +45,8 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     // Devis à enlever : en-tête complet, enregistrable dès qu'une zone change ; « elements » éléments d'essai (aucun par défaut) ;
     // « preparer » complète le devis et le référentiel avant l'ouverture (machine, lignes de fabrication…)
     internal static SessionSaisieDevis Session(CleDevis? cle = null, ModeSaisie mode = ModeSaisie.Modifier, bool verrou = true,
-        string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null, bool complet = true)
+        string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null, bool complet = true,
+        IReadOnlyList<ContactClient>? contacts = null)
     {
         var devis = new Devis
         {
@@ -95,7 +96,7 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         var c = cle ?? Cle;
         return new SessionSaisieDevis(c, new EnteteComplement(c, true, "411100 376", "CLARINS", "Dépliant", ""),
             // Fiche du client (copie, création) : mêmes représentant, fabricant et quantité juste que le devis
-            new DevisCharge(devis, enregistre, []) { DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N") }, referentiel, mode)
+            new DevisCharge(devis, enregistre, []) { DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N"), Contacts = contacts ?? [] }, referentiel, mode)
         {
             Societe = 8, Profil = "DLP", Empreinte = "E", VerrouDetenu = verrou, DetenteurVerrou = detenteur,
         };
@@ -620,6 +621,14 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
         Appels.Add($"Articles {criteres.Article}");
         await Task.Yield();
         return Articles(criteres);
+    }
+
+    public IReadOnlyList<EtudeTrouvee> Etudes { get; set; } = [];
+    public async Task<IReadOnlyList<EtudeTrouvee>> EtudesAsync(SessionSaisieDevis s)
+    {
+        Appels.Add("Etudes");
+        await Task.Yield();
+        return Etudes;
     }
 
     public IReadOnlyList<ChapitreCahierDesCharges> Cahier { get; set; } = [];
