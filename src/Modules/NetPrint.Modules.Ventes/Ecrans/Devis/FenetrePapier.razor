@@ -6,6 +6,7 @@
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
+@using NetPrint.Modules.Ventes.Services
 
 <div class="voile">
     <div class="fenetre complement large fenetre-papier" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
@@ -202,7 +203,7 @@
     private async Task ChangerSorteAsync(string? saisie)
     {
         erreur = null;
-        if (Trouver(saisie, Sortes.Select(x => (x.code, x.nom)), "Sorte") is not { } code) return;
+        if (Trouver(saisie, Sortes.Select(x => (x.code, x.nom)), "Sorte") is not { } code || code == sorte) return;   // même sorte : rien ne change
         sorte = code;
         sousSorte = SousSortesDeLaSorte.Count() == 1 ? SousSortesDeLaSorte.First().code : string.Empty;
         AbandonnerLecture();
@@ -212,7 +213,7 @@
     private async Task ChangerSousSorteAsync(string? saisie)
     {
         erreur = null;
-        if (Trouver(saisie, SousSortesDeLaSorte.Select(x => (x.code, x.nom)), "Sous-sorte") is not { } code) return;
+        if (Trouver(saisie, SousSortesDeLaSorte.Select(x => (x.code, x.nom)), "Sous-sorte") is not { } code || code == sousSorte) return;
         sousSorte = code;
         AbandonnerLecture();
         if (sorte != "" && sousSorte != "") await ChargerAsync();
@@ -223,23 +224,15 @@
     private string LibelleSorte => sorte == "" ? "" : Libelle(sorte, Sortes.FirstOrDefault(x => x.code == sorte)?.nom);
     private string LibelleSousSorte => sousSorte == "" ? "" : Libelle(sousSorte, SousSortesDeLaSorte.FirstOrDefault(x => x.code == sousSorte)?.nom);
 
-    private static string Libelle(string code, string? nom) => string.IsNullOrWhiteSpace(nom) ? code.Trim() : $"{code.Trim()} · {nom.Trim()}";
+    private static string Libelle(string code, string? nom) => ResolutionSaisie.Libelle(code, nom);
 
-    // Saisie résolue en code : libellé de la liste (« code · nom »), code exact, sinon mots du nom ou du code s'ils ne
-    // désignent qu'une seule valeur ; vide = aucune. null : refusée (message affiché, valeur précédente gardée).
+    // Saisie résolue en code (vide = aucune) ; null : refusée (message affiché, valeur précédente réaffichée)
     private string? Trouver(string? saisie, IEnumerable<(string Code, string Nom)> valeurs, string quoi)
     {
-        var texte = (saisie ?? "").Trim();
-        if (texte == "") return string.Empty;
-        var liste = valeurs.Select(x => (Code: x.Code.Trim(), Nom: (x.Nom ?? "").Trim())).ToList();
-        var code = texte.Split(" · ")[0].Trim();
-        if (liste.FirstOrDefault(x => string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase)) is { Code.Length: > 0 } exact) return exact.Code;
-        var mots = texte.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var trouves = liste.Where(x => mots.All(m => $"{x.Code} {x.Nom}".Contains(m, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (trouves.Count == 1) return trouves[0].Code;
-        erreur = trouves.Count == 0 ? $"{quoi} « {texte} » inconnue." : $"{quoi} « {texte} » : {trouves.Count} réponses, précisez ou choisissez dans la liste.";
-        cleSaisie++;
-        return null;
+        var (code, refus) = ResolutionSaisie.Resoudre(saisie, valeurs, quoi);
+        cleSaisie++;   // la zone réaffiche le libellé « code · nom » (ou la valeur précédente si refusée)
+        erreur = refus;
+        return code;
     }
 
     // Sorte ou sous-sorte changée : la lecture en cours (de l'ancienne) ne sera pas affichée

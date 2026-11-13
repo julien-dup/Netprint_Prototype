@@ -398,7 +398,7 @@
                                                         }
                                                     </datalist>
                                                     <input class="reponse-matiere" list="@idListe" value="@ReponseMatiere.Afficher(rubc.Reponses[i], matieres)"
-                                                           @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponse(rubc, i, ReponseMatiere.Lire(ev.Value, matieres))" />
+                                                           @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponseMatiere(rubc, i, ev.Value, matieres)" />
                                                 }
                                             </label>
                                         }
@@ -1043,6 +1043,12 @@
                 s = null;
                 await Saisie.LibererAsync(precedente);
             }
+            cahier = null;
+            erreurCahier = null;
+            ateliers = null;
+            listeContacts = false;
+            fenetreEtudes = false;
+            saisieFabrication = false;
             s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande);
             element = s?.Elements.FirstOrDefault();
             numeroProvisoire = null;
@@ -1114,7 +1120,8 @@
     };
 
     private bool Modifie(ElementDevis e) =>
-        s is not null && (s.ElementModifie(e) || s.ElementAjouteOuModifie(e) || s.RubriquesModifiees(e) > 0 || MoteurDevis.Lignes(e).Any(l => "NTCQD".Any(b => s.BoiteModifiee(l, b))));
+        s is not null && (s.ElementModifie(e) || s.ElementAjouteOuModifie(e) || s.RubriquesModifiees(e) > 0
+            || MoteurDevis.Lignes(e).Any(l => "NTCQD".Any(b => s.BoiteModifiee(l, b)) || s.CommentaireModifie(l)));
 
     private static IEnumerable<(string Question, int Indice)> Questions(RubriqueChoisie r)
     {
@@ -1241,6 +1248,15 @@
 
     private string? AppliquerRubriques(IReadOnlyCollection<int> choisies, IReadOnlyList<RubriqueAjoutee> ajoutees) =>
         fenetreRubriques is null ? null : s!.AppliquerRubriques(fenetreRubriques, choisies, ajoutees);
+
+    // Réponse « (F4) » : saisie inconnue ou ambiguë refusée (message), réponse précédente gardée
+    private void SaisirReponseMatiere(RubriqueChoisie rubc, int i, object? saisie, IReadOnlyList<(int Code, string Nom)> matieres)
+    {
+        var (valeur, refus) = ReponseMatiere.Lire(saisie, matieres);
+        if (valeur is { } v) { SaisirReponse(rubc, i, v); return; }
+        Notifications.Erreur(refus ?? "Réponse refusée");
+        cleReponses++;
+    }
 
     private void SaisirReponse(RubriqueChoisie rubc, int i, object? valeur)
     {

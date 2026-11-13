@@ -800,6 +800,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 if (l.GacheProgressive is { } gp) v["DDPGAV"] = gp;
             }
             v["DDLIG"] = l.Ligne;
+            v["DDCOMF"] = Zone(l.Commentaire, 10);   // recette du 13/11 : commentaire saisi, aussi pour une ligne reprise de la base
             if (l.Rubrique != rubriquePrecedente && l.Rubrique > 0)
             {
                 rubriquePrecedente = l.Rubrique;

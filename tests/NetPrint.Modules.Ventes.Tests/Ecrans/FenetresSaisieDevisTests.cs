@@ -5,6 +5,7 @@ using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Ecrans.Devis;
 using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Modules.Ventes.Moteur.Modele;
+using NetPrint.Modules.Ventes.Services;
 
 namespace NetPrint.Modules.Ventes.Tests.Ecrans;
 
@@ -162,6 +163,21 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         Assert.Equal(["CO/BR", "CO/MA", "OF/BL"], lus);
     }
 
+    // Même sorte retapée : rien ne change (sous-sorte et liste gardées), libellé réaffiché
+    [Fact]
+    public void Papier_meme_sorte_retapee_ne_change_rien()
+    {
+        var lus = new List<string>();
+        var f = FenetrePapier(Element(), (so, ss) => { lus.Add($"{so}/{ss}"); return Catalogue(so, ss); });
+
+        Changer(SaisieSorte(f), "co");
+
+        Assert.Equal(["CO/BR"], lus);
+        Assert.Equal("CO · Couché", SaisieSorte(f).GetAttribute("value"));
+        Assert.Equal("BR · Brillant", SaisieSousSorte(f).GetAttribute("value"));
+        Assert.Single(f.FindAll(".grille-papiers tbody tr"));
+    }
+
     [Theory]
     [InlineData("zzz", "⚠ Sorte « zzz » inconnue.")]
     [InlineData("o", "⚠ Sorte « o » : 2 réponses, précisez ou choisissez dans la liste.")]
@@ -266,10 +282,11 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
     [InlineData("611 · OR BRILLANT", 611)]
     [InlineData("612", 612)]
     [InlineData("or brill", 611)]
-    [InlineData("a", 0)]       // deux matières : rien de choisi
+    [InlineData("a", null)]       // deux matières : refusée
+    [InlineData("zinc", null)]    // inconnue : refusée
     [InlineData("", 0)]
-    public void Rubriques_reponse_F4_lue(string saisie, int attendu) =>
-        Assert.Equal(attendu, ReponseMatiere.Lire(saisie, [(611, "OR BRILLANT"), (612, "ARGENT MAT")]));
+    public void Rubriques_reponse_F4_lue(string saisie, int? attendu) =>
+        Assert.Equal(attendu, ReponseMatiere.Lire(saisie, [(611, "OR BRILLANT"), (612, "ARGENT MAT")]).Valeur);
 
     [Fact]
     public void Rubriques_cases_cochees_selon_l_element()

@@ -1435,9 +1435,12 @@ internal sealed class SessionSaisieDevis
     {
         var crd = (codeRecherche ?? "").Trim();
         if (crd == "") return [];
-        return [.. referentiel.Matieres.Where(m => !m.Supprimee && (m.CodeRecherche ?? "").Trim() == crd)
+        if (matieresParRecherche.TryGetValue(crd, out var liste)) return liste;   // référentiel figé pendant la saisie
+        return matieresParRecherche[crd] = [.. referentiel.Matieres.Where(m => !m.Supprimee && (m.CodeRecherche ?? "").Trim() == crd)
             .Select(m => (m.Id, (m.Nom ?? "").Trim())).DistinctBy(x => x.Id).OrderBy(x => x.Id)];
     }
+
+    private readonly Dictionary<string, IReadOnlyList<(int Code, string Nom)>> matieresParRecherche = new(StringComparer.Ordinal);
 
     // Rubriques ajoutées ou retirées (avec les réponses des ajoutées) : null si appliqué (nouveau calcul), sinon le message
     public string? AppliquerRubriques(ElementDevis e, IReadOnlyCollection<int> choisies, IReadOnlyList<RubriqueAjoutee> ajoutees)

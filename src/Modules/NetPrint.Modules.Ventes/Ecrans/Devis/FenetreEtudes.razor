@@ -38,7 +38,10 @@
                                 @foreach (var etude in liste)
                                 {
                                     var et = etude;
-                                    <tr class="cliquable @(et.Soldee ? "ligne-inactive" : "")" title="Choisir cette étude" @onclick="() => ChoisirAsync(et)">
+                                    @* Étude passée en dossier ou soldée : refusée par le contrôle 2500 de DEV100, non proposée *@
+                                    var utilisable = et.Dossier == 0 && !et.Soldee;
+                                    <tr class="@(utilisable ? "cliquable" : "ligne-inactive")" title="@(utilisable ? "Choisir cette étude" : "Étude déjà passée en dossier ou soldée : non utilisable (2500)")"
+                                        @onclick="() => ChoisirAsync(et)">
                                         <td class="nombre code">@et.Numero</td>
                                         <td>@(et.Creation?.ToString("dd/MM/yyyy") ?? "")</td>
                                         <td>@et.Designation</td>
@@ -95,6 +98,7 @@
 
     private async Task ChoisirAsync(EtudeTrouvee e)
     {
+        if (e.Dossier != 0 || e.Soldee) return;
         await OnChoisir.InvokeAsync(e.Numero);
         await FermerAsync();
     }

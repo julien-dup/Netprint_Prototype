@@ -1085,36 +1085,33 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     // Recette du 13/11 : cahier des charges du client (A550R) : chapitres CLICCE, titre CCCHAP, lignes CLICCD non vides
     public List<ChapitreCahierDesCharges> LireCahierDesCharges(int societe, int general, int client)
     {
-        var chapitres = new List<ChapitreCahierDesCharges>();
+        // Une seule requête : chapitres et leurs lignes non vides (un chapitre sans ligne n'est pas affiché, comme A550R)
+        var chapitres = new List<(string Code, string Titre, List<string> Lignes)>();
         using var cnx = BaseDb2.Connexion(config);
         cnx.Open();
-        var entetes = new List<(string Code, string Titre)>();
-        using (var read = Lire(cnx, $"""
+        using var read = Lire(cnx, $"""
             SELECT e.CCACOD, COALESCE(c.TCCLIB, ''),
                    e.CCADEV, COALESCE(c.TCADEV, ''), e.CCADOS, COALESCE(c.TCADOS, ''), e.CCABL, COALESCE(c.TCABL, ''),
-                   e.CCAFAC, COALESCE(c.TCAFAC, ''), e.CCAAU4, COALESCE(c.TCAAU4, '')
-            FROM {Bib}.CLICCE e LEFT JOIN {Bib}.CCCHAP c ON c.RSOC = e.RSOC AND c.TCCHAP = e.CCACOD
+                   e.CCAFAC, COALESCE(c.TCAFAC, ''), e.CCAAU4, COALESCE(c.TCAAU4, ''), d.CCLIB
+            FROM {Bib}.CLICCE e
+            LEFT JOIN {Bib}.CCCHAP c ON c.RSOC = e.RSOC AND c.TCCHAP = e.CCACOD
+            JOIN {Bib}.CLICCD d ON d.RSOC = e.RSOC AND d.RGEN = e.RGEN AND d.RCLI = e.RCLI AND d.CCACOD = e.CCACOD AND d.CCLIB <> ' '
             WHERE e.RSOC = ? AND e.RGEN = ? AND e.RCLI = ?
-            ORDER BY e.CCACOD
-            """, societe, general, client))
+            ORDER BY e.CCACOD, d.CCNLIG
+            """, societe, general, client);
+        while (read.Read())
         {
-            while (read.Read())
+            string I(int i) => CahierDesCharges.Indicateur(read.GetString(i), read.GetString(i + 1));
+            if (!CahierDesCharges.Affiche(I(2), I(4), I(6), I(8), I(10))) continue;
+            var code = read.GetString(0).Trim();
+            if (chapitres.Count == 0 || chapitres[^1].Code != code)
             {
-                string I(int i) => CahierDesCharges.Indicateur(read.GetString(i), read.GetString(i + 1));
-                if (CahierDesCharges.Affiche(I(2), I(4), I(6), I(8), I(10)))
-                    entetes.Add((read.GetString(0), read.GetString(1).Trim()));
+                var titre = read.GetString(1).Trim();
+                chapitres.Add((code, titre == "" ? code : titre, []));
             }
+            chapitres[^1].Lignes.Add(read.GetString(12).TrimEnd());
         }
-        foreach (var (code, titre) in entetes)
-        {
-            var lignes = new List<string>();
-            using var read = Lire(cnx, $"""
-                SELECT CCLIB FROM {Bib}.CLICCD WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND CCACOD = ? AND CCLIB <> ' ' ORDER BY CCNLIG
-                """, societe, general, client, code);
-            while (read.Read()) lignes.Add(read.GetString(0).TrimEnd());
-            if (lignes.Count > 0) chapitres.Add(new(code.Trim(), titre == "" ? code.Trim() : titre, lignes));
-        }
-        return chapitres;
+        return [.. chapitres.Select(c => new ChapitreCahierDesCharges(c.Code, c.Titre, c.Lignes))];
     }
 
     // Désignations des articles SPF010 (contrôle Spctl19 des frais annexes), lot S3c-3
