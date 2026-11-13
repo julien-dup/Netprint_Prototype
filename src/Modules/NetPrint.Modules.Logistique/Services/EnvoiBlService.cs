@@ -123,6 +123,9 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
             await ExigerCompletAsync(b.Entete.NumeroBl, ct);   // jamais un BL incomplet au client
             var pdf = await edition.EditerAsync(b.Entete.NumeroBl, apercu: false, ct);
             pieces.Add(new PieceJointe(pdf.Nom, pdf.Contenu));
+            // Remarque de David (13/11) : certificat de conformité et liste de colisage demandés par la fiche client (EnvoideBL)
+            foreach (var joint in await edition.DocumentsJointsAsync(b.Entete.NumeroBl, ct))
+                pieces.Add(new PieceJointe(joint.Nom, joint.Contenu));
         }
         var a = Adresses(destinataires);
         var cc = Adresses(copies).Except(a, StringComparer.OrdinalIgnoreCase).ToList();
@@ -142,17 +145,20 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
             .Where(x => MailAddress.TryCreate(x, out _)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     // Le journal ne fait jamais échouer un envoi déjà parti
-    // Une trace par BL (son PDF), toutes avec le même identifiant de message
+    // Une trace par BL (le PDF du BL ; ses documents joints partent dans le message), toutes avec le même identifiant de message
     private async Task TracerAsync(UtilisateurConnecte u, MessageBrouillon message, List<FicheBl> bls, string canal, string statut, string expediteur,
         string redirection, string erreur)
     {
         try
         {
             var id = Guid.NewGuid().ToString("N");
-            await journal.EcrireAsync([.. bls.Select((bl, i) => new EnvoiDocument(u.Societe, id, u.Profil, TypesEnvoi.Bl, 0, "",
-                bl.Entete.CompteGeneral, bl.Entete.CompteClient, canal, statut, expediteur, message.Destinataires, message.Copies, redirection,
-                message.Objet, erreur, message.PiecesJointes[i].Nom, message.PiecesJointes[i].Contenu, Document: bl.Entete.NumeroBl))],
-                CancellationToken.None);
+            await journal.EcrireAsync([.. bls.Select(bl =>
+            {
+                var pdf = message.PiecesJointes.FirstOrDefault(p => p.Nom == $"BL {bl.Entete.NumeroBl}.pdf") ?? message.PiecesJointes[0];
+                return new EnvoiDocument(u.Societe, id, u.Profil, TypesEnvoi.Bl, 0, "",
+                    bl.Entete.CompteGeneral, bl.Entete.CompteClient, canal, statut, expediteur, message.Destinataires, message.Copies, redirection,
+                    message.Objet, erreur, pdf.Nom, pdf.Contenu, Document: bl.Entete.NumeroBl);
+            })], CancellationToken.None);
         }
         catch (Exception ex)
         {

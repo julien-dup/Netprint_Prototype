@@ -35,6 +35,9 @@ public class EnvoiBlTests
     private sealed class Edition(bool complet = true) : IEditionBl
     {
         public int Marques;
+        public Func<int, IReadOnlyList<DocumentGenere>> Joints { get; set; } = _ => [];
+        public Task<IReadOnlyList<DocumentGenere>> DocumentsJointsAsync(int numeroBl, CancellationToken ct = default) => Task.FromResult(Joints(numeroBl));
+        public Task<DocumentGenere> ImprimerAsync(int numeroBl, bool apercu, CancellationToken ct = default) => EditerAsync(numeroBl, apercu, ct);
         public Task<bool> CompletAsync(int numeroBl, CancellationToken ct = default) => Task.FromResult(complet);
         public Task<DocumentGenere> EditerAsync(int numeroBl, bool apercu, CancellationToken ct = default) =>
             Task.FromResult(new DocumentGenere($"BL {numeroBl}.pdf", "%PDF-test"u8.ToArray()));
@@ -201,6 +204,23 @@ public class EnvoiBlTests
         var o = await service.OptionsAsync([Bl, Bl + 1]);
         Assert.Equal(2, o.Historique.Count);
         Assert.All(o.Historique, h => Assert.NotEqual(0, h.Document));    // n° de BL affiché dans l'historique groupé
+    }
+
+    // Remarque de David (13/11) : certificat de conformité et liste de colisage de la fiche client joints au message, après
+    // le PDF de leur BL ; le journal garde le PDF du BL
+    [Fact]
+    public async Task Documents_joints_de_la_fiche_client_ajoutes_au_message()
+    {
+        var (service, edition, messagerie, journal, _) = Creer();
+        edition.Joints = n => n == Bl
+            ? [new DocumentGenere($"Certificat de conformité BL {n}.pdf", [1]), new DocumentGenere($"Liste de colisage BL {n}.pdf", [2])]
+            : [];
+
+        await service.EnvoyerAsync([Bl, Bl + 1], ["logistique@client.fr"], []);
+
+        Assert.Equal([$"BL {Bl}.pdf", $"Certificat de conformité BL {Bl}.pdf", $"Liste de colisage BL {Bl}.pdf", $"BL {Bl + 1}.pdf"],
+            Assert.Single(messagerie.Envoyes).PiecesJointes.Select(p => p.Nom));
+        Assert.Equal([$"BL {Bl}.pdf", $"BL {Bl + 1}.pdf"], journal.Lignes.Select(l => l.NomPdf));
     }
 
     [Fact]

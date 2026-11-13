@@ -5,6 +5,8 @@ using NetPrint.Noyau.Societes;
 using NetPrint.Socle;
 using NetPrint.Socle.Documents;
 using NetPrint.Socle.Session;
+using QuestPDF.Fluent;
+using QuestPDF.Infrastructure;
 
 namespace NetPrint.Modules.Logistique.Services;
 
@@ -23,6 +25,53 @@ internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes,
         var societe = await societes.LireIdentiteAsync(u.Societe, lues.Entete.Enseigne, DocumentBl.TypeLogo, ct);
         // Rendu hors du fil de l'écran (comme l'ARC)
         return await Task.Run(() => DocumentsPdf.Generer($"BL {numeroBl}.pdf", new DocumentBl(BonLivraison.Construire(lues), societe, apercu)), ct);
+    }
+
+    public async Task<IReadOnlyList<DocumentGenere>> DocumentsJointsAsync(int numeroBl, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var lues = await LireAsync(u, numeroBl, ct);
+        var (certificat, colisage) = await JointsAsync(u, lues, apercu: false, ct);
+        var documents = new List<DocumentGenere>();
+        if (certificat is not null)
+            documents.Add(await Task.Run(() => DocumentsPdf.Generer($"Certificat de conformité BL {numeroBl}.pdf", certificat), ct));
+        if (colisage is not null)
+            documents.Add(await Task.Run(() => DocumentsPdf.Generer($"Liste de colisage BL {numeroBl}.pdf", colisage), ct));
+        return documents;
+    }
+
+    public async Task<DocumentGenere> ImprimerAsync(int numeroBl, bool apercu, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var lues = await LireAsync(u, numeroBl, ct);
+        var societe = await societes.LireIdentiteAsync(u.Societe, lues.Entete.Enseigne, DocumentBl.TypeLogo, ct);
+        var (certificat, colisage) = await JointsAsync(u, lues, apercu, ct);
+        IDocument bl = new DocumentBl(BonLivraison.Construire(lues), societe, apercu);
+        var documents = new[] { bl, certificat, colisage }.OfType<IDocument>().ToArray();
+        return await Task.Run(() =>
+        {
+            DocumentsPdf.Initialiser();
+            var contenu = documents.Length == 1 ? bl.GeneratePdf() : QuestPDF.Fluent.Document.Merge(documents).UseOriginalPageNumbers().GeneratePdf();
+            return new DocumentGenere($"BL {numeroBl}.pdf", contenu);
+        }, ct);
+    }
+
+    // Documents joints (un représentant limité, qui ne voit qu'une partie du BL, n'en a pas)
+    private async Task<(IDocument? Certificat, IDocument? Colisage)> JointsAsync(UtilisateurConnecte u, DonneesEditionBl lues, bool apercu,
+        CancellationToken ct)
+    {
+        if (lues.Partiel) return (null, null);
+        var numeroBl = lues.Entete.NumeroBl;
+        if (await donnees.LireOptionsJointsAsync(u.Societe, numeroBl, ct) is not { } o) return (null, null);
+        IDocument? certificat = null, colisage = null;
+        if (DocumentsJointsBl.AvecCertificat(o)
+            && DocumentsJointsBl.Certificat(numeroBl, o, await donnees.LireCertificatAsync(u.Societe, numeroBl, ct)) is { } mc)
+            certificat = new DocumentCertificatConformite(mc,
+                await societes.LireIdentiteAsync(u.Societe, lues.Entete.Enseigne, DocumentCertificatConformite.TypeLogo, ct), apercu);
+        if (DocumentsJointsBl.AvecColisage(o) && await donnees.LireColisageAsync(u.Societe, numeroBl, ct) is { } lu
+            && DocumentsJointsBl.Colisage(o, lu.Entete, lu.Lignes) is { } ml)
+            colisage = new DocumentListeColisage(ml, apercu);
+        return (certificat, colisage);
     }
 
     public async Task MarquerEditeAsync(int numeroBl, CancellationToken ct = default)
