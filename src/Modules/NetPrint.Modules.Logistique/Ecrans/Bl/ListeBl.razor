@@ -18,6 +18,8 @@
     <button @onclick='() => Navigation.NavigateTo("logistique/bl/nouveau")' title="Créer un BL à partir des lignes de commande d'un dossier">➕ Nouveau BL</button>
     <button @onclick='() => Navigation.NavigateTo("logistique/bl/divers")' title="BL divers : client, dossier ou fournisseur, sans stock ni commande">➕ BL divers</button>
     <button disabled="@chargement" title="Tous les BL facturables pas encore facturés, sans autre critère" @onclick="NonFacturesAsync">🧾 BL non facturés</button>
+    @* Remarque de David (13/11) : envoi des BL d'un client sur une période (EnvoideBL), sans dépendre de la liste *@
+    <button title="Envoyer par e-mail les BL d'un client sur une période (un seul message)" @onclick="() => choixEnvoi = true">✉ Envoyer des BL</button>
     <span class="espace"></span>
     @* Remarque de David (13/11) : impression du BL sélectionné depuis la liste, aussi au clic droit *@
     @if (Selection is { } sel)
@@ -152,6 +154,16 @@
     </section>
 </div>
 
+@if (choixEnvoi)
+{
+    <FenetreChoixEnvoiBl CompteGeneral="C.CompteGeneral" CompteClient="C.CompteClient" Du="C.Du" Au="C.Au"
+                         OnChoisis="c => { choixEnvoi = false; envoi = c; }" OnFermer="() => choixEnvoi = false" />
+}
+@if (envoi is { } en)
+{
+    <FenetreEnvoiBl Bls="en.Bls" Client="@en.Client" OnFermer="() => envoi = null" />
+}
+
 @if (menu is not null)
 {
     var m = menu;
@@ -167,6 +179,8 @@
 @code {
     // ---------- Impression depuis la liste (remarque de David du 13/11), comme le bouton de la fiche du BL ----------
     private sealed record MenuLigne(int X, int Y, ElementBl Ligne);
+    private bool choixEnvoi;
+    private (IReadOnlyList<int> Bls, string Client)? envoi;
     private MenuLigne? menu;
 
     private static string AdressePdf(int numeroBl) => $"api/logistique/bl/{numeroBl}/pdf";

@@ -1,0 +1,141 @@
+@* =====================================================================
+   Remarque de David (13/11) : envoi des BL comme EnvoideBL (WinDev) : un client et une période d'expédition (EXP009,
+   dates d'expédition), la liste de ses BL à cocher, puis un seul message avec un PDF par BL coché (FenetreEnvoiBl).
+   Ne dépend pas des BL affichés dans la liste (client et période de la recherche proposés).
+   ===================================================================== *@
+@inject IConsultationBl Consultation
+
+<div class="voile" @onclick="FermerAsync">
+    <div class="fenetre fenetre-choix-envoi-bl" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="titre-fenetre">✉ Envoi des BL d'un client</div>
+        <div class="corps-fenetre">
+            <form class="criteres-envoi-bl" @onsubmit="RechercherAsync">
+                <div class="champ">
+                    <span>Client</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" title="Compte général" @bind="general" />
+                        <input type="number" class="num7" title="Compte client" @bind="client" />
+                        <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+                    </div>
+                </div>
+                <label class="champ"><span>Expédiés du</span><input type="date" @bind="du" @bind:format="yyyy-MM-dd" /></label>
+                <label class="champ"><span>au</span><input type="date" @bind="au" @bind:format="yyyy-MM-dd" /></label>
+                <button type="submit" class="bouton-principal" disabled="@recherche">🔍 Rechercher</button>
+            </form>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+            @if (bls is { Count: > 0 })
+            {
+                <p class="aide">@bls.Count BL · cochez ceux à envoyer (un seul message, un PDF par BL, @MaximumGroupe au plus).</p>
+                <div class="zone-defilement">
+                    <table class="grille grille-compacte">
+                        <thead><tr><th><input type="checkbox" checked="@(coches.Count == bls.Count)" @onchange="ToutCocher" title="Tout cocher" /></th>
+                            <th class="nombre">BL</th><th>Expédié le</th><th>Commande</th><th>Réf. cde</th><th>Livré à</th><th>Édité</th></tr></thead>
+                        <tbody>
+                            @foreach (var bl in bls)
+                            {
+                                var b = bl;
+                                <tr>
+                                    <td><input type="checkbox" checked="@coches.Contains(b.NumeroBl)" @onchange="ev => Cocher(b.NumeroBl, ev.Value is true)" /></td>
+                                    <td class="nombre"><b>@b.NumeroBl</b></td>
+                                    <td>@b.DateExpedition?.ToString("dd/MM/yyyy")</td>
+                                    <td>@(b.Dossier > 0 ? $"{b.Dossier}/{b.CleDossier}" : "")</td>
+                                    <td>@b.ReferenceCommande</td>
+                                    <td>@b.CodePostal @b.Ville</td>
+                                    <td>@(b.Edite ? "oui" : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button type="button" @onclick="FermerAsync">Annuler</button>
+            <button type="button" class="bouton-principal" disabled="@(coches.Count == 0 || coches.Count > MaximumGroupe)"
+                    title="@(coches.Count > MaximumGroupe ? $"Pas plus de {MaximumGroupe} BL par message" : "Choisir les destinataires et envoyer")"
+                    @onclick="SuivantAsync">Suivant →</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const int MaximumGroupe = 50;   // comme le service (EnvoiBlService.MaximumGroupe)
+
+    [Parameter] public int? CompteGeneral { get; set; }
+    [Parameter] public int? CompteClient { get; set; }
+    [Parameter] public DateOnly? Du { get; set; }
+    [Parameter] public DateOnly? Au { get; set; }
+    // BL cochés (dans l'ordre de la liste) et nom du client
+    [Parameter] public EventCallback<(IReadOnlyList<int> Bls, string Client)> OnChoisis { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private int? general, client;
+    private DateOnly? du, au;
+    private List<ElementBl>? bls;              // un élément par BL (le premier élément de chaque BL)
+    private readonly HashSet<int> coches = [];
+    private bool recherche;
+    private string? erreur;
+
+    protected override void OnInitialized()
+    {
+        (general, client) = (CompteGeneral, CompteClient);
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        (du, au) = (Du ?? aujourdhui, Au ?? aujourdhui);
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (general, client) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var c) ? c : null);
+    }
+
+    // Contrôles d'EnvoideBL : client et dates obligatoires ; BL clients du client sur la période, du plus ancien au plus récent
+    private async Task RechercherAsync()
+    {
+        erreur = null;
+        bls = null;
+        coches.Clear();
+        if (general is not > 0 || client is not > 0) { erreur = "Le client doit être renseigné."; return; }
+        if (du is null || au is null) { erreur = "Les dates d'expédition doivent être renseignées."; return; }
+        if (du > au) { erreur = "La date de début est supérieure à la date de fin."; return; }
+        recherche = true;
+        try
+        {
+            var r = await Consultation.RechercherAsync(new CriteresBl
+            {
+                CompteGeneral = general, CompteClient = client, Du = du, Au = au, Divers = false, SousTraitances = false, Retours = false,
+            });
+            bls = [.. r.Lignes.GroupBy(e => e.NumeroBl).Select(g => g.First()).OrderBy(e => e.NumeroBl)];
+            if (bls.Count == 0) erreur = "Aucun BL de ce client sur la période.";
+            coches.UnionWith(bls.Select(b => b.NumeroBl));
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { erreur = $"Recherche des BL impossible : {ex.Message}"; }
+        finally { recherche = false; }
+    }
+
+    private void Cocher(int numero, bool coche)
+    {
+        if (coche) coches.Add(numero); else coches.Remove(numero);
+    }
+
+    private void ToutCocher(ChangeEventArgs ev)
+    {
+        coches.Clear();
+        if (ev.Value is true && bls is not null) coches.UnionWith(bls.Select(b => b.NumeroBl));
+    }
+
+    private async Task SuivantAsync()
+    {
+        if (bls is null || coches.Count == 0) return;
+        var choisis = bls.Where(b => coches.Contains(b.NumeroBl)).ToList();
+        var nom = choisis[0].MotDirecteur != "" ? choisis[0].MotDirecteur : choisis[0].NomClient;
+        await OnChoisis.InvokeAsync(([.. choisis.Select(b => b.NumeroBl)], nom));
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+}

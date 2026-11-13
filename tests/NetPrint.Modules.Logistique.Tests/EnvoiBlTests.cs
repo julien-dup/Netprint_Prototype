@@ -15,6 +15,7 @@ namespace NetPrint.Modules.Logistique.Tests;
 public class EnvoiBlTests
 {
     private const int Bl = 808001;
+    private const int AutreClient = 808999;   // BL d'un autre client (envoi groupé refusé)
 
     private sealed class Utilisateur : IUtilisateurCourant
     {
@@ -26,7 +27,7 @@ public class EnvoiBlTests
         public Task<ResultatRecherche<ElementBl>> RechercherAsync(CriteresBl criteres, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<FicheBl?> LireAsync(int numeroBl, CancellationToken ct = default) => Task.FromResult(existe
-            ? new FicheBl(new EnteteBl(numeroBl, new DateOnly(2024, 9, 12), 411100, 20, "DIOR", 0, "DIOR", "", "", "45000", "ORLEANS", "", [], "",
+            ? new FicheBl(new EnteteBl(numeroBl, new DateOnly(2024, 9, 12), 411100, numeroBl == AutreClient ? 21 : 20, "DIOR", 0, "DIOR", "", "", "45000", "ORLEANS", "", [], "",
                 1, 0, 10, "", "", "", 0, "", "NP11", false, null, false), [], [])
             : null);
     }
@@ -179,5 +180,38 @@ public class EnvoiBlTests
 
         (service, _, _, _, _) = Creer(existe: false);
         await Assert.ThrowsAsync<RegleMetierException>(() => service.OptionsAsync(Bl));
+    }
+
+    // Remarque de David (13/11) : envoi groupé (EnvoideBL) : un message, un PDF par BL, une trace par BL, BL marqués édités
+    [Fact]
+    public async Task Envoi_groupe_de_plusieurs_bl_du_meme_client()
+    {
+        var (service, edition, messagerie, journal, _) = Creer();
+
+        await service.EnvoyerAsync([Bl, Bl + 1, Bl], ["logistique@client.fr"], []);
+
+        var m = Assert.Single(messagerie.Envoyes);
+        Assert.Equal($"Bons de livraison n° {Bl}, {Bl + 1}", m.Objet);
+        Assert.Equal([$"BL {Bl}.pdf", $"BL {Bl + 1}.pdf"], m.PiecesJointes.Select(p => p.Nom));
+        Assert.Contains($"- n° {Bl + 1} du 12/09/2024", m.Texte);
+        Assert.Equal([Bl, Bl + 1], journal.Lignes.Select(l => l.Document));
+        Assert.Single(journal.Lignes.Select(l => l.Message).Distinct());       // même message
+        Assert.Equal(2, edition.Marques);
+
+        var o = await service.OptionsAsync([Bl, Bl + 1]);
+        Assert.Equal(2, o.Historique.Count);
+        Assert.All(o.Historique, h => Assert.NotEqual(0, h.Document));    // n° de BL affiché dans l'historique groupé
+    }
+
+    [Fact]
+    public async Task Envoi_groupe_refuse_pour_des_clients_differents_ou_sans_bl()
+    {
+        var (service, _, messagerie, journal, _) = Creer();
+
+        var ex = await Assert.ThrowsAsync<RegleMetierException>(() => service.EnvoyerAsync([Bl, AutreClient], ["a@client.fr"], []));
+        Assert.Equal("Les BL d'un même message doivent être du même client.", ex.Message);
+        await Assert.ThrowsAsync<RegleMetierException>(() => service.PreparerMessageAsync(Array.Empty<int>(), [], []));
+        Assert.Empty(messagerie.Envoyes);
+        Assert.Empty(journal.Lignes);
     }
 }
