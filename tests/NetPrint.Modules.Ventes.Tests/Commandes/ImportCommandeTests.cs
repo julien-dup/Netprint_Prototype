@@ -317,7 +317,8 @@ public class ImportCommandeTests
             ("REF-UC", 1000, 10m, "D", 20));
         var r = Generer(f, ModeleDetail(GenerationLignes.Appels));
         Assert.Contains(r.Anomalies, a => a.Ligne == 4 && a.Colonne == 3 && a.Message == "Aucun article actif n'a la référence imprimée « INCONNU »." && a.Bloquante);
-        Assert.Contains(r.Anomalies, a => a.Ligne == 5 && a.Message.Contains("plusieurs articles (D1, D2)"));
+        // deux articles, aucun au client de la commande : refus
+        Assert.Contains(r.Anomalies, a => a.Ligne == 5 && a.Bloquante && a.Message.Contains("plusieurs articles (D1, D2), aucun au client"));
         Assert.Contains(r.Anomalies, a => a.Ligne == 6 && a.Message.Contains("clôturé"));
         Assert.Contains(r.Anomalies, a => a.Ligne == 7 && a.Message.Contains("UC"));
         Assert.Empty(r.Lignes);
@@ -334,6 +335,32 @@ public class ImportCommandeTests
         var r = Generer(FichierDetail(("REF-DOUBLE", 1000, 10m, "A", 20)), ModeleDetail(GenerationLignes.Appels),
             referentiel: referentiel with { Articles = articles });
         Assert.Equal("D2", Assert.Single(r.Lignes).Ligne.Article);
+    }
+
+    // Cas VYNEX (société 11) : chaque campagne recrée les articles sous la même référence imprimée ; le WinDev a retenu
+    // l'article actif le plus récent
+    [Fact]
+    public void Reference_portee_par_plusieurs_articles_du_client_le_plus_recent_non_remplace()
+    {
+        var referentiel = Referentiel();
+        var articles = new Dictionary<string, IReadOnlyList<M.ArticleImport>>(referentiel.Articles)
+        {
+            ["178075_816724"] = [Art("029284", "178075_816724"), Art("031595", "178075_816724"),
+                Art("032999", "178075_816724", a => a with { Remplacement = "O" })],
+            ["178087_816725"] = [Art("031139", "178087_816725", a => a with { Remplacement = "O" }), Art("030945", "178087_816725")],
+            // seul compte l'article du client : remplacé, il passe avant l'article non remplacé d'un autre client
+            ["REF-AUTRE"] = [Art("R1", "REF-AUTRE", a => a with { Remplacement = "O" }), Art("R2", "REF-AUTRE", a => a with { CompteClient = 999 })],
+            // codes non cadrés : 10000 est plus grand que 9999
+            ["REF-LONG"] = [Art("9999", "REF-LONG"), Art("10000", "REF-LONG")],
+            // le plus grand code d'un autre client ne compte pas
+            ["REF-CLIENT"] = [Art("100", "REF-CLIENT"), Art("200", "REF-CLIENT", a => a with { CompteClient = 999 })],
+        };
+        var r = Generer(FichierDetail(("178075_816724", 1000, 10m, "A", 20), ("178087_816725", 1000, 10m, "B", 20),
+                ("REF-AUTRE", 1000, 10m, "C", 20), ("REF-LONG", 1000, 10m, "D", 20), ("REF-CLIENT", 1000, 10m, "E", 20)),
+            ModeleDetail(GenerationLignes.Appels), referentiel: referentiel with { Articles = articles });
+
+        Assert.Equal(["031595", "030945", "R1", "10000", "100"], r.Lignes.Select(l => l.Ligne.Article));
+        Assert.Equal([4, 7], r.Anomalies.Where(a => a.Message == M.ReferenceMultiple && !a.Bloquante && a.Colonne == 3).Select(a => a.Ligne));
     }
 
     [Fact]
