@@ -6,7 +6,7 @@ namespace NetPrint.Modules.Ventes.Contrats;
 // tableau des coefficients (FEN_CalculRecap).
 // Lot B, écriture dans les tables du WinDev (NP11F) : échec (FEN_SaisieEchec, D50006), documents (FEN_Documents,
 // D50008), tags (FEN_Tags, TAG_DEVIS + D50010). Les règles non respectées lèvent RegleMetierException (message WinDev).
-// Lot C : tableau des prix (FEN_TableauPrix du projet ComposantsExternes), récapitulatif PDF (DEV100NAV sur l'IBM i).
+// Lot C : tableau des prix (FEN_TableauPrix du projet ComposantsExternes), récapitulatif PDF (DEV100P2 repris, sans l'IBM i).
 // Chaque méthode renvoie null si le devis n'existe pas ou n'est pas visible par le représentant imposé.
 // =====================================================================
 public interface IComplementsDevis
@@ -39,11 +39,9 @@ public interface IComplementsDevis
     // ---------- Tableau des prix : toutes les quantités de la version, côte à côte ----------
     Task<TableauPrix?> LireTableauPrixAsync(CleDevis cle, CancellationToken ct = default);
 
-    // ---------- Récapitulatif PDF du devis (programme IBM i DEV100NAV) ; null si le devis n'est pas accessible ----------
+    // ---------- Récapitulatif PDF du devis, produit par l'application (reprise de DEV100P2, sans l'IBM i) ----------
+    // null si le devis n'est pas accessible
     Task<FichierDocument?> EditerRecapitulatifAsync(CleDevis cle, CancellationToken ct = default);
-
-    // ---------- Même récapitulatif produit par l'application (reprise de DEV100P2, sans l'IBM i) ; lots R1 à R4 ----------
-    Task<FichierDocument?> EditerRecapitulatifNatifAsync(CleDevis cle, CancellationToken ct = default);
 }
 
 // ---------- Tableau des prix ----------

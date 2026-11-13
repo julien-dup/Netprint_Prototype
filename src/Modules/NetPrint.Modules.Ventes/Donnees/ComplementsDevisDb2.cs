@@ -14,9 +14,6 @@ internal sealed partial class ComplementsDevisDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    // Bibliothèque des programmes IBM i (Db2:BibliothequePgm, NP11P par défaut ; ex-Parametre.Ini BibliothequePgm)
-    private string BibPgm => BaseDb2.Bibliotheque(string.IsNullOrWhiteSpace(config["Db2:BibliothequePgm"]) ? "NP11P" : config["Db2:BibliothequePgm"]);
-
     // ---------- Bandeau commun (déclaration des fenêtres) ----------
     public async Task<EnteteComplementBrut?> LireEnteteAsync(int societe, CleDevis cle, CancellationToken ct)
     {

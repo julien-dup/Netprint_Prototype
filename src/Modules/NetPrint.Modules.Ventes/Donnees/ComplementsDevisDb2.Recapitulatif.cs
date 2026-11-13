@@ -171,7 +171,7 @@ internal sealed partial class ComplementsDevisDb2
         // ---------- Matières (D60002 type M, ordre de D60002L3), libellé C000F ----------
         var matieres = new List<RecapMatiereBrut>();
         await using (var cmd = Commande(cnx, $"""
-            SELECT a.DDATEL, a.DDREF, a.DDLBRF, a.DDRSQT, a.DDVALO, a.DDRSMP, a.DDPXFP, c.GNOM
+            SELECT a.DDATEL, a.DDREF, a.DDLBRF, a.DDRSQT, a.DDVALO, a.DDRSMP, a.DDPXFP, c.GNOM, c.GTOT
             FROM {b}.D60002 a
             LEFT OUTER JOIN {b}.C000F c ON c.RSOC = a.RSOC AND DIGITS(c.RMATIE) = a.DDREF
             WHERE a.RSOC = ? AND a.RDEV = ? AND a.RVERS = ? AND a.RHYPO = ? AND a.RCOUT = ?
@@ -181,7 +181,7 @@ internal sealed partial class ComplementsDevisDb2
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct))
                 matieres.Add(new RecapMatiereBrut(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Nombre(3), rd.Nombre(4),
-                    rd.Nombre(5), rd.Nombre(6), rd.Texte(7)));
+                    rd.Nombre(5), rd.Nombre(6), rd.Texte(7), rd.Texte(8)));
 
         return new RecapBrut(e, libelleSociete, libelleCategorie, typeProduit, libelleSousCategorie, representant, etude, tp,
             tiers, contact, adresse, texteTechnique, outils, textes, elements, matieres);
@@ -237,4 +237,4 @@ internal sealed record RecapElementBrut(
 
 internal sealed record RecapMatiereBrut(
     string Atelier, string Reference, string LibelleLigne, decimal Quantite, decimal Valeur, decimal ResultatMillePlus,
-    decimal PrixUnitaire, string NomMatiere);
+    decimal PrixUnitaire, string NomMatiere, string CodeSousTotal = "");

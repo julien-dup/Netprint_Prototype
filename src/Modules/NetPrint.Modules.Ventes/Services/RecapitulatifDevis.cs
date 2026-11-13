@@ -11,7 +11,8 @@ namespace NetPrint.Modules.Ventes.Services;
 // d'impression DEV100P3, en présentation modernisée (QuestPDF). Analyse : docs/compte-rendu-edition-devis.md.
 // Comme DEV100P2, les montants enregistrés par DEV100 (D5000F, D60002) sont relus ; seul le papier est recalculé,
 // avec le CALNTR propre à DEV100P2 (différent de celui de DEV100 : tours relus dans D60001, poids au format papier).
-// Lot R1 : en-tête, outils, textes libres, papiers et légende des sortes, matières.
+// Lot R1 : en-tête, outils, textes libres, papiers et légende des sortes, matières. Lot R2 : ateliers, sous-traitance, livraison. Lot R3 : pied, contre-valeur, récapitulatif total.
+// Lot R4 : dossiers précédents, frais annexes, dorure ; le bouton « Récapitulatif » n'appelle plus DEV100NAV.
 // =====================================================================
 internal sealed class RecapitulatifDevisService(ComplementsDevisDb2 donnees, ReferentielsDevis referentiels)
 {
@@ -19,8 +20,13 @@ internal sealed class RecapitulatifDevisService(ComplementsDevisDb2 donnees, Ref
     {
         var brut = await donnees.LireRecapitulatifAsync(societe, cle, ct);
         if (brut is null) return null;
+        var suite = await donnees.LireRecapitulatifSuiteAsync(societe, cle, ct);
+        var pied = await donnees.LireRecapitulatifPiedAsync(societe, cle, ct);
+        var fin = await donnees.LireRecapitulatifFinAsync(societe, cle, ct);
         var referentiel = await referentiels.ObtenirAsync(societe, ct);
-        var modele = RecapitulatifDevis.Construire(cle, brut, referentiel.GetPli, DateTime.Now);
+        var cqj = pied is null ? 0 : MethodesPied.CoefficientQuantiteJuste(referentiel.CoefficientsQuantite, brut.TypeProduit,
+            pied.Categorie, pied.SousCategorie, (int)pied.Quantite);
+        var modele = RecapitulatifDevis.Construire(cle, brut, suite, pied, fin, cqj, referentiel.GetPli, DateTime.Now);
         var pdf = DocumentsPdf.Generer($"Devis {cle.Numero:00000}-{cle.Version}-{cle.Hypothese}.pdf", new DocumentRecapDevis(modele));
         return new FichierDocument(pdf.Nom, pdf.Contenu);
     }
@@ -35,7 +41,55 @@ internal sealed record ModeleRecapDevis(
     IReadOnlyList<LigneOutils> Outils, IReadOnlyList<BlocTexte> Textes,
     IReadOnlyList<LignePapierRecap> Papiers, bool AvecEpaisseur, bool PlaquesDifferentes, IReadOnlyList<LegendeSorte> Legende,
     decimal PoidsUnitaire, decimal PoidsPapier, decimal TotalPapier, decimal TotalPapierMillePlus,
-    IReadOnlyList<LigneMatiereRecap> Matieres, decimal TotalMatieres, decimal TotalMatieresMillePlus);
+    IReadOnlyList<LigneMatiereRecap> Matieres, decimal TotalMatieres, decimal TotalMatieresMillePlus,
+    bool AteliersParElement, IReadOnlyList<AtelierRecap> Ateliers,
+    IReadOnlyList<LigneSousTraitanceRecap> SousTraitances, LivraisonRecap? Livraison, PiedRecap? Pied,
+    IReadOnlyList<LigneDossierRecap> DossiersPrecedents, IReadOnlyList<RecapFraisAnnexeBrut> FraisAnnexes,
+    IReadOnlyList<LigneDorureRecap>? Dorure);
+
+// Dossiers précédents (lot R4), du plus ancien au plus récent
+internal sealed record LigneDossierRecap(string Date, string Dossier, string Modele, string Designation, decimal Quantite,
+    decimal PrixVente, string Unite, decimal PrixQuantiteSup);
+
+// Dorure (lot R4, AA000Y.PGDEVT pos. 5 = O) : laize, matière, rouleaux, m², avance, métrage, élément
+internal sealed record LigneDorureRecap(decimal Laize, string Matiere, decimal Rouleaux, decimal SurfaceM2, decimal Avance,
+    decimal Metrage, int Element);
+
+// Pied (lot R3) : frais et majorations, prix de revient, prix de vente avec valeur ajoutée et coefficient
+internal sealed record PiedRecap(
+    bool MethodeB, IReadOnlyList<LignePiedRecap> Lignes, LignePiedRecap PrixRevient, decimal ValeurAjoutee,
+    decimal PourcentValeurAjoutee, string Unite, string Quantite, IReadOnlyList<LignePrixRecap> Prix, string Observations,
+    decimal? Coefficient, decimal? Markup, ContreValeurRecap? ContreValeur, IReadOnlyList<LigneRecapTotal> RecapTotal);
+
+// Unitaire : dans l'unité de vente (null : colonne vide, comme DEV100P2)
+internal sealed record LignePiedRecap(string Libelle, string Complement, decimal? Unitaire, decimal Total, decimal MillePlus,
+    bool Gras = false);
+
+internal sealed record LignePrixRecap(string Libelle, string Coefficient, decimal ValeurAjoutee, decimal PourcentValeurAjoutee,
+    decimal Unitaire, decimal Total, decimal UniteSuivante);
+
+internal sealed record ContreValeurRecap(string Monnaie, IReadOnlyList<LignePiedRecap> Lignes);
+
+internal sealed record LigneRecapTotal(string Libelle, decimal Fixes, decimal Variables, decimal Total, decimal MillePlus);
+
+// Ateliers (lot R2) : par section (lignes regroupées) ou par élément (une ligne par opération), selon TPOPT1 pos. 6
+internal sealed record AtelierRecap(string Code, string Libelle, IReadOnlyList<GroupeOperationsRecap> Groupes,
+    decimal Heures, decimal Cout, decimal CoutMillePlus);
+
+// Groupe : une section (présentation normale, Titre vide) ou un élément (« 01 CARTON FOND »).
+// Total : null si le groupe n'a qu'une ligne (DEV100P2 ne l'imprime pas).
+internal sealed record GroupeOperationsRecap(string Titre, IReadOnlyList<LigneOperationRecap> Lignes, TotalGroupeRecap? Total);
+
+internal sealed record TotalGroupeRecap(string Libelle, decimal HeuresFixes, decimal Fixes, decimal HeuresVariables,
+    decimal Variables, decimal Heures, decimal Cout, decimal CoutMillePlus);
+
+internal sealed record LigneOperationRecap(string Section, string Operation, string Complement, decimal Base, string Temps,
+    decimal Cadence, decimal Diviseur, decimal Taux, decimal Heures, decimal Cout, decimal CoutMillePlus);
+
+internal sealed record LigneSousTraitanceRecap(string Designation, decimal Quantite, decimal PrixFixe, decimal PrixProportionnel,
+    decimal QuantiteProportionnelle, decimal Cout, decimal CoutMillePlus);
+
+internal sealed record LivraisonRecap(string Texte, decimal Transport, decimal TransportMillePlus);
 
 internal sealed record LigneOutils(int Element, IReadOnlyList<int> Outils);
 
@@ -206,7 +260,333 @@ internal static class RecapitulatifDevis
     // ------------------------------------------------------------------
     // Construction du modèle
     // ------------------------------------------------------------------
-    internal static ModeleRecapDevis Construire(CleDevis cle, RecapBrut b, Func<string, int, string, PliImposition?>? plis,
+    // ------------------------------------------------------------------
+    // Ateliers (lot R2) : boucle des opérations de DEV100P2 (SPDET9 à SPDET, SPTOT5 à SPTOT8, SpEditatel)
+    // ------------------------------------------------------------------
+
+    // Base d'une opération (WWTOT 15,3) : base × nombre × quantité × temps / cadence / diviseur ; une zone que la règle
+    // de calcul affiche dans sa colonne (CCTPU, CCCAD, CCDIV = O) n'entre pas dans la base.
+    internal static decimal BaseOperation(RecapOperationBrut o)
+    {
+        var w = o.Base;
+        if (o.Nombre != 0) w = T(w * o.Nombre, 3);
+        if (o.Quantite != 0) w = T(w * o.Quantite, 3);
+        if (!o.TempsAffiche && o.Temps != 0) w = T(w * o.Temps, 3);
+        if (!o.CadenceAffichee && o.Cadence != 0) w = T(w / o.Cadence, 3);
+        if (!o.DiviseurAffiche && o.Diviseur != 0) w = T(w / o.Diviseur, 3);
+        return w;
+    }
+
+    internal static List<AtelierRecap> Ateliers(IEnumerable<RecapOperationBrut> operations, bool parElement)
+    {
+        // Ordre de D60002L3 (par section) ou D60002L4 (par élément) ; lecture stable dans l'ordre RELMT, DDLIG
+        var triees = parElement
+            ? operations.OrderBy(o => o.Atelier, StringComparer.Ordinal).ThenBy(o => o.Element).ThenBy(o => o.Sequence)
+                .ThenBy(o => o.Reference, StringComparer.Ordinal).ThenBy(o => o.Regle, StringComparer.Ordinal)
+                .ThenBy(o => o.Temps).ThenBy(o => o.Cadence).ThenBy(o => o.Diviseur).ToList()
+            : operations.OrderBy(o => o.Atelier, StringComparer.Ordinal).ThenBy(o => o.Reference, StringComparer.Ordinal)
+                .ThenBy(o => o.Regle, StringComparer.Ordinal).ThenBy(o => o.Temps).ThenBy(o => o.Cadence)
+                .ThenBy(o => o.Diviseur).ToList();
+
+        var ateliers = new List<AtelierRecap>();
+        foreach (var at in Consecutifs(triees, o => o.Atelier))
+        {
+            var groupes = parElement
+                ? Consecutifs(at, o => o.Element).Select(GroupeElement).ToList()
+                : Consecutifs(at, o => o.Reference.PadRight(3)[..3]).Select(GroupeSection).ToList();
+            var lignes = groupes.SelectMany(g => g.Lignes).ToList();
+            ateliers.Add(new AtelierRecap(at[0].Atelier, at[0].LibelleAtelier, groupes,
+                lignes.Sum(l => l.Heures), lignes.Sum(l => l.Cout), lignes.Sum(l => l.CoutMillePlus)));
+        }
+        return ateliers;
+    }
+
+    // Présentation par élément : une ligne par opération ; « temps » = nombre quand le temps n'est pas affiché (*IN01)
+    private static GroupeOperationsRecap GroupeElement(List<RecapOperationBrut> ops)
+    {
+        var lignes = ops.Select(o =>
+        {
+            var tps = o.TempsAffiche ? o.Temps : 0;
+            return new LigneOperationRecap(o.LibelleSection, o.LibelleOperation, o.Complement, T(BaseOperation(o), 2),
+                tps == 0 ? Entier(o.Nombre) : Heures(tps), o.CadenceAffichee ? o.Cadence : 0, o.DiviseurAffiche ? o.Diviseur : 0,
+                o.TauxMainOeuvre + o.TauxMachine, o.Resultat, o.Valeur, MillePlusLigne(o.Valeur, o.Resultat, o.ResultatMillePlus));
+        }).ToList();
+        var titre = $"{ops[0].Element:00}  {ops[0].DesignationElement}".Trim();
+        TotalGroupeRecap? total = lignes.Count > 1
+            ? new TotalGroupeRecap("", 0, 0, 0, 0, lignes.Sum(l => l.Heures), lignes.Sum(l => l.Cout), lignes.Sum(l => l.CoutMillePlus))
+            : null;
+        return new GroupeOperationsRecap(titre, lignes, total);
+    }
+
+    // Présentation par section : lignes de même clé (atelier, référence, règle, temps, cadence, diviseur) cumulées ;
+    // total de section (fixe = lignes sans mille plus, variable = avec) quand la section a plus d'une ligne
+    private static GroupeOperationsRecap GroupeSection(List<RecapOperationBrut> ops)
+    {
+        var lignes = new List<LigneOperationRecap>();
+        decimal hFixe = 0, fixe = 0, hVar = 0, variable = 0;
+        foreach (var g in Consecutifs(ops, o => (o.Reference, o.Regle, o.Temps, o.Cadence, o.Diviseur)))
+        {
+            decimal baseCumul = 0, heures = 0, cout = 0, mille = 0;
+            foreach (var o in g)
+            {
+                baseCumul = T(baseCumul + BaseOperation(o), 2);
+                heures += o.Resultat;
+                cout += o.Valeur;
+                mille += MillePlusLigne(o.Valeur, o.Resultat, o.ResultatMillePlus);
+                if (mille != 0) { hVar += o.Resultat; variable += o.Valeur; }
+                else { hFixe += o.Resultat; fixe += o.Valeur; }
+            }
+            var d = g[0];
+            lignes.Add(new LigneOperationRecap(d.LibelleSection, d.LibelleOperation, d.Complement, baseCumul,
+                d.TempsAffiche && d.Temps != 0 ? Heures(d.Temps) : "", d.CadenceAffichee ? d.Cadence : 0,
+                d.DiviseurAffiche ? d.Diviseur : 0, d.TauxMainOeuvre + d.TauxMachine, heures, cout, mille));
+        }
+        var section = ops[0].Reference.PadRight(3)[..3];
+        TotalGroupeRecap? total = lignes.Count > 1
+            ? new TotalGroupeRecap($"Total sec. {section}", hFixe, fixe, hVar, variable,
+                lignes.Sum(l => l.Heures), lignes.Sum(l => l.Cout), lignes.Sum(l => l.CoutMillePlus))
+            : null;
+        return new GroupeOperationsRecap("", lignes, total);
+    }
+
+    // Sous-traitance : une ligne par atelier et référence ; libellé précédé du nom court du fournisseur (B500F.PMOT) ;
+    // mille plus = prix proportionnel × DDRSMP / 100 ; prix fixe de la première ligne, prix proportionnel de la dernière
+    internal static List<LigneSousTraitanceRecap> SousTraitances(IEnumerable<RecapSousTraitanceBrut> lignes) =>
+        Consecutifs(lignes.ToList(), l => (l.Atelier, l.Reference)).Select(g =>
+        {
+            var d = g[^1];
+            var libelle = d.Fournisseur != "" ? $"{d.Fournisseur} {d.LibelleLigne}" : d.LibelleLigne;
+            return new LigneSousTraitanceRecap(libelle, g.Sum(l => l.Quantite), g[0].PrixFixe, d.PrixProportionnel,
+                d.QuantiteProportionnelle, g.Sum(l => l.Valeur),
+                g.Sum(l => l.ResultatMillePlus > 0 ? H(l.PrixProportionnel * l.ResultatMillePlus / 100, 2) : 0));
+        }).ToList();
+
+    // Livraison (FINPGM, imprimée seulement si D5000F.DECLAL = A) : « Liv en n fois / n lieux (départements) Facturé …
+    // Port … Poids … kg », valeur du transport (D50001.DEMTP1) et mille plus (DEMTPM)
+    internal static LivraisonRecap? Livraison(RecapConditionsLivraisonBrut? c, IReadOnlyList<RecapLivraisonBrut> livraisons)
+    {
+        if (c is null || c.ClauseLivraison != "A") return null;
+        var facture = c.TypeFacturation switch { "2" => "en totalité", "3" => "en totalité ME", _ => "par livraison" };
+        var port = c.Port switch { "F" => "Franco", "D" => "Dû", "A" => "Avancé", _ => "" };
+        var departements = new List<string>();
+        foreach (var l in livraisons)
+        {
+            var dep = l.RaisonSociale != "" && l.CodePostal != "" && l.Ville != "" || l.Departement != "" && l.Bareme != 0
+                ? l.Departement
+                : l.Adresse != 0 ? l.DepartementAdresse : c.DepartementClient;
+            if (!departements.Contains(dep) && departements.Count < 6) departements.Add(dep);
+        }
+        var poids = livraisons.Sum(l => l.Poids);
+        var texte = $"Liv en {c.Fractionnement} fois / {c.Lieux} lieux "
+            + (c.Mois > 0 ? $"tous les {c.Mois} mois" : $"({string.Join("/", departements.Where(d => d != ""))})")
+            + $"    Facturé {facture}    Port {port}    Poids "
+            + (c.Fractionnement > 1 ? $"{(poids * c.Fractionnement).ToString("#,##0", Fr)} kg / " : "")
+            + $"{poids.ToString("#,##0", Fr)} kg";
+        return new LivraisonRecap(texte, livraisons.Sum(l => l.Transport), livraisons.Sum(l => l.TransportMillePlus));
+    }
+
+    // ------------------------------------------------------------------
+    // Pied (lot R3) : FINPGM et SpEditPied de DEV100P2. Montants enregistrés par DEV100 ; seuls sont calculés à
+    // l'édition les prix dans l'unité de vente, les « autres majorations », la valeur ajoutée et les coefficients.
+    // ------------------------------------------------------------------
+    private const decimal LeTout = 999999999;   // unité de vente « le tout »
+
+    // SPCNVT : montant du tout → montant dans l'unité de vente (× diviseur / quantité), 9,2
+    internal static decimal VersUnite(decimal montant, decimal diviseur, decimal quantite) =>
+        montant == 0 || diviseur == LeTout ? montant : quantite == 0 ? 0 : T(T(montant * diviseur, 6) / quantite, 2);
+
+    // SPCNVU : prix dans l'unité de vente → montant du tout (/ diviseur × quantité), 9,2
+    internal static decimal VersTout(decimal prix, decimal diviseur, decimal quantite) =>
+        prix == 0 || diviseur == LeTout ? prix : diviseur == 0 ? 0 : T(T(prix / diviseur, 6) * quantite, 2);
+
+    // WEPR / WESPR : prix de revient dans l'unité de vente (le tout ou unité inconnue : montant du tout)
+    private static decimal RevientUnite(decimal montant, decimal diviseur, decimal quantite) =>
+        diviseur > 0 && diviseur != LeTout && quantite > 0 ? T(T(montant / quantite, 6) * diviseur, 2) : montant;
+
+    // Valeur ajoutée = prix − achats (papier, matières, sous-traitance, transport) et pourcentage du prix (MVAPR, PVAPR)
+    internal static (decimal Montant, decimal Pourcent) ValeurAjoutee(decimal prix, decimal achats) =>
+        prix > 0 ? (prix - achats, T(T((prix - achats) / prix, 6) * 100, 2)) : (0, 0);
+
+    internal static PiedRecap Pied(RecapPiedBrut p, decimal achats, decimal coefficientQuantiteJuste,
+        IReadOnlyList<LigneRecapTotal> recapTotal)
+    {
+        var methodeB = p.Methode == "B";                                                   // *IN15
+        var methodeBouE = methodeB || p.Methode == "E";                                    // *IN15 ou *IN16
+        decimal div = p.DiviseurUnite, qte = p.Quantite;
+        decimal Unite(decimal v) => VersUnite(v, div, qte);
+
+        // Autres majorations (DEMJ) et PRA total (DESPR, méthodes B et E), majoration « quantité juste » (SPCMAJ)
+        var demj = p.Majoration + p.Risque + (methodeB ? p.FraisAdministratifs : 0);
+        var demjm = p.MajorationM + p.RisqueM;
+        decimal despr = 0, desprm = 0;
+        if (methodeBouE)
+        {
+            despr = p.Pra + demj + p.FraisFinanciers + p.FraisStockage + p.MajorationClient + p.FraisManutention;
+            desprm = p.PraM + demjm + p.FraisFinanciersM + p.FraisStockageM + p.MajorationClientM + p.FraisManutentionM;
+            if (p.MajorationQuantiteJuste)
+            {
+                var cmaj = T(coefficientQuantiteJuste * p.Pra / 100, 2);
+                var cmajm = T(coefficientQuantiteJuste * p.PraM / 100, 2);
+                demj += cmaj; demjm += cmajm; despr += cmaj; desprm += cmajm;
+            }
+        }
+        var wepr = RevientUnite(p.Pr, div, qte);
+        var wespr = RevientUnite(despr, div, qte);
+        var pvm = VersTout(p.PvMini, div, qte);
+        var pvc = VersTout(p.PvConseille, div, qte);
+        var pvr = VersTout(p.PvRemis, div, qte);
+
+        // Honoraires (DENMHO) : taux appliqué au PV remis (sinon conseillé), ou montant saisi
+        decimal honoraires = 0;
+        if (p.NomHonoraires != "")
+        {
+            if (p.TauxHonoraires > 0)
+            {
+                honoraires = T(pvr * p.TauxHonoraires / 100, 2);
+                if (honoraires == 0) honoraires = T(pvc * p.TauxHonoraires / 100, 2);
+            }
+            else honoraires = p.MontantHonoraires;
+        }
+        var dontHonoraires = honoraires != 0 ? $"(dont honoraires {honoraires.ToString("#,##0.00", Fr)})" : "";
+
+        var lignes = new List<LignePiedRecap>();
+        void Ajouter(string libelle, decimal? unitaire, decimal total, decimal mille, string complement = "")
+        {
+            if ((unitaire ?? 0) != 0 || total != 0 || mille != 0) lignes.Add(new LignePiedRecap(libelle, complement, unitaire, total, mille));
+        }
+        if (!methodeB)
+        {
+            lignes.Add(new LignePiedRecap("PRA devisé", "", Unite(p.Pra), p.Pra, p.PraM, Gras: true));
+            Ajouter("Frais de stockage", null, p.FraisStockage, p.FraisStockageM);
+            Ajouter("Frais financiers", null, p.FraisFinanciers, p.FraisFinanciersM);
+            Ajouter("Majoration selon conditions client", null, p.MajorationClient, p.MajorationClientM);
+            Ajouter("Autres majorations", Unite(demj), demj, demjm);
+            Ajouter("Frais généraux", Unite(p.FraisGeneraux), p.FraisGeneraux, p.FraisGenerauxM);
+            Ajouter("Frais commerciaux", Unite(p.FraisCommerciaux), p.FraisCommerciaux, p.FraisCommerciauxM, dontHonoraires);
+        }
+        else
+        {
+            lignes.Add(new LignePiedRecap("Sous-total PRA devisé", "", null, p.Pra, p.PraM, Gras: true));
+            Ajouter("Frais de manutention", null, p.FraisManutention, p.FraisManutentionM);
+            Ajouter("Frais de stockage", null, p.FraisStockage, p.FraisStockageM);
+            Ajouter("Frais financiers", null, p.FraisFinanciers, p.FraisFinanciersM);
+            Ajouter("Majoration selon conditions client", null, p.MajorationClient, p.MajorationClientM);
+            Ajouter("Autres majorations", null, demj, demjm);
+            if (wespr != 0 || despr != 0 || desprm != 0) lignes.Add(new LignePiedRecap("PRA total", "", wespr, despr, desprm, Gras: true));
+            Ajouter("Frais généraux", null, p.FraisGeneraux, p.FraisGenerauxM);
+            Ajouter("Frais commerciaux", null, p.FraisCommerciaux, p.FraisCommerciauxM, dontHonoraires);
+        }
+
+        var (vaPr, pctPr) = ValeurAjoutee(p.Pr, achats);
+        string Coef(decimal pv) => wepr > 0 ? $"Coef : {T(pv / wepr, 3).ToString("0.000", Fr)}" : "";
+        LignePrixRecap Prix(string libelle, decimal unitaire, decimal total, decimal mille)
+        {
+            var (va, pct) = ValeurAjoutee(total, achats);
+            return new LignePrixRecap(libelle, Coef(unitaire), va, pct, unitaire, total, mille);
+        }
+        var remisLe = p.JourRemise != 0 ? $" le {p.JourRemise:00}/{p.MoisRemise:00}/{p.AnneeRemise % 100:00}" : "";
+        var prix = new List<LignePrixRecap>
+        {
+            Prix(methodeB && p.PrixDeCession ? "Prix de cession" : "Prix de vente mini", p.PvMini, pvm, p.PvMiniM),
+            Prix("Prix de vente conseillé", p.PvConseille, pvc, p.PvConseilleM),
+            Prix($"Prix de vente remis{remisLe}", p.PvRemis, pvr, p.PvRemisM),
+        };
+        decimal? coefficient = methodeB ? (pvr > 0 && despr > 0 ? T(pvr / despr, 3) : 0) : null;
+        decimal? markup = methodeB && p.PrixDeCession ? (p.PvMini > 0 ? T(p.PvRemis / p.PvMini, 3) : 0) : null;
+
+        // Contre-valeur dans l'autre monnaie (DEMON ≠ SMON) : 1 € = 6,55957 F
+        ContreValeurRecap? contre = null;
+        if (p.Monnaie != "" && p.MonnaieSociete != "" && p.Monnaie != p.MonnaieSociete)
+        {
+            var versFranc = p.Monnaie == "E";
+            decimal C(decimal v) => versFranc ? H(v * 6.55957m, 2) : H(v / 6.55957m, 2);
+            contre = new ContreValeurRecap(versFranc ? "francs" : "euros",
+            [
+                new("Prix de revient total", "", C(wepr), C(p.Pr), C(p.PrM)),
+                new("Prix de vente mini", "", C(p.PvMini), C(pvm), C(p.PvMiniM)),
+                new("Prix de vente conseillé", "", C(p.PvConseille), C(pvc), C(p.PvConseilleM)),
+                new($"Prix de vente remis{remisLe}", "", C(p.PvRemis), C(pvr), C(p.PvRemisM)),
+            ]);
+        }
+
+        return new PiedRecap(methodeB, lignes, new LignePiedRecap("Prix de revient total", "", wepr, p.Pr, p.PrM, Gras: true),
+            vaPr, pctPr, p.LibelleUnite, $"{p.Quantite.ToString("#,##0", Fr)}e", prix, p.ObservationsPrix, coefficient, markup,
+            contre, recapTotal);
+    }
+
+    // Récapitulatif total (AA000Y.PGSTOT = O) : valeur des lignes M / O / S par code de sous-total (table ST : C000F.GTOT,
+    // C800F.RSTOT, AZ00F.HSTOT), fixe (sans mille plus) ou variable ; lignes sans code dans « DIVERS … ». Un code absent
+    // de la table ST n'est compté nulle part (comme DEV100P2).
+    internal static List<LigneRecapTotal> RecapTotal(IReadOnlyList<(string Code, string Libelle)> codes,
+        IEnumerable<(char Type, string Code, decimal Valeur, decimal MillePlus)> lignes)
+    {
+        var postes = codes.Select(c => (c.Code, c.Libelle)).ToList();
+        postes.Add(("\u0001M", "DIVERS MATIERES"));
+        postes.Add(("\u0001O", "DIVERS OPERATION"));
+        postes.Add(("\u0001S", "DIVERS SS-TRAITANCES"));
+        var cumuls = postes.Select(_ => new decimal[4]).ToList();   // fixes, variables, total, mille +
+        foreach (var l in lignes)
+        {
+            var i = l.Code != "" ? postes.FindIndex(x => x.Code == l.Code) : postes.FindIndex(x => x.Code == $"\u0001{l.Type}");
+            if (i < 0) continue;
+            cumuls[i][l.MillePlus != 0 ? 1 : 0] += l.Valeur;
+            cumuls[i][2] += l.Valeur;
+            cumuls[i][3] += l.MillePlus;
+        }
+        var recap = postes.Select((x, i) => new LigneRecapTotal(x.Libelle, cumuls[i][0], cumuls[i][1], cumuls[i][2], cumuls[i][3]))
+            .Where(r => r.Total != 0).ToList();
+        if (recap.Count > 0)
+            recap.Add(new LigneRecapTotal("Total", recap.Sum(r => r.Fixes), recap.Sum(r => r.Variables), recap.Sum(r => r.Total),
+                recap.Sum(r => r.MillePlus)));
+        return recap;
+    }
+
+    // ------------------------------------------------------------------
+    // Lot R4 : dossiers précédents, dorure (SPDOR)
+    // ------------------------------------------------------------------
+    internal static List<LigneDossierRecap> DossiersPrecedents(IEnumerable<RecapDossierBrut> dossiers) =>
+        dossiers.Select(d => new LigneDossierRecap(
+            $"{d.Jour:00}/{d.Mois:00}/{d.Annee % 100:00}", $"{d.Dossier:00000} {d.Cle}".Trim(),
+            d.Modele == 0 ? "" : $"{d.Modele:000000}{d.Indice}", d.Designation, d.Quantite, d.PrixVente, d.Unite, d.PrixQuantiteSup))
+        .ToList();
+
+    // Laize (× largeur de la matière / 1000 en gestion spéciale) ; métrage = m² / laize en m, par rouleau (MLBOB 8,0)
+    internal static LigneDorureRecap Dorure(RecapDorureBrut d)
+    {
+        var laize = d.GestionSpeciale ? T(d.Laize * (d.LargeurMatiere / 1000), 2) : d.Laize;
+        decimal metrage = 0;
+        var laizeM = T(laize / 1000, 3);
+        if (laizeM != 0)
+        {
+            metrage = T(T(d.SurfaceM2 / laizeM, 6), 0);
+            if (d.Rouleaux > 0) metrage = T(metrage / d.Rouleaux, 0);
+        }
+        return new LigneDorureRecap(laize, d.Matiere, d.Rouleaux, d.SurfaceM2, d.Avance, metrage, d.Element);
+    }
+
+    // Groupes de lignes consécutives de même clé (ruptures du RPG)
+    private static List<List<TL>> Consecutifs<TL, TK>(List<TL> lignes, Func<TL, TK> cle)
+    {
+        var groupes = new List<List<TL>>();
+        foreach (var l in lignes)
+        {
+            if (groupes.Count == 0 || !EqualityComparer<TK>.Default.Equals(cle(groupes[^1][0]), cle(l))) groupes.Add([]);
+            groupes[^1].Add(l);
+        }
+        return groupes;
+    }
+
+    // Heures décimales affichées « 1h20 » (EDTWRD ' 0 h ' du RPG : la partie décimale est en centièmes)
+    internal static string Heures(decimal h)
+    {
+        var e = T(h, 0);
+        return $"{e:0}h{T((h - e) * 100, 0):00}";
+    }
+
+    private static string Entier(decimal v) => v == 0 ? "" : v.ToString("#,##0", Fr);
+
+    internal static ModeleRecapDevis Construire(CleDevis cle, RecapBrut b, RecapSuiteBrut suite, RecapPiedBrut? pied, RecapFinBrut fin,
+        decimal coefficientQuantiteJuste, Func<string, int, string, PliImposition?>? plis,
         DateTime maintenant)
     {
         var e = b.Entete;
@@ -349,6 +729,16 @@ internal static class RecapitulatifDevis
         }).ToList();
 
         var matieres = Matieres(b.Matieres);
+        var sousTraitances = SousTraitances(suite.SousTraitances);
+        var livraison = Livraison(suite.ConditionsLivraison, suite.Livraisons);
+
+        // Achats déduits pour la valeur ajoutée (WTDETF) : papier, matières, sous-traitance, transport
+        var achats = totalPapier + matieres.Sum(m => m.Cout) + sousTraitances.Sum(l => l.Cout) + (livraison?.Transport ?? 0);
+        var recapTotal = pied is null ? new List<LigneRecapTotal>() : RecapTotal(pied.CodesSousTotaux,
+            b.Matieres.Select(l => ('M', l.CodeSousTotal, l.Valeur, MillePlusLigne(l.Valeur, l.Quantite, l.ResultatMillePlus)))
+            .Concat(suite.Operations.Select(o => ('O', o.CodeSousTotal, o.Valeur, MillePlusLigne(o.Valeur, o.Resultat, o.ResultatMillePlus))))
+            .Concat(suite.SousTraitances.Select(l => ('S', l.CodeSousTotal, l.Valeur,
+                l.ResultatMillePlus > 0 ? H(l.PrixProportionnel * l.ResultatMillePlus / 100, 2) : 0))));
 
         return new ModeleRecapDevis(
             $"Devis {cle.Numero:00000}/{cle.Version}/{cle.Hypothese} du {e.Jour:00}/{e.Mois:00}/{e.Annee % 100:00}"
@@ -357,7 +747,11 @@ internal static class RecapitulatifDevis
             e.Fabricant, b.LibelleSociete, e.Norme, carac, coord, cond,
             b.TexteTechnique.Where(t => t != "").ToList(), outils, Textes(b.Textes),
             papiers, avecEpaisseur, plaquesDifferentes, legendeSortes, poidsUnitaire, poidsPapier, totalPapier, totalPapierM,
-            matieres, matieres.Sum(m => m.Cout), matieres.Sum(m => m.CoutMillePlus));
+            matieres, matieres.Sum(m => m.Cout), matieres.Sum(m => m.CoutMillePlus),
+            options[5] == 'O', Ateliers(suite.Operations, options[5] == 'O'), sousTraitances, livraison,
+            pied is null ? null : Pied(pied, achats, coefficientQuantiteJuste, pied.RecapTotal == "O" ? recapTotal : []),
+            DossiersPrecedents(fin.DossiersPrecedents), fin.FraisAnnexes,
+            pied is not null && pied.OptionsEdition.PadRight(8)[4] == 'O' ? fin.Dorure.Select(Dorure).ToList() : null);
     }
 
     private static readonly System.Globalization.CultureInfo Fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");

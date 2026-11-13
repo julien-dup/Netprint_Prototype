@@ -170,19 +170,15 @@ public static class VentesModule
                 await devis.LireDetailAsync(new CleDevis(numero, version, hypothese, typeCout.ToUpperInvariant()), ct)
                     is { } detail ? Results.Ok(detail) : Results.NotFound());
 
-        // Récapitulatif PDF d'un devis, édité à la demande par l'IBM i (DEV100NAV) : GET /api/ventes/devis/12647/0/2/C/recapitulatif
-        // ?natif=true : même récapitulatif produit par l'application (reprise de DEV100P2), pour comparaison pendant les lots R1 à R4
+        // Récapitulatif PDF d'un devis (DEV100P2 repris, sans l'IBM i) : GET /api/ventes/devis/12647/0/2/C/recapitulatif
         api.MapGet("/devis/{numero:int}/{version:int}/{hypothese:int}/{typeCout}/recapitulatif",
-            async (int numero, int version, int hypothese, string typeCout, bool? natif, HttpContext http,
+            async (int numero, int version, int hypothese, string typeCout, HttpContext http,
                    IComplementsDevis complements, CancellationToken ct) =>
             {
                 try
                 {
                     var cle = new CleDevis(numero, version, hypothese, typeCout.ToUpperInvariant());
-                    var fichier = natif == true
-                        ? await complements.EditerRecapitulatifNatifAsync(cle, ct)
-                        : await complements.EditerRecapitulatifAsync(cle, ct);
-                    if (fichier is not { } pdf) return Results.NotFound();
+                    if (await complements.EditerRecapitulatifAsync(cle, ct) is not { } pdf) return Results.NotFound();
                     http.Response.Headers.ContentDisposition =
                         new ContentDispositionHeaderValue("inline") { FileNameStar = pdf.Nom }.ToString();
                     return Results.File(pdf.Contenu, "application/pdf");

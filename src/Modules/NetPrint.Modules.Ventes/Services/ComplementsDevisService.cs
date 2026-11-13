@@ -12,7 +12,7 @@ namespace NetPrint.Modules.Ventes.Services;
 //   - récapitulatif des sous-totaux (FEN_RecapSousTotaux, règle R25) ;
 //   - tableau des coefficients (FEN_CalculRecap, règle R26).
 // Lot B (écriture, mêmes tables que le WinDev) : échec (R8), documents (R9, R10), tags (R11).
-// Lot C : tableau des prix (FEN_TableauPrix), récapitulatif PDF (R12, DEV100NAV).
+// Lot C : tableau des prix (FEN_TableauPrix), récapitulatif PDF (R12, DEV100P2 repris : RecapitulatifDevisService).
 // La société vient de la session ; la restriction représentant (R6) s'applique comme pour le détail.
 // =====================================================================
 internal sealed class ComplementsDevisService(
@@ -387,24 +387,13 @@ internal sealed class ComplementsDevisService(
     }
 
     // ------------------------------------------------------------------
-    // Récapitulatif PDF (R12) : DEV100NAV sur l'IBM i, PDF relu dans l'IFS
+    // Récapitulatif PDF (R12) : DEV100P2 repris dans l'application (docs/compte-rendu-edition-devis.md), sans l'IBM i
     // ------------------------------------------------------------------
     public async Task<FichierDocument?> EditerRecapitulatifAsync(CleDevis cle, CancellationToken ct = default)
     {
-        // La clé entre dans une commande IBM i : elle doit être strictement conforme
         if (cle.Numero is < 1 or > 99999 || cle.Version is < 0 or > 9 || cle.Hypothese is < 0 or > 9
             || cle.TypeCout is not ("C" or "T"))
             return null;
-        var (societe, entete) = await EnteteAsync(cle, ct);
-        if (entete is null) return null;
-        var pdf = await donnees.EditerRecapitulatifAsync(societe, cle, ct)
-            ?? throw new RegleMetierException("Le récapitulatif du devis n'a pas été produit par l'IBM i (DEV100NAV).");
-        return new FichierDocument($"Devis {cle.Numero:00000}-{cle.Version}-{cle.Hypothese}.pdf", pdf);
-    }
-
-    // Récapitulatif PDF produit par l'application (DEV100P2 repris, docs/compte-rendu-edition-devis.md)
-    public async Task<FichierDocument?> EditerRecapitulatifNatifAsync(CleDevis cle, CancellationToken ct = default)
-    {
         var (societe, entete) = await EnteteAsync(cle, ct);
         if (entete is null) return null;
         return await recapitulatif.EditerAsync(societe, cle, ct);
