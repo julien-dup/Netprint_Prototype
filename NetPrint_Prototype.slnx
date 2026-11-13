@@ -6,6 +6,7 @@
     <Project Path="src/NetPrint.Noyau/NetPrint.Noyau.csproj" />
     <Project Path="src/NetPrint.AppHost/NetPrint.AppHost.csproj" />
     <Project Path="src/NetPrint.Reprise/NetPrint.Reprise.csproj" />
+    <Project Path="src/NetPrint.ConversionOffres/NetPrint.ConversionOffres.csproj" />
   </Folder>
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/NetPrint.Modules.Ventes/NetPrint.Modules.Ventes.csproj" />
