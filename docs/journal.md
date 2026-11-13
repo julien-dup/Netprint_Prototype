@@ -1,0 +1,293 @@
+# Journal de bord
+
+_Page générée par `outils/journal.py` à partir de l'historique Git : ne pas la modifier à la main._
+
+## Branches en cours (pas encore fusionnées)
+
+- **`facturation/entree-unique`** — Julien, 1 commit(s), dernier le 2026-11-12
+    - 2026-11-12 · Facturation : une seule entrée, onglets Factures / Facturation automatique / Envoi / Comptabilisation
+- **`ventes/import-commande`** — David, 4 commit(s), dernier le 2026-11-12
+    - 2026-11-12 · Import de commande : référence imprimée portée par plusieurs articles, le plus récent du client est retenu
+    - 2026-11-12 · Import de commande : article non remplacé en priorité, puis le plus grand code (règle de David)
+    - 2026-11-12 · Import de commande : seuls les articles du client de la commande comptent (règle de David)
+    - 2026-11-12 · Points en attente : table NEGIMPM créée sur NP11F et journalisée
+
+## Semaine du 09/11 au 15/11/2026
+
+- **2026-11-12** · #51 `ventes/import-commande` — David
+    - Points en attente : réponses de David sur les articles (SOP16, création en backlog)
+    - Commandes : import de lignes depuis un fichier Excel du client (ex-ImportCommande WinDev, NEGIMP, NEG520)
+- **2026-11-11** · #50 `correctif/proforma-libelles` — David
+    - Proforma : type de port affiché avec son libellé sur la fiche et proposé à la saisie
+- **2026-11-11** · #49 `ventes/tests-saisie-devis-fabrication` — David
+    - Devis : tests d'écran de la machine d'impression et des lignes de fabrication
+- **2026-11-11** · #48 `correctif/devis-consultation` — David
+    - Devis : défauts de la consultation et de la fiche corrigés (revue du 09/11)
+- **2026-11-11** · #47 `correctif/devis-ecarts-dev100` — David
+    - Devis : matière supprimée des lignes enregistrées calculée avec sa fiche (écarts DEV100 de la société 9)
+- **2026-11-11** · #46 `ventes/tests-saisie-devis-onglets` — David
+    - Devis : tests d'écran des onglets de la saisie et de la création d'un devis
+- **2026-11-11** · #45 `ventes/saisie-devis-interface` — David
+    - Devis : saisie mise en interface (ISaisieDevis) et tests d'écran de la page de saisie
+    - Devis : tests d'écran des fenêtres de la saisie et défauts corrigés
+- **2026-11-11** · #44 `ventes/tests-ecrans-devis` — David
+    - Devis : tests d'écrans (liste, fenêtre Saisie, fiche) et trois défauts corrigés
+- **2026-11-11** · #43 `correctif/devis-points-rouges` — David
+    - Devis : majoration de règlement à partir de 120 jours, erreurs ignorées journalisées, empreinte élargie
+- **2026-11-11** · #42 `docs/restes-comptes-rendus` — David
+    - Points en attente : restes des comptes rendus (devis, portail, design)
+- **2026-11-10** · #41 `ventes/articles-onglets-simples` — David
+    - Articles : onglets Qualité, Appro/Stock, Navigateur, Étiquettes et BAG en saisie et en consultation
+    - Points en attente : onglets restants de l'article mis au backlog
+- **2026-11-10** · #40 `ventes/articles-saisie` — David
+    - Articles : saisie présentée comme FEN_SaisieArticle (onglets, groupes serrés) avec les zones de la fiche et du conditionnement
+    - Articles : consultation avec les mêmes zones que la saisie, textes côte à côte, mise en page resserrée
+    - Articles : modification sur le fond blanc des onglets, cases sans chevauchement, espacement des groupes
+- **2026-11-09** · #39 `correctif/devis-papier` — David
+    - Contrôle du calcul des devis : écart de papier mesuré sur les valeurs de lignes de DEV100
+    - Devis, moteur : toutes les opérations actives chargées, quelle que soit leur nature
+    - Devis, moteur : lignes forcées (DDMDIF) comme DEV100 ; lignes d'une rubrique dans l'ordre des n°
+    - Points en attente : écarts restants de la société 11 (hypothèses à cadences figées)
+- **2026-11-09** · #38 `correctif/devis-complements` — David
+    - Devis, moteur : critères de tableau, retiration et papier client alignés sur DEV100
+    - Devis, fenêtres de compléments : plus de session coupée ni d'écrasement silencieux de la décomposition
+- **2026-11-09** · #37 `portail/unslop` — Julien
+    - Portail : passe de design unslop (icônes au trait, cartes à plat, domaines en piles)
+- **2026-11-09** · #36 `correctif/devis-revue` — David
+    - Devis : gâche automatique alignée sur DEV100, « Annuler les modifications » sans plantage, plus de F5 dans les coefficients
+    - Devis : enregistrement fiabilisé (erreurs après validation, empreinte complète, verrou par onglet)
+    - Tests d'écrans : plus d'échecs au hasard sur GitHub (événements traités avant les vérifications)
+- **2026-11-09** · #35 `portail/domaines-c` — Julien
+    - Portail-c : accueil par domaines (9 catégories, cartes sobres), modules dans la recherche du haut, couleur du domaine dans le bandeau
+- **2026-11-09** · #34 `correctif/decomposition-legende` — David
+    - Décomposition : la fenêtre Légende ne décale plus les chapitres (lettre = position, lot D1)
+    - Points en attente : constats de la revue du module devis
+- **2026-11-09** · #33 `ventes/tests-ecrans-commandes` — David
+    - Points en attente : tests des fenêtres secondaires des commandes
+- **2026-11-09** · #32 `ventes/tests-ecrans-commandes` — David
+    - Tests des écrans des commandes (liste, fiche, en-tête, ligne) ; fiche : actions grisées pendant un traitement
+- **2026-11-09** · #31 `ventes/decomposition-d1` — Julien
+    - Décomposition D1 : chapitres A à O toujours affichés et saisissables (légende facultative)
+- **2026-11-09** · #30 `ventes/tests-ecrans` — David
+    - Tests des écrans avec bUnit : proformas (liste, fiche, passage en commande)
+
+## Semaine du 02/11 au 08/11/2026
+
+- **2026-11-08** · #29 `ventes/proforma-saisie` — David
+    - Articles, itération 1 : recherche multicritère et fiche en consultation (Noyau : service article)
+    - Articles, itération 2 : annexes en lecture (tarifs quantités, références client, langues, nomenclature, comptabilisation, CA, commandes, documents)
+    - Articles, itération 3 : modification de l'identité et de la vente, clôture et réactivation (Noyau : écritures SPF010, verrou optimiste, droits SPF010)
+    - Points en attente : questions sur la création des articles (codification, compteur NK, priorité)
+    - Produits, itération 1 : recherche, fiche et annexes en lecture (tarifs quantités, prix devis, indices, articles, documents)
+    - Produits, itération 2 : modification de la partie commerciale, clôture et réactivation (verrou optimiste, droits MOD500)
+    - Points en attente : journalisation de MOD090E / MOD090D nécessaire pour la saisie des tarifs quantités
+    - Proformas, itération 1 : recherche et consultation (lignes, textes, pied, totaux et TVA)
+    - Journalisation de MOD090E, MOD090D, PRO200, PRO200D, PRO200T et PRO201 (NP11F de test) : test et points en attente
+    - Produits, itération 3 : saisie des tarifs quantités (création, modification, copie, suppression en transaction)
+    - Journalisation de MOD010, MOD060 et MOD080 (NP11F de test) : fiche produit verrouillée pendant l'écriture d'un tarif
+    - Proformas, itération 2 : saisie (création, modification, copie, suppression en transaction)
+    - Proformas, itération 3 : passage en commande par la saisie de commande (contrôles complets)
+    - Proformas, itération 4 : impression PDF (libellés dans la langue du tiers)
+- **2026-11-08** · #28 `ventes/vue-client` — David
+    - Clients, itération 1 : recherche des clients et prospects et fiche d'identité (Noyau : service tiers)
+    - Clients, itération 2 : onglets commerciaux de la fiche (encours, CA sur trois ans, dernières commandes, BL et factures, actions commerciales)
+    - Clients, itération 3 : contacts, adresses, jours de livraison, textes BL et facture, historique des modifications (Noyau : détail du tiers)
+    - Clients, itération 4 : documents d'un client (PRT059F : liste, ouverture, ajout, suppression), contrôle d'accès commun au tiers (Noyau)
+    - Clients, itération 5 : fiche d'un prospect (identité, contacts, actions commerciales, documents, modifications), recherche des prospects par codes stat., qualité et SIREN
+    - Clients, itération 6 : cahier des charges d'un client (CLICCE, CLICCD, chapitres CCCHAP)
+- **2026-11-08** · #27 `ventes/disponibilite-articles` — David
+    - Disponibilité article, itération 1 : consultation en présentation « commande ouverte » (navigateur logistique, P_NAV1C)
+    - Disponibilité article, itération 2 : actions sur les appels depuis la grille (moteur des appels, canal Navigateur)
+    - Disponibilité article, itération 3 : marques, BAG, commentaires et mouvements des lots
+    - Disponibilité article, itération 4 : analyses appels non couverts, stock alerte et réappro
+    - Disponibilité article, itération 5 : présentation « commande ferme » (P_NAV2C), proposée selon le client
+    - Disponibilité article, itération 6 : critères secondaires (codes statistiques, approvisionneur, fabricant)
+    - Disponibilité article, itération 7 : commentaires des lignes de commande (Noyau : événements d'une ligne de commande)
+- **2026-11-06** · #26 `ventes/saisie-devis-s5f` — Julien
+    - Saisie devis S5g à S5j : cadences des hypothèses auto, TABMAC, copie vers une autre destination + AB0019R2, mille plus D5000F
+- **2026-11-06** · #25 `ventes/saisie-devis-s5f` — Julien
+    - Saisie devis S5f : pied du devis, méthodes B et C (CFTYPE)
+- **2026-11-06** · #24 `ventes/saisie-devis-s5e` — Julien
+    - Saisie devis S5e : recherche F4 complète des articles des frais annexes (SPF010R)
+- **2026-11-06** · #23 `ventes/saisie-devis-s5d` — Julien
+    - Saisie devis S5d : mille plus du pied, coefficients prix (F14), marges par poste (F17), éléments identiques
+- **2026-11-06** · #22 `web/portail-b` — Julien
+    - Portail : recherche unique dans la barre d'application (Portail-b)
+- **2026-11-06** · #21 `web/portail-a` — Julien
+    - Portail : accueil groupé par domaine, menu groupé, bandeau « Modules ouverts » (Portail-a)
+- **2026-11-06** · #20 `logistique/remarques-bl` — David
+    - Logistique : BL non facturés en un clic, recherches et trois lignes de désignation dans la saisie
+    - Logistique : éléments à facturer en plus dans la saisie du BL (F10 d'EXP010, EXP011)
+    - Docs : BL non facturés = facturables pas encore facturés (choix de David)
+    - Liens vers la commande ouverts dans un nouvel onglet (BL, livraisons, OPR, pré-BL, facturation)
+    - Logistique : en-tête d'un BL à plusieurs dossiers modifié une seule fois, saisie de l'élément compacte
+- **2026-11-06** · #19 `ventes/saisie-devis-s5c` — Julien
+    - Saisie des devis : contrôles 799/1727/1726, SPMACH continu, textes et frais dans l'empreinte, chemin de façonnage, enseigne, représentant imposé (S5c)
+- **2026-11-06** · #18 `ventes/saisie-devis-s5b` — Julien
+    - Saisie des devis : renouvellement, réactualisation, création depuis un modèle (S5b)
+- **2026-11-06** · #17 `ventes/saisie-devis-s5` — Julien
+    - Saisie des devis : création d'un devis et élément vierge (S5a)
+- **2026-11-06** · #16 `ventes/saisie-devis-s3c9` — Julien
+    - Saisie des devis : format ouvert calculé par le type de pli (SPFMOU, S3c-9)
+- **2026-11-06** · #15 `ventes/saisie-devis-s3c8` — Julien
+    - Saisie des devis : imposition continu (SPIMPC) et devis en pouces (S3c-8)
+- **2026-11-06** · #14 `ventes/saisie-devis-s3c7` — Julien
+    - Saisie des devis : moteur d'imposition feuille (SPIMPF, SPRCPA, SPHYPO, contrôles) (S3c-7)
+- **2026-11-05** · #9 `facturation/comptabilisation` — David
+    - Facturation : décisions de David sur la comptabilisation (TVA, escompte, inter-sociétés, regénération, Sage)
+    - Facturation : calcul des écritures comptables d'une facture (F7, reprise de FAC212), sans écriture
+    - Facturation : corrections de relecture du calcul des écritures (compte à 0, montants négatifs, lectures)
+    - Facturation : écritures comparées aussi à la comptabilité de la société 31 (ANA11FPET, 17 factures sur 17)
+    - Facturation : journal partiel des ventes et écran de préparation de la comptabilisation (F7, FAC210 / FAC211P2)
+    - Facturation : corrections de relecture du journal partiel (comptes des seules factures comptabilisables, société comptable)
+    - Facturation : journal comparé à la comptabilité (société 8 : journal 11 corrigé dans FAC010)
+    - Facturation : décision sur le journal des ventes dans la fiche, fins de ligne du test
+    - Facturation : comptabilisation des factures dans le sas de la comptabilité (ANA230) et marque FDCOMP en une transaction (F7, FAC212 / FAC21C)
+    - Facturation : regénération d'un lot d'écritures et factures déjà en comptabilité écartées (F7)
+    - Facturation : fichier d'import Sage Ligne 100 de la société 55 à la comptabilisation (F7, FAC216, PTYPEC 10)
+    - Facturation : factures inter-sociétés par fichiers à la comptabilisation (F7, FAC450 / FAC450CLP)
+    - Facturation : CSV inter-sociétés identique au fichier réel de FAC450 (largeur fixe, RWS AC)
+    - Facturation : fiche de comptabilisation, format du CSV inter-sociétés vérifié sur un fichier réel
+    - Facturation : comptabilisation comparée à la copie de production de GOUZY (société 9)
+    - Facturation : comptabilisation comparée à la production de SMIC (société 11)
+- **2026-11-05** · #8 `ventes/saisie-devis` — Julien
+    - Explications : glossaire, composant Explication, liste des devis
+    - Ventes : moteur de devis porté de DEV100 et saisie d'un devis (lots S1 à S4b)
+    - Ventes : application « Devis », nouvelle version et copie créées à l'enregistrement, port des livraisons et onglet Livraison (comme DEV100)
+- **2026-11-05** · #13 `ventes/saisie-devis-s3c6` — Julien
+    - Saisie des devis : gâche fixe alignée sur DEV100 (couleurs, ajout / retrait de rubriques, hypothèse, CDET10) (S3c-6)
+- **2026-11-05** · #12 `ventes/saisie-devis-s3c5` — Julien
+    - Saisie des devis : gâche fixe reconstituée, CALPAS, rubriques liées au changement de couleurs, textes pré-presse / façonnage, recherche des articles (S3c-5)
+- **2026-11-05** · #11 `ventes/saisie-devis-s3c` — Julien
+    - Saisie des devis : adresses de livraison (S3b-1c), onglet En-tête (S3b-2), récap, prix remis et hypothèses (S3b-3)
+    - Saisie des devis : papier et machine d'impression d'un élément (S3c-1)
+    - Saisie des devis : rubriques d'un élément (S3c-2), ascenseurs des pages de saisie et des onglets
+    - Saisie des devis : copie et suppression d'éléments, texte libre, frais annexes (S3c-3)
+    - Saisie des devis : couleurs, cadence CALCAD, formats machine, element sans impression (S3c-4)
+- **2026-11-05** · #10 `ventes/remarques-saisie-commande` — David
+    - Ventes : saisie de commande allégée et recherches d'adresses (remarques de David)
+    - Ventes : ligne de commande, libellé de l'adresse enregistrée (raison sociale · CP ville)
+    - Ventes : sections de l'en-tête sans débordement, adresse de ligne gardée entre les modes
+    - Ventes : en-tête de commande, libellés de zones bien séparés
+    - Ventes : actions directes sur les lignes de commande, indice collé à l'article
+    - Ventes : fiche commande, adresse de livraison des lignes en clair (raison sociale · ville)
+    - Ventes : recherche d'article à critères dans la ligne de commande
+    - Ventes : fiche commande, lignes et BL accessibles ; liste relue après une modification
+- **2026-11-02** · Saisie : bouton Nouveau devis et fenêtre des actions — Julien _(commit direct)_
+- **2026-11-02** · Fusion axilog-net : événements EVE300 + fenêtre Saisie — Claude, David
+    - Outillage pour travailler à deux sur la solution
+    - Ajout de CLAUDE.md : consignes pour Claude Code (règles, base de test, rétro-doc de référence)
+    - Commandes : liste des commandes clients (négoce et produit fini)
+    - Commandes : fiche d'une commande (lecture seule) et référentiels PRTMSG / DDVLLSP
+    - Commandes : corrections de la revue de la fiche commande
+    - Commandes : création et modification de l'en-tête (DOS505)
+    - Commandes : corrections de la revue de la saisie d'en-tête
+    - Commandes : moteur de prix et saisie des lignes (NEG520 / CTL520 / MAJ520), services
+    - Commandes : saisie des lignes dans la fiche de la commande
+    - Commandes : corrections de la revue de la saisie des lignes
+    - Commandes : solder, réactiver, supprimer une commande (options SO, RE et 4 de DOS500S)
+    - Commandes : corrections de la revue des actions sur la commande
+    - Commandes : appels de livraison protégés, points en attente par module
+    - Commandes : appels de livraison (moteur commun saisie, navigateur, EDI)
+    - Commandes : ARC en PDF produit par l'application, aperçu pendant la saisie
+    - Commandes : envoi des ARC par Outlook, sans serveur SMTP
+    - Éditions : dossier Logos de l'application, mode d'emploi
+    - Commandes : envoi direct des ARC par le serveur SMTP de la société
+    - Commandes : ARC envoyés au nom de l'utilisateur, journal des envois
+    - Journal des envois : table ENV100 créée sur NP11F de test
+    - Commandes : texte complémentaire saisi avec l'en-tête, imprimé sur l'ARC
+    - Production : module minimal, demande d'OF à partir d'une commande
+    - Commandes : écran de lancement en fabrication (lecture, calculs de NEG515)
+    - Production : clé des OF calculée comme GETDOSSIER, variante RAUCLEF
+    - Commandes : actions de l'écran de lancement (NEG515, NEG510 F10)
+    - Commandes : événements et commentaires (EVE300, option EC)
+    - Commandes : suppression d'une commande, OF à ouvrir orphelins supprimés
+    - Tests : culture française pour tous les tests, comme l'application
+    - Commandes : nouvelle ligne d'après un devis (NEG520 F10)
+    - Points en attente : devis repris non marqué « passé en commande » (décision de David)
+    - Noyau : liste de choix « Article » (recherche F4)
+    - Noyau : liste « Article », filtre sur le compte général et le compte client
+    - Commandes : recherche d'article (F4) dans la saisie de ligne
+    - Commandes : report de date de livraison en masse (NEG520 F19)
+    - Commandes : contrôle de la norme de ligne (CTL520, NOR0001)
+    - Commandes : paramètres de facturation automatique (DOS505 F13, AB001FA)
+    - Commandes : actions moins courantes de la fiche dans un menu « Plus »
+    - Commandes : changement de client, date ou enseigne d'une commande (DOS505 F17)
+    - Logistique : vue d'ensemble avant de démarrer (circuits, usage, rétro-doc, découpage)
+    - Logistique : consultation des bons de livraison (ConsultationBL, EXP010S)
+    - Logistique : droits de consultation des BL (pas de contrôle PRT000P1, comme EXP010S)
+    - Logistique : édition du bon de livraison en PDF natif (EXP035P2)
+    - Logistique : BL revendeur et présentation PRINTOR dans l'édition du BL
+    - Logistique : BL dans la langue du client, code-barres des lots, date de sortie de fabrication
+    - Logistique : création d'un BL à partir des lignes de commande (EXP010, lot 1)
+    - Logistique : suppression d'un élément de BL (EXP010, lot 1 § 10)
+    - Logistique : ajout d'un dossier à un BL et modification d'un élément (EXP010, lot 1 § 9)
+    - Logistique : calcul du port et imputation au prix de revient (EXP010 SPCPOR, lot 1 § 7)
+    - Logistique : BL à partir des ordres de préparation (lot 1 § 4.2 bis)
+    - Logistique : n° SLIG de l'imputation du port pris comme EXP010, sans verrou de table
+    - Logistique : BL divers (lot 1 § 11)
+    - Logistique : découpage mis à jour (L3 saisie des BL et L4 BL divers faits)
+    - Logistique : livraisons à effectuer et fiche de préparation (LivraisonsAEffectuer, EXP078)
+    - Logistique : envoi des BL par e-mail (EXP010S option EE)
+    - Points en attente : script ENV100 (colonne ENNDOC) appliqué sur NP11F de test
+    - Logistique : retours de marchandises (un seul chemin pour EXP010S RM et ConsultationBL)
+    - Logistique : ordres de préparation (OPR) — liste, création, ajout, modification, suppression
+    - OPR : transporteur à 0 par défaut et date prévue = DNDLIV (décisions de David)
+    - Logistique : édition de l'OPR en PDF (reprise d'OPR150)
+    - Points en attente : pas de fond de page pour l'OPR (David)
+    - Facturation : vue d'ensemble de la chaîne et rétro-doc FAC080S, FAC085, ConsultationFactures, EnvoideFactures
+    - Logistique : livraison des OPR — situation de la préparation, génération des BL, palettes et poids
+    - Docs : livraison des OPR testée sur NP11F (L7 terminé)
+    - Logistique : analyse du pré-BL palettes (L8) — fiches PreBL, EXP540, tables, web services PHP
+    - Logistique : consultation des pré-BL palettes (L8a) — liste avec avancement du pointage, fiche avec lots et palettes
+    - Docs : pré-BL palettes, L8a fait ; web services PHP lus
+    - Docs : réponses de David sur le pré-BL (n° = n° de BL, pas de lots A PROD, Hermès / Kimmel / feuille camion utilisés)
+    - Docs : circuit « OPR avec code-barre » (articles_controller.php), correction de David
+    - Logistique : transformation d'un pré-BL en BL (L8b, reprise native d'EXP540)
+    - Pré-BL : palettes des BL supprimés détachées sur NP11F de test (accord de David), test du refus simulé
+    - Logistique : saisie des pré-BL (L8c, 1re partie) — création, lignes de commande, lots et palettes, modification, suppression
+    - Points en attente : pré-BL, quantité non bornée par le reste à livrer (David)
+    - Logistique : récapitulatif palettes du pré-BL (fin de L8c, reprise de FEN_RecapPalettes)
+    - Logistique : rétro-doc des éditions du pré-BL (EXP535P2, feuille de préparation, feuille camion)
+    - Logistique : édition du pré-BL en PDF natif (L8d, reprise d'EXP535P2)
+    - Logistique : feuille de préparation et feuille camion des pré-BL (fin de L8d)
+    - Pré-BL : titre « Bon de livraison » et codes-barres des palettes en Code 39 (décisions de David)
+    - Logistique : envoi groupé des pré-BL par e-mail (reprise de FEN_EnvoideBL)
+    - Facturation : nouveau module, consultation des factures (F1, reprise de ConsultationFactures)
+    - Facturation : décisions de David (PDF recalculé sans stockage, facture comptabilisée non modifiable)
+    - Facturation : rétro-doc de la mise en page de la facture (FAC202P5)
+    - Facturation : décisions de David (papillon gardé, traite abandonnée, langue du donneur d'ordre) et facture réelle de référence
+    - Facturation : calcul natif des factures (F2, 1re partie : reprise de FAC199 / FAC201 et GETECHEAN)
+    - Facturation : PDF natif de la facture (F2, 2e partie, reprise de FAC202P5)
+    - Facturation : édition définitive d'une facture (F2, 3e partie, reprise de FAC201 en définitif)
+    - Facturation : facturation automatique des BL (F5, reprise de FAC400 / FAC401 / FAC402P et du provisoire FAC412)
+    - Facturation : saisie d'une facture à partir de BL choisis (F3, 1re partie, reprise de FAC085 / FAC150)
+    - Facturation : la société 8 utilise la facturation automatique (réponse de David)
+    - Facturation : génération automatique testée sur la société 8 (enseigne 1, numérotation mensuelle)
+    - Facturation : BL facturés en automatique ou à la main selon l'organisation de la société (David)
+    - Facturation : compteur de factures manquant signalé et créé sur place (décision de David, FAC040)
+    - Facturation : modification d'une facture pas encore éditée, changement de date reporté partout (F3, 2e partie, FAC150 mode M)
+    - Facturation : suppression d'une facture ou d'un élément (FAC160 / FAC165), facture éditée non comptabilisée remise « à éditer » (FAC166)
+    - Facturation : ajout de BL à une facture pas encore éditée (FAC080S option AE → FAC085 → FAC150 mode A)
+    - Facturation : copie d'une facture (FAC080S option 3 → FAC150 mode D)
+    - Facturation : facture d'une commande sans BL (FAC085 clé commande → FAC150, lignes du dossier)
+    - Facturation : facture d'un client sans commande (FAC085 clé client → FAC150, élément sans dossier)
+    - Facturation : décisions de David sur les avoirs positifs et le mode 7
+    - Facturation : avoirs d'une facture éditée, total ou d'un BL (F4, FAC080S option SA)
+    - Facturation : décision de David, l'avoir total libère les BL
+    - Facturation : avoir avec annulation définitive, « Ne plus facturer ces BL » (accord de David)
+    - Facturation : avoir d'un client sans facture d'origine, remise de fin d'année (demande de David)
+    - Facturation : remise de fin d'année sur un CA saisi, sans calcul automatique (David)
+    - Facturation : historique commercial FAC070 / FAC072 à l'édition définitive (FAC199)
+    - Facturation : client facturé = donneur d'ordre s'il n'y en a pas d'autre (FAC150 R7)
+    - Facturation : envoi des factures par e-mail, manuel (F6, 1re partie ; EnvoideFactures)
+    - Facturation : envoi automatique des factures (F6, 2e partie ; onglet automatique d'EnvoideFactures)
+    - Facturation : rétro-doc de la comptabilisation des factures (F7 : FAC210, FAC212, FAC21C, FAC450)
+    - Docs : points Noyau / Socle à relire par Julien (messagerie, journal des envois, contacts, événements, droits)
+
+## Semaine du 26/10 au 01/11/2026
+
+- **2026-10-30** · premier commit — Julien _(commit direct)_
+- **2026-10-30** · Portail Netprint  + Consultation Devis — Julien _(commit direct)_
+- **2026-10-30** · Init Portail + Init consultation devis — Julien _(commit direct)_
+- **2026-10-30** · Ajout logo netPrint + changement société dans le menu — Julien _(commit direct)_
