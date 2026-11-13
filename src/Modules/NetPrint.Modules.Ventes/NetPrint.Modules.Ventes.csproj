@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Import de commandes depuis un fichier Excel du client (.xlsx et anciens .xls) -->
     <PackageReference Include="ExcelDataReader" />
+    <!-- Offres de prix au format Word (.docx) -->
+    <PackageReference Include="DocumentFormat.OpenXml" />
   </ItemGroup>
 
   <!-- Les tests du module voient les services et requêtes internes -->

@@ -148,3 +148,21 @@ Outil `src/NetPrint.ConversionOffres` (Word par COM, README dans le projet). Ré
   remplacement. Pas de tableau ni d'image : la présentation « horizontale » des prix est faite de tabulations, à garder
   telle quelle (fonctionnement standard).
 - Reste : textes types personnels des postes (`--dossier=… --profil=…`).
+
+## 8. Lot O1 : aperçu PDF (13/11)
+
+- `GET /api/ventes/devis/{n}/{v}/offre?langue=fr|en&logo=true|false` ; menu de la liste « 👁 Aperçu de l'offre (PDF) »
+  et « … sans logo », bouton « 👁 Offre » de la fiche. Langue absente : la première disponible, français d'abord.
+- `IOffresDevis` (Contrats), `OffresDb2`, `OffresDevisService` + règles `OffresDocx` (testées sans base ni Word).
+- **Logo = fond de page entier** (ETAT_Offre..ImageFond : papier à en-tête), pas un petit logo : image ajoutée derrière
+  le texte, à la taille de la page, dans l'en-tête de chaque section (copie du .docx, l'offre enregistrée ne change pas).
+  Fichier cherché comme Offre.exe (R14) dans le dossier des logos de l'application (Documents:Logos, sinon `Logos` de
+  NetPrint.Web) : LogoOfr, LogoOfr<soc 4 chiffres><enseigne>, Logo<soc><enseigne> (ou sans enseigne LogoOfr<soc>,
+  Logo<soc>), en .jpg puis .bmp ; enseigne = D5000F.DEOPT4 de l'hypothèse 1. À copier depuis le dossier d'Offre.exe.
+- Repères « ------------ saut de page ------------- » retirés à l'impression (ApercuOffre). Nom du PDF :
+  « <mot directeur> Offre <devis>-<version>.pdf » (R15).
+- **Conversion PDF** : `IConvertisseurPdf` (Socle) ; `Documents:ConvertisseurPdf` = **Word** (appsettings.Development,
+  poste de développement) ou **LibreOffice** (défaut, serveur : `Documents:LibreOffice` = chemin de soffice). Une
+  conversion à la fois.
+- Paquet ajouté : DocumentFormat.OpenXml 3.3.0.
+- Non repris dans O1 : marges et retrait à gauche d'Offre.ini (propres à chaque poste) : la page est celle du .docx.

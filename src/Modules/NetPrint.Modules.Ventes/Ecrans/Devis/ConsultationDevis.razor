@@ -386,7 +386,8 @@
         <li class="li-lien"><a href="@AdresseRecapitulatif(menu.Ligne.Cle)" target="_blank" rel="noopener" @onclick="() => menu = null">🖨 Récapitulatif du devis (PDF)</a></li>
         <li class="separateur"></li>
         <li class="inactif" title="Prochaine étape">📄 Saisie de l'offre</li>
-        <li class="inactif" title="Prochaine étape">👁 Aperçu de l'offre</li>
+        <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, true)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre (PDF)</a></li>
+        <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, false)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre sans logo</a></li>
         <li @onclick='() => ComplementDepuisMenu("echec")'>✖ Saisie de l'échec</li>
         <li @onclick='() => ComplementDepuisMenu("documents")'>📎 Documents</li>
         <li @onclick='() => ComplementDepuisMenu("tags")'>🏷 Tags</li>
@@ -642,6 +643,10 @@ else if (complement is not null)
     }
 
     // Récapitulatif PDF : produit à la demande par l'IBM i (DEV100NAV), ouvert dans un nouvel onglet
+    // Aperçu PDF de l'offre de la version (Offre.exe : imprimer avec ou sans logo), ouvert dans un nouvel onglet
+    private static string AdresseOffre(CleDevis c, bool logo) =>
+        $"api/ventes/devis/{c.Numero}/{c.Version}/offre?logo={(logo ? "true" : "false")}";
+
     private static string AdresseRecapitulatif(CleDevis c) =>
         $"api/ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/recapitulatif";
 

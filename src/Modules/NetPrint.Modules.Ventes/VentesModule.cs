@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Ecrans.Commandes;
@@ -36,6 +37,9 @@ public static class VentesModule
         services.AddScoped<ConsultationDevisDb2>();
         services.AddScoped<IComplementsDevis, ComplementsDevisService>();   // texte libre, sous-totaux, coefficients…
         services.AddScoped<ComplementsDevisDb2>();
+        services.AddScoped<IOffresDevis, OffresDevisService>();   // offres de prix au format DOCX (lot O1 : aperçu PDF)
+        services.AddScoped<OffresDb2>();
+        services.TryAddSingleton<IConvertisseurPdf, ConvertisseurPdf>();   // .docx → PDF (Documents:ConvertisseurPdf : Word ou LibreOffice)
         services.AddScoped<IDecompositionDevis, DecompositionDevisService>();   // décomposition analytique, prix remis (lot E)
         services.AddScoped<DecompositionDevisDb2>();
         services.AddSingleton<ReferentielDevisDb2>();   // moteur de devis : chargement du référentiel de calcul (S1b)
@@ -168,6 +172,28 @@ public static class VentesModule
             async (int numero, int version, int hypothese, string typeCout, IConsultationDevis devis, CancellationToken ct) =>
                 await devis.LireDetailAsync(new CleDevis(numero, version, hypothese, typeCout.ToUpperInvariant()), ct)
                     is { } detail ? Results.Ok(detail) : Results.NotFound());
+
+        // Aperçu PDF de l'offre d'une version : GET /api/ventes/devis/95875/0/offre?langue=fr&logo=true
+        // (langue facultative : la première disponible, français d'abord ; logo = fond de page de l'offre, comme Offre.exe)
+        api.MapGet("/devis/{numero:int}/{version:int}/offre",
+            async (int numero, int version, string? langue, bool? logo, HttpContext http, IOffresDevis offres, CancellationToken ct) =>
+            {
+                try
+                {
+                    if (await offres.ApercuAsync(numero, version, langue, logo ?? true, ct) is not { } pdf)
+                        return Results.Text("Aucune offre pour cette version du devis (ou devis non accessible).",
+                            "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+                    http.Response.Headers.ContentDisposition =
+                        new ContentDispositionHeaderValue("inline") { FileNameStar = pdf.Nom }.ToString();
+                    return Results.File(pdf.Contenu, "application/pdf");
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.Data.Odbc.OdbcException
+                                              or System.Runtime.InteropServices.COMException)
+                {
+                    return Results.Text($"Aperçu de l'offre impossible : {ex.Message}", "text/plain; charset=utf-8",
+                        statusCode: StatusCodes.Status502BadGateway);
+                }
+            });
 
         // Récapitulatif PDF d'un devis, édité à la demande par l'IBM i (DEV100NAV) : GET /api/ventes/devis/12647/0/2/C/recapitulatif
         api.MapGet("/devis/{numero:int}/{version:int}/{hypothese:int}/{typeCout}/recapitulatif",
