@@ -35,7 +35,7 @@
     <button disabled="@(detail is null)" title="Tags du devis" @onclick='() => OuvrirComplement("tags")'>🏷 Tags</button>
     <button disabled title="Prochaine étape">📄 Offre</button>
     <a class="bouton-ancre" href="@($"api/ventes/devis/{Cle.Numero}/{Cle.Version}/{Cle.Hypothese}/{Cle.TypeCout}/recapitulatif")"
-       target="_blank" rel="noopener" title="Récapitulatif PDF du devis (édité par l'IBM i, s'ouvre dans un nouvel onglet)">🖨 Récapitulatif</a>
+       target="_blank" rel="noopener" title="Récapitulatif PDF du devis (s'ouvre dans un nouvel onglet)">🖨 Récapitulatif</a>
 </fieldset>
 
 @if (complement is { Type: "echec" })

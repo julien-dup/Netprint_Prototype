@@ -44,7 +44,7 @@
     @if (Selection is { } sel)
     {
         <a class="bouton-ancre" href="@AdresseRecapitulatif(sel)" target="_blank" rel="noopener"
-           title="Récapitulatif PDF du devis sélectionné (édité par l'IBM i, s'ouvre dans un nouvel onglet)">🖨 Récapitulatif</a>
+           title="Récapitulatif PDF du devis sélectionné (s'ouvre dans un nouvel onglet)">🖨 Récapitulatif</a>
     }
     else
     {
@@ -641,7 +641,7 @@ else if (complement is not null)
         Ouvrir(cle);
     }
 
-    // Récapitulatif PDF : produit à la demande par l'IBM i (DEV100NAV), ouvert dans un nouvel onglet
+    // Récapitulatif PDF : produit à la demande par l'application (DEV100P2 repris), ouvert dans un nouvel onglet
     private static string AdresseRecapitulatif(CleDevis c) =>
         $"api/ventes/devis/{c.Numero}/{c.Version}/{c.Hypothese}/{c.TypeCout}/recapitulatif";
 
