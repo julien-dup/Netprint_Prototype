@@ -232,6 +232,46 @@ Repris des `docs/compte-rendu-*.md` : points ni corrigés par un lot suivant, ni
 | ❓ | Questions de la saisie de devis (02/11) | Q2 : journalisation de D60001P, D60001R, D50002, D6001C, D60003, AA00082 ; Q3 : PRTLCK respecté par la consultation WinDev ? ; Q5 : corrections WinDev faites après le 23/06/2026 hors journal ? |
 | 🟠 | Essais manuels des lots S3b à S5d | Chaque compte rendu a sa liste « Essais à faire (Julien) » ; rien n'indique qu'ils ont été faits : à demander à Julien |
 
+### 1.10 Devis : recette de la saisie à onglets par David (13/11)
+
+Source : « Recette devis prototype création.docx » (OneDrive de David). Classement : **petits** (affichage, quelques heures en tout),
+**moyens** (une fonction à ajouter, sans nouvelle règle de calcul), **gros chantiers** (règles métier à porter).
+
+**Petits**
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| 🟠 | Champs de saisie trop courts | En-tête : désignations 1 et 2, interlocuteur, représentant ; onglet Livraison (« on a de la place ») ; frais annexes : article |
+| 🟠 | Listes déroulantes cadrées à droite | Représentant, fabricant, conditions de livraison : une règle CSS commune à corriger (texte à gauche) |
+| 🟠 | Retirer les mentions de DEV100 | En-tête (« écran 0 de DEV100 »), Livraison, Récap (« DEV100 0,00 + 511,08 » sous chaque total) |
+| 🟠 | Récap : les panneaux « Pied du devis » et « Prix remis » se chevauchent | Mise en page |
+| 🟠 | Récap : désignation du devis vide | Saisie dans l'en-tête mais pas reprise dans le bandeau du récap (anomalie) |
+| 🟠 | On peut créer un devis sans élément | La confirmation « Créer le nouveau devis » s'affiche sans élément : bloquer avec un message |
+| ⚪ | Grille de fabrication : colonne « N » | Libellé « Nombre » |
+| ⚪ | Frais annexes : code article | Saisie en majuscules ; afficher la désignation dès le code saisi ; la recherche s'ouvre sous la grille (prévu ainsi au lot S5e, peu visible : à remonter en haut ou en fenêtre) |
+| ⚪ | Fenêtre « Valeurs par défaut » tronquée | Ascenseur horizontal : élargir la fenêtre |
+
+**Moyens**
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| 🟠 | Sorte et sous-sorte du papier : saisie possible | Les clients en ont des centaines : liste avec saisie et filtre au lieu d'une liste déroulante |
+| 🟠 | Rubrique à réponse F4 (ex. 1109 FILM DORURE « TYPE DE FILM (F4) ») | Pas de vraie zone de saisie ni de recherche : la réponse obligatoire ne peut pas être donnée |
+| 🟠 | Recherches manquantes dans l'en-tête | Interlocuteur : recherche dans les contacts du client ; n° d'étude : recherche |
+| 🟠 | Fabrication : rappeler le calcul de l'élément | En tête de chaque élément : résultats du panneau « Calcul » de l'onglet Éléments (tours, métrage, poids, valeur du papier), plus la gâche fixe |
+| 🟠 | Fabrication : grille lisible | Par défaut, grille en lecture sans les lignes de réponses des rubriques ; un interrupteur passe en saisie (« si le devis est bien paramétré, ils ne font pas de grosses modifications ») ; tenir dans un écran sans ascenseur horizontal |
+| 🟠 | Fabrication : commentaire sur chaque ligne | Possible dans DEV100, très utilisé pour les coffrets (GRA, CFP, STY, DPS) : retrouver la zone dans D60002 / DEV100 |
+| ⚪ | Création : numéro provisoire | Afficher un numéro provisoire avec la mention « provisoire » en couleur au lieu de 00000/0/0 ; le vrai numéro reste attribué à l'enregistrement |
+| ⚪ | Récap : cahier des charges du client | DEV100 l'affiche au passage à l'écran récap : l'afficher directement dans le récap (lecture seule) |
+
+**Gros chantiers**
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| 🟠 | Type de produit (AA0002) : libellés, zones masquées, valeurs par défaut | Lecture par type de produit + catégorie, sinon type de produit avec catégorie à blanc ; concerne l'en-tête et les éléments. Déjà fait : valeurs par défaut à la création (`ChargementDevisDb2.LireDefautsTypeProduit`, même règle de lecture) et lecture des libellés / indicateurs pour la consultation (`ReferentielDevisDb2`). Reste : appliquer libellés (TPLBFF format fini, TPLBNC éléments) et indicateurs d'affichage (TPOPT1 pos. 1 à 3, ONCODH, ONNCAH, ONNCAR, ONGACH, VANBPA, VAIDEM, VDTYPL, TPEPAI) dans les écrans de saisie. Modèle WinDev envisagé : `D:\dvp\Visual Studio 2022\ConsultationDevis\cTypeProduit.wdc` et `DAO_AA0002.wdg` (attention : VDTYPL = indicateur, VATYPL = valeur par défaut, inversion corrigée au « sprint 9 ») |
+| 🟠 | Récap : détail des prix | Comme l'écran récap de DEV100 : papier (poids, valeur), atelier par atelier (prépresse, impression, conditionnement…), matières, sous-traitance, transport, avec quantité, le mille et mille plus. Les montants existent déjà pour l'édition PDF (lots R1 à R4, `RecapitulatifDevis`) : à afficher dans l'onglet |
+| 🟠 | Méthode B de valorisation | Écran récap différent (DEV10015) ; jamais comparée à DEV100 (voir 1.9, la société d'essai est en méthode A) : trouver une société en méthode B pour la recette |
+
 ---
 
 ## 2. Socle et Noyau (communs, à voir avec le collègue)
