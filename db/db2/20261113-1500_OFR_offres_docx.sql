@@ -60,7 +60,7 @@ CREATE INDEX NP11F.OFR220L1 ON NP11F.OFR220 (OTPROF, OTDESI);
 
 LABEL ON TABLE NP11F.OFR220 IS 'Textes types d''offre de prix (DOCX)';
 
--- Journalisation (comme les autres tables écrites par l'application) :
+-- Journalisation OBLIGATOIRE (l'application et l'outil de conversion écrivent sous transaction ; sans journal : SQL7008) :
 -- STRJRNPF FILE(NP11F/OFR200) JRN(NP11JRN/JRN) IMAGES(*BOTH)
 -- STRJRNPF FILE(NP11F/OFR210) JRN(NP11JRN/JRN) IMAGES(*BOTH)
 -- STRJRNPF FILE(NP11F/OFR220) JRN(NP11JRN/JRN) IMAGES(*BOTH)

@@ -133,3 +133,18 @@ O3 à O5.
    les communs ?
 4. **Envoioffres** : exclure les devis passés en commande ? Joindre la PJ société (CGV ?) à l'envoi groupé ?
 5. Points ouverts de la fiche : AA0001 ou AA0001F pour le format ouvert (brochure / liasse) ; DEFATL `T`/`2` et `L`/`1`.
+
+## 7. Lot O0 : conversion (13/11, société 8 PRINTOR)
+
+Outil `src/NetPrint.ConversionOffres` (Word par COM, README dans le projet). Résultat sur la base de test :
+**18 modèles** (CANOFFRE → OFR210), **8 offres** (OFFRE → OFR200, 4 chapitres repérés par les signets
+`Chapitre_Entete / Corps / Prix / Pied`), **12 textes types communs** (OFRTXT → OFR220), 0 erreur.
+
+- Tables à **journaliser** (STRJRNPF) avant la conversion : sinon SQL7008 (écriture sous transaction refusée).
+- Db2 for i refuse les paramètres « ? » dans la liste d'un SELECT (SQL0418) : insertion par `INSERT … VALUES` après
+  contrôle d'existence.
+- Constats pour O2, sur les 18 modèles : 172 balises (`<$…>`, `<DETAIL>`…) dont **4 coupées** par Word en plusieurs
+  morceaux de texte (toutes `<\DETAILPRIX>`) : la génération doit recoller les morceaux d'un paragraphe avant le
+  remplacement. Pas de tableau ni d'image : la présentation « horizontale » des prix est faite de tabulations, à garder
+  telle quelle (fonctionnement standard).
+- Reste : textes types personnels des postes (`--dossier=… --profil=…`).

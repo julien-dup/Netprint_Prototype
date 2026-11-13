@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Conversion des offres de prix RTF (Offre.exe) en DOCX, par Word (COM) : outil à lancer sur un poste Windows
+       où Word est installé. Cible net10.0 (pas net10.0-windows) : Word est appelé en liaison tardive, la solution
+       se compile aussi sous Linux (intégration continue). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Même UserSecretsId que NetPrint.Reprise / GestionOutils.Api : la chaîne ConnectionStrings:Db2 est déjà disponible -->
+    <UserSecretsId>7f179701-3678-4b3f-b705-60054599b14e</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Data.Odbc" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.CommandLine" />
+  </ItemGroup>
+
+</Project>
