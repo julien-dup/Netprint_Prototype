@@ -41,6 +41,9 @@ public interface IComplementsDevis
 
     // ---------- Récapitulatif PDF du devis (programme IBM i DEV100NAV) ; null si le devis n'est pas accessible ----------
     Task<FichierDocument?> EditerRecapitulatifAsync(CleDevis cle, CancellationToken ct = default);
+
+    // ---------- Même récapitulatif produit par l'application (reprise de DEV100P2, sans l'IBM i) ; lots R1 à R4 ----------
+    Task<FichierDocument?> EditerRecapitulatifNatifAsync(CleDevis cle, CancellationToken ct = default);
 }
 
 // ---------- Tableau des prix ----------

@@ -36,6 +36,7 @@ public static class VentesModule
         services.AddScoped<ConsultationDevisDb2>();
         services.AddScoped<IComplementsDevis, ComplementsDevisService>();   // texte libre, sous-totaux, coefficients…
         services.AddScoped<ComplementsDevisDb2>();
+        services.AddScoped<RecapitulatifDevisService>();   // récapitulatif PDF du devis sans l'IBM i (DEV100P2 repris)
         services.AddScoped<IDecompositionDevis, DecompositionDevisService>();   // décomposition analytique, prix remis (lot E)
         services.AddScoped<DecompositionDevisDb2>();
         services.AddSingleton<ReferentielDevisDb2>();   // moteur de devis : chargement du référentiel de calcul (S1b)
@@ -170,14 +171,18 @@ public static class VentesModule
                     is { } detail ? Results.Ok(detail) : Results.NotFound());
 
         // Récapitulatif PDF d'un devis, édité à la demande par l'IBM i (DEV100NAV) : GET /api/ventes/devis/12647/0/2/C/recapitulatif
+        // ?natif=true : même récapitulatif produit par l'application (reprise de DEV100P2), pour comparaison pendant les lots R1 à R4
         api.MapGet("/devis/{numero:int}/{version:int}/{hypothese:int}/{typeCout}/recapitulatif",
-            async (int numero, int version, int hypothese, string typeCout, HttpContext http, IComplementsDevis complements,
-                   CancellationToken ct) =>
+            async (int numero, int version, int hypothese, string typeCout, bool? natif, HttpContext http,
+                   IComplementsDevis complements, CancellationToken ct) =>
             {
                 try
                 {
                     var cle = new CleDevis(numero, version, hypothese, typeCout.ToUpperInvariant());
-                    if (await complements.EditerRecapitulatifAsync(cle, ct) is not { } pdf) return Results.NotFound();
+                    var fichier = natif == true
+                        ? await complements.EditerRecapitulatifNatifAsync(cle, ct)
+                        : await complements.EditerRecapitulatifAsync(cle, ct);
+                    if (fichier is not { } pdf) return Results.NotFound();
                     http.Response.Headers.ContentDisposition =
                         new ContentDispositionHeaderValue("inline") { FileNameStar = pdf.Nom }.ToString();
                     return Results.File(pdf.Contenu, "application/pdf");

@@ -16,7 +16,8 @@ namespace NetPrint.Modules.Ventes.Services;
 // La société vient de la session ; la restriction représentant (R6) s'applique comme pour le détail.
 // =====================================================================
 internal sealed class ComplementsDevisService(
-    ComplementsDevisDb2 donnees, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur) : IComplementsDevis
+    ComplementsDevisDb2 donnees, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur,
+    RecapitulatifDevisService recapitulatif) : IComplementsDevis
 {
     private const int TnumLeTout = 999999999;   // unité de vente « Le tout » (prix forfaitaire)
 
@@ -399,6 +400,14 @@ internal sealed class ComplementsDevisService(
         var pdf = await donnees.EditerRecapitulatifAsync(societe, cle, ct)
             ?? throw new RegleMetierException("Le récapitulatif du devis n'a pas été produit par l'IBM i (DEV100NAV).");
         return new FichierDocument($"Devis {cle.Numero:00000}-{cle.Version}-{cle.Hypothese}.pdf", pdf);
+    }
+
+    // Récapitulatif PDF produit par l'application (DEV100P2 repris, docs/compte-rendu-edition-devis.md)
+    public async Task<FichierDocument?> EditerRecapitulatifNatifAsync(CleDevis cle, CancellationToken ct = default)
+    {
+        var (societe, entete) = await EnteteAsync(cle, ct);
+        if (entete is null) return null;
+        return await recapitulatif.EditerAsync(societe, cle, ct);
     }
 
     // ------------------------------------------------------------------
