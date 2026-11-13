@@ -623,6 +623,14 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
         return Articles(criteres);
     }
 
+    public IReadOnlyDictionary<string, string> Ateliers { get; set; } = new Dictionary<string, string>();
+    public async Task<IReadOnlyDictionary<string, string>> AteliersAsync(SessionSaisieDevis s)
+    {
+        Appels.Add("Ateliers");
+        await Task.Yield();
+        return Ateliers;
+    }
+
     public IReadOnlyList<EtudeTrouvee> Etudes { get; set; } = [];
     public async Task<IReadOnlyList<EtudeTrouvee>> EtudesAsync(SessionSaisieDevis s)
     {

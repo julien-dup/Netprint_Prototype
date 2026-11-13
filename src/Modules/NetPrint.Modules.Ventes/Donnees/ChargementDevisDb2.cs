@@ -380,6 +380,17 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return read.Read() ? new EtudeDevis(read.GetInt32(0), read.GetString(1)) : null;
     }
 
+    // Recette du 13/11 : libellés des ateliers (AA00081, table « AT ») pour le détail du prix de revient du récap
+    public Dictionary<string, string> LireAteliers(int societe)
+    {
+        var ateliers = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        using var read = Lire(cnx, $"SELECT trim(RARG), trim(TLIB1) FROM {Bib}.AA00081 WHERE RSOC = ? AND RTABLE = 'AT' AND TTAG <> '*'", societe);
+        while (read.Read()) ateliers.TryAdd(read.GetString(0), read.GetString(1));
+        return ateliers;
+    }
+
     // Recette du 13/11 : études du client ou du prospect (ETU010E), les plus récentes d'abord, 500 au plus
     public List<EtudeTrouvee> LireEtudes(int societe, int general, int client, int prospect)
     {

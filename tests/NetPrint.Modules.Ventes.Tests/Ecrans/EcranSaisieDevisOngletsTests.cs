@@ -35,6 +35,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
             .Add(x => x.Numero, Cle.Numero).Add(x => x.Version, Cle.Version).Add(x => x.Hypothese, Cle.Hypothese).Add(x => x.TypeCout, Cle.TypeCout));
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".chargement")));
         Onglet(page, onglet);
+        // Récap : libellés d'ateliers et cahier des charges lus à l'ouverture de l'onglet (attendre leur affichage)
+        if (onglet == "Récap") page.WaitForAssertion(() => Assert.Contains("CahierDesCharges", saisie.Appels));
         return page;
     }
 

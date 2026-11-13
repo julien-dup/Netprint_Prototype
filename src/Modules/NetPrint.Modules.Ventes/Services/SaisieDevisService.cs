@@ -294,6 +294,9 @@ internal sealed class SaisieDevisService(
         return await Task.Run(() => chargement.LireCahierDesCharges(s.Societe, general, client));
     }
 
+    public async Task<IReadOnlyDictionary<string, string>> AteliersAsync(SessionSaisieDevis s) =>
+        await Task.Run(() => chargement.LireAteliers(s.Societe));
+
     public async Task<IReadOnlyList<EtudeTrouvee>> EtudesAsync(SessionSaisieDevis s)
     {
         var (general, client, prospect) = s.TiersDevis;

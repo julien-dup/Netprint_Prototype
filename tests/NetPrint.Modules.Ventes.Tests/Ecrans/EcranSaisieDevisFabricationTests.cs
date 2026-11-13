@@ -83,6 +83,7 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".chargement")));
         Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith(onglet, StringComparison.Ordinal)));
         // Recette du 13/11 : grille en lecture par défaut ; ces tests saisissent : interrupteur « Modifier les lignes »
+        if (onglet == "Récap") page.WaitForAssertion(() => Assert.Contains("CahierDesCharges", saisie.Appels));
         if (onglet == "Fabrication" && saisieLignes) Changer(page.Find(".barre-fabrication label.interrupteur input"), true);
         return page;
     }
@@ -165,6 +166,23 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     }
 
     // ---------- Lignes de fabrication ----------
+
+    // Recette du 13/11 : détail du prix de revient du récap : un total papier, un total par atelier, matières, sous-traitance,
+    // transport ; la somme est le PRA du calcul
+    [Fact]
+    public void Recap_detail_du_prix_de_revient_par_atelier()
+    {
+        saisie.Ateliers = new Dictionary<string, string> { ["I"] = "IMPRESSION" };
+        var page = Page("Récap", saisieLignes: false);
+
+        var r = session!.Resultat;
+        var lignes = DetailPrixRevient.Lignes(r.Postes, saisie.Ateliers, 1, 1);
+        Assert.Equal(r.Pra, lignes.Sum(l => l.Total));
+        var atelier = Assert.Single(lignes, l => l.Libelle == "I IMPRESSION");
+        Assert.True(atelier.Total > 0);
+        page.WaitForAssertion(() => Assert.Contains("I IMPRESSION", page.Find(".detail-pra").TextContent));
+        Assert.Equal(r.Pra.ToString("N2"), page.Find(".detail-pra tfoot td.nombre b").TextContent);
+    }
 
     // Recette du 13/11 : grille en lecture par défaut : ni saisie des boîtes ni réponses des rubriques ; rappel du calcul
     [Fact]

@@ -621,6 +621,39 @@
                 <p class="aide">⚠ @erreurCahier</p>
             }
             <div class="grille-saisie">
+                @{ var detailPrix = DetailPrixRevient.Lignes(r.Postes, ateliers ?? new Dictionary<string, string>(), s.Devis.nombreLieuxLivraison, s.Devis.FractionLivraisons); }
+                @if (detailPrix.Count > 0)
+                {
+                    @* Recette du 13/11 : détail du PRA (papier, atelier par atelier, matières, sous-traitance, port), comme l'écran récap de DEV100 *@
+                    <fieldset class="large detail-pra">
+                        <legend>Détail du prix de revient atelier</legend>
+                        <table class="grille grille-complement">
+                            <thead>
+                                <tr><th></th><th></th><th class="nombre">Pour @s.Devis.Quantite.ToString("N0")</th><th class="nombre">Par @LibelleUnite</th><th class="nombre">Mille plus</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var ld in detailPrix)
+                                {
+                                    <tr>
+                                        <th>@ld.Libelle</th>
+                                        <td class="aide">@ld.Complement</td>
+                                        <td class="nombre">@ld.Total.ToString("N2")</td>
+                                        <td class="nombre">@CalculDev100.ParUniteVente(ld.Total, s.Devis.Quantite, s.DiviseurUniteVente).ToString("N2")</td>
+                                        <td class="nombre">@ld.MillePlus.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <th>PRA</th><td></td>
+                                    <td class="nombre"><b>@detailPrix.Sum(x => x.Total).ToString("N2")</b></td>
+                                    <td class="nombre"><b>@CalculDev100.ParUniteVente(detailPrix.Sum(x => x.Total), s.Devis.Quantite, s.DiviseurUniteVente).ToString("N2")</b></td>
+                                    <td class="nombre"><b>@detailPrix.Sum(x => x.MillePlus).ToString("N2")</b></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </fieldset>
+                }
                 <fieldset class="large">
                     <legend>Pied du devis</legend>
                     <table class="grille grille-complement">
@@ -976,7 +1009,8 @@
     private SessionSaisieDevis? s;
     private bool saisieFabrication;
     private IReadOnlyList<ChapitreCahierDesCharges>? cahier;   // cahier des charges du client, lu à la 1re ouverture du récap
-    private string? erreurCahier;        // onglet Fabrication : grille en lecture, saisie par l'interrupteur (recette du 13/11)
+    private string? erreurCahier;
+    private IReadOnlyDictionary<string, string>? ateliers;   // libellés des ateliers du détail du prix de revient        // onglet Fabrication : grille en lecture, saisie par l'interrupteur (recette du 13/11)
     private int? numeroProvisoire;         // n° que prendrait le devis créé maintenant (non réservé), recette du 13/11
     private bool chargement = true;
     private string? erreur;
@@ -1044,7 +1078,17 @@
     private async Task OuvrirRecapAsync()
     {
         onglet = "recap";
-        if (s is null || cahier is not null || erreurCahier is not null) return;
+        if (s is null) return;
+        if (ateliers is null)
+        {
+            try { ateliers = await Saisie.AteliersAsync(s); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                ateliers = new Dictionary<string, string>();   // codes d'atelier affichés sans libellé
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(Journal, ex, "Lecture des libellés d'ateliers impossible");
+            }
+        }
+        if (cahier is not null || erreurCahier is not null) return;
         try { cahier = await Saisie.CahierDesChargesAsync(s); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
