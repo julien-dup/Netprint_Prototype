@@ -19,6 +19,7 @@
 
 <PageTitle>Comptabilisation des factures · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Facturation/facturation.css" /></HeadContent>
+<OngletsFacturation />
 
 <form class="panneau-criteres" @onsubmit="PreparerAsync">
     <label class="champ"><span>Factures du</span><input type="date" class="@Err(nameof(C.Du))" @bind="C.Du" /></label>

@@ -17,35 +17,18 @@ public static class FacturationModule
 {
     public static IServiceCollection AddModuleFacturation(this IServiceCollection services)
     {
+        // Une seule entrée « Facturation » (décision du 12/11/2026) : factures, facturation automatique, envoi et
+        // comptabilisation sont des onglets du module (Ecrans/OngletsFacturation.razor). Toutes les adresses /facturation/…
+        // se rattachent à cette entrée (premier segment, MainLayout.TrouverModule).
         services.AddSingleton(new DescriptionModule(
             Code: "FACTURATION",
-            Nom: "Factures",
+            Nom: "Facturation",
             Url: "/facturation/factures",
             Icone: "receipt",
-            Ordre: 8,
-            Domaine: DomainesModule.Facturation,
-            Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Consultation des factures et des avoirs"));
-
-        services.AddSingleton(new DescriptionModule(
-            Code: "FACTURATION-AUTO",
-            Nom: "Facturation automatique",
-            Url: "/facturation/automatique",
-            Icone: "repeat",
             Ordre: 7,
             Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Factures et avoirs des BL facturables (FAC400) : simulation, génération"));
-
-        services.AddSingleton(new DescriptionModule(
-            Code: "FACTURATION-COMPTA",
-            Nom: "Comptabilisation des factures",
-            Url: "/facturation/comptabilisation",
-            Icone: "book-open",
-            Ordre: 9,
-            Domaine: DomainesModule.Facturation,
-            Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Écritures des factures éditées (FAC210) : sas ou fichier Sage"));
+            Description: "Factures et avoirs, facturation automatique, envoi, comptabilisation"));
 
         services.AddScoped<FacturationAutoDb2>();
         services.AddScoped<ICompteursFactures, CompteursFacturesService>();       // FAC040 (compteur manquant, créé sur place)

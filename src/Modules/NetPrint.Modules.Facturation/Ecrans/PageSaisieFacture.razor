@@ -19,6 +19,7 @@
 
 <PageTitle>@(EnAjout ? $"Ajouter des BL à la facture {Numero}" : EnModification ? $"Modifier la facture {Numero}" : "Nouvelle facture") · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Facturation/facturation.css" /></HeadContent>
+<OngletsFacturation />
 
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("facturation/factures")' title="Retour à la liste des factures">← Factures</button>

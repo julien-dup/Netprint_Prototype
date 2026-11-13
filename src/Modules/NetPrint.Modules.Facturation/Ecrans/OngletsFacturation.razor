@@ -1,0 +1,36 @@
+@* =====================================================================
+   Onglets de la facturation (12/11/2026) : une seule entrée « Facturation » à l'accueil et dans le bandeau des modules ouverts,
+   puis un onglet par écran principal, en tête de chaque page du module. L'onglet Factures reste actif sur la fiche
+   d'une facture et sur la saisie. Les droits restent vérifiés par chaque écran (FAC210, PCFACAUTO, édition définitive).
+   ===================================================================== *@
+@inject NavigationManager Navigation
+
+<nav class="onglets onglets-facturation" aria-label="Facturation">
+    @foreach (var o in Liste)
+    {
+        <a href="@o.Url" class="@(Actif(o) ? "actif" : "")" aria-current="@(Actif(o) ? "page" : null)" title="@o.Titre">@o.Nom</a>
+    }
+</nav>
+
+@code {
+    private sealed record Onglet(string Nom, string Url, string Titre, params string[] Prefixes);
+
+    private static readonly Onglet[] Liste =
+    [
+        new("Factures", "facturation/factures", "Liste et fiche des factures et avoirs, saisie (ConsultationFactures, FAC080S, FAC150)",
+            "facturation/factures", "facturation/saisie"),
+        new("Facturation automatique", "facturation/automatique", "Factures et avoirs des BL facturables : simulation, génération (FAC400)",
+            "facturation/automatique"),
+        new("Envoi", "facturation/envoi", "Envoi des factures par e-mail, manuel ou automatique (EnvoideFactures)",
+            "facturation/envoi"),
+        new("Comptabilisation", "facturation/comptabilisation", "Écritures des factures éditées : sas ou fichier Sage (FAC210)",
+            "facturation/comptabilisation"),
+    ];
+
+    private bool Actif(Onglet o)
+    {
+        var chemin = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+        return o.Prefixes.Any(p => chemin.Equals(p, StringComparison.OrdinalIgnoreCase)
+                                   || chemin.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase));
+    }
+}
