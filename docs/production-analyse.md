@@ -24,8 +24,9 @@ et 4 (commandes de négoce et de produit fini) sont déjà repris (module Ventes
 | DOSREP | Répartition des articles sur les planches, réservation d'emballage | chapitre (sociétés 8, 11) | [DOSREP](production/fiches/DOSREP.md) |
 | DOS595 / DOSMAQ / DOSAFC | BAG, maquettes, outillage | chapitres (selon société) | [DOS595](production/fiches/DOS595.md), [DOSMAQ](production/fiches/DOSMAQ.md), [DOSAFC](production/fiches/DOSAFC.md) |
 | ARC100 | ARC d'un dossier de fabrication (texte stocké et retouchable) | chapitre | [ARC100](production/fiches/ARC100.md) |
-| Réservations de stock | AJ001 / AJ002, cumul AK00F.PRQRES (STOCK03) ; saisie : WinDev « Réservations stock » (remplace STO100S) | dans le périmètre — **projet WinDev à récupérer** (David) | [ReservationStocks](production/fiches/ReservationStocks.md) |
+| Réservations de stock | AJ001 / AJ002, cumul AK00F.PRQRES (STOCK03) ; saisie : WinDev ReservationsStocks (remplace STO100S) | dans le périmètre (projet récupéré et documenté le 13/11) | [ReservationStocks](production/fiches/ReservationStocks.md) |
 | GammeDP2 (WinDev) | Gamme opératoire Direct Planning : **toutes les sociétés utilisent Direct Planning** (produit à part) | dans le périmètre | [GammeDP2](production/fiches/GammeDP2.md) |
+| HistoriqueDossiers (WinDev) | Consultation commandes et OF (trois listes, consultation d'un OF en 19 onglets), lecture seule | référence de la consultation (P1) | [HistoriqueDossiers](production/fiches/HistoriqueDossiers.md) |
 | JDF100CLP | Flux PAO (fichiers JDF / XML dans des dossiers surveillés) : **presque tous les clients sont sur Hybrid** | dans le périmètre, **à discuter** (§ 4) | [JDF100CLP](production/fiches/JDF100CLP.md) |
 | DOS510xx | Éditions du dossier | **hors périmètre pour l'instant** | — |
 | DOS590 | Charge machine | **hors périmètre : plus utilisé** | [DOS590](production/fiches/DOS590.md) |
@@ -58,6 +59,24 @@ indicateurs PDOP / PDOA). La case 14 « Gamme opératoire » n'a pas de programm
 
 Sociétés réelles de la base de test : 9, 11, 22 (David, 13/11). Sens des indicateurs PDOP / PDOA (obligatoire ? accès
 automatique ?) : à confirmer dans DOS510 avant le lot P1.
+
+### Décision de David (13/11) : deux listes, accès direct par n°
+
+DOS500S et le WinDev HistoriqueDossiers mélangent commandes (types 3 et 4), OF (types 1 et 2) et « commandes simples » dans une
+même liste (même table AB001, même suite de n°) : habituel pour les anciens, perturbant pour les nouveaux. **Retenu** :
+- **deux listes séparées** dans les menus : « Commandes » (types 3 et 4, existe déjà) et « Dossiers de fabrication »
+  (types 1 et 2), chacune avec les critères et colonnes de son métier ;
+- **accès direct par n°** : un n° de dossier saisi dans la recherche unique (ou dans le n° de l'une des deux listes) ouvre
+  la bonne fiche, commande ou dossier de fabrication, selon le type (ce qui compte pour les anciens) ;
+- liens croisés commande ↔ OF dans les deux fiches (AB0020) et, pour un client, la vue client montre les deux.
+
+**Vocabulaire à fixer** (fiche [HistoriqueDossiers](production/fiches/HistoriqueDossiers.md)) : le WinDev appelle
+« commandes simples » les dossiers de **type 1** (fabrication pour un client : quantité et prix dans l'en-tête AB001) et « OF »
+les dossiers de **type 2** (fabrication pour le stock, une ligne par article AB0020) ; « Cdes PFS » = types 3 et 4. La liste
+« Dossiers de fabrication » réunit les types 1 et 2 : quel libellé montrer pour chacun ? La consultation d'un OF du WinDev
+(19 onglets : commandes servies, production, planning, BAG, infos techniques, support et matière, qualité, achats,
+répartition, retirage, spécification, historique, outillage, livraisons, process, conditionnement, consignes, tirages,
+production par élément) est la référence de la fiche du dossier en lecture (lot P1).
 
 ## 2. Ce que le prototype a déjà
 
@@ -112,7 +131,7 @@ David (13/11) : « il faudra qu'on discute de comment on transforme tous les ser
 | **P3** | Éléments (DOS520) avec le moteur d'imposition du devis ; tours, gâche, poids du dossier ; plan d'imposition et machines possibles (DEV101 / DEV104, absents du prototype) | gros |
 | **P4** | Petits chapitres : matières (DOS530), sous-traitances (DOS540), compléments de facturation (DOS550), texte technique (DOS560), texte libre (DOS596), données de fabrication (DOS570) | moyen (six écrans simples) |
 | **P5** | Plan de livraison (EXP040), n° de ligne stables | petit à moyen |
-| **P6** | Articles à fabriquer (DOS591), répartition (DOSREP), réservations de stock AJ001 / AJ002 (d'après le WinDev « Réservations stock » à récupérer) et recalcul natif des réservés | gros |
+| **P6** | Articles à fabriquer (DOS591), répartition (DOSREP), réservations de stock AJ001 / AJ002 (d'après le WinDev ReservationsStocks) et recalcul natif des réservés | gros |
 | **P7** | BAG (DOS595), maquettes (DOSMAQ), outillage (DOSAFC) selon l'usage réel ; ARC du dossier (ARC100) | moyen |
 | **P8** | Gamme opératoire Direct Planning (GammeDP2, calcul des dates, CSV) | moyen à gros, **après la discussion du § 4** |
 | **P9** | Flux PAO Hybrid (export et retours) | gros, **après la discussion du § 4** |
@@ -123,7 +142,7 @@ P1 d'abord : il donne une vue de tous les dossiers réels (sociétés 9, 11, 22)
 
 Regroupées depuis les fiches (le détail et les références sont dans chaque fiche) :
 
-1. **Réservations** : récupérer le projet WinDev « Réservations stock » (remplace STO100S). Le bouton « Solder » de
+1. **Réservations** : questions du § 9.12 de la fiche (réservations sur client sans dossier, disponibilité bloquante ou non, tolérance, liens au dossier défaits au solde). Le bouton « Solder » de
    ReservationsPlanning solde une réservation de stock du même n° : est-il utilisé ? Garde-t-on les 5 caisses de marge de DOSREP ?
 2. **DOS500** : RAUCLEF (clé du dossier) est absent des sources NP11 : existe-t-il en production, sinon même règle que
    DOS505 ? Quelles origines sont utilisées (devis type, dossier temporaire, fiche modèle, renouvellement) ? Méthode de
