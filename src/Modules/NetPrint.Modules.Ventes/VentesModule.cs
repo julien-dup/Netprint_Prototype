@@ -189,7 +189,9 @@ public static class VentesModule
                     return Results.File(pdf.Contenu, "application/pdf");
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.Data.Odbc.OdbcException
-                                              or System.Runtime.InteropServices.COMException)
+                                              or System.Runtime.InteropServices.COMException
+                                              or System.ComponentModel.Win32Exception or IOException
+                                              or UnauthorizedAccessException)
                 {
                     return Results.Text($"Aperçu de l'offre impossible : {ex.Message}", "text/plain; charset=utf-8",
                         statusCode: StatusCodes.Status502BadGateway);

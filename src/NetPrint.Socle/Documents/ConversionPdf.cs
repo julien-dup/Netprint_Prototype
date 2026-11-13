@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Extensions.Configuration;
 
@@ -8,7 +9,8 @@ namespace NetPrint.Socle.Documents;
 // à un logiciel installé sur la machine, choisi par la configuration Documents:ConvertisseurPdf :
 //   - « Word »        : Microsoft Word piloté en COM (poste de développement ; rendu identique à Word). Microsoft
 //                       déconseille Word sur un serveur : ne pas l'utiliser sur la VM de recette ni en production ;
-//   - « LibreOffice » : soffice sans interface (serveur), chemin dans Documents:LibreOffice (défaut : soffice).
+//   - « LibreOffice » : soffice sans interface (serveur), chemin dans Documents:LibreOffice ; à défaut, dossier
+//                       d'installation standard (Program Files\LibreOffice\program\soffice.exe), puis soffice du PATH.
 // Une conversion à la fois (Word comme LibreOffice gèrent mal les instances simultanées).
 // =====================================================================
 public interface IConvertisseurPdf
@@ -66,7 +68,7 @@ public sealed class ConvertisseurPdf(IConfiguration config) : IConvertisseurPdf
     // LibreOffice sans interface ; profil utilisateur propre à la conversion (pas de conflit avec une session ouverte)
     private async Task ParLibreOfficeAsync(string source, string dossier, CancellationToken ct)
     {
-        var soffice = config["Documents:LibreOffice"] is { Length: > 0 } c ? c : "soffice";
+        var soffice = config["Documents:LibreOffice"] is { Length: > 0 } c ? c : SofficeParDefaut();
         var profil = new Uri(Path.Combine(dossier, "profil")).AbsoluteUri;
         var demarrage = new ProcessStartInfo(soffice)
         {
@@ -74,7 +76,14 @@ public sealed class ConvertisseurPdf(IConfiguration config) : IConvertisseurPdf
         };
         foreach (var a in new[] { "--headless", "--norestore", $"-env:UserInstallation={profil}", "--convert-to", "pdf", "--outdir", dossier, source })
             demarrage.ArgumentList.Add(a);
-        using var processus = Process.Start(demarrage)
+        Process? lance;
+        try { lance = Process.Start(demarrage); }
+        catch (Win32Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"LibreOffice introuvable ou non exécutable ({soffice}) : renseigner Documents:LibreOffice. {ex.Message}", ex);
+        }
+        using var processus = lance
             ?? throw new InvalidOperationException($"LibreOffice introuvable ({soffice}) : renseigner Documents:LibreOffice.");
         using var delai = CancellationTokenSource.CreateLinkedTokenSource(ct);
         delai.CancelAfter(TimeSpan.FromMinutes(2));
@@ -86,5 +95,16 @@ public sealed class ConvertisseurPdf(IConfiguration config) : IConvertisseurPdf
         }
         if (processus.ExitCode != 0)
             throw new InvalidOperationException($"LibreOffice a échoué ({processus.ExitCode}) : {await processus.StandardError.ReadToEndAsync(ct)}");
+    }
+
+    // Installation standard de LibreOffice sous Windows (64 puis 32 bits) ; sinon soffice doit être dans le PATH
+    private static string SofficeParDefaut()
+    {
+        foreach (var racine in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        {
+            var chemin = Path.Combine(Environment.GetFolderPath(racine), "LibreOffice", "program", "soffice.exe");
+            if (File.Exists(chemin)) return chemin;
+        }
+        return "soffice";
     }
 }
