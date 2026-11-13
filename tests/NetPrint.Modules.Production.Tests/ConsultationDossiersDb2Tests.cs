@@ -85,4 +85,25 @@ public sealed class ConsultationDossiersDb2Tests
         var f = await Donnees.LireAsync(Societe, 96334, "4", null, default);
         Assert.Contains(f!.Entete.TypeCoutDevis, new[] { "C", "T" });
     }
+
+    // Tous les chapitres repris se lisent sans erreur SQL sur un OF réel (contenu vide accepté : peu de données de test)
+    [FactDb2]
+    public async Task Chapitres_de_l_OF_lus_sans_erreur()
+    {
+        var chapitres = new ChapitresDossierDb2(BaseDeTest.Configuration);
+        foreach (var code in new[] { "EXP040", "DOS520", "DOS530", "DOS540", "DOS570", "DOS560", "DOS550", "DOS595", "ARC100", "DOS596",
+                     "DOSREP", "DOSMAQ", "DOSAFC", "GAMME" })
+        {
+            var tableaux = await chapitres.LireAsync(Societe, 96334, "4", code, null, default);
+            Assert.NotNull(tableaux);
+            Assert.NotEmpty(tableaux);
+            Assert.All(tableaux, t => Assert.All(t.Lignes, l => Assert.Equal(t.Colonnes.Count, l.Count)));
+        }
+        // Données présentes sur cet OF (sondées le 13/11) : un élément, une matière, trois lignes de texte libre, la gamme
+        Assert.Single((await chapitres.LireAsync(Societe, 96334, "4", "DOS520", null, default))![0].Lignes);
+        Assert.NotEmpty((await chapitres.LireAsync(Societe, 96334, "4", "DOS596", null, default))![0].Lignes);
+        Assert.Equal(2, (await chapitres.LireAsync(Societe, 96334, "4", "GAMME", null, default))![0].Lignes.Count);
+        Assert.Null(await chapitres.LireAsync(Societe, 96334, "4", "DOS520", 999, default));   // autre représentant
+        Assert.Empty((await chapitres.LireAsync(Societe, 96334, "4", "DOS590", null, default))!);  // hors périmètre
+    }
 }

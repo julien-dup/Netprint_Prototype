@@ -24,6 +24,7 @@ public static class ProductionModule
             Description: "OF et commandes simples : liste, fiche du dossier et de ses chapitres, articles à fabriquer"));
 
         services.AddScoped<ConsultationDossiersDb2>();
+        services.AddScoped<ChapitresDossierDb2>();
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
         services.AddScoped<IDossiersFabrication, DossiersFabricationService>();     // OF d'une commande (liens croisés)
         services.AddScoped<IRechercheModule, RechercheProduction>();                 // recherche unique : n° de dossier

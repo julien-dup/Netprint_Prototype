@@ -65,7 +65,7 @@
         <nav class="onglets" aria-label="Chapitres du dossier">
             @foreach (var c in f.Chapitres)
             {
-                <button type="button" class="@(c.Code == onglet ? "actif" : "")" @onclick="() => onglet = c.Code">@c.Libelle</button>
+                <button type="button" class="@(c.Code == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(c.Code)">@c.Libelle</button>
             }
         </nav>
 
@@ -172,9 +172,54 @@
                 break;
 
             default:
-                <div class="carte carte-message">
-                    <p>Consultation du chapitre « @(f.Chapitres.FirstOrDefault(c => c.Code == onglet)?.Libelle) » : à venir.</p>
-                </div>
+                @if (echecs.TryGetValue(onglet, out var echec))
+                {
+                    <div class="carte carte-message">
+                        <p>@echec</p>
+                        <button type="button" @onclick="() => OuvrirOngletAsync(onglet)">Réessayer</button>
+                    </div>
+                }
+                else if (!contenus.TryGetValue(onglet, out var tableaux))
+                {
+                    <p class="compteur"><span class="chargement">Chargement du chapitre…</span></p>
+                }
+                else if (tableaux.Count == 0)
+                {
+                    <div class="carte carte-message">
+                        <p>Consultation du chapitre « @(f.Chapitres.FirstOrDefault(c => c.Code == onglet)?.Libelle) » : à venir.</p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var t in tableaux)
+                    {
+                        <section class="carte">
+                            <h3>@t.Titre</h3>
+                            @if (t.Lignes.Count == 0)
+                            {
+                                <p class="secondaire">@t.Vide</p>
+                            }
+                            else if (t.Texte)
+                            {
+                                <pre class="texte-dossier">@string.Join(Environment.NewLine, t.Lignes.Select(l => l[0]))</pre>
+                            }
+                            else
+                            {
+                                <div class="zone-grille">
+                                    <table class="grille grille-annexe">
+                                        <thead><tr>@foreach (var c in t.Colonnes) { <th class="@(c.Nombre ? "nombre" : "")">@c.Libelle</th> }</tr></thead>
+                                        <tbody>
+                                            @foreach (var l in t.Lignes)
+                                            {
+                                                <tr>@for (var i = 0; i < l.Count; i++) { <td class="@(t.Colonnes[i].Nombre ? "nombre" : "")">@l[i]</td> }</tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </section>
+                    }
+                }
                 break;
         }
     }
@@ -189,11 +234,19 @@
     private bool chargement = true, erreur;
     private string onglet = "DOS500";
     private int generation;
+    // Contenu des chapitres déjà lus : un chapitre n'est lu qu'à la première ouverture de son onglet ; un échec n'est pas gardé
+    // (« Réessayer » ou nouveau clic relance la lecture) ; une lecture en cours n'est pas relancée
+    private readonly Dictionary<string, IReadOnlyList<TableauChapitre>> contenus = [];
+    private readonly Dictionary<string, string> echecs = [];
+    private readonly HashSet<string> enCours = [];
 
     protected override async Task OnParametersSetAsync()
     {
         var g = ++generation;
         (chargement, erreur, choix, onglet) = (true, false, null, "DOS500");
+        contenus.Clear();
+        echecs.Clear();
+        enCours.Clear();
         try
         {
             var cle = Cle;
@@ -216,6 +269,31 @@
             (fiche, erreur) = (null, true);
         }
         finally { if (g == generation) chargement = false; }
+    }
+
+    private async Task OuvrirOngletAsync(string code)
+    {
+        onglet = code;
+        if (code is "DOS500" or "DOS591" || contenus.ContainsKey(code) || fiche is not { } f || !enCours.Add(code)) return;
+        echecs.Remove(code);
+        var g = generation;
+        try
+        {
+            var lus = await Consultation.LireChapitreAsync(f.Entete.Numero, f.Entete.Cle == "" ? UrlsProduction.CleBlanche : f.Entete.Cle, code);
+            if (g != generation) return;
+            // null : le dossier n'est plus accessible (supprimé, changé de type ou de représentant depuis l'ouverture de la fiche)
+            if (lus is null) echecs[code] = "Ce dossier n'existe plus ou ne vous est plus accessible.";
+            else contenus[code] = lus;
+        }
+        catch (Exception ex)
+        {
+            if (g != generation) return;
+            echecs[code] = $"Le chapitre n'a pas pu être lu : {ex.Message}";
+        }
+        finally
+        {
+            if (g == generation) enCours.Remove(code);
+        }
     }
 
     private static RenderFragment Info(string libelle, string valeur) => __builder =>

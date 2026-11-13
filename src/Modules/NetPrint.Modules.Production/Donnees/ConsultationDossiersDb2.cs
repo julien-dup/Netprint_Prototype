@@ -67,7 +67,7 @@ internal sealed class ConsultationDossiersDb2(IConfiguration config)
             LEFT OUTER JOIN {b}.AA0009 ca ON ca.RSOC = a.RSOC AND ca.RCAT = a.CCAT AND ca.TTAG <> '*'
             LEFT OUTER JOIN {b}.AE0003 sc ON sc.RSOC = a.RSOC AND sc.RCAT = a.CCAT AND sc.RSCAT = a.CCSCAT AND sc.TTAG <> '*'
             LEFT OUTER JOIN {b}.AA00081 tp ON tp.RSOC = a.RSOC AND tp.RTABLE = 'TP' AND tp.RARG = a.CCOPT6 AND a.CCOPT6 <> ' ' AND tp.TTAG <> '*'
-            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ? AND a.CCTYPC IN ('1', '2'){(representant is null ? "" : " AND a.CCREP = ?")}
+            WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
             """, parametres, ct))
         {
             if (!await rd.ReadAsync(ct)) return null;

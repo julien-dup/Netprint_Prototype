@@ -27,6 +27,10 @@ public interface IConsultationDossiers
 
     // Représentant imposé à l'utilisateur (profil limité, critère grisé), sinon null
     Task<int?> RepresentantImposeAsync(CancellationToken ct = default);
+
+    // Contenu d'un chapitre (code de ChapitreDossier), lu à l'ouverture de son onglet ; null si le dossier n'est pas accessible,
+    // vide si le chapitre n'est pas encore repris
+    Task<IReadOnlyList<TableauChapitre>?> LireChapitreAsync(int numero, string cle, string code, CancellationToken ct = default);
 }
 
 public enum TypeDossier { CommandeSimple = 1, Of = 2 }
@@ -100,6 +104,13 @@ public sealed record ArticleAFabriquer(
     public decimal EnCours => Solde ? 0 : Math.Max(0, QuantiteLancee - QuantiteFabriquee);
 }
 
+// Contenu d'un chapitre : tableau de valeurs déjà mises en forme (dates, quantités) ; Texte : lignes de texte (une colonne)
+// affichées telles quelles
+public sealed record TableauChapitre(string Titre, IReadOnlyList<ColonneTableau> Colonnes, IReadOnlyList<IReadOnlyList<string>> Lignes,
+    bool Texte, string Vide);
+
+public sealed record ColonneTableau(string Libelle, bool Nombre);
+
 // Chapitre du dossier tel que la société le paramètre (DOS005 PDONnn / PDOLnn), dans l'ordre de DOS510.
 // Code : programme du chapitre (DOS500, EXP040, DOS520…) ou « GAMME » pour la case sans programme (GammeDP2)
 public sealed record ChapitreDossier(string Code, string Libelle);
@@ -112,8 +123,8 @@ public static class AffichageDossiers
     internal static readonly HashSet<string> HorsPerimetre = ["DOS590", "DOS597", "DOSDIR"];
 }
 
-internal sealed class ConsultationDossiersService(ConsultationDossiersDb2 donnees, ITiers tiers, IUtilisateurCourant utilisateur)
-    : IConsultationDossiers
+internal sealed class ConsultationDossiersService(ConsultationDossiersDb2 donnees, ChapitresDossierDb2 chapitres, ITiers tiers,
+    IUtilisateurCourant utilisateur) : IConsultationDossiers
 {
     public async Task<ResultatRecherche<DossierResume>> RechercherAsync(CriteresDossiers criteres, CancellationToken ct = default)
     {
@@ -132,9 +143,7 @@ internal sealed class ConsultationDossiersService(ConsultationDossiersDb2 donnee
         if (numero <= 0) return null;
         var u = await utilisateur.ExigerAsync();
         var impose = await tiers.RepresentantImposeAsync(ct);
-        // « _ » dans l'adresse : clé à blanc (UrlsProduction.CleBlanche)
-        var c = (cle ?? "").Trim().ToUpperInvariant();
-        return await donnees.LireAsync(u.Societe, numero, c == UrlsProduction.CleBlanche ? "" : c, impose, ct);
+        return await donnees.LireAsync(u.Societe, numero, CleLue(cle), impose, ct);
     }
 
     public async Task<IReadOnlyList<DossierResume>> DossiersDuNumeroAsync(int numero, CancellationToken ct = default)
@@ -145,6 +154,23 @@ internal sealed class ConsultationDossiersService(ConsultationDossiersDb2 donnee
     }
 
     public Task<int?> RepresentantImposeAsync(CancellationToken ct = default) => tiers.RepresentantImposeAsync(ct);
+
+    public async Task<IReadOnlyList<TableauChapitre>?> LireChapitreAsync(int numero, string cle, string code, CancellationToken ct = default)
+    {
+        if (numero <= 0) return null;
+        var c = (code ?? "").Trim().ToUpperInvariant();
+        if (!ChapitresDossierDb2.EstLisible(c)) return [];   // pas encore repris : ni connexion ni contrôle
+        var u = await utilisateur.ExigerAsync();
+        var impose = await tiers.RepresentantImposeAsync(ct);
+        return await chapitres.LireAsync(u.Societe, numero, CleLue(cle), c, impose, ct);
+    }
+
+    // « _ » dans l'adresse : clé à blanc (UrlsProduction.CleBlanche)
+    private static string CleLue(string? cle)
+    {
+        var c = (cle ?? "").Trim().ToUpperInvariant();
+        return c == UrlsProduction.CleBlanche ? "" : c;
+    }
 
     internal static CriteresDossiers Normaliser(CriteresDossiers criteres)
     {

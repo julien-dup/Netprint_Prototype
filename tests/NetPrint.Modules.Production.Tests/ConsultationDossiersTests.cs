@@ -137,7 +137,7 @@ public sealed class ConsultationDossiersTests
     {
         utilisateur.ExigerAsync().Returns(new UtilisateurConnecte("DLP", 9, "Essai", 411100));
         var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
-        return new ConsultationDossiersService(new ConsultationDossiersDb2(config), tiers, utilisateur);
+        return new ConsultationDossiersService(new ConsultationDossiersDb2(config), new ChapitresDossierDb2(config), tiers, utilisateur);
     }
 
     [Fact]
@@ -154,4 +154,41 @@ public sealed class ConsultationDossiersTests
 
     [Fact]
     public async Task Numero_nul_pas_de_fiche() => Assert.Null(await Service().LireAsync(0, "A"));
+
+    // ---------- Chapitres : mise en forme des valeurs ----------
+    [Fact]
+    public void Valeurs_nulles_affichees_vides_et_nombres_a_la_francaise()
+    {
+        Assert.Equal("", ChapitresDossierDb2.Entier(0));
+        Assert.Equal("12 500", ChapitresDossierDb2.Entier(12500).Replace(' ', ' '));
+        Assert.Equal("2,5", ChapitresDossierDb2.Nombre(2.5m));
+        Assert.Equal("", ChapitresDossierDb2.Format(0, 0));
+        Assert.Equal("320 × 450,5", ChapitresDossierDb2.Format(320, 450.5m));
+    }
+
+    [Fact]
+    public void Poses_par_planche_sans_les_planches_vides()
+    {
+        var poses = new decimal[15];
+        (poses[0], poses[2]) = (2, 1);
+        Assert.Equal("1:2 · 3:1", ChapitresDossierDb2.Poses(poses));
+        Assert.Equal("", ChapitresDossierDb2.Poses(new decimal[15]));
+    }
+
+    [Theory]
+    [InlineData("EXP040", true)]
+    [InlineData("DOS520", true)]
+    [InlineData("GAMME", true)]
+    [InlineData("DOS500", false)]
+    [InlineData("DOS591", false)]
+    [InlineData("DOS590", false)]
+    public void Chapitres_repris(string code, bool lisible) => Assert.Equal(lisible, ChapitresDossierDb2.EstLisible(code));
+
+    // Chaque requête de chapitre reçoit exactement société, n°, clé
+    [Theory]
+    [InlineData("EXP040")] [InlineData("DOS520")] [InlineData("DOS530")] [InlineData("DOS540")] [InlineData("DOS570")]
+    [InlineData("DOS560")] [InlineData("DOS550")] [InlineData("DOS595")] [InlineData("ARC100")] [InlineData("DOS596")]
+    [InlineData("DOSREP")] [InlineData("DOSMAQ")] [InlineData("DOSAFC")] [InlineData("GAMME")]
+    public void Trois_parametres_par_requete_de_chapitre(string code) =>
+        Assert.All(ChapitresDossierDb2.NombresDeParametres(code), n => Assert.Equal(3, n));
 }

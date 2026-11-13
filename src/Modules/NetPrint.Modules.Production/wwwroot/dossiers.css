@@ -26,3 +26,4 @@
 .grille-annexe td, .grille-annexe th { white-space: nowrap; }
 .fiche-dossier .onglets { flex-wrap: wrap; }
 .fiche-dossier .carte-message ul { margin: 4px 0 0; padding-left: 18px; }
+.texte-dossier { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
