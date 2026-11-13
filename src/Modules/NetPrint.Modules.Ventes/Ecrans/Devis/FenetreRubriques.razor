@@ -68,6 +68,20 @@
                                         }
                                     </select>
                                 }
+                                else if (!string.IsNullOrWhiteSpace(q.codeRecherche) && MatieresDeRecherche is not null)
+                                {
+                                    @* Recette du 13/11 : réponse « (F4) » : code matière du code de recherche, choisi dans la liste *@
+                                    var idListe = $"matieres-{rub.Id}-{i}";
+                                    var matieres = MatieresDeRecherche(q.codeRecherche);
+                                    <datalist id="@idListe">
+                                        @foreach (var m in matieres)
+                                        {
+                                            <option value="@ReponseMatiere.Libelle(m.Code, m.Nom)"></option>
+                                        }
+                                    </datalist>
+                                    <input class="choix-large reponse-matiere" list="@idListe" value="@ReponseMatiere.Afficher(a.Reponses[i], matieres)"
+                                           placeholder="Code ou nom (@matieres.Count matière(s))" @onchange="ev => a.Reponses[i] = ReponseMatiere.Lire(ev.Value, matieres)" />
+                                }
                                 else
                                 {
                                     <input type="number" step="any" value="@Texte(a.Reponses[i])" @onchange="ev => a.Reponses[i] = Decimal(ev.Value)" />
@@ -108,6 +122,8 @@
     // Application (codes cochés, rubriques ajoutées et leurs réponses) : null si appliqué (la fenêtre se ferme), sinon le message
     [Parameter, EditorRequired] public Func<IReadOnlyCollection<int>, IReadOnlyList<RubriqueAjoutee>, string?> OnValider { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
+    // Matières actives d'un code de recherche (réponses « (F4) ») ; null = saisie du code seulement
+    [Parameter] public Func<string?, IReadOnlyList<(int Code, string Nom)>>? MatieresDeRecherche { get; set; }
 
     private sealed class Ajout(Rubrique rubrique)
     {

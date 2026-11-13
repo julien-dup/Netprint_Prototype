@@ -352,10 +352,28 @@
                                         @foreach (var (question, i) in Questions(rubc))
                                         {
                                             var origine = s.ReponseOrigine(rubc, i);
+                                            var codeRecherche = RubriquesDevis.Questions(rubc.rubrique!)[i]?.codeRecherche;
                                             <label class="reponse-rubrique @(rubc.Reponses[i] != origine ? "modifie" : "")" title="@(rubc.Reponses[i] != origine ? $"Réponse d'origine : {origine:0.##}" : question)">
                                                 <span>@question</span>
-                                                <input type="number" step="any" value="@rubc.Reponses[i].ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                                                       @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponse(rubc, i, ev.Value)" />
+                                                @if (string.IsNullOrWhiteSpace(codeRecherche))
+                                                {
+                                                    <input type="number" step="any" value="@rubc.Reponses[i].ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                           @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponse(rubc, i, ev.Value)" />
+                                                }
+                                                else
+                                                {
+                                                    @* Recette du 13/11 : réponse « (F4) » : matière du code de recherche choisie dans la liste *@
+                                                    var matieres = s.MatieresDeRecherche(codeRecherche);
+                                                    var idListe = $"matieres-{rubc.rubrique!.Id}-{i}";
+                                                    <datalist id="@idListe">
+                                                        @foreach (var m in matieres)
+                                                        {
+                                                            <option value="@ReponseMatiere.Libelle(m.Code, m.Nom)"></option>
+                                                        }
+                                                    </datalist>
+                                                    <input class="reponse-matiere" list="@idListe" value="@ReponseMatiere.Afficher(rubc.Reponses[i], matieres)"
+                                                           @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponse(rubc, i, ReponseMatiere.Lire(ev.Value, matieres))" />
+                                                }
                                             </label>
                                         }
                                     </td>
@@ -765,7 +783,7 @@
         }
         @if (fenetreRubriques is not null)
         {
-            <FenetreRubriques Titre="@NomElement(fenetreRubriques)" Cases="s.CasesRubriques(fenetreRubriques)"
+            <FenetreRubriques Titre="@NomElement(fenetreRubriques)" Cases="s.CasesRubriques(fenetreRubriques)" MatieresDeRecherche="s.MatieresDeRecherche"
                               ControlerChoix="ControlerChoixRubriques" ControlerReponse="ControlerReponse" OnValider="AppliquerRubriques"
                               OnFermer="() => fenetreRubriques = null" />
         }

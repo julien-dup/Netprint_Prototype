@@ -44,6 +44,9 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         return f;
     }
 
+    private static IElement SaisieSorte(IRenderedComponent<FenetrePapier> f) => f.Find("input[list=sortes-papier]");
+    private static IElement SaisieSousSorte(IRenderedComponent<FenetrePapier> f) => f.Find("input[list=sous-sortes-papier]");
+
     private static async Task<List<PapierCatalogue>> Catalogue(string sorte, string sousSorte)
     {
         await Task.Yield();
@@ -99,11 +102,11 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         var lus = new List<string>();
         var f = FenetrePapier(Element(), (so, ss) => { lus.Add($"{so}/{ss}"); return Catalogue(so, ss); });
 
-        Changer(f.FindAll("select")[0], "OF");
+        Changer(SaisieSorte(f), "OF");
         f.WaitForAssertion(() => Assert.Equal("3001", f.Find(".grille-papiers tbody td").TextContent));
 
         Assert.Equal(["CO/BR", "OF/BL"], lus);
-        Assert.Equal("BL", f.FindAll("select")[1].GetAttribute("value"));
+        Assert.Equal("BL · Blanc", SaisieSousSorte(f).GetAttribute("value"));
     }
 
     // Sorte changée pendant la lecture (nouvelle sorte à plusieurs sous-sortes : aucune lecture) : la réponse tardive de
@@ -114,10 +117,10 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         var lente = new TaskCompletionSource<List<PapierCatalogue>>();
         var f = FenetrePapier(Element("OF", "BL"), (so, ss) => so == "CO" && ss == "MA" ? lente.Task : Catalogue(so, ss));
 
-        Changer(f.FindAll("select")[0], "CO");
-        Changer(f.FindAll("select")[1], "MA");
-        Changer(f.FindAll("select")[0], "OF");
-        Changer(f.FindAll("select")[0], "CO");     // plusieurs sous-sortes : pas de lecture
+        Changer(SaisieSorte(f), "CO");
+        Changer(SaisieSousSorte(f), "MA");
+        Changer(SaisieSorte(f), "OF");
+        Changer(SaisieSorte(f), "CO");     // plusieurs sous-sortes : pas de lecture
         f.InvokeAsync(() => lente.SetResult([Papier(2001, "CO", "MA", 135)]));
         Traiter();
 
@@ -132,14 +135,45 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         var lente = new TaskCompletionSource<List<PapierCatalogue>>();
         var f = FenetrePapier(Element(), (so, ss) => ss == "MA" ? lente.Task : Catalogue(so, ss));
 
-        Changer(f.FindAll("select")[1], "MA");
-        Changer(f.FindAll("select")[1], "BR");
+        Changer(SaisieSousSorte(f), "MA");
+        Changer(SaisieSousSorte(f), "BR");
         f.WaitForAssertion(() => Assert.Equal("1001", f.Find(".grille-papiers tbody td").TextContent));
         f.InvokeAsync(() => lente.SetResult([Papier(2001, "CO", "MA", 135)]));
         Traiter();
 
         Assert.Equal("1001", f.Find(".grille-papiers tbody td").TextContent);
-        Assert.Equal("BR", f.FindAll("select")[1].GetAttribute("value"));
+        Assert.Equal("BR · Brillant", SaisieSousSorte(f).GetAttribute("value"));
+    }
+
+    // Recette du 13/11 : sorte et sous-sorte saisies : libellé de la liste, code, ou mots du nom s'ils ne désignent qu'une valeur
+    [Fact]
+    public void Papier_sorte_et_sous_sorte_saisies_par_code_ou_par_le_nom()
+    {
+        var lus = new List<string>();
+        var f = FenetrePapier(Element(), (so, ss) => { lus.Add($"{so}/{ss}"); return Catalogue(so, ss); });
+
+        Assert.Equal(["CO · Couché", "OF · Offset"], f.FindAll("#sortes-papier option").Select(o => o.GetAttribute("value")));
+        Changer(SaisieSousSorte(f), "mat");
+        f.WaitForAssertion(() => Assert.Equal("2001", f.Find(".grille-papiers tbody td").TextContent));
+        Assert.Equal("MA · Mat", SaisieSousSorte(f).GetAttribute("value"));
+
+        Changer(SaisieSorte(f), "of");
+        f.WaitForAssertion(() => Assert.Equal("3001", f.Find(".grille-papiers tbody td").TextContent));
+        Assert.Equal(["CO/BR", "CO/MA", "OF/BL"], lus);
+    }
+
+    [Theory]
+    [InlineData("zzz", "⚠ Sorte « zzz » inconnue.")]
+    [InlineData("o", "⚠ Sorte « o » : 2 réponses, précisez ou choisissez dans la liste.")]
+    public void Papier_sorte_saisie_inconnue_ou_ambigue_refusee(string saisie, string message)
+    {
+        var f = FenetrePapier(Element(), Catalogue);
+
+        Changer(SaisieSorte(f), saisie);
+
+        Assert.Equal(message, f.Find("p.erreur").TextContent.Trim());
+        Assert.Equal("CO · Couché", SaisieSorte(f).GetAttribute("value"));   // sorte précédente gardée
+        Assert.Single(f.FindAll(".grille-papiers tbody tr"));
     }
 
     [Fact]
@@ -200,6 +234,42 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
 
     private static IElement Case(IRenderedComponent<FenetreRubriques> f, int code) =>
         f.FindAll(".case-rubrique").Single(c => c.QuerySelector(".code")!.TextContent == code.ToString()).QuerySelector("input")!;
+
+    // Recette du 13/11 : réponse « (F4) » (code de recherche) choisie dans la liste des matières : code, libellé ou nom
+    [Fact]
+    public void Rubriques_reponse_F4_choisie_dans_les_matieres_du_code_de_recherche()
+    {
+        var typeFilm = new QuestionDefinition { Libelle = "TYPE DE FILM (F4)", reponseObligatoire = true, BorneMini = 0, BorneMaxi = 999999, codeRecherche = "FILM" };
+        var dorure = Rubrique(1109, "FILM DORURE", typeFilm);
+        IReadOnlyList<RubriqueAjoutee>? ajoutees = null;
+        string? recherche = null;
+        var f = Render<FenetreRubriques>(p => p
+            .Add(x => x.Titre, "1 · Couverture").Add(x => x.Cases, [new CaseRubrique(1109, "FILM DORURE", Choisie: false, ParDefaut: false, HorsTableau: false, dorure)])
+            .Add(x => x.ControlerChoix, _ => null).Add(x => x.ControlerReponse, (_, i, v) => i == 0 && v == 0 ? "réponse obligatoire (25)" : null)
+            .Add(x => x.MatieresDeRecherche, c => { recherche = c; return [(611, "OR BRILLANT"), (612, "ARGENT MAT")]; })
+            .Add(x => x.OnValider, (_, a) => { ajoutees = a; return null; }));
+
+        Changer(Case(f, 1109), true);
+        Clic(f.Find("button.bouton-principal"));
+        var saisie = f.Find("input.reponse-matiere");
+        Assert.Equal("FILM", recherche);
+        Assert.Equal(["611 · OR BRILLANT", "612 · ARGENT MAT"], f.FindAll($"#{saisie.GetAttribute("list")} option").Select(o => o.GetAttribute("value")));
+
+        Changer(saisie, "argent");
+        Assert.Equal("612 · ARGENT MAT", f.Find("input.reponse-matiere").GetAttribute("value"));
+        Clic(f.Find("button.bouton-principal"));
+
+        Assert.Equal(612m, Assert.Single(ajoutees!).Reponses[0]);
+    }
+
+    [Theory]
+    [InlineData("611 · OR BRILLANT", 611)]
+    [InlineData("612", 612)]
+    [InlineData("or brill", 611)]
+    [InlineData("a", 0)]       // deux matières : rien de choisi
+    [InlineData("", 0)]
+    public void Rubriques_reponse_F4_lue(string saisie, int attendu) =>
+        Assert.Equal(attendu, ReponseMatiere.Lire(saisie, [(611, "OR BRILLANT"), (612, "ARGENT MAT")]));
 
     [Fact]
     public void Rubriques_cases_cochees_selon_l_element()

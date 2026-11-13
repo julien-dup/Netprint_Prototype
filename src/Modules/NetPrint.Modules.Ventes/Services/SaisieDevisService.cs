@@ -1390,6 +1390,16 @@ internal sealed class SessionSaisieDevis
     public string? ControlerReponse(Rubrique rub, int i, decimal valeur) =>
         i is < 0 or > 4 ? null : RubriquesDevis.ControlerReponse(RubriquesDevis.Questions(rub)[i], valeur, referentiel.MatiereSaisissable);
 
+    // Recette du 13/11 : réponse « (F4) » = code matière d'un code de recherche (QuestionDefinition.codeRecherche) : matières
+    // actives proposées à la saisie, par code
+    public IReadOnlyList<(int Code, string Nom)> MatieresDeRecherche(string? codeRecherche)
+    {
+        var crd = (codeRecherche ?? "").Trim();
+        if (crd == "") return [];
+        return [.. referentiel.Matieres.Where(m => !m.Supprimee && (m.CodeRecherche ?? "").Trim() == crd)
+            .Select(m => (m.Id, (m.Nom ?? "").Trim())).DistinctBy(x => x.Id).OrderBy(x => x.Id)];
+    }
+
     // Rubriques ajoutées ou retirées (avec les réponses des ajoutées) : null si appliqué (nouveau calcul), sinon le message
     public string? AppliquerRubriques(ElementDevis e, IReadOnlyCollection<int> choisies, IReadOnlyList<RubriqueAjoutee> ajoutees)
     {
