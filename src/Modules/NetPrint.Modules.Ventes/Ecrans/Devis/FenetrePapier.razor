@@ -203,7 +203,8 @@
     private async Task ChangerSorteAsync(string? saisie)
     {
         erreur = null;
-        if (Trouver(saisie, Sortes.Select(x => (x.code, x.nom)), "Sorte") is not { } code || code == sorte) return;   // même sorte : rien ne change
+        if (Trouver(saisie, Sortes.Select(x => (x.code, x.nom)), "Sorte") is not { } code) return;
+        if (code == sorte) { cleSaisie++; return; }   // même sorte : rien ne change, libellé réaffiché
         sorte = code;
         sousSorte = SousSortesDeLaSorte.Count() == 1 ? SousSortesDeLaSorte.First().code : string.Empty;
         AbandonnerLecture();
@@ -213,7 +214,8 @@
     private async Task ChangerSousSorteAsync(string? saisie)
     {
         erreur = null;
-        if (Trouver(saisie, SousSortesDeLaSorte.Select(x => (x.code, x.nom)), "Sous-sorte") is not { } code || code == sousSorte) return;
+        if (Trouver(saisie, SousSortesDeLaSorte.Select(x => (x.code, x.nom)), "Sous-sorte") is not { } code) return;
+        if (code == sousSorte) { cleSaisie++; return; }
         sousSorte = code;
         AbandonnerLecture();
         if (sorte != "" && sousSorte != "") await ChargerAsync();
@@ -230,8 +232,8 @@
     private string? Trouver(string? saisie, IEnumerable<(string Code, string Nom)> valeurs, string quoi)
     {
         var (code, refus) = ResolutionSaisie.Resoudre(saisie, valeurs, quoi);
-        cleSaisie++;   // la zone réaffiche le libellé « code · nom » (ou la valeur précédente si refusée)
         erreur = refus;
+        if (code is null) cleSaisie++;   // refusée : la zone réaffiche la valeur précédente
         return code;
     }
 

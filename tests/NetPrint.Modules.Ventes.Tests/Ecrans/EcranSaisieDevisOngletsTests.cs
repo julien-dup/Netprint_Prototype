@@ -76,7 +76,7 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
     // ---------- En-tête ----------
 
     // Recette du 13/11 : zones de l'élément masquées par le type de produit (AA0002 : VDIDEM, VDNBPA, VDTYPL à « N »,
-    // 3e côté de TPOPT1), sauf si elles ont déjà une valeur
+    // 3e côté de TPOPT1), même avec une valeur (par défaut ou enregistrée), comme DEV100
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -88,7 +88,7 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
             {
                 Id = "1", AfficheElementsIdentiques = affichees, AfficheNombrePages = affichees, AfficheTypePli = affichees, Affiche3emeCote = affichees,
             };
-            d.Elements[0].Pages = 0;
+            d.Elements[0].TypePli = "R";   // valeurs par défaut gardées mais zones masquées, comme DEV100
         });
         var page = Page("Éléments");
 

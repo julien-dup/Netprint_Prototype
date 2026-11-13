@@ -73,7 +73,7 @@ internal sealed record EcritureLigneComplete(
     public string Ap { get; init; } = "";             // DDAP : I = impression, P = rubrique
     public int RubriqueLigne { get; init; }           // DDRULI
     public int Sequence { get; init; }
-    public string Commentaire { get; init; } = "";
+    public string? Commentaire { get; init; }   // DDCOMF ; null = celui de la ligne d'origine
     public string TypeReponses { get; init; } = "";   // DDTREP
     public string Libelle { get; init; } = "";        // DDLBRF
     public string Atelier { get; init; } = "";        // DDATEL
@@ -800,7 +800,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 if (l.GacheProgressive is { } gp) v["DDPGAV"] = gp;
             }
             v["DDLIG"] = l.Ligne;
-            v["DDCOMF"] = Zone(l.Commentaire, 10);   // recette du 13/11 : commentaire saisi, aussi pour une ligne reprise de la base
+            if (l.Commentaire is { } commentaire) v["DDCOMF"] = Zone(commentaire, 10);   // recette du 13/11 : commentaire saisi (null : inchangé)
             if (l.Rubrique != rubriquePrecedente && l.Rubrique > 0)
             {
                 rubriquePrecedente = l.Rubrique;

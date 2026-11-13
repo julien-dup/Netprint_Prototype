@@ -202,12 +202,18 @@
 
     // Réponse « (F4) » : saisie inconnue ou ambiguë refusée, réponse précédente gardée (réaffichée)
     private int cleReponses;
+    private string? dernierRefus;
     private void SaisirMatiere(Ajout a, int i, object? saisie, IReadOnlyList<(int Code, string Nom)> matieres)
     {
         var (valeur, refus) = ReponseMatiere.Lire(saisie, matieres);
-        cleReponses++;
-        erreur = refus;
-        if (valeur is { } v) a.Reponses[i] = v;
+        if (valeur is { } v)
+        {
+            a.Reponses[i] = v;
+            if (erreur == dernierRefus) erreur = null;   // seul le refus de saisie précédent disparaît
+            return;
+        }
+        cleReponses++;   // refusée : la zone réaffiche la réponse précédente
+        erreur = dernierRefus = refus;
     }
 
     private static string ClasseQuestion(string? erreurQuestion) => erreurQuestion is null ? "champ-saisie" : "champ-saisie en-erreur";

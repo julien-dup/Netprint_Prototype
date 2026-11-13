@@ -14,7 +14,9 @@ internal static class ResolutionSaisie
         string.IsNullOrWhiteSpace(nom) ? code.Trim() : $"{code.Trim()} · {nom.Trim()}";
 
     // Code résolu ("" pour une saisie vide), ou le message de refus
-    public static (string? Code, string? Erreur) Resoudre(string? saisie, IEnumerable<(string Code, string Nom)> valeurs, string quoi)
+    // avecCode : les mots cherchent aussi dans le code (sorte, sous-sorte) ; sinon dans le nom seulement (matières)
+    public static (string? Code, string? Erreur) Resoudre(string? saisie, IEnumerable<(string Code, string Nom)> valeurs, string quoi,
+        bool avecCode = true)
     {
         var texte = (saisie ?? "").Trim();
         if (texte == "") return ("", null);
@@ -23,7 +25,7 @@ internal static class ResolutionSaisie
         if (liste.FirstOrDefault(x => string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase)) is { Code.Length: > 0 } exact)
             return (exact.Code, null);
         var mots = texte.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var trouves = liste.Where(x => mots.All(m => $"{x.Code} {x.Nom}".Contains(m, StringComparison.OrdinalIgnoreCase))).Take(50).ToList();
+        var trouves = liste.Where(x => mots.All(m => (avecCode ? $"{x.Code} {x.Nom}" : x.Nom).Contains(m, StringComparison.OrdinalIgnoreCase))).Take(50).ToList();
         if (trouves.Count == 1) return (trouves[0].Code, null);
         return (null, trouves.Count == 0
             ? $"{quoi} « {texte} » inconnue."
@@ -52,7 +54,7 @@ internal static class ReponseMatiere
         var code = texte.Split(" · ")[0].Trim();
         if (decimal.TryParse(code, NumberStyles.Number, CultureInfo.InvariantCulture, out var n)) return (n, null);
         var (trouve, erreur) = ResolutionSaisie.Resoudre(texte,
-            matieres.Select(m => (m.Code.ToString(CultureInfo.InvariantCulture), m.Nom)), "Matière");
+            matieres.Select(m => (m.Code.ToString(CultureInfo.InvariantCulture), m.Nom)), "Matière", avecCode: false);
         return trouve is null ? (null, erreur) : (decimal.Parse(trouve, CultureInfo.InvariantCulture), null);
     }
 }
