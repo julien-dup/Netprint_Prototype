@@ -1,0 +1,343 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/entete"
+@* =====================================================================
+   En-tête d'un dossier de fabrication — reprise de DOS500 option 02 (écrans DOS50002 et DOS50003), lot P2a.
+   Client, date, enseigne, catégorie, type et modèle sont affichés sans être modifiables (zones protégées de DOS500).
+   Les erreurs s'affichent sous chaque zone ; un dossier soldé ne se modifie pas.
+   ===================================================================== *@
+@inject ISaisieEnteteDossier Saisie
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>En-tête du dossier @Numero · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour">← Retour au dossier</button>
+    <span class="espace"></span>
+    @if (entete is not null && contexte is { Modifier: true } && !entete.Solde)
+    {
+        <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail saisie-dossier">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement…</span></p>
+    }
+    else if (entete is null || contexte is null)
+    {
+        <div class="carte carte-message"><p>Le dossier @Numero n'existe pas ou ne vous est pas accessible.</p></div>
+    }
+    else
+    {
+        var e = entete;
+        <section class="entete-dossier">
+            <div class="titre-panneau">
+                <span class="sur-titre">@AffichageDossiers.LibelleType(e.Type)</span>
+                <span class="code-titre">@($"{e.Numero:00000}/{e.Cle}")</span>
+                <span class="secondaire">@e.CompteGeneral @e.CompteClient @e.NomClient</span>
+                @if (e.Enseigne != "") { <span class="badge badge-simple">Enseigne @e.Enseigne</span> }
+                <span class="secondaire">catégorie @e.Categorie @e.SousCategorie · dossier du @Date(e.DateDossier)@(e.Modele > 0 ? $" · modèle {e.Modele}" : "")</span>
+            </div>
+            @if (e.Solde) { <p class="avertissement-saisie">Le dossier est soldé : son en-tête ne peut plus être modifié.</p> }
+            else if (!contexte.Modifier) { <p class="avertissement-saisie">Vous n'êtes pas autorisé à modifier les dossiers de fabrication.</p> }
+            @if (erreurs.Count > 0) { <p class="erreur-saisie">@erreurs.Count zone@(erreurs.Count > 1 ? "s" : "") à corriger.</p> }
+        </section>
+
+        <fieldset class="formulaire-entete" disabled="@(e.Solde || !contexte.Modifier || enregistrement)">
+            <div class="carte">
+                <h3>Dossier</h3>
+                <label class="champ large @Classe(nameof(e.Designation1))">
+                    <span>Désignation</span>
+                    <input maxlength="40" @bind="e.Designation1" />
+                    <input maxlength="40" @bind="e.Designation2" />
+                    @Message(nameof(e.Designation1))
+                </label>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.Quantite))"><span>Quantité</span><input type="number" class="num8" @bind="e.Quantite" />@Message(nameof(e.Quantite))</label>
+                    <label class="champ @Classe(nameof(e.QuantiteTolerance))"><span>Tolérance (ex.)</span><input type="number" class="num8" @bind="e.QuantiteTolerance" />@Message(nameof(e.QuantiteTolerance))</label>
+                    <label class="champ @Classe(nameof(e.PourcentageTolerance))"><span>Tolérance %</span><input type="number" step="0.01" class="num4" @bind="e.PourcentageTolerance" />@Message(nameof(e.PourcentageTolerance))</label>
+                </div>
+                <label class="champ"><span>Réf. imprimé</span><input maxlength="15" class="court" @bind="e.ReferenceImprime" /></label>
+                <div class="champ @Classe(nameof(e.Devis)) @Classe(nameof(e.ForcerDevisCommande))">
+                    <span>Devis (n°, version, hypothèse)</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="e.Devis" />
+                        <input type="number" class="num2" title="Version" @bind="e.VersionDevis" />
+                        <input type="number" class="num2" title="Hypothèse" @bind="e.HypotheseDevis" />
+                    </div>
+                    @Message(nameof(e.Devis))
+                    @if (erreurs.Any(x => x.Zone == nameof(e.ForcerDevisCommande)) || e.ForcerDevisCommande)
+                    {
+                        <label class="case"><input type="checkbox" @bind="e.ForcerDevisCommande" /> Lier quand même</label>
+                        @Message(nameof(e.ForcerDevisCommande))
+                    }
+                </div>
+                <div class="ligne-champs">
+                    <div class="champ @Classe(nameof(e.DossierPrecedent))">
+                        <span>Dossier précédent</span>
+                        <div class="ligne-champs"><input type="number" class="num6" @bind="e.DossierPrecedent" /><input class="code-cle" maxlength="1" @bind="e.CleDossierPrecedent" /></div>
+                        @Message(nameof(e.DossierPrecedent))
+                    </div>
+                    <div class="champ @Classe(nameof(e.DossierMere))">
+                        <span>Dossier mère</span>
+                        <div class="ligne-champs"><input type="number" class="num6" @bind="e.DossierMere" /><input class="code-cle" maxlength="1" @bind="e.CleDossierMere" /></div>
+                        @Message(nameof(e.DossierMere))
+                    </div>
+                </div>
+            </div>
+
+            <div class="carte">
+                <h3>Livraison</h3>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.DateLivraison))"><span>Date</span><input type="date" @bind="e.DateLivraison" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateLivraison))</label>
+                    <span class="ou">ou</span>
+                    <div class="champ @Classe(nameof(e.SemaineLivraison))">
+                        <span>Semaine / année</span>
+                        <div class="ligne-champs" title="@(e.DateLivraison is null ? null : "Avec une date, la semaine est celle de la date")">
+                            <input type="number" class="num2" disabled="@(e.DateLivraison is not null)" @bind="e.SemaineLivraison" />
+                            <input type="number" class="num4" disabled="@(e.DateLivraison is not null)" @bind="e.AnneeLivraison" />
+                        </div>
+                        @Message(nameof(e.SemaineLivraison))
+                    </div>
+                    <label class="champ @Classe(nameof(e.Heure))"><span>Heure</span><input class="num4" maxlength="5" placeholder="hh:mm" @bind="e.Heure" />@Message(nameof(e.Heure))</label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.EnlevementOuLivraison))">
+                        <span>Mode</span>
+                        <select @bind="e.EnlevementOuLivraison">@if (e.EnlevementOuLivraison == "") { <option value="">Non précisé</option> }<option value="A">À livrer</option><option value="E">Enlèvement</option></select>
+                    </label>
+                    @if (e.EnlevementOuLivraison == "A")
+                    {
+                        <label class="champ @Classe(nameof(e.Port))">
+                            <span>Port</span>
+                            <select @bind="e.Port"><option value=""></option><option value="D">D</option><option value="A">A</option><option value="F">F</option></select>
+                            @Message(nameof(e.Port))
+                        </label>
+                        <label class="champ @Classe(nameof(e.NbLieux))"><span>Nb de lieux</span><input type="number" class="num2" @bind="e.NbLieux" />@Message(nameof(e.NbLieux))</label>
+                        <label class="champ @Classe(nameof(e.AdresseLivraison))">
+                            <span>Adresse</span>
+                            <select @bind="e.AdresseLivraison"><option value=""></option><option value="F">F</option><option value="L">L</option><option value="R">R (routeur)</option><option value="C">C</option></select>
+                            @Message(nameof(e.AdresseLivraison))
+                        </label>
+                        <label class="champ"><span>Livré en</span><input type="number" class="num2" title="Nombre de livraisons" @bind="e.NbFractions" /></label>
+                        <label class="champ @Classe(nameof(e.EspacementMois))"><span>tous les (mois)</span><input type="number" class="num2" @bind="e.EspacementMois" />@Message(nameof(e.EspacementMois))</label>
+                    }
+                </div>
+            </div>
+
+            <div class="carte">
+                <h3>Client et commercial</h3>
+                <div class="ligne-champs">
+                    <label class="champ"><span>Réf. commande client</span><input maxlength="15" class="court" @bind="e.ReferenceCommande" /></label>
+                    <label class="champ"><span>Du</span><input type="date" @bind="e.DateCommandeClient" @bind:format="yyyy-MM-dd" /></label>
+                </div>
+                <label class="champ large @Classe(nameof(e.Interlocuteur))"><span>Interlocuteur</span><input maxlength="39" @bind="e.Interlocuteur" />@Message(nameof(e.Interlocuteur))</label>
+                <div class="champ @Classe(nameof(e.CompteClientFacture))">
+                    <span>Client facturé</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" @bind="e.CompteGeneralFacture" />
+                        <input type="number" class="num7" @bind="e.CompteClientFacture" />
+                        <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClientFacture" />
+                    </div>
+                    @Message(nameof(e.CompteClientFacture))
+                </div>
+                <div class="ligne-champs">
+                    <div class="champ @Classe(nameof(e.Representant))">
+                        <span>Représentant</span>
+                        <div class="ligne-champs"><input type="number" class="num3" @bind="e.Representant" /><BoutonRecherche Liste="ListeChoix.Representant" OnChoix='l => e.Representant = int.TryParse(l.Code, out var n) ? n : null' /></div>
+                        @Message(nameof(e.Representant))
+                    </div>
+                    <label class="champ"><span>Commission %</span><input type="number" step="0.01" class="num4" @bind="e.TauxCommission" /></label>
+                </div>
+                @if (e.Type == TypeDossier.CommandeSimple)
+                {
+                    <div class="ligne-champs">
+                        <label class="champ"><span>Prix</span><input type="number" step="0.01" class="num8" @bind="e.Prix" /></label>
+                        <label class="champ @Classe(nameof(e.Unite))">
+                            <span>Unité</span>
+                            <select @bind="e.Unite"><option value=""></option>@foreach (var u in contexte.Unites) { <option value="@u.Code">@u.Code · @u.Libelle</option> }</select>
+                            @Message(nameof(e.Unite))
+                        </label>
+                    </div>
+                }
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.CodeVente))">
+                        <span>Code vente</span>
+                        <select @bind="e.CodeVente"><option value=""></option>@foreach (var c in contexte.CodesVente) { <option value="@c.Code">@c.Code · @c.Libelle</option> }</select>
+                        @Message(nameof(e.CodeVente))
+                    </label>
+                    <label class="champ @Classe(nameof(e.AdresseArc))"><span>Adresse d'envoi ARC</span><input type="number" class="num3" @bind="e.AdresseArc" />@Message(nameof(e.AdresseArc))</label>
+                    <label class="case"><input type="checkbox" @bind="e.Revendeur" /> Revendeur</label>
+                </div>
+            </div>
+
+            <div class="carte">
+                <h3>Fabrication</h3>
+                <div class="ligne-champs">
+                    <div class="champ @Classe(nameof(e.Fabricant))">
+                        <span>Fabricant</span>
+                        <div class="ligne-champs"><input class="code" maxlength="3" @bind="e.Fabricant" /><BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix='l => e.Fabricant = l.Code' /></div>
+                        @Message(nameof(e.Fabricant))
+                    </div>
+                    <label class="champ @Classe(nameof(e.TypeProduction))">
+                        <span>Type de production</span>
+                        <select @bind="e.TypeProduction"><option value=""></option>@foreach (var t in contexte.TypesProduction) { <option value="@t.Code">@t.Code · @t.Libelle</option> }</select>
+                        @Message(nameof(e.TypeProduction))
+                    </label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.MachinePrincipale))"><span>Machine principale</span><input class="code" maxlength="3" @bind="e.MachinePrincipale" />@Message(nameof(e.MachinePrincipale))</label>
+                    <label class="champ @Classe(nameof(e.MachineSecondaire))"><span>Machine secondaire</span><input class="code" maxlength="3" @bind="e.MachineSecondaire" />@Message(nameof(e.MachineSecondaire))</label>
+                    <label class="champ @Classe(nameof(e.Norme))"><span>Norme</span><input class="code" maxlength="4" @bind="e.Norme" />@Message(nameof(e.Norme))</label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="case"><input type="checkbox" @bind="e.Bat" /> BAT</label>
+                    @if (e.Bat)
+                    {
+                        <label class="champ @Classe(nameof(e.TypeBat))">
+                            <span>Type</span>
+                            <select @bind="e.TypeBat"><option value=""></option><option value="C">C · client</option><option value="I">I · interne</option></select>
+                            @Message(nameof(e.TypeBat))
+                        </label>
+                        <label class="champ @Classe(nameof(e.DateBat))"><span>Envoi du BAT</span><input type="date" @bind="e.DateBat" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateBat))</label>
+                    }
+                    <label class="case"><input type="checkbox" @bind="e.Maquette" /> Maquette</label>
+                    @if (e.Maquette)
+                    {
+                        <label class="champ @Classe(nameof(e.DateMaquette))"><span>Date de maquette</span><input type="date" @bind="e.DateMaquette" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateMaquette))</label>
+                    }
+                </div>
+                <div class="ligne-champs">
+                    <div class="champ @Classe(nameof(e.LargeurFini))">
+                        <span>Format fini (L × H × 3ᵉ cote)</span>
+                        <div class="ligne-champs">
+                            <input type="number" step="0.01" class="num6" @bind="e.LargeurFini" />
+                            <input type="number" step="0.01" class="num6" @bind="e.HauteurFini" />
+                            <input type="number" step="0.01" class="num6" @bind="e.TroisiemeCote" />
+                        </div>
+                        @Message(nameof(e.LargeurFini))
+                    </div>
+                    <div class="champ @Classe(nameof(e.LargeurOuvert))">
+                        <span>Format ouvert (L × H)</span>
+                        <div class="ligne-champs">
+                            <input type="number" step="0.01" class="num6" @bind="e.LargeurOuvert" />
+                            <input type="number" step="0.01" class="num6" @bind="e.HauteurOuvert" />
+                        </div>
+                        @Message(nameof(e.LargeurOuvert))
+                    </div>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.ExemplaireOuPli))">
+                        <span>Exemplaires / plis</span>
+                        <select @bind="e.ExemplaireOuPli"><option value=""></option><option value="E">Exemplaires</option><option value="P">Plis</option></select>
+                        @Message(nameof(e.ExemplaireOuPli))
+                    </label>
+                    @if (e.ExemplaireOuPli != "")
+                    {
+                        <label class="champ @Classe(nameof(e.NombreExemplaires))"><span>Nombre</span><input type="number" class="num3" @bind="e.NombreExemplaires" />@Message(nameof(e.NombreExemplaires))</label>
+                    }
+                    <label class="champ"><span>Emballage par</span><input type="number" class="num8" @bind="e.EmballagePar" /></label>
+                    <label class="champ @Classe(nameof(e.Poids))"><span>Poids unitaire</span><input type="number" step="0.001" class="num6" @bind="e.Poids" />@Message(nameof(e.Poids))</label>
+                </div>
+            </div>
+
+            <div class="carte">
+                <h3>Conditions</h3>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.ModeReglement))">
+                        <span>Règlement</span>
+                        <select @bind="e.ModeReglement"><option value=""></option>@foreach (var m in contexte.ModesReglement) { <option value="@m.Code">@m.Code · @m.Libelle</option> }</select>
+                        @Message(nameof(e.ModeReglement))
+                    </label>
+                    <label class="champ @Classe(nameof(e.Echeance))"><span>Échéance (j)</span><input type="number" class="num3" @bind="e.Echeance" />@Message(nameof(e.Echeance))</label>
+                    <label class="champ @Classe(nameof(e.Le))"><span>Le</span><input type="number" class="num2" @bind="e.Le" />@Message(nameof(e.Le))</label>
+                    <label class="champ @Classe(nameof(e.Arrete))"><span>Arrêté au</span><input type="number" class="num2" @bind="e.Arrete" />@Message(nameof(e.Arrete))</label>
+                    <label class="champ @Classe(nameof(e.Releve))"><span>Relevé</span><input class="code" maxlength="1" @bind="e.Releve" />@Message(nameof(e.Releve))</label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.TypeFacturation))">
+                        <span>Facturation</span>
+                        <select @bind="e.TypeFacturation">@if (e.TypeFacturation == "") { <option value="">Non précisée</option> }<option value="1">Totale</option><option value="2">Par livraison</option></select>
+                    </label>
+                    <label class="case"><input type="checkbox" @bind="e.AvecDevis" /> Avec devis</label>
+                    <label class="case"><input type="checkbox" @bind="e.EditionDossier" /> Édition du dossier</label>
+                    <label class="case"><input type="checkbox" @bind="e.EditionEtiquettes" /> Édition des étiquettes</label>
+                    @if (contexte.SousTraitanceSaisissable) { <label class="case"><input type="checkbox" @bind="e.SousTraitee" /> Sous-traité</label> }
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe("CodeStat1")"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="e.CodeStat1" />@Message("CodeStat1")</label>
+                    <label class="champ @Classe("CodeStat2")"><span>Code stat. 2</span><input class="code" maxlength="3" @bind="e.CodeStat2" />@Message("CodeStat2")</label>
+                    <label class="champ @Classe("CodeStat3")"><span>Code stat. 3</span><input class="code" maxlength="3" @bind="e.CodeStat3" />@Message("CodeStat3")</label>
+                </div>
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private EnteteDossierSaisie? entete;
+    private ContexteSaisieDossier? contexte;
+    private bool chargement = true, enregistrement;
+    private IReadOnlyList<ErreurSaisieDossier> erreurs = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        try
+        {
+            contexte = await Saisie.LireContexteAsync();
+            entete = await Saisie.LireAsync(Numero, Cle);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture du dossier impossible : {ex.Message}");
+            entete = null;
+        }
+        finally { chargement = false; }
+    }
+
+    private void Retour() => Navigation.NavigateTo($"production/dossiers/{Numero}/{Uri.EscapeDataString(Cle)}");
+
+    private async Task EnregistrerAsync()
+    {
+        if (entete is null) return;
+        enregistrement = true;
+        erreurs = [];
+        try
+        {
+            var infos = await Saisie.ModifierAsync(entete);
+            Notifications.Succes($"En-tête du dossier {entete.Numero:00000}/{entete.Cle} enregistré.");
+            foreach (var i in infos) Notifications.Info(i);
+            Retour();
+        }
+        catch (SaisieDossierInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "En-tête du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    private void ChoisirClientFacture(LigneChoix l)
+    {
+        if (entete is null) return;
+        entete.CompteGeneralFacture = l.Codes.Count > 0 && int.TryParse(l.Codes[0], out var g) ? g : null;
+        entete.CompteClientFacture = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var a) ? a : null;
+    }
+
+    private string Classe(string zone) => erreurs.Any(x => x.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(x => x.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+
+    private static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
+}

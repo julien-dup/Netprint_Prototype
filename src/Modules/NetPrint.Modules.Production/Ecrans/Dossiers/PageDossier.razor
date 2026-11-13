@@ -14,6 +14,12 @@
 
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("production/dossiers")' title="Retour à la liste des dossiers de fabrication">← Dossiers de fabrication</button>
+    @if (fiche is { } fe)
+    {
+        <span class="separateur-vertical"></span>
+        <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : l'en-tête ne se modifie plus" : "Modifier l'en-tête du dossier (DOS500)")"
+                @onclick='() => Navigation.NavigateTo(UrlsProduction.Dossier(fe.Entete.Numero, fe.Entete.Cle) + "/entete")'>✏️ Modifier l'en-tête</button>
+    }
 </fieldset>
 
 <div class="contenu contenu-detail fiche-dossier">
