@@ -75,6 +75,30 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
     // ---------- En-tête ----------
 
+    // Recette du 13/11 : zones de l'élément masquées par le type de produit (AA0002 : VDIDEM, VDNBPA, VDTYPL à « N »,
+    // 3e côté de TPOPT1), sauf si elles ont déjà une valeur
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Elements_zones_masquees_par_le_type_de_produit(bool affichees)
+    {
+        saisie.Ouvrir = (c, m, _) => session = EcranSaisieDevisTests.Session(c, m, elements: 1, preparer: (d, _) =>
+        {
+            d.typeProduit = new NetPrint.Modules.Ventes.Moteur.Modele.TypeProduit
+            {
+                Id = "1", AfficheElementsIdentiques = affichees, AfficheNombrePages = affichees, AfficheTypePli = affichees, Affiche3emeCote = affichees,
+            };
+            d.Elements[0].Pages = 0;
+        });
+        var page = Page("Éléments");
+
+        var libelles = page.FindAll("label.champ-saisie span").Select(x => Espaces(x.TextContent.Trim())).ToList();
+        Assert.Equal(affichees, libelles.Contains("Pages"));
+        Assert.Equal(affichees, libelles.Contains("Type de pli"));
+        Assert.Equal(affichees, libelles.Contains("Fini : 3e côté"));
+        Assert.Equal(affichees, libelles.Contains("Éléments identiques"));
+    }
+
     // Recette du 13/11 : interlocuteur choisi dans les contacts du client
     [Fact]
     public void Entete_interlocuteur_choisi_dans_les_contacts()

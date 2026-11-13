@@ -174,13 +174,22 @@
             var oe = s.OrigineElement(e);
             var q = r.Quantites.GetValueOrDefault(e);
             var p = r.Papiers.GetValueOrDefault(e);
+            // Recette du 13/11 : zones masquées par le type de produit (AA0002, comme l'écran des éléments de DEV100),
+            // gardées si elles ont déjà une valeur
+            var tpe = s.Devis.typeProduit;
             <div class="grille-saisie">
                 <fieldset>
                     <legend>Quantités</legend>
                     @Champ("Quantité de l'élément", e.Quantite, oe.Quantite, v => e.Quantite = (int)v, "0 = quantité du devis")
-                    @Champ("Éléments identiques", e.ElementsIdentiques, oe.ElementsIdentiques, v => e.ElementsIdentiques = (int)v)
+                    @if (tpe?.AfficheElementsIdentiques != false || e.ElementsIdentiques > 1)
+                    {
+                        @Champ("Éléments identiques", e.ElementsIdentiques, oe.ElementsIdentiques, v => e.ElementsIdentiques = (int)v)
+                    }
                     @Champ("Poses", e.Poses, oe.Poses, v => e.Poses = (int)v, "0 = poses calculées par l'imposition")
-                    @Champ("Pages", e.Pages, oe.Pages, v => e.Pages = (int)v)
+                    @if (tpe?.AfficheNombrePages != false || e.Pages != 0)
+                    {
+                        @Champ("Pages", e.Pages, oe.Pages, v => e.Pages = (int)v)
+                    }
                 </fieldset>
                 <fieldset>
                     <legend>Impression <span class="aide">@(s.ImpressionReconstituee(e) ? "lignes recréées" : "")</span></legend>
@@ -225,9 +234,12 @@
                     <legend>@LegendeFormats</legend>
                     @if (e.formatFini is not null)
                     {
-                        @Champ("Fini : largeur", e.formatFini.Largeur, oe.LargeurFini, v => e.formatFini.Largeur = v)
-                        @Champ("Fini : hauteur", e.formatFini.Hauteur, oe.HauteurFini, v => e.formatFini.Hauteur = v)
-                        @Champ("Fini : 3e côté", e.formatFini.Cote3, oe.Cote3Fini, v => e.formatFini.Cote3 = v)
+                        @Champ($"{LibelleFini} : largeur", e.formatFini.Largeur, oe.LargeurFini, v => e.formatFini.Largeur = v)
+                        @Champ($"{LibelleFini} : hauteur", e.formatFini.Hauteur, oe.HauteurFini, v => e.formatFini.Hauteur = v)
+                        @if (tpe?.Affiche3emeCote != false || e.formatFini.Cote3 != 0)
+                        {
+                            @Champ($"{LibelleFini} : 3e côté", e.formatFini.Cote3, oe.Cote3Fini, v => e.formatFini.Cote3 = v)
+                        }
                     }
                     @if (e.formatTirage is not null)
                     {
@@ -246,7 +258,10 @@
                 </fieldset>
                 <fieldset>
                     <legend>Pli, fonds perdus</legend>
-                    @ChoixElement("Type de pli", e.TypePli, oe.Imposition.TypePli, OptionsPli, v => e.TypePli = v)
+                    @if (tpe?.AfficheTypePli != false || !string.IsNullOrWhiteSpace(e.TypePli))
+                    {
+                        @ChoixElement("Type de pli", e.TypePli, oe.Imposition.TypePli, OptionsPli, v => e.TypePli = v)
+                    }
                     @ChoixElement("Fond perdu", e.FondPerdu, oe.Imposition.FondPerdu, FondPerduOuiNon, v => e.FondPerdu = v)
                     @Champ("Taille du fond perdu", e.TailleFondPerdu, oe.Imposition.TailleFondPerdu, v => e.TailleFondPerdu = v, "Ajoutée deux fois au format ouvert si fond perdu ; doublée pour la double coupe du pli")
                     @ChoixElement("Dépassant / grecquage", e.Depassant, oe.Imposition.Depassant, DepassantGrecquage, v => e.Depassant = v)
@@ -1471,6 +1486,9 @@
     private string TitreEtude => s!.Devis.etude == 0 ? "Aucune étude"
         : s.Etude is null ? "Étude inconnue"
         : $"Étude : dossier {s.Etude.Dossier}, soldée {s.Etude.Soldee}";
+
+    // Recette du 13/11 : libellé du format fini du type de produit (AA0002.TPLBFF), comme l'en-tête
+    private string LibelleFini => Libelle(s?.Devis.typeProduit?.libelleFormatFini, "Fini");
 
     private static string Libelle(string? libelle, string defaut) => string.IsNullOrWhiteSpace(libelle) ? defaut : libelle.Trim();
 

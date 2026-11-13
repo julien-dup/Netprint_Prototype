@@ -329,14 +329,17 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tp.AfficheNombreCahier = read.GetString(16) == "O";
             tp.AfficheNombreCarbone = read.GetString(17) == "O";
             tp.Affiche3emeCote = read.GetString(18) == "O";
-            int.TryParse(read.GetString(19).Trim(), out var nbEltId);
+            // Recette du 13/11, comme DEV100 (l. 6519-6527, écran DEV100FM, indicateurs 77 à 79) : VD* = indicateur
+            // (« N » = zone masquée à l'écran des éléments), VA* = valeur par défaut (E4IDEM, E4PAGE, E4PLI).
+            // Le portage de Devis2017 les avait inversés (comme la classe WinDev cTypeProduit avant son « sprint 9 »).
+            tp.AfficheElementsIdentiques = read.GetString(19).Trim() != "N";
+            int.TryParse(read.GetString(20).Trim(), out var nbEltId);
             tp.NombreElementsIdentiquesDefaut = nbEltId;
-            tp.AfficheElementsIdentiques = read.GetString(20) == "O";
-            int.TryParse(read.GetString(21).Trim(), out var nbPages);
+            tp.AfficheNombrePages = read.GetString(21).Trim() != "N";
+            int.TryParse(read.GetString(22).Trim(), out var nbPages);
             tp.NombrePagesDefaut = nbPages;
-            tp.AfficheNombrePages = read.GetString(22) == "O";
-            tp.TypePliParDefaut = read.GetString(23);
-            tp.AfficheTypePli = read.GetString(24) == "O";
+            tp.AfficheTypePli = read.GetString(23).Trim() != "N";
+            tp.TypePliParDefaut = read.GetString(24).Trim();
             tp.ProvenanceDefaut = read.GetString(25);
             tp.EnlevementAlivrerDefaut = read.GetString(26);
             tp.TypePortDefaut = read.GetString(27);
