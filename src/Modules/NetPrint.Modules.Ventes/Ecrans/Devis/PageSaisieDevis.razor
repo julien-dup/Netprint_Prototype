@@ -659,10 +659,11 @@
                                 }
                             </tbody>
                             <tfoot>
-                                <tr>
-                                    <th>PRA</th><td></td>
-                                    <td class="nombre"><b>@detailPrix.Sum(x => x.Total).ToString("N2")</b></td>
-                                    <td class="nombre"><b>@CalculDev100.ParUniteVente(detailPrix.Sum(x => x.Total), s.Devis.Quantite, s.DiviseurUniteVente).ToString("N2")</b></td>
+                                @{ var sommeDetail = detailPrix.Sum(x => x.Total); }
+                                <tr title="@(sommeDetail == r.Pra ? "PRA du calcul" : $"Somme du détail : {sommeDetail:N2} (écart avec le PRA du calcul)")">
+                                    <th>PRA</th><td class="@(sommeDetail == r.Pra ? "" : "erreur")">@(sommeDetail == r.Pra ? "" : $"détail : {sommeDetail:N2}")</td>
+                                    <td class="nombre"><b>@r.Pra.ToString("N2")</b></td>
+                                    <td class="nombre"><b>@CalculDev100.ParUniteVente(r.Pra, s.Devis.Quantite, s.DiviseurUniteVente).ToString("N2")</b></td>
                                     <td class="nombre"><b>@detailPrix.Sum(x => x.MillePlus).ToString("N2")</b></td>
                                 </tr>
                             </tfoot>
@@ -1022,10 +1023,10 @@
     private CleDevis Cle => s is { Mode: ModeSaisie.Creation } ? s.Cle : new(Numero, Version, Hypothese, (TypeCout ?? "C").ToUpperInvariant());
 
     private SessionSaisieDevis? s;
-    private bool saisieFabrication;
+    private bool saisieFabrication;        // onglet Fabrication : grille en lecture, saisie par l'interrupteur (recette du 13/11)
     private IReadOnlyList<ChapitreCahierDesCharges>? cahier;   // cahier des charges du client, lu à la 1re ouverture du récap
-    private string? erreurCahier;
-    private IReadOnlyDictionary<string, string>? ateliers;   // libellés des ateliers du détail du prix de revient        // onglet Fabrication : grille en lecture, saisie par l'interrupteur (recette du 13/11)
+    private string? erreurCahier;          // lecture du cahier des charges impossible
+    private IReadOnlyDictionary<string, string>? ateliers;     // libellés des ateliers du détail du prix de revient
     private int? numeroProvisoire;         // n° que prendrait le devis créé maintenant (non réservé), recette du 13/11
     private bool chargement = true;
     private string? erreur;
@@ -1100,17 +1101,24 @@
     {
         onglet = "recap";
         if (s is null) return;
-        if (ateliers is null)
+        // Les deux lectures sont indépendantes : lancées ensemble
+        await Task.WhenAll(ateliers is null ? LireAteliersAsync(s) : Task.CompletedTask,
+            cahier is null && erreurCahier is null ? LireCahierAsync(s) : Task.CompletedTask);
+    }
+
+    private async Task LireAteliersAsync(SessionSaisieDevis session)
+    {
+        try { ateliers = await Saisie.AteliersAsync(session); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            try { ateliers = await Saisie.AteliersAsync(s); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                ateliers = new Dictionary<string, string>();   // codes d'atelier affichés sans libellé
-                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(Journal, ex, "Lecture des libellés d'ateliers impossible");
-            }
+            ateliers = new Dictionary<string, string>();   // codes d'atelier affichés sans libellé
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(Journal, ex, "Lecture des libellés d'ateliers impossible");
         }
-        if (cahier is not null || erreurCahier is not null) return;
-        try { cahier = await Saisie.CahierDesChargesAsync(s); }
+    }
+
+    private async Task LireCahierAsync(SessionSaisieDevis session)
+    {
+        try { cahier = await Saisie.CahierDesChargesAsync(session); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             erreurCahier = $"Cahier des charges du client illisible : {ex.Message}";
