@@ -234,7 +234,7 @@ Repris des `docs/compte-rendu-*.md` : points ni corrigés par un lot suivant, ni
 
 ### 1.10 Devis : recette de la saisie à onglets par David (13/11)
 
-Source : « Recette devis prototype création.docx » (OneDrive de David). Classement : **petits** (affichage, quelques heures en tout),
+Source : « Recette devis prototype création.docx » (OneDrive de David). David reprend la saisie de devis (accord de Julien, 13/11). Classement : **petits** (affichage, quelques heures en tout),
 **moyens** (une fonction à ajouter, sans nouvelle règle de calcul), **gros chantiers** (règles métier à porter).
 
 **Petits**
@@ -260,7 +260,7 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). Class
 | 🟠 | Recherches manquantes dans l'en-tête | Interlocuteur : recherche dans les contacts du client ; n° d'étude : recherche |
 | 🟠 | Fabrication : rappeler le calcul de l'élément | En tête de chaque élément : résultats du panneau « Calcul » de l'onglet Éléments (tours, métrage, poids, valeur du papier), plus la gâche fixe |
 | 🟠 | Fabrication : grille lisible | Par défaut, grille en lecture sans les lignes de réponses des rubriques ; un interrupteur passe en saisie (« si le devis est bien paramétré, ils ne font pas de grosses modifications ») ; tenir dans un écran sans ascenseur horizontal |
-| 🟠 | Fabrication : commentaire sur chaque ligne | Possible dans DEV100, très utilisé pour les coffrets (GRA, CFP, STY, DPS) : retrouver la zone dans D60002 / DEV100 |
+| 🟠 | Fabrication : commentaire sur chaque ligne | Possible dans DEV100, très utilisé pour les coffrets (GRA, CFP, STY, DPS) : zone D60002.DDCOMF |
 | ⚪ | Création : numéro provisoire | Afficher un numéro provisoire avec la mention « provisoire » en couleur au lieu de 00000/0/0 ; le vrai numéro reste attribué à l'enregistrement |
 | ⚪ | Récap : cahier des charges du client | DEV100 l'affiche au passage à l'écran récap : l'afficher directement dans le récap (lecture seule) |
 
@@ -270,7 +270,7 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). Class
 |---|---|---|
 | 🟠 | Type de produit (AA0002) : libellés, zones masquées, valeurs par défaut | Lecture par type de produit + catégorie, sinon type de produit avec catégorie à blanc ; concerne l'en-tête et les éléments. Déjà fait : valeurs par défaut à la création (`ChargementDevisDb2.LireDefautsTypeProduit`, même règle de lecture) et lecture des libellés / indicateurs pour la consultation (`ReferentielDevisDb2`). Reste : appliquer libellés (TPLBFF format fini, TPLBNC éléments) et indicateurs d'affichage (TPOPT1 pos. 1 à 3, ONCODH, ONNCAH, ONNCAR, ONGACH, VANBPA, VAIDEM, VDTYPL, TPEPAI) dans les écrans de saisie. Modèle WinDev envisagé : `D:\dvp\Visual Studio 2022\ConsultationDevis\cTypeProduit.wdc` et `DAO_AA0002.wdg` (attention : VDTYPL = indicateur, VATYPL = valeur par défaut, inversion corrigée au « sprint 9 ») |
 | 🟠 | Récap : détail des prix | Comme l'écran récap de DEV100 : papier (poids, valeur), atelier par atelier (prépresse, impression, conditionnement…), matières, sous-traitance, transport, avec quantité, le mille et mille plus. Les montants existent déjà pour l'édition PDF (lots R1 à R4, `RecapitulatifDevis`) : à afficher dans l'onglet |
-| 🟠 | Méthode B de valorisation | Écran récap différent (DEV10015) ; jamais comparée à DEV100 (voir 1.9, la société d'essai est en méthode A) : trouver une société en méthode B pour la recette |
+| ⚪ | Méthode B de valorisation | Écran récap différent (DEV10015) ; jamais comparée à DEV100 (voir 1.9). Mise de côté (David, 13/11) : aucune société de la base de test ne l'utilise |
 
 ---
 
