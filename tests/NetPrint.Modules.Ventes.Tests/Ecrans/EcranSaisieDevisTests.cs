@@ -45,7 +45,7 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     // Devis à enlever : en-tête complet, enregistrable dès qu'une zone change ; « elements » éléments d'essai (aucun par défaut) ;
     // « preparer » complète le devis et le référentiel avant l'ouverture (machine, lignes de fabrication…)
     internal static SessionSaisieDevis Session(CleDevis? cle = null, ModeSaisie mode = ModeSaisie.Modifier, bool verrou = true,
-        string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null)
+        string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null, bool complet = true)
     {
         var devis = new Devis
         {
@@ -63,6 +63,33 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         devis.NombreCahiers = elements;
         var referentiel = Referentiel();
         preparer?.Invoke(devis, referentiel);
+        // Règle « au moins un élément complété » (une ligne de fabrication valorisée) : sans ligne de fabrication, une ligne de
+        // façonnage valorisée dans le premier élément (élément 1 « Complet » s'il n'y en a pas), pour que le devis reste enregistrable
+        if (complet && !devis.Elements.Any(x => x.LignesImpression.Count > 0 || x.EtapesProcess.Count > 0))
+        {
+            var e = devis.Elements.FirstOrDefault();
+            if (e is null)
+            {
+                e = new ElementDevis(devis, 1, "Complet") { ElementsIdentiques = 1, Pages = 4, FondPerdu = "N", SansImpression = true };
+                e.formatFini = new FormatFini(210, 297);
+                devis.Elements.Add(e);
+                devis.NombreCahiers = 1;
+            }
+            var etape = new EtapeProcess(e) { Ordre = 1, Etape = "FAC" };
+            var rub = new RubriqueChoisie(etape) { DetailAConstituer = false };
+            rub.LignesFabrication.Add(new LigneFabricationOperation(e)
+            {
+                regle = new RegleCalcul { Id = "RO", typeBase = TypeBase.Exemplaires, UtilisationNombre = true, UtilisationCadence = true },
+                operationMachine = new OperationMachine
+                {
+                    section = new Section { Id = "FAC", Nom = "Façonnage", Atelier = "F" }, Operation = 1, Nom = "Massicot",
+                    TypeFrais = OperationMachine.FraisProportionnel, TauxHoraireMachine = 100, CadenceStandard = 1000,
+                },
+                Nombre = 1, Cadence = 1000, NumeroLigne = 1,
+            });
+            etape.RubriquesChoisies.Add(rub);
+            e.EtapesProcess.Add(etape);
+        }
         var enregistre = new ValeursEnregistreesDevis(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], [],
             Taux: new TauxPiedEnregistres(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         var c = cle ?? Cle;
@@ -121,6 +148,37 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         Assert.True(enregistrer.HasAttribute("disabled"));
         Assert.Equal("Aucune modification à enregistrer", enregistrer.GetAttribute("title"));
         Assert.True(Bouton(page, "Annuler les modifications").HasAttribute("disabled"));
+    }
+
+    // Règle de David (13/11) : au moins un élément complété, c'est-à-dire une ligne de fabrication valorisée
+    [Fact]
+    public void Enregistrement_refuse_sans_ligne_de_fabrication_valorisee()
+    {
+        var sansLigne = Session(mode: ModeSaisie.Copie, complet: false, elements: 1);
+        sansLigne.ModifierQuantite(2000);
+        Assert.Equal($"Éléments : {SessionSaisieDevis.ElementCompleteManquant}", sansLigne.RaisonNonEnregistrable);
+
+        // Devis existant déjà sans ligne valorisée à l'ouverture (forfait, devis repris) : sa modification reste possible
+        var existant = Session(complet: false, elements: 1);
+        existant.ModifierQuantite(2000);
+        Assert.Null(existant.RaisonNonEnregistrable);
+
+        // Ligne présente mais non valorisée (opération absente du paramétrage) : toujours refusé
+        var nonValorisee = Session(mode: ModeSaisie.Copie, complet: false, elements: 1, preparer: (d, _) =>
+        {
+            var e = d.Elements[0];
+            var etape = new EtapeProcess(e) { Ordre = 1, Etape = "FAC" };
+            var rub = new RubriqueChoisie(etape) { DetailAConstituer = false };
+            rub.LignesFabrication.Add(new LigneFabricationOperation(e) { regle = new RegleCalcul { Id = "RO", typeBase = TypeBase.Exemplaires, UtilisationNombre = true }, NumeroLigne = 1 });
+            etape.RubriquesChoisies.Add(rub);
+            e.EtapesProcess.Add(etape);
+        });
+        nonValorisee.ModifierQuantite(2000);
+        Assert.Contains(SessionSaisieDevis.ElementCompleteManquant, nonValorisee.RaisonNonEnregistrable);
+
+        var complet = Session();
+        complet.ModifierQuantite(2000);
+        Assert.Null(complet.RaisonNonEnregistrable);
     }
 
     [Fact]
@@ -185,7 +243,7 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     {
         var page = Page("mode=copie&dest=C&gen=411100&cli=20");
 
-        Assert.Equal([$"Ouvrir {Cle.Libelle} Copie C 411100/20/0"], saisie.Appels);
+        Assert.Equal([$"Ouvrir {Cle.Libelle} Copie C 411100/20/0", "NumeroProvisoire"], saisie.Appels);
         Assert.Contains("Copie du devis 14119/0/1", page.Find(".badge-saisie").TextContent);
         Assert.NotNull(Bouton(page, "Créer la copie"));
     }
@@ -562,6 +620,14 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
         Appels.Add($"Articles {criteres.Article}");
         await Task.Yield();
         return Articles(criteres);
+    }
+
+    public int? NumeroProvisoire { get; set; }
+    public async Task<int?> NumeroProvisoireAsync(SessionSaisieDevis s)
+    {
+        Appels.Add("NumeroProvisoire");
+        await Task.Yield();
+        return NumeroProvisoire;
     }
 
     public async Task<string?> DesignationArticleAsync(SessionSaisieDevis s, string code)

@@ -27,6 +27,7 @@
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
+@inject Microsoft.Extensions.Logging.ILogger<PageSaisieDevis> Journal
 @implements IAsyncDisposable
 
 <PageTitle>@TitreSaisie · NetPrint</PageTitle>
@@ -862,12 +863,12 @@
 
     private string TitreSaisie => s?.Mode switch
     {
-        ModeSaisie.Creation => s.Cle.TypeCout == "T" ? "Nouveau devis type (n° attribué à l'enregistrement)"
-            : ModeleUrl is > 0 ? $"Nouveau devis depuis le modèle {ModeleUrl} (n° attribué à l'enregistrement)" : "Nouveau devis (n° attribué à l'enregistrement)",
-        ModeSaisie.Renouvellement => $"Renouvellement du devis {Cle.Libelle}, dossier {s.DossierPrecedent} (n° attribué à l'enregistrement)",
+        ModeSaisie.Creation => s.Cle.TypeCout == "T" ? "Nouveau devis type (n° définitif à l'enregistrement)"
+            : ModeleUrl is > 0 ? $"Nouveau devis depuis le modèle {ModeleUrl} (n° définitif à l'enregistrement)" : "Nouveau devis (n° définitif à l'enregistrement)",
+        ModeSaisie.Renouvellement => $"Renouvellement du devis {Cle.Libelle}, dossier {s.DossierPrecedent} (n° définitif à l'enregistrement)",
         ModeSaisie.Reactualisation => $"Réactualisation du devis {Cle.Libelle}",
         ModeSaisie.NouvelleVersion => $"Nouvelle version {s.VersionPrevue} du devis {Numero:00000} (à créer)",
-        ModeSaisie.Copie => $"Copie du devis {Cle.Libelle}{(s.AutreTiersCopie && s.Destination is { } dc ? " vers le " + dc.Libelle : "")} (n° attribué à l'enregistrement)",
+        ModeSaisie.Copie => $"Copie du devis {Cle.Libelle}{(s.AutreTiersCopie && s.Destination is { } dc ? " vers le " + dc.Libelle : "")} (n° définitif à l'enregistrement)",
         ModeSaisie.Hypothese => $"Nouvelle hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000} (à créer)",
         _ => $"Saisie du devis {Cle.Libelle}",
     };
@@ -877,7 +878,8 @@
     {
         ModeSaisie.NouvelleVersion => $"{Numero:00000}/{s.VersionPrevue}/0",
         ModeSaisie.Hypothese => $"{Numero:00000}/{Version}/{s.HypothesePrevue}",
-        ModeSaisie.Creation or ModeSaisie.Copie or ModeSaisie.Renouvellement => "Nouveau devis",
+        ModeSaisie.Creation or ModeSaisie.Copie or ModeSaisie.Renouvellement =>
+            numeroProvisoire is { } n ? $"{n:00000}/0/1" : "Nouveau devis",
         _ => null,
     };
 
@@ -890,6 +892,7 @@
     private CleDevis Cle => s is { Mode: ModeSaisie.Creation } ? s.Cle : new(Numero, Version, Hypothese, (TypeCout ?? "C").ToUpperInvariant());
 
     private SessionSaisieDevis? s;
+    private int? numeroProvisoire;         // n° que prendrait le devis créé maintenant (non réservé), recette du 13/11
     private bool chargement = true;
     private string? erreur;
     private string onglet = "entete";
@@ -923,6 +926,16 @@
             }
             s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande);
             element = s?.Elements.FirstOrDefault();
+            numeroProvisoire = null;
+            if (s?.Mode is ModeSaisie.Creation or ModeSaisie.Copie or ModeSaisie.Renouvellement)
+            {
+                try { numeroProvisoire = await Saisie.NumeroProvisoireAsync(s); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    numeroProvisoire = null;   // « Nouveau devis » affiché ; l'erreur reste dans les journaux techniques
+                    Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(Journal, ex, "Lecture du n° provisoire du devis impossible (AA00082)");
+                }
+            }
             // Lot S5b : prix du jour, messages de la création depuis un modèle
             if (s is { PrixPapierActualises: > 0 })
                 Notifications.Info($"Prix du papier relu dans le fichier papier pour {s.PrixPapierActualises} élément(s) (prix du jour).");

@@ -287,6 +287,8 @@ internal sealed class SaisieDevisService(
         return s.AppliquerFrais(lignes, designations);
     }
 
+    public Task<int?> NumeroProvisoireAsync(SessionSaisieDevis s) => creation.NumeroProvisoireAsync(s.Societe, s.TypeCoutCible);
+
     // Recette du 13/11 : désignation affichée dès la saisie du code (lecture exacte, comme la validation)
     public async Task<string?> DesignationArticleAsync(SessionSaisieDevis s, string code)
     {
@@ -566,6 +568,7 @@ internal sealed class SessionSaisieDevis
         // temps et cadence standard) et la gâche automatique ; ce n'est pas une modification de l'utilisateur.
         Recalculer();
         Origine = Resultat;
+        completA_l_ouverture = ElementCompleteDans(Resultat);
         foreach (var e in MoteurDevis.TousLesElements(Devis))
         {
             origineElements[e] = EtatElement.De(e);
@@ -1358,7 +1361,25 @@ internal sealed class SessionSaisieDevis
         : ImpressionDevis.ControlerFormats(e, e.machineImpression);
 
     public IReadOnlyList<string> ErreursElements =>
-        [.. Devis.Elements.Where(x => x.Id < 31).Select(x => ErreurImpression(x) is { } m ? $"élément {x.Id} : {m}" : null).OfType<string>()];
+        [.. Devis.Elements.Where(x => x.Id < 31).Select(x => ErreurImpression(x) is { } m ? $"élément {x.Id} : {m}" : null).OfType<string>(),
+         .. AucunElementComplete ? [ElementCompleteManquant] : Array.Empty<string>()];
+
+    // Règle de David (recette du 13/11) : un devis n'est enregistrable qu'avec au moins un élément complété (descriptif,
+    // rubriques et réponses), c'est-à-dire au moins une ligne de fabrication (D60002) valorisée
+    internal const string ElementCompleteManquant =
+        "aucun élément complété : il faut au moins une ligne de fabrication valorisée (rubriques et réponses de l'élément)";
+
+    // Un devis existant qui n'avait déjà aucune ligne valorisée à l'ouverture (forfait « Le tout », devis repris de DEV100…)
+    // reste modifiable : la règle ne bloque pas sa modification ni sa réactualisation
+    private bool AucunElementComplete =>
+        !ElementCompleteDans(Resultat)
+        && !(Mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation && !completA_l_ouverture);
+
+    private bool completA_l_ouverture;   // relevé au premier calcul de l'ouverture
+
+    private bool ElementCompleteDans(ResultatCalculDevis? resultat) =>
+        resultat is not null && Devis.Elements.Where(x => x.Id < 31).SelectMany(MoteurDevis.Lignes)
+            .Any(l => resultat.Lignes.TryGetValue(l, out var r) && r.Valeur != 0);
 
     // ---------- Rubriques d'un élément (lot S3c-2) ----------
     public IReadOnlyList<CaseRubrique> CasesRubriques(ElementDevis e) => RubriquesDevis.Cases(Devis, e, referentiel);

@@ -457,8 +457,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
     {
         var page = Creation("type=C&cat=DE&scat=PL&date=20261111&gen=411100&cli=376");
 
-        Assert.Equal(["OuvrirCreation C 411100/376/0 DE/PL 20261111"], saisie.Appels);
-        Assert.Contains("Nouveau devis (n° attribué à l'enregistrement)", page.Find(".badge-saisie").TextContent);
+        Assert.Equal(["OuvrirCreation C 411100/376/0 DE/PL 20261111", "NumeroProvisoire"], saisie.Appels);
+        Assert.Contains("Nouveau devis (n° définitif à l'enregistrement)", page.Find(".badge-saisie").TextContent);
         Assert.NotNull(Bouton(page, "💾 Créer le devis"));
         Assert.Equal("← Devis", page.Find("fieldset.barre-outils button").TextContent.Trim());
     }
@@ -473,6 +473,21 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
         Assert.Equal(4521, demande?.Modele);
         Assert.Contains("Nouveau devis depuis le modèle 4521", page.Find(".badge-saisie").TextContent);
+    }
+
+    // Recette du 13/11 : n° probable lu dans le compteur (sans le réserver), suivi de « provisoire » ; compteur illisible :
+    // « Nouveau devis »
+    [Theory]
+    [InlineData(15003, "15003/0/1")]
+    [InlineData(null, "Nouveau devis")]
+    public void Creation_numero_provisoire_dans_le_bandeau(int? numero, string attendu)
+    {
+        saisie.NumeroProvisoire = numero;
+        var page = Creation("type=C&cat=DE&date=20261111&gen=411100&cli=376");
+
+        page.WaitForAssertion(() => Assert.Equal(attendu, page.Find(".bandeau-complement b").TextContent.Trim()));
+        Assert.Equal("provisoire", page.Find(".bandeau-complement .badge-provisoire").TextContent.Trim());
+        Assert.Contains("NumeroProvisoire", saisie.Appels);
     }
 
     [Fact]

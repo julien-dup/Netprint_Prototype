@@ -90,7 +90,7 @@ public class ComptabilisationSageBaseTests(ITestOutputHelper sortie)
             EcrituresFacture.Calculer(f.Entete, f.Lignes, lu.Value.Societe.Parametres)))]);
     }
 
-    [FactDb2]
+    [FactDb2(Skip = "Société 55 (Sage, NORTIER) supprimée de NP11F par David le 13/11 : plus de société en Sage pour ce test")]
     public async Task Fichier_des_factures_de_la_societe_55()
     {
         var donnees = new ComptabilisationDb2(BaseDeTest.Configuration);
@@ -110,7 +110,7 @@ public class ComptabilisationSageBaseTests(ITestOutputHelper sortie)
     }
 
     // Marque réelle des 4 factures d'essai (FAC080 journalisé), puis regénération (rien ne change) ; FAC080 remis à la fin
-    [FactDb2Ecriture]
+    [FactDb2Ecriture(Skip = "Société 55 (Sage, NORTIER) supprimée de NP11F par David le 13/11 : plus de société en Sage pour ce test")]
     public async Task Factures_marquees_comptabilisees_puis_regenerees_sans_changement()
     {
         var donnees = new ComptabilisationDb2(BaseDeTest.Configuration);
