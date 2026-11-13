@@ -1,0 +1,149 @@
+@page "/production/ofs-a-ouvrir"
+@* =====================================================================
+   OF à ouvrir — demandes d'OF du lancement en fabrication (AB001T), ouvertes en dossiers de fabrication avec le détail technique
+   du devis (DOS500 origine L, lot P2b). La liste se charge à la demande (charte), ou directement pour un n° (?numero=).
+   ===================================================================== *@
+@inject IOuvertureOf Ouverture
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>OF à ouvrir · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("production/dossiers")'>← Dossiers de fabrication</button>
+    <span class="separateur-vertical"></span>
+    <button class="bouton-principal" disabled="@chargement" @onclick="() => ChargerAsync(null)">🔍 Afficher tous les OF à ouvrir</button>
+</fieldset>
+
+<div class="contenu contenu-dossiers">
+    <p class="compteur">
+        @if (demandes is null) { <span>Les demandes d'OF du lancement en fabrication s'affichent à la demande.</span> }
+        else { <strong>@demandes.Count.ToString("N0")</strong><span> OF à ouvrir</span> }
+        @if (chargement) { <span class="chargement"> Chargement…</span> }
+        @if (!peutOuvrir) { <span class="avertissement"> Vous n'êtes pas autorisé à créer des dossiers de fabrication.</span> }
+    </p>
+    @if (demandes is { } liste)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-dossiers">
+                <thead>
+                    <tr>
+                        <th>OF</th><th>Client</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">Articles</th><th>Commande</th>
+                        <th>Demandé le</th><th>Livraison</th><th>Précédent</th><th class="nombre">Modèle</th><th>Devis (n°, version, hyp.)</th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="12">Aucun OF à ouvrir.</td></tr> }
+                    @foreach (var d in liste)
+                    {
+                        var devis = Devis(d);
+                        <tr>
+                            <td>@d.Libelle</td>
+                            <td title="@($"{d.CompteGeneral} {d.CompteClient}")">@d.NomClient</td>
+                            <td>@d.Designation</td>
+                            <td class="nombre">@d.Quantite.ToString("N0")</td>
+                            <td class="nombre">@d.NombreArticles</td>
+                            <td>@if (d.Commande is { } c) { <a href="@UrlsVentes.Commande(c.Numero, c.Cle)">@($"{c.Numero:00000}/{c.Cle}")</a> }</td>
+                            <td>@Date(d.DateDemande)</td>
+                            <td>@Date(d.DateLivraison)</td>
+                            <td>@d.DossierPrecedent</td>
+                            <td class="nombre">@(d.Modele > 0 ? d.Modele.ToString() : "")</td>
+                            <td>
+                                <div class="ligne-champs">
+                                    <input type="number" class="num6" title="N° de devis" @bind="devis.Numero" />
+                                    <input type="number" class="num2" title="Version" @bind="devis.Version" />
+                                    <input type="number" class="num2" title="Hypothèse" @bind="devis.Hypothese" />
+                                </div>
+                            </td>
+                            <td><button disabled="@(!peutOuvrir || enCours)" @onclick="() => OuvrirAsync(d)">Ouvrir l'OF</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "numero")] public int? Numero { get; set; }
+
+    private IReadOnlyList<OfAOuvrir>? demandes;
+    private readonly Dictionary<string, DevisSaisi> devisSaisis = [];
+    private bool chargement, enCours, peutOuvrir = true;
+
+    private sealed class DevisSaisi
+    {
+        public int? Numero { get; set; }
+        public int? Version { get; set; }
+        public int? Hypothese { get; set; }
+    }
+
+    private int? numeroCharge;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { peutOuvrir = await Ouverture.PeutOuvrirAsync(); }
+        catch (Exception ex) { Notifications.Erreur($"Lecture des droits impossible : {ex.Message}"); }
+    }
+
+    // Arrivée par le lien « à ouvrir » d'une commande (?numero=) : la demande de ce n° ; un autre n° dans l'adresse recharge
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Numero is > 0 && Numero != numeroCharge) await ChargerAsync(Numero);
+    }
+
+    private async Task ChargerAsync(int? numero)
+    {
+        chargement = true;
+        numeroCharge = numero;
+        try
+        {
+            demandes = await Ouverture.DemandesAsync(numero);
+            devisSaisis.Clear();
+        }
+        catch (Exception ex) { Notifications.Erreur($"Lecture des OF à ouvrir impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    // Devis proposé : celui de la demande, modifiable
+    private DevisSaisi Devis(OfAOuvrir d)
+    {
+        if (!devisSaisis.TryGetValue(d.Libelle, out var s))
+            devisSaisis[d.Libelle] = s = new DevisSaisi { Numero = d.Devis?.Numero, Version = d.Devis?.Version ?? 0, Hypothese = d.Devis?.Hypothese ?? 1 };
+        return s;
+    }
+
+    private async Task OuvrirAsync(OfAOuvrir d)
+    {
+        var s = Devis(d);
+        if (s.Numero is not > 0)
+        {
+            await Dialogues.AlerterAsync("Indiquez le devis dont l'OF reprend le détail technique.", "Ouverture de l'OF");
+            return;
+        }
+        if (s.Version is not (>= 0 and <= 9) || s.Hypothese is not (>= 0 and <= 9))
+        {
+            await Dialogues.AlerterAsync("La version et l'hypothèse du devis vont de 0 à 9.", "Ouverture de l'OF");
+            return;
+        }
+        var devis = new DevisSource(s.Numero.Value, s.Version.Value, s.Hypothese.Value);
+        if (!await Dialogues.ConfirmerAsync(
+                $"Ouvrir l'OF {d.Libelle} avec le détail technique du devis {devis.Libelle} (éléments, matières, sous-traitances, textes) ?",
+                "Ouverture de l'OF", "Ouvrir")) return;
+        enCours = true;
+        StateHasChanged();
+        try
+        {
+            var of = await Ouverture.OuvrirAsync(d.Numero, d.Cle, devis);
+            Notifications.Succes($"OF {of.Libelle} ouvert. Vous pouvez compléter son en-tête.");
+            Navigation.NavigateTo(UrlsProduction.Dossier(of.Numero, of.Cle));
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Ouverture de l'OF"); }
+        catch (Exception ex) { Notifications.Erreur($"Ouverture impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
+}

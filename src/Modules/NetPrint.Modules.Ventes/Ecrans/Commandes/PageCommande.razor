@@ -166,7 +166,7 @@
                             <div class="info">
                                 <span class="libelle-info">OF</span>
                                 @if (o.Ouvert) { <a href="@o.Url" title="Fiche du dossier de fabrication">@o.Of.Libelle</a> }
-                                else { <span title="OF demandé, pas encore ouvert">@o.Of.Libelle (à ouvrir)</span> }
+                                else { <a href="@o.Url" title="OF demandé, pas encore ouvert : l'ouvrir">@o.Of.Libelle (à ouvrir)</a> }
                                 <span class="discret">@o.NombreArticles article@(o.NombreArticles > 1 ? "s" : "") · @o.QuantiteLancee.ToString("N0") lancés@(o.Solde ? " · soldé" : "")</span>
                             </div>
                         }

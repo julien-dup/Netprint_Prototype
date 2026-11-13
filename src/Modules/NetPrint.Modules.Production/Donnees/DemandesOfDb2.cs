@@ -289,20 +289,8 @@ internal sealed class DemandesOfDb2(IConfiguration config)
     }
 
     // Compteur des modèles NK (AA00082, argument blanc), verrouillé jusqu'à la fin de la transaction
-    private static async Task<int> NouveauModeleAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct)
-    {
-        int? actuel = null;
-        await using (var rd = await Lire(cnx, tx, $"""
-            SELECT TNUM FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = 'NK' AND RARG = ' ' WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, ct, societe))
-            if (await rd.ReadAsync(ct)) actuel = rd.Entier(0);
-        var suivant = (actuel ?? 0) + 1;
-        if (actuel is null)
-            await Executer(cnx, tx, $"INSERT INTO {b}.AA00082 (RSOC, RTABLE, RARG, TNUM) VALUES (?, 'NK', ' ', ?)", ct, societe, suivant);
-        else
-            await Executer(cnx, tx, $"UPDATE {b}.AA00082 SET TNUM = ? WHERE RSOC = ? AND RTABLE = 'NK' AND RARG = ' '", ct, suivant, societe);
-        return suivant;
-    }
+    private static Task<int> NouveauModeleAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct) =>
+        Db2Production.CompteurSuivantAsync(cnx, tx, b, societe, "NK", " ", ct);
 
     private static async Task ExigerAOuvrirAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, NumeroOf of, CancellationToken ct)
     {

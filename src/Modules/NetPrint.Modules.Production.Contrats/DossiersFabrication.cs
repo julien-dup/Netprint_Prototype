@@ -17,7 +17,7 @@ public interface IDossiersFabrication
 // Bloque : dossier sous-traité à un autre site (CCOP11 = 'O'), comme une commande bloquée
 public sealed record EnteteFacturationDossier(int CompteGeneral, int CompteClient, bool Solde, bool Bloque);
 
-// Url : fiche du dossier de fabrication (relative, sans « / » de tête), vide si l'OF n'est pas encore ouvert
+// Url : fiche du dossier de fabrication (relative, sans « / » de tête), ou écran d'ouverture si l'OF n'est pas encore ouvert
 public sealed record OfServant(NumeroOf Of, int NombreArticles, long QuantiteLancee, decimal QuantiteFabriquee, bool Solde, bool Ouvert,
     string Url);
 
@@ -29,4 +29,7 @@ public static class UrlsProduction
 
     public static string Dossier(int numero, string cle) =>
         $"production/dossiers/{numero}/{(string.IsNullOrWhiteSpace(cle) ? CleBlanche : Uri.EscapeDataString(cle.Trim()))}";
+
+    // Demande d'OF à ouvrir (lot P2b)
+    public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

@@ -62,6 +62,13 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
         return (await PermisAsync(cnx, b, programme, profil.ToUpperInvariant(), 2, ct), tolerance);
     }
 
+    // Option n (0 = Total, 1 = Création, 2 = Modification…) de PRT000P1 pour un profil
+    public async Task<bool> PermisAsync(string profil, string programme, int option, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await PermisAsync(cnx, Bib, programme, profil.ToUpperInvariant(), option, ct);
+    }
+
     // Option n (0 = Total … 7 = MAJ) de PRT000P1 pour le profil, sinon pour son groupe ; sans paramétrage : permis ; « ** » = interdit
     private static async Task<bool> PermisAsync(OdbcConnection cnx, string b, string programme, string profil, int option, CancellationToken ct)
     {

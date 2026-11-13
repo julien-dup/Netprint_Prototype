@@ -182,7 +182,7 @@ internal sealed class ConsultationDossiersDb2(IConfiguration config)
             var (numero, cleOf, ouvert) = (rd.Entier(0), rd.Texte(1), rd.Entier(6) == 1);
             // Soldé : tous les articles de la commande dans cet OF sont soldés (MIN de LASOLD : ' ' / 'N' < 'O')
             liste.Add(new OfServant(new NumeroOf(numero, cleOf), rd.Entier(2), Convert.ToInt64(rd.Nombre(3)), rd.Nombre(4), rd.Texte(5) == "O",
-                ouvert, ouvert ? UrlsProduction.Dossier(numero, cleOf) : ""));
+                ouvert, ouvert ? UrlsProduction.Dossier(numero, cleOf) : UrlsProduction.OfAOuvrir(numero)));
         }
         return liste;
     }
