@@ -14,6 +14,11 @@
 
 <fieldset class="barre-outils">
     <button @onclick="Retour">← Retour au dossier</button>
+    @if (entete is { Type: TypeDossier.CommandeSimple })
+    {
+        <span class="separateur-vertical"></span>
+        <button title="Paramètres de facturation automatique de la commande simple (F13)" @onclick="() => facturationAuto = true">🧾 Facturation automatique</button>
+    }
     <span class="espace"></span>
     @if (entete is not null && contexte is { Modifier: true } && !entete.Solde)
     {
@@ -278,13 +283,19 @@
     }
 </div>
 
+@if (facturationAuto && entete is not null)
+{
+    <FenetreFacturationAuto Commande="@(new CleCommande(entete.Numero, entete.Cle))" Modifiable="@(contexte is { Modifier: true } && !entete.Solde)"
+                            OnFermer="() => facturationAuto = false" />
+}
+
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
 
     private EnteteDossierSaisie? entete;
     private ContexteSaisieDossier? contexte;
-    private bool chargement = true, enregistrement;
+    private bool chargement = true, enregistrement, facturationAuto;
     private IReadOnlyList<ErreurSaisieDossier> erreurs = [];
 
     protected override async Task OnParametersSetAsync()

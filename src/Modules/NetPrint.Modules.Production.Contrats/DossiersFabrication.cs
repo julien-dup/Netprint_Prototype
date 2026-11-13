@@ -8,7 +8,14 @@ public interface IDossiersFabrication
 {
     // OF qui servent cette commande, ouverts (AB001) ou encore à ouvrir (AB001T), un par n° d'OF
     Task<IReadOnlyList<OfServant>> OfsDeLaCommandeAsync(CommandeOrigine commande, CancellationToken ct = default);
+
+    // En-tête d'une commande simple (type 1) pour sa facturation automatique (F13 de DOS500, AB001FA, saisie comme pour une
+    // commande par le module Ventes) ; null si ce n'est pas une commande simple ou si elle n'est pas accessible
+    Task<EnteteFacturationDossier?> EnteteFacturationAsync(CommandeOrigine dossier, CancellationToken ct = default);
 }
+
+// Bloque : dossier sous-traité à un autre site (CCOP11 = 'O'), comme une commande bloquée
+public sealed record EnteteFacturationDossier(int CompteGeneral, int CompteClient, bool Solde, bool Bloque);
 
 // Url : fiche du dossier de fabrication (relative, sans « / » de tête), vide si l'OF n'est pas encore ouvert
 public sealed record OfServant(NumeroOf Of, int NombreArticles, long QuantiteLancee, decimal QuantiteFabriquee, bool Solde, bool Ouvert,

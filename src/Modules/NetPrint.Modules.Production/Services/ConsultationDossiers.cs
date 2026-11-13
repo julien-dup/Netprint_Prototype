@@ -193,4 +193,13 @@ internal sealed class DossiersFabricationService(ConsultationDossiersDb2 donnees
         var impose = await tiers.RepresentantImposeAsync(ct);
         return await donnees.OfsDeLaCommandeAsync(u.Societe, commande.Numero, (commande.Cle ?? "").Trim().ToUpperInvariant(), impose, ct);
     }
+
+    public async Task<EnteteFacturationDossier?> EnteteFacturationAsync(CommandeOrigine dossier, CancellationToken ct = default)
+    {
+        if (dossier.Numero <= 0) return null;
+        var u = await utilisateur.ExigerAsync();
+        var cle = (dossier.Cle ?? "").Trim().ToUpperInvariant();
+        return await donnees.EnteteFacturationAsync(u.Societe, dossier.Numero, cle == UrlsProduction.CleBlanche ? "" : cle,
+            await tiers.RepresentantImposeAsync(ct), ct);
+    }
 }

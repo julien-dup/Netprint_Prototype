@@ -187,6 +187,19 @@ internal sealed class ConsultationDossiersDb2(IConfiguration config)
         return liste;
     }
 
+    // Commande simple (type 1) accessible : client et solde
+    public async Task<EnteteFacturationDossier?> EnteteFacturationAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        object?[] p = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
+        await using var rd = await LireAsync(cnx, $"""
+            SELECT a.RGEN, a.RCLI, a.CCTAGS, a.CCOP11 FROM {b}.AB001 a
+            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ? AND a.CCTYPC = '1'{(representant is null ? "" : " AND a.CCREP = ?")}
+            """, p, ct);
+        return await rd.ReadAsync(ct) ? new EnteteFacturationDossier(rd.Entier(0), rd.Entier(1), rd.Texte(2) != "", rd.Texte(3) == "O") : null;
+    }
+
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);

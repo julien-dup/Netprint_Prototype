@@ -45,3 +45,8 @@
 .message-erreur { display: block; color: var(--danger); font-size: 12px; margin-top: 2px; }
 .erreur-saisie { margin: 0; color: var(--danger); font-weight: 600; }
 .avertissement-saisie { margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--orange-clair); color: var(--orange); }
+
+/* ---------- Facturation automatique d'une commande simple (F13), comme celle des commandes ---------- */
+.fenetre.fenetre-facturation-auto { width: 760px; }
+.fenetre-facturation-auto fieldset.sans-cadre { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.fenetre-facturation-auto h3 { margin: 6px 0 0; font-size: 13px; }
