@@ -1,0 +1,110 @@
+@* =====================================================================
+   Remarque de David (13/11) : l'envoi des ARC ne doit pas dépendre des commandes affichées dans la liste.
+   Comme EnvoiARC (WinDev, règle R1) : un client et une période de création des commandes (dates d'ouverture du dossier),
+   commandes de négoce et de produit fini, soldées comprises ; puis la fenêtre de l'ARC (choix des commandes, envoi).
+   Si la liste affiche déjà des commandes, elles peuvent être reprises telles quelles.
+   ===================================================================== *@
+@inject IConsultationCommandes Consultation
+@inject Notifications Notifications
+
+<div class="voile" @onclick="FermerAsync">
+    <form class="fenetre parametrage choix-envoi-arc" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">✉ Envoi des ARC</div>
+        <div class="corps-fenetre">
+            @if (CommandesAffichees > 0)
+            {
+                <label class="champ-case"><input type="radio" name="source-arc" checked="@affichees" @onchange="() => affichees = true" />
+                    <span>Les @CommandesAffichees commande(s) affichée(s) dans la liste</span></label>
+                <label class="champ-case"><input type="radio" name="source-arc" checked="@(!affichees)" @onchange="() => affichees = false" />
+                    <span>Les commandes d'un client sur une période</span></label>
+            }
+            @if (!affichees || CommandesAffichees == 0)
+            {
+                <div class="formulaire">
+                    <span>Client</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" title="Compte général" @bind="general" />
+                        <input type="number" class="num7" title="Compte client" @bind="client" />
+                        <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+                    </div>
+                    <span>Commandes créées du</span>
+                    <input type="date" @bind="du" @bind:format="yyyy-MM-dd" />
+                    <span>au</span>
+                    <input type="date" @bind="au" @bind:format="yyyy-MM-dd" />
+                </div>
+                <p class="aide">Commandes de négoce et de produit fini du client ouvertes sur la période, soldées comprises (comme EnvoiARC).</p>
+            }
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <button type="button" @onclick="FermerAsync">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@recherche">@(recherche ? "Recherche…" : "Suivant →")</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    // Commandes affichées par la liste (0 = aucune) ; client et période proposés (critères de la liste)
+    [Parameter] public int CommandesAffichees { get; set; }
+    [Parameter] public int? CompteGeneral { get; set; }
+    [Parameter] public int? CompteClient { get; set; }
+    [Parameter] public DateOnly? Du { get; set; }
+    [Parameter] public DateOnly? Au { get; set; }
+    // Commandes affichées choisies
+    [Parameter] public EventCallback OnAffichees { get; set; }
+    // Commandes trouvées pour le client et la période
+    [Parameter] public EventCallback<IReadOnlyList<CommandeListe>> OnTrouvees { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private bool affichees;
+    private int? general, client;
+    private DateOnly? du, au;
+    private bool recherche;
+    private string? erreur;
+
+    protected override void OnInitialized()
+    {
+        affichees = CommandesAffichees > 0;
+        (general, client) = (CompteGeneral, CompteClient);
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        (du, au) = (Du ?? aujourdhui, Au ?? aujourdhui);
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        if (l.Codes.Count < 2) return;
+        (general, client) = (int.TryParse(l.Codes[0], out var g) ? g : null, int.TryParse(l.Codes[1], out var c) ? c : null);
+    }
+
+    private async Task ValiderAsync()
+    {
+        erreur = null;
+        if (affichees && CommandesAffichees > 0)
+        {
+            await OnAffichees.InvokeAsync();
+            return;
+        }
+        // Contrôles d'EnvoiARC
+        if (general is not > 0 || client is not > 0) { erreur = "Le client doit être renseigné."; return; }
+        if (au is null) { erreur = "La date de fin doit être renseignée."; return; }
+        if (du is { } d && d > au) { erreur = "La date de début est supérieure à la date de fin."; return; }
+        recherche = true;
+        try
+        {
+            var r = await Consultation.RechercherAsync(new CriteresCommandes
+            {
+                CompteGeneral = general, CompteClient = client, DateDu = du, DateAu = au, AvecSoldees = true,
+            });
+            if (r.Commandes.Count == 0) { erreur = "Aucune commande de ce client sur la période."; return; }
+            await OnTrouvees.InvokeAsync(r.Commandes);
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { erreur = $"Recherche des commandes impossible : {ex.Message}"; }
+        finally { recherche = false; }
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+}

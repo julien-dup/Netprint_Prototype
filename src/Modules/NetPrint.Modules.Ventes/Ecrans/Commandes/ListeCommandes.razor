@@ -34,11 +34,24 @@
         <button title="Replier toutes les commandes" @onclick="() => Etat.Depliees.Clear()">⊟ Tout replier</button>
     }
     <span class="espace"></span>
-    <button disabled="@(RaisonEnvoiArc is not null)" title="@(RaisonEnvoiArc ?? (UnSeulClient ? "Envoyer les ARC des commandes affichées (Outlook ou envoi direct)" : "Envoyer les ARC des commandes affichées : un message par client"))"
-            @onclick="() => envoiArc = true">✉ Envoyer les ARC</button>
+    @* Remarque de David (13/11) : comme EnvoiARC, l'envoi ne dépend pas des commandes affichées (client et période) *@
+    <button disabled="@(contexte?.Droits.Editer == false)" title="@(contexte?.Droits.Editer == false ? "Vous n'êtes pas autorisé à éditer les commandes" : "Envoyer les ARC d'un client sur une période, ou des commandes affichées")"
+            @onclick="() => choixArc = true">✉ Envoyer les ARC</button>
     <button class="bouton-principal" disabled="@(Selection is null)" title="Fiche de la commande sélectionnée (double-clic)" @onclick="() => Ouvrir(Selection)">🔎 Ouvrir la commande</button>
 </fieldset>
 
+@if (choixArc)
+{
+    <FenetreChoixEnvoiArc CommandesAffichees="@(RaisonEnvoiArc is null ? commandesFiltrees.Count : 0)"
+                          CompteGeneral="C.CompteGeneral" CompteClient="C.CompteClient" Du="C.DateDu" Au="C.DateAu"
+                          OnAffichees="() => { choixArc = false; envoiArc = true; }"
+                          OnTrouvees="l => { choixArc = false; commandesClient = [.. l]; }" OnFermer="() => choixArc = false" />
+}
+@if (commandesClient is { Count: > 0 } cc)
+{
+    <FenetreArc Commandes="@(cc.Select(c => new FenetreArc.CommandeArc(c.Cle, $"{c.ReferenceCommandeClient} {c.Designation}".Trim())).ToList())"
+                Client="@cc[0].NomClient" OnFermer="() => commandesClient = null" />
+}
 @if (envoiArc && RaisonEnvoiArc is null)
 {
     @if (UnSeulClient)
@@ -412,6 +425,8 @@
 
     // Envoi groupé des ARC (EnvoiARC) : commandes affichées d'un seul client (recherche par client et période)
     private bool envoiArc;
+    private bool choixArc;                          // fenêtre « client et période » (remarque de David du 13/11)
+    private List<CommandeListe>? commandesClient;   // commandes trouvées pour le client et la période
     private string? RaisonEnvoiArc =>
         contexte?.Droits.Editer == false ? "Vous n'êtes pas autorisé à éditer les commandes"
         : commandesFiltrees.Count == 0 ? "Recherchez d'abord les commandes (par exemple d'une période)"
