@@ -94,7 +94,10 @@ internal sealed record ReecritureLignes(int Element, IReadOnlyList<EcritureLigne
 internal sealed record EcritureLigne(
     int Element, int Ligne, decimal Nombre, decimal Temps, decimal Cadence, decimal Quantite, decimal Diviseur,
     decimal[]? Reponses, decimal? TauxMachine, decimal? TauxMainOeuvre,
-    decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur);
+    decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur)
+{
+    public string? Commentaire { get; init; }   // DDCOMF, null = inchangé (recette du 13/11)
+}
 
 // Livraison D50001 (lots S3b-1) : port recalculé, adresse et critères saisis ; Rrn = n° d'enregistrement relatif dans le
 // devis source, 0 = livraison ajoutée par la saisie
@@ -504,6 +507,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
             {
                 colonnes.AddRange(["DDRES1 = ?", "DDRES2 = ?", "DDRES3 = ?", "DDRES4 = ?", "DDRES5 = ?"]);
                 valeurs.AddRange([r[0], r[1], r[2], r[3], r[4]]);
+            }
+            if (l.Commentaire is { } commentaire)
+            {
+                colonnes.Add("DDCOMF = ?");
+                valeurs.Add(Zone(commentaire, 10));
             }
             if (l.Resultat is not null)
             {

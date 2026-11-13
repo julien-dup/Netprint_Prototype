@@ -94,14 +94,14 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         page.FindAll("table.tableau-fabrication tbody tr:not(.ligne-groupe)");
 
     // Cellules d’une ligne de fabrication : 0 type, 1 référence, 2 désignation, 3 règle, 4 à 8 boîtes N T C Q D, 9 base,
-    // 10 résultat, 11 valeur
+    // 10 résultat, 11 valeur, 12 commentaire
     private static IElement Cellule(IRenderedComponent<PageSaisieDevis> page, int ligne, int colonne) =>
         Lignes(page)[ligne].QuerySelectorAll("td")[colonne];
 
     private const int N = 4, T = 5, C = 6, Resultat = 10;
 
     private static void ColonnesAttendues(IRenderedComponent<PageSaisieDevis> page) =>
-        Assert.Equal(12, page.FindAll("table.tableau-fabrication thead th").Count);
+        Assert.Equal(13, page.FindAll("table.tableau-fabrication thead th").Count);
 
     private ElementDevis Element => session!.Devis.Elements[0];
 
@@ -163,6 +163,22 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     }
 
     // ---------- Lignes de fabrication ----------
+
+    // Recette du 13/11 : commentaire de chaque ligne (DDCOMF, 10 caractères) : saisi, signalé modifié, écrit à l'enregistrement
+    [Fact]
+    public void Commentaire_de_ligne_saisi_et_ecrit()
+    {
+        var page = Page("Fabrication");
+
+        Changer(Cellule(page, 0, 12).QuerySelector("input")!, "  Calage spécial  ");
+
+        Assert.Equal("Calage spé", Element.LignesImpression[0].Commentaire);
+        Assert.Contains("modifie", Cellule(page, 0, 12).ClassName);
+        Assert.Equal(1, session!.NombreModifications);
+        var ecrites = session.Ecriture().Lignes;
+        Assert.Equal("Calage spé", ecrites.Single(l => l.Ligne == 1).Commentaire);
+        Assert.All(ecrites.Where(l => l.Ligne != 1), l => Assert.Null(l.Commentaire));   // lignes inchangées : DDCOMF non réécrit
+    }
 
     [Fact]
     public void Fabrication_lignes_d_impression_puis_rubriques_avec_leurs_questions()

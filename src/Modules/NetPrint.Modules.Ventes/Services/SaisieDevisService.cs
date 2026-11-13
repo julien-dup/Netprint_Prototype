@@ -572,7 +572,7 @@ internal sealed class SessionSaisieDevis
         foreach (var e in MoteurDevis.TousLesElements(Devis))
         {
             origineElements[e] = EtatElement.De(e);
-            foreach (var l in MoteurDevis.Lignes(e)) origineLignes[l] = EtatLigne.De(l);
+            foreach (var l in MoteurDevis.Lignes(e)) { origineLignes[l] = EtatLigne.De(l); origineCommentaires[l] = Commentaire(l); }
             foreach (var r in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
         }
         // Lot S3c-3
@@ -965,7 +965,8 @@ internal sealed class SessionSaisieDevis
                 (decimal Machine, decimal MainOeuvre)? taux = l is LigneFabricationOperation { operationMachine: not null } ? Taux(l) : null;
                 var res = r.Lignes.GetValueOrDefault(l);
                 lignes.Add(new EcritureLigne(e.Id, l.NumeroLigne, l.Nombre, l.TempsUnitaire, l.Cadence, l.Quantite, l.Diviseur,
-                    reponses.GetValueOrDefault(l), taux?.Machine, taux?.MainOeuvre, res?.Base, res?.Resultat, res?.ResultatMp, res?.Valeur));
+                    reponses.GetValueOrDefault(l), taux?.Machine, taux?.MainOeuvre, res?.Base, res?.Resultat, res?.ResultatMp, res?.Valeur)
+                    { Commentaire = CommentaireModifie(l) ? Commentaire(l) : null });
             }
         }
         // Livraisons (SPSOR de DEV100) : seules celles d'un devis « à livrer » avec quantité, barème et département sont
@@ -1067,10 +1068,25 @@ internal sealed class SessionSaisieDevis
 
     public decimal ReponseOrigine(RubriqueChoisie r, int i) => origineReponses.TryGetValue(r, out var o) ? o[i] : 0;
 
+    // ---------- Recette du 13/11 : commentaire de chaque ligne de fabrication (D60002.DDCOMF, 10 caractères, comme DEV100) ----------
+    public const int LongueurCommentaire = 10;
+    private readonly Dictionary<LigneFabrication, string> origineCommentaires = [];
+
+    public static string Commentaire(LigneFabrication l) => (l.Commentaire ?? "").TrimEnd();
+    public string CommentaireOrigine(LigneFabrication l) => origineCommentaires.GetValueOrDefault(l) ?? "";
+    public bool CommentaireModifie(LigneFabrication l) => origineCommentaires.TryGetValue(l, out var o) && o != Commentaire(l);
+
+    public void SaisirCommentaire(LigneFabrication l, string commentaire)
+    {
+        var c = commentaire.Trim();
+        l.Commentaire = c.Length > LongueurCommentaire ? c[..LongueurCommentaire] : c;
+    }
+
     public int NombreModifications =>
         (QuantiteModifiee ? 1 : 0) + ModificationsLivraison + EtatEntete.De(Devis).Differences(origineEnteteDevis)
         + origineElements.Count(x => x.Value != EtatElement.De(x.Key))
         + boitesSaisies.Count
+        + origineCommentaires.Count(x => x.Value != Commentaire(x.Key))   // recette du 13/11 : commentaire des lignes (DDCOMF)
         + origineReponses.Sum(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Count())
         + EtatRecap.De(Devis).Differences(origineRecap)
         + origineStructures.Keys.Sum(RubriquesModifiees)
@@ -1531,7 +1547,7 @@ internal sealed class SessionSaisieDevis
         sources[c] = sources.TryGetValue(e, out var source) ? source : e.Id;
         if (colonnesVierges.TryGetValue(e, out var colonnes)) colonnesVierges[c] = new(colonnes, StringComparer.OrdinalIgnoreCase);   // lot S5a
         origineElements[c] = EtatElement.De(c);
-        foreach (var l in MoteurDevis.Lignes(c)) origineLignes[l] = EtatLigne.De(l);
+        foreach (var l in MoteurDevis.Lignes(c)) { origineLignes[l] = EtatLigne.De(l); origineCommentaires[l] = Commentaire(l); }
         foreach (var r in c.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
         foreach (var (ls, lc) in MoteurDevis.Lignes(e).Zip(MoteurDevis.Lignes(c)))
             foreach (var b in "NTCQD")
@@ -1652,11 +1668,12 @@ internal sealed class SessionSaisieDevis
         Origine = Resultat;
         origineElements.Clear();
         origineLignes.Clear();
+        origineCommentaires.Clear();
         origineReponses.Clear();
         foreach (var e in MoteurDevis.TousLesElements(Devis))
         {
             origineElements[e] = EtatElement.De(e);
-            foreach (var li in MoteurDevis.Lignes(e)) origineLignes[li] = EtatLigne.De(li);
+            foreach (var li in MoteurDevis.Lignes(e)) { origineLignes[li] = EtatLigne.De(li); origineCommentaires[li] = Commentaire(li); }
             foreach (var r in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
         }
         origineOrdre.Clear();
@@ -1688,7 +1705,7 @@ internal sealed class SessionSaisieDevis
         origineStructures.Remove(c);
         origineDesignations.Remove(c);
         origineTextes.Remove(c);
-        foreach (var l in origineLignes.Keys.Where(x => x.Element == c).ToList()) origineLignes.Remove(l);
+        foreach (var l in origineLignes.Keys.Where(x => x.Element == c).ToList()) { origineLignes.Remove(l); origineCommentaires.Remove(l); }
         foreach (var r in origineReponses.Keys.Where(x => x.etape?.element == c).ToList()) origineReponses.Remove(r);
         boitesSaisies.RemoveWhere(x => x.Ligne.Element == c);
     }

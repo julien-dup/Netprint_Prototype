@@ -1105,6 +1105,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .reponse-rubrique input { width: 80px; text-align: right; }
 .reponse-rubrique input.reponse-matiere, .champ-saisie input.reponse-matiere { width: 240px; text-align: left; }
 .tableau-fabrication input.saisie-boite { width: 80px; text-align: right; }
+.tableau-fabrication input.commentaire-ligne { width: 13ch; }
 .tableau-fabrication td.boite-inutile { color: var(--texte-3); text-align: center; }
 .tableau-fabrication td.boite-reponse { color: var(--accent-fonce); font-style: italic; }
 .tableau-fabrication tr.ligne-inactive td { color: var(--texte-3); }

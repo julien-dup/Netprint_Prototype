@@ -330,12 +330,13 @@
                             <th class="nombre" title="Cadence">Cadence</th><th class="nombre" title="Quantité">Quantité</th>
                             <th class="nombre" title="Diviseur">Diviseur</th>
                             <th class="nombre">Base</th><th class="nombre">Résultat</th><th class="nombre">Valeur</th>
+                            <th title="Commentaire de la ligne (10 caractères)">Commentaire</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (e.LignesImpression.Count > 0)
                         {
-                            <tr class="ligne-groupe"><td colspan="12">Impression</td></tr>
+                            <tr class="ligne-groupe"><td colspan="13">Impression</td></tr>
                             @foreach (var l in e.LignesImpression)
                             {
                                 @LigneFab(l, null)
@@ -346,7 +347,7 @@
                             @foreach (var rubc in etape.RubriquesChoisies)
                             {
                                 <tr class="ligne-groupe">
-                                    <td colspan="12">
+                                    <td colspan="13">
                                         <span class="titre-rubrique">@(rubc.rubrique is null ? "Lignes hors rubrique" : $"{rubc.rubrique.Id} {rubc.rubrique.Nom}")</span>
                                         <span class="aide">étape @etape.Etape</span>
                                         @foreach (var (question, i) in Questions(rubc))
@@ -1048,6 +1049,11 @@
             <td class="nombre">@(res?.Base.ToString("N3"))</td>
             <td class="nombre">@(res?.Resultat.ToString("N3"))</td>
             <td class="nombre">@(res?.Valeur.ToString("N2"))</td>
+            @{ var commentaireModifie = s.CommentaireModifie(l); }
+            <td class="@(commentaireModifie ? "modifie" : "")" title="@(commentaireModifie ? $"Commentaire d'origine : {s.CommentaireOrigine(l)}" : null)">
+                <input class="commentaire-ligne" maxlength="@SessionSaisieDevis.LongueurCommentaire" value="@SessionSaisieDevis.Commentaire(l)"
+                       @onchange="ev => s.SaisirCommentaire(l, ev.Value as string ?? string.Empty)" />
+            </td>
         </tr>
     };
 
