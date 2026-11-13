@@ -255,14 +255,14 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). David
 
 | Prio | Sujet | Notes |
 |---|---|---|
-| 🟠 | Sorte et sous-sorte du papier : saisie possible | Les clients en ont des centaines : liste avec saisie et filtre au lieu d'une liste déroulante |
-| 🟠 | Rubrique à réponse F4 (ex. 1109 FILM DORURE « TYPE DE FILM (F4) ») | Pas de vraie zone de saisie ni de recherche : la réponse obligatoire ne peut pas être donnée |
+| ✅ | ~~Sorte et sous-sorte du papier : saisie possible~~ | Fait le 13/11 : zone de saisie avec liste filtrée (code, « code · nom » ou mots du nom) ; saisie inconnue ou ambiguë refusée avec un message |
+| ✅ | ~~Rubrique à réponse F4 (ex. 1109 FILM DORURE « TYPE DE FILM (F4) »)~~ | Fait le 13/11 : la réponse d'une question à code de recherche se choisit dans les matières actives de ce code (« code · nom », saisie par code ou par le nom), dans le questionnaire et dans la grille |
 | 🟠 | Recherches manquantes dans l'en-tête | Interlocuteur : recherche dans les contacts du client ; n° d'étude : recherche |
-| 🟠 | Fabrication : rappeler le calcul de l'élément | En tête de chaque élément : résultats du panneau « Calcul » de l'onglet Éléments (tours, métrage, poids, valeur du papier), plus la gâche fixe |
-| 🟠 | Fabrication : grille lisible | Par défaut, grille en lecture sans les lignes de réponses des rubriques ; un interrupteur passe en saisie (« si le devis est bien paramétré, ils ne font pas de grosses modifications ») ; tenir dans un écran sans ascenseur horizontal |
-| 🟠 | Fabrication : commentaire sur chaque ligne | Possible dans DEV100, très utilisé pour les coffrets (GRA, CFP, STY, DPS) : zone D60002.DDCOMF |
+| ✅ | ~~Fabrication : rappeler le calcul de l'élément~~ | Fait le 13/11 : tours, mille plus, métrage, poids et valeur du papier, gâche fixe et variable en tête de l'élément |
+| ✅ | ~~Fabrication : grille lisible~~ | Fait le 13/11 : grille en lecture par défaut (sans les réponses des rubriques), interrupteur « Modifier les lignes » pour la saisie ; sans zones de saisie, la grille est plus étroite |
+| ✅ | ~~Fabrication : commentaire sur chaque ligne~~ | Fait le 13/11 : colonne « Commentaire » (D60002.DDCOMF, 10 caractères), réécrite seulement si elle change |
 | ✅ | ~~Création : numéro provisoire~~ | Fait le 13/11 : n° lu dans le compteur AA00082 (TNUM + 1, n° déjà pris sautés) sans le réserver, suivi de « provisoire » en couleur (création, copie, renouvellement) ; un autre poste peut le prendre avant l'enregistrement, le n° définitif est attribué à ce moment-là |
-| ⚪ | Récap : cahier des charges du client | DEV100 l'affiche au passage à l'écran récap : l'afficher directement dans le récap (lecture seule) |
+| ✅ | ~~Récap : cahier des charges du client~~ | Fait le 13/11, comme A550R : chapitres CLICCE du client affichés au devis (CCADEV, sinon TCADEV du chapitre CCCHAP ; un indicateur à blanc fait aussi afficher, comme A550R), lignes CLICCD ; lu à la première ouverture du récap. Vérifié sur YQUEM (société 22, 411022 81052) |
 
 **Gros chantiers**
 

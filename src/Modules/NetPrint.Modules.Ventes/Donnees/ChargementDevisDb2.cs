@@ -1044,6 +1044,41 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return marges;
     }
 
+    // Recette du 13/11 : cahier des charges du client (A550R) : chapitres CLICCE, titre CCCHAP, lignes CLICCD non vides
+    public List<ChapitreCahierDesCharges> LireCahierDesCharges(int societe, int general, int client)
+    {
+        var chapitres = new List<ChapitreCahierDesCharges>();
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        var entetes = new List<(string Code, string Titre)>();
+        using (var read = Lire(cnx, $"""
+            SELECT e.CCACOD, COALESCE(c.TCCLIB, ''),
+                   e.CCADEV, COALESCE(c.TCADEV, ''), e.CCADOS, COALESCE(c.TCADOS, ''), e.CCABL, COALESCE(c.TCABL, ''),
+                   e.CCAFAC, COALESCE(c.TCAFAC, ''), e.CCAAU4, COALESCE(c.TCAAU4, '')
+            FROM {Bib}.CLICCE e LEFT JOIN {Bib}.CCCHAP c ON c.RSOC = e.RSOC AND c.TCCHAP = e.CCACOD
+            WHERE e.RSOC = ? AND e.RGEN = ? AND e.RCLI = ?
+            ORDER BY e.CCACOD
+            """, societe, general, client))
+        {
+            while (read.Read())
+            {
+                string I(int i) => CahierDesCharges.Indicateur(read.GetString(i), read.GetString(i + 1));
+                if (CahierDesCharges.Affiche(I(2), I(4), I(6), I(8), I(10)))
+                    entetes.Add((read.GetString(0), read.GetString(1).Trim()));
+            }
+        }
+        foreach (var (code, titre) in entetes)
+        {
+            var lignes = new List<string>();
+            using var read = Lire(cnx, $"""
+                SELECT CCLIB FROM {Bib}.CLICCD WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND CCACOD = ? AND CCLIB <> ' ' ORDER BY CCNLIG
+                """, societe, general, client, code);
+            while (read.Read()) lignes.Add(read.GetString(0).TrimEnd());
+            if (lignes.Count > 0) chapitres.Add(new(code.Trim(), titre == "" ? code.Trim() : titre, lignes));
+        }
+        return chapitres;
+    }
+
     // Désignations des articles SPF010 (contrôle Spctl19 des frais annexes), lot S3c-3
     public Dictionary<string, string> LireArticles(int societe, IEnumerable<string> codes)
     {

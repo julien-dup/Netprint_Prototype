@@ -622,6 +622,14 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
         return Articles(criteres);
     }
 
+    public IReadOnlyList<ChapitreCahierDesCharges> Cahier { get; set; } = [];
+    public async Task<IReadOnlyList<ChapitreCahierDesCharges>> CahierDesChargesAsync(SessionSaisieDevis s)
+    {
+        Appels.Add("CahierDesCharges");
+        await Task.Yield();
+        return Cahier;
+    }
+
     public int? NumeroProvisoire { get; set; }
     public async Task<int?> NumeroProvisoireAsync(SessionSaisieDevis s)
     {

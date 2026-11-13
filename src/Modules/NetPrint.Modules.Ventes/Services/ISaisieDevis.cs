@@ -29,6 +29,8 @@ internal interface ISaisieDevis
     Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes);
     // N° que prendrait le devis créé maintenant, lu sans le réserver (null : compteur illisible) ; création, copie, renouvellement
     Task<int?> NumeroProvisoireAsync(SessionSaisieDevis s);
+    // Cahier des charges du client du devis (A550R), lu à l'ouverture du récap ; vide pour un prospect ou un devis type
+    Task<IReadOnlyList<ChapitreCahierDesCharges>> CahierDesChargesAsync(SessionSaisieDevis s);
     // Désignation d'un article des frais (même lecture que la validation) ; null si le code n'existe pas
     Task<string?> DesignationArticleAsync(SessionSaisieDevis s, string code);
 

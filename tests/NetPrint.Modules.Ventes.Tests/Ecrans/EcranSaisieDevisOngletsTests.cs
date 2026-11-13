@@ -355,6 +355,28 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
     // ---------- Récap ----------
 
+    // Recette du 13/11 : cahier des charges du client affiché dans le récap, lu une seule fois
+    [Fact]
+    public void Recap_cahier_des_charges_du_client()
+    {
+        saisie.Cahier = [new ChapitreCahierDesCharges("DEV", "Devis-Commande", ["ARC à envoyer au donneur d'ordre."]),
+                         new ChapitreCahierDesCharges("CON", "Conditionnement Adhésif", ["NE JAMAIS DÉPASSER 0260MM", "X 1000 EN 1.5L"])];
+        var page = Page("Récap");
+
+        page.WaitForAssertion(() => Assert.Equal(["Devis-Commande", "Conditionnement Adhésif"], page.FindAll(".cahier-des-charges h4").Select(h => h.TextContent)));
+        Assert.Equal("NE JAMAIS DÉPASSER 0260MM\nX 1000 EN 1.5L", page.FindAll(".cahier-des-charges pre")[1].TextContent);
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("En-tête", StringComparison.Ordinal)));
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("Récap", StringComparison.Ordinal)));
+        Assert.Single(saisie.Appels, a => a == "CahierDesCharges");
+    }
+
+    [Theory]
+    [InlineData("O", "N", "N", "N", "N", true)]
+    [InlineData("N", "N", "N", "N", "N", false)]
+    [InlineData("N", "", "N", "N", "N", true)]     // indicateur à blanc : affiché, comme A550R
+    public void Recap_cahier_chapitre_affiche_comme_A550R(string devis, string dossier, string bl, string facture, string recap, bool affiche) =>
+        Assert.Equal(affiche, CahierDesCharges.Affiche(devis, dossier, bl, facture, recap));
+
     [Fact]
     public void Recap_pv_remis_par_unite_et_par_total()
     {

@@ -1106,6 +1106,10 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .reponse-rubrique input.reponse-matiere, .champ-saisie input.reponse-matiere { width: 240px; text-align: left; }
 .tableau-fabrication input.saisie-boite { width: 80px; text-align: right; }
 .tableau-fabrication input.commentaire-ligne { width: 13ch; }
+.cahier-des-charges { padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); flex-shrink: 0; }
+.cahier-des-charges summary { cursor: pointer; font-weight: 600; }
+.cahier-des-charges .titre-chapitre { margin: 8px 0 2px; padding: 2px 8px; background: var(--accent-clair); color: var(--accent-fonce); border-radius: var(--rayon); font-size: 13px; }
+.cahier-des-charges .lignes-chapitre { margin: 0; padding: 0 8px; font: 12.5px ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 .rappel-element { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 0 0 8px; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: var(--rayon); font-size: 12.5px; }
 .rappel-element dt { color: var(--texte-2); }
 .rappel-element dd { margin: 0 14px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }

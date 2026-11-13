@@ -287,6 +287,13 @@ internal sealed class SaisieDevisService(
         return s.AppliquerFrais(lignes, designations);
     }
 
+    public async Task<IReadOnlyList<ChapitreCahierDesCharges>> CahierDesChargesAsync(SessionSaisieDevis s)
+    {
+        var (general, client) = s.CompteClientDevis;
+        if (client == 0) return [];
+        return await Task.Run(() => chargement.LireCahierDesCharges(s.Societe, general, client));
+    }
+
     public Task<int?> NumeroProvisoireAsync(SessionSaisieDevis s) => creation.NumeroProvisoireAsync(s.Societe, s.TypeCoutCible);
 
     // Recette du 13/11 : désignation affichée dès la saisie du code (lecture exacte, comme la validation)
