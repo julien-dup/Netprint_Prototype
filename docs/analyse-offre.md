@@ -1,0 +1,135 @@
+# Offre de prix : intégration au module Devis (analyse, 13/11/2026)
+
+*Sans code. Sources : projet WinDev `C:\Mes Projets\Offre` (FEN_Offre et 10 fenêtres, modifié le 08/07/2026) et les
+fiches de rétro-doc `Outils\retrodoc-saas\module-devis-ventes\fiches\Offre.md`, `Envoioffres.md`, `fiches\MAJOFFRE.md`,
+`glossaire-lotDV-A.md` (analyse du 29/10, réponses de David).*
+
+## 1. Ce que fait Offre.exe
+
+La **lettre d'offre de prix** qui accompagne un devis : une par devis + version + **langue** (table `OFFRE`), valable
+pour toutes les hypothèses (quantités). Document **RTF en 4 chapitres** : entête, corps, prix, pied.
+
+| Étape | Aujourd'hui |
+|---|---|
+| Création | depuis les **canevas** (`CANOFFRE` : type de produit, catégorie, sous-catégorie, chapitre, langue ; corps en brochure ou liasse, prix horizontal ou vertical ; repli sous-catégorie → catégorie → type à blanc), ou par **copie** de l'offre d'un autre devis (corps seul ou globalité) |
+| Remplissage | **125 mots-clés** `<$XXXX>` (devis, client, représentant, fabricant, formats, textes techniques, conditions de règlement, livraison, prix, frais…) et 3 blocs répétés : `<DETAIL>` (éléments), `<DETAILPRIX>` (hypothèses), `<DETAILFRAIS>` (frais annexes) |
+| Retouche | texte libre dans un contrôle RTF, textes types personnels (fichiers du poste) ou communs (`OFRTXT`), sauts de page, retraits, rechargement d'un chapitre |
+| Prix | FEN_Prix : PV, unité, PV mini / conseillé, date de prix par hypothèse, frais annexes (D5000F, D50005) |
+| Sortie | aperçu, impression avec ou sans logo (par enseigne), PDF, e-mail Outlook (contact du devis + PJ société AA000Y.PGPDFO) |
+| Envoi groupé | Envoioffres : offres d'un tiers sur une période, PDF régénérés par `Offre.exe … I`, un e-mail Outlook (contacts PRT051F `CNOFFRE` / `CNOFFRED`) |
+| Paramétrage | FEN_Canevas (canevas par chapitre et langue), FEN_TexteType, marges, valeurs par défaut |
+
+Anomalies relevées (fiche Offre) : verrou PRTLCK sans expiration, lecture sans filtre de langue, FEN_Prix sans filtre
+`RCOUT`, `INSERT` positionnel dans D50005, SQL concaténé, fichiers temporaires partagés (IFS `/home/Temp/TexteType.rtf`,
+répertoire de l'exe), pas de transaction prix + frais.
+
+## 2. Ce que le prototype a déjà
+
+- **Liste des devis** : badge « Offre » (comptage `OFFRE`), menu contextuel avec « 📄 Saisie de l'offre » et
+  « 👁 Aperçu de l'offre » grisés (« Prochaine étape »).
+- **Saisie du devis** : PV remis, unité, date de prix par hypothèse, PV mini / conseillé, frais annexes avec recherche
+  SPF010 (lots S3b, S5e) : **FEN_Prix est déjà couvert**, avec le filtre `RCOUT` correct et une transaction.
+- **Clients** : contacts avec leurs rôles de destinataire, dont « Offre » (`CNOFFRE` / `CNOFFRED`).
+- **Messagerie (Noyau)** : SMTP de la société, brouillon .eml, garde-fou `Messagerie:Mode`, journal ENV100 (ARC, BL,
+  factures) : un type « OFR » suffit.
+- **Éditions PDF (QuestPDF)** : ARC, BL, factures, récapitulatif du devis, logo et en-tête société.
+- **Moteur de devis** : toutes les données des mots-clés (formats, format ouvert par type de pli, couleurs, prix…).
+
+## 3. Où l'offre se branche
+
+```mermaid
+flowchart LR
+    L[Liste des devis] -->|menu : Offre| O
+    F[Fiche devis] -->|onglet / bouton Offre| O
+    S[Saisie du devis] -->|prix, unité, frais annexes| F
+    O[Offre d'une version<br/>/ventes/devis/n/v/offre] -->|Générer| G[Canevas + mots-clés]
+    O -->|Copier| C[Offre d'un autre devis]
+    O -->|PDF| P[Document QuestPDF]
+    O -->|Envoyer| E[Messagerie + ENV100 « OFR »]
+    LO[Liste des offres d'un client<br/>ex-Envoioffres] --> E
+    PC[Paramétrage : canevas, textes types] --> G
+```
+
+- L'offre est une **page de la version du devis** (`/ventes/devis/{n}/{v}/offre?langue=`), ouverte depuis la liste et
+  la fiche ; « Modifier les prix » renvoie à la saisie du devis (FEN_Prix n'est pas recopiée).
+- Envoioffres devient une **action d'envoi** (liste des offres d'un client ou prospect sur une période, cases à cocher,
+  un message), sur le modèle de l'envoi des factures.
+- Le paramétrage (canevas, textes types communs) va dans un écran de paramétrage du module Ventes.
+
+## 4. La vraie décision : le format du texte
+
+Tout Offre.exe repose sur le RTF : stockage (CLOB RTF dans `OFFRE`, `CANOFFRE`, `OFRTXT`), génération (recherche et
+remplacement de balises dans le contrôle RichEdit, blocs répétés par copier-coller RTF, colonnes du prix par
+tabulations) et impression (état WinDev). Un navigateur ne sait ni éditer ni imprimer du RTF.
+
+| | A. Garder le RTF (cohabitation) | B. Nouveau format (offre structurée) |
+|---|---|---|
+| Principe | `OFFRE` / `CANOFFRE` restent la référence ; RTF converti en HTML pour l'affichage et l'édition, reconverti en RTF à l'enregistrement | modèles et offres en blocs (paragraphes, tableau des prix, listes) avec mise en forme simple ; nouvelles tables ; anciennes offres et canevas importés une fois |
+| Offre.exe, Envoioffres, ConsultationDevis WinDev | continuent de voir et d'imprimer les offres faites dans le SaaS | ne voient pas les offres faites dans le SaaS : bascule **par société** |
+| Mise en forme | limitée à ce que la conversion aller-retour garde (gras, italique, souligné, taille, alignement, retraits, tabulations) ; risque de dégrader des offres complexes | maîtrisée de bout en bout ; tableau des prix et détail des éléments en vrais tableaux |
+| PDF | rendu du HTML converti vers QuestPDF (sous-ensemble) | QuestPDF direct, comme l'ARC et les factures |
+| Effort | conversion RTF ↔ HTML (bibliothèque RtfPipe pour la lecture, écriture RTF maison), cas limites | moteur de modèle + import des canevas existants (RTF → blocs), plus simple ensuite |
+| Fin de vie | il faudra quand même passer à B à la fin de la cohabitation | définitif |
+
+Le moteur de génération (canevas, repli, 125 mots-clés, blocs répétés, présentations brochure / liasse et prix
+horizontal / vertical, logo par enseigne, langue du client) est le même dans les deux cas : seul le format du texte
+change.
+
+## 4 bis. Décision de Julien (13/11) : nouveau format **DOCX**, avec un script de conversion
+
+Langues : français (` `) et anglais (`1`), comme aujourd'hui.
+
+Conséquences :
+- **Modèles (canevas)** : un fichier .docx par chapitre (entête, corps, prix, pied), par type de produit / catégorie /
+  sous-catégorie / langue et présentation, avec les mêmes mots-clés `<$XXXX>` et les mêmes blocs répétés. Le repli
+  sous-catégorie → catégorie → type à blanc est gardé.
+- **Génération** : assemblage des 4 chapitres en un seul .docx, remplacement des mots-clés et duplication des blocs
+  avec le SDK Open XML (déjà présent dans la solution par ClosedXML). Piège connu : Word coupe parfois un mot-clé en
+  plusieurs « runs » ; les paragraphes sont normalisés avant le remplacement. Les blocs `<DETAILPRIX>` deviennent des
+  lignes de tableau Word plutôt que des tabulations.
+- **Script de conversion** (une fois par société, à la bascule) : CANOFFRE, OFRTXT et OFFRE (RTF) → .docx. Word sur un
+  poste Windows (PowerShell, fidélité maximale) ou LibreOffice sans interface (`soffice --convert-to docx`, utilisable
+  sur un serveur). Contrôle après conversion : mots-clés intacts, nombre de canevas et d'offres.
+- **Édition** : le .docx s'édite dans Word, pas dans le navigateur (voir questions).
+- **PDF** : QuestPDF ne lit pas le .docx ; il faut un convertisseur DOCX → PDF côté serveur (LibreOffice sans interface,
+  gratuit, ou une bibliothèque .NET payante).
+- **Stockage** : nouvelles tables (offre, modèles, textes types) avec le fichier .docx ; Offre.exe ne voit plus les
+  offres faites dans le SaaS, d'où une bascule par société.
+
+### Choix complémentaires de Julien (13/11)
+
+| Sujet | Choix |
+|---|---|
+| Édition | **Dans Word, télécharger / déposer** : « Modifier dans Word » télécharge le .docx ; le dépôt de la version retouchée est refusé si l'offre a changé entre-temps (empreinte), ce qui remplace le verrou PRTLCK |
+| PDF | **LibreOffice sans interface** sur le serveur (poste de développement, VM de recette, puis SaaS) |
+| Stockage | **Nouvelles tables DB2** dans la bibliothèque des données (NP11F), à créer par script SQL : offre (société, devis, version, langue, fichier .docx, empreinte, dates, profil), modèles (type de produit, catégorie, sous-catégorie, chapitre, langue, présentation, fichier), textes types communs |
+
+**Principe (Julien, 13/11) : coller au plus près du fonctionnement standard d'Offre.exe.** Les textes types personnels
+sont récupérés. Ils ne sont pas rangés par utilisateur : Offre.exe les lit dans `<répertoire de Offre.exe>\TexteType\Offre\*.rtf`
+(`fRepExe()`), donc ils sont propres à **une installation** d'Offre.exe (un poste si l'exe est local, tous les
+utilisateurs d'un partage si l'exe est sur le réseau). La conversion les rattache à cette installation.
+Offre.exe est installé **sur chaque poste** (Julien, 13/11) : chaque dossier ramassé est converti en textes
+personnels (OFR220.OTPROF) du profil de l'utilisateur habituel du poste, indiqué à la conversion.
+
+## 5. Découpage proposé
+
+| Lot | Contenu | Remplace |
+|---|---|---|
+| O0 | **Script de conversion** RTF → DOCX (canevas, textes types communs, offres) et tables cibles | MAJOFFRE (obsolète) |
+| O1 | **Aperçu PDF d'une offre** (DOCX → PDF, langue choisie, logo par enseigne) ; menu « Aperçu de l'offre » actif | aperçu de ConsultationDevis, `Offre.exe … V` |
+| O2 | **Moteur de génération** : canevas avec repli, mots-clés, blocs répétés, présentations ; tests sur des offres réelles (comparaison au texte généré par Offre.exe) | DecodeOffre, Chargement*, Presentation* |
+| O3 | **Saisie de l'offre** : création (canevas ou copie corps / globalité), langue, éditeur par chapitre, rechargement d'un chapitre, textes types communs, enregistrement, verrou avec expiration ou contrôle optimiste | FEN_Offre, FEN_CopierOffre, FEN_TexteType |
+| O4 | **Envoi** : unitaire depuis l'offre et groupé par tiers (contacts `CNOFFRE` / `CNOFFRED`, PJ société PGPDFO, journal ENV100 « OFR ») | ApercuNew (e-mail), Envoioffres |
+| O5 | **Paramétrage** : canevas par chapitre / langue / présentation avec aperçu, textes types communs | FEN_Canevas, FEN_Apercu, FEN_TexteType (communs) |
+
+O1 donne vite un résultat visible (les offres existantes s'affichent dans le prototype). O2 est le cœur et conditionne
+O3 à O5.
+
+## 6. Questions
+
+1. **Format** : A (RTF, cohabitation avec Offre.exe) ou B (nouveau format, bascule par société) ?
+2. **Langues** : seulement ` ` français et `1` anglais ?
+3. **Textes types personnels** (fichiers RTF sur chaque poste) : les reprendre en base par utilisateur, ou ne garder que
+   les communs ?
+4. **Envoioffres** : exclure les devis passés en commande ? Joindre la PJ société (CGV ?) à l'envoi groupé ?
+5. Points ouverts de la fiche : AA0001 ou AA0001F pour le format ouvert (brochure / liasse) ; DEFATL `T`/`2` et `L`/`1`.
