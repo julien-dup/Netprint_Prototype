@@ -1106,6 +1106,9 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .reponse-rubrique input.reponse-matiere, .champ-saisie input.reponse-matiere { width: 240px; text-align: left; }
 .tableau-fabrication input.saisie-boite { width: 80px; text-align: right; }
 .tableau-fabrication input.commentaire-ligne { width: 13ch; }
+.rappel-element { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 0 0 8px; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: var(--rayon); font-size: 12.5px; }
+.rappel-element dt { color: var(--texte-2); }
+.rappel-element dd { margin: 0 14px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tableau-fabrication td.boite-inutile { color: var(--texte-3); text-align: center; }
 .tableau-fabrication td.boite-reponse { color: var(--accent-fonce); font-style: italic; }
 .tableau-fabrication tr.ligne-inactive td { color: var(--texte-3); }

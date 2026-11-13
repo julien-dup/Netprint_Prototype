@@ -76,12 +76,14 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
 
     // ---------- Aides ----------
 
-    private IRenderedComponent<PageSaisieDevis> Page(string onglet)
+    private IRenderedComponent<PageSaisieDevis> Page(string onglet, bool saisieLignes = true)
     {
         var page = Render<PageSaisieDevis>(p => p
             .Add(x => x.Numero, Cle.Numero).Add(x => x.Version, Cle.Version).Add(x => x.Hypothese, Cle.Hypothese).Add(x => x.TypeCout, Cle.TypeCout));
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".chargement")));
         Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith(onglet, StringComparison.Ordinal)));
+        // Recette du 13/11 : grille en lecture par défaut ; ces tests saisissent : interrupteur « Modifier les lignes »
+        if (onglet == "Fabrication" && saisieLignes) Changer(page.Find(".barre-fabrication label.interrupteur input"), true);
         return page;
     }
 
@@ -163,6 +165,24 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     }
 
     // ---------- Lignes de fabrication ----------
+
+    // Recette du 13/11 : grille en lecture par défaut : ni saisie des boîtes ni réponses des rubriques ; rappel du calcul
+    [Fact]
+    public void Fabrication_en_lecture_par_defaut_avec_le_rappel_du_calcul()
+    {
+        var page = Page("Fabrication", saisieLignes: false);
+
+        Assert.Empty(page.FindAll("table.tableau-fabrication input"));
+        Assert.Empty(page.FindAll(".reponse-rubrique"));
+        Assert.Equal("1", Cellule(page, 0, N).TextContent.Trim());
+        var rappel = page.Find("dl.rappel-element").TextContent;
+        Assert.Contains("Gâche fixe", rappel);
+        Assert.Contains("Tours", rappel);
+
+        Changer(page.Find(".barre-fabrication label.interrupteur input"), true);
+        Assert.NotEmpty(page.FindAll("table.tableau-fabrication input.saisie-boite"));
+        Assert.NotEmpty(page.FindAll(".reponse-rubrique input"));
+    }
 
     // Recette du 13/11 : commentaire de chaque ligne (DDCOMF, 10 caractères) : saisi, signalé modifié, écrit à l'enregistrement
     [Fact]

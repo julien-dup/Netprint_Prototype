@@ -316,13 +316,38 @@
                 {
                     <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (50 lignes)">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
                 }
+                @* Recette du 13/11 : grille en lecture par défaut (un devis bien paramétré se modifie peu), saisie à la demande *@
+                <label class="interrupteur" title="Afficher les réponses des rubriques et modifier les boîtes et les commentaires des lignes">
+                    <input type="checkbox" checked="@saisieFabrication" @onchange="ev => saisieFabrication = ev.Value is true" /> Modifier les lignes
+                </label>
                 @if (s.RubriquesModifiees(e) > 0)
                 {
                     <span class="aide">@s.RubriquesModifiees(e) rubrique(s) ajoutée(s) ou retirée(s) : lignes de l'élément réécrites à l'enregistrement</span>
                 }
             </div>
+            @if (e.Id < 31)
+            {
+                @* Recette du 13/11 : rappel du calcul de l'élément (onglet Éléments) et de sa gâche *@
+                var qf = r.Quantites.GetValueOrDefault(e);
+                var pf = r.Papiers.GetValueOrDefault(e);
+                <dl class="rappel-element">
+                    @if (qf is not null)
+                    {
+                        <dt>Tours</dt><dd>@qf.Ntrh.ToString("N0") / @qf.Ntr.ToString("N0") avec gâche variable</dd>
+                        <dt>Mille plus</dt><dd>@qf.Ntrm.ToString("N0") tours</dd>
+                        <dt>Métrage</dt><dd>@qf.Nml.ToString("N0") / @qf.Nmla.ToString("N0") m</dd>
+                        <dt>Poids papier</dt><dd>@qf.Pdsp.ToString("N3") kg</dd>
+                    }
+                    @if (pf is not null)
+                    {
+                        <dt>Valeur du papier</dt><dd>@pf.ValeurAchetee.ToString("N2") €</dd>
+                    }
+                    <dt>Gâche fixe</dt><dd>@e.ToursGacheFixe.ToString("N0") tours</dd>
+                    <dt>Gâche variable</dt><dd>@(e.GacheVariable == 0 ? "celle du devis" : $"{e.GacheVariable:0.##} %")</dd>
+                </dl>
+            }
             <div class="zone-defilement">
-                <table class="grille grille-complement tableau-fabrication">
+                <table class="grille grille-complement tableau-fabrication @(saisieFabrication ? "en-saisie" : "en-lecture")">
                     <thead>
                         <tr>
                             <th>Type</th><th>Référence</th><th>Désignation</th><th>Règle</th>
@@ -350,7 +375,7 @@
                                     <td colspan="13">
                                         <span class="titre-rubrique">@(rubc.rubrique is null ? "Lignes hors rubrique" : $"{rubc.rubrique.Id} {rubc.rubrique.Nom}")</span>
                                         <span class="aide">étape @etape.Etape</span>
-                                        @foreach (var (question, i) in Questions(rubc))
+                                        @foreach (var (question, i) in saisieFabrication ? Questions(rubc) : [])
                                         {
                                             var origine = s.ReponseOrigine(rubc, i);
                                             var codeRecherche = RubriquesDevis.Questions(rubc.rubrique!)[i]?.codeRecherche;
@@ -388,7 +413,10 @@
                     </tbody>
                 </table>
             </div>
-            <p class="aide">Une boîte saisie à la main n'est plus remplacée par les tableaux ni par les précalculs ; remise à sa valeur d'origine, elle redevient calculée. Une boîte alimentée par une réponse se modifie par la réponse.</p>
+            @if (saisieFabrication)
+            {
+                <p class="aide">Une boîte saisie à la main n'est plus remplacée par les tableaux ni par les précalculs ; remise à sa valeur d'origine, elle redevient calculée. Une boîte alimentée par une réponse se modifie par la réponse.</p>
+            }
         }
         else if (onglet == "entete")
         {
@@ -911,6 +939,7 @@
     private CleDevis Cle => s is { Mode: ModeSaisie.Creation } ? s.Cle : new(Numero, Version, Hypothese, (TypeCout ?? "C").ToUpperInvariant());
 
     private SessionSaisieDevis? s;
+    private bool saisieFabrication;        // onglet Fabrication : grille en lecture, saisie par l'interrupteur (recette du 13/11)
     private int? numeroProvisoire;         // n° que prendrait le devis créé maintenant (non réservé), recette du 13/11
     private bool chargement = true;
     private string? erreur;
@@ -1051,8 +1080,15 @@
             <td class="nombre">@(res?.Valeur.ToString("N2"))</td>
             @{ var commentaireModifie = s.CommentaireModifie(l); }
             <td class="@(commentaireModifie ? "modifie" : "")" title="@(commentaireModifie ? $"Commentaire d'origine : {s.CommentaireOrigine(l)}" : null)">
-                <input class="commentaire-ligne" maxlength="@SessionSaisieDevis.LongueurCommentaire" value="@SessionSaisieDevis.Commentaire(l)"
-                       @onchange="ev => s.SaisirCommentaire(l, ev.Value as string ?? string.Empty)" />
+                @if (saisieFabrication)
+                {
+                    <input class="commentaire-ligne" maxlength="@SessionSaisieDevis.LongueurCommentaire" value="@SessionSaisieDevis.Commentaire(l)"
+                           @onchange="ev => s.SaisirCommentaire(l, ev.Value as string ?? string.Empty)" />
+                }
+                else
+                {
+                    @SessionSaisieDevis.Commentaire(l)
+                }
             </td>
         </tr>
     };
@@ -1072,8 +1108,15 @@
             var modifie = s!.BoiteModifiee(l, b);
             var origine = s.OrigineLigne(l)?.Boite(b);
             <td class="nombre @(modifie ? "modifie" : "")" title="@(modifie ? $"Valeur d'origine : {origine:0.###}{(s.BoiteSaisie(l, b) ? " (saisie)" : " (recalculée)")}" : null)">
-                <input class="saisie-boite" type="number" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                       @onchange="ev => s.SaisirBoite(l, b, Decimal(ev.Value))" />
+                @if (saisieFabrication)
+                {
+                    <input class="saisie-boite" type="number" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                           @onchange="ev => s.SaisirBoite(l, b, Decimal(ev.Value))" />
+                }
+                else
+                {
+                    @valeur.ToString("0.###")
+                }
             </td>
         }
     };
