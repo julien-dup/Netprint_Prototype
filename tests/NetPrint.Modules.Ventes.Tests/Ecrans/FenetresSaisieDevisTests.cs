@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Ecrans.Devis;
 using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Modules.Ventes.Moteur.Modele;
@@ -515,12 +516,14 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
     // ---------- Frais annexes (F18) ----------
 
     private IRenderedComponent<FenetreFraisAnnexes> FenetreFrais(IReadOnlyList<LigneFrais> lignes,
-        Func<CriteresArticleFrais, Task<List<ArticleFrais>>>? rechercher = null, Func<List<LigneFrais>, Task<string?>>? valider = null) =>
+        Func<CriteresArticleFrais, Task<List<ArticleFrais>>>? rechercher = null, Func<List<LigneFrais>, Task<string?>>? valider = null,
+        Func<string, Task<string?>>? designation = null) =>
         Render<FenetreFraisAnnexes>(p => p
             .Add(x => x.Lignes, lignes).Add(x => x.OnValider, valider ?? (_ => Task.FromResult<string?>(null)))
-            .Add(x => x.RechercherArticles, rechercher).Add(x => x.ClientGeneral, 411100).Add(x => x.ClientCompte, 376));
+            .Add(x => x.RechercherArticles, rechercher).Add(x => x.LireDesignation, designation)
+            .Add(x => x.ClientGeneral, 411100).Add(x => x.ClientCompte, 376));
 
-    private static IElement Ligne(IRenderedComponent<FenetreFraisAnnexes> f, int n) => f.FindAll("tbody")[0].QuerySelectorAll("tr")[n];
+    private static IElement Ligne(IRenderedComponent<FenetreFraisAnnexes> f, int n) => f.Find("table.grille-frais tbody").QuerySelectorAll("tr")[n];
 
     [Fact]
     public void Frais_prix_de_vente_calcule_et_saisie_validee()
@@ -529,7 +532,7 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         List<LigneFrais>? validees = null;
         var f = FenetreFrais(origine, valider: l => { validees = l; return Task.FromResult<string?>(null); });
 
-        Assert.Equal(10, f.FindAll("tbody")[0].QuerySelectorAll("tr").Length);   // 10 lignes, comme DEV100D9
+        Assert.Equal(10, f.Find("table.grille-frais tbody").QuerySelectorAll("tr").Length);   // 10 lignes, comme DEV100D9
         Changer(Ligne(f, 0).QuerySelectorAll("input[type=number]")[2], "15");
         Assert.Equal("23,00", Ligne(f, 0).QuerySelectorAll("td")[5].TextContent);   // 2 × 10 × 1,15
         Assert.Equal("23,00", f.Find("tfoot th.nombre").TextContent);
@@ -603,6 +606,74 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         Soumettre(f.Find("form.criteres-article"));
         Assert.Single(f.FindAll(".liste-articles tbody tr"));
         Assert.Empty(f.FindAll("p.erreur"));
+    }
+
+    // Recette du 13/11 : code saisi en majuscules, désignation de l'article reprise dès la saisie si la ligne n'en a pas
+    [Fact]
+    public void Frais_code_article_en_majuscules_et_designation_reprise()
+    {
+        var lus = new List<string>();
+        var f = FenetreFrais([new LigneFrais(), new LigneFrais { Designation = "Ma désignation" }], designation: code =>
+        {
+            lus.Add(code);
+            return Task.FromResult<string?>(code == "PAL01" ? "Palette Europe" : "Palette perdue");
+        });
+
+        Changer(Ligne(f, 0).QuerySelector("input.article")!, "pal01");
+        Assert.Equal(["PAL01"], lus);
+        Assert.Equal("PAL01", Ligne(f, 0).QuerySelector("input.article")!.GetAttribute("value"));
+        Assert.Equal("Palette Europe", Ligne(f, 0).QuerySelector("input.designation")!.GetAttribute("value"));
+
+        Changer(Ligne(f, 1).QuerySelector("input.article")!, "PAL010");
+        Assert.Equal("Ma désignation", Ligne(f, 1).QuerySelector("input.designation")!.GetAttribute("value"));   // saisie gardée
+        Assert.Empty(f.FindAll("p.erreur"));
+    }
+
+    // Code inconnu signalé sur sa ligne ; le message part quand la ligne est corrigée, pas quand une autre ligne change,
+    // et ne remplace pas le message de la validation
+    [Fact]
+    public void Frais_code_article_inconnu_signale_sur_sa_ligne()
+    {
+        var f = FenetreFrais([], valider: _ => Task.FromResult<string?>("Ligne 3 : quantité obligatoire"),
+            designation: code => Task.FromResult<string?>(code == "XYZ" ? null : "Palette"));
+
+        Clic(Bouton(f, "Valider"));
+        Changer(Ligne(f, 1).QuerySelector("input.article")!, "xyz");
+        Assert.Equal("⚠ Ligne 2 : article XYZ inconnu.", f.Find("p.erreur-article").TextContent.Trim());
+        Assert.Equal("", Ligne(f, 1).QuerySelector("input.designation")!.GetAttribute("value") ?? "");
+
+        Changer(Ligne(f, 4).QuerySelector("input.article")!, "PAL01");
+        Assert.Single(f.FindAll("p.erreur-article"));
+        Assert.Contains(f.FindAll("p.erreur"), p => p.TextContent.Contains("Ligne 3 : quantité obligatoire"));
+
+        Changer(Ligne(f, 1).QuerySelector("input.article")!, "PAL01");
+        Assert.Empty(f.FindAll("p.erreur-article"));
+    }
+
+    // La recherche s'ouvre au-dessus de la grille des frais
+    [Fact]
+    public void Frais_recherche_au_dessus_de_la_grille()
+    {
+        var f = FenetreFrais([], _ => Task.FromResult<List<ArticleFrais>>([]));
+
+        Clic(Ligne(f, 0).QuerySelector("button.bouton-icone")!);
+
+        var corps = f.Find(".corps-fenetre").Children.Select(x => x.TagName.ToLowerInvariant()).ToList();
+        Assert.True(corps.IndexOf("fieldset") < corps.IndexOf("table"));
+    }
+
+    // Recette du 13/11 : bandeau de la saisie d'un nouveau devis : mention « provisoire » ; sinon rien
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Bandeau_numero_provisoire(bool provisoire)
+    {
+        var entete = new EnteteComplement(new CleDevis(0, 0, 0, "C"), true, "411000 81052", "YQUEM", "C-ET ADH", "4 formats");
+        var b = Render<BandeauComplement>(p => p.Add(x => x.Entete, entete).Add(x => x.Libelle, provisoire ? "Nouveau devis" : null)
+            .Add(x => x.Provisoire, provisoire));
+
+        Assert.Equal(provisoire, b.FindAll(".badge-provisoire").Count == 1);
+        Assert.Contains("C-ET ADH", b.Markup);
     }
 
     // Le message de la validation reste quand on lance une recherche (deux messages distincts)

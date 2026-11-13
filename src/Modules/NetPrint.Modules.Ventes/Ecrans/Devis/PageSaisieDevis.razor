@@ -38,15 +38,15 @@
     {
         @if (s.Mode is not (ModeSaisie.Modifier or ModeSaisie.Reactualisation))
         {
-            <span class="badge-saisie" title="Rien n'est créé avant l'enregistrement (comme DEV100) ; Retour = rien n'est créé">✨ @TitreSaisie</span>
+            <span class="badge-saisie" title="Rien n'est créé avant l'enregistrement ; Retour = rien n'est créé">✨ @TitreSaisie</span>
         }
         else if (s.VerrouDetenu && s.Mode == ModeSaisie.Reactualisation)
         {
-            <span class="badge-saisie" title="Devis verrouillé pour vous (PRTLCK) ; prix des papiers codés et taux horaires du jour, enregistrés dans le devis lui-même">🔄 Réactualisation</span>
+            <span class="badge-saisie" title="Devis réservé pour vous ; prix des papiers codés et taux horaires du jour, enregistrés dans le devis lui-même">🔄 Réactualisation</span>
         }
         else if (s.VerrouDetenu)
         {
-            <span class="badge-saisie" title="Devis verrouillé pour vous (PRTLCK) jusqu'à l'enregistrement ou au retour">✏️ En saisie</span>
+            <span class="badge-saisie" title="Devis réservé pour vous jusqu'à l'enregistrement ou au retour">✏️ En saisie</span>
         }
         else
         {
@@ -54,7 +54,7 @@
         }
         <span class="aide">@(s.NombreModifications == 0 ? "Aucune modification" : $"{s.NombreModifications} modification(s)")</span>
         <span class="separateur-vertical"></span>
-        <label class="interrupteur" title="Taux horaires des opérations : ceux enregistrés dans le devis, ou ceux du paramétrage actuel (comme DEV100 lorsqu'il recalcule un devis)">
+        <label class="interrupteur" title="Taux horaires des opérations : ceux enregistrés dans le devis, ou ceux du paramétrage actuel">
             <input type="checkbox" checked="@s.TauxActuels" @onchange="e => s.ChangerTaux(e.Value is true)" /> Taux horaires actuels
         </label>
         <span class="espace"></span>
@@ -82,7 +82,9 @@
     {
         var r = s.Resultat;
         var o = s.Origine;
-        <BandeauComplement Entete="s.Entete" />
+        @* Recette du 13/11 : désignations saisies dans l'en-tête ; devis pas encore créé : n° provisoire *@
+        <BandeauComplement Entete="s.Entete with { Designation1 = s.Devis.Designation ?? string.Empty, Designation2 = s.Devis.Designation2 ?? string.Empty }"
+                           Libelle="@LibelleBandeau" Provisoire="@(!ModificationEnPlace && !s.EstEnregistre)" Remarque="@RemarqueBandeau" />
         @if (s.EnCommande || s.SansLivraison)
         {
             <p class="alerte-verrou" role="status">ℹ @s.RaisonNonEnregistrable.</p>
@@ -118,11 +120,11 @@
                 <span>Quantité</span>
                 <input type="number" min="1" step="1" value="@s.Devis.Quantite" @onchange="ev => s.ModifierQuantite(Entier(ev.Value))" />
             </label>
-            @Prix("PRA", r.Pra, o.Pra, s.Enregistre.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
-            @Prix("Frais généraux", r.Pied?.FraisGeneraux, o.Pied?.FraisGeneraux, s.Enregistre.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs")
-            @Prix("Prix de revient", r.Pied?.PrixRevient, o.Pied?.PrixRevient, s.Enregistre.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
-            @Prix($"PV mini / {UniteVente}", r.Pied?.PvMiniUv, o.Pied?.PvMiniUv, s.Enregistre.PvMini, "Prix de vente minimum par unité de vente")
-            @Prix($"PV conseillé / {UniteVente}", r.Pied?.PvConseilleUv, o.Pied?.PvConseilleUv, s.Enregistre.PvConseille, "Prix de vente conseillé par unité de vente")
+            @Prix("PRA", r.Pra, s.Enregistre.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
+            @Prix("Frais généraux", r.Pied?.FraisGeneraux, s.Enregistre.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs")
+            @Prix("Prix de revient", r.Pied?.PrixRevient, s.Enregistre.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
+            @Prix($"PV mini / {UniteVente}", r.Pied?.PvMiniUv, s.Enregistre.PvMini, "Prix de vente minimum par unité de vente")
+            @Prix($"PV conseillé / {UniteVente}", r.Pied?.PvConseilleUv, s.Enregistre.PvConseille, "Prix de vente conseillé par unité de vente")
         </div>
 
         <nav class="onglets" role="tablist">
@@ -153,10 +155,10 @@
                     <label class="@ClasseModifie(s.DesignationModifiee(ee))" title="@TitreDesignation(ee)">
                         Désignation <input maxlength="25" value="@ee.Designation" @onchange="ev => SaisirDesignation(ee, ev.Value)" />
                     </label>
-                    <button @onclick="AjouterElement" title="F6 de DEV100 : élément vierge (valeurs par défaut du type de produit), ajouté en fin de liste">＋ Ajouter un élément</button>
-                    <button @onclick="CopierElement" title="F8 de DEV100 : copie complète de l'élément, modifications comprises, ajoutée en fin de liste">⧉ Copier l'élément</button>
-                    <button @onclick="SupprimerElementAsync" disabled="@(s.Devis.Elements.Count <= 1)" title="Supprime l'élément et toutes ses lignes (option 3 de l'écran 4 de DEV100)">✕ Supprimer l'élément</button>
-                    <button class="@ClasseModifie(s.TexteModifie(ee))" @onclick="() => OuvrirTexte(ee)" title="Texte libre de l'élément (D60004, 50 lignes)">📝 Texte libre… (@LignesRemplies(ee.TexteLibre))</button>
+                    <button @onclick="AjouterElement" title="Élément vierge (valeurs par défaut du type de produit), ajouté en fin de liste">＋ Ajouter un élément</button>
+                    <button @onclick="CopierElement" title="Copie complète de l'élément, modifications comprises, ajoutée en fin de liste">⧉ Copier l'élément</button>
+                    <button @onclick="SupprimerElementAsync" disabled="@(s.Devis.Elements.Count <= 1)" title="Supprime l'élément et toutes ses lignes">✕ Supprimer l'élément</button>
+                    <button class="@ClasseModifie(s.TexteModifie(ee))" @onclick="() => OuvrirTexte(ee)" title="Texte libre de l'élément (50 lignes)">📝 Texte libre… (@LignesRemplies(ee.TexteLibre))</button>
                     @if (s.ElementsCopies + s.ElementsAjoutes + s.ElementsSupprimes > 0)
                     {
                         <span class="aide">@s.ElementsAjoutes ajout(s), @s.ElementsCopies copie(s), @s.ElementsSupprimes suppression(s) : éléments renumérotés de 1 à n à l'enregistrement</span>
@@ -308,10 +310,10 @@
         {
             var e = element;
             <div class="barre-fabrication">
-                <button @onclick="() => fenetreRubriques = e" title="Ajouter ou retirer des rubriques (tableau des rubriques de DEV100)">🧩 Rubriques…</button>
+                <button @onclick="() => fenetreRubriques = e" title="Ajouter ou retirer des rubriques">🧩 Rubriques…</button>
                 @if (e.Id >= 31)
                 {
-                    <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (D60004, 50 lignes), lot S3c-5">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
+                    <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (50 lignes)">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
                 }
                 @if (s.RubriquesModifiees(e) > 0)
                 {
@@ -323,7 +325,7 @@
                     <thead>
                         <tr>
                             <th>Type</th><th>Référence</th><th>Désignation</th><th>Règle</th>
-                            <th class="nombre" title="Nombre">N</th><th class="nombre" title="Temps unitaire (h)">Temps</th>
+                            <th class="nombre">Nombre</th><th class="nombre" title="Temps unitaire (h)">Temps</th>
                             <th class="nombre" title="Cadence">Cadence</th><th class="nombre" title="Quantité">Quantité</th>
                             <th class="nombre" title="Diviseur">Diviseur</th>
                             <th class="nombre">Base</th><th class="nombre">Résultat</th><th class="nombre">Valeur</th>
@@ -382,7 +384,7 @@
                 }
             </datalist>
             <div class="grille-saisie">
-                <fieldset>
+                <fieldset class="large">
                     <legend>Devis</legend>
                     @TexteEntete("Désignation", en.Designation1, oen.Designation1, 40, v => s.Devis.Designation = v)
                     @TexteEntete("Désignation (suite)", en.Designation2, oen.Designation2, 40, v => s.Devis.Designation2 = v)
@@ -397,7 +399,7 @@
                         <input type="number" min="0" step="1" value="@en.Etude" @key="cleEtude" @onchange="ev => ChangerEtudeAsync(Entier(ev.Value))" />
                     </label>
                 </fieldset>
-                <fieldset>
+                <fieldset class="large">
                     <legend>Client</legend>
                     @TexteEntete("Interlocuteur", en.Contact, oen.Contact, 39, v => s.Devis.ContactNom = v, "contacts-client")
                     @ChoixEntete("Adresse d'offre de prix", en.AdresseOffre.ToString(), oen.AdresseOffre.ToString(), AdressesOffre, AffecterAdresseOffre)
@@ -421,7 +423,7 @@
                         <dt>Type de produit</dt><dd>@tp?.Id @tp?.Designation</dd>
                         <dt>Chemin de façonnage</dt><dd>@s.Devis.CheminFaconnage</dd>
                     </dl>
-                    <p class="aide">Saisis à la création (écran 0 de DEV100, protégé en modification).</p>
+                    <p class="aide">Choisis à la création du devis, non modifiables ensuite.</p>
                 </fieldset>
                 <fieldset>
                     <legend>@Libelle(tp?.libelleFormatFini, "Format fini")</legend>
@@ -475,7 +477,7 @@
                     {
                         @ChoixEntete("Sens d'enroulement", en.SensEnroulement, oen.SensEnroulement, SensEnroulement, v => s.Devis.sensEnroulement = v)
                     }
-                    <label class="interrupteur" title="F19 de DEV100 : accepter un nombre d'éléments différent de celui de l'en-tête">
+                    <label class="interrupteur" title="Accepter un nombre d'éléments différent de celui de l'en-tête">
                         <input type="checkbox" checked="@s.ForcerElements" @onchange="ev => s.ChangerForcerElements(ev.Value is true)" />
                         Forcer le contrôle du nombre d'éléments (@s.Devis.Elements.Count saisi(s))
                     </label>
@@ -493,7 +495,7 @@
             }
             <div class="grille-saisie">
                 <fieldset>
-                    <legend>Hypothèses automatiques (F20 de DEV100)</legend>
+                    <legend>Hypothèses automatiques</legend>
                     <p class="aide">Créées après l'enregistrement, à partir de l'hypothèse enregistrée : une par quantité (n° = dernière hypothèse + 1, 9 au plus), PV remis à ressaisir.</p>
                     @for (var ih = 0; ih < RecapDevis.NombreHypothesesAuto; ih++)
                     {
@@ -509,7 +511,7 @@
                                    @onchange="ev => SaisirHypothese(s.GachesHypotheses, rangHypothese, ev.Value)" />
                         </label>
                     }
-                    <label class="interrupteur" title="cRecCad de DEV100 : cadences des lignes d'impression recalculées pour chaque quantité (gâche fixe gardée) ; sinon cadences de l'hypothèse enregistrée">
+                    <label class="interrupteur" title="Cadences des lignes d'impression recalculées pour chaque quantité (gâche fixe gardée) ; sinon cadences de l'hypothèse enregistrée">
                         <input type="checkbox" checked="@s.RecalculCadencesHypotheses" @onchange="ev => s.RecalculCadencesHypotheses = ev.Value is true" /> Avec recalcul des cadences
                     </label>
                 </fieldset>
@@ -523,7 +525,7 @@
                     }
                 </ul>
             }
-            <p class="aide">Comme DEV100 : le format fini, la gâche, les exemplaires au pli, les cahiers et liasses relancent le calcul ; un changement de représentant ou de commission recalcule le taux de commission du pied (coefficient du représentant). Copier ou supprimer un élément : onglet Éléments ; texte libre du devis et frais annexes : onglet Récap.</p>
+            <p class="aide">Le format fini, la gâche, les exemplaires au pli, les cahiers et liasses relancent le calcul ; un changement de représentant ou de commission recalcule le taux de commission du pied (coefficient du représentant). Copier ou supprimer un élément : onglet Éléments ; texte libre du devis et frais annexes : onglet Récap.</p>
         }
         else if (onglet == "recap")
         {
@@ -533,18 +535,18 @@
             var pvTotalRecap = s.PvRemisTotal;
             var erreursRecap = s.ErreursRecap;
             <div class="barre-fabrication">
-                <button class="@ClasseModifie(s.TexteModifie(null))" @onclick="() => OuvrirTexte(null)" title="F19 de DEV100 : texte libre du devis (D50004, 300 lignes)">📝 Texte libre du devis… (@LignesRemplies(s.Devis.TexteLibre))</button>
-                <button class="@ClasseModifie(s.FraisModifies)" @onclick="() => fenetreFrais = true" title="F18 de DEV100 : frais annexes (D50005), hors prix du devis">💶 Frais annexes… (@s.FraisAnnexes.Count)</button>
-                <button class="@ClasseModifie(s.CoefficientsModifies)" @onclick="() => fenetreCoefficients = true" title="F14 de DEV100 : coefficients prix de la version (D50009)">📐 Coefficients prix…</button>
-                <button class="@ClasseModifie(s.MargesModifiees)" @onclick="OuvrirMarges" title="F17 de DEV100 : coefficients de marge par poste (D50003) ; reporte le PV remis">📊 Marges par poste…</button>
+                <button class="@ClasseModifie(s.TexteModifie(null))" @onclick="() => OuvrirTexte(null)" title="Texte libre du devis (300 lignes)">📝 Texte libre du devis… (@LignesRemplies(s.Devis.TexteLibre))</button>
+                <button class="@ClasseModifie(s.FraisModifies)" @onclick="() => fenetreFrais = true" title="Frais annexes, hors prix du devis">💶 Frais annexes… (@s.FraisAnnexes.Count)</button>
+                <button class="@ClasseModifie(s.CoefficientsModifies)" @onclick="() => fenetreCoefficients = true" title="Coefficients prix de la version">📐 Coefficients prix…</button>
+                <button class="@ClasseModifie(s.MargesModifiees)" @onclick="OuvrirMarges" title="Coefficients de marge par poste ; reporte le PV remis">📊 Marges par poste…</button>
                 <span class="aide">Frais annexes : @FraisAnnexesDevis.Total(s.FraisAnnexes).ToString("N2") €, hors prix du devis</span>
             </div>
             <div class="grille-saisie">
-                <fieldset>
+                <fieldset class="large">
                     <legend>Pied du devis</legend>
                     <table class="grille grille-complement">
                         <thead>
-                            <tr><th></th><th class="nombre">Pour @s.Devis.Quantite.ToString("N0")</th><th class="nombre">Par @LibelleUnite</th><th class="nombre" title="Mille plus (VM de DEV100) : calculé et affiché seulement">Mille plus</th></tr>
+                            <tr><th></th><th class="nombre">Pour @s.Devis.Quantite.ToString("N0")</th><th class="nombre">Par @LibelleUnite</th><th class="nombre" title="Mille plus : calculé et affiché seulement">Mille plus</th></tr>
                         </thead>
                         <tbody>
                             @if (s.MethodePied == "B")
@@ -575,24 +577,24 @@
                             </tr>
                         </tbody>
                     </table>
-                    <p class="aide" title="F5COEF de DEV100 n'existe qu'en méthode B (PV remis / PRA total) ; ici : PV remis / prix de revient, non affiché à partir de 10">
+                    <p class="aide" title="PV remis / prix de revient">
                         Coefficient PV remis / prix de revient : <b>@(s.CoefficientVente == 0 ? "—" : s.CoefficientVente.ToString("0.000"))</b>
                     </p>
                 </fieldset>
-                <fieldset>
+                <fieldset class="large">
                     <legend>Prix remis</legend>
                     @ChoixEntete("Unité de vente", rc.Unite, orc.Unite, Unites, v => s.AffecterUnite(v))
                     <label class="champ-saisie @(rc.DatePrix != orc.DatePrix ? "modifie" : "")" title="@TitreTexte(rc.DatePrix != orc.DatePrix, DateSaisie(orc.DatePrix), AideDatePrix)">
                         <span>Prix remis le</span>
                         <input type="date" value="@DateSaisie(rc.DatePrix)" @onchange="ev => ChangerDatePrix(ev.Value)" />
                     </label>
-                    @NombreEntete($"PV remis par {LibelleUnite}", rc.PvRemis, orc.PvRemis, v => s.Devis.PVRemisEnUV = v, "F5PVR de DEV100 (DEPVR)")
+                    @NombreEntete($"PV remis par {LibelleUnite}", rc.PvRemis, orc.PvRemis, v => s.Devis.PVRemisEnUV = v, "PV remis par unité de vente")
                     <label class="champ-saisie" title="Saisie du total : le PV par unité de vente est recalculé (total × diviseur / quantité, arrondi au centime)">
                         <span>PV remis pour @s.Devis.Quantite.ToString("N0")</span>
                         <input type="number" min="0" step="any" value="@pvTotalRecap.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                @onchange="ev => s.SaisirPvRemisTotal(Decimal(ev.Value))" />
                     </label>
-                    @NombreEntete("PV remis mille plus", rc.PvRemisMillePlus, orc.PvRemisMillePlus, v => s.Devis.PVRemisMillePlus = v, "F5PVRM de DEV100 (DEPVRM) : saisi, ou reporté par les marges par poste (F17)")
+                    @NombreEntete("PV remis mille plus", rc.PvRemisMillePlus, orc.PvRemisMillePlus, v => s.Devis.PVRemisMillePlus = v, "Saisi, ou reporté par les marges par poste")
                     @TexteEntete("Observation prix", rc.Observation, orc.Observation, 40, v => s.Devis.ObservationPrix = v)
                 </fieldset>
             </div>
@@ -605,7 +607,7 @@
                     }
                 </ul>
             }
-            <p class="aide">Comme DEV100 (écran DEV10016, méthodes A et F) : le PV remis ne change pas le calcul ; l'unité de vente change le PV mini et le PV conseillé par unité. Date vide : date du jour à l'enregistrement si un PV remis est saisi ; sans PV remis, la date est effacée. Mille plus du pied (lot S5d) : calculé et affiché seulement (colonnes mille plus de D5000F non réécrites). Coefficients prix (F14) : écrits dans D50009 ; marges par poste (F17) : écrites dans D50003, reportent le PV remis. Non porté : méthode B.</p>
+            <p class="aide">Le PV remis ne change pas le calcul ; l'unité de vente change le PV mini et le PV conseillé par unité. Date vide : date du jour à l'enregistrement si un PV remis est saisi ; sans PV remis, la date est effacée. Mille plus : calculé et affiché seulement. Les marges par poste reportent le PV remis.</p>
         }
         else if (onglet == "livraison")
         {
@@ -615,7 +617,7 @@
             var port = r.Livraisons;
             var rp = s.ReferentielPort;
             <div class="grille-saisie">
-                <fieldset>
+                <fieldset class="large">
                     <legend>Conditions de livraison</legend>
                     <label class="champ-saisie @(etat.Enlevement != ol.Enlevement ? "modifie" : "")" title="Valeur d'origine : @ol.Enlevement">
                         <span>Enlèvement / à livrer</span>
@@ -669,7 +671,7 @@
                     }
                 </fieldset>
                 <fieldset class="resultats-element">
-                    <legend>Port (V(29) du pied)</legend>
+                    <legend>Port</legend>
                     <dl>
                         <dt>Port du devis</dt><dd>@(port?.Port.ToString("N2") ?? "0,00") €</dd>
                         <dt>Port mille plus</dt><dd>@(port?.PortMillePlus.ToString("N2") ?? "0,00") €</dd>
@@ -747,9 +749,9 @@
                 </div>
                 <p>
                     <button type="button" @onclick="s.AjouterLivraison">＋ Ajouter une livraison</button>
-                    <button type="button" @onclick="RechargerAdressesAsync" title="Comme DEV100 : adresse par défaut, routeur, carnet d'adresses ou combiné, selon le type d'adresse">↻ Recharger les adresses du client</button>
+                    <button type="button" @onclick="RechargerAdressesAsync" title="Adresse par défaut, routeur, carnet d'adresses ou combiné, selon le type d'adresse">↻ Recharger les adresses du client</button>
                 </p>
-                <p class="aide">Comme DEV100 : seules les livraisons avec quantité, département et barème sont enregistrées ; le port est recalculé quand le poids ou une livraison change, en port franco seulement.</p>
+                <p class="aide">Seules les livraisons avec quantité, département et barème sont enregistrées ; le port est recalculé quand le poids ou une livraison change, en port franco seulement.</p>
             }
         }
 
@@ -773,7 +775,7 @@
         }
         @if (fenetreFrais)
         {
-            <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" RechercherArticles="RechercherArticlesAsync"
+            <FenetreFraisAnnexes Lignes="s.FraisAnnexes" OnValider="ValiderFraisAsync" RechercherArticles="RechercherArticlesAsync" LireDesignation="LireDesignationAsync"
                                  ClientGeneral="s.CompteClientDevis.General" ClientCompte="s.CompteClientDevis.Client"
                                  OnFermer="() => fenetreFrais = false" />
         }
@@ -870,6 +872,18 @@
         _ => $"Saisie du devis {Cle.Libelle}",
     };
 
+    // N° du bandeau : celui du devis, ou celui qui sera créé (version et hypothèse prévues ; sinon attribué à la création)
+    private string? LibelleBandeau => s is { EstEnregistre: true, CleCreee: { } creee } ? creee.Libelle : s?.Mode switch
+    {
+        ModeSaisie.NouvelleVersion => $"{Numero:00000}/{s.VersionPrevue}/0",
+        ModeSaisie.Hypothese => $"{Numero:00000}/{Version}/{s.HypothesePrevue}",
+        ModeSaisie.Creation or ModeSaisie.Copie or ModeSaisie.Renouvellement => "Nouveau devis",
+        _ => null,
+    };
+
+    // Copie vers un autre tiers : le bandeau montre le tiers du devis copié
+    private string? RemarqueBandeau => s is { AutreTiersCopie: true, Destination: { } dc } ? $"Copie vers le {dc.Libelle}" : null;
+
     [Inject] private ISaisieDevis Saisie { get; set; } = default!;
 
     // Route /ventes/devis/nouveau : TypeCout absent de la route (null) ; création : clé provisoire de la session
@@ -911,7 +925,7 @@
             element = s?.Elements.FirstOrDefault();
             // Lot S5b : prix du jour, messages de la création depuis un modèle
             if (s is { PrixPapierActualises: > 0 })
-                Notifications.Info($"Prix du papier relu dans le fichier papier pour {s.PrixPapierActualises} élément(s) (prix du jour, comme DEV100).");
+                Notifications.Info($"Prix du papier relu dans le fichier papier pour {s.PrixPapierActualises} élément(s) (prix du jour).");
             foreach (var avertissement in s?.AvertissementsOuverture ?? []) Notifications.Erreur(avertissement);
         }
         catch (InvalidOperationException ex)
@@ -967,19 +981,23 @@
         </label>
     };
 
-    private RenderFragment Prix(string libelle, decimal? simulation, decimal? origine, decimal dev100, string bulle) => __builder =>
+    // Recette du 13/11 : sous le prix, la valeur enregistrée dans le devis (rien pour un nouveau devis) et l'écart
+    private RenderFragment Prix(string libelle, decimal? simulation, decimal enregistre, string bulle) => __builder =>
     {
-        var ecart = (simulation ?? 0) - (origine ?? 0);
+        var ecart = (simulation ?? 0) - enregistre;   // écart avec la valeur affichée
         <div class="carte-prix" title="@bulle">
             <span class="libelle-prix">@libelle</span>
             <span class="valeur-prix">@(simulation?.ToString("N2") ?? "–")</span>
-            <span class="detail-prix">
-                DEV100 @dev100.ToString("N2")
-                @if (ecart != 0)
-                {
-                    <b class="@(ecart > 0 ? "hausse" : "baisse")"> · @(ecart > 0 ? "+" : "")@ecart.ToString("N2")</b>
-                }
-            </span>
+            @if (s?.Mode != ModeSaisie.Creation)
+            {
+                <span class="detail-prix">
+                    @(ModificationEnPlace ? "Enregistré" : "Devis d'origine") @enregistre.ToString("N2")
+                    @if (ecart != 0)
+                    {
+                        <b class="@(ecart > 0 ? "hausse" : "baisse")"> · @(ecart > 0 ? "+" : "")@ecart.ToString("N2")</b>
+                    }
+                </span>
+            }
         </div>
     };
 
@@ -1184,15 +1202,17 @@
 
     private Task<List<ArticleFrais>> RechercherArticlesAsync(CriteresArticleFrais criteres) => Saisie.ArticlesAsync(s!, criteres);
 
+    private Task<string?> LireDesignationAsync(string code) => Saisie.DesignationArticleAsync(s!, code);
+
     private static string TitrePapier(EtatPapier origine, EtatPapier actuel) =>
-        actuel.MemePapier(origine) ? "Papier de l'élément (fichier papier B7000F)" : $"Papier d'origine : {LibellePapier(origine)}";
+        actuel.MemePapier(origine) ? "Papier de l'élément" : $"Papier d'origine : {LibellePapier(origine)}";
 
     private static string TitreMachine(string origine, string actuelle) =>
-        actuelle == origine ? "Machine d'impression (machines de tirage C800F)"
+        actuelle == origine ? "Machine d'impression"
             : $"Machine d'origine : {origine} ; lignes d'impression et rubriques liées recréées, cadence recalculée";
 
     // ---------- Récap et hypothèses automatiques (lot S3b-3) ----------
-    private const string AideDatePrix = "Date du prix remis (F5DATP) : vide = date du jour à l'enregistrement si un PV remis est saisi";
+    private const string AideDatePrix = "Date du prix remis : vide = date du jour à l'enregistrement si un PV remis est saisi";
 
     private string LibelleUnite => s?.Devis.uniteVente is { } uv && !string.IsNullOrWhiteSpace(uv.Designation)
         ? uv.Designation.Trim().ToLowerInvariant() : UniteVente;
@@ -1254,7 +1274,7 @@
         {
             var rep = s!.ReferentielEntete.Representants.GetValueOrDefault(s.Devis.representant?.Id ?? 0);
             var standard = rep is null ? "représentant inconnu" : $"taux du représentant {rep.TauxCommission:0.##} %, coefficient {rep.Coefficient:0.##}";
-            return $"{standard} ; commission du pied (DETCO) : {s.TauxCommissionPied:0.##} %{(s.CommissionRecalculee ? " (recalculée)" : "")}";
+            return $"{standard} ; commission du pied : {s.TauxCommissionPied:0.##} %{(s.CommissionRecalculee ? " (recalculée)" : "")}";
         }
     }
 
@@ -1300,7 +1320,7 @@
     private RenderFragment TexteEntete(string libelle, string valeur, string origine, int max, Action<string> affecter, string? liste = null) => __builder =>
     {
         var modifie = valeur != origine;
-        <label class="champ-saisie @(modifie ? "modifie" : "")" title="@TitreTexte(modifie, origine, libelle)">
+        <label class="champ-saisie champ-texte @(modifie ? "modifie" : "")" style="--longueur: @max" title="@TitreTexte(modifie, origine, libelle)">
             <span>@libelle</span>
             <input maxlength="@max" list="@liste" value="@valeur" @onchange="ev => SaisirTexte(affecter, ev.Value)" />
         </label>

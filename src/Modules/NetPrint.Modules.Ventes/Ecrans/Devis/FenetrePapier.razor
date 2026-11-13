@@ -256,7 +256,7 @@
         string.Join(" ", new[] { p.Code == Element.CodePapier ? "selection" : "", p.Utilisable == "N" ? "ligne-inactive" : "" }.Where(x => x != ""));
 
     private static string TitreLigne(PapierCatalogue p) =>
-        p.Utilisable == "N" ? "Papier marqué non utilisable au devis (contrôle 1664 désactivé dans DEV100)" : "Choisir ce papier";
+        p.Utilisable == "N" ? "Papier marqué non utilisable au devis (choix accepté)" : "Choisir ce papier";
 
     private Task FermerAsync() => OnFermer.InvokeAsync();
 

@@ -241,15 +241,15 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). David
 
 | Prio | Sujet | Notes |
 |---|---|---|
-| 🟠 | Champs de saisie trop courts | En-tête : désignations 1 et 2, interlocuteur, représentant ; onglet Livraison (« on a de la place ») ; frais annexes : article |
-| 🟠 | Listes déroulantes cadrées à droite | Représentant, fabricant, conditions de livraison : une règle CSS commune à corriger (texte à gauche) |
-| 🟠 | Retirer les mentions de DEV100 | En-tête (« écran 0 de DEV100 »), Livraison, Récap (« DEV100 0,00 + 511,08 » sous chaque total) |
-| 🟠 | Récap : les panneaux « Pied du devis » et « Prix remis » se chevauchent | Mise en page |
-| 🟠 | Récap : désignation du devis vide | Saisie dans l'en-tête mais pas reprise dans le bandeau du récap (anomalie) |
-| 🟠 | On peut créer un devis sans élément | La confirmation « Créer le nouveau devis » s'affiche sans élément : bloquer avec un message |
-| ⚪ | Grille de fabrication : colonne « N » | Libellé « Nombre » |
-| ⚪ | Frais annexes : code article | Saisie en majuscules ; afficher la désignation dès le code saisi ; la recherche s'ouvre sous la grille (prévu ainsi au lot S5e, peu visible : à remonter en haut ou en fenêtre) |
-| ⚪ | Fenêtre « Valeurs par défaut » tronquée | Ascenseur horizontal : élargir la fenêtre |
+| ✅ | ~~Champs de saisie trop courts~~ | Fait le 13/11 : textes à la longueur de la zone, listes plus larges, cadres Devis, Client, Conditions de livraison, Pied et Prix remis sur deux colonnes ; frais annexes : article |
+| ✅ | ~~Listes déroulantes cadrées à droite~~ | Fait le 13/11 : listes et zones de texte cadrées à gauche, nombres à droite |
+| ✅ | ~~Retirer les mentions de DEV100~~ | Fait le 13/11 : textes, bulles et messages de la saisie ; sous chaque prix du bandeau : « Enregistré » (modification) ou « Devis d'origine » (copie, version…), rien pour un nouveau devis. Gardées : fenêtre « Contrôle du calcul » (comparaison avec DEV100) |
+| ✅ | ~~Récap : les panneaux « Pied du devis » et « Prix remis » se chevauchent~~ | Fait le 13/11 |
+| ✅ | ~~Bandeau : désignation du devis vide~~ | Fait le 13/11 : le bandeau reprend les désignations saisies ; nouveau devis, copie, renouvellement : « Nouveau devis » avec la mention « provisoire » en couleur ; nouvelle version ou hypothèse : n° prévu |
+| ❓ | On peut créer un devis sans élément | À préciser par David : la création ouvre toujours un élément vierge (copie de l'élément modèle du type de produit, avec papier et machine). Faut-il refuser la création tant que cet élément n'a pas été modifié ? |
+| ✅ | ~~Grille de fabrication : colonne « N »~~ | Fait le 13/11 : « Nombre » |
+| ✅ | ~~Frais annexes : code article~~ | Fait le 13/11 : majuscules, désignation reprise dès la saisie du code (si la ligne n'en a pas), code inconnu signalé, recherche affichée au-dessus de la grille |
+| ✅ | ~~Fenêtre « Valeurs par défaut » tronquée~~ | Fait le 13/11 (consultation des devis) |
 
 **Moyens**
 
@@ -261,7 +261,7 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). David
 | 🟠 | Fabrication : rappeler le calcul de l'élément | En tête de chaque élément : résultats du panneau « Calcul » de l'onglet Éléments (tours, métrage, poids, valeur du papier), plus la gâche fixe |
 | 🟠 | Fabrication : grille lisible | Par défaut, grille en lecture sans les lignes de réponses des rubriques ; un interrupteur passe en saisie (« si le devis est bien paramétré, ils ne font pas de grosses modifications ») ; tenir dans un écran sans ascenseur horizontal |
 | 🟠 | Fabrication : commentaire sur chaque ligne | Possible dans DEV100, très utilisé pour les coffrets (GRA, CFP, STY, DPS) : zone D60002.DDCOMF |
-| ⚪ | Création : numéro provisoire | Afficher un numéro provisoire avec la mention « provisoire » en couleur au lieu de 00000/0/0 ; le vrai numéro reste attribué à l'enregistrement |
+| 🟠 | Création : numéro provisoire | Mention « provisoire » en couleur faite le 13/11 (« Nouveau devis » au lieu de 00000/0/0). Reste, si souhaité : afficher le n° probable (compteur + 1, sans le réserver) |
 | ⚪ | Récap : cahier des charges du client | DEV100 l'affiche au passage à l'écran récap : l'afficher directement dans le récap (lecture seule) |
 
 **Gros chantiers**

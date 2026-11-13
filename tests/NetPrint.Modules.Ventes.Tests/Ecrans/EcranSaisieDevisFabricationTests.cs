@@ -116,7 +116,7 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.Equal(["*** · sans impression", "P1 · Offset 4 couleurs", "P2 · Numérique"], options);
         Assert.Equal("P1", ListeMachines(page).GetAttribute("value"));
         Assert.DoesNotContain("modifie", ChampMachine(page).ClassName);
-        Assert.Equal("Machine d'impression (machines de tirage C800F)", ChampMachine(page).GetAttribute("title"));
+        Assert.Equal("Machine d'impression", ChampMachine(page).GetAttribute("title"));
     }
 
     // Machine du devis qui n'est plus une machine de tirage : gardée et signalée dans la liste

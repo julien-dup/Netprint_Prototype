@@ -27,6 +27,8 @@ internal interface ISaisieDevis
     Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s);
     Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres);
     Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes);
+    // Désignation d'un article des frais (même lecture que la validation) ; null si le code n'existe pas
+    Task<string?> DesignationArticleAsync(SessionSaisieDevis s, string code);
 
     // null si enregistré, sinon le message à afficher
     Task<string?> EnregistrerAsync(SessionSaisieDevis s, CancellationToken ct = default);

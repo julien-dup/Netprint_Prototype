@@ -564,6 +564,13 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
         return Articles(criteres);
     }
 
+    public async Task<string?> DesignationArticleAsync(SessionSaisieDevis s, string code)
+    {
+        Appels.Add($"Designation {code}");
+        await Task.Yield();
+        return null;
+    }
+
     // Comme le service : contrôle simulé, puis contrôle et application de la session
     public async Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes)
     {

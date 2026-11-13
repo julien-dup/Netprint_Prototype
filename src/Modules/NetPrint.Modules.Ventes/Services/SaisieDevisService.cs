@@ -35,7 +35,7 @@ internal sealed class SaisieDevisService(
         if (mode == ModeSaisie.NouvelleVersion)
         {
             if (enCommande)
-                throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de nouvelle version (comme DEV100). Utilisez Copier.");
+                throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de nouvelle version. Utilisez Copier.");
             versionPrevue = await creation.ProchaineVersionAsync(u.Societe, cle, ct)
                 ?? throw new InvalidOperationException($"Les 9 versions du devis {cle.Numero:00000} existent déjà.");
         }
@@ -44,14 +44,14 @@ internal sealed class SaisieDevisService(
         if (mode == ModeSaisie.Hypothese)
         {
             if (enCommande)
-                throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de nouvelle hypothèse (comme DEV100). Utilisez Copier.");
+                throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de nouvelle hypothèse. Utilisez Copier.");
             hypothesePrevue = await creation.ProchaineHypotheseAsync(u.Societe, cle, ct)
                 ?? throw new InvalidOperationException($"Les 9 hypothèses de la version {cle.Version} du devis {cle.Numero:00000} existent déjà.");
         }
         // Lot S5b : réactualisation (option 7, *IN29) refusée si le devis est en commande (DEV100, sauf forçage) ;
         // renouvellement (SPRNVL, *IN28) : seulement pour un devis passé en commande (dossier AB001)
         if (mode == ModeSaisie.Reactualisation && enCommande)
-            throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de réactualisation (comme DEV100). Utilisez Renouveler.");
+            throw new InvalidOperationException($"Le devis {cle.Libelle} est passé en commande : pas de réactualisation. Utilisez Renouveler.");
         DossierCommande? dossier = null;
         if (mode == ModeSaisie.Renouvellement)
             dossier = await creation.DossierAsync(u.Societe, cle, ct)
@@ -287,6 +287,15 @@ internal sealed class SaisieDevisService(
         return s.AppliquerFrais(lignes, designations);
     }
 
+    // Recette du 13/11 : désignation affichée dès la saisie du code (lecture exacte, comme la validation)
+    public async Task<string?> DesignationArticleAsync(SessionSaisieDevis s, string code)
+    {
+        var c = code.Trim().ToUpperInvariant();
+        if (c == "") return null;
+        var designations = await Task.Run(() => chargement.LireArticles(s.Societe, [c]));
+        return designations.GetValueOrDefault(c);
+    }
+
     // null si le devis est enregistré, sinon le message à afficher (rien n'a été écrit)
     public async Task<string?> EnregistrerAsync(SessionSaisieDevis s, CancellationToken ct = default)
     {
@@ -322,7 +331,7 @@ internal sealed class SaisieDevisService(
                 if (s.VerrouDetenu) RendreVerrou(s);
                 return "Le verrou de saisie a été perdu (supprimé ou repris par un autre poste) : rien n'a été enregistré.";
             case IssueEnregistrement.ModifieAilleurs:
-                return "Le devis a été modifié par ailleurs (DEV100 ou un autre poste) depuis l'ouverture de la saisie : rien n'a été enregistré. Rouvrez le devis.";
+                return "Le devis a été modifié par ailleurs (sur un autre poste) depuis l'ouverture de la saisie : rien n'a été enregistré. Rouvrez le devis.";
             default:
                 return "Une ligne du devis est introuvable dans la base : rien n'a été enregistré.";
         }
@@ -889,7 +898,7 @@ internal sealed class SessionSaisieDevis
     // null si le devis peut être enregistré, sinon la raison (affichée en bulle du bouton)
     public string? RaisonNonEnregistrable =>
         EstEnregistre ? "Le devis a été enregistré"
-        : EnCommande ? "Devis passé en commande : modification refusée, comme DEV100 (simulation seulement)"
+        : EnCommande ? "Devis passé en commande : modification refusée (simulation seulement)"
         : Mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation && !VerrouDetenu ? (DetenteurVerrou is null ? "Saisie terminée : rouvrez le devis pour le modifier" : $"Devis en cours de modification par {DetenteurVerrou} : simulation seulement")
         : ErreursEntete.FirstOrDefault() is { } erreurEntete ? $"En-tête : {erreurEntete}"
         : ErreursLivraison.FirstOrDefault() is { } erreur ? $"Livraison : {erreur}"
@@ -1481,7 +1490,7 @@ internal sealed class SessionSaisieDevis
     public (ElementDevis? Copie, string? Erreur) CopierElement(ElementDevis e)
     {
         if (e.Id >= 31 || !Devis.Elements.Contains(e)) return (null, "Seul un élément du devis se copie (ni pré-presse ni façonnage)");
-        if (Devis.Elements.Count >= ElementsDevis.Maximum) return (null, $"{ElementsDevis.Maximum} éléments au plus, comme DEV100");
+        if (Devis.Elements.Count >= ElementsDevis.Maximum) return (null, $"{ElementsDevis.Maximum} éléments au plus");
         if (dernierElement >= ElementsDevis.Maximum)
             return (null, "Plus de n° d'élément libre avant la renumérotation : enregistrez le devis, puis recommencez la copie");
         ElementDevis c;
@@ -1506,7 +1515,7 @@ internal sealed class SessionSaisieDevis
     // à l'enregistrement) ; Erreur renseignée si refusé
     public (ElementDevis? Element, string? Erreur) AjouterElement()
     {
-        if (Devis.Elements.Count >= ElementsDevis.Maximum) return (null, $"{ElementsDevis.Maximum} éléments au plus, comme DEV100");
+        if (Devis.Elements.Count >= ElementsDevis.Maximum) return (null, $"{ElementsDevis.Maximum} éléments au plus");
         if (dernierElement >= ElementsDevis.Maximum)
             return (null, "Plus de n° d'élément libre avant la renumérotation : enregistrez le devis, puis recommencez l'ajout");
         if (Vierge(dernierElement + 1) is not { } e)
