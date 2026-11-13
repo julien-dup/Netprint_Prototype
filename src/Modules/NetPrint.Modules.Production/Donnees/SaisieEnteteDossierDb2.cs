@@ -94,7 +94,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
         a.CCNAEA, a.CCINAT, a.CCOPT6, a.CCMACP, a.CCMACS, a.CCBAT, a.CCTBAT, a.CCBATA, a.CCBATM, a.CCBATJ, a.CCMAQ, a.CCMAQA, a.CCMAQM,
         a.CCMAQJ, a.CCNORM, a.CCLRFF, a.CCHAFF, a.CC3CFF, a.CCLRFA, a.CCHAFA, a.CCEXPL, a.CCNEXP, a.CCEMBP, a.CCPDSE,
         a.CCMOD, a.CCECH, a.CCLE, a.CCART, a.CCREL, a.CCFACT, a.CCADEV, a.CCEDIT, a.CCEDIQ, a.CCOP10, a.CCSTA1, a.CCSTA2, a.CCSTA3,
-        a.CCPXCE
+        a.CCPXCE, a.CCOPT9
         """;
 
     public async Task<EnteteDossierSaisie?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
@@ -148,7 +148,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
             TypeFacturation = rd.Texte(83), AvecDevis = rd.Texte(84) == "O", EditionDossier = rd.Texte(85) == "O",
             EditionEtiquettes = rd.Texte(86) == "O", SousTraitee = rd.Texte(87) == "O",
             CodeStat1 = rd.Texte(88), CodeStat2 = rd.Texte(89), CodeStat3 = rd.Texte(90),
-            PrixCession = rd.Nombre(91),
+            PrixCession = rd.Nombre(91), BatMachine = rd.Texte(92) == "O",
         };
     }
 
@@ -305,6 +305,18 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
                         maintenant.Day, heure, societe, s.Numero, lu.Cle, maintenant.Year, maintenant.Month, maintenant.Day, heure]))
                     await cmd.ExecuteNonQueryAsync(ct);
 
+            // Marqueurs Direct Planning (R39) et agenda BAT / maquette d'une commande simple (R48)
+            await MarqueursAgendaDb2.MarqueursAsync(cnx, tx, b, societe, s, lu.Cle, maintenant, ct);
+            static int Date(bool coche, DateOnly? d) => coche && d is { } x ? BaseDb2.AAAAMMJJ(x) : 0;
+            var (batAvant, batApres) = (Date(actuel.Bat, actuel.DateBat), Date(s.Bat, s.DateBat));
+            var (maqAvant, maqApres) = (Date(actuel.Maquette, actuel.DateMaquette), Date(s.Maquette, s.DateMaquette));
+            if (s.Type == TypeDossier.CommandeSimple && (batAvant != batApres || maqAvant != maqApres)
+                && await MarqueursAgendaDb2.ContexteAgendaAsync(cnx, tx, b, societe, s, ct) is { } agenda)
+            {
+                await MarqueursAgendaDb2.AgendaAsync(cnx, tx, b, societe, s, lu.Cle, agenda, "9001", batAvant, batApres, profil, maintenant, ct);
+                await MarqueursAgendaDb2.AgendaAsync(cnx, tx, b, societe, s, lu.Cle, agenda, "9002", maqAvant, maqApres, profil, maintenant, ct);
+            }
+
             await tx.CommitAsync(ct);
         }
         catch
@@ -384,7 +396,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
             ("CGENF", s.CompteClientFacture is > 0 ? s.CompteGeneralFacture ?? 0 : 0), ("CCLIF", s.CompteClientFacture ?? 0),
             ("CCREP", s.Representant ?? 0), ("CCTXCO", s.TauxCommission ?? 0m), ("CCTYPV", s.CodeVente), ("CCRCVD", ON(s.Revendeur)),
             ("CCNAEA", s.AdresseArc ?? 0), ("CCINAT", s.Fabricant), ("CCOPT6", s.TypeProduction), ("CCMACP", s.MachinePrincipale),
-            ("CCMACS", s.MachineSecondaire), ("CCBAT", ON(s.Bat)), ("CCTBAT", s.TypeBat), ("CCBATA", A(s.DateBat)), ("CCBATM", M(s.DateBat)),
+            ("CCMACS", s.MachineSecondaire), ("CCBAT", ON(s.Bat)), ("CCOPT9", ON(s.BatMachine)), ("CCTBAT", s.TypeBat), ("CCBATA", A(s.DateBat)), ("CCBATM", M(s.DateBat)),
             ("CCBATJ", J(s.DateBat)), ("CCMAQ", ON(s.Maquette)), ("CCMAQA", A(s.DateMaquette)), ("CCMAQM", M(s.DateMaquette)),
             ("CCMAQJ", J(s.DateMaquette)), ("CCNORM", s.Norme), ("CCLRFF", s.LargeurFini ?? 0m), ("CCHAFF", s.HauteurFini ?? 0m),
             ("CC3CFF", s.TroisiemeCote ?? 0m), ("CCLRFA", s.LargeurOuvert ?? 0m), ("CCHAFA", s.HauteurOuvert ?? 0m),

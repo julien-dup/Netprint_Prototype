@@ -204,13 +204,35 @@ public sealed class SaisieEnteteDossierTests
         Assert.True(r.RepresentantExiste);
     }
 
-    // Écriture sur le dossier d'essai 69315/2 (société 8) : désignation 2 et date de livraison changées puis remises
+    // Écriture sur le dossier d'essai 69315/2 (société 8) : désignation 2 et date de livraison changées, puis valeurs brutes
+    // de AB001 et dates des articles AB0020 remises telles quelles ; historique et marqueurs de l'essai retirés
     [FactDb2Ecriture]
     public async Task Modification_puis_restauration_du_dossier_d_essai()
     {
+        var b = BaseDb2.Bibliotheque(BaseDeTest.Configuration);
         var d = new SaisieEnteteDossierDb2(BaseDeTest.Configuration);
         var avant = (await d.LireAsync(8, 69315, "2", null, default))!;
         avant.Empreinte = SaisieEnteteDossierService.Empreinte(avant);
+        var colonnes = SaisieEnteteDossierDb2.ColonnesEcrites(avant).Select(c => c.Colonne)
+            .Concat(["CCPXVE", "CCPAVE", "CCUNIT"]).Distinct().ToList();
+        await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
+        await cnx.OpenAsync();
+        var brut = new object[colonnes.Count];
+        await using (var lecture = cnx.CreateCommand())
+        {
+            lecture.CommandText = $"SELECT {string.Join(", ", colonnes)} FROM {b}.AB001 WHERE RSOC = 8 AND RDOSS = 69315 AND CCDCLE = '2'";
+            await using var rd = await lecture.ExecuteReaderAsync();
+            Assert.True(await rd.ReadAsync());
+            rd.GetValues(brut);
+        }
+        var dates = new List<(object Ligne, object Date)>();
+        await using (var lecture = cnx.CreateCommand())
+        {
+            lecture.CommandText = $"SELECT LALIG, LADTFF FROM {b}.AB0020 WHERE RSOC = 8 AND RDOSS = 69315 AND LADCLE = '2'";
+            await using var rd = await lecture.ExecuteReaderAsync();
+            while (await rd.ReadAsync()) dates.Add((rd.GetValue(0), rd.GetValue(1)));
+        }
+
         var debut = DateTime.Now.AddSeconds(-1);
         var modifie = avant.Copier();
         (modifie.Designation2, modifie.DateLivraison) = ("ESSAI P2A", avant.DateLivraison!.Value.AddDays(7));
@@ -226,22 +248,89 @@ public sealed class SaisieEnteteDossierTests
         }
         finally
         {
-            var actuel = (await d.LireAsync(8, 69315, "2", null, default))!;
-            actuel.Empreinte = SaisieEnteteDossierService.Empreinte(actuel);
-            var remis = avant.Copier();
-            remis.Empreinte = actuel.Empreinte;
-            await d.ModifierAsync(8, "ESSAI", remis, actuel, SaisieEnteteDossierService.Empreinte, default);
-            // Historique écrit par l'essai retiré
-            await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
-            await cnx.OpenAsync();
-            await using var cmd = cnx.CreateCommand();
-            cmd.CommandText = $"DELETE FROM {BaseDb2.Bibliotheque(BaseDeTest.Configuration)}.DOS040 WHERE RSOC = 8 AND RDOSS = 69315 AND HICLE = '2' "
-                + "AND HIDTMA * 10000 + HIDTMM * 100 + HIDTMJ = ? AND HIHEUR >= ?";
-            cmd.Parameters.Valeur(BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(debut)));
-            cmd.Parameters.Valeur(debut.Hour * 10000 + debut.Minute * 100 + debut.Second);
-            await cmd.ExecuteNonQueryAsync();
+            async Task Executer(string sql, params object?[] valeurs)
+            {
+                await using var cmd = cnx.CreateCommand();
+                cmd.CommandText = sql;
+                foreach (var v in valeurs) cmd.Parameters.Valeur(v);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            await Executer($"UPDATE {b}.AB001 SET {string.Join(", ", colonnes.Select(c => c + " = ?"))} WHERE RSOC = 8 AND RDOSS = 69315 AND CCDCLE = '2'",
+                brut);
+            foreach (var (ligne, date) in dates)
+                await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = 8 AND RDOSS = 69315 AND LADCLE = '2' AND LALIG = ?", date, ligne);
+            var jour = BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(debut));
+            var heure = debut.Hour * 10000 + debut.Minute * 100 + debut.Second;
+            await Executer($"DELETE FROM {b}.DOS040 WHERE RSOC = 8 AND RDOSS = 69315 AND HICLE = '2' AND HIDTMA * 10000 + HIDTMM * 100 + HIDTMJ = ? AND HIHEUR >= ?",
+                jour, heure);
+            await Executer($"DELETE FROM {b}.DIR100 WHERE RSOC = 8 AND RDOSS = 69315 AND CCDCLE = '2' AND MDDATE = ? AND MDHEUR >= ?", jour, heure);
         }
         var final = (await d.LireAsync(8, 69315, "2", null, default))!;
         Assert.Equal(SaisieEnteteDossierService.Empreinte(avant), SaisieEnteteDossierService.Empreinte(final));
+    }
+
+    // Agenda d'une commande simple (EVE100 9001) sur le dossier d'essai 62400/1 (société 8) : BAT coché avec une date (événement
+    // créé si DOS030 a le type 9001), puis décoché (événement retiré) ; en-tête brut remis, marqueurs et historique retirés
+    [FactDb2Ecriture]
+    public async Task Agenda_du_BAT_d_une_commande_simple()
+    {
+        var b = BaseDb2.Bibliotheque(BaseDeTest.Configuration);
+        var d = new SaisieEnteteDossierDb2(BaseDeTest.Configuration);
+        var avant = (await d.LireAsync(8, 62400, "1", null, default))!;
+        Assert.Equal(TypeDossier.CommandeSimple, avant.Type);
+        Assert.False(avant.Bat);
+        avant.Empreinte = SaisieEnteteDossierService.Empreinte(avant);
+        var colonnes = SaisieEnteteDossierDb2.ColonnesEcrites(avant).Select(c => c.Colonne).ToList();
+        await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
+        await cnx.OpenAsync();
+        async Task<object?> Valeur(string sql)
+        {
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            return await cmd.ExecuteScalarAsync();
+        }
+        async Task Executer(string sql, params object?[] valeurs)
+        {
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var v in valeurs) cmd.Parameters.Valeur(v);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        var brut = new object[colonnes.Count];
+        await using (var lecture = cnx.CreateCommand())
+        {
+            lecture.CommandText = $"SELECT {string.Join(", ", colonnes)} FROM {b}.AB001 WHERE RSOC = 8 AND RDOSS = 62400 AND CCDCLE = '1'";
+            await using var rd = await lecture.ExecuteReaderAsync();
+            Assert.True(await rd.ReadAsync());
+            rd.GetValues(brut);
+        }
+        var typeParametre = Convert.ToInt32(await Valeur($"SELECT COUNT(*) FROM {b}.DOS030 WHERE RSOC = 8 AND TETYPE = '9001'")) > 0;
+        const string evenements = "FROM {0}.EVE100 WHERE RSOC = 8 AND EVTYPE = '9001' AND EVDOSS = 62400 AND EVDCLE = '1'";
+        var avantEvenements = Convert.ToInt32(await Valeur($"SELECT COUNT(*) {string.Format(evenements, b)}"));
+        var debut = DateTime.Now.AddSeconds(-1);
+        try
+        {
+            var avecBat = avant.Copier();
+            (avecBat.Bat, avecBat.TypeBat, avecBat.DateBat) = (true, "C", DateOnly.FromDateTime(DateTime.Today).AddDays(10));
+            Assert.NotNull(await d.ModifierAsync(8, "ESSAI", avecBat, avant, SaisieEnteteDossierService.Empreinte, default));
+            var apres = Convert.ToInt32(await Valeur($"SELECT COUNT(*) {string.Format(evenements, b)}"));
+            Assert.Equal(avantEvenements + (typeParametre && avantEvenements == 0 ? 1 : 0), apres);
+
+            var lu = (await d.LireAsync(8, 62400, "1", null, default))!;
+            lu.Empreinte = SaisieEnteteDossierService.Empreinte(lu);
+            var sansBat = lu.Copier();
+            sansBat.Bat = false;
+            Assert.NotNull(await d.ModifierAsync(8, "ESSAI", SaisieEnteteDossierService.Normaliser(sansBat), lu, SaisieEnteteDossierService.Empreinte, default));
+            Assert.Equal(0, Convert.ToInt32(await Valeur($"SELECT COUNT(*) {string.Format(evenements, b)} AND EVART = ' '")));
+        }
+        finally
+        {
+            await Executer($"UPDATE {b}.AB001 SET {string.Join(", ", colonnes.Select(c => c + " = ?"))} WHERE RSOC = 8 AND RDOSS = 62400 AND CCDCLE = '1'", brut);
+            var jour = BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(debut));
+            var heure = debut.Hour * 10000 + debut.Minute * 100 + debut.Second;
+            await Executer($"DELETE FROM {b}.DOS040 WHERE RSOC = 8 AND RDOSS = 62400 AND HICLE = '1' AND HIDTMA * 10000 + HIDTMM * 100 + HIDTMJ = ? AND HIHEUR >= ?",
+                jour, heure);
+            await Executer($"DELETE FROM {b}.DIR100 WHERE RSOC = 8 AND RDOSS = 62400 AND CCDCLE = '1' AND MDDATE = ? AND MDHEUR >= ?", jour, heure);
+        }
     }
 }

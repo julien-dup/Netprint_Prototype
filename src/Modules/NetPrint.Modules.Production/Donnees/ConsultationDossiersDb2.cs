@@ -88,7 +88,7 @@ internal sealed class ConsultationDossiersDb2(IConfiguration config)
                 Devis: rd.Entier(38), VersionDevis: rd.Entier(39), HypotheseDevis: rd.Entier(40), Modele: rd.Entier(41),
                 DossierMere: Dossier(rd.Entier(42), rd.Texte(43)), DossierPrecedent: Dossier(rd.Entier(44), rd.Texte(45)),
                 Fabricant: rd.Texte(46), Representant: rd.Entier(47), NomRepresentant: rd.Texte(48), ReferenceImprime: rd.Texte(49),
-                BonATirer: rd.Texte(50) == "O", ClientEnBat: rd.Texte(51) == "O", Norme: rd.Texte(52), Enseigne: rd.Texte(53),
+                BonATirer: rd.Texte(50) == "O", BatMachine: rd.Texte(51) == "O", Norme: rd.Texte(52), Enseigne: rd.Texte(53),
                 MachinePrincipale: rd.Texte(54), LargeurFini: rd.Nombre(55), HauteurFini: rd.Nombre(56),
                 TypeProduction: rd.Texte(58) != "" ? rd.Texte(58) : rd.Texte(57), Profil: rd.Texte(59),
                 // Type de coût du devis (HistoriqueDossiers, lien vers ConsultationDevis) : T si CCARC = 'T', sinon C

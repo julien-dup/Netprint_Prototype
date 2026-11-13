@@ -88,7 +88,7 @@ public sealed record EnteteDossier(
     long Quantite, long QuantiteTolerance, decimal PourcentageTolerance, long QuantiteFabriquee, long QuantiteLivree, long QuantiteFacturee,
     decimal Prix, string Unite, int Devis, int VersionDevis, int HypotheseDevis, int Modele,
     CommandeOrigine? DossierMere, CommandeOrigine? DossierPrecedent,
-    string Fabricant, int Representant, string NomRepresentant, string ReferenceImprime, bool BonATirer, bool ClientEnBat,
+    string Fabricant, int Representant, string NomRepresentant, string ReferenceImprime, bool BonATirer, bool BatMachine,
     string Norme, string Enseigne, string MachinePrincipale, decimal LargeurFini, decimal HauteurFini, string TypeProduction,
     string Profil, string TypeCoutDevis)
 {

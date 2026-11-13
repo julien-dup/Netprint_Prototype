@@ -204,6 +204,7 @@
                         </label>
                         <label class="champ @Classe(nameof(e.DateBat))"><span>Envoi du BAT</span><input type="date" @bind="e.DateBat" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateBat))</label>
                     }
+                    <label class="case"><input type="checkbox" @bind="e.BatMachine" /> BAT machine</label>
                     <label class="case"><input type="checkbox" @bind="e.Maquette" /> Maquette</label>
                     @if (e.Maquette)
                     {
@@ -232,7 +233,7 @@
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.ExemplaireOuPli))">
                         <span>Exemplaires / plis</span>
-                        <select @bind="e.ExemplaireOuPli"><option value=""></option><option value="E">Exemplaires</option><option value="P">Plis</option></select>
+                        <select @bind="e.ExemplaireOuPli"><option value=""></option>@if (e.ExemplaireOuPli == "0") { <option value="0">0 · non précisé</option> }<option value="E">Exemplaires</option><option value="P">Plis</option></select>
                         @Message(nameof(e.ExemplaireOuPli))
                     </label>
                     @if (e.ExemplaireOuPli != "")

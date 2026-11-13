@@ -116,7 +116,7 @@
                         @Info("Format fini", e.LargeurFini > 0 || e.HauteurFini > 0 ? $"{e.LargeurFini:0.##} × {e.HauteurFini:0.##}" : "")
                         @Info("Norme", e.Norme)
                         @Info("Bon à tirer", e.BonATirer ? "Oui" : "")
-                        @Info("Client en BAT", e.ClientEnBat ? "Oui" : "")
+                        @Info("BAT machine", e.BatMachine ? "Oui" : "")
                     </div>
                     @if (e.Type == TypeDossier.CommandeSimple)
                     {

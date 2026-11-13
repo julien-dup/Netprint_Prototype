@@ -11,11 +11,12 @@ namespace NetPrint.Modules.Production.Services;
 // appelé par DOS510). Client, date, enseigne, catégorie, type et modèle ne changent pas (zones protégées sans F17).
 // Écriture en une transaction (le RPG n'en avait pas) : AB001, journal NEG100E (ligne 0) si la quantité, le prix, l'unité,
 // le représentant ou le type changent (R36), devis lié marqué / démarqué (R42), date de fin de fabrication des articles
-// (AB0020) qui avaient l'ancienne date de livraison (R47), historique DOS040 d'un dossier antérieur au jour (R38) ;
+// (AB0020) qui avaient l'ancienne date de livraison (R47), historique DOS040 d'un dossier antérieur au jour (R38), marqueurs
+// Direct Planning DIR100 (R39) et agenda EVE100 d'une commande simple (R48) réécrits sans appel IBM i (MarqueursAgendaDb2) ;
 // audit EVE200 après la validation (R49).
-// Non repris (en attente de David, voir docs/points-en-attente.md) : marqueurs et export Direct Planning (R39, R40),
-// agenda EVE100 (R48), calcul de commission par méthode B/D/E/F (R22 : toutes les sociétés de NP11F sont en méthode A),
-// encours DOS901 (R24, sans objet en modification), facturation automatique AB001FA (F13, type 1), sens d'enroulement.
+// À venir : export Direct Planning à la modification de la date (R40, DIRCAL + CSV, avec le lot de la gamme), facturation
+// automatique AB001FA d'une commande simple (F13). Non repris : commission par méthode B/D/E/F (R22 : toutes les sociétés
+// de NP11F sont en méthode A), encours DOS901 (R24, sans objet en modification), sens d'enroulement.
 // =====================================================================
 public interface ISaisieEnteteDossier
 {
@@ -108,6 +109,7 @@ public sealed class EnteteDossierSaisie
     public string MachinePrincipale { get; set; } = "";
     public string MachineSecondaire { get; set; } = "";
     public bool Bat { get; set; }
+    public bool BatMachine { get; set; }                   // CCOPT9 (« BAT Machine » de DOS50002)
     public string TypeBat { get; set; } = "";              // C client, I interne
     public DateOnly? DateBat { get; set; }
     public bool Maquette { get; set; }
@@ -118,7 +120,7 @@ public sealed class EnteteDossierSaisie
     public decimal? TroisiemeCote { get; set; }
     public decimal? LargeurOuvert { get; set; }
     public decimal? HauteurOuvert { get; set; }
-    public string ExemplaireOuPli { get; set; } = "";      // E, P ou vide
+    public string ExemplaireOuPli { get; set; } = "";      // E, P ; vide ou « 0 » (anciens dossiers) : ni l'un ni l'autre
     public int? NombreExemplaires { get; set; }
     public long? EmballagePar { get; set; }
     public decimal? Poids { get; set; }
@@ -223,7 +225,7 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         e.NbFractions, e.EspacementMois, e.ReferenceCommande, e.DateCommandeClient, e.Interlocuteur, e.CompteGeneralFacture,
         e.CompteClientFacture, e.Representant, e.TauxCommission, e.Prix, e.Unite, e.CodeVente, e.Revendeur, e.AdresseArc,
         e.Fabricant, e.TypeProduction, e.MachinePrincipale, e.MachineSecondaire, e.Bat, e.TypeBat, e.DateBat, e.Maquette,
-        e.DateMaquette, e.Norme, e.LargeurFini, e.HauteurFini, e.TroisiemeCote, e.LargeurOuvert, e.HauteurOuvert, e.ExemplaireOuPli,
+        e.DateMaquette, e.BatMachine, e.Norme, e.LargeurFini, e.HauteurFini, e.TroisiemeCote, e.LargeurOuvert, e.HauteurOuvert, e.ExemplaireOuPli,
         e.NombreExemplaires, e.EmballagePar, e.Poids, e.ModeReglement, e.Echeance, e.Le, e.Arrete, e.Releve, e.TypeFacturation,
         e.AvecDevis, e.EditionDossier, e.EditionEtiquettes, e.SousTraitee, e.CodeStat1, e.CodeStat2, e.CodeStat3, e.Solde);
 
@@ -341,8 +343,8 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         if (s.LargeurOuvert is > 0 && s.LargeurFini is > 0 && s.HauteurOuvert is > 0 && s.HauteurFini is > 0
             && (s.LargeurOuvert < s.LargeurFini || s.HauteurOuvert < s.HauteurFini))
             Erreur(nameof(s.LargeurOuvert), "Le format ouvert ne peut pas être plus petit que le format fini.");
-        if (s.ExemplaireOuPli is not ("" or "E" or "P")) Erreur(nameof(s.ExemplaireOuPli), "E (exemplaires) ou P (plis).");
-        else if (s.ExemplaireOuPli != "" && s.NombreExemplaires is not > 0) Erreur(nameof(s.NombreExemplaires), "Indiquez le nombre.");
+        if (s.ExemplaireOuPli is not ("" or "0" or "E" or "P")) Erreur(nameof(s.ExemplaireOuPli), "E (exemplaires) ou P (plis).");
+        else if (s.ExemplaireOuPli is "E" or "P" && s.NombreExemplaires is not > 0) Erreur(nameof(s.NombreExemplaires), "Indiquez le nombre.");
 
         // Conditions (R25)
         if (s.ModeReglement != "" && !r.ModeReglementExiste) Erreur(nameof(s.ModeReglement), "Mode de règlement inconnu.");
