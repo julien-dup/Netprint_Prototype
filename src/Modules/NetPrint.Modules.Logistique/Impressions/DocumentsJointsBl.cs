@@ -50,14 +50,14 @@ internal sealed class DocumentCertificatConformite(ModeleCertificat m, IdentiteS
                         Cellule("N° de BL", p.NumeroBl.ToString());
                         Cellule("Libellé article", p.Designation);
                         Cellule("Code article", p.Article);
-                        Cellule("Date de livraison", p.Livraison?.ToString("dd/MM/yyyy") ?? "");
-                        Cellule("Quantité", p.Quantite.ToString("#,##0"));
+                        Cellule("Date de livraison", Date(p.Livraison));
+                        Cellule("Quantité", Quantite(p.Quantite));
                         Cellule("N° lot fournisseur", p.Lot);
                         Cellule("N° spécification", p.Specification);
                     });
                     if (m.Textes.Count > 0)
                         col.Item().PaddingTop(10).Column(c => { foreach (var texte in m.Textes) c.Item().Text(texte); });
-                    col.Item().PaddingTop(20).Text($"Le {p.Livraison:dd/MM/yyyy}");
+                    if (p.Livraison is not null) col.Item().PaddingTop(20).Text($"Le {Date(p.Livraison)}");
                     if (m.Signatures.Count > 0)
                         col.Item().Column(c => { foreach (var s in m.Signatures) c.Item().Text(s).SemiBold(); });
                 });
@@ -110,9 +110,9 @@ internal sealed class DocumentListeColisage(ModeleColisage m, bool apercu) : IDo
         col.Item().PaddingTop(8).BorderTop(1).BorderBottom(1).BorderColor(Couleurs.Trait).PaddingVertical(4).Row(r =>
         {
             r.RelativeItem().Text("Chargement total :").SemiBold().FontSize(8);
-            r.RelativeItem().Text($"{m.Entete.Palettes:#,##0} palettes").FontSize(8);
-            r.RelativeItem().Text($"{m.Entete.Cartons:#,##0} cartons").FontSize(8);
-            r.RelativeItem().AlignRight().Text($"Poids brut : {m.Entete.PoidsBrut:#,##0} kg").FontSize(8);
+            r.RelativeItem().Text($"{Quantite(m.Entete.Palettes)} palettes").FontSize(8);
+            r.RelativeItem().Text($"{Quantite(m.Entete.Cartons)} cartons").FontSize(8);
+            r.RelativeItem().AlignRight().Text($"Poids brut : {Quantite(m.Entete.PoidsBrut)} kg").FontSize(8);
         });
     });
 
@@ -143,8 +143,8 @@ internal sealed class DocumentListeColisage(ModeleColisage m, bool apercu) : IDo
                 t.Cell().Text("");
                 t.Cell().Text(m.ParCarton && l.Article != g.Article ? l.Article : "").FontSize(7);
                 t.Cell().Text($"Carton {l.Carton}").FontSize(7);
-                t.Cell().AlignRight().Text(l.Quantite.ToString("#,##0")).FontSize(7);
-                t.Cell().AlignRight().Text(l.UnitesConditionnement.ToString("#,##0")).FontSize(7);
+                t.Cell().AlignRight().Text(Quantite(l.Quantite)).FontSize(7);
+                t.Cell().AlignRight().Text(Quantite(l.UnitesConditionnement)).FontSize(7);
                 t.Cell().PaddingLeft(6).Text(l.Commande).FontSize(7);
                 t.Cell().Text(l.ReferenceCommande).FontSize(7);
             }

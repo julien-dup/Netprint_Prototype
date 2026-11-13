@@ -19,7 +19,7 @@ internal sealed record ModeleCertificat(int NumeroBl, IReadOnlyList<PageCertific
     IReadOnlyList<string> Signatures);
 
 internal sealed record LigneColisage(string Carton, decimal Quantite, int UnitesConditionnement, string Commande, string ReferenceCommande,
-    string Article);
+    string Article);   // article et indice
 
 internal sealed record GroupeColisage(string ReferenceImprime, string Article, string Designation, IReadOnlyList<LigneColisage> Lignes);
 
@@ -35,7 +35,7 @@ internal static class DocumentsJointsBl
     {
         if (!AvecCertificat(o) || lignes.Count == 0) return null;
         var pages = lignes
-            .GroupBy(l => (l.Element, l.Article, l.Indice, l.Lot))
+            .GroupBy(l => (l.Element, l.Article, l.Indice, l.Lot, l.NumeroAppel))   // un appel par page (son n° y est imprimé)
             .Select(g =>
             {
                 var l = g.First();
@@ -51,17 +51,18 @@ internal static class DocumentsJointsBl
     public static ModeleColisage? Colisage(OptionsJointsBl o, EnteteColisageBrut entete, IReadOnlyList<LigneColisageBrute> lignes)
     {
         if (!AvecColisage(o) || lignes.Count == 0) return null;
+        static string Article(LigneColisageBrute l) => $"{l.Article} {l.Indice}".Trim();
         static LigneColisage Ligne(LigneColisageBrute l) => new($"{l.NumeroOpr}-{l.NumeroColisage}", l.Quantite, l.UnitesConditionnement,
-            $"{l.Dossier}/{l.Cle}", l.ReferenceCommande, l.Article);
+            $"{l.Dossier}/{l.Cle}", l.ReferenceCommande, Article(l));
         var parCarton = o.Colisage == "2";
         var groupes = parCarton
             ? lignes.OrderBy(l => l.NumeroOpr).ThenBy(l => l.NumeroColisage).ThenBy(l => l.Dossier).ThenBy(l => l.Cle, StringComparer.Ordinal)
-                .ThenBy(l => l.Article, StringComparer.Ordinal)
+                .ThenBy(Article, StringComparer.Ordinal)
                 .GroupBy(l => (l.NumeroOpr, l.NumeroColisage))
-                .Select(g => new GroupeColisage(g.First().ReferenceImprime, g.First().Article, g.First().DesignationArticle, [.. g.Select(Ligne)]))
-            : lignes.OrderBy(l => l.Article, StringComparer.Ordinal).ThenBy(l => l.Dossier).ThenBy(l => l.Cle, StringComparer.Ordinal)
+                .Select(g => new GroupeColisage(g.First().ReferenceImprime, Article(g.First()), g.First().DesignationArticle, [.. g.Select(Ligne)]))
+            : lignes.OrderBy(Article, StringComparer.Ordinal).ThenBy(l => l.Dossier).ThenBy(l => l.Cle, StringComparer.Ordinal)
                 .ThenBy(l => l.NumeroColisage)
-                .GroupBy(l => l.Article)
+                .GroupBy(Article)
                 .Select(g => new GroupeColisage(g.First().ReferenceImprime, g.Key, g.First().DesignationArticle, [.. g.Select(Ligne)]));
         return new ModeleColisage(entete, parCarton, [.. groupes]);
     }

@@ -25,7 +25,7 @@ internal sealed record EnteteColisageBrut(
 
 internal sealed record LigneColisageBrute(
     int Dossier, string Cle, string ReferenceCommande, string Article, string Designation, string ReferenceImprime, string DesignationArticle,
-    decimal Quantite, int NumeroOpr, int UnitesConditionnement, int NumeroColisage);
+    decimal Quantite, int NumeroOpr, int UnitesConditionnement, int NumeroColisage, string Indice = "");
 
 internal sealed partial class EditionBlDb2
 {
@@ -106,21 +106,21 @@ internal sealed partial class EditionBlDb2
         var lignes = new List<LigneColisageBrute>();
         await using (var rd = await Lire(cnx, """
             SELECT b.HNODOS, b.HCLEF, COALESCE(d.CCREFC, ''), c.DART, c.DDES,
-                   COALESCE((SELECT MIN(s.ARFIMP) FROM {b}.SPF010 s WHERE s.RSOC = c.RSOC AND s.AARTIC = c.DART), ''),
-                   COALESCE((SELECT MIN(s.ADES) FROM {b}.SPF010 s WHERE s.RSOC = c.RSOC AND s.AARTIC = c.DART), ''),
-                   SUM(p.QUANTITE_EX), p.NUMERO_OPR, COUNT(p.NUMERO_SSCC), p.NUMERO_COLISAGE
+                   COALESCE(s.ARFIMP, ''), COALESCE(s.ADES, ''),
+                   SUM(p.QUANTITE_EX), p.NUMERO_OPR, COUNT(p.NUMERO_SSCC), p.NUMERO_COLISAGE, c.DIND
             FROM {b}.EXP009 a
             JOIN {b}.EXP010 b ON b.RSOC = a.RSOC AND b.HNOBL = a.HNOBL
             JOIN {b}.EXP015 c ON c.RSOC = b.RSOC AND c.DNBL = b.HNOBL AND c.DNUM = b.HNUM
             JOIN {b}.PROD_ENTITE p ON p.SOCIETE = c.RSOC AND p.NUMERO_BL = c.DNBL AND p.ELEMENT_BL = c.DNUM AND p.NUMERO_LIGNE_BL = c.DNLIG
             JOIN {b}.AB001 d ON d.RSOC = b.RSOC AND d.RDOSS = b.HNODOS AND d.CCDCLE = b.HCLEF
+            LEFT OUTER JOIN {b}.SPF010 s ON s.RSOC = c.RSOC AND s.AARTIC = c.DART AND s.AINDIC = c.DIND
             WHERE a.RSOC = ? AND a.HNOBL = ?
-            GROUP BY b.HNODOS, b.HCLEF, d.CCREFC, c.RSOC, c.DART, c.DDES, c.DQTE, p.NUMERO_OPR, p.NUMERO_COLISAGE
+            GROUP BY b.HNODOS, b.HCLEF, d.CCREFC, c.DART, c.DIND, c.DDES, c.DQTE, s.ARFIMP, s.ADES, p.NUMERO_OPR, p.NUMERO_COLISAGE
             """, ct, societe, numeroBl))
         {
             while (await rd.ReadAsync(ct))
                 lignes.Add(new LigneColisageBrute(rd.Entier(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
-                    rd.Nombre(7), rd.Entier(8), rd.Entier(9), rd.Entier(10)));
+                    rd.Nombre(7), rd.Entier(8), rd.Entier(9), rd.Entier(10), rd.Texte(11)));
         }
         return (entete, lignes);
     }

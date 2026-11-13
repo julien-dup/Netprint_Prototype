@@ -52,9 +52,9 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
         IReadOnlyList<string> copies, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var (message, bls) = await MessageAsync(u, numeros, destinataires, copies, ct);
+        var (message, bls, pdfs) = await MessageAsync(u, numeros, destinataires, copies, ct);
         // Brouillon : rien ne dit qu'il partira, les BL ne sont pas marqués édités
-        await TracerAsync(u, message, bls, CanauxEnvoi.Outlook, StatutsEnvoi.Prepare, "", "", "");
+        await TracerAsync(u, message, bls, pdfs, CanauxEnvoi.Outlook, StatutsEnvoi.Prepare, "", "", "");
         return message.VersEml(bls.Count == 1 ? $"BL {bls[0].Entete.NumeroBl}.eml" : $"BL {bls[0].Entete.NumeroBl} et suivants.eml");
     }
 
@@ -66,18 +66,18 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
         var expediteur = await utilisateurs.EmailAsync(u.Profil, ct);
         var etat = await messagerie.EtatAsync(u.Societe, expediteur, ct);
         if (!etat.Disponible) throw new RegleMetierException(etat.Raison);   // rien n'est tenté, rien n'est tracé
-        var (message, bls) = await MessageAsync(u, numeros, destinataires, copies, ct);
+        var (message, bls, pdfs) = await MessageAsync(u, numeros, destinataires, copies, ct);
         try
         {
             await messagerie.EnvoyerAsync(u.Societe, message, expediteur, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await TracerAsync(u, message, bls, CanauxEnvoi.Smtp, StatutsEnvoi.Echec, etat.Expediteur, etat.Redirection ?? "", ex.Message);
+            await TracerAsync(u, message, bls, pdfs, CanauxEnvoi.Smtp, StatutsEnvoi.Echec, etat.Expediteur, etat.Redirection ?? "", ex.Message);
             throw new RegleMetierException(bls.Count == 1 ? $"Le bon de livraison {bls[0].Entete.NumeroBl} n'a pas été envoyé : {ex.Message}"
                 : $"Les {bls.Count} bons de livraison n'ont pas été envoyés : {ex.Message}");
         }
-        await TracerAsync(u, message, bls, CanauxEnvoi.Smtp, etat.Redirection is null ? StatutsEnvoi.Envoye : StatutsEnvoi.Test,
+        await TracerAsync(u, message, bls, pdfs, CanauxEnvoi.Smtp, etat.Redirection is null ? StatutsEnvoi.Envoye : StatutsEnvoi.Test,
             etat.Expediteur, etat.Redirection ?? "", "");
         foreach (var b in bls) await MarquerEditeAsync(b.Entete.NumeroBl);
     }
@@ -113,16 +113,18 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
     }
 
     // Message : objet et texte comme l'envoi du RPG, un PDF par BL en pièce jointe
-    private async Task<(MessageBrouillon Message, List<FicheBl> Bls)> MessageAsync(UtilisateurConnecte u, IReadOnlyList<int> numeros,
+    private async Task<(MessageBrouillon Message, List<FicheBl> Bls, List<PieceJointe> PdfsBl)> MessageAsync(UtilisateurConnecte u, IReadOnlyList<int> numeros,
         IReadOnlyList<string> destinataires, IReadOnlyList<string> copies, CancellationToken ct)
     {
         var bls = await BlsAsync(u, numeros, ct);
         var pieces = new List<PieceJointe>();
+        var pdfsBl = new List<PieceJointe>();   // PDF de chaque BL, dans l'ordre des BL (journal ENV100)
         foreach (var b in bls)
         {
             await ExigerCompletAsync(b.Entete.NumeroBl, ct);   // jamais un BL incomplet au client
             var pdf = await edition.EditerAsync(b.Entete.NumeroBl, apercu: false, ct);
-            pieces.Add(new PieceJointe(pdf.Nom, pdf.Contenu));
+            pdfsBl.Add(new PieceJointe(pdf.Nom, pdf.Contenu));
+            pieces.Add(pdfsBl[^1]);
             // Remarque de David (13/11) : certificat de conformité et liste de colisage demandés par la fiche client (EnvoideBL)
             foreach (var joint in await edition.DocumentsJointsAsync(b.Entete.NumeroBl, ct))
                 pieces.Add(new PieceJointe(joint.Nom, joint.Contenu));
@@ -136,7 +138,7 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
             : ($"Bons de livraison n° {string.Join(", ", bls.Select(b => b.Entete.NumeroBl))}",
                $"les bons de livraison :\r\n{string.Join("\r\n", bls.Select(b => $"- n° {Libelle(b)}"))}\r\n");
         var texte = $"Bonjour,\r\n\r\nVeuillez trouver ci-joint {phrase}.\r\n\r\nCordialement,\r\n{societe}".TrimEnd();
-        return (new MessageBrouillon(a, cc, objet, texte, pieces), bls);
+        return (new MessageBrouillon(a, cc, objet, texte, pieces), bls, pdfsBl);
     }
 
     // Adresses valides, sans doublon (séparateurs ; et ,) ; aussi utilisé par l'écran pour afficher les mêmes destinataires
@@ -146,15 +148,15 @@ internal sealed class EnvoiBlService(IEditionBl edition, IConsultationBl consult
 
     // Le journal ne fait jamais échouer un envoi déjà parti
     // Une trace par BL (le PDF du BL ; ses documents joints partent dans le message), toutes avec le même identifiant de message
-    private async Task TracerAsync(UtilisateurConnecte u, MessageBrouillon message, List<FicheBl> bls, string canal, string statut, string expediteur,
-        string redirection, string erreur)
+    private async Task TracerAsync(UtilisateurConnecte u, MessageBrouillon message, List<FicheBl> bls, List<PieceJointe> pdfs, string canal,
+        string statut, string expediteur, string redirection, string erreur)
     {
         try
         {
             var id = Guid.NewGuid().ToString("N");
-            await journal.EcrireAsync([.. bls.Select(bl =>
+            await journal.EcrireAsync([.. bls.Select((bl, i) =>
             {
-                var pdf = message.PiecesJointes.FirstOrDefault(p => p.Nom == $"BL {bl.Entete.NumeroBl}.pdf") ?? message.PiecesJointes[0];
+                var pdf = pdfs[i];
                 return new EnvoiDocument(u.Societe, id, u.Profil, TypesEnvoi.Bl, 0, "",
                     bl.Entete.CompteGeneral, bl.Entete.CompteClient, canal, statut, expediteur, message.Destinataires, message.Copies, redirection,
                     message.Objet, erreur, pdf.Nom, pdf.Contenu, Document: bl.Entete.NumeroBl);

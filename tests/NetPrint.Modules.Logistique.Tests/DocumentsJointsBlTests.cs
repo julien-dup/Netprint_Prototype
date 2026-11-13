@@ -22,9 +22,10 @@ public class DocumentsJointsBlTests(ITestOutputHelper sortie)
     public void Certificat_une_page_par_element_article_et_lot_quantite_du_lot_cumulee()
     {
         var m = DocumentsJointsBl.Certificat(808001, Options(),
-            [Ligne(1, "A1", "L1", 100), Ligne(1, "A1", "L1", 50), Ligne(1, "A1", "L2", 30), Ligne(2, "B2", "L3", 10, sansCode: true)])!;
+            [Ligne(1, "A1", "L1", 100), Ligne(1, "A1", "L1", 50), Ligne(1, "A1", "L2", 30), Ligne(2, "B2", "L3", 10, sansCode: true),
+             Ligne(1, "A1", "L1", 20) with { NumeroAppel = "APP-2" }])!;
 
-        Assert.Equal([150m, 30m, 10m], m.Pages.Select(p => p.Quantite));
+        Assert.Equal([150m, 30m, 10m, 20m], m.Pages.Select(p => p.Quantite));   // un autre appel : une autre page
         Assert.Equal("A1 01", m.Pages[0].Article);
         Assert.Equal("", m.Pages[2].Article);                       // AB001.CCOP10 = 'O' : code article non imprimé
         Assert.Equal(["Nous certifions que les produits livrés…", "sont conformes."], m.Textes);

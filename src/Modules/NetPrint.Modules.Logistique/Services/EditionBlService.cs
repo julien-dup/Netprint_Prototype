@@ -16,7 +16,8 @@ namespace NetPrint.Modules.Logistique.Services;
 // préchargé…) ; la marque « édité » d'EXP009, seule écriture du RPG, est posée par l'action « Imprimer » de l'écran.
 // Un représentant limité n'imprime que les éléments de ses dossiers, sans les totaux du BL, et ne le marque pas édité.
 // =====================================================================
-internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes, IUtilisateurCourant utilisateur) : IEditionBl
+internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes, IUtilisateurCourant utilisateur,
+    Microsoft.Extensions.Logging.ILogger<EditionBlService> journal) : IEditionBl
 {
     public async Task<DocumentGenere> EditerAsync(int numeroBl, bool apercu, CancellationToken ct = default)
     {
@@ -45,7 +46,14 @@ internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes,
         var u = await utilisateur.ExigerAsync();
         var lues = await LireAsync(u, numeroBl, ct);
         var societe = await societes.LireIdentiteAsync(u.Societe, lues.Entete.Enseigne, DocumentBl.TypeLogo, ct);
-        var (certificat, colisage) = await JointsAsync(u, lues, apercu, ct);
+        // Un document joint illisible n'empêche pas d'imprimer le BL (signalé dans les journaux techniques)
+        (IDocument? Certificat, IDocument? Colisage) joints = (null, null);
+        try { joints = await JointsAsync(u, lues, apercu, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(journal, ex, "BL {Bl} imprimé sans ses documents joints", numeroBl);
+        }
+        var (certificat, colisage) = joints;
         IDocument bl = new DocumentBl(BonLivraison.Construire(lues), societe, apercu);
         var documents = new[] { bl, certificat, colisage }.OfType<IDocument>().ToArray();
         return await Task.Run(() =>
@@ -70,7 +78,18 @@ internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes,
                 await societes.LireIdentiteAsync(u.Societe, lues.Entete.Enseigne, DocumentCertificatConformite.TypeLogo, ct), apercu);
         if (DocumentsJointsBl.AvecColisage(o) && await donnees.LireColisageAsync(u.Societe, numeroBl, ct) is { } lu
             && DocumentsJointsBl.Colisage(o, lu.Entete, lu.Lignes) is { } ml)
+        {
+            // Fournisseur : l'identité de la société (ou de son enseigne), comme sur le BL
+            if (await societes.LireIdentiteAsync(u.Societe, lues.Entete.Enseigne, DocumentBl.TypeLogo, ct) is { } s)
+                ml = ml with
+                {
+                    Entete = ml.Entete with
+                    {
+                        Fournisseur = [.. new[] { s.RaisonSociale, s.Rue1, s.Rue2, $"{s.CodePostal} {s.Ville}".Trim() }.Where(x => x.Trim() != "")],
+                    },
+                };
             colisage = new DocumentListeColisage(ml, apercu);
+        }
         return (certificat, colisage);
     }
 
