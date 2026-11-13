@@ -1,0 +1,28 @@
+/* Dossiers de fabrication (lot P1) : liste et fiche */
+.contenu-dossiers { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.contenu-dossiers .compteur { flex: 0 0 auto; }
+.contenu-dossiers .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-dossiers td { white-space: nowrap; }
+.grille-dossiers td:nth-child(4) { white-space: normal; min-width: 220px; }
+.grille .nombre { text-align: right; font-variant-numeric: tabular-nums; }
+/* Soldés en gris, comme les commandes soldées */
+.grille tr.dossier-solde td { color: var(--texte-2); }
+.secondaire { color: var(--texte-3); font-size: 12px; }
+/* Type de dossier : OF (fabrication pour le stock ou des commandes), commande simple (pour un client) */
+.badge-of { background: #e0edff; color: var(--accent-fonce); }
+.badge-simple { background: #f3e8ff; color: #6b21a8; }
+.badge-solde { background: #eef2f8; color: var(--texte-2); }
+
+.fiche-dossier { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.entete-dossier { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.nom-dossier { font-size: 16px; font-weight: 600; }
+.resume-dossier { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--texte-2); }
+.fiche-dossier .cartes-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.fiche-dossier .info { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.fiche-dossier .libelle-info { min-width: 150px; margin: 0; color: var(--texte-2); }
+.fiche-dossier .valeur-info { white-space: pre-line; overflow-wrap: anywhere; }
+.fiche-dossier .zone-grille { overflow: auto; }
+.grille-annexe { width: auto; min-width: 480px; }
+.grille-annexe td, .grille-annexe th { white-space: nowrap; }
+.fiche-dossier .onglets { flex-wrap: wrap; }
+.fiche-dossier .carte-message ul { margin: 4px 0 0; padding-left: 18px; }

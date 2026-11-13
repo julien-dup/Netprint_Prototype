@@ -20,7 +20,7 @@ internal sealed class RechercheVentes(IConsultationDevis devis, IConsultationCom
             foreach (var l in lignes.Lignes)
                 resultat.Add(new(1, "Devis", l.Cle.Libelle,
                     Detail(l.NomClientProspect, $"{l.Designation1} {l.Designation2}".Trim(), l.Quantite > 0 ? $"{l.Quantite:N0} ex." : ""),
-                    $"ventes/devis/{l.Cle.Numero}/{l.Cle.Version}/{l.Cle.Hypothese}/{l.Cle.TypeCout}", l.DateDevis));
+                    UrlsVentes.Devis(l.Cle.Numero, l.Cle.Version, l.Cle.Hypothese, l.Cle.TypeCout), l.DateDevis));
         }
         catch (RegleMetierException) { }   // critère refusé par la recherche : rien à proposer
 
@@ -37,7 +37,7 @@ internal sealed class RechercheVentes(IConsultationDevis devis, IConsultationCom
                 resultat.Add(new(2, "Commande", c.Cle.Libelle,
                     Detail(c.NomClient, c.Designation, c.ReferenceCommandeClient != "" ? $"réf. {c.ReferenceCommandeClient}" : "",
                         c.Soldee ? "soldée" : ""),
-                    c.Cle.Cle.Trim() == "" ? $"ventes/commandes/{c.Cle.Numero}" : $"ventes/commandes/{c.Cle.Numero}/{Uri.EscapeDataString(c.Cle.Cle)}",
+                    UrlsVentes.Commande(c.Cle.Numero, c.Cle.Cle),
                     c.DateOuverture));
         }
         catch (RegleMetierException) { }

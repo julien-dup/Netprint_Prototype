@@ -260,7 +260,7 @@ Repris des `docs/compte-rendu-*.md` : points ni corrigés par un lot suivant, ni
 
 | Prio | Sujet | Notes |
 |---|---|---|
-| 🟠 | OF (type 2) et commandes simples (type 1) | Listés par HistoriqueDossiers, non repris (hors module Ventes) |
+| 🟠 | **Dossiers de fabrication, lot P1 (consultation)** (en cours, branche `production/p1-consultation`) | Analyse : [production-analyse.md](production-analyse.md). Fait le 13/11 : liste `/production/dossiers` des OF (type 2) et commandes simples (type 1), une ligne par dossier (critères de DOS500S / HistoriqueDossiers : n°, client, type, commande servie, article avec jokers, période, désignation, réf. client, réf. imprimé, devis, modèle, fabricant, représentant imposé, livraison, soldés) ; fiche `/production/dossiers/{n}/{clé}` avec un onglet par chapitre paramétré pour la société dans DOS005 (DOS590, DOS597, DOSDIR écartés) : en-tête et articles à fabriquer (AB0020, commande servie) ; accès direct par n° (recherche unique et n° de la liste : un OF et sa commande peuvent avoir le même n°, ex. OF 96334/4 → commande 96334/8) ; carte « Fabrication » dans la fiche commande (OF qui la servent, ouverts ou à ouvrir). Reste : contenu des autres chapitres (plan de livraison, éléments, matières, sous-traitances, données de fabrication, textes, facturation, BAG, ARC, répartition, maquette, outillage, gamme) |
 | 🟠 | Lancement en fabrication, création auto des OF | Voir 1.2 |
 | ⚪ | Liens commande → OF (AB0020) supprimés par les Ventes | À la suppression d'une commande, les Ventes suppriment encore elles-mêmes ses liens AB0020 (dans leur transaction), puis la production nettoie les OF à ouvrir restés sans lien. À terme, la production devrait libérer elle-même les liens d'une commande (méthode du contrat) |
 

@@ -360,21 +360,12 @@ internal sealed class DemandesOfDb2(IConfiguration config)
         return cnx;
     }
 
-    private static OdbcCommand Commande(OdbcConnection cnx, OdbcTransaction? tx, string sql, object?[] valeurs)
-    {
-        var cmd = cnx.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = sql;
-        foreach (var v in valeurs) cmd.Parameters.Valeur(v is string t && t == "" ? " " : v);
-        return cmd;
-    }
-
     private static async Task<int> Executer(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs)
     {
-        await using var cmd = Commande(cnx, tx, sql, valeurs);
+        await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task<DbDataReader> Lire(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
-        await Commande(cnx, tx, sql, valeurs).ExecuteReaderAsync(ct);
+    private static Task<DbDataReader> Lire(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
+        Db2Production.Lire(cnx, tx, sql, ct, valeurs);
 }
