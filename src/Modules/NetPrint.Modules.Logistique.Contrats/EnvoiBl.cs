@@ -25,7 +25,7 @@ public interface IEnvoiBl
 // Propose : contact coché d'office (contacts « par défaut » du client pour les BL)
 public sealed record ContactBl(string Nom, string Email, bool ParDefaut, bool Propose);
 
-// Document : n° du pré-BL dans un envoi groupé (0 pour un BL)
+// Document : n° du pré-BL ou du BL dans un envoi groupé (0 pour l'envoi d'un seul BL)
 public sealed record EnvoiBlJournalise(long Id, DateTime Date, string Profil, string Canal, string Statut, string Destinataires, string Copies,
     string Redirection, string Erreur, bool AvecPdf, int Document = 0);
 

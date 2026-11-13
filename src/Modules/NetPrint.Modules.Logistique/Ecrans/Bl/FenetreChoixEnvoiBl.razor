@@ -29,9 +29,17 @@
             @if (bls is { Count: > 0 })
             {
                 <p class="aide">@bls.Count BL · cochez ceux à envoyer (un seul message, un PDF par BL, @MaximumGroupe au plus).</p>
+                @if (tronque)
+                {
+                    <p class="avertissement-saisie">Recherche limitée : tous les BL de la période ne sont pas affichés, réduisez la période.</p>
+                }
+                @if (bls.Count > MaximumGroupe)
+                {
+                    <p class="avertissement-saisie">Plus de @MaximumGroupe BL : seuls les @MaximumGroupe premiers sont cochés ; envoyez les autres dans un second message.</p>
+                }
                 <div class="zone-defilement">
                     <table class="grille grille-compacte">
-                        <thead><tr><th><input type="checkbox" checked="@(coches.Count == bls.Count)" @onchange="ToutCocher" title="Tout cocher" /></th>
+                        <thead><tr><th><input type="checkbox" checked="@(coches.Count == Math.Min(bls.Count, MaximumGroupe))" @onchange="ToutCocher" title="Tout cocher (@MaximumGroupe au plus)" /></th>
                             <th class="nombre">BL</th><th>Expédié le</th><th>Commande</th><th>Réf. cde</th><th>Livré à</th><th>Édité</th></tr></thead>
                         <tbody>
                             @foreach (var bl in bls)
@@ -63,7 +71,7 @@
 </div>
 
 @code {
-    private const int MaximumGroupe = 50;   // comme le service (EnvoiBlService.MaximumGroupe)
+    private const int MaximumGroupe = NetPrint.Modules.Logistique.Services.EnvoiBlService.MaximumGroupe;
 
     [Parameter] public int? CompteGeneral { get; set; }
     [Parameter] public int? CompteClient { get; set; }
@@ -75,7 +83,8 @@
 
     private int? general, client;
     private DateOnly? du, au;
-    private List<ElementBl>? bls;              // un élément par BL (le premier élément de chaque BL)
+    private List<ElementBl>? bls;              // un élément par BL (le premier ; « édité » si tous ses éléments le sont)
+    private bool tronque;                       // recherche arrêtée au garde-fou : liste incomplète
     private readonly HashSet<int> coches = [];
     private bool recherche;
     private string? erreur;
@@ -109,9 +118,12 @@
             {
                 CompteGeneral = general, CompteClient = client, Du = du, Au = au, Divers = false, SousTraitances = false, Retours = false,
             });
-            bls = [.. r.Lignes.GroupBy(e => e.NumeroBl).Select(g => g.First()).OrderBy(e => e.NumeroBl)];
+            // BL clients seulement (pas les BL vierges, sans contenu à envoyer)
+            bls = [.. r.Lignes.Where(e => e.Etat == EtatsBl.Client).GroupBy(e => e.NumeroBl)
+                .Select(g => g.First() with { Edite = g.All(e => e.Edite) }).OrderBy(e => e.NumeroBl)];
+            tronque = r.Tronque;
             if (bls.Count == 0) erreur = "Aucun BL de ce client sur la période.";
-            coches.UnionWith(bls.Select(b => b.NumeroBl));
+            coches.UnionWith(bls.Take(MaximumGroupe).Select(b => b.NumeroBl));   // au-delà de la limite : rien de plus coché
         }
         catch (RegleMetierException ex) { erreur = ex.Message; }
         catch (Exception ex) when (ex is not OperationCanceledException) { erreur = $"Recherche des BL impossible : {ex.Message}"; }
@@ -126,7 +138,7 @@
     private void ToutCocher(ChangeEventArgs ev)
     {
         coches.Clear();
-        if (ev.Value is true && bls is not null) coches.UnionWith(bls.Select(b => b.NumeroBl));
+        if (ev.Value is true && bls is not null) coches.UnionWith(bls.Take(MaximumGroupe).Select(b => b.NumeroBl));
     }
 
     private async Task SuivantAsync()

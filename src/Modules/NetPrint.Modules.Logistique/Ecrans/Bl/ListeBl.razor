@@ -161,7 +161,7 @@
 }
 @if (envoi is { } en)
 {
-    <FenetreEnvoiBl Bls="en.Bls" Client="@en.Client" OnFermer="() => envoi = null" />
+    <FenetreEnvoiBl Bls="en.Bls" Client="@en.Client" OnFermer="FermerEnvoiAsync" />
 }
 
 @if (menu is not null)
@@ -181,6 +181,13 @@
     private sealed record MenuLigne(int X, int Y, ElementBl Ligne);
     private bool choixEnvoi;
     private (IReadOnlyList<int> Bls, string Client)? envoi;
+
+    // Après un envoi (BL marqués édités), la liste affichée est relue
+    private async Task FermerEnvoiAsync()
+    {
+        envoi = null;
+        if (Etat.Resultat is not null) await RechercherAsync();
+    }
     private MenuLigne? menu;
 
     private static string AdressePdf(int numeroBl) => $"api/logistique/bl/{numeroBl}/pdf";

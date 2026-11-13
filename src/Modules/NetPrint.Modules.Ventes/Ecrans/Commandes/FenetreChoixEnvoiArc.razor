@@ -99,6 +99,7 @@
                 CompteGeneral = general, CompteClient = client, DateDu = du, DateAu = au, AvecSoldees = true,
             });
             if (r.Commandes.Count == 0) { erreur = "Aucune commande de ce client sur la période."; return; }
+            if (r.Tronque) { erreur = "Trop de commandes sur la période (recherche limitée) : réduisez la période."; return; }
             await OnTrouvees.InvokeAsync(r.Commandes);
         }
         catch (RegleMetierException ex) { erreur = ex.Message; }
