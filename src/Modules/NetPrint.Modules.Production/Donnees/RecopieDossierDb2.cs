@@ -12,7 +12,8 @@ namespace NetPrint.Modules.Production.Donnees;
 //     AB003B et outils AB003C recopiés ;
 //   - matières AB002 : à réserver (F2WRES = O), réservation remise à zéro ;
 //   - charge machine AB008 : semaine du nouveau dossier, semaine de planification et ordre à zéro ;
-//   - plan de livraison EXP020 : un seul lieu facturé (CCNBLV = 1, CCLFAC = F) → une ligne à l'adresse du client du nouveau
+//   - plan de livraison EXP020, seulement si le nouveau dossier est une fabrication simple (un OF n'est pas livré : production
+//     stockée, David 14/11 ; le RPG le recopiait aussi pour un OF) : un seul lieu facturé (CCNBLV = 1, CCLFAC = F) → une ligne à l'adresse du client du nouveau
 //     dossier (AA0003), avec la date de livraison (sinon la semaine) ; sinon toutes les lignes (dates et quantités du dossier
 //     précédent, comme le RPG), sauf si le client a changé (indicateur 42 de DOS500) ; quantité livrée et solde à zéro.
 //     ÉCART : la ligne d'un seul lieu prend la quantité de l'OF et n'a pas de n° d'adresse (le RPG gardait ceux de l'ancienne ligne).
@@ -27,7 +28,7 @@ internal static class RecopieDossierDb2
 
     // Recopie complète, après l'écriture de l'en-tête du nouveau dossier (le plan de livraison le lit)
     public static async Task RecopierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Dossier precedent, Dossier cible, int semaine,
-        int anneeSemaine, bool copie, CancellationToken ct)
+        int anneeSemaine, bool copie, bool versOf, CancellationToken ct)
     {
         await RecopierDetailAsync(cnx, tx, b, societe, precedent, cible, semaine, anneeSemaine, ct);
         if (copie)
@@ -35,7 +36,8 @@ internal static class RecopieDossierDb2
             await CopierAsync(cnx, tx, b, "AB007", "F7DCLE", societe, precedent, cible, [], ct);
             await CopierAsync(cnx, tx, b, "ABETI", "DEDCLE", societe, precedent, cible, [], ct);
         }
-        await RecopierLivraisonAsync(cnx, tx, b, societe, precedent, cible, ct);
+        if (!versOf) await RecopierLivraisonAsync(cnx, tx, b, societe, precedent, cible, ct);   // un OF n'est pas livré
+        else await CopierAsync(cnx, tx, b, "AB0011", "CCDCLE", societe, precedent, cible, [], ct);
     }
 
     // Données variables, textes, éléments, matières, sous-traitances, charge machine

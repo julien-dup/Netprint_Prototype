@@ -95,7 +95,7 @@
             </div>
 
             <div class="carte">
-                <h3>@(e.Type == TypeDossier.Of ? "Mise à disposition et livraison" : "Livraison")</h3>
+                <h3>@(e.Type == TypeDossier.Of ? "Mise à disposition" : "Livraison")</h3>
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.DateLivraison))"><span>@(e.Type == TypeDossier.Of ? "Mise à disposition" : "Date de livraison")</span><input type="date" @bind="e.DateLivraison" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateLivraison))</label>
                     <span class="ou">ou</span>
@@ -116,6 +116,9 @@
                         <span>Date confirmée initiale</span>
                         <input type="date" @bind="e.DateConfirmee" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateConfirmee))</label>
                 </div>
+                @* Pas de livraison pour un OF (production stockée, David 14/11) : mode, port, lieux et adresse pour une fabrication simple *@
+                @if (e.Type != TypeDossier.Of)
+                {
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.EnlevementOuLivraison))">
                         <span>Mode</span>
@@ -138,6 +141,7 @@
                         <label class="champ @Classe(nameof(e.EspacementMois))"><span>tous les (mois)</span><input type="number" class="num2" @bind="e.EspacementMois" />@Message(nameof(e.EspacementMois))</label>
                     }
                 </div>
+                }
             </div>
 
             <div class="carte">

@@ -89,8 +89,18 @@ public sealed class SaisieEnteteDossierTests
     public void Livraison_a_livrer_controle_port_lieux_adresse_et_fractionnement()
     {
         var s = Valide();
+        s.Type = TypeDossier.CommandeSimple;
         (s.Port, s.NbLieux, s.AdresseLivraison, s.NbFractions, s.EspacementMois) = ("X", 0, "Z", 3, null);
         Assert.Equal(["Port", "NbLieux", "AdresseLivraison", "EspacementMois"], Zones(s));
+    }
+
+    // Pas de livraison pour un OF (production stockée, David 14/11) : zones de livraison ni affichées ni contrôlées
+    [Fact]
+    public void Of_sans_controle_de_livraison()
+    {
+        var s = Valide();
+        (s.Port, s.NbLieux, s.AdresseLivraison, s.NbFractions, s.EspacementMois) = ("X", 0, "Z", 3, null);
+        Assert.Empty(Zones(s));
     }
 
     [Fact]

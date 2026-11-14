@@ -364,16 +364,20 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         if (s.Releve != "" && !Releves.Contains(s.Releve, StringComparison.Ordinal)) Erreur(nameof(s.Releve), "Relevé : R, N, H, D, Q ou M.");
         if (s.TypeFacturation is not ("" or "1" or "2")) Erreur(nameof(s.TypeFacturation), "Facturation totale (1) ou par livraison (2).");
 
-        // Livraison (R26)
+        // Livraison (R26), fabrication simple seulement : pas de livraison pour un OF (production stockée, David 14/11), ses zones
+        // de livraison ne sont ni affichées ni contrôlées (gardées telles quelles)
         // Vide : ancien dossier sans mode de livraison, accepté tel quel (les contrôles « à livrer » ne s'appliquent pas)
-        if (s.EnlevementOuLivraison is not ("" or "E" or "A")) Erreur(nameof(s.EnlevementOuLivraison), "Enlèvement (E) ou à livrer (A).");
-        if (s.EnlevementOuLivraison == "A")
+        if (s.Type != TypeDossier.Of)
         {
-            if (s.Port is not ("D" or "A" or "F")) Erreur(nameof(s.Port), "Port : D, A ou F.");
-            if (s.NbLieux is not > 0) Erreur(nameof(s.NbLieux), "Indiquez le nombre de lieux de livraison.");
-            if (s.AdresseLivraison is not ("F" or "L" or "R" or "C")) Erreur(nameof(s.AdresseLivraison), "Adresse : F, L, R ou C.");
-            if (s.NbFractions is > 1 && s.EspacementMois is not > 0) Erreur(nameof(s.EspacementMois), "Livré en plusieurs fois : indiquez l'espacement en mois.");
-            if (s.NbFractions is not > 1 && s.EspacementMois is > 0) Erreur(nameof(s.EspacementMois), "Une seule livraison : pas d'espacement.");
+            if (s.EnlevementOuLivraison is not ("" or "E" or "A")) Erreur(nameof(s.EnlevementOuLivraison), "Enlèvement (E) ou à livrer (A).");
+            if (s.EnlevementOuLivraison == "A")
+            {
+                if (s.Port is not ("D" or "A" or "F")) Erreur(nameof(s.Port), "Port : D, A ou F.");
+                if (s.NbLieux is not > 0) Erreur(nameof(s.NbLieux), "Indiquez le nombre de lieux de livraison.");
+                if (s.AdresseLivraison is not ("F" or "L" or "R" or "C")) Erreur(nameof(s.AdresseLivraison), "Adresse : F, L, R ou C.");
+                if (s.NbFractions is > 1 && s.EspacementMois is not > 0) Erreur(nameof(s.EspacementMois), "Livré en plusieurs fois : indiquez l'espacement en mois.");
+                if (s.NbFractions is not > 1 && s.EspacementMois is > 0) Erreur(nameof(s.EspacementMois), "Une seule livraison : pas d'espacement.");
+            }
         }
         return e;
     }

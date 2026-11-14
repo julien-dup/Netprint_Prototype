@@ -16,11 +16,13 @@ public sealed class EcransDossiersTests : ContexteEcran
 {
     private readonly IConsultationDossiers consultation = Substitute.For<IConsultationDossiers>();
     private readonly ICopieDossier copie = Substitute.For<ICopieDossier>();
+    private readonly ICreationDepuisDevis creation = Substitute.For<ICreationDepuisDevis>();
 
     public EcransDossiersTests()
     {
         Services.AddSingleton(consultation);
         Services.AddSingleton(copie);
+        Services.AddSingleton(creation);
         Services.AddScoped<EtatListeDossiers>();
         consultation.RepresentantImposeAsync(Arg.Any<CancellationToken>()).Returns((int?)null);
     }
@@ -387,5 +389,92 @@ public sealed class EcransDossiersTests : ContexteEcran
         Clic(ecran.FindAll(".fenetre-copie-dossier button").Single(b => b.TextContent.Trim() == "Annuler"));
 
         Assert.Empty(ecran.FindAll(".fenetre-copie-dossier"));
+    }
+
+    // ---------- Nouvel OF d'après un devis (lot P2e) ----------
+
+    private IRenderedComponent<ListeDossiers> ListeAvecCreation(IReadOnlyList<(string, string)>? enseignes = null)
+    {
+        creation.ContexteAsync(Arg.Any<CancellationToken>()).Returns(new ContexteCreationDevis(true, enseignes));
+        return Render<ListeDossiers>();
+    }
+
+    [Fact]
+    public async Task Sans_le_droit_de_creer_pas_de_creation_d_apres_un_devis()
+    {
+        creation.ContexteAsync(Arg.Any<CancellationToken>()).Returns(new ContexteCreationDevis(false, null));
+        var ecran = Render<ListeDossiers>();
+        await creation.DidNotReceiveWithAnyArgs().ContexteAsync(default);   // rien lu à l'ouverture
+
+        Clic(Bouton(ecran, "OF d'après un devis"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Vous n'êtes pas autorisé à créer des dossiers de fabrication.", Dialogues.Courante?.Message));
+        Assert.Empty(ecran.FindAll(".fenetre-creation-devis"));
+    }
+
+    [Fact]
+    public async Task Creation_d_apres_un_devis_puis_en_tete_du_nouvel_of()
+    {
+        creation.CreerAsync(Arg.Any<CreationDevis>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(4500, "1"));
+        var ecran = ListeAvecCreation();
+
+        Clic(Bouton(ecran, "OF d'après un devis"));
+        Assert.Empty(ecran.FindAll(".fenetre-creation-devis select"));   // société sans enseigne
+        Changer(ecran.Find(".fenetre-creation-devis input[title='N° de devis']"), "4194");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Date de mise à disposition']"), "2027-02-15");
+        Soumettre(ecran.Find("form.fenetre-creation-devis"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4500/1/entete", Adresse));
+        await creation.Received(1).CreerAsync(new CreationDevis(new DevisSource(4194, 0, 1), new DateOnly(2027, 2, 15), null, ""),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Creation_sans_date_refusee_avant_tout_appel()
+    {
+        var ecran = ListeAvecCreation();
+
+        Clic(Bouton(ecran, "OF d'après un devis"));
+        Changer(ecran.Find(".fenetre-creation-devis input[title='N° de devis']"), "4194");
+        Soumettre(ecran.Find("form.fenetre-creation-devis"));
+
+        ecran.WaitForAssertion(() => Assert.Contains("date de mise à disposition", Dialogues.Courante?.Message));
+        await creation.DidNotReceiveWithAnyArgs().CreerAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Creation_avec_enseigne_et_quantite()
+    {
+        creation.CreerAsync(Arg.Any<CreationDevis>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(4501, "2"));
+        var ecran = ListeAvecCreation([("1", "PRINTOR"), ("3", "ADEM")]);
+
+        Clic(Bouton(ecran, "OF d'après un devis"));
+        Changer(ecran.Find(".fenetre-creation-devis input[title='N° de devis']"), "99921");
+        Changer(ecran.Find(".fenetre-creation-devis select[title='Enseigne']"), "3");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Quantité (vide : celle du devis)']"), "5000");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Date de mise à disposition']"), "2027-02-15");
+        Soumettre(ecran.Find("form.fenetre-creation-devis"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4501/2/entete", Adresse));
+        await creation.Received(1).CreerAsync(new CreationDevis(new DevisSource(99921, 0, 1), new DateOnly(2027, 2, 15), 5000, "3"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Refus_de_la_creation_affiche_en_dialogue()
+    {
+        creation.CreerAsync(Arg.Any<CreationDevis>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new RegleMetierException("Le devis 4194 / 0 / 1 est déjà passé en commande."));
+        var ecran = ListeAvecCreation();
+
+        Clic(Bouton(ecran, "OF d'après un devis"));
+        Changer(ecran.Find(".fenetre-creation-devis input[title='N° de devis']"), "4194");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Date de mise à disposition']"), "2027-02-15");
+        Soumettre(ecran.Find("form.fenetre-creation-devis"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Le devis 4194 / 0 / 1 est déjà passé en commande.", Dialogues.Courante?.Message));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+        Assert.Single(ecran.FindAll(".fenetre-creation-devis"));
+        Assert.Equal("", Adresse);
     }
 }

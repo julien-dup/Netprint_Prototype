@@ -142,7 +142,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
 
         // Détail technique, avec les constantes et les étiquettes ; éléments recalculés pour la quantité
         await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(source.Numero, source.Cle),
-            new RecopieDossierDb2.Dossier(cree.Numero, cree.Cle), semaine, annee, copie: true, ct);
+            new RecopieDossierDb2.Dossier(cree.Numero, cree.Cle), semaine, annee, copie: true, versOf: type == "2", ct);
         await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, cree.Numero, cree.Cle, ct);
 
         if (renouvellement)

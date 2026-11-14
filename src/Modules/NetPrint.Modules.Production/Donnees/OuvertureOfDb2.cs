@@ -206,7 +206,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             await EnteteDuPrecedentAsync(precedent);
             var (annee, semaine) = await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(precedent.Numero, precedent.Cle),
-                new RecopieDossierDb2.Dossier(numero, cle), semaine, annee, copie: false, ct);
+                new RecopieDossierDb2.Dossier(numero, cle), semaine, annee, copie: false, versOf: true, ct);
             await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
         }
         else if (source is FicheProduitSource fiche)
@@ -246,31 +246,8 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
         // ------------------------------------------------------------------
         // Depuis un devis : ses zones, machines de ses opérations d'impression
-        async Task EnteteDuDevisAsync(DevisSource devis)
-        {
-            var (machine, machine2) = await MachinesAsync(cnx, tx, b, societe, devis, ct);
-
-            // Zones de l'ouverture (DOS500 origine L avec devis), puis celles du devis
-            await Executer($"""
-                UPDATE {b}.AB001 a SET
-                    CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
-                    CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
-                    CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCMACP = ?, CCMACS = ?,
-                    (CCINAT, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCREP, CCTXCO,
-                     CCNOMH, CCTXHO, CCMTHO, CCPDSE, CCRFIM, CCNINT, CCMON, CCDTSS, CCDTSA, CCCAGL, CCCAGD, CCCADL, CCCADD,
-                     CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CCESPM, CCOPT3, CCDOSP, CCCLEP, CCCHEF, CCCHEP) =
-                    (SELECT CASE WHEN ? = '3' THEN a.CCINAT ELSE d.DEINAT END, d.DELRFF, d.DEHAFF, d.DE3CFF, d.DELRFA, d.DEHAFA, d.DECODH,
-                            d.DENCAH, d.DENCAR, d.DELIPC, d.DETXGA, RIGHT(DIGITS(d.DEPLI), 1), d.DEEMBP, d.DEREPR, d.DETXRP, d.DENMHO, d.DETXHO, d.DEMTHO,
-                            d.DEPDSE, d.DERFIM, CASE WHEN a.CCNINT = ' ' THEN d.DECONT ELSE a.CCNINT END, d.DEMON,
-                            CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCS ELSE d.DEDSDS END, CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCA ELSE d.DEDSDA END,
-                            d.DECAGL, d.DECAGD, d.DECADL, d.DECADD, d.DECLAL, d.DEPORT, d.DELIEU, d.DEFAC, d.DEFRAC, d.DEFATL, d.DEMOIS,
-                            d.DEOPT3, d.DEDOSP, d.DECLEP, d.DECHEF, d.DECHEP
-                     FROM {b}.D5000F d WHERE d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ?)
-                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
-                """, bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
-                machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle);
-
-        }
+        Task EnteteDuDevisAsync(DevisSource devis) =>
+            EnteteDevisAsync(cnx, tx, b, societe, numero, cle, profil, devis, bag, compteur, sop13, ct);
 
         // Depuis le dossier précédent (ou le dernier dossier du modèle) : ses zones, sans devis ; représentant et commission du client
         async Task EnteteDuPrecedentAsync(DossierPrecedentSource p)
@@ -317,6 +294,34 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             await CreationDossierDb2.ZonesDuClientAsync(cnx, tx, b, societe, profil, numero, cle, ct);
         }
 
+    }
+
+    // En-tête depuis un devis client : zones de l'ouverture (DOS500 origine L / D avec devis), puis celles du devis ; machines de ses
+    // opérations d'impression
+    internal static async Task EnteteDevisAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        string profil, DevisSource devis, bool bag, int compteur, string sop13, CancellationToken ct)
+    {
+        var (machine, machine2) = await MachinesAsync(cnx, tx, b, societe, devis, ct);
+
+        await using var cmd = Db2Production.Commande(cnx, tx, $"""
+            UPDATE {b}.AB001 a SET
+                CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
+                CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
+                CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCMACP = ?, CCMACS = ?,
+                (CCINAT, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCREP, CCTXCO,
+                 CCNOMH, CCTXHO, CCMTHO, CCPDSE, CCRFIM, CCNINT, CCMON, CCDTSS, CCDTSA, CCCAGL, CCCAGD, CCCADL, CCCADD,
+                 CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CCESPM, CCOPT3, CCDOSP, CCCLEP, CCCHEF, CCCHEP) =
+                (SELECT CASE WHEN ? = '3' THEN a.CCINAT ELSE d.DEINAT END, d.DELRFF, d.DEHAFF, d.DE3CFF, d.DELRFA, d.DEHAFA, d.DECODH,
+                        d.DENCAH, d.DENCAR, d.DELIPC, d.DETXGA, RIGHT(DIGITS(d.DEPLI), 1), d.DEEMBP, d.DEREPR, d.DETXRP, d.DENMHO, d.DETXHO, d.DEMTHO,
+                        d.DEPDSE, d.DERFIM, CASE WHEN a.CCNINT = ' ' THEN d.DECONT ELSE a.CCNINT END, d.DEMON,
+                        CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCS ELSE d.DEDSDS END, CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCA ELSE d.DEDSDA END,
+                        d.DECAGL, d.DECAGD, d.DECADL, d.DECADD, d.DECLAL, d.DEPORT, d.DELIEU, d.DEFAC, d.DEFRAC, d.DEFATL, d.DEMOIS,
+                        d.DEOPT3, d.DEDOSP, d.DECLEP, d.DECHEF, d.DECHEP
+                 FROM {b}.D5000F d WHERE d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ?)
+            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+            """, [bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
+            machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle]);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     private static int Heure(DateTime d) => d.Hour * 10000 + d.Minute * 100 + d.Second;

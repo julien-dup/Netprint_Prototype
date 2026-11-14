@@ -94,7 +94,8 @@ public sealed class OuvertureDepuisDossierTests
             Assert.Equal(elements, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {nouveau} AND F3DCLE = 'Z' AND F3WRES = 'N' AND F3RES = 0"));
             Assert.Equal(matieres, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB002 WHERE {nouveau} AND F2DCLE = 'Z' AND F2WRES = 'O'"));
             Assert.Equal(0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB007 WHERE {nouveau} AND F7DCLE = 'Z'"));
-            Assert.True(await Compter(tx, $"SELECT COUNT(*) FROM {b}.EXP020 WHERE {nouveau} AND F4DCLE = 'Z' AND PDQDLI = 0") >= 1);
+            // Un OF n'est pas livré : pas de plan de livraison (David, 14/11)
+            Assert.Equal(0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.EXP020 WHERE {nouveau} AND F4DCLE = 'Z'"));
             // Éléments recalculés pour 20 500 exemplaires
             Assert.Equal(elements, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {nouveau} AND F3DCLE = 'Z' AND F3NTR > 0"));
         }
