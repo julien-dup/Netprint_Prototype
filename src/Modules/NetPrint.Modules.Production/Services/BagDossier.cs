@@ -112,7 +112,7 @@ internal sealed class BagDossierService(BagDossierDb2 donnees, SaisieEnteteDossi
     }
 
     // Article et indice de l'adresse : « _ » = blanc (BAG du dossier)
-    internal static string Code(string? v) => v is null || v.Trim() == UrlsProduction.CleBlanche ? "" : v.Trim();
+    internal static string Code(string? v) => UrlsProduction.CodeLu(v);
 
     internal static string Empreinte(SaisieBag s) =>
         string.Join("§", s.Cycles.Where(c => !c.Vide).Select(c => string.Join("|", c.Ligne, c.DocumentsPrevus, c.DocumentsRecus, c.EnvoiPrevu, c.EnvoiReel, c.Relance,

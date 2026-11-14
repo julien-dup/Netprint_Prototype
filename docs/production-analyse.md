@@ -176,6 +176,7 @@ décision : suppression d'une réservation → l'élément redevient à réserve
 | **P7b** | BAG d'un article (DOS595 : AB009, ABCONTB) en saisie, pour les clients sans CloudFlow comme pour les autres | fait (14/11) : cycles, interlocuteurs, agenda 9001 / 9012 / 9013, événements RBAT / EEPR, marqueurs BAT, historique ; restent les e-mails internes (TRTMSG) et la lettre BAT |
 | **P7c** | Maquettes du dossier (DOSMAQ : ABMAQ), utilisé par un client | fait (14/11) : envoi, retour, relance, événements EEPR / RMAQ, marqueurs MAQ, sans limite de 5 maquettes |
 | **P7d** | Sous-traitances du dossier (DOS540 : AB006), jumelle des matières | fait (14/11) : fournisseur et opération codés ou non codés, quantité, textes, n° de ligne stables |
+| **P7e** | Fiche de composition (AFC010), depuis l'outillage quand il est porté par la fiche (PUBOX = 1) | fait (14/11) : client, statut, recto seul, noms de CTP, fiche de référence, découpe, désignation, observations ; proposée depuis l'article |
 | (à reprendre, cf. remarque du 14/11) | Réservation d'emballage de DOSREP (DOS005.PIGNOR = O partout), commande du papier d'un dossier (F3CDE = 0 depuis 2025), fenêtre STO100 / STO140 de DOS520 (STO005.PSOPT3 = O partout), lots en réservation, purge PET | — |
 
 ### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)

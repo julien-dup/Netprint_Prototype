@@ -1,0 +1,150 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/fiche-composition/{Article}/{Indice}"
+@* =====================================================================
+   Fiche de composition d'un article (AFC010, lot P7e), ouverte depuis l'outillage du dossier.
+   ===================================================================== *@
+@inject IFicheComposition Fiches
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Fiche de composition · dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour à l'outillage</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null || s is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Pas de fiche de composition pour cet article sur ce dossier, ou dossier non accessible.")</p>
+    }
+    else
+    {
+        <h2>Fiche de composition @lu.Fiche <span class="discret">article @lu.Article @lu.Indice · @lu.DesignationArticle</span></h2>
+        <p class="compteur">
+            @(lu.Existe ? "Fiche existante" : "Nouvelle fiche : valeurs proposées depuis l'article")
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+        </p>
+        @foreach (var e in erreurs) { <p class="message-erreur">@e.Message</p> }
+        <fieldset class="formulaire-entete" disabled="@(!lu.Modifiable || occupe)">
+            <div class="carte">
+                <div class="ligne-champs">
+                    <label class="champ-ligne">Client
+                        <input type="number" class="num6 @Classe("Client")" title="Compte général du client" @bind="s.CompteGeneral" @bind:after="() => nomClient = string.Empty" />
+                        <input type="number" class="num8 @Classe("Client")" title="Compte client" @bind="s.CompteClient" @bind:after="() => nomClient = string.Empty" />
+                    </label>
+                    <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+                    <span class="discret">@nomClient</span>
+                    <label class="champ-ligne">Statut (@lu.TableStatut)
+                        <input class="code3 @Classe("Statut")" maxlength="3" title="Statut de la fiche" @bind="s.Statut" />
+                    </label>
+                    <BoutonRecherche Liste="ListeChoix.CodeStatistique" Parent="@lu.TableStatut" OnChoix="c => s.Statut = c.Code.Trim()" />
+                    <label class="champ-ligne"><input type="checkbox" title="Recto seul" @bind="s.RectoSeul" /> Recto seul</label>
+                </div>
+                <div class="ligne-champs">
+                    @if (lu.CtpFichiers)
+                    {
+                        <label class="champ-ligne">CTP recto <input maxlength="25" title="Nom du CTP recto" @bind="s.CtpRectoFichier" /></label>
+                        <label class="champ-ligne">CTP verso <input maxlength="25" title="Nom du CTP verso" @bind="s.CtpVersoFichier" /></label>
+                    }
+                    else
+                    {
+                        <label class="champ-ligne">CTP recto <input maxlength="25" title="Nom du CTP recto" @bind="s.CtpRecto" /></label>
+                        <label class="champ-ligne">CTP verso <input maxlength="25" title="Nom du CTP verso" @bind="s.CtpVerso" /></label>
+                    }
+                    <label class="champ-ligne">Fiche de référence <input type="number" class="num6 @Classe("FicheReference")" title="Fiche de référence" @bind="s.FicheReference" /></label>
+                    <label class="champ-ligne">Découpe <input maxlength="25" title="Découpe" @bind="s.Decoupe" /></label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ-ligne">Désignation
+                        <input maxlength="40" title="Désignation, ligne 1" @bind="s.Designation1" />
+                        <input maxlength="40" title="Désignation, ligne 2" @bind="s.Designation2" />
+                    </label>
+                </div>
+                <h3>Observations</h3>
+                @for (var n = 0; n < SaisieFicheComposition.Observations; n++)
+                {
+                    var position = n;
+                    <input class="large" maxlength="40" title="Observation @(position + 1)" value="@s.Observation[position]"
+                           @onchange="e => s.Observation[position] = e.Value?.ToString() ?? string.Empty" />
+                }
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+    [Parameter] public string Article { get; set; } = "";
+    [Parameter] public string Indice { get; set; } = "";
+
+    private FicheCompositionLue? lu;
+    private SaisieFicheComposition? s;
+    private string nomClient = "";
+    private IReadOnlyList<ErreurFiche> erreurs = [];
+    private bool lectureImpossible;
+    private bool chargement = true, occupe;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        erreurs = [];
+        try
+        {
+            lu = await Fiches.LireAsync(Numero, Cle, Article, Indice);
+            s = lu?.Saisie.Copier();
+            nomClient = lu?.NomClient ?? "";
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture de la fiche impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void ChoisirClient(LigneChoix c)
+    {
+        if (s is null || c.Codes.Count < 2) return;
+        (s.CompteGeneral, s.CompteClient) = (int.TryParse(c.Codes[0], out var g) ? g : null, int.TryParse(c.Codes[1], out var x) ? x : null);
+        nomClient = c.Valeurs.Count > 2 ? c.Valeurs[2].Trim() : "";       // mot directeur, comme le RPG
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null || s is null) return;
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            await Fiches.EnregistrerAsync(Numero, Cle, Article, Indice, lu.Fiche, s, lu.Empreinte);
+            Notifications.Succes($"Fiche de composition {lu.Fiche} enregistrée.");
+            await ChargerAsync();
+        }
+        catch (SaisieFicheInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Fiche de composition"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && s is not null
+            && FicheCompositionService.Empreinte(FicheCompositionService.Normaliser(s), lu.Existe) != FicheCompositionService.Empreinte(FicheCompositionService.Normaliser(lu.Saisie), lu.Existe)
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour à l'outillage", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.OutillageDossier(Numero, Cle));
+    }
+
+    private string Classe(string zone) => erreurs.Any(e => e.Zone == zone) ? "en-erreur" : "";
+}

@@ -56,6 +56,11 @@
                             Fiche @(l.Fiche == 0 ? "—" : l.Fiche)
                         </span>
                         @if (!l.Historique) { <span class="discret" title="Pas encore d'historique : valeurs proposées">(proposé)</span> }
+                        @if (lu.ParFicheComposition && l.Fiche > 0)
+                        {
+                            <button type="button" title="Fiche de composition de l'article (AFC010)"
+                                    @onclick="() => QuitterVers(UrlsProduction.FicheComposition(Numero, Cle, l.Article, l.Indice))">📋 Fiche</button>
+                        }
                         @Message(index, "Fiche", 0)
                     </div>
                     <div class="ligne-champs">
@@ -137,13 +142,15 @@
     }
 
     // Retour au dossier : confirmation s'il reste des modifications non enregistrées
-    private async Task Retour()
+    private Task Retour() => QuitterVers(UrlsProduction.Dossier(Numero, Cle));
+
+    private async Task QuitterVers(string adresse)
     {
         if (lu is { Modifiable: true } && saisie is not null
             && OutillageDossierService.Empreinte(OutillageDossierService.Normaliser(saisie)) != OutillageDossierService.Empreinte(OutillageDossierService.Normaliser(lu.Saisie))
-            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Quitter l'outillage", "Abandonner"))
             return;
-        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+        Navigation.NavigateTo(adresse);
     }
 
     // Les 5 outils d'une sorte (fers ou gaufrages) : code, recherche, désignation connue à l'ouverture

@@ -39,6 +39,9 @@ public static class UrlsProduction
         return c == CleBlanche ? "" : c;
     }
 
+    // Article ou indice lu dans une adresse : « _ » = blanc, tel qu'en base (pas de majuscules forcées)
+    public static string CodeLu(string? v) => v is null || v.Trim() == CleBlanche ? "" : v.Trim();
+
     public static string Dossier(int numero, string cle) =>
         $"production/dossiers/{numero}/{(string.IsNullOrWhiteSpace(cle) ? CleBlanche : Uri.EscapeDataString(cle.Trim()))}";
 
@@ -75,6 +78,10 @@ public static class UrlsProduction
     public static string SousTraitancesDossier(int numero, string cle) => Dossier(numero, cle) + "/sous-traitances";
     // Maquettes du dossier (DOSMAQ, lot P7c)
     public static string MaquettesDossier(int numero, string cle) => Dossier(numero, cle) + "/maquettes";
+    // Fiche de composition d'un article du dossier (AFC010, lot P7e)
+    public static string FicheComposition(int numero, string cle, string article, string indice) =>
+        $"{Dossier(numero, cle)}/fiche-composition/{Code(article)}/{Code(indice)}";
+
     // Outillage du dossier (DOSAFC, lot P7a)
     public static string OutillageDossier(int numero, string cle) => Dossier(numero, cle) + "/outillage";
     // Éditions PDF (lot P6e) : articles à fabriquer (DOS514), répartition (DOSREPP)

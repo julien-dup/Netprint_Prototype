@@ -59,6 +59,8 @@ public static class ProductionModule
         services.AddScoped<BagDossierDb2>();
         services.AddScoped<MaquettesDossierDb2>();
         services.AddScoped<SousTraitancesDossierDb2>();
+        services.AddScoped<FicheCompositionDb2>();
+        services.AddScoped<IFicheComposition, FicheCompositionService>();         // fiche de composition (AFC010, lot P7e)
         services.AddScoped<ISousTraitancesDossier, SousTraitancesDossierService>(); // sous-traitances d'un dossier (DOS540, lot P7d)
         services.AddScoped<IMaquettesDossier, MaquettesDossierService>();         // maquettes d'un dossier (DOSMAQ, lot P7c)
         services.AddScoped<IBagDossier, BagDossierService>();                     // BAG d'un article (DOS595, lot P7b)
