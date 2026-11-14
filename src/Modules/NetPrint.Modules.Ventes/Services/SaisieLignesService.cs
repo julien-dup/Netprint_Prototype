@@ -19,7 +19,7 @@ namespace NetPrint.Modules.Ventes.Services;
 //     contrôle de la norme (NOR010). L'import Excel est dans Services/Import (ImportCommandeService).
 // =====================================================================
 internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur,
-    IInitialisationProduction production)
+    IInitialisationProduction production, Microsoft.Extensions.Logging.ILogger<SaisieLignesService>? journalTechnique = null)
     : ISaisieLignesCommande, IActionsCommande
 {
     private static DateOnly Aujourdhui => DateOnly.FromDateTime(DateTime.Today);
@@ -436,7 +436,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             await RecalculerStocksAsync(u, c, await donnees.ArticleAsync(u.Societe, article, indice, ct), article, indice, null, ct);
     }
 
-    // STOCK03 pour l'ancien et le nouvel article gérés en stock ; après la validation, sans bloquer l'utilisateur
+    // Réservé recalculé (calcul natif de STOCK03) pour l'ancien et le nouvel article gérés en stock ; après la validation, sans bloquer l'utilisateur
     internal async Task RecalculerStocksAsync(UtilisateurConnecte u, ContexteLigne c, ArticleLigne? a, string article, string indice,
         LigneSaisie? ancienne, CancellationToken ct)
     {
@@ -452,9 +452,12 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             {
                 await donnees.RecalculerStockAsync(u.Societe, type, c.Depot, code, ind, CancellationToken.None);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Réservation recalculée au prochain passage de STOCK03 ; la ligne est enregistrée
+                // La ligne est enregistrée ; le réservé de la position sera juste au prochain recalcul (réservation, autre ligne,
+                // programmes de l'IBM i) : l'échec est seulement journalisé
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(journalTechnique ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<SaisieLignesService>.Instance,
+                    ex, "Réservé de {Type}/{Depot}/{Article}/{Indice} non recalculé", type, c.Depot, code, ind);
             }
         }
     }

@@ -61,13 +61,10 @@ internal sealed class ImportCommandeService(SaisieLignesService saisie, LignesCo
             throw new RegleMetierException("De nouveaux avertissements sont apparus depuis l'aperçu : relancez l'analyse, lisez-les et acceptez-les.");
         var (premiere, derniere) = await donnees.ImporterAsync(u.Societe, u.Profil, commande, c, resultat.Lignes, ct);
 
-        // Réservations de stock (STOCK03) des articles importés, après la validation : un échec ne remet pas l'import en cause
-        // (les lignes sont écrites), la réservation sera recalculée au prochain passage de STOCK03
+        // Réservé des articles importés recalculé (calcul natif de STOCK03) après la validation ; un échec, journalisé par
+        // RecalculerStocksAsync, ne remet pas l'import en cause (les lignes sont écrites)
         foreach (var g in resultat.Lignes.DistinctBy(g => (g.Ligne.Article, g.Ligne.Indice)))
-        {
-            try { await saisie.RecalculerStocksAsync(u, c, g.Fiche, g.Ligne.Article, g.Ligne.Indice, null, CancellationToken.None); }
-            catch (Exception) { }
-        }
+            await saisie.RecalculerStocksAsync(u, c, g.Fiche, g.Ligne.Article, g.Ligne.Indice, null, CancellationToken.None);
         return new ResultatImport(resultat.Lignes.Count, resultat.Lignes.Sum(g => g.SousReferences.Count), premiere, derniere);
     }
 

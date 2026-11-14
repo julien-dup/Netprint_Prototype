@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Odbc;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Noyau.Stock;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 
@@ -578,14 +579,23 @@ internal sealed partial class LignesCommandeDb2
         }
     }
 
-    // Réservations de stock recalculées par STOCK03 (NP11P), après la validation, pour un article géré en stock.
-    // Paramètre de 256 caractères : société (4), type de stock (2), dépôt (3), article (15), indice (2).
+    // Quantité réservée de la position recalculée après la validation, pour un article géré en stock : calcul natif de STOCK03
+    // (NetPrint.Noyau.Stock.ReserveStock, lot P6a de la Production ; plus d'appel du programme IBM i), dans sa propre transaction
     public async Task RecalculerStockAsync(int societe, string typeStock, int depot, string article, string indice, CancellationToken ct)
     {
-        var parametre = $"{societe:0000}{typeStock,-2}{depot:000}{article,-15}{indice,-2}".PadRight(256);
-        var commande = $"CALL PGM({BaseDb2.Bibliotheque(config["Db2:BibliothequePgm"] ?? "NP11P")}/STOCK03) PARM('{parametre.Replace("'", "''")}')";
         await using var cnx = await OuvrirAsync(ct);
-        await Executer(cnx, null, "CALL QSYS2.QCMDEXC(?)", ct, commande);
+        await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var validee = false;
+        try
+        {
+            await ReserveStock.RecalculerAsync(cnx, tx, Bib, societe, new PositionStock(typeStock, depot, article, indice), ct);
+            await tx.CommitAsync(ct);
+            validee = true;
+        }
+        finally
+        {
+            if (!validee) await tx.RollbackAsync(CancellationToken.None);
+        }
     }
 
     // verrou : ligne verrouillée jusqu'à la fin de la transaction (ligne d'origine d'un appel)
