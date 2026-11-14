@@ -22,6 +22,16 @@ public class BaseDb2Tests
     public void Bibliotheque_invalide_refusee(string valeur) =>
         Assert.Throws<InvalidOperationException>(() => BaseDb2.Bibliotheque(valeur));
 
+    // Connexion avec le profil saisi : chaîne gardée telle quelle (le pilote IBM i ne reconnaît pas « system » en minuscules)
+    [Fact]
+    public void Chaine_avec_profil_garde_les_mots_cles_et_remplace_l_identifiant() =>
+        Assert.Equal("Driver={IBM i Access ODBC Driver};System=AS400TEST;DBQ=NP11F;UID=DLP;PWD=secret",
+            BaseDb2.ChaineAvecProfil("Driver={IBM i Access ODBC Driver};System=AS400TEST;Uid=TEST;Pwd=xx;DBQ=NP11F", "DLP", "secret"));
+
+    [Fact]
+    public void Chaine_avec_profil_mot_de_passe_protege() =>
+        Assert.EndsWith("PWD={a;b}}c}", BaseDb2.ChaineAvecProfil("System=X;User ID=A;Password=B", "DLP", "a;b}c"));
+
     [Fact]
     public void Date_AS400_valide() => Assert.Equal(new DateOnly(2026, 10, 29), BaseDb2.Date(2026, 10, 29));
 

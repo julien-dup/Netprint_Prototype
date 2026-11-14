@@ -69,14 +69,22 @@ public static partial class BaseDb2
     // Lève OdbcException si le profil ou le mot de passe est refusé (SQLSTATE 28xxx) ou si l'IBM i est injoignable.
     public static async Task VerifierProfilAsync(IConfiguration config, string profil, string motDePasse, CancellationToken ct = default)
     {
-        var cs = new OdbcConnectionStringBuilder(config.GetConnectionString(NomChaine)
-            ?? throw new InvalidOperationException($"Chaîne de connexion « {NomChaine} » absente."));
-        foreach (var cle in new[] { "UID", "PWD", "User ID", "Password", "UserID" })
-            cs.Remove(cle);
-        cs["UID"] = profil;
-        cs["PWD"] = motDePasse;
-        await using var essai = new OdbcConnection(cs.ConnectionString);
+        var chaine = config.GetConnectionString(NomChaine)
+            ?? throw new InvalidOperationException($"Chaîne de connexion « {NomChaine} » absente.");
+        await using var essai = new OdbcConnection(ChaineAvecProfil(chaine, profil, motDePasse));
         await essai.OpenAsync(ct);
+    }
+
+    // Chaîne de connexion configurée, avec un autre profil et son mot de passe. La chaîne est gardée telle quelle :
+    // OdbcConnectionStringBuilder écrit les mots-clés en minuscules (« system »), que le pilote IBM i Access ne reconnaît pas
+    // (« Missing system name needed for connection »). Valeur entre accolades si elle contient « ; », « { » ou « } ».
+    public static string ChaineAvecProfil(string chaine, string profil, string motDePasse)
+    {
+        string[] identifiants = ["UID", "PWD", "User ID", "Password", "UserID"];
+        var parties = chaine.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(p => !identifiants.Contains(p.Split('=', 2)[0].Trim(), StringComparer.OrdinalIgnoreCase));
+        static string Valeur(string v) => v.IndexOfAny([';', '{', '}']) >= 0 || v != v.Trim() ? "{" + v.Replace("}", "}}") + "}" : v;
+        return string.Join(";", parties.Append($"UID={Valeur(profil)}").Append($"PWD={Valeur(motDePasse)}"));
     }
 
     [GeneratedRegex("^[A-Z#$@][A-Z0-9_#$@]{0,9}$")]
