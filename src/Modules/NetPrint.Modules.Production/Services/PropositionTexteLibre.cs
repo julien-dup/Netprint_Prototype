@@ -117,6 +117,23 @@ internal sealed record DossierTexte
     public int CommandeArticle { get; init; }              // AB0020.LADOSC (première ligne)
     public string CleCommandeArticle { get; init; } = "";  // AB0020.LACLDC
     public string ArticleAFabriquer { get; init; } = "";   // AB0020.LAART
+    // Zones lues pour l'ARC du dossier (ARC100, lot P8a) ; sans effet sur le texte libre (DOS596 ne les connaît pas)
+    public int CompteGeneral { get; init; }                // RGEN
+    public string TypeDossier { get; init; } = "";         // CCTYPC : 1 fabrication simple, 2 OF
+    public bool Solde { get; init; }                       // CCTAGS non blanc
+    public string Langue { get; init; } = "";              // AA0003.CDOP10 du client (canevas dans sa langue, puis en français)
+    public string EmailClient { get; init; } = "";         // AA0003.CEMAIL
+    public string EmailInterlocuteur { get; init; } = "";  // PRT051F.CNEMAI du contact du dossier
+    public string ReferenceFournisseurClient { get; init; } = "";   // AA0003.CREFFO ($CRFF)
+    public bool Cartons { get; init; }                     // CCOPT5 = O : vente en cartons de CCEMBP
+    public decimal LargeurAPlat { get; init; }             // CCLRFA (format ouvert du dossier)
+    public decimal HauteurAPlat { get; init; }             // CCHAFA
+    public decimal TroisiemeCote { get; init; }            // CC3CFF
+    public string Norme { get; init; } = "";               // CCNORM
+    public string Enseigne { get; init; } = "";            // CCENSE
+    public int AdresseArc { get; init; }                   // CCNAEA : adresse d'envoi de l'ARC (A500F.ALNLIG)
+    public int DossierPrecedent { get; init; }             // CCDOSP
+    public string ClePrecedente { get; init; } = "";       // CCCLEP
 }
 
 // Code couleur d'impression (AB0031) : libellé de la table CO et observation
@@ -142,6 +159,8 @@ internal sealed record ElementTexte
     public int HauteurPapier { get; init; }                // F3HAFP
     public decimal LargeurOuvert { get; init; }            // F3LRFO
     public decimal HauteurOuvert { get; init; }            // F3HAFO
+    public decimal LargeurAPlat { get; init; }             // F3LRFA (ARC100 : format ouvert du dossier s'il est à 0)
+    public decimal HauteurAPlat { get; init; }             // F3HAFA
     public string Machine { get; init; } = "";             // F3SECP
     public string LibelleMachine { get; init; } = "";      // C800F.RSLB6
     public int Poses { get; init; }
@@ -167,8 +186,14 @@ internal sealed record ElementTexte
     public string LibreVerso2 { get; init; } = "";
 }
 
-// En-tête de canevas ARC010F (Type : ARTYPE, B brochure / L liasse)
-internal sealed record EnteteCanevas(string TypeProduit, string Categorie, string SousCategorie, string Type);
+// En-tête de canevas ARC010F (Type : ARTYPE, B brochure / L liasse) ; chapitre et langue (ARLANG) pour l'ARC du dossier
+internal sealed record EnteteCanevas(string TypeProduit, string Categorie, string SousCategorie, string Type, string Chapitre = "9",
+    string Langue = "");
+
+// Mentions de norme pour l'ARC (ARC100 $ENOR) : Renseignee = le dossier a une norme (CCNORM) ; Mentions = NOARC1-4 de NOR010F
+// (vide si la norme n'y est pas). Sans norme, la ligne du canevas qui porte $ENOR est supprimée ; avec norme, $ENOR = NOARC1 et
+// les mentions 2 à la dernière renseignée sont ajoutées sur les lignes suivantes, à la colonne de la variable (INSIM3).
+internal sealed record NormeTexte(bool Renseignee, IReadOnlyList<string> Mentions);
 
 // Données lues pour la proposition : texte du devis (D50004) ; dossier, éléments et canevas du chapitre 9 (lus seulement si
 // le texte du devis est blanc)
@@ -213,10 +238,15 @@ internal static class PropositionTexteLibre
 
     // R3.2-3.4 : lignes du canevas décodées, lignes E répétées pour chaque élément (brochure ou liasse)
     public static List<LigneTexte> Decoder(IReadOnlyList<LigneCanevas> canevas, string typeCanevas, DossierTexte dossier,
-        IReadOnlyList<ElementTexte> elements, DateOnly aujourdhui)
+        IReadOnlyList<ElementTexte> elements, DateOnly aujourdhui) =>
+        Decoder(canevas, typeCanevas, Variables(dossier, aujourdhui), elements, null);
+
+    // Forme générale (ARC du dossier, lot P8a) : variables communes fournies (hors lignes E, elles l'emportent sur celles d'un
+    // élément vide ; dans les lignes E, l'élément l'emporte) ; norme : $ENOR de l'ARC (null : variable inconnue, comme DOS596)
+    internal static List<LigneTexte> Decoder(IReadOnlyList<LigneCanevas> canevas, string typeCanevas, Dictionary<string, VariableTexte> communes,
+        IReadOnlyList<ElementTexte> elements, NormeTexte? norme)
     {
-        var communes = Variables(dossier, aujourdhui);
-        var horsElement = Fusion(communes, VariablesElement(ElementTexte.Vide, 0));
+        var horsElement = Fusion(VariablesElement(ElementTexte.Vide, 0), communes);
         var resultat = new List<LigneTexte>();
         var enAttente = new List<LigneCanevas>();
 
@@ -232,7 +262,7 @@ internal static class PropositionTexteLibre
             foreach (var (element, pages) in repetitions)
             {
                 var variables = Fusion(communes, VariablesElement(element, pages));
-                foreach (var l in enAttente) resultat.AddRange(DecoderLigne(l.Texte, l.Gras, variables, element.TexteCouleur2));
+                foreach (var l in enAttente) resultat.AddRange(DecoderLigne(l.Texte, l.Gras, variables, element.TexteCouleur2, norme));
             }
             enAttente.Clear();
         }
@@ -242,7 +272,7 @@ internal static class PropositionTexteLibre
             if (l.TypeLigne == "")
             {
                 Repeter();
-                resultat.AddRange(DecoderLigne(l.Texte, l.Gras, horsElement, null));
+                resultat.AddRange(DecoderLigne(l.Texte, l.Gras, horsElement, null, norme));
             }
             else if (l.TypeLigne == "E" && enAttente.Count < MaximumLignesElement) enAttente.Add(l);
         }
@@ -251,17 +281,35 @@ internal static class PropositionTexteLibre
     }
 
     // Une ligne du canevas (SPINI2) ; $DIM avec un second libellé : ligne ajoutée à la même colonne (INSIM2, lignes E)
+    // Norme (ARC100) : ligne portant $ENOR supprimée si le dossier n'a pas de norme (ind. 39), sinon mentions 2 à 4 ajoutées (INSIM3)
     internal static IEnumerable<LigneTexte> DecoderLigne(string texte, bool gras, IReadOnlyDictionary<string, VariableTexte> variables,
-        string? secondLibelleCouleur)
+        string? secondLibelleCouleur, NormeTexte? norme = null)
     {
-        int? colonneDim = null;
+        if (norme is { Renseignee: false } && (texte.Contains("$ENOR", StringComparison.Ordinal) || texte.Contains("£ENOR", StringComparison.Ordinal)))
+            yield break;
+        int? colonneDim = null, colonneNorme = null;
         var ligne = CanevasTexte.Decoder(texte, (code, livre) => variables.TryGetValue(code, out var v) ? Valeur(v, livre) : null,
-            (code, colonne) => { if (code == "DIM") colonneDim = colonne; });
+            (code, colonne) =>
+            {
+                if (code == "DIM") colonneDim = colonne;
+                else if (code == "ENOR") colonneNorme = colonne;
+            });
         yield return new LigneTexte(ligne, gras);
         if (colonneDim is { } c && !string.IsNullOrWhiteSpace(secondLibelleCouleur) && c < CanevasTexte.Largeur)
+            yield return new LigneTexte(Colonne(c, secondLibelleCouleur), gras);
+        if (colonneNorme is { } cn && norme is { Renseignee: true } n && cn < CanevasTexte.Largeur)
         {
-            var seconde = (new string(' ', c) + secondLibelleCouleur.TrimEnd());
-            yield return new LigneTexte(seconde.Length > CanevasTexte.Largeur ? seconde[..CanevasTexte.Largeur] : seconde, gras);
+            // Mentions 2 à la dernière renseignée (une mention blanche intermédiaire donne une ligne vide, comme le RPG)
+            var derniere = 0;
+            for (var i = 1; i < Math.Min(4, n.Mentions.Count); i++)
+                if (n.Mentions[i].Trim() != "") derniere = i;
+            for (var i = 1; i <= derniere; i++) yield return new LigneTexte(Colonne(cn, n.Mentions[i]), gras);
+        }
+
+        static string Colonne(int colonne, string valeur)
+        {
+            var t = valeur.Trim() == "" ? "" : new string(' ', colonne) + valeur.TrimEnd();
+            return t.Length > CanevasTexte.Largeur ? t[..CanevasTexte.Largeur] : t;
         }
     }
 
@@ -330,7 +378,7 @@ internal static class PropositionTexteLibre
         return Math.Truncate(prix * d.Quantite / d.DiviseurUnite * 100) / 100;
     }
 
-    private static bool PrixSociete(DossierTexte d) =>
+    internal static bool PrixSociete(DossierTexte d) =>
         d.MonnaieSociete == "E" && d.MonnaieCommande == "E" || d.MonnaieSociete == "F" && d.MonnaieCommande == "F";
 
     // ------------------------------------------------------------------

@@ -54,6 +54,11 @@ public static class UrlsProduction
     // Texte libre du dossier (DOS596, lot P4a)
     public static string TexteLibreDossier(int numero, string cle) => Dossier(numero, cle) + "/texte-libre";
 
+    // ARC d'une fabrication simple (ARC100, lot P8a) et son PDF
+    public static string ArcDossier(int numero, string cle) => Dossier(numero, cle) + "/arc";
+    public static string EditionArcDossier(int numero, string cle, bool apercu = false) =>
+        "api/" + Dossier(numero, cle) + "/arc/pdf" + (apercu ? "?apercu=true" : "");
+
     // Données de fabrication du dossier (DOS570, lot P4b)
     public static string DonneesFabricationDossier(int numero, string cle) => Dossier(numero, cle) + "/donnees-fabrication";
 
