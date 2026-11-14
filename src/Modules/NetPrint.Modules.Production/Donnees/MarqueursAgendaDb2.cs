@@ -52,7 +52,7 @@ internal static class MarqueursAgendaDb2
         await using var cmd = Db2Production.Commande(cnx, tx, $"""
             INSERT INTO {b}.DIR100 (RSOC, RDOSS, CCDCLE, MDMARQ, MDDATE, MDHEUR, MDSTAT, MDDAT1, MDDAT2, MDCOM, MDEXP)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' ')
-            """, [societe, numero, cle, marqueur, date, heure, statut, date1, date2, commentaire.Length > 50 ? commentaire[..50] : commentaire]);
+            """, [societe, numero, cle, marqueur, date, heure, statut, date1, date2, commentaire.Length > 30 ? commentaire[..30] : commentaire]);     // MDCOM : 30 caractères
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

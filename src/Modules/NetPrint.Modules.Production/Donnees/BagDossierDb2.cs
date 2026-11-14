@@ -249,16 +249,7 @@ internal sealed class BagDossierDb2(IConfiguration config)
         async Task EvenementAsync(string type, DateOnly date, CycleBag c)
         {
             var (texte1, texte2) = BagDossierService.TexteEvenement(type, date, c.Action, commandeSimple, article, indice, c.Observation);
-            var ligne = 1;
-            await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT COALESCE(MAX(FALIG), 0) + 1 FROM {b}.AB0019 WHERE RSOC = ? AND RDOSS = ? AND FADCLE = ?",
-                             ct, societe, numero, cle))
-                if (await rd.ReadAsync(ct)) ligne = rd.Entier(0);
-            await TablesDb2.InsererAsync(cnx, tx, b, "AB0019", new Dictionary<string, object?>
-            {
-                ["RSOC"] = societe, ["RDOSS"] = numero, ["FADCLE"] = cle, ["FALIG"] = ligne, ["FATE"] = type,
-                ["FADATE"] = BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(maintenant)), ["FATXT1"] = Blanc(texte1.Length > 50 ? texte1[..50] : texte1),
-                ["FATXT2"] = Blanc(texte2.Length > 200 ? texte2[..200] : texte2), ["FAPROF"] = Blanc(profil.ToUpperInvariant()), ["FAPGM"] = "O", ["FAMATR"] = 0,
-            }, ct);
+            await EvenementsDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, type, texte1, texte2, profil, maintenant, ct);
         }
     }
 }

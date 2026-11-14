@@ -83,7 +83,7 @@
                                     </select>
                                 </td>
                                 <td><input class="obs-bag" maxlength="30" title="Observation, cycle @(index + 1)" @bind="c.Observation" /></td>
-                                <td>@if (lu.Modifiable) { <button class="bouton-icone" title="Retirer le cycle @(index + 1)" @onclick="() => saisie.Cycles.RemoveAt(index)">✖</button> }</td>
+                                <td>@if (lu.Modifiable) { <button class="bouton-icone" title="Retirer le cycle @(index + 1)" @onclick="() => { saisie.Cycles.RemoveAt(index); erreurs = []; }">✖</button> }</td>
                             </tr>
                             @if (erreurs.Any(e => e.Ligne == index))
                             {

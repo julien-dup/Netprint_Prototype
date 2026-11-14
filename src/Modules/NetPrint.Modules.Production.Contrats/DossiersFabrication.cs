@@ -71,6 +71,8 @@ public static class UrlsProduction
         $"{Dossier(numero, cle)}/bag/{Code(article)}/{Code(indice)}";
     private static string Code(string? v) => string.IsNullOrWhiteSpace(v) ? CleBlanche : Uri.EscapeDataString(v.Trim());
 
+    // Maquettes du dossier (DOSMAQ, lot P7c)
+    public static string MaquettesDossier(int numero, string cle) => Dossier(numero, cle) + "/maquettes";
     // Outillage du dossier (DOSAFC, lot P7a)
     public static string OutillageDossier(int numero, string cle) => Dossier(numero, cle) + "/outillage";
     // Éditions PDF (lot P6e) : articles à fabriquer (DOS514), répartition (DOSREPP)
