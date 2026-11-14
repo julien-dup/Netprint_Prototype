@@ -40,6 +40,14 @@ public static class ProductionModule
         services.AddScoped<ICreationDepuisDevis, CreationDepuisDevisService>();    // DOS500 création, origine D (lot P2e)
         services.AddScoped<ElementsDossierDb2>();
         services.AddScoped<IElementsDossier, ElementsDossierService>();            // DOS520 (lot P3a)
+        services.AddScoped<TexteLibreDossierDb2>();
+        services.AddScoped<ITexteLibreDossier, TexteLibreDossierService>();        // DOS596 (lot P4a)
+        services.AddScoped<DonneesFabricationDb2>();
+        services.AddScoped<IDonneesFabrication, DonneesFabricationService>();      // DOS570 (lot P4b)
+        services.AddScoped<MatieresDossierDb2>();
+        services.AddScoped<IMatieresDossier, MatieresDossierService>();            // DOS530 (lot P4c)
+        services.AddScoped<TexteTechniqueDossierDb2>();
+        services.AddScoped<ITexteTechniqueDossier, TexteTechniqueDossierService>(); // DOS560 (lot P4d)
         services.AddScoped<OutilsElementDb2>();
         services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)

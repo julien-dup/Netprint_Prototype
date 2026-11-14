@@ -48,6 +48,18 @@ public static class UrlsProduction
     // Éléments du dossier (DOS520)
     public static string ElementsDossier(int numero, string cle) => Dossier(numero, cle) + "/elements";
 
+    // Texte libre du dossier (DOS596, lot P4a)
+    public static string TexteLibreDossier(int numero, string cle) => Dossier(numero, cle) + "/texte-libre";
+
+    // Données de fabrication du dossier (DOS570, lot P4b)
+    public static string DonneesFabricationDossier(int numero, string cle) => Dossier(numero, cle) + "/donnees-fabrication";
+
+    // Matières du dossier (DOS530, lot P4c)
+    public static string MatieresDossier(int numero, string cle) => Dossier(numero, cle) + "/matieres";
+
+    // Texte technique du dossier (DOS560, lot P4d)
+    public static string TexteTechniqueDossier(int numero, string cle) => Dossier(numero, cle) + "/texte-technique";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

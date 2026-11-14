@@ -152,6 +152,19 @@ ensuite par DOS500 (origine `L`).
 | **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11) ; création sans source et AB001FA à faire |
 | (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
 
+### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)
+
+Modifications après la création depuis 2025 (DOS040) : TX texte libre (DOS596) 2 933 sur 1 955 dossiers, FA données de
+fabrication (DOS570) 2 400 sur 1 863, MA matières (DOS530) 203 sur 172, TT texte technique (DOS560) 78 sur 59 ; DOS540
+(sous-traitances) n'écrit pas d'historique ; compléments de facturation (DOS550, AB004) : aucun dans les dossiers depuis 2025.
+
+| Sous-lot | Contenu | État |
+|---|---|---|
+| **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Non repris : corps de l'ARC (jamais renseigné), corps de l'ancienne offre RTF, canevas d'un texte vide | fait (14/11) |
+| **P4b** | Données de fabrication (DOS570) : emballage (AB007), foliotage (AB001.CCFOLI, CCEMBP recopié), variables de la nature de dossier (AB0071, libellés DOS020) ; historique « FA » | fait (14/11) |
+| **P4c** | Matières (DOS530, AB002) : matières codées (C000F) ou non codées, fournisseur, quantité, lignes de texte ; ligne réservée verrouillée ; n° stables ; historique « MA » | fait (14/11) |
+| **P4d** | Texte technique (DOS560, AB0011) : 8 lignes de 40 caractères, impression sur ARC / BL / facture, historique « TT ». Sous-traitances (DOS540, AB006) : **non reprises** — aucune modification (« ST ») depuis 2025, elles viennent toutes de la recopie à la création | fait (14/11) |
+
 ### Lot P3 : éléments du dossier (DOS520), découpage retenu (14/11)
 
 Usage mesuré : depuis 2025, éléments modifiés après le jour de création sur ~2 300 dossiers (3 551 lignes DOS040 « PA »,

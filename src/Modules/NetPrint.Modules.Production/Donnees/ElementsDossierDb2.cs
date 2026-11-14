@@ -176,17 +176,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         }
 
         // Dossier verrouillé : soldé ou éléments changés depuis la lecture → refus
-        int dateDossier, compteGeneral, compteClient;
-        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
-        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
-            SELECT a.CCTAGS, a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ, a.RGEN, a.RCLI FROM {b}.AB001 a
-            WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)} WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, ct, acces))
-        {
-            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-            if (rd.Texte(0) != "") throw new RegleMetierException("Le dossier est soldé : ses éléments ne peuvent plus être modifiés.");
-            (dateDossier, compteGeneral, compteClient) = (rd.Entier(1), rd.Entier(2), rd.Entier(3));
-        }
+        var (dateDossier, compteGeneral, compteClient) = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant,
+            "ses éléments ne peuvent plus être modifiés", ct);
         var actuels = await ElementsAsync(cnx, tx, b, societe, numero, cle, ct);
         var commandes = new Dictionary<int, bool>();
         await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT F3LIG, F3CDE, F3RES FROM {b}.AB003 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ?",
@@ -286,19 +277,7 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
 
         // Historique d'un dossier modifié après le jour de sa saisie (DOS040 « PA »)
-        if (BaseDb2.DateAAAAMMJJ(dateDossier) is { } dd && dd < DateOnly.FromDateTime(maintenant))
-        {
-            var heure = maintenant.Hour * 10000 + maintenant.Minute * 100 + maintenant.Second;
-            await Executer($"""
-                INSERT INTO {b}.DOS040 (RSOC, RDOSS, HICLE, HIGEN, HICLI, HIINAM, HITYPM, HIDTMA, HIDTMM, HIDTMJ, HIHEUR)
-                SELECT CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)), CAST(? AS NUMERIC(6, 0)), CAST(? AS NUMERIC(7, 0)),
-                       CAST(? AS CHAR(3)), 'PA', CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(2, 0)), CAST(? AS NUMERIC(2, 0)), CAST(? AS NUMERIC(6, 0))
-                FROM SYSIBM.SYSDUMMY1
-                WHERE NOT EXISTS (SELECT 1 FROM {b}.DOS040 WHERE RSOC = ? AND RDOSS = ? AND HICLE = ? AND HIDTMA = ? AND HIDTMM = ? AND HIDTMJ = ?
-                                  AND HIHEUR = ?)
-                """, societe, numero, cle, compteGeneral, compteClient, profil.Length > 3 ? profil[..3] : profil, maintenant.Year, maintenant.Month,
-                maintenant.Day, heure, societe, numero, cle, maintenant.Year, maintenant.Month, maintenant.Day, heure);
-        }
+        await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, compteGeneral, compteClient, profil, "PA", dateDossier, maintenant, ct);
     }
 
     // Texte vide envoyé en blanc (zones CHAR de l'AS400)

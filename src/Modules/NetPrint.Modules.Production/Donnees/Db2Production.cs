@@ -38,4 +38,24 @@ internal static class Db2Production
 
     public static async Task<DbDataReader> Lire(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
         await Commande(cnx, tx, sql, valeurs).ExecuteReaderAsync(ct);
+
+    // Enregistrement d'un chapitre dans une transaction : validée si l'action aboutit, annulée sinon
+    public static async Task EnTransactionAsync(Microsoft.Extensions.Configuration.IConfiguration config,
+        Func<OdbcConnection, OdbcTransaction, Task> action, CancellationToken ct)
+    {
+        await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+        var valide = false;
+        try
+        {
+            await action(cnx, tx);
+            await tx.CommitAsync(ct);
+            valide = true;
+        }
+        finally
+        {
+            if (!valide) await tx.RollbackAsync(CancellationToken.None);
+        }
+    }
 }

@@ -1,0 +1,154 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/texte-libre"
+@* =====================================================================
+   Texte libre d'un dossier de fabrication (DOS596, lot P4a) : lignes de 74 caractères, en gras ou non ; insertion,
+   suppression, texte collé découpé en lignes ; enregistrement de tout le texte (historique DOS040 « TX »).
+   ===================================================================== *@
+@inject ITexteLibreDossier Texte
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Texte libre du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button disabled="@(lignes.Count >= Maximum || enregistrement)" @onclick="() => Inserer(lignes.Count)">➕ Ajouter une ligne</button>
+        <button disabled="@enregistrement" @onclick="() => coller = coller is null ? string.Empty : null">📋 Coller un texte</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail texte-libre-dossier">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Texte libre du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @lignes.Count ligne(s) de @Largeur caractères au plus
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+        </p>
+
+        @if (coller is not null && lu.Modifiable)
+        {
+            <fieldset class="carte coller-texte" disabled="@enregistrement">
+                <label class="champ large"><span>Texte à ajouter (découpé en lignes de @Largeur caractères)</span>
+                    <textarea rows="8" @bind="coller"></textarea></label>
+                <div class="ligne-champs">
+                    <button @onclick="() => Coller(false)">Ajouter à la fin</button>
+                    <button @onclick="() => Coller(true)">Remplacer tout le texte</button>
+                    <button @onclick="() => coller = null">Annuler</button>
+                </div>
+            </fieldset>
+        }
+
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || enregistrement)">
+            <table class="grille grille-texte-libre">
+                <tbody>
+                    @for (var i = 0; i < lignes.Count; i++)
+                    {
+                        var index = i;
+                        var l = lignes[index];
+                        <tr class="@(l.Gras ? "gras" : "")">
+                            <td class="nombre discret">@(index + 1)</td>
+                            <td><input maxlength="@Largeur" title="Ligne @(index + 1)" value="@l.Texte"
+                                       @onchange="e => lignes[index] = lignes[index] with { Texte = e.Value?.ToString() ?? string.Empty }" /></td>
+                            @if (lu.Modifiable)
+                            {
+                                <td class="actions-ligne">
+                                    <button type="button" class="bouton-icone" title="@(l.Gras ? "Enlever le gras" : "Mettre en gras")" aria-pressed="@(l.Gras ? "true" : "false")"
+                                            @onclick="() => lignes[index] = lignes[index] with { Gras = !lignes[index].Gras }"><strong>G</strong></button>
+                                    <button type="button" class="bouton-icone" title="Insérer une ligne au-dessus" disabled="@(lignes.Count >= Maximum)"
+                                            @onclick="() => Inserer(index)">↥</button>
+                                    <button type="button" class="bouton-icone" title="Supprimer la ligne" @onclick="() => lignes.RemoveAt(index)">✕</button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </fieldset>
+        @if (lignes.Count == 0) { <p class="discret">Aucun texte libre.</p> }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private const int Largeur = TexteLibreDossierService.Largeur;
+    private const int Maximum = TexteLibreDossierService.MaximumLignes;
+    private TexteLibreLu? lu;
+    private List<LigneTexte> lignes = [];
+    private string? coller;
+    private bool lectureImpossible;
+    private bool chargement = true, enregistrement;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Texte.LireAsync(Numero, Cle);
+            lignes = [.. lu?.Lignes ?? []];
+            coller = null;
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du texte libre impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Inserer(int index) => lignes.Insert(index, new LigneTexte("", false));
+
+    private void Coller(bool remplacer)
+    {
+        if (string.IsNullOrWhiteSpace(coller)) { coller = null; return; }
+        var nouvelles = TexteLibreDossierService.Decouper(coller).Select(t => new LigneTexte(t, false)).ToList();
+        var total = (remplacer ? 0 : lignes.Count) + nouvelles.Count;
+        if (total > Maximum)
+        {
+            Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : ce texte en ferait {total}.");
+            return;
+        }
+        if (remplacer) lignes = nouvelles;
+        else lignes.AddRange(nouvelles);
+        coller = null;
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        enregistrement = true;
+        try
+        {
+            await Texte.EnregistrerAsync(Numero, Cle, lignes, lu.Empreinte);
+            Notifications.Succes("Texte libre enregistré.");
+            await ChargerAsync();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte libre du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && lignes is not null && TexteLibreDossierService.Empreinte(TexteLibreDossierService.Normaliser(lignes)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+}
