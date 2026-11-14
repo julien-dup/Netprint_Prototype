@@ -6,7 +6,7 @@ namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
 // Recopie du détail technique d'un devis client dans un dossier de fabrication (DOS500 SPValDev), dans la transaction de
-// l'ouverture du dossier (lot P2b). Le devis est marqué « passé en commande » (DETAG = '*').
+// l'ouverture du dossier (lot P2b ; tables du détail journalisées le 14/11, script db/db2/20261114-1200). Le devis est marqué « passé en commande » (DETAG = '*').
 //   - texte technique D50002 (DETXT1-6) → AB0011 (CCTXT1-6) ;
 //   - constantes de fabrication AB007 (type de produit de la catégorie, emballage du devis en « carton par ») ;
 //   - éléments D60001 → AB003, outil D6001C → AB003C, nombre de plaques → AB003B (matières de type M de l'élément dont la
@@ -26,8 +26,8 @@ internal static class RecopieDevisDb2
 {
     internal sealed record Devis(int Numero, int Version, int Hypothese);
 
-    // Tables du détail non journalisées sur NP11F (écrites hors transaction, avant elle ; retirées si elle échoue)
-    internal static readonly string[] TablesNonJournalisees =
+    // Tables du détail technique d'un dossier
+    internal static readonly string[] TablesDetail =
         ["AB007", "AB0071", "AB003", "AB003C", "AB0031", "AB003B", "AB002", "AB006", "AB0014", "AB0015", "AB008"];
     private static readonly Dictionary<string, string> ColonneCle = new()
     {
@@ -35,31 +35,28 @@ internal static class RecopieDevisDb2
         ["AB006"] = "F6DCLE", ["AB0014"] = "F14CLE", ["AB0071"] = "F7DCLE", ["AB0015"] = "F15CLE", ["AB008"] = "F8DCLE",
     };
 
-    // Détail déjà présent pour ce n° et cette clé (reste d'un ancien dossier) : l'ouverture est refusée plutôt que de le mélanger
-    public static async Task<string?> DetailExistantAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, CancellationToken ct)
+    // Détail déjà présent pour ce n° et cette clé (reste d'un ancien dossier) : l'ouverture est refusée plutôt que de le mélanger.
+    // Une seule requête (la demande est verrouillée pendant ce temps) ; rend la première table concernée.
+    public static async Task<string?> DetailExistantAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero, string cle,
+        CancellationToken ct)
     {
-        foreach (var t in TablesNonJournalisees)
-        {
-            await using var rd = await Db2Production.Lire(cnx, null,
-                $"SELECT 1 FROM {b}.{t} WHERE RSOC = ? AND RDOSS = ? AND {ColonneCle[t]} = ? FETCH FIRST 1 ROW ONLY", ct, societe, numero, cle);
-            if (await rd.ReadAsync(ct)) return t;
-        }
-        return null;
+        var sql = string.Join(" UNION ALL ", TablesDetail.Select(t =>
+            $"SELECT '{t}' FROM {b}.{t} WHERE RSOC = ? AND RDOSS = ? AND {ColonneCle[t]} = ?"));
+        await using var rd = await Db2Production.Lire(cnx, tx, sql + " FETCH FIRST 1 ROW ONLY", ct,
+            [.. TablesDetail.SelectMany(_ => new object?[] { societe, numero, cle })]);
+        return await rd.ReadAsync(ct) ? rd.Texte(0) : null;
     }
 
-    // Retrait du détail écrit hors transaction (ouverture échouée, ou nettoyage des tests)
-    public static async Task SupprimerDetailAsync(OdbcConnection cnx, string b, int societe, int numero, string cle)
+    // Recopie complète : devis passé en commande, texte technique, constantes, éléments, matières, sous-traitances, texte libre
+    public static async Task RecopierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle, string categorie,
+        Devis devis, CancellationToken ct)
     {
-        foreach (var t in TablesNonJournalisees)
-        {
-            await using var cmd = Db2Production.Commande(cnx, null, $"DELETE FROM {b}.{t} WHERE RSOC = ? AND RDOSS = ? AND {ColonneCle[t]} = ?",
-                [societe, numero, cle]);
-            await cmd.ExecuteNonQueryAsync(CancellationToken.None);
-        }
+        await RecopierTexteTechniqueAsync(cnx, tx, b, societe, numero, cle, devis, ct);
+        await RecopierDetailAsync(cnx, tx, b, societe, numero, cle, categorie, devis, ct);
     }
 
-    // Partie journalisée (dans la transaction de l'ouverture) : devis passé en commande, texte technique
-    public static async Task RecopierJournaliseAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+    // Devis passé en commande, texte technique
+    private static async Task RecopierTexteTechniqueAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
         Devis devis, CancellationToken ct)
     {
         object?[] cleDevis = [societe, devis.Numero, devis.Version, devis.Hypothese];
@@ -85,11 +82,10 @@ internal static class RecopieDevisDb2
         }
     }
 
-    // Partie non journalisée, hors transaction (connexion sans transaction ouverte)
-    public static async Task RecopierDetailAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, string categorie,
-        Devis devis, CancellationToken ct)
+    // Constantes, éléments, matières, sous-traitances, texte libre
+    private static async Task RecopierDetailAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        string categorie, Devis devis, CancellationToken ct)
     {
-        OdbcTransaction? tx = null;
         object?[] cleDevis = [societe, devis.Numero, devis.Version, devis.Hypothese];
         const string filtreDevis = "RSOC = ? AND RCOUT = 'C' AND RDEV = ? AND RVERS = ? AND RHYPO = ?";
 

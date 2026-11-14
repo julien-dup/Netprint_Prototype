@@ -10,8 +10,8 @@ namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
 // Ouverture d'un OF demandé (DOS500, création depuis un dossier temporaire, origine L ; lots P2b et P2c), source : un devis
-// client ou le dossier précédent (RecopieDossierDb2). Le détail non journalisé sur NP11F (AB002, AB003…, voir RecopieDevisDb2)
-// est écrit avant, hors transaction, et retiré si elle échoue ; tout le reste en une transaction (le RPG n'en avait pas) :
+// client ou le dossier précédent (RecopieDossierDb2). Tout en une transaction, audit compris (le RPG n'en avait pas) : les
+// tables du détail et EVE200 doivent être journalisées (script db/db2/20261114-1200, sinon SQL7008, signalé clairement). Ordre :
 //   1. en-tête AB001 recopié de la demande AB001T (même n° et même clé), type 2, BAT / maquette / BAT machine à N ;
 //      depuis le dossier précédent : formats, façonnage, livraison, facturation, machines… de ce dossier, sans devis, BAT
 //      demandé si ce dossier a un BAG ; représentant et commission du client (AA0003, sinon taux du représentant B000F),
@@ -21,13 +21,14 @@ namespace NetPrint.Modules.Production.Donnees;
 //      façonnage ; nombre de plis DEPLI NUMERIC(3,1) dans CCEXPL CHAR(1) par MOVE : son dernier chiffre, d'où les « 0 » des
 //      anciens OF) et les machines (premières opérations d'impression RO / RM / RP du devis) ; BAT demandé si un BAG existe
 //      déjà (AB009) ; compteur de dossiers du client (AA00082 IC) ;
-//   2. détail technique recopié du devis (RecopieDevisDb2) ou du dossier précédent (RecopieDossierDb2) ; depuis le dossier
-//      précédent, éléments recalculés pour la quantité de l'OF (SPRECE, RecalculElementsDb2). ÉCART : DOS500 recalcule aussi
+//   2. détail technique recopié du devis (RecopieDevisDb2) ou du dossier précédent (RecopieDossierDb2), juste après l'en-tête
+//      (le plan de livraison et le recalcul le lisent) ; depuis le dossier précédent, éléments recalculés pour la quantité de
+//      l'OF (SPRECE, RecalculElementsDb2 : ne lit que l'en-tête et les éléments, donc avant les étapes 3 et 4). ÉCART : DOS500 recalcule aussi
 //      après la recopie d'un devis, mais 96 % des OF de NP11F ouverts depuis un devis ont les tours du devis (arrondis au-dessus
 //      par DEV100) : ils sont gardés ;
 //   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de livraison de la demande ; quantité en commande du
 //      stock (AK00F) recalculée comme STOCK04 pour chaque article stocké lancé, ou position créée (R45) ;
-//   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; audit EVE200.
+//   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; audit EVE200 « CR ».
 // =====================================================================
 internal sealed class OuvertureOfDb2(IConfiguration config)
 {
@@ -101,71 +102,34 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         return await rd.ReadAsync(ct);
     }
 
-    // Une transaction sur une première connexion verrouille la demande pendant toute l'ouverture (une autre ouverture de la même
-    // demande attend, puis la trouve ouverte) ; le détail technique non journalisé (éléments, matières, sous-traitances, constantes,
-    // texte libre) est écrit sur une seconde connexion, sans contrôle de validation ; puis tout le reste dans la transaction.
-    // En cas d'échec, le détail écrit est retiré avant que le verrou ne soit levé ; l'erreur d'origine est gardée.
+    // Une seule transaction ; la demande y est verrouillée (une autre ouverture de la même demande attend, puis la trouve ouverte).
+    // Demande d'un autre représentant que celui imposé : refusée comme absente.
     public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, SourceOf source, int? representant,
         CancellationToken ct)
     {
-        var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
-        await using var detail = await OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var ouvert = false;
-        var detailEcrit = false;
         try
         {
-            string categorie;
-            int semaine, anneeSemaine;
-            object?[] p = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
-            await using (var rd = await Db2Production.Lire(cnx, tx, $"""
-                SELECT CCAT, CCDTSS, CCDTSA FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?{(representant is null ? "" : " AND CCREP = ?")}
-                WITH RS USE AND KEEP EXCLUSIVE LOCKS
-                """, ct, p))
-            {
-                if (!await rd.ReadAsync(ct))
-                    throw new RegleMetierException($"La demande d'OF {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-                (categorie, semaine, anneeSemaine) = (rd.Texte(0), rd.Entier(1), rd.Entier(2));
-            }
-            if (await RecopieDevisDb2.DetailExistantAsync(detail, b, societe, numero, cle, ct) is { } table)
-                throw new RegleMetierException($"Le dossier {numero:00000}/{cle} a déjà du détail technique ({table}, reste d'un ancien dossier) : "
-                    + "l'OF ne peut pas être ouvert sans vérification.");
-
-            detailEcrit = true;
-            await EcrireDetailAsync(detail, b, societe, numero, cle, categorie, semaine, anneeSemaine, source, ct);
-            await OuvrirDansAsync(cnx, tx, b, societe, profil, initialesProfil, numero, cle, source, DateTime.Now, ct);
-            if (source is DossierPrecedentSource)
-                await RecalculElementsDb2.RecalculerAsync(cnx, tx, detail, b, societe, numero, cle, ct);
+            await OuvrirDansAsync(cnx, tx, Bib, societe, profil, initialesProfil, numero, cle, source, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             ouvert = true;
         }
+        catch (OdbcException ex) when (ex.Message.Contains("SQL7008"))
+        {
+            throw new RegleMetierException("Ouverture impossible : une table du détail des dossiers n'est pas journalisée sur cette base "
+                + "(script db/db2/20261114-1200_journalisation_detail_dossiers.sql à appliquer). " + ex.Message);
+        }
         finally
         {
-            if (!ouvert)
-            {
-                if (detailEcrit)
-                    try { await RecopieDevisDb2.SupprimerDetailAsync(detail, b, societe, numero, cle); }
-                    catch (Exception) { /* l'erreur d'origine est remontée ; le reste du détail bloquera une nouvelle ouverture */ }
-                await tx.RollbackAsync(CancellationToken.None);
-            }
+            if (!ouvert) await tx.RollbackAsync(CancellationToken.None);
         }
-        await AuditAsync(cnx, b, societe, profil, numero, cle);
     }
-
-    // Détail non journalisé de la source, sur la connexion sans transaction
-    internal static Task EcrireDetailAsync(OdbcConnection detail, string b, int societe, int numero, string cle, string categorie, int semaine,
-        int anneeSemaine, SourceOf source, CancellationToken ct) => source switch
-    {
-        DevisSource d => RecopieDevisDb2.RecopierDetailAsync(detail, b, societe, numero, cle, categorie, new RecopieDevisDb2.Devis(d.Numero, d.Version, d.Hypothese), ct),
-        DossierPrecedentSource p => RecopieDossierDb2.RecopierDetailAsync(detail, b, societe, new RecopieDossierDb2.Dossier(p.Numero, p.Cle),
-            new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, ct),
-        _ => throw new RegleMetierException("Source du détail technique non prévue."),
-    };
 
     // Ouverture dans une transaction fournie (les tests l'annulent ensuite)
     internal static async Task OuvrirDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, string initialesProfil,
-        int numero, string cle, SourceOf source, DateTime maintenant, CancellationToken ct)
+        int numero, string cle, SourceOf source, DateTime maintenant, CancellationToken ct, int? representant = null)
     {
         async Task<int> Executer(string sql, params object?[] valeurs)
         {
@@ -176,19 +140,24 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
         // Demande à ouvrir, verrouillée ; refus si un dossier existe déjà sous ce n° et cette clé (le RPG recopiait alors le détail
         // sans écrire l'en-tête)
-        int compteGeneral, compteClient, livraison, dateDossier;
-        string enseigne, categorie, interlocuteur;
+        int compteGeneral, compteClient, livraison, dateDossier, semaine, anneeSemaine;
+        string enseigne, categorie;
         await using (var rd = await Lire($"""
-            SELECT RGEN, RCLI, CCENSE, CCAT, CCNINT, CCDTLA * 10000 + CCDTLM * 100 + CCDTLJ, CCDATA * 10000 + CCDATM * 100 + CCDATJ
-            FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ? WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, societe, numero, cle))
+            SELECT RGEN, RCLI, CCENSE, CCAT, CCDTLA * 10000 + CCDTLM * 100 + CCDTLJ, CCDATA * 10000 + CCDATM * 100 + CCDATJ, CCDTSS, CCDTSA
+            FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?{(representant is null ? "" : " AND CCREP = ?")}
+            WITH RS USE AND KEEP EXCLUSIVE LOCKS
+            """, representant is null ? [societe, numero, cle] : [societe, numero, cle, representant]))
         {
-            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"La demande d'OF {numero:00000}/{cle} n'existe plus (déjà ouverte ou supprimée).");
-            (compteGeneral, compteClient, enseigne, categorie, interlocuteur, livraison, dateDossier) =
-                (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Entier(5), rd.Entier(6));
+            if (!await rd.ReadAsync(ct))
+                throw new RegleMetierException($"La demande d'OF {numero:00000}/{cle} n'existe plus (déjà ouverte ou supprimée) ou ne vous est pas accessible.");
+            (compteGeneral, compteClient, enseigne, categorie, livraison, dateDossier, semaine, anneeSemaine) =
+                (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Entier(4), rd.Entier(5), rd.Entier(6), rd.Entier(7));
         }
         await using (var rd = await Lire($"SELECT 1 FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", societe, numero, cle))
             if (await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} existe déjà : la demande ne peut pas être ouverte.");
+        if (await RecopieDevisDb2.DetailExistantAsync(cnx, tx, b, societe, numero, cle, ct) is { } table)
+            throw new RegleMetierException($"Le dossier {numero:00000}/{cle} a déjà du détail technique ({table}, reste d'un ancien dossier) : "
+                + "l'OF ne peut pas être ouvert sans vérification.");
 
         // 1. En-tête : la demande telle quelle (colonnes communes), puis les zones de l'ouverture
         var communes = new List<string>();
@@ -213,8 +182,20 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             bag = await rd.ReadAsync(ct);
         var compteur = await Db2Production.CompteurSuivantAsync(cnx, tx, b, societe, "IC", Argument(enseigne, compteClient), ct);
 
-        if (source is DevisSource devisSource) await EnteteDuDevisAsync(devisSource);
-        else if (precedent is not null) await EnteteDuPrecedentAsync(precedent);
+        // 1-2. En-tête et détail technique de la source
+        if (source is DevisSource devisSource)
+        {
+            await EnteteDuDevisAsync(devisSource);
+            await RecopieDevisDb2.RecopierAsync(cnx, tx, b, societe, numero, cle, categorie,
+                new RecopieDevisDb2.Devis(devisSource.Numero, devisSource.Version, devisSource.Hypothese), ct);
+        }
+        else if (precedent is not null)
+        {
+            await EnteteDuPrecedentAsync(precedent);
+            await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(precedent.Numero, precedent.Cle),
+                new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, ct);
+            await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
+        }
         else throw new RegleMetierException("Source du détail technique non prévue.");
 
         // 3. Articles à fabriquer et stock en commande
@@ -235,6 +216,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                                   AND HIHEUR = ?)
                 """, societe, numero, cle, compteGeneral, compteClient, initialesProfil, maintenant.Year, maintenant.Month, maintenant.Day,
                 Heure(maintenant), societe, numero, cle, maintenant.Year, maintenant.Month, maintenant.Day, Heure(maintenant));
+        await AuditAsync(cnx, tx, b, societe, profil, numero, cle, ct);
 
         // ------------------------------------------------------------------
         // Depuis un devis : ses zones, machines de ses opérations d'impression
@@ -262,9 +244,6 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                 """, bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
                 machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle);
 
-            // 2. Partie journalisée du détail : devis passé en commande, texte technique (le reste est écrit avant, hors transaction)
-            await RecopieDevisDb2.RecopierJournaliseAsync(cnx, tx, b, societe, numero, cle,
-                new RecopieDevisDb2.Devis(devis.Numero, devis.Version, devis.Hypothese), ct);
         }
 
         // Depuis le dossier précédent (ou le dernier dossier du modèle) : ses zones, sans devis ; représentant et commission du client
@@ -305,9 +284,6 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                 WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
                 """, societe, numero, cle);
 
-            // Partie journalisée du détail : texte technique, plan de livraison (le reste est écrit avant, hors transaction)
-            await RecopieDossierDb2.RecopierJournaliseAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(p.Numero, p.Cle),
-                new RecopieDossierDb2.Dossier(numero, cle), ct);
         }
     }
 
@@ -407,23 +383,24 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         }
     }
 
-    // Audit EVE200 « CR » (EVE400) : hors transaction, jamais bloquant
-    private static async Task AuditAsync(OdbcConnection cnx, string b, int societe, string profil, int numero, string cle)
+    // Audit EVE200 « CR » (EVE400), dans la transaction : n° de ligne MAX + 1, nouvel essai si un autre l'a pris entre-temps
+    private static async Task AuditAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero, string cle,
+        CancellationToken ct)
     {
-        for (var essai = 0; essai < 3; essai++)
+        for (var essai = 1; ; essai++)
             try
             {
-                await using var cmd = Db2Production.Commande(cnx, null, $"""
+                await using var cmd = Db2Production.Commande(cnx, tx, $"""
                     INSERT INTO {b}.EVE200 (AMLIG, RSOC, AMTYPE, AMDATE, AMPROF, AMDOSS, AMDCLE)
                     SELECT COALESCE(MAX(AMLIG), 0) + 1, CAST(? AS NUMERIC(4, 0)), 'CR', CURRENT TIMESTAMP, CAST(? AS CHAR(10)),
                            CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)) FROM {b}.EVE200
                     """, [societe, profil.ToUpperInvariant(), numero, cle]);
-                await cmd.ExecuteNonQueryAsync(CancellationToken.None);
+                await cmd.ExecuteNonQueryAsync(ct);
                 return;
             }
-            catch (Exception)
+            catch (OdbcException ex) when (essai < 3 && ex.Message.Contains("SQL0803"))
             {
-                // audit non bloquant
+                // clé en double : n° pris par une autre écriture, on recalcule
             }
     }
 }

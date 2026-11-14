@@ -6,7 +6,7 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
-// Recopie du détail technique du dossier précédent dans un OF ouvert (DOS500 SPValDos, création depuis un dossier temporaire
+// Recopie du détail technique du dossier précédent dans un OF ouvert, dans la transaction de l'ouverture (DOS500 SPValDos, création depuis un dossier temporaire
 // avec dossier précédent ou dernier dossier du modèle, indicateur 24 ; lot P2c). Lignes recopiées telles quelles, n° et clé
 // changés, sauf :
 //   - éléments AB003 : réservation et commande du papier remises à zéro (F3WRES / F3WCDE à N) ; coloris AB0031, plaques
@@ -25,34 +25,42 @@ internal static class RecopieDossierDb2
 {
     internal sealed record Dossier(int Numero, string Cle);
 
-    // Partie non journalisée sur NP11F (connexion sans transaction ; retirée par RecopieDevisDb2.SupprimerDetailAsync)
-    public static async Task RecopierDetailAsync(OdbcConnection cnx, string b, int societe, Dossier precedent, Dossier cible, int semaine,
+    // Recopie complète, après l'écriture de l'en-tête du nouveau dossier (le plan de livraison le lit)
+    public static async Task RecopierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Dossier precedent, Dossier cible, int semaine,
         int anneeSemaine, CancellationToken ct)
     {
-        await CopierAsync(cnx, null, b, "AB0071", "F7DCLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB0014", "F14CLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB0015", "F15CLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB003", "F3DCLE", societe, precedent, cible, new()
+        await RecopierDetailAsync(cnx, tx, b, societe, precedent, cible, semaine, anneeSemaine, ct);
+        await RecopierLivraisonAsync(cnx, tx, b, societe, precedent, cible, ct);
+    }
+
+    // Données variables, textes, éléments, matières, sous-traitances, charge machine
+    private static async Task RecopierDetailAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Dossier precedent, Dossier cible, int semaine,
+        int anneeSemaine, CancellationToken ct)
+    {
+        await CopierAsync(cnx, tx, b, "AB0071", "F7DCLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB0014", "F14CLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB0015", "F15CLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB003", "F3DCLE", societe, precedent, cible, new()
         {
             ["F3WRES"] = "N", ["F3WCDE"] = "N", ["F3RES"] = 0, ["F3AARE"] = 0, ["F3MMRE"] = 0, ["F3JJRE"] = 0,
             ["F3CDE"] = 0, ["F3AACD"] = 0, ["F3MMCD"] = 0, ["F3JJCD"] = 0,
         }, ct);
-        await CopierAsync(cnx, null, b, "AB0031", "F3DCLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB003B", "F3DCLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB003C", "F3DCLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB002", "F2DCLE", societe, precedent, cible, new()
+        await CopierAsync(cnx, tx, b, "AB0031", "F3DCLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB003B", "F3DCLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB003C", "F3DCLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB002", "F2DCLE", societe, precedent, cible, new()
         {
             ["F2WRES"] = "O", ["F2RES"] = 0, ["F2AARE"] = 0, ["F2MMRE"] = 0, ["F2JJRE"] = 0,
         }, ct);
-        await CopierAsync(cnx, null, b, "AB006", "F6DCLE", societe, precedent, cible, [], ct);
-        await CopierAsync(cnx, null, b, "AB008", "F8DCLE", societe, precedent, cible, new()
+        await CopierAsync(cnx, tx, b, "AB006", "F6DCLE", societe, precedent, cible, [], ct);
+        await CopierAsync(cnx, tx, b, "AB008", "F8DCLE", societe, precedent, cible, new()
         {
             ["F8SCSS"] = semaine, ["F8SCAA"] = anneeSemaine, ["F8SPSS"] = 0, ["F8SPAA"] = 0, ["F8ORD"] = 0,
         }, ct);
     }
 
-    // Partie journalisée (dans la transaction de l'ouverture) : texte technique, plan de livraison
-    public static async Task RecopierJournaliseAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Dossier precedent,
+    // Texte technique, plan de livraison (lit l'en-tête du nouveau dossier)
+    private static async Task RecopierLivraisonAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Dossier precedent,
         Dossier cible, CancellationToken ct)
     {
         await CopierAsync(cnx, tx, b, "AB0011", "CCDCLE", societe, precedent, cible, [], ct);
@@ -116,7 +124,7 @@ internal static class RecopieDossierDb2
     internal static int Annee(int a) => a is > 0 and < 100 ? 2000 + a : a;
 
     // Copie des lignes d'une table du dossier précédent vers le nouveau dossier, avec des valeurs imposées
-    private static async Task CopierAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, string table, string colonneCle, int societe,
+    private static async Task CopierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, string table, string colonneCle, int societe,
         Dossier precedent, Dossier cible, Dictionary<string, object?> imposees, CancellationToken ct)
     {
         var colonnes = await ColonnesAsync(cnx, tx, b, table, ct);
@@ -138,7 +146,7 @@ internal static class RecopieDossierDb2
     // colonnes CHAR et NUMERIC / DECIMAL seulement, sans colonne générée ; une autre colonne est refusée plutôt que mal recopiée.
     private static readonly ConcurrentDictionary<(string, string), Dictionary<string, string>> Catalogue = new();
 
-    private static async Task<Dictionary<string, string>> ColonnesAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, string table, CancellationToken ct)
+    private static async Task<Dictionary<string, string>> ColonnesAsync(OdbcConnection cnx, OdbcTransaction tx, string b, string table, CancellationToken ct)
     {
         var bibliotheque = b.Trim().ToUpperInvariant();
         if (Catalogue.TryGetValue((bibliotheque, table), out var connues)) return connues;

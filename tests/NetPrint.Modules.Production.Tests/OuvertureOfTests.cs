@@ -41,8 +41,7 @@ public sealed class OuvertureOfTests
         Assert.Equal((500m, "UN"), (RecopieDevisDb2.Papier(true, 900, 100, 2, 0, 999999, false, "", "F", 320, 450, 90) is var q ? (q.Quantite, q.Unite) : default));
     }
 
-    // Ouverture réelle de la demande d'essai 67227/M (société 8, devis 12865/0/1) : détail non journalisé écrit puis retiré, reste
-    // dans une transaction annulée
+    // Ouverture réelle de la demande d'essai 67227/M (société 8, devis 12865/0/1), dans une transaction annulée
     [FactDb2Ecriture]
     public async Task Ouverture_d_une_demande_avec_son_devis_transaction_annulee()
     {
@@ -54,13 +53,10 @@ public sealed class OuvertureOfTests
             await using var cmd = Db2Production.Commande(cnx, tx, sql, []);
             return Convert.ToInt32(await cmd.ExecuteScalarAsync());
         }
-        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, b, 8, 67227, "M", default));
-        await using var detail = BaseDb2.Connexion(BaseDeTest.Configuration);
-        await detail.OpenAsync();
+        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, null, b, 8, 67227, "M", default));
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
-            await RecopieDevisDb2.RecopierDetailAsync(detail, b, 8, 67227, "M", "", new RecopieDevisDb2.Devis(12865, 0, 1), default);
             var elementsDevis = await Compter(tx, $"SELECT COUNT(*) FROM {b}.D60001 WHERE RSOC = 8 AND RCOUT = 'C' AND RDEV = 12865 AND RVERS = 0 AND RHYPO = 1");
             await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 67227, "M", new DevisSource(12865, 0, 1), DateTime.Now, default);
 
@@ -76,10 +72,9 @@ public sealed class OuvertureOfTests
         }
         finally
         {
-            await RecopieDevisDb2.SupprimerDetailAsync(detail, b, 8, 67227, "M");
             await tx.RollbackAsync();
         }
-        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, b, 8, 67227, "M", default));
+        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, null, b, 8, 67227, "M", default));
         // Rien n'est resté : la demande est toujours à ouvrir
         await using var verif = Db2Production.Commande(cnx, null, $"SELECT COUNT(*) FROM {b}.AB001T WHERE RSOC = 8 AND RDOSS = 67227 AND CCDCLE = 'M'", []);
         Assert.Equal(1, Convert.ToInt32(await verif.ExecuteScalarAsync()));

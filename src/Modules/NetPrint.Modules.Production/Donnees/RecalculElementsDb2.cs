@@ -5,14 +5,14 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
-// Recalcul des éléments AB003 d'un dossier ouvert pour sa quantité (DOS500 SPRECE, voir RecalculElements). L'en-tête est lu
-// dans la transaction de l'ouverture ; les éléments (non journalisés) sont mis à jour sur la connexion du détail. Type de
-// produit « mille plus » : AA0002 du type de la catégorie (AA0009.TTYPDT), pour la catégorie, sinon pour la catégorie blanche.
+// Recalcul des éléments AB003 d'un dossier ouvert pour sa quantité (DOS500 SPRECE, voir RecalculElements), dans la transaction
+// de l'ouverture. Type de produit « mille plus » : AA0002 du type de la catégorie (AA0009.TTYPDT), pour la catégorie, sinon
+// pour la catégorie blanche.
 // =====================================================================
 internal static class RecalculElementsDb2
 {
-    public static async Task RecalculerAsync(OdbcConnection cnx, OdbcTransaction tx, OdbcConnection detail, string b, int societe, int numero,
-        string cle, CancellationToken ct)
+    public static async Task RecalculerAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        CancellationToken ct)
     {
         RecalculElements.Dossier? dossier = null;
         await using (var rd = await Db2Production.Lire(cnx, tx, $"""
@@ -28,7 +28,7 @@ internal static class RecalculElementsDb2
         if (dossier is null) return;
 
         var elements = new List<(int Ligne, RecalculElements.Element Element, decimal QteFeuilles)>();
-        await using (var rd = await Db2Production.Lire(detail, null, $"""
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
             SELECT F3LIG, F3QTEE, F3IDEM, F3POSE, F3GACV, F3NTRG, F3NBFT, F3HAFT, F3US, F3FOUB, F3LRFP, F3HAFP, F3GRAM, F3QTE, F3QTNF
             FROM {b}.AB003 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ?
             """, ct, societe, numero, cle))
@@ -39,7 +39,7 @@ internal static class RecalculElementsDb2
         foreach (var (ligne, element, qteFeuilles) in elements)
         {
             var r = RecalculElements.Recalculer(element, dossier, qteFeuilles);
-            await using var cmd = Db2Production.Commande(detail, null, $"""
+            await using var cmd = Db2Production.Commande(cnx, tx, $"""
                 UPDATE {b}.AB003 SET F3NTR = ?, F3NTRM = ?, F3NML = ?, F3QTML = ?, F3QTNF = ?, F3QTE = ?
                 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?
                 """, [r.Tours, r.ToursMille, r.Metres, r.QuantiteMetres, r.QuantiteFeuilles, r.Quantite, societe, numero, cle, ligne]);

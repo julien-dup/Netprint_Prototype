@@ -59,8 +59,8 @@ public sealed class OuvertureDepuisDossierTests
     [InlineData(0, 0)]
     public void Annee_completee(int annee, int attendu) => Assert.Equal(attendu, RecopieDossierDb2.Annee(annee));
 
-    // Ouverture réelle de la demande d'essai 58498/Z (société 8, client 411100/20) depuis son dossier précédent 57132/1 : détail
-    // non journalisé écrit puis retiré, reste dans une transaction annulée
+    // Ouverture réelle de la demande d'essai 58498/Z (société 8, client 411100/20) depuis son dossier précédent 57132/1, dans une
+    // transaction annulée
     [FactDb2Ecriture]
     public async Task Ouverture_depuis_le_dossier_precedent_transaction_annulee()
     {
@@ -74,19 +74,15 @@ public sealed class OuvertureDepuisDossierTests
         }
         const string nouveau = "RSOC = 8 AND RDOSS = 58498";
         const string precedent = "RSOC = 8 AND RDOSS = 57132";
-        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, b, 8, 58498, "Z", default));
+        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, null, b, 8, 58498, "Z", default));
         var elements = await Compter(null, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {precedent} AND F3DCLE = '1'");
         var matieres = await Compter(null, $"SELECT COUNT(*) FROM {b}.AB002 WHERE {precedent} AND F2DCLE = '1'");
 
-        await using var detail = BaseDb2.Connexion(BaseDeTest.Configuration);
-        await detail.OpenAsync();
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
             var source = new DossierPrecedentSource(57132, "1");
-            await OuvertureOfDb2.EcrireDetailAsync(detail, b, 8, 58498, "Z", "", 0, 0, source, default);
             await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 58498, "Z", source, DateTime.Now, default);
-            await RecalculElementsDb2.RecalculerAsync(cnx, tx, detail, b, 8, 58498, "Z", default);
 
             Assert.Equal(1, await Compter(tx, $"""
                 SELECT COUNT(*) FROM {b}.AB001 a JOIN {b}.AB001 p ON p.RSOC = a.RSOC AND p.RDOSS = 57132 AND p.CCDCLE = '1'
@@ -103,10 +99,9 @@ public sealed class OuvertureDepuisDossierTests
         }
         finally
         {
-            await RecopieDevisDb2.SupprimerDetailAsync(detail, b, 8, 58498, "Z");
             await tx.RollbackAsync();
         }
-        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, b, 8, 58498, "Z", default));
+        Assert.Null(await RecopieDevisDb2.DetailExistantAsync(cnx, null, b, 8, 58498, "Z", default));
         Assert.Equal(1, await Compter(null, $"SELECT COUNT(*) FROM {b}.AB001T WHERE {nouveau} AND CCDCLE = 'Z'"));
         Assert.Equal(0, await Compter(null, $"SELECT COUNT(*) FROM {b}.EXP020 WHERE {nouveau} AND F4DCLE = 'Z'"));
     }
