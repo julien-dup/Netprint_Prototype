@@ -132,7 +132,7 @@ David (13/11) : « il faudra qu'on discute de comment on transforme tous les ser
 | **P4** | Petits chapitres : matières (DOS530), sous-traitances (DOS540), compléments de facturation (DOS550), texte technique (DOS560), texte libre (DOS596), données de fabrication (DOS570) | moyen (six écrans simples) |
 | **P5** | Plan de livraison (EXP040), n° de ligne stables. **Reporté** (David, 14/11) : ne concerne que les fabrications simples (type 1), pas les OF | petit à moyen |
 | **P6** | Articles à fabriquer (DOS591), répartition (DOSREP), réservations de stock AJ001 / AJ002 (d'après le WinDev ReservationsStocks) et recalcul natif des réservés | gros |
-| **P7** | BAG (DOS595) en saisie, y compris les zones envoyées à CloudFlow (clients sans CloudFlow), maquettes (DOSMAQ, utilisé par un client), outillage (DOSAFC, **primordial** : plusieurs clients) ; ARC du dossier (ARC100) | moyen. Remarque de David (14/11) : la base de test ne montre pas l'usage des autres clients, rien n'est écarté sur cette seule base (liste à reprendre dans `points-en-attente.md`) |
+| **P7** | BAG (DOS595) en saisie, y compris les zones envoyées à CloudFlow (clients sans CloudFlow), maquettes (DOSMAQ, utilisé par un client), outillage (DOSAFC, **primordial** : plusieurs clients) ; ARC du dossier (ARC100), fabrications simples seulement (David, 14/11) | moyen. Remarque de David (14/11) : la base de test ne montre pas l'usage des autres clients, rien n'est écarté sur cette seule base (liste à reprendre dans `points-en-attente.md`) |
 | **P8** | Gamme opératoire Direct Planning (GammeDP2, calcul des dates, CSV) | moyen à gros, **après la discussion du § 4** |
 | **P9** | Flux PAO Hybrid (export et retours) | gros, **après la discussion du § 4** |
 

@@ -31,13 +31,13 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
     }
 
     // Dossier accessible : null sinon
-    private async Task<(int Devis, int Version)?> DossierAsync(OdbcConnection cnx, int societe, int numero, string cle, int? representant,
+    private async Task<(int Devis, int Version, bool CommandeSimple)?> DossierAsync(OdbcConnection cnx, int societe, int numero, string cle, int? representant,
         CancellationToken ct)
     {
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
-        await using var rd = await Db2Production.Lire(cnx, null, $"SELECT a.CCDEV, a.CCVERS FROM {Bib}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}",
+        await using var rd = await Db2Production.Lire(cnx, null, $"SELECT a.CCDEV, a.CCVERS, a.CCTYPC FROM {Bib}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}",
             ct, acces);
-        return await rd.ReadAsync(ct) ? (rd.Entier(0), rd.Entier(1)) : null;
+        return await rd.ReadAsync(ct) ? (rd.Entier(0), rd.Entier(1), rd.Texte(2) == "1") : null;
     }
 
     // Corps de l'ARC du dossier (ARC105F, chapitre d'origine 3) ; gras repris (TADB : DOS596 le perdait, anomalie 10)
@@ -45,7 +45,8 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
     {
         await using var cnx = BaseDb2.Connexion(config);
         await cnx.OpenAsync(ct);
-        if (await DossierAsync(cnx, societe, numero, cle, representant, ct) is null) return null;
+        if (await DossierAsync(cnx, societe, numero, cle, representant, ct) is not { } d) return null;
+        if (!d.CommandeSimple) throw new RegleMetierException("L'ARC ne concerne que les fabrications simples.");
         var lignes = new List<LigneTexte>();
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT TATXT, TADB FROM {Bib}.ARC105F WHERE RSOC = ? AND RDOSS = ? AND RDCLE = ? AND TACHAP = '3' ORDER BY TANLIG

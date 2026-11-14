@@ -16,8 +16,8 @@ public sealed class EcranTexteLibreTests : ContexteEcran
 
     public EcranTexteLibreTests() => Services.AddSingleton(service);
 
-    private void Dossier(bool solde = false) =>
-        service.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new TexteLibreLu(96334, "A", TypeDossier.Of, "Étiquettes", solde, !solde,
+    private void Dossier(bool solde = false, TypeDossier type = TypeDossier.Of) =>
+        service.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new TexteLibreLu(96334, "A", type, "Étiquettes", solde, !solde,
             [new("VERNIS SELECTIF", true), new("Livrer en palettes filmées", false)], "emp"));
 
     private IRenderedComponent<PageTexteLibre> Ouvrir()
@@ -108,7 +108,7 @@ public sealed class EcranTexteLibreTests : ContexteEcran
     [Fact]
     public async Task Corps_de_l_arc_remplace_le_texte_apres_confirmation()
     {
-        Dossier();
+        Dossier(type: TypeDossier.CommandeSimple);
         service.CorpsArcAsync(96334, "A", Arg.Any<CancellationToken>()).Returns([new LigneTexte("Nous accusons réception de votre commande", true)]);
         var ecran = Ouvrir();
 
@@ -135,5 +135,16 @@ public sealed class EcranTexteLibreTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Contains(Notifications.Liste, n => n.Message.Contains("Pas de texte")));
         Assert.Null(Dialogues.Courante);
         Assert.Contains("VERNIS SELECTIF", ecran.Markup);
+    }
+
+    // L'ARC ne concerne que les fabrications simples : pas de « Corps de l'ARC » sur un OF
+    [Fact]
+    public void Pas_de_corps_de_l_arc_sur_un_of()
+    {
+        Dossier();
+        var ecran = Ouvrir();
+
+        Assert.DoesNotContain(ecran.FindAll("button"), b => b.TextContent.Contains("Corps de l'ARC"));
+        Assert.Contains(ecran.FindAll("button"), b => b.TextContent.Contains("Corps de l'offre"));
     }
 }

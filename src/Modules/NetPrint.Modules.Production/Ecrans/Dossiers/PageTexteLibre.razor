@@ -17,7 +17,11 @@
         <span class="separateur-vertical"></span>
         <button disabled="@(lignes.Count >= Maximum || enregistrement)" @onclick="() => Inserer(lignes.Count)">➕ Ajouter une ligne</button>
         <button disabled="@enregistrement" @onclick="() => coller = coller is null ? string.Empty : null">📋 Coller un texte</button>
-        <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'ARC du dossier (F17)" @onclick="() => ReprendreAsync(arc: true)">📄 Corps de l'ARC</button>
+        @if (lu.Type == TypeDossier.CommandeSimple)
+        {
+            @* L'ARC ne concerne que les fabrications simples (David, 14/11) *@
+            <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'ARC du dossier (F17)" @onclick="() => ReprendreAsync(arc: true)">📄 Corps de l'ARC</button>
+        }
         <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'offre du devis (F18)" @onclick="() => ReprendreAsync(arc: false)">📄 Corps de l'offre</button>
         <span class="espace"></span>
         <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
