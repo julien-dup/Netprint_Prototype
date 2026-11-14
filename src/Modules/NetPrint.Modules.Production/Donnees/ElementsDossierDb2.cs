@@ -1,0 +1,251 @@
+using System.Data;
+using System.Data.Common;
+using System.Data.Odbc;
+using Microsoft.Extensions.Configuration;
+using NetPrint.Modules.Production.Services;
+using NetPrint.Socle;
+using NetPrint.Socle.Donnees;
+
+namespace NetPrint.Modules.Production.Donnees;
+
+// =====================================================================
+// Éléments d'un dossier (AB003, plaques AB003B ; outils AB003C et coloris AB0031 créés vides pour un nouvel élément, comme
+// DOS520 SPVAL) ; lot P3a. Enregistrement en une transaction (tables journalisées) :
+//   - dossier relu sous verrou (accès : type 1 ou 2, représentant imposé), refusé s'il est soldé ou si ses éléments ont changé
+//     depuis la lecture ;
+//   - éléments modifiés seulement (un élément inchangé n'est pas réécrit) : zones saisies mises à jour, les autres gardées ;
+//     nouveaux : n° suivant le plus grand restant, zones par défaut ; supprimés : AB003, AB003B, AB003C et AB0031 de leur n°,
+//     refusé si leur papier est déjà commandé ou réservé ;
+//   - feuille ou bobine, unité de stock du papier (B7000F.FSUS, sinon UN / ML), papier à commander / réserver (provenance S ou
+//     N, pas encore commandé / réservé ; autre provenance : plus à commander / réserver s'il ne l'est pas déjà) ; puis tous les
+//     éléments recalculés (RecalculElementsDb2) ;
+//   - historique DOS040 « PA » si le dossier date d'avant le jour (DOS520 SPVAL l. 6942-6951).
+// =====================================================================
+internal sealed class ElementsDossierDb2(IConfiguration config)
+{
+    private string Bib => BaseDb2.Bibliotheque(config);
+
+    private const string ColonnesElement = """
+        e.F3LIG, e.F3DESI, e.F3SORT, e.F3SSOR, e.F3PAP, e.F3GRAM, e.F3COUL, e.F3PROV, e.F3FOU, e.F3LRFF, e.F3HAFF, e.F3LRFO, e.F3HAFO,
+        e.F3LRFT, e.F3HAFT, e.F3LRFP, e.F3HAFP, e.F3SECP, e.F3POSE, e.F3IDEM, e.F3PAGE, e.F3PLI, e.F3CRO, e.F3CVO, e.F3GACV, e.F3NTRG,
+        e.F3NBFT, e.F3QTEE, COALESCE(p.F3PLQ, 0), e.F3NTR, e.F3NML, e.F3QTE, e.F3US, e.F3FOUB
+        """;
+
+    public async Task<ElementsDossierLus?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
+        ElementsDossierLus? lus = null;
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS FROM {b}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
+            """, ct, acces))
+        {
+            if (!await rd.ReadAsync(ct)) return null;
+            lus = new ElementsDossierLus(numero, cle, rd.Texte(0) == "2" ? TypeDossier.Of : TypeDossier.CommandeSimple, rd.Texte(1),
+                (long)rd.Nombre(2), rd.Texte(3), rd.Texte(4) != "", false, [], "");
+        }
+        return lus with { Elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct) };
+    }
+
+    private static async Task<List<ElementSaisi>> ElementsAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero, string cle,
+        CancellationToken ct)
+    {
+        var elements = new List<ElementSaisi>();
+        await using var rd = await Db2Production.Lire(cnx, tx, $"""
+            SELECT {ColonnesElement}
+            FROM {b}.AB003 e
+            LEFT OUTER JOIN {b}.AB003B p ON p.RSOC = e.RSOC AND p.RDOSS = e.RDOSS AND p.F3DCLE = e.F3DCLE AND p.F3LIG = e.F3LIG
+            WHERE e.RSOC = ? AND e.RDOSS = ? AND e.F3DCLE = ? ORDER BY e.F3LIG
+            """, ct, societe, numero, cle);
+        while (await rd.ReadAsync(ct)) elements.Add(Lire(rd));
+        return elements;
+    }
+
+    private static ElementSaisi Lire(DbDataReader rd)
+    {
+        int? N(int i) => rd.Entier(i) is var v && v != 0 ? v : null;
+        decimal? D(int i) => rd.Nombre(i) is var v && v != 0 ? v : null;
+        return new ElementSaisi
+        {
+            Ligne = rd.Entier(0), Designation = rd.Texte(1), Sorte = rd.Texte(2), SousSorte = rd.Texte(3), Papier = N(4), Grammage = N(5),
+            Coloris = rd.Texte(6), Provenance = rd.Texte(7), Fournisseur = N(8), LargeurFini = D(9), HauteurFini = D(10), LargeurOuvert = D(11),
+            HauteurOuvert = D(12), LargeurTirage = N(13), HauteurTirage = N(14), LargeurPapier = N(15), HauteurPapier = N(16), Machine = rd.Texte(17),
+            Poses = N(18), Idem = N(19), Pages = N(20), Pli = rd.Texte(21), CouleursRecto = N(22), CouleursVerso = N(23), GacheVariable = N(24),
+            GacheFixe = N(25), NbFeuilles = N(26), QuantiteElement = rd.Nombre(27) is var q && q != 0 ? (long)q : null, Plaques = N(28),
+            Tours = rd.Nombre(29), Metres = rd.Nombre(30), QuantitePapier = rd.Nombre(31), Unite = rd.Texte(32), FeuilleOuBobine = rd.Texte(33),
+        };
+    }
+
+    // Existence des références de chaque élément
+    public async Task<IReadOnlyList<ReferencesElement>> VerifierAsync(int societe, IReadOnlyList<ElementSaisi> elements, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        var cache = new Dictionary<string, bool>();
+        async Task<bool> Existe(string cle, string sql, params object?[] v)
+        {
+            if (cache.TryGetValue(cle, out var connu)) return connu;
+            await using var rd = await Db2Production.Lire(cnx, null, sql, ct, v);
+            return cache[cle] = await rd.ReadAsync(ct);
+        }
+        var refs = new List<ReferencesElement>();
+        foreach (var e in elements)
+            refs.Add(new ReferencesElement(
+                e.Sorte == "" || await Existe("S" + e.Sorte, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'SP' AND RARG = ? AND TTAG <> '*'", societe, e.Sorte),
+                e.SousSorte == "" || await Existe($"T{e.Sorte}/{e.SousSorte}",
+                    $"SELECT 1 FROM {b}.AE0004 WHERE RSOC = ? AND RSORTE = ? AND RSSORT = ? AND TTAG <> '*'", societe, e.Sorte, e.SousSorte),
+                e.Papier is not > 0 or ElementsDossierService.PapierNonCode || await Existe("P" + e.Papier, $"SELECT 1 FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ?", societe, e.Papier),
+                e.Coloris == "" || await Existe("K" + e.Coloris, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'KL' AND RARG = ? AND TTAG <> '*'", societe, e.Coloris),
+                e.Machine is "" or "***" || await Existe("M" + e.Machine, $"SELECT 1 FROM {b}.C800F WHERE RSOC = ? AND RSECT = ? AND RSTAG <> '*'", societe, e.Machine)));
+        return refs;
+    }
+
+    public async Task EnregistrerAsync(int societe, string profil, int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte,
+        Func<IEnumerable<ElementSaisi>, string> empreinteDe, int? representant, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var valide = false;
+        try
+        {
+            await EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, elements, empreinte, empreinteDe, DateTime.Now, ct, representant);
+            await tx.CommitAsync(ct);
+            valide = true;
+        }
+        finally
+        {
+            if (!valide) await tx.RollbackAsync(CancellationToken.None);
+        }
+    }
+
+    // Enregistrement dans une transaction fournie (les tests l'annulent ensuite)
+    internal static async Task EnregistrerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero,
+        string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, Func<IEnumerable<ElementSaisi>, string> empreinteDe, DateTime maintenant,
+        CancellationToken ct, int? representant = null)
+    {
+        async Task Executer(string sql, params object?[] valeurs)
+        {
+            await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        // Dossier verrouillé : soldé ou éléments changés depuis la lecture → refus
+        int dateDossier, compteGeneral, compteClient;
+        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+            SELECT a.CCTAGS, a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ, a.RGEN, a.RCLI FROM {b}.AB001 a
+            WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)} WITH RS USE AND KEEP EXCLUSIVE LOCKS
+            """, ct, acces))
+        {
+            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+            if (rd.Texte(0) != "") throw new RegleMetierException("Le dossier est soldé : ses éléments ne peuvent plus être modifiés.");
+            (dateDossier, compteGeneral, compteClient) = (rd.Entier(1), rd.Entier(2), rd.Entier(3));
+        }
+        var actuels = await ElementsAsync(cnx, tx, b, societe, numero, cle, ct);
+        var commandes = new Dictionary<int, bool>();
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT F3LIG, F3CDE, F3RES FROM {b}.AB003 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ?",
+                         ct, societe, numero, cle))
+            while (await rd.ReadAsync(ct)) commandes[rd.Entier(0)] = rd.Nombre(1) != 0 || rd.Nombre(2) != 0;
+        if (empreinteDe(actuels) != empreinte)
+            throw new RegleMetierException("Les éléments ont été modifiés par un autre utilisateur depuis leur ouverture : rechargez le dossier.");
+
+        // Supprimés : refus si leur papier est déjà commandé ou réservé (la commande ou la réservation viserait un élément disparu)
+        var gardes = elements.Where(e => e.Ligne > 0).Select(e => e.Ligne).ToHashSet();
+        foreach (var supprime in actuels.Where(a => !gardes.Contains(a.Ligne)))
+        {
+            if (commandes.TryGetValue(supprime.Ligne, out var engage) && engage)
+                throw new RegleMetierException($"L'élément {supprime.Ligne} ne peut pas être supprimé : son papier est déjà commandé ou réservé.");
+            foreach (var table in new[] { "AB003", "AB003B", "AB003C", "AB0031" })
+                await Executer($"DELETE FROM {b}.{table} WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?", societe, numero, cle, supprime.Ligne);
+        }
+
+        // Unités de stock des papiers codés
+        var unites = new Dictionary<int, string>();
+        foreach (var papier in elements.Where(e => e.Papier is > 0 and not ElementsDossierService.PapierNonCode).Select(e => e.Papier!.Value).Distinct())
+            await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT FSUS FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ?", ct, societe, papier))
+                if (await rd.ReadAsync(ct)) unites[papier] = rd.Texte(0);
+
+        var suivant = actuels.Select(a => a.Ligne).DefaultIfEmpty(0).Max();
+        var lus = actuels.ToDictionary(a => a.Ligne);
+        foreach (var e in elements)
+        {
+            // Élément inchangé : rien n'est réécrit (unité, feuille / bobine, indicateurs de commande gardés)
+            if (e.Ligne > 0 && lus.TryGetValue(e.Ligne, out var avant)
+                && empreinteDe([ElementsDossierService.Normaliser(avant)]) == empreinteDe([e])) continue;
+            var unite = e.Papier is { } p && unites.TryGetValue(p, out var u) && u != "" ? u : e.FeuilleOuBobine == "F" ? "UN" : "ML";
+            var zones = new Dictionary<string, object?>
+            {
+                ["F3DESI"] = e.Designation, ["F3SORT"] = e.Sorte, ["F3SSOR"] = e.SousSorte, ["F3PAP"] = e.Papier ?? 0, ["F3GRAM"] = e.Grammage ?? 0,
+                ["F3COUL"] = e.Coloris, ["F3PROV"] = e.Provenance, ["F3FOU"] = e.Fournisseur ?? 0, ["F3LRFF"] = e.LargeurFini ?? 0m,
+                ["F3HAFF"] = e.HauteurFini ?? 0m, ["F3LRFO"] = e.LargeurOuvert ?? 0m, ["F3HAFO"] = e.HauteurOuvert ?? 0m, ["F3LRFT"] = e.LargeurTirage ?? 0,
+                ["F3HAFT"] = e.HauteurTirage ?? 0, ["F3LRFP"] = e.LargeurPapier ?? 0, ["F3HAFP"] = e.HauteurPapier ?? 0, ["F3SECP"] = e.Machine,
+                ["F3POSE"] = e.Poses ?? 0, ["F3IDEM"] = e.Idem ?? 1, ["F3PAGE"] = e.Pages ?? 1, ["F3PLI"] = e.Pli, ["F3CRO"] = e.CouleursRecto ?? 0,
+                ["F3CVO"] = e.CouleursVerso ?? 0, ["F3GACV"] = e.GacheVariable ?? 0, ["F3NTRG"] = e.GacheFixe ?? 0, ["F3NBFT"] = e.NbFeuilles ?? 0,
+                ["F3QTEE"] = e.QuantiteElement ?? 0, ["F3FOUB"] = e.FeuilleOuBobine, ["F3US"] = unite,
+            };
+            int ligne;
+            if (e.Ligne > 0)
+            {
+                ligne = e.Ligne;
+                var noms = zones.Keys.ToList();
+                await Executer($"""
+                    UPDATE {b}.AB003 SET {string.Join(", ", noms.Select(n => n + " = ?"))}
+                    WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?
+                    """, [.. noms.Select(n => Texte(zones[n])), societe, numero, cle, ligne]);
+            }
+            else
+            {
+                ligne = ++suivant;
+                var nouveau = new Dictionary<string, object?>(zones.ToDictionary(z => z.Key, z => Texte(z.Value)))
+                {
+                    ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne, ["F3WRES"] = "N", ["F3WCDE"] = "N", ["F3VIR"] = "N",
+                };
+                await TablesDb2.InsererAsync(cnx, tx, b, "AB003", nouveau, ct);
+                await TablesDb2.InsererAsync(cnx, tx, b, "AB003C",
+                    new Dictionary<string, object?> { ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne }, ct);
+                await TablesDb2.InsererAsync(cnx, tx, b, "AB0031",
+                    new Dictionary<string, object?> { ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne }, ct);
+            }
+
+            // Plaques (AB003B : une ligne par élément)
+            await Executer($"DELETE FROM {b}.AB003B WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?", societe, numero, cle, ligne);
+            await Executer($"INSERT INTO {b}.AB003B (RSOC, RDOSS, F3DCLE, F3LIG, F3PLQ) VALUES (?, ?, ?, ?, ?)", societe, numero, cle, ligne, e.Plaques ?? 0);
+
+            // Papier à commander / réserver si la provenance est S ou N, sinon plus (sauf déjà commandé / réservé)
+            var aTraiter = e.Provenance is "S" or "N" ? "O" : "N";
+            await Executer($"""
+                UPDATE {b}.AB003 SET F3WCDE = CASE WHEN F3CDE = 0 THEN ? ELSE F3WCDE END, F3WRES = CASE WHEN F3RES = 0 THEN ? ELSE F3WRES END
+                WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?
+                """, aTraiter, aTraiter, societe, numero, cle, ligne);
+        }
+
+        // Tours, mètres et quantité de papier de tous les éléments
+        await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
+
+        // Historique d'un dossier modifié après le jour de sa saisie (DOS040 « PA »)
+        if (BaseDb2.DateAAAAMMJJ(dateDossier) is { } dd && dd < DateOnly.FromDateTime(maintenant))
+        {
+            var heure = maintenant.Hour * 10000 + maintenant.Minute * 100 + maintenant.Second;
+            await Executer($"""
+                INSERT INTO {b}.DOS040 (RSOC, RDOSS, HICLE, HIGEN, HICLI, HIINAM, HITYPM, HIDTMA, HIDTMM, HIDTMJ, HIHEUR)
+                SELECT CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)), CAST(? AS NUMERIC(6, 0)), CAST(? AS NUMERIC(7, 0)),
+                       CAST(? AS CHAR(3)), 'PA', CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(2, 0)), CAST(? AS NUMERIC(2, 0)), CAST(? AS NUMERIC(6, 0))
+                FROM SYSIBM.SYSDUMMY1
+                WHERE NOT EXISTS (SELECT 1 FROM {b}.DOS040 WHERE RSOC = ? AND RDOSS = ? AND HICLE = ? AND HIDTMA = ? AND HIDTMM = ? AND HIDTMJ = ?
+                                  AND HIHEUR = ?)
+                """, societe, numero, cle, compteGeneral, compteClient, profil.Length > 3 ? profil[..3] : profil, maintenant.Year, maintenant.Month,
+                maintenant.Day, heure, societe, numero, cle, maintenant.Year, maintenant.Month, maintenant.Day, heure);
+        }
+    }
+
+    // Texte vide envoyé en blanc (zones CHAR de l'AS400)
+    private static object? Texte(object? v) => v is string s && s == "" ? " " : v;
+
+    private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
+    {
+        var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        return cnx;
+    }
+}

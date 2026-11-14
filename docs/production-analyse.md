@@ -152,6 +152,23 @@ ensuite par DOS500 (origine `L`).
 | **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11) ; création sans source et AB001FA à faire |
 | (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
 
+### Lot P3 : éléments du dossier (DOS520), découpage retenu (14/11)
+
+Usage mesuré : depuis 2025, éléments modifiés après le jour de création sur ~2 300 dossiers (3 551 lignes DOS040 « PA »,
+sociétés 9, 11, 22). DOS520 ne contrôle pas de droits : ceux de la modification d'un dossier (DOS500C, AOPT03).
+
+**Partage du moteur d'imposition** : le moteur du devis (`ImpositionDevis`, `FormatOuvertPli`, `PoucesDevis`, `CalculDev100`)
+reste dans le module Ventes ; il est exposé par un service de `Ventes.Contrats` (comme la facturation automatique F13),
+implémenté par Ventes et appelé par Production. Un seul moteur, pas de copie.
+
+| Sous-lot | Contenu | État |
+|---|---|---|
+| **P3a** | Écran « Éléments » du dossier : liste, modification d'un élément (désignation, papier, sorte, grammage, coloris, formats, machine, poses, couleurs, gâches, idem, pages), ajout, suppression ; contrôles du tronc commun de SPCTR4 (sorte, papier, machine) ; recalcul des tours, mètres et quantité en unité de stock (CALNTR) ; une transaction ; historique DOS040 « PA » ; dossier soldé en lecture seule. ÉCART : n° d'élément stables (DOS520 supprimait et renumérotait tout) | en cours |
+| **P3b** | Imposition par le moteur du devis (service de `Ventes.Contrats`) : formats ouvert / tirage / papier, poses, recherche du papier | à faire |
+| **P3c** | Coloris recto / verso (AB0031), informations complémentaires (DOS52091), outils (AB003C), plaques (AB003B), poids détaillé (DOS52009) | à faire |
+| **P3d** | Machines possibles (DEV101) et plan d'imposition (DEV104), absents du prototype | à faire |
+| (P6) | Réservation et commande du papier (STO100 / STO140 en natif, F3WRES / F3WCDE), répartition planche ABREPE / ABREPD | avec les articles et réservations |
+
 **P2b, détail** (DOS500 l. 3962-4362 et SPValDev l. 6056-6427) :
 1. Conversion des quantités papier (STO141B) depuis des feuilles (`UN`) ou des mètres (`ML`) vers l'unité de stock du papier
    (B7000F.FSUS) : à porter dans le **Noyau** (le moteur du devis n'a que les conversions depuis le kilo).

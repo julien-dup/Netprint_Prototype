@@ -40,6 +40,9 @@ public static class UrlsProduction
     // Modification de l'en-tête du dossier
     public static string EnteteDossier(int numero, string cle) => Dossier(numero, cle) + "/entete";
 
+    // Éléments du dossier (DOS520)
+    public static string ElementsDossier(int numero, string cle) => Dossier(numero, cle) + "/elements";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }
