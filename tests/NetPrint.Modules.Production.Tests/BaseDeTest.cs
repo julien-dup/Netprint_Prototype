@@ -1,0 +1,25 @@
+using Microsoft.Extensions.Configuration;
+
+namespace NetPrint.Modules.Production.Tests;
+
+// Accès à la base DB2 de test (NP11F de l'AS400 de test) pour les tests d'intégration, en lecture seule.
+// Chaîne : user secrets de NetPrint.Web (ConnectionStrings:Db2) ou variable ConnectionStrings__Db2.
+// Sans chaîne (vérification automatique, poste non configuré), les tests [FactDb2] sont ignorés.
+// Dossiers lus : société 9 (société réelle de la base de test), OF 96334/4 qui sert la commande 96334/8.
+public static class BaseDeTest
+{
+    public static IConfiguration Configuration { get; } = new ConfigurationBuilder()
+        .AddUserSecrets("7f179701-3678-4b3f-b705-60054599b14e")   // UserSecretsId de NetPrint.Web
+        .AddEnvironmentVariables()
+        .Build();
+
+    public static bool Disponible => !string.IsNullOrWhiteSpace(Configuration.GetConnectionString("Db2"));
+}
+
+public sealed class FactDb2Attribute : FactAttribute
+{
+    public FactDb2Attribute()
+    {
+        if (!BaseDeTest.Disponible) Skip = "Pas de connexion DB2 de test (ConnectionStrings:Db2) sur ce poste.";
+    }
+}

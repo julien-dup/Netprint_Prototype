@@ -17,6 +17,7 @@
 @inject Dialogues Dialogues
 @inject IActionsCommande Actions
 @inject IEditionArc Arc
+@inject NetPrint.Modules.Production.Contrats.IDossiersFabrication DossiersFabrication
 @using NetPrint.Noyau.Evenements
 
 <PageTitle>Commande @CleCourante.Libelle · NetPrint</PageTitle>
@@ -156,6 +157,21 @@
                     @Info("Adresse ARC", e.AdresseArc == 0 ? "" : $"n° {e.AdresseArc}")
                     @Info("Documents", fiche.NbDocuments > 0 ? $"📎 {fiche.NbDocuments}" : "")
                 </div>
+                @if (ofs is { Count: > 0 })
+                {
+                    <div class="carte">
+                        <h3>Fabrication</h3>
+                        @foreach (var o in ofs)
+                        {
+                            <div class="info">
+                                <span class="libelle-info">OF</span>
+                                @if (o.Ouvert) { <a href="@o.Url" title="Fiche du dossier de fabrication">@o.Of.Libelle</a> }
+                                else { <span title="OF demandé, pas encore ouvert">@o.Of.Libelle (à ouvrir)</span> }
+                                <span class="discret">@o.NombreArticles article@(o.NombreArticles > 1 ? "s" : "") · @o.QuantiteLancee.ToString("N0") lancés@(o.Solde ? " · soldé" : "")</span>
+                            </div>
+                        }
+                    </div>
+                }
             </div>
         </section>
 
@@ -283,11 +299,35 @@
         versionArc++;
         envois = null;
         nbEvenements = null;
+        ofs = null;
         if (fiche is not null) await ChargerEnvoisAsync();
+        if (numeroLecture != lecture) return;   // une autre commande est demandée entre-temps : c'est sa lecture qui conclut
         chargement = false;
+        // Carte « Fabrication » lue après l'affichage de la fiche (elle ne retarde pas la page)
+        if (fiche is not null)
+        {
+            StateHasChanged();
+            await ChargerOfsAsync(cle, numeroLecture);
+        }
     }
 
     private void Retour() => Navigation.NavigateTo("ventes/commandes");
+
+    // ---------- OF qui servent la commande (AB0020, module Production) : liens croisés commande ↔ OF ----------
+    private IReadOnlyList<NetPrint.Modules.Production.Contrats.OfServant>? ofs;
+
+    private async Task ChargerOfsAsync(CleCommande cle, int numeroLecture)
+    {
+        try
+        {
+            var lus = await DossiersFabrication.OfsDeLaCommandeAsync(new NetPrint.Modules.Production.Contrats.CommandeOrigine(cle.Numero, cle.Cle));
+            if (numeroLecture == lecture) ofs = lus;
+        }
+        catch (Exception ex)
+        {
+            if (numeroLecture == lecture) Notifications.Erreur($"Lecture des OF de la commande impossible : {ex.Message}");
+        }
+    }
 
     // ---------- ARC (ARC105P) : édition en PDF, aperçu à côté de la fiche ----------
     private bool apercuArc;

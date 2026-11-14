@@ -25,6 +25,8 @@ public sealed class EcransCommandesTests : ContexteEcran
     private readonly ISaisieCommandes saisie = Substitute.For<ISaisieCommandes>();
     private readonly IActionsCommande actions = Substitute.For<IActionsCommande>();
     private readonly IEditionArc arc = Substitute.For<IEditionArc>();
+    private readonly NetPrint.Modules.Production.Contrats.IDossiersFabrication dossiersFabrication =
+        Substitute.For<NetPrint.Modules.Production.Contrats.IDossiersFabrication>();
 
     public EcransCommandesTests()
     {
@@ -33,6 +35,7 @@ public sealed class EcransCommandesTests : ContexteEcran
                      (typeof(IConsultationCommandes), consultation), (typeof(IUtilisateurCourant), utilisateur),
                      (typeof(IPreferencesGrilles), preferences), (typeof(ISaisieLignesCommande), lignes), (typeof(ISaisieCommandes), saisie),
                      (typeof(IActionsCommande), actions), (typeof(IEditionArc), arc),
+                     (typeof(NetPrint.Modules.Production.Contrats.IDossiersFabrication), dossiersFabrication),
                  })
             Services.AddSingleton(type, service);
         Services.AddScoped<EtatListeCommandes>();

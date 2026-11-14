@@ -31,6 +31,5 @@ internal static class AffichageCommandes
     public static string BulleLigne(LigneCommandeListe l) => string.Join("\n", new[] { l.Designation, l.Texte }.Where(t => t != ""));
 
     // Adresse de la fiche ; une clé à blanc donne /ventes/commandes/n° (la clé est facultative dans la route)
-    public static string Adresse(CleCommande c) =>
-        c.Cle == "" ? $"ventes/commandes/{c.Numero}" : $"ventes/commandes/{c.Numero}/{Uri.EscapeDataString(c.Cle)}";
+    public static string Adresse(CleCommande c) => UrlsVentes.Commande(c.Numero, c.Cle);
 }

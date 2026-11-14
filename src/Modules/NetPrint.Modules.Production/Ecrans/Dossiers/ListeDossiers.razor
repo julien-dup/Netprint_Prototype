@@ -1,0 +1,208 @@
+@page "/production/dossiers"
+@* =====================================================================
+   Dossiers de fabrication — reprise de DOS500S (5250) et des blocs « OF » et « Cdes simples » de HistoriqueDossiers
+   (WinDev), en lecture seule (lot P1). Types 1 (commande simple) et 2 (OF) de AB001 ; les commandes (types 3 et 4) ont
+   leur liste dans Ventes (décision du 13/11). Une ligne par dossier, fiche au double-clic.
+   ===================================================================== *@
+@inject IConsultationDossiers Consultation
+@inject Ecrans.Dossiers.EtatListeDossiers Etat
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Dossiers de fabrication · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <div class="champ">
+        <span>N° de dossier</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" @bind="C.Numero" />
+            <input class="code-cle" maxlength="1" title="Lettre-clé (facultative)" @bind="C.Cle" />
+        </div>
+    </div>
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" title="Compte général" @bind="C.CompteGeneral" />
+            <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <label class="champ">
+        <span>Type</span>
+        <select @bind="C.Type">
+            <option value="@FiltreTypeDossier.Tous">OF et commandes simples</option>
+            <option value="@FiltreTypeDossier.Of">OF</option>
+            <option value="@FiltreTypeDossier.CommandesSimples">Commandes simples</option>
+        </select>
+    </label>
+    <label class="champ"><span>Commande servie</span><input type="number" class="num6" title="N° de la commande servie par l'OF" @bind="C.Commande" /></label>
+    <label class="champ">
+        <span>Article</span>
+        <input class="court" placeholder="* pour compléter" title="ABC* commence par, *ABC finit par, *ABC* contient" @bind="C.Article" />
+    </label>
+    <label class="champ"><span>Ouvert du</span><input type="date" @bind="C.Du" @bind:format="yyyy-MM-dd" /></label>
+    <label class="champ"><span>au</span><input type="date" @bind="C.Au" @bind:format="yyyy-MM-dd" /></label>
+    <label class="champ champ-case">
+        <input type="checkbox" @bind="C.AvecSoldes" />
+        <span>Avec les soldés</span>
+    </label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer"><img src="gomme.png" alt="" /> Effacer</button>
+        <button type="button" class="bouton-lien" @onclick="() => plusDeCriteres = !plusDeCriteres">
+            @(plusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")
+        </button>
+    </div>
+
+    @if (plusDeCriteres)
+    {
+        <div class="groupe-criteres">
+            <span class="titre-groupe">Dossier</span>
+            <label class="champ"><span>Désignation</span><input class="recherche" placeholder="Un ou plusieurs mots" @bind="C.Designation" /></label>
+            <label class="champ"><span>Réf. cde client</span><input class="court" placeholder="Commence par" @bind="C.ReferenceCommande" /></label>
+            <label class="champ"><span>Réf. imprimé</span><input class="court" placeholder="Commence par" @bind="C.ReferenceImprime" /></label>
+            <label class="champ"><span>N° devis</span><input type="number" class="num6" @bind="C.Devis" /></label>
+            <label class="champ"><span>N° modèle</span><input type="number" class="num6" @bind="C.Modele" /></label>
+            <div class="champ"><span>Fabricant</span><div class="ligne-champs"><input class="code" maxlength="3" @bind="C.Fabricant" /><BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix='l => C.Fabricant = l.Code' /></div></div>
+            <div class="champ">
+                <span>Représentant</span>
+                <div class="ligne-champs">
+                    <input type="number" class="num3" @bind="C.Representant" disabled="@(impose is not null)"
+                           title="@(impose is not null ? "Vous ne voyez que vos dossiers" : null)" />
+                    <BoutonRecherche Liste="ListeChoix.Representant" Disabled="@(impose is not null)" OnChoix='l => C.Representant = int.TryParse(l.Code, out var n) ? n : null' />
+                </div>
+            </div>
+            <label class="champ"><span>Livraison du</span><input type="date" @bind="C.LivraisonDu" @bind:format="yyyy-MM-dd" /></label>
+            <label class="champ"><span>au</span><input type="date" @bind="C.LivraisonAu" @bind:format="yyyy-MM-dd" /></label>
+        </div>
+    }
+</form>
+
+<div class="contenu contenu-dossiers">
+    <p class="compteur">
+        @if (Etat.Resultat is not { } r)
+        {
+            <span>Saisissez vos critères puis cliquez sur Rechercher.</span>
+        }
+        else
+        {
+            <strong>@r.Lignes.Count.ToString("N0")</strong><span> dossier@(r.Lignes.Count > 1 ? "s" : "")</span>
+            @if (r.Tronque) { <span class="avertissement"> (seuls les @LimitesRecherche.Maximum.ToString("N0") plus récents sont chargés : affinez les critères)</span> }
+        }
+        @if (chargement) { <span class="chargement"> Chargement…</span> }
+    </p>
+    @if (Etat.Resultat is { } res)
+    {
+        <div class="zone-grille">
+            <table class="grille grille-dossiers">
+                <thead>
+                    <tr>
+                        <th>Type</th><th>Dossier</th><th>Client</th><th>Désignation</th><th>Réf. cde client</th>
+                        <th class="nombre">Quantité</th><th class="nombre">Fabriquée</th><th class="nombre">Articles</th><th>Commande servie</th>
+                        <th>Ouvert le</th><th>Livraison</th><th>Fab.</th><th>Représentant</th><th class="nombre">Devis</th><th>Soldé le</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (res.Lignes.Count == 0 && !chargement)
+                    {
+                        <tr class="ligne-vide">
+                            <td colspan="15">
+                                Aucun dossier de fabrication ne correspond à ces critères.
+                                @if (numeroCherche is > 0) { <span> Si c'est une commande : <a href="@($"recherche?q={numeroCherche}")">rechercher le n° @numeroCherche partout</a>.</span> }
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var d in res.Lignes)
+                    {
+                        <tr class="@(d.Solde ? "dossier-solde" : "")" @ondblclick='() => Navigation.NavigateTo(UrlsProduction.Dossier(d.Numero, d.Cle))'
+                            title="Double-clic : fiche du dossier">
+                            <td><span class="badge @(d.Type == TypeDossier.Of ? "badge-of" : "badge-simple")">@d.LibelleType</span></td>
+                            <td><a href="@UrlsProduction.Dossier(d.Numero, d.Cle)">@d.Libelle</a></td>
+                            <td title="@($"{d.CompteGeneral} {d.CompteClient}")">@d.NomClient</td>
+                            <td>@d.Designation</td>
+                            <td>@d.ReferenceCommande</td>
+                            <td class="nombre">@d.Quantite.ToString("N0")</td>
+                            <td class="nombre">@d.QuantiteFabriquee.ToString("#,0.###")</td>
+                            <td class="nombre">@(d.Type == TypeDossier.Of ? d.NombreArticles.ToString() : "")</td>
+                            <td>
+                                @if (d.PremiereCommande is { } cde)
+                                {
+                                    <a href="@UrlCommande(cde)">@($"{cde.Numero:00000}/{cde.Cle}")</a>
+                                    @if (d.NombreCommandes > 1) { <span class="secondaire"> +@(d.NombreCommandes - 1)</span> }
+                                }
+                            </td>
+                            <td>@Date(d.DateOuverture)</td>
+                            <td>@Date(d.DateLivraison)</td>
+                            <td>@d.Fabricant</td>
+                            <td>@(d.NomRepresentant != "" ? d.NomRepresentant : d.Representant > 0 ? d.Representant.ToString() : "")</td>
+                            <td class="nombre">@(d.Devis > 0 ? d.Devis.ToString() : "")</td>
+                            <td>@Date(d.DateSolde)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
+    [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? ClientAuxiliaire { get; set; }
+
+    private CriteresDossiers C => Etat.Criteres;
+    private bool chargement, plusDeCriteres;
+    private int? impose, numeroCherche;
+    // Dernier client demandé par l'adresse : Blazor garde la page quand seule la chaîne de requête change (autre client)
+    private (int?, int?) clientDemande;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            impose = await Consultation.RepresentantImposeAsync();
+            if (impose is { } rep) C.Representant = rep;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des paramètres impossible : {ex.Message}");
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ClientGeneral is not > 0 || ClientAuxiliaire is not > 0 || clientDemande == (ClientGeneral, ClientAuxiliaire)) return;
+        clientDemande = (ClientGeneral, ClientAuxiliaire);
+        Etat.Criteres = new CriteresDossiers { CompteGeneral = ClientGeneral, CompteClient = ClientAuxiliaire, Representant = impose };
+        await RechercherAsync();
+    }
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        numeroCherche = C.Numero;
+        try
+        {
+            Etat.Resultat = await Consultation.RechercherAsync(C);
+            // Accès direct : un n° saisi qui ne donne qu'un dossier ouvre sa fiche
+            if (C.Numero is > 0 && Etat.Resultat.Lignes is [var seul]) Navigation.NavigateTo(UrlsProduction.Dossier(seul.Numero, seul.Cle));
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Dossiers de fabrication"); }
+        catch (Exception ex) { Notifications.Erreur($"Recherche impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Effacer() => (Etat.Criteres, Etat.Resultat) = (new CriteresDossiers { Representant = impose }, null);
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        C.CompteGeneral = l.Codes.Count > 0 && int.TryParse(l.Codes[0], out var g) ? g : null;
+        C.CompteClient = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var a) ? a : null;
+    }
+
+    private static string UrlCommande(CommandeOrigine c) => UrlsVentes.Commande(c.Numero, c.Cle);
+
+    private static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
+}
