@@ -26,6 +26,10 @@
             <input type="number" class="num6" title="N° de l'étude à rattacher (0 : détacher)" @bind="etudeSaisie" />
         </label>
         <button disabled="@(etudeSaisie is null)" @onclick="ChargerEtudeAsync">📐 Charger l'étude</button>
+        @if (lu.ImportDisponible && saisie.Etude is null)
+        {
+            <button title="Répartition préparée pour ce dossier (TABREPE), à reprendre puis enregistrer" @onclick="ChargerImportAsync">📥 Répartition préparée</button>
+        }
         @if (lu.EtudeDevis is { } ed && saisie.Etude != ed)
         {
             <span class="discret">étude du devis : @ed</span>
@@ -126,6 +130,19 @@
                                 <th class="article-repartition">
                                     <span class="code-article">@l.Article@(l.Indice != "" ? $" {l.Indice}" : "")</span>
                                     <span class="discret">@l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "") · @l.Quantite.ToString("N0") ex.</span>
+                                    @if (lu.Parametres.MatiereEditable)
+                                    {
+                                        var matiereFigee = !lu.Modifiable || l.ReservationFigee;
+                                        <span class="ligne-champs">
+                                            <label class="champ-ligne @Classe(ix, -1, "Matiere")">Matière UC
+                                                <input type="number" class="num6" title="Matière UC de @l.Article" disabled="@matiereFigee" @bind="l.MatiereUc" @bind:after="() => l.LibelleMatiere = string.Empty" /></label>
+                                            @if (!matiereFigee) { <BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="c => ChoisirMatiere(l, c)" /> }
+                                            <label class="champ-ligne @Classe(ix, -1, "Emballage")">par
+                                                <input type="number" class="num6" title="Emballage par de @l.Article" disabled="@matiereFigee" @bind="l.EmballagePar" /></label>
+                                            <span class="discret">@l.LibelleMatiere @(l.ReservationFigee ? "· réservation entamée" : "")</span>
+                                        </span>
+                                        @Message(ix, -1, "Matiere")@Message(ix, -1, "Emballage")
+                                    }
                                 </th>
                                 @for (var n = 0; n < nb; n++)
                                 {
@@ -199,6 +216,30 @@
                 derniere = n;
         }
         return Math.Clamp(derniere + 2, 5, RepartitionDossierService.Planches);
+    }
+
+    private static void ChoisirMatiere(LigneRepartition l, LigneChoix c)
+    {
+        l.MatiereUc = int.TryParse(c.Code, out var m) ? m : 0;
+        l.LibelleMatiere = c.Valeurs.Count > 1 ? c.Valeurs[1].Trim() : "";
+    }
+
+    // Répartition préparée (TABREPE) : remplace la saisie, à enregistrer ensuite (la table est vidée à l'enregistrement)
+    private async Task ChargerImportAsync()
+    {
+        if (lu is null || !await Dialogues.ConfirmerAsync("La répartition préparée remplace l'écran (poses, codes planche, formes, matières) : vos modifications non enregistrées seront perdues. Continuer ?",
+                "Répartition préparée", "Continuer"))
+            return;
+        occupe = true;
+        try
+        {
+            saisie = await Repartition.ChargerImportAsync(Numero, Cle);
+            erreurs = [];
+            Notifications.Info("Répartition préparée chargée : enregistrez pour la garder.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Répartition préparée"); }
+        catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); }
+        finally { occupe = false; }
     }
 
     private async Task ChargerEtudeAsync()

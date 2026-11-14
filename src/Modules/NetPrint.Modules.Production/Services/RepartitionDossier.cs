@@ -25,8 +25,11 @@ namespace NetPrint.Modules.Production.Services;
 //     poses figées tant qu'elle est rattachée ; étude 0 : détachée, poses, codes et formes remis à zéro.
 //   - Enregistrement (R11), une transaction : textes ABPRC des process retirés supprimés, ABREPE réécrite (n° de réservation
 //     gardé), ABREPD effacées et réécrites, étude détachée / rattachée.
-//   - Non repris : réservation de la matière d'emballage (DOS005.PIGNOR = O partout : matière 999999, pas de caisses, pas de n°
-//     « RV » consommé), import TABREPE / TABREPD (vide), contrôle forme / BOX (DOS006.PUBOX = 2 partout), édition DOSREPP (à voir).
+//   - Lot P6f (repris après la remarque de David du 14/11 : la base de test ne représente pas tous les clients) :
+//     matière UC et emballage saisis si DOS005.PIGNOR ≠ O (pas sur une ligne dont la réservation est entamée ou soldée), avec
+//     leurs contrôles (matière connue, emballage > 1) ; réservation de la matière d'emballage (R12, ReservationEmballageDb2) ;
+//     contrôle forme / BOX (DOS006.PUBOX = 1, TPOBLI, TPGEST = 1 : forme liée au BOX de la fiche de composition de la ligne,
+//     FDD020) ; import d'une répartition préparée (TABREPE / TABREPD), supprimée après l'enregistrement.
 // =====================================================================
 public interface IRepartitionDossier
 {
@@ -38,15 +41,21 @@ public interface IRepartitionDossier
 
     // SaisieRepartitionInvalideException : erreurs par zone ; RegleMetierException : droits, dossier, modification concurrente
     Task EnregistrerAsync(int numero, string cle, SaisieRepartition saisie, string empreinte, CancellationToken ct = default);
+
+    // Répartition préparée (TABREPE / TABREPD) chargée dans la saisie, à enregistrer ensuite (SPCHA2)
+    Task<SaisieRepartition> ChargerImportAsync(int numero, string cle, CancellationToken ct = default);
 }
 
-// AvecProcess : DOS005.PPROCES ; FormeObligatoire : TPOPT1 position 8 (TPOBLI) ; PosesSelonForme : position 9 (TPGEST = 1)
-public sealed record ParametresRepartition(bool AvecProcess, bool FormeObligatoire, bool PosesSelonForme);
+// AvecProcess : DOS005.PPROCES ; FormeObligatoire : TPOPT1 position 8 (TPOBLI) ; PosesSelonForme : position 9 (TPGEST = 1) ;
+// MatiereEditable : DOS005.PIGNOR ≠ O (matière d'emballage saisie et réservée) ; ControleBox : DOS006.PUBOX = 1
+public sealed record ParametresRepartition(bool AvecProcess, bool FormeObligatoire, bool PosesSelonForme, bool MatiereEditable = false,
+    bool ControleBox = false);
 
 // EtudeDevis : étude du devis du dossier, proposée ; EtudeExportee : l'étude rattachée est exportée ; ProcessAvecTexte : process
 // qui ont un texte pour ce dossier (ABPRC), supprimé si le process est retiré
 public sealed record RepartitionLue(int Numero, string Cle, string Designation, bool Solde, bool Modifiable, ParametresRepartition Parametres,
-    int? EtudeDevis, bool EtudeExportee, IReadOnlySet<int> ProcessAvecTexte, SaisieRepartition Saisie, string Empreinte);
+    int? EtudeDevis, bool EtudeExportee, IReadOnlySet<int> ProcessAvecTexte, SaisieRepartition Saisie, string Empreinte,
+    bool ImportDisponible = false);                 // répartition préparée (TABREPE) à charger
 
 // Poses : par article + indice (CleArticle)
 public sealed record EtudeChargee(int Etude, IReadOnlyList<PlancheRepartition> Planches, IReadOnlyDictionary<string, int[]> Poses);
@@ -71,6 +80,8 @@ public sealed class LigneRepartition
     public long Quantite { get; set; }                 // somme des quantités lancées de l'article
     public int MatiereUc { get; set; }                 // gardée telle quelle (999999 avec PIGNOR = O)
     public int EmballagePar { get; set; }
+    public string LibelleMatiere { get; set; } = "";
+    public bool ReservationFigee { get; set; }         // ligne de réservation entamée ou soldée : matière et emballage figés
     public int?[] Poses { get; set; } = new int?[RepartitionDossierService.Planches];
 
     public LigneRepartition Copier()
@@ -85,10 +96,11 @@ public sealed class SaisieRepartition
 {
     public int? Etude { get; set; }
     public bool RemplacerEtudeExportee { get; set; }   // confirmé à l'écran (F7 de DOSREP03)
+    public bool DepuisImport { get; set; }             // chargée de TABREPE : la table est vidée à l'enregistrement
     public List<PlancheRepartition> Planches { get; set; } = [.. Enumerable.Range(0, RepartitionDossierService.Planches).Select(_ => new PlancheRepartition())];
     public List<LigneRepartition> Lignes { get; set; } = [];
 
-    public SaisieRepartition Copier() => new() { Etude = Etude, RemplacerEtudeExportee = RemplacerEtudeExportee, Planches = [.. Planches.Select(p => p.Copier())], Lignes = [.. Lignes.Select(l => l.Copier())] };
+    public SaisieRepartition Copier() => new() { Etude = Etude, RemplacerEtudeExportee = RemplacerEtudeExportee, DepuisImport = DepuisImport, Planches = [.. Planches.Select(p => p.Copier())], Lignes = [.. Lignes.Select(l => l.Copier())] };
 }
 
 // Ligne : -1 pour l'en-tête ; Planche : 0 à 14, -1 pour la saisie entière ; Zone : Poses, Code, Forme, Process
@@ -168,8 +180,14 @@ internal sealed class RepartitionDossierService(RepartitionDossierDb2 donnees, S
         // Seules les poses sont prises de l'écran
         var s = new SaisieRepartition
         {
-            Etude = saisies.Etude, Planches = saisies.Planches,
-            Lignes = [.. lu.Saisie.Lignes.Zip(saisies.Lignes, (l, e) => { var x = l.Copier(); x.Poses = e.Poses; return x; })],
+            Etude = saisies.Etude, Planches = saisies.Planches, DepuisImport = saisies.DepuisImport,
+            Lignes = [.. lu.Saisie.Lignes.Zip(saisies.Lignes, (l, e) =>
+            {
+                var x = l.Copier();
+                x.Poses = e.Poses;
+                if (lu.Parametres.MatiereEditable && !l.ReservationFigee) (x.MatiereUc, x.EmballagePar) = (e.MatiereUc, e.EmballagePar);
+                return x;
+            })],
         };
         if (s.Etude != lu.Saisie.Etude)
         {
@@ -181,9 +199,27 @@ internal sealed class RepartitionDossierService(RepartitionDossierDb2 donnees, S
         var process = lu.Parametres.AvecProcess
             ? await donnees.ProcessAsync(u.Societe, s.Planches.Where(p => p.Process is > 0).Select(p => p.Process!.Value), ct)
             : new HashSet<int>();
-        var erreurs = Controler(s, lu.Parametres, formes, process);
+        var matieres = lu.Parametres.MatiereEditable
+            ? await donnees.MatieresAsync(u.Societe, s.Lignes.Where(l => l.MatiereUc is > 1 and not MatiereIgnoree).Select(l => l.MatiereUc), ct)
+            : null;
+        var (boxes, liens) = lu.Parametres is { ControleBox: true, FormeObligatoire: true, PosesSelonForme: true }
+            ? await donnees.BoxAsync(u.Societe, numero, c, s.Planches.Where(p => p.Forme is > 0 and not SansForme).Select(p => p.Forme!.Value), ct)
+            : (null, null);
+        var erreurs = Controler(s, lu.Parametres, formes, process, matieres, boxes, liens);
         if (erreurs.Count > 0) throw new SaisieRepartitionInvalideException(erreurs);
         await donnees.EnregistrerAsync(u.Societe, numero, c, s, Calculer(s), ProcessRetires(lu.Saisie, s), empreinte, Empreinte, representant, ct);
+    }
+
+    public async Task<SaisieRepartition> ChargerImportAsync(int numero, string cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var c = UrlsProduction.CleLue(cle);
+        var lu = await donnees.LireAsync(u.Societe, numero, c, await tiers.RepresentantImposeAsync(ct), ct)
+                 ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+        if (lu.Saisie.Etude is { } etude)
+            throw new RegleMetierException($"L'étude {etude} est rattachée : détachez-la avant de reprendre la répartition préparée.");
+        return await donnees.ImportAsync(u.Societe, numero, c, lu.Saisie, ct)
+               ?? throw new RegleMetierException("Aucune répartition préparée (TABREPE) pour ce dossier.");
     }
 
     internal static string CleArticle(string article, string indice) => $"{article.Trim()}|{indice.Trim()}";
@@ -243,8 +279,10 @@ internal sealed class RepartitionDossierService(RepartitionDossierDb2 donnees, S
         return avant.Planches.Where(p => p.Process is > 0 && !gardes.Contains(p.Process.Value)).Select(p => p.Process!.Value).ToHashSet();
     }
 
+    // matieres : matières connues (C000F) ; boxes : BOX de la fiche de composition par ligne (AFC020) ; liens : forme / BOX (FDD020)
     internal static List<ErreurRepartition> Controler(SaisieRepartition s, ParametresRepartition parametres,
-        IReadOnlyDictionary<int, FormeDecoupe> formes, IReadOnlySet<int> process)
+        IReadOnlyDictionary<int, FormeDecoupe> formes, IReadOnlySet<int> process, IReadOnlySet<int>? matieres = null,
+        IReadOnlyDictionary<int, string>? boxes = null, IReadOnlySet<(string Box, int Forme)>? liens = null)
     {
         var e = new List<ErreurRepartition>();
         var totaux = Calculer(s);
@@ -277,8 +315,24 @@ internal sealed class RepartitionDossierService(RepartitionDossierDb2 donnees, S
                 Erreur(nameof(p.Poses), $"Moins de poses que les articles ({totaux.PosesArticles[n]}).");
         }
         for (var i = 0; i < s.Lignes.Count; i++)
+        {
+            var l = s.Lignes[i];
             for (var n = 0; n < Planches; n++)
-                if (s.Lignes[i].Poses[n] is < 0 or > 999) e.Add(new(i, n, "Poses", "Poses de 0 à 999."));
+                if (l.Poses[n] is < 0 or > 999) e.Add(new(i, n, "Poses", "Poses de 0 à 999."));
+            // Matière UC et emballage (lignes non figées par leur réservation)
+            if (parametres.MatiereEditable && !l.ReservationFigee && matieres is not null)
+            {
+                if (l.MatiereUc != MatiereIgnoree && l.MatiereUc <= 1) e.Add(new(i, -1, "Matiere", "Matière UC obligatoire (999999 : aucune)."));
+                else if (l.MatiereUc != MatiereIgnoree && !matieres.Contains(l.MatiereUc)) e.Add(new(i, -1, "Matiere", "Matière UC inconnue."));
+                if (l.MatiereUc != MatiereIgnoree && l.EmballagePar <= 1) e.Add(new(i, -1, "Emballage", "Emballage par : plus de 1 avec une matière."));
+            }
+            // Forme liée au BOX de la fiche de composition de la ligne (DOS0071)
+            if (boxes is not null && liens is not null)
+                for (var n = 0; n < Planches; n++)
+                    if (l.Poses[n] is > 0 && s.Planches[n].Forme is { } forme and > 0 and not SansForme
+                        && !(boxes.TryGetValue(l.Ligne, out var box) && liens.Contains((box, forme))))
+                        e.Add(new(i, n, "Poses", $"La forme {forme} n'est pas liée au BOX de la fiche de composition de l'article."));
+        }
         return e;
     }
 }

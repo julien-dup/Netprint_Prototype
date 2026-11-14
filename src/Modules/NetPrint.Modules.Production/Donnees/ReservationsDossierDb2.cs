@@ -377,7 +377,7 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
     }
 
     // Réservé des positions touchées recalculé ; avertissements de disponible (stock − réservé) négatif
-    private static async Task<List<string>> RecalculerAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, IEnumerable<PositionStock> positions,
+    internal static async Task<List<string>> RecalculerAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, IEnumerable<PositionStock> positions,
         CancellationToken ct)
     {
         var avertissements = new List<string>();
@@ -399,7 +399,7 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
     private static PositionStock Position(string type, int depot, string reference) => new(type, depot, reference, "");
 
     // N° « RV » (AA00082) pris sous verrou, en sautant les n° encore utilisés par une réservation ; après 99 999, retour à 1
-    private static async Task<int> NumeroAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct)
+    internal static async Task<int> NumeroAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct)
     {
         for (var essai = 0; essai < 1000; essai++)
         {
@@ -416,14 +416,14 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
         throw new RegleMetierException("Aucun n° de réservation libre trouvé (compteur RV).");
     }
 
-    private sealed record Caracteristiques(string Unite, string Famille, string SousFamille, string Sorte, string SousSorte, string FeuilleOuBobine,
+    internal sealed record Caracteristiques(string Unite, string Famille, string SousFamille, string Sorte, string SousSorte, string FeuilleOuBobine,
         string Bck, int Grammage, string Coloris, int Largeur, int Hauteur)
     {
         public object?[] Valeurs() => [Unite, Famille, SousFamille, Sorte, SousSorte, FeuilleOuBobine, Bck, Grammage, Coloris, Largeur, Hauteur];
     }
 
     // Caractéristiques recopiées dans AJ002 (papier B7000F, matière C000F), comme le WinDev
-    private static async Task<Dictionary<string, Caracteristiques>> CaracteristiquesAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe,
+    internal static async Task<Dictionary<string, Caracteristiques>> CaracteristiquesAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe,
         string nature, IEnumerable<string> references, CancellationToken ct)
     {
         var resultat = new Dictionary<string, Caracteristiques>();
