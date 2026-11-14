@@ -69,14 +69,31 @@ public static partial class BaseDb2
     // Lève OdbcException si le profil ou le mot de passe est refusé (SQLSTATE 28xxx) ou si l'IBM i est injoignable.
     public static async Task VerifierProfilAsync(IConfiguration config, string profil, string motDePasse, CancellationToken ct = default)
     {
-        var cs = new OdbcConnectionStringBuilder(config.GetConnectionString(NomChaine)
-            ?? throw new InvalidOperationException($"Chaîne de connexion « {NomChaine} » absente."));
-        foreach (var cle in new[] { "UID", "PWD", "User ID", "Password", "UserID" })
-            cs.Remove(cle);
-        cs["UID"] = profil;
-        cs["PWD"] = motDePasse;
-        await using var essai = new OdbcConnection(cs.ConnectionString);
+        var chaine = config.GetConnectionString(NomChaine)
+            ?? throw new InvalidOperationException($"Chaîne de connexion « {NomChaine} » absente.");
+        await using var essai = new OdbcConnection(ChaineAvecProfil(chaine, profil, motDePasse));
         await essai.OpenAsync(ct);
+    }
+
+    // Chaîne de connexion configurée, avec un autre profil et son mot de passe. Lue par OdbcConnectionStringBuilder (accolades,
+    // doublons), mais réécrite paire par paire avec les règles ODBC et les mots-clés en majuscules : le builder les écrit en
+    // minuscules (« system »), que le pilote IBM i Access ne reconnaît pas (« Missing system name needed for connection »).
+    public static string ChaineAvecProfil(string chaine, string profil, string motDePasse)
+    {
+        var lue = new OdbcConnectionStringBuilder(chaine);
+        string[] identifiants = ["UID", "PWD", "USER ID", "PASSWORD", "USERID"];
+        var resultat = new System.Text.StringBuilder();
+        foreach (string cle in lue.Keys)
+        {
+            var valeur = Convert.ToString(lue[cle]);
+            if (string.IsNullOrEmpty(valeur) || identifiants.Contains(cle.ToUpperInvariant())) continue;
+            var nom = cle.Equals("Driver", StringComparison.OrdinalIgnoreCase) ? "Driver"
+                : cle.Equals("Dsn", StringComparison.OrdinalIgnoreCase) ? "DSN" : cle.ToUpperInvariant();
+            System.Data.Common.DbConnectionStringBuilder.AppendKeyValuePair(resultat, nom, valeur, useOdbcRules: true);
+        }
+        System.Data.Common.DbConnectionStringBuilder.AppendKeyValuePair(resultat, "UID", profil, useOdbcRules: true);
+        System.Data.Common.DbConnectionStringBuilder.AppendKeyValuePair(resultat, "PWD", motDePasse, useOdbcRules: true);
+        return resultat.ToString();
     }
 
     [GeneratedRegex("^[A-Z#$@][A-Z0-9_#$@]{0,9}$")]

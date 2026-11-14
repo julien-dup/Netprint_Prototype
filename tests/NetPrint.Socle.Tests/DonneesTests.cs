@@ -22,6 +22,23 @@ public class BaseDb2Tests
     public void Bibliotheque_invalide_refusee(string valeur) =>
         Assert.Throws<InvalidOperationException>(() => BaseDb2.Bibliotheque(valeur));
 
+    // Connexion avec le profil saisi : mots-clés en majuscules (le pilote IBM i ne reconnaît pas « system » en minuscules)
+    [Fact]
+    public void Chaine_avec_profil_garde_les_parametres_et_remplace_l_identifiant() =>
+        Assert.Equal("Driver={IBM i Access ODBC Driver};SYSTEM=AS400TEST;DBQ=NP11F;UID=DLP;PWD=secret",
+            BaseDb2.ChaineAvecProfil("Driver={IBM i Access ODBC Driver};System=AS400TEST;Uid=TEST;Pwd=xx;DBQ=NP11F", "DLP", "secret"));
+
+    [Fact]
+    public void Chaine_avec_profil_valeurs_entre_accolades()
+    {
+        var c = BaseDb2.ChaineAvecProfil("System=X;User ID=A;Password={p;q};DefaultLibraries={NP11F;NP11P}", "DLP", "a;b}c");
+        Assert.Equal("SYSTEM=X;DEFAULTLIBRARIES={NP11F;NP11P};UID=DLP;PWD={a;b}}c}", c);
+        var relue = new System.Data.Odbc.OdbcConnectionStringBuilder(c);
+        // Le builder rend la valeur telle qu'écrite, accolades comprises : relue sans être coupée au « ; »
+        Assert.Equal("{a;b}}c}", relue["PWD"]);
+        Assert.Equal("{NP11F;NP11P}", relue["DEFAULTLIBRARIES"]);
+    }
+
     [Fact]
     public void Date_AS400_valide() => Assert.Equal(new DateOnly(2026, 10, 29), BaseDb2.Date(2026, 10, 29));
 
