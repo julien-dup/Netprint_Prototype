@@ -74,5 +74,8 @@ internal static class ReglesMarqueursAgenda
 
     // Libellé de l'événement : mot directeur, n° et clé du dossier (sans zéros de tête, comme %CHAR), objet
     internal static string TexteEvenement(string motDirecteur, int numero, string cle, string type) =>
-        $"{motDirecteur} {numero.ToString(CultureInfo.InvariantCulture)}{cle} {(type == "9001" ? "Envoi prévu BAG" : "Envoi prévu maquette")}".Trim();
+        $"{motDirecteur} {numero.ToString(CultureInfo.InvariantCulture)}{cle} {type switch
+        {
+            "9001" => "Envoi prévu BAG", "9012" => "Réception prévue docs", "9013" => "Relance BAG", _ => "Envoi prévu maquette",
+        }}".Trim();
 }

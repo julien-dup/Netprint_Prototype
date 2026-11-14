@@ -66,6 +66,11 @@ public static class UrlsProduction
     // Articles à fabriquer d'un OF (DOS591, lot P6b)
     public static string ArticlesAFabriquer(int numero, string cle) => Dossier(numero, cle) + "/articles";
     public static string RepartitionDossier(int numero, string cle) => Dossier(numero, cle) + "/repartition";
+    // BAG d'un article du dossier (DOS595, lot P7b) ; article à blanc : BAG du dossier (commande simple)
+    public static string BagArticle(int numero, string cle, string article, string indice) =>
+        $"{Dossier(numero, cle)}/bag/{Code(article)}/{Code(indice)}";
+    private static string Code(string? v) => string.IsNullOrWhiteSpace(v) ? CleBlanche : Uri.EscapeDataString(v.Trim());
+
     // Outillage du dossier (DOSAFC, lot P7a)
     public static string OutillageDossier(int numero, string cle) => Dossier(numero, cle) + "/outillage";
     // Éditions PDF (lot P6e) : articles à fabriquer (DOS514), répartition (DOSREPP)

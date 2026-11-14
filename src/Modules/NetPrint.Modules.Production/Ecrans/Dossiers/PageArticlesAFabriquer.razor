@@ -78,7 +78,12 @@
                                 {
                                     var retourne = l.Bag == PastilleBag.Retourne;
                                     var texte = retourne ? "BAG retourné" : "BAG en attente (pas de retour, ou à modifier)";
-                                    <span class="pastille-bag @(retourne ? "vert" : "rouge")" role="img" title="@texte" aria-label="@texte">B@(retourne ? "✓" : "!")</span>
+                                    <a class="pastille-bag @(retourne ? "vert" : "rouge")" href="@UrlsProduction.BagArticle(Numero, Cle, l.Article, l.Indice)"
+                                       title="@texte : ouvrir le BAG" aria-label="@texte">B@(retourne ? "✓" : "!")</a>
+                                }
+                                else if (l.Ligne > 0 && l.Article != "")
+                                {
+                                    <a class="lien-bag" href="@UrlsProduction.BagArticle(Numero, Cle, l.Article, l.Indice)" title="Saisir le BAG de l'article (DOS595)">BAG</a>
                                 }
                                 @l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "")
                                 @if (l.Protegee) { <span class="etiquette" title="Affectation du stock restant d'une fabrication à une nouvelle commande">stock restant</span> }</td>

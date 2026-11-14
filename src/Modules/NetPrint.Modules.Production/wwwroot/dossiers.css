@@ -127,3 +127,10 @@
 .outils-ligne .outil { display: inline-flex; flex-direction: column; gap: 0.1rem; }
 .outils-ligne .code15 { width: 9em; }
 .outils-ligne .designation-outil { font-size: 0.8em; max-width: 11em; }
+
+/* BAG d'un article (DOS595, lot P7b) */
+a.pastille-bag { text-decoration: none; }
+.lien-bag { font-size: 0.8em; margin-right: 0.3em; }
+.grille-bag td { white-space: nowrap; }
+.grille-bag input[type=date] { width: 9.5em; }
+.grille-bag .obs-bag { width: 16em; }
