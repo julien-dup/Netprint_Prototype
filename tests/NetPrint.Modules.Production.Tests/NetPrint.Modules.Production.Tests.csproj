@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests du module Production : construction des requêtes SQL, règles des services (sans base), lecture DB2 -->
+  <!-- Tests du module Production : construction des requêtes SQL, règles des services (sans base), écrans (bUnit), lecture DB2 -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
@@ -10,6 +10,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <!-- Tests des écrans (Ecrans/) : composants affichés en mémoire, services simulés, sans base ni navigateur -->
+    <PackageReference Include="bunit" />
     <PackageReference Include="NSubstitute" />
     <!-- Tests d'intégration DB2 : chaîne lue dans les user secrets de NetPrint.Web (ignorés si absente) -->
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
