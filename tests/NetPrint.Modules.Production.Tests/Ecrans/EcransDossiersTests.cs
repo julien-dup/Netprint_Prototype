@@ -11,14 +11,16 @@ namespace NetPrint.Modules.Production.Tests.Ecrans;
 
 // Dossiers de fabrication (lot P1) : liste (rien chargé à l'ouverture, recherche, représentant imposé, accès direct par n°,
 // lien vers la fiche, OF à ouvrir) et fiche (en-tête, dossier introuvable, choix entre plusieurs dossiers du même n°,
-// modification de l'en-tête, chapitres lus à l'ouverture de leur onglet).
+// modification de l'en-tête, chapitres lus à l'ouverture de leur onglet) ; copie et renouvellement depuis la fiche (lot P2d).
 public sealed class EcransDossiersTests : ContexteEcran
 {
     private readonly IConsultationDossiers consultation = Substitute.For<IConsultationDossiers>();
+    private readonly ICopieDossier copie = Substitute.For<ICopieDossier>();
 
     public EcransDossiersTests()
     {
         Services.AddSingleton(consultation);
+        Services.AddSingleton(copie);
         Services.AddScoped<EtatListeDossiers>();
         consultation.RepresentantImposeAsync(Arg.Any<CancellationToken>()).Returns((int?)null);
     }
@@ -291,5 +293,84 @@ public sealed class EcransDossiersTests : ContexteEcran
         Assert.Equal("037625", cellules[1].TextContent);
         Assert.Equal("ventes/commandes/96334/8", cellules[4].QuerySelector("a")!.GetAttribute("href"));
         Assert.Equal("500", Texte(cellules[7]));
+    }
+
+    // ---------- Copie et renouvellement (lot P2d) ----------
+
+    private IRenderedComponent<PageDossier> FicheCopiable()
+    {
+        copie.PeutCopierAsync(Arg.Any<CancellationToken>()).Returns(true);
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        return OuvrirFiche(96334, "A");
+    }
+
+    [Fact]
+    public void Sans_le_droit_de_creer_pas_de_copie()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        var ecran = OuvrirFiche(96334, "A");
+
+        ecran.WaitForAssertion(() => Assert.Contains("Modifier l'en-tête", ecran.Markup));
+        Assert.DoesNotContain("Copier", ecran.Find(".barre-outils").TextContent);
+        Assert.DoesNotContain("Renouveler", ecran.Find(".barre-outils").TextContent);
+    }
+
+    [Fact]
+    public async Task Copie_preremplie_puis_ouverture_de_l_en_tete_du_nouveau_dossier()
+    {
+        copie.CopierAsync(Arg.Any<NumeroOf>(), Arg.Any<ParametresCopie>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(97000, "1"));
+        var ecran = FicheCopiable();
+
+        Clic(Bouton(ecran, "Copier"));
+        var fenetre = ecran.Find(".fenetre-copie-dossier");
+        Assert.Equal("411100", fenetre.QuerySelector("input[title='Compte général']")!.GetAttribute("value"));
+        Assert.Equal("12000", fenetre.QuerySelector("input[title='Quantité']")!.GetAttribute("value"));
+        Changer(ecran.Find(".fenetre-copie-dossier input[title='Compte client']"), "20");
+        Changer(ecran.Find(".fenetre-copie-dossier input[title='Quantité']"), "5000");
+        Soumettre(ecran.Find("form.fenetre-copie-dossier"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97000/1/entete", Adresse));
+        await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(false, 411100, 20, 5000), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Renouvellement_garde_le_client()
+    {
+        copie.CopierAsync(Arg.Any<NumeroOf>(), Arg.Any<ParametresCopie>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(97001, "2"));
+        var ecran = FicheCopiable();
+
+        Clic(Bouton(ecran, "Renouveler"));
+        Assert.True(ecran.Find(".fenetre-copie-dossier input[title='Compte client']").HasAttribute("disabled"));
+        Soumettre(ecran.Find("form.fenetre-copie-dossier"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97001/2/entete", Adresse));
+        await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(true, 411100, 376, 12000), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Refus_de_la_copie_affiche_en_dialogue()
+    {
+        copie.CopierAsync(Arg.Any<NumeroOf>(), Arg.Any<ParametresCopie>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new RegleMetierException("Le client 411100 999 n'existe pas."));
+        var ecran = FicheCopiable();
+
+        Clic(Bouton(ecran, "Copier"));
+        Soumettre(ecran.Find("form.fenetre-copie-dossier"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Le client 411100 999 n'existe pas.", Dialogues.Courante?.Message));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+        Assert.Single(ecran.FindAll(".fenetre-copie-dossier"));
+        Assert.Equal("", Adresse);
+    }
+
+    [Fact]
+    public void Annuler_ferme_la_fenetre()
+    {
+        var ecran = FicheCopiable();
+
+        Clic(Bouton(ecran, "Copier"));
+        Clic(ecran.FindAll(".fenetre-copie-dossier button").Single(b => b.TextContent.Trim() == "Annuler"));
+
+        Assert.Empty(ecran.FindAll(".fenetre-copie-dossier"));
     }
 }

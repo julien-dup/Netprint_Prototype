@@ -5,6 +5,7 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Tests;
 
 // Lot P2a : modification de l'en-tête d'un dossier de fabrication (DOS500 option 02)
+[Collection(BaseDeTest.EcrituresNp11f)]
 public sealed class SaisieEnteteDossierTests
 {
     private static ReferencesDossier Tout(bool devisCommande = false) => new(true, true, true, true, true, true, true, "V", true, true, true,

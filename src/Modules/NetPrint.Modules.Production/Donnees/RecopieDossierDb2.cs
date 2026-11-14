@@ -5,9 +5,9 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
-// Recopie du détail technique du dossier précédent dans un OF ouvert, dans la transaction de l'ouverture (DOS500 SPValDos, création depuis un dossier temporaire
-// avec dossier précédent ou dernier dossier du modèle, indicateur 24 ; lot P2c). Lignes recopiées telles quelles, n° et clé
-// changés, sauf :
+// Recopie du détail technique d'un dossier dans un autre, dans la transaction de la création (DOS500 SPValDos) : ouverture d'un
+// OF demandé depuis le dossier précédent ou le dernier dossier du modèle (indicateur 24, lot P2c), copie (25) ou renouvellement
+// (26) d'un dossier (lot P2d). Lignes recopiées telles quelles, n° et clé changés, sauf :
 //   - éléments AB003 : réservation et commande du papier remises à zéro (F3WRES / F3WCDE à N) ; coloris AB0031, plaques
 //     AB003B et outils AB003C recopiés ;
 //   - matières AB002 : à réserver (F2WRES = O), réservation remise à zéro ;
@@ -17,8 +17,9 @@ namespace NetPrint.Modules.Production.Donnees;
 //     précédent, comme le RPG), sauf si le client a changé (indicateur 42 de DOS500) ; quantité livrée et solde à zéro.
 //     ÉCART : la ligne d'un seul lieu prend la quantité de l'OF et n'a pas de n° d'adresse (le RPG gardait ceux de l'ancienne ligne).
 // Recopiés aussi : texte technique AB0011, données variables AB0071, texte libre AB0014, cortège AB0015, sous-traitances AB006.
-// Pas recopiés (comme le RPG pour l'indicateur 24) : constantes de fabrication AB007, informations d'étiquettes ABETI ; le
-// dossier précédent n'est pas marqué « renouvelé » (CCTAGR) ; les compléments de facturation AB004 ne le sont plus depuis 2010.
+// Copie et renouvellement seulement (pas l'ouverture d'un OF demandé, comme le RPG) : constantes de fabrication AB007,
+// informations d'étiquettes ABETI. Le marquage « renouvelé » du dossier d'origine (CCTAGR) est fait par la copie
+// (CopieDossierDb2). Les compléments de facturation AB004 ne sont plus recopiés depuis 2010.
 // =====================================================================
 internal static class RecopieDossierDb2
 {
@@ -26,9 +27,14 @@ internal static class RecopieDossierDb2
 
     // Recopie complète, après l'écriture de l'en-tête du nouveau dossier (le plan de livraison le lit)
     public static async Task RecopierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Dossier precedent, Dossier cible, int semaine,
-        int anneeSemaine, CancellationToken ct)
+        int anneeSemaine, bool copie, CancellationToken ct)
     {
         await RecopierDetailAsync(cnx, tx, b, societe, precedent, cible, semaine, anneeSemaine, ct);
+        if (copie)
+        {
+            await CopierAsync(cnx, tx, b, "AB007", "F7DCLE", societe, precedent, cible, [], ct);
+            await CopierAsync(cnx, tx, b, "ABETI", "DEDCLE", societe, precedent, cible, [], ct);
+        }
         await RecopierLivraisonAsync(cnx, tx, b, societe, precedent, cible, ct);
     }
 

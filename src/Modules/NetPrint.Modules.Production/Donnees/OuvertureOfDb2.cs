@@ -28,7 +28,8 @@ namespace NetPrint.Modules.Production.Donnees;
 //      par DEV100) : ils sont gardés ;
 //   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de livraison de la demande ; quantité en commande du
 //      stock (AK00F) recalculée comme STOCK04 pour chaque article stocké lancé, ou position créée (R45) ;
-//   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; audit EVE200 « CR ».
+//   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; journal NEG100E
+//      « C » et audit EVE200 « CR » (CreationDossierDb2 ; le journal NEG100E manquait au lot P2b).
 // =====================================================================
 internal sealed class OuvertureOfDb2(IConfiguration config)
 {
@@ -202,7 +203,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         {
             await EnteteDuPrecedentAsync(precedent);
             await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(precedent.Numero, precedent.Cle),
-                new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, ct);
+                new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, copie: false, ct);
             await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
         }
         else if (source is FicheProduitSource fiche)
@@ -235,7 +236,8 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                                   AND HIHEUR = ?)
                 """, societe, numero, cle, compteGeneral, compteClient, initialesProfil, maintenant.Year, maintenant.Month, maintenant.Day,
                 Heure(maintenant), societe, numero, cle, maintenant.Year, maintenant.Month, maintenant.Day, Heure(maintenant));
-        await AuditAsync(cnx, tx, b, societe, profil, numero, cle, ct);
+        await CreationDossierDb2.JournalCreationAsync(cnx, tx, b, societe, profil, numero, cle, maintenant, ct);
+        await CreationDossierDb2.AuditAsync(cnx, tx, b, societe, profil, numero, cle, ct);
 
         // ------------------------------------------------------------------
         // Depuis un devis : ses zones, machines de ses opérations d'impression
@@ -282,7 +284,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                      FROM {b}.AB001 p WHERE p.RSOC = a.RSOC AND p.RDOSS = ? AND p.CCDCLE = ?)
                 WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
                 """, bag ? "O" : "N", bag ? "C" : " ", profil.ToUpperInvariant(), compteur, p.Numero, p.Cle, p.Numero, p.Cle, societe, numero, cle);
-            await ZonesDuClientAsync();
+            await CreationDossierDb2.ZonesDuClientAsync(cnx, tx, b, societe, profil, numero, cle, ct);
         }
 
         // Depuis la fiche produit : catégorie, désignation, formats, couleurs, sens de la fiche ; emballage de ses constantes ; le
@@ -307,32 +309,9 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             if (modifies == 0) throw new RegleMetierException($"La {f.Libelle} n'existe plus.");
             if (f.Devis is { } d)
                 await RecopieDevisDb2.PasserEnCommandeAsync(cnx, tx, b, societe, new RecopieDevisDb2.Devis(d.Numero, d.Version, d.Hypothese), ct);
-            await ZonesDuClientAsync();
+            await CreationDossierDb2.ZonesDuClientAsync(cnx, tx, b, societe, profil, numero, cle, ct);
         }
 
-        // Zones du client (DOS500 au contrôle du client) : représentant et commission, fabricant ; revendeur et transport s'ils sont vides.
-        // ÉCART : le représentant de la demande est gardé (celui du client seulement s'il manque), ce qui respecte le représentant
-        // imposé de l'utilisateur ; DOS500 le remettait à 0 puis reprenait celui du client.
-        async Task ZonesDuClientAsync()
-        {
-            var client =$"FROM {b}.AA0003 c WHERE c.RSOC = a.RSOC AND c.RGEN = a.RGEN AND c.RCLI = a.RCLI";
-            string Client(string colonne) => $"(SELECT c.{colonne} {client})";
-            await Executer($"""
-                UPDATE {b}.AB001 a SET
-                    CCREP = CASE WHEN a.CCREP <> 0 THEN a.CCREP ELSE COALESCE({Client("CREPRE")}, 0) END,
-                    CCINAT = COALESCE(NULLIF(CASE WHEN CAST(? AS CHAR(1)) IN ('2', '3') THEN (SELECT MIN(i.ACINI) FROM {b}.AI00F i WHERE i.RPRF = ?)
-                                                  ELSE {Client("CINAT")} END, ' '), a.CCINAT),
-                    CCRCVD = CASE WHEN a.CCRCVD = ' ' THEN COALESCE({Client("CREVEN")}, ' ') ELSE a.CCRCVD END,
-                    CCECAL = CASE WHEN a.CCECAL = ' ' THEN COALESCE({Client("CMODTR")}, ' ') ELSE a.CCECAL END
-                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
-                """, sop13, profil.ToUpperInvariant(), societe, numero, cle);
-            await Executer($"""
-                UPDATE {b}.AB001 a SET CCTXCO = COALESCE((SELECT c.CTXCO {client} AND c.CTXCO <> 0),
-                                                         (SELECT r.ITXCOM FROM {b}.B000F r WHERE r.RSOC = a.RSOC AND r.RREPR = a.CCREP), 0)
-                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
-                """, societe, numero, cle);
-
-        }
     }
 
     private static int Heure(DateTime d) => d.Hour * 10000 + d.Minute * 100 + d.Second;
@@ -429,26 +408,5 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             await using (var cmd = Db2Production.Commande(cnx, tx, sql, valeurs))
                 await cmd.ExecuteNonQueryAsync(ct);
         }
-    }
-
-    // Audit EVE200 « CR » (EVE400), dans la transaction : n° de ligne MAX + 1, nouvel essai si un autre l'a pris entre-temps
-    private static async Task AuditAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero, string cle,
-        CancellationToken ct)
-    {
-        for (var essai = 1; ; essai++)
-            try
-            {
-                await using var cmd = Db2Production.Commande(cnx, tx, $"""
-                    INSERT INTO {b}.EVE200 (AMLIG, RSOC, AMTYPE, AMDATE, AMPROF, AMDOSS, AMDCLE)
-                    SELECT COALESCE(MAX(AMLIG), 0) + 1, CAST(? AS NUMERIC(4, 0)), 'CR', CURRENT TIMESTAMP, CAST(? AS CHAR(10)),
-                           CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)) FROM {b}.EVE200
-                    """, [societe, profil.ToUpperInvariant(), numero, cle]);
-                await cmd.ExecuteNonQueryAsync(ct);
-                return;
-            }
-            catch (OdbcException ex) when (essai < 3 && ex.Message.Contains("SQL0803"))
-            {
-                // clé en double : n° pris par une autre écriture, on recalcule
-            }
     }
 }

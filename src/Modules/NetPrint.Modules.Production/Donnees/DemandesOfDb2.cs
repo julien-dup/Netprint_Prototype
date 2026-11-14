@@ -12,17 +12,14 @@ namespace NetPrint.Modules.Production.Donnees;
 // Demandes d'OF (« dossiers à ouvrir ») : en-tête AB001T (CCTYPC '2') et liens AB0020 article ↔ OF ↔ commande, écrits
 // comme NEG515 SPVAL / NEG510 SPVALLANC, mais en une transaction (le RPG n'en avait pas).
 // Numérotation (DOS005.POPT02 ≠ 'N', toutes les sociétés de NP11F) : n° de la commande ; POPT02 = 'N' : compteur
-// GETDOSSIER (enseigne ou catégorie). Clé (Production:CleOf) :
-//   - « Calculee » (défaut) : la lettre de GETCLE (calcul de GETDOSSIER / PRTCLEF, modulo 26 du n° et du client) ;
-//   - « PremierChiffreLibre » : ce que fait le programme spécifique RAUCLEF, qui remplace ce calcul chez certains clients
-//     (constaté sur les données du pilote : commande 68537/9 → OF 68537/2, alors que GETCLE donnerait « D »).
-// Si la clé est prise (AB001 ou AB001T) : chiffres 1 à 9 puis 0 (DEBLEC de NEG515).
+// GETDOSSIER (enseigne ou catégorie). Clé : voir NumerotationDossiersDb2 (« PremierChiffreLibre » = RAUCLEF, constaté sur les
+// données du pilote : commande 68537/9 → OF 68537/2, alors que GETCLE donnerait « D ») ; prise : chiffres 1 à 9 puis 0 (DEBLEC).
 // Modèle : compteur NK (AA00082), lu et incrémenté dans la transaction (GETNUM sans appel RPG).
 // =====================================================================
 internal sealed class DemandesOfDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
-    private bool CleCalculee => !string.Equals(config["Production:CleOf"], "PremierChiffreLibre", StringComparison.OrdinalIgnoreCase);
+    private bool CleCalculee => NumerotationDossiersDb2.CleCalculee(config);
 
     public async Task<NumeroOf> CreerAsync(int societe, string profil, DemandeOf d, CancellationToken ct)
     {
@@ -41,8 +38,7 @@ internal sealed class DemandesOfDb2(IConfiguration config)
                 if (await rd.ReadAsync(ct)) parCommande = rd.Texte(0) != "N";
 
             var (numero, cleGetDossier) = parCommande ? (d.Commande.Numero, (string?)null) : await GetDossierAsync(cnx, tx, b, societe, d, ct);
-            string? Preferee(int n, string? cleCompteur) =>
-                !CleCalculee ? null : cleCompteur is { Length: 1 } ? cleCompteur : Noyau.Compteurs.NumerosDossier.CleCalculee(n, d.CompteClient);
+            string? Preferee(int n, string? cleCompteur) => NumerotationDossiersDb2.Preferee(CleCalculee, n, cleCompteur, d.CompteClient);
             var preferee = Preferee(numero, cleGetDossier);
             var (modele, indice) = d.Modele > 0 ? (d.Modele, d.IndiceComposition == "" ? "A" : d.IndiceComposition)
                 : (await NouveauModeleAsync(cnx, tx, b, societe, ct), "A");
@@ -52,13 +48,13 @@ internal sealed class DemandesOfDb2(IConfiguration config)
             NumeroOf? of = null;
             for (var essai = 0; of is null; essai++)
             {
-                var cle = await CleLibreAsync(cnx, tx, b, societe, numero, preferee, ct);
+                var cle = await NumerotationDossiersDb2.CleLibreAsync(cnx, tx, b, societe, numero, preferee, ct);
                 if (cle is null && parCommande && essai == 0)
                 {
                     // Toutes les clés du n° de la commande sont prises : compteur (comme NEG515 l. 2804-2827)
                     (numero, cleGetDossier) = await GetDossierAsync(cnx, tx, b, societe, d, ct);
                     preferee = Preferee(numero, cleGetDossier);
-                    cle = await CleLibreAsync(cnx, tx, b, societe, numero, preferee, ct);
+                    cle = await NumerotationDossiersDb2.CleLibreAsync(cnx, tx, b, societe, numero, preferee, ct);
                 }
                 if (cle is null) throw new RegleMetierException($"Toutes les clés du dossier n° {numero} sont déjà utilisées.");
                 var colonnes = ColonnesEntete(d, profil);
@@ -258,35 +254,9 @@ internal sealed class DemandesOfDb2(IConfiguration config)
         }
     }
 
-    // Clé libre pour ce n° dans les dossiers ouverts et à ouvrir : celle de GETDOSSIER si elle est libre, sinon le premier
-    // chiffre libre
-    private static async Task<string?> CleLibreAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero,
-        string? preferee, CancellationToken ct)
-    {
-        var prises = new HashSet<string>();
-        await using (var rd = await Lire(cnx, tx, $"""
-            SELECT CCDCLE FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ?
-            UNION SELECT CCDCLE FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ?
-            """, ct, societe, numero, societe, numero))
-            while (await rd.ReadAsync(ct)) prises.Add(rd.Texte(0));
-        return Noyau.Compteurs.NumerosDossier.PremiereCleLibre(prises, preferee);
-    }
-
-    // GETDOSSIER 'D' (compteur de l'enseigne ou de la catégorie) : « nnnnn c » ; -1 = échec (catégorie ou enseigne inconnue).
-    // Comme pour la création des commandes, la fonction est appelée dans la bibliothèque des données (NP11F) ; le compteur
-    // est mis à jour hors transaction (un n° peut se perdre si l'écriture échoue ensuite, comme dans le RPG).
-    private static async Task<(int Numero, string? Cle)> GetDossierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe,
-        DemandeOf d, CancellationToken ct)
-    {
-        await using var rd = await Lire(cnx, tx, $"""
-            VALUES {b}.GETDOSSIER(CAST(? AS NUMERIC(4, 0)), CAST(? AS CHAR(1)), CAST(? AS CHAR(2)), CAST(? AS NUMERIC(6, 0)),
-                                  CAST(? AS NUMERIC(7, 0)), 'D')
-            """, ct, societe, d.Enseigne == "" ? " " : d.Enseigne, d.Categorie == "" ? "  " : d.Categorie, d.CompteGeneral, d.CompteClient);
-        var retour = await rd.ReadAsync(ct) ? Convert.ToString(rd.GetValue(0)) : null;
-        var (numero, cle) = Noyau.Compteurs.NumerosDossier.Decouper(retour)
-            ?? throw new RegleMetierException("Aucun n° de dossier n'a pu être attribué (compteur de l'enseigne ou de la catégorie).");
-        return (numero, cle);
-    }
+    private static Task<(int Numero, string? Cle)> GetDossierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, DemandeOf d,
+        CancellationToken ct) =>
+        NumerotationDossiersDb2.GetDossierAsync(cnx, tx, b, societe, d.Enseigne, d.Categorie, d.CompteGeneral, d.CompteClient, ct);
 
     // Compteur des modèles NK (AA00082, argument blanc), verrouillé jusqu'à la fin de la transaction
     private static Task<int> NouveauModeleAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct) =>
