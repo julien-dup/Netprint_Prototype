@@ -109,6 +109,9 @@ public sealed class ElementSaisi
     public string CouleursVerso1 { get; set; } = "";
     public string CouleursVerso2 { get; set; } = "";
 
+    // Poids détaillé (DOS52009), calculé à la lecture d'un élément enregistré
+    public RecalculElements.DetailPoids? Poids { get; set; }
+
     // Zones de la dernière imposition faite par le bouton (l'enregistrement ne la refait pas si elles n'ont pas changé)
     public string? Impose { get; set; }
 
@@ -240,6 +243,7 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
     internal static ElementSaisi Appliquer(ElementSaisi saisi, ResultatImpositionElement r)
     {
         var e = saisi.Copier();
+        e.Poids = null;   // celui du dernier enregistrement ne vaut plus
         var z = r.Zones;
         static int? N(decimal v) => v == 0 ? null : (int)Math.Truncate(v);
         static decimal? D(decimal v) => v == 0 ? null : v;

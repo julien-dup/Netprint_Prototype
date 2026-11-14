@@ -97,6 +97,21 @@ public sealed class ElementsDossierTests
         Assert.Equal(["0:FondPerdu", "0:Depassant", "0:TypeBascule"],
             Zones(new ElementSaisi { Sorte = "CB", FondPerdu = "X", Depassant = "Z", TypeBascule = "3" }));
 
+    // Poids détaillé (DOS52009) : 10 000 ex. sur 4 poses, gâche 10 %, gâche fixe 100 tours, feuille 1000 × 700 mm à 100 g/m²,
+    // tolérance 5 %
+    [Fact]
+    public void Poids_detaille_comme_DOS52009()
+    {
+        var p = RecalculElements.Poids(new RecalculElements.Element(0, 1, 4, 0, 100, 0, 700, "UN", "F", 1000, 700, 100, 0),
+            new RecalculElements.Dossier(10_000, 1, "", "M", 10, false, Tolerance: 5));
+        Assert.Equal(0.07m, p.PoidsFeuille);
+        Assert.Equal((2500m, 175m, 1750m), (p.Utile.Tours, p.Utile.Poids, p.Utile.Metres));
+        Assert.Equal((100m, 7m, 70m), (p.GacheFixe.Tours, p.GacheFixe.Poids, p.GacheFixe.Metres));
+        Assert.Equal((250m, 17.5m, 175m), (p.GacheVariable.Tours, p.GacheVariable.Poids, p.GacheVariable.Metres));
+        Assert.Equal((2850m, 199.5m, 1995m, 1995m), (p.Total.Tours, p.Total.Poids, p.Total.Metres, p.Total.MetresCarres));
+        Assert.Equal(2987.5m, p.TotalTolere!.Tours);
+    }
+
     [Fact]
     public void Empreinte_change_avec_un_element() =>
         Assert.NotEqual(ElementsDossierService.Empreinte([new ElementSaisi { Ligne = 1, Poses = 4 }]),
@@ -137,6 +152,7 @@ public sealed class ElementsDossierTests
         var lus = await donnees.LireAsync(29, 26160, "A", null, default);
         Assert.NotNull(lus);
         Assert.Equal("2", lus.ControleOutil);
+        Assert.All(lus.Elements, x => Assert.True(x.Poids is { Total.Tours: >= 0 }));   // poids détaillé calculé à la lecture
         var e = lus.Elements[0].Copier();
         e.Outil = 999_999;
         Assert.Equal(0, (await donnees.VerifierAsync(29, [e], lus.ControleOutil, default))[0].Outil);

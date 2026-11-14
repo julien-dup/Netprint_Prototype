@@ -179,6 +179,28 @@
                             <span class="discret">Calculé : @e.Tours.ToString("N0") tours, @e.Metres.ToString("N0") m, @e.QuantitePapier.ToString("N3") @e.Unite</span>
                         }
                     </div>
+                    @if (e.Poids is { } p)
+                    {
+                        <details class="poids-element">
+                            <summary>⚖ Poids et métrage (au dernier enregistrement) : @p.Total.Poids.ToString("N1") kg</summary>
+                            <table class="grille">
+                                <thead><tr><th></th><th class="nombre">Tours</th><th class="nombre">Poids (kg)</th><th class="nombre">Mètres</th><th class="nombre">m²</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (libelle, l) in new[] { ("Utile", p.Utile), ("Gâche fixe", p.GacheFixe), ("Gâche variable", p.GacheVariable), ("Total", p.Total) })
+                                    {
+                                        <tr><td>@libelle</td><td class="nombre">@l.Tours.ToString("N0")</td><td class="nombre">@l.Poids.ToString("N1")</td>
+                                            <td class="nombre">@l.Metres.ToString("N0")</td><td class="nombre">@l.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                    @if (p.TotalTolere is { } t)
+                                    {
+                                        <tr><td>Total avec la tolérance (@p.Tolerance.ToString("0.##") %)</td><td class="nombre">@t.Tours.ToString("N0")</td>
+                                            <td class="nombre">@t.Poids.ToString("N1")</td><td class="nombre">@t.Metres.ToString("N0")</td><td class="nombre">@t.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <span class="discret">Poids d'une feuille : @((p.PoidsFeuille * 1000).ToString("N2")) g</span>
+                        </details>
+                    }
                 </div>
             </fieldset>
         }

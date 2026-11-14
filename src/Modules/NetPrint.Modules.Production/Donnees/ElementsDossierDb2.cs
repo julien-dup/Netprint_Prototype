@@ -55,7 +55,13 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
                 (long)rd.Nombre(2), rd.Texte(3), rd.Texte(4) != "", false, [], "",
                 new ProduitImpose(rd.Texte(5), rd.Texte(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9)), rd.Texte(10));
         }
-        return lus with { Elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct) };
+        var elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct);
+        if (await RecalculElementsDb2.DossierAsync(cnx, null, b, societe, numero, cle, ct) is { } dossier)
+            foreach (var e in elements)
+                e.Poids = RecalculElements.Poids(new RecalculElements.Element(e.QuantiteElement ?? 0, e.Idem ?? 0, e.Poses ?? 0, e.GacheVariable ?? 0,
+                    e.GacheFixe ?? 0, e.NbFeuilles ?? 0, e.HauteurTirage ?? 0, e.Unite, e.FeuilleOuBobine, e.LargeurPapier ?? 0, e.HauteurPapier ?? 0,
+                    e.Grammage ?? 0, e.QuantitePapier), dossier);
+        return lus with { Elements = elements };
     }
 
     private static async Task<List<ElementSaisi>> ElementsAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero, string cle,
