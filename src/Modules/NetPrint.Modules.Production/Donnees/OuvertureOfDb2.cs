@@ -10,7 +10,7 @@ namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
 // Ouverture d'un OF demandé (DOS500, création depuis un dossier temporaire, origine L ; lots P2b et P2c), source : un devis
-// client ou le dossier précédent (RecopieDossierDb2). Tout en une transaction, audit compris (le RPG n'en avait pas) : les
+// client, le dossier précédent (RecopieDossierDb2) ou la fiche produit (RecopieFicheProduitDb2). Tout en une transaction, audit compris (le RPG n'en avait pas) : les
 // tables du détail et EVE200 doivent être journalisées (script db/db2/20261114-1200, sinon SQL7008, signalé clairement). Ordre :
 //   1. en-tête AB001 recopié de la demande AB001T (même n° et même clé), type 2, BAT / maquette / BAT machine à N ;
 //      depuis le dossier précédent : formats, façonnage, livraison, facturation, machines… de ce dossier, sans devis, BAT
@@ -90,6 +90,15 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             SELECT RDOSS, CCDCLE FROM {Bib}.AB001 WHERE RSOC = ? AND CCMODL = ? ORDER BY RDOSS DESC, CCDCLE DESC FETCH FIRST 1 ROW ONLY
             """, ct, societe, modele);
         return await rd.ReadAsync(ct) ? new DossierPrecedentSource(rd.Entier(0), rd.Texte(1)) : null;
+    }
+
+    // La fiche produit existe-t-elle ?
+    public async Task<bool> FicheExisteAsync(int societe, int fiche, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Db2Production.Lire(cnx, null, $"SELECT 1 FROM {Bib}.MOD010 WHERE RSOC = ? AND RMODEL = ? FETCH FIRST 1 ROW ONLY", ct,
+            societe, fiche);
+        return await rd.ReadAsync(ct);
     }
 
     // Le devis client existe-t-il ?
@@ -196,6 +205,16 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                 new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, ct);
             await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
         }
+        else if (source is FicheProduitSource fiche)
+        {
+            await EnteteDeLaFicheAsync(fiche);
+            string categorieFiche;
+            await using (var rd = await Lire($"SELECT CCAT FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", societe, numero, cle))
+                categorieFiche = await rd.ReadAsync(ct) ? rd.Texte(0) : categorie;
+            await RecopieFicheProduitDb2.RecopierAsync(cnx, tx, b, societe, fiche.Fiche, numero, cle, categorieFiche,
+                fiche.Devis is { } dv ? (dv.Numero, dv.Version, dv.Hypothese) : null, ct);
+            await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
+        }
         else throw new RegleMetierException("Source du détail technique non prévue.");
 
         // 3. Articles à fabriquer et stock en commande
@@ -263,10 +282,39 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                      FROM {b}.AB001 p WHERE p.RSOC = a.RSOC AND p.RDOSS = ? AND p.CCDCLE = ?)
                 WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
                 """, bag ? "O" : "N", bag ? "C" : " ", profil.ToUpperInvariant(), compteur, p.Numero, p.Cle, p.Numero, p.Cle, societe, numero, cle);
+            await ZonesDuClientAsync();
+        }
 
-            // Zones du client (DOS500 au contrôle du client) : représentant et commission, fabricant ; revendeur et transport s'ils sont vides.
-            // ÉCART : le représentant de la demande est gardé (celui du client seulement s'il manque), ce qui respecte le représentant
-            // imposé de l'utilisateur ; DOS500 le remettait à 0 puis reprenait celui du client.
+        // Depuis la fiche produit : catégorie, désignation, formats, couleurs, sens de la fiche ; emballage de ses constantes ; le
+        // reste à zéro ou à blanc (DOS500 l. 4305-4357) ; devis éventuel (gâches des éléments) passé en commande
+        async Task EnteteDeLaFicheAsync(FicheProduitSource f)
+        {
+            // Gâche du dossier à 0 comme DOS500 (l. 4325) : celle du devis éventuel est portée par chaque élément (F3GACV)
+            var modifies = await Executer($"""
+                UPDATE {b}.AB001 a SET
+                    CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
+                    CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
+                    CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCDOSP = 0, CCCLEP = ' ', CCMODL = ?,
+                    CCNCAR = 0, CCGACT = 0, CCEXPL = '0', CCTXCO = 0, CCNOMH = ' ', CCTXHO = 0, CCMTHO = 0, CCECAL = ' ', CCPORT = ' ', CCNBLV = 0,
+                    CCLFAC = ' ', CCNBFR = 0, CCFACT = ' ', CGENF = 0, CCLIF = 0, CCRCVD = ' ', CCINDC = ' ', CCMACP = ' ', CCMACS = ' ', CCRFIM = ' ',
+                    CCTYPV = ' ', CCEMBP = COALESCE((SELECT k.M7EMBP FROM {b}.MOD070 k WHERE k.RSOC = a.RSOC AND k.RMODEL = ?), 0),
+                    (CCAT, CCSCAT, CCDES1, CCDES2, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNEXL, CCOPT3) =
+                    (SELECT m.MCAT, m.MSCAT, m.MDES1, m.MDES2, m.MLRFF, m.MHAFF, m.M3CFF, m.MLRFA, m.MHAFA, m.MCODHT, m.MNCAH, m.MNEXL, m.MSENS
+                     FROM {b}.MOD010 m WHERE m.RSOC = a.RSOC AND m.RMODEL = ? ORDER BY m.RINDIC FETCH FIRST 1 ROW ONLY)
+                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ? AND EXISTS (SELECT 1 FROM {b}.MOD010 x WHERE x.RSOC = a.RSOC AND x.RMODEL = ?)
+                """, bag ? "O" : "N", bag ? "C" : " ", f.Devis?.Numero ?? 0, f.Devis?.Version ?? 0, f.Devis?.Hypothese ?? 0, profil.ToUpperInvariant(),
+                compteur, f.Fiche, f.Fiche, f.Fiche, societe, numero, cle, f.Fiche);
+            if (modifies == 0) throw new RegleMetierException($"La {f.Libelle} n'existe plus.");
+            if (f.Devis is { } d)
+                await RecopieDevisDb2.PasserEnCommandeAsync(cnx, tx, b, societe, new RecopieDevisDb2.Devis(d.Numero, d.Version, d.Hypothese), ct);
+            await ZonesDuClientAsync();
+        }
+
+        // Zones du client (DOS500 au contrôle du client) : représentant et commission, fabricant ; revendeur et transport s'ils sont vides.
+        // ÉCART : le représentant de la demande est gardé (celui du client seulement s'il manque), ce qui respecte le représentant
+        // imposé de l'utilisateur ; DOS500 le remettait à 0 puis reprenait celui du client.
+        async Task ZonesDuClientAsync()
+        {
             var client =$"FROM {b}.AA0003 c WHERE c.RSOC = a.RSOC AND c.RGEN = a.RGEN AND c.RCLI = a.RCLI";
             string Client(string colonne) => $"(SELECT c.{colonne} {client})";
             await Executer($"""

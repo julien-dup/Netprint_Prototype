@@ -9,8 +9,8 @@ namespace NetPrint.Modules.Production.Services;
 // =====================================================================
 // Ouverture des OF demandés (lots P2b, P2c) : les demandes d'OF du lancement en fabrication (AB001T, NEG515) deviennent des
 // dossiers de fabrication (AB001) avec leur détail technique, comme DOS500 en création depuis un dossier temporaire (origine L,
-// fenêtre DOS50004). Une seule source : le devis client (P2b), le dossier précédent ou le dernier dossier d'un modèle (P2c,
-// AB001L3 : n° le plus grand) ; la fiche produit (MOD010) reste à faire.
+// fenêtre DOS50004). Une seule source : le devis client (P2b), le dossier précédent, le dernier dossier d'un modèle (AB001L3 :
+// n° le plus grand) ou la fiche produit (MOD010), avec un devis éventuel pour les gâches (P2c).
 // ÉCART : l'ouverture se fait en un geste ; l'en-tête se retouche ensuite (écran P2a), au lieu d'être saisi avant la validation.
 // Droits : création de DOS500C (AOPT02).
 // =====================================================================
@@ -40,6 +40,12 @@ public sealed record DevisSource(int Numero, int Version, int Hypothese) : Sourc
 public sealed record DossierPrecedentSource(int Numero, string Cle) : SourceOf
 {
     public override string Libelle => $"dossier {Numero:00000}/{Cle}";
+}
+
+// Fiche produit (MOD010) ; un devis peut l'accompagner pour les gâches des éléments (DOS50004 : fiche et devis ensemble admis)
+public sealed record FicheProduitSource(int Fiche, DevisSource? Devis = null) : SourceOf
+{
+    public override string Libelle => Devis is null ? $"fiche produit {Fiche}" : $"fiche produit {Fiche} (gâches du {Devis.Libelle})";
 }
 
 public sealed record ModeleSource(int Modele) : SourceOf
@@ -89,6 +95,17 @@ internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, SaisieEnteteDos
                 source = p = p with { Cle = NormaliserCle(p.Cle) };
                 if (p.Numero == numero && p.Cle == cle) throw new RegleMetierException("Le dossier précédent ne peut pas être l'OF lui-même.");
                 if (!await donnees.DossierExisteAsync(u.Societe, p, ct)) throw new RegleMetierException($"Le {p.Libelle} n'existe pas.");
+                break;
+            case FicheProduitSource f:
+                if (f.Fiche <= 0) throw new RegleMetierException("Indiquez la fiche produit dont l'OF reprend le détail technique.");
+                if (!await donnees.FicheExisteAsync(u.Societe, f.Fiche, ct)) throw new RegleMetierException($"La {f.Libelle} n'existe pas.");
+                if (f.Devis is { } dv)
+                {
+                    if (dv.Numero <= 0) throw new RegleMetierException("Le n° du devis des gâches est incorrect.");
+                    if (dv.Version is < 0 or > 9 || dv.Hypothese is < 0 or > 9)
+                        throw new RegleMetierException("La version et l'hypothèse du devis vont de 0 à 9.");
+                    if (!await donnees.DevisExisteAsync(u.Societe, dv, ct)) throw new RegleMetierException($"Le {dv.Libelle} n'existe pas.");
+                }
                 break;
             case ModeleSource m:
                 if (m.Modele <= 0) throw new RegleMetierException("Indiquez le modèle dont l'OF reprend le dernier dossier.");

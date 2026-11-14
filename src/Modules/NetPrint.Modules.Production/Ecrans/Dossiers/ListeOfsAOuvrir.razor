@@ -1,7 +1,8 @@
 @page "/production/ofs-a-ouvrir"
 @* =====================================================================
    OF à ouvrir — demandes d'OF du lancement en fabrication (AB001T), ouvertes en dossiers de fabrication avec le détail technique
-   d'une source au choix, comme la fenêtre DOS50004 : devis (lot P2b), dossier précédent ou dernier dossier du modèle (lot P2c).
+   d'une source au choix, comme la fenêtre DOS50004 : devis (lot P2b), dossier précédent, dernier dossier du modèle ou fiche
+   produit avec un devis facultatif pour les gâches (lot P2c).
    Source proposée : le devis de la demande, sinon son dossier précédent, sinon son modèle. La liste se charge à la demande
    (charte), ou directement pour un n° (?numero=).
    ===================================================================== *@
@@ -56,6 +57,7 @@
                                         <option value="@TypeSource.Devis">du devis</option>
                                         <option value="@TypeSource.Precedent">du dossier précédent</option>
                                         <option value="@TypeSource.Modele">du dernier dossier du modèle</option>
+                                        <option value="@TypeSource.Fiche">de la fiche produit</option>
                                     </select>
                                     @switch (source.Type)
                                     {
@@ -67,6 +69,12 @@
                                         case TypeSource.Precedent:
                                             <input type="number" class="num6" title="N° du dossier précédent" @bind="source.Dossier" />
                                             <input class="num2" maxlength="1" title="Clé du dossier précédent" @bind="source.Cle" />
+                                            break;
+                                        case TypeSource.Fiche:
+                                            <input type="number" class="num6" title="N° de fiche produit" @bind="source.Fiche" />
+                                            <input type="number" class="num6" title="Devis pour les gâches (facultatif)" placeholder="devis" @bind="source.Numero" />
+                                            <input type="number" class="num2" title="Version" @bind="source.Version" />
+                                            <input type="number" class="num2" title="Hypothèse" @bind="source.Hypothese" />
                                             break;
                                         default:
                                             <input type="number" class="num6" title="N° de modèle" @bind="source.Modele" />
@@ -90,7 +98,7 @@
     private readonly Dictionary<string, SourceSaisie> sourcesSaisies = [];
     private bool chargement, enCours, peutOuvrir = true;
 
-    private enum TypeSource { Devis, Precedent, Modele }
+    private enum TypeSource { Devis, Precedent, Modele, Fiche }
 
     private sealed class SourceSaisie
     {
@@ -101,6 +109,7 @@
         public int? Dossier { get; set; }
         public string? Cle { get; set; }
         public int? Modele { get; set; }
+        public int? Fiche { get; set; }
     }
 
     private int? numeroCharge;
@@ -139,6 +148,7 @@
                 Type = d.Devis is not null ? TypeSource.Devis : d.Precedent is not null ? TypeSource.Precedent : TypeSource.Modele,
                 Numero = d.Devis?.Numero, Version = d.Devis?.Version ?? 0, Hypothese = d.Devis?.Hypothese ?? 1,
                 Dossier = d.Precedent?.Numero, Cle = d.Precedent?.Cle, Modele = d.Modele > 0 ? d.Modele : null,
+                Fiche = d.Modele > 0 ? d.Modele : null,
             };
         return s;
     }
@@ -151,6 +161,11 @@
         TypeSource.Devis => (new DevisSource(s.Numero!.Value, s.Version!.Value, s.Hypothese!.Value), null),
         TypeSource.Precedent when s.Dossier is not > 0 => (null, "Indiquez le dossier précédent dont l'OF reprend le détail technique."),
         TypeSource.Precedent => (new DossierPrecedentSource(s.Dossier!.Value, s.Cle ?? ""), null),
+        TypeSource.Fiche when s.Fiche is not > 0 => (null, "Indiquez la fiche produit dont l'OF reprend le détail technique."),
+        TypeSource.Fiche when s.Numero is > 0 && (s.Version is not (>= 0 and <= 9) || s.Hypothese is not (>= 0 and <= 9)) =>
+            (null, "La version et l'hypothèse du devis vont de 0 à 9."),
+        TypeSource.Fiche => (new FicheProduitSource(s.Fiche!.Value,
+            s.Numero is > 0 ? new DevisSource(s.Numero.Value, s.Version!.Value, s.Hypothese!.Value) : null), null),
         _ when s.Modele is not > 0 => (null, "Indiquez le modèle dont l'OF reprend le dernier dossier."),
         _ => (new ModeleSource(s.Modele!.Value), null),
     };
