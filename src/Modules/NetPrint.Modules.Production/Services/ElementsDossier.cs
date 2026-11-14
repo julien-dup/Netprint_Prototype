@@ -21,9 +21,16 @@ namespace NetPrint.Modules.Production.Services;
 //     le dernier enregistrement : format de tirage et contraintes de la machine, format ouvert (type de pli), poses, papier le
 //     plus adéquat de la sorte si le code papier est vide, refente. Faite à l'enregistrement (refus par élément) et à la demande
 //     (bouton « Calculer l'imposition »).
+//   - Outils (lot P3c, AB003C) : outil de l'élément contrôlé selon le type de produit (AA0002.TPOPT1, 10e car.) : « 1 » outil
+//     de FOU001P (9059) utilisable sur la machine si l'outil a des machines (FOU005P, 9060), « 2 » forme de découpe de FDD010
+//     (999999 : sans forme) ; outils supplémentaires 1 et 2 toujours contrôlés dans FOU001P / FOU005P (SPINFS). Libellés des
+//     couleurs recto (2 × 40) et verso (2 × 20) d'AB0031 (les codes couleur 'CO' ne sont utilisés par aucune société).
+//     Bandes caroll, frais fixes multipliés et verso identique au recto : jamais renseignés, non repris. Seuls les outils
+//     nouveaux ou modifiés (ou dont la machine a changé) sont contrôlés : un outil ancien devenu incohérent ne bloque pas
+//     l'enregistrement d'un autre élément.
 //   - ÉCART : les n° d'élément gardés ne changent plus (DOS520 supprimait tout et renumérotait, ce qui cassait les liens des
-//     autres programmes vers un n° d'élément) ; un nouvel élément prend le n° suivant le plus grand restant. Coloris
-//     d'impression, informations complémentaires, outils (P3c) et stock (P6) viendront ensuite.
+//     autres programmes vers un n° d'élément) ; un nouvel élément prend le n° suivant le plus grand restant. Poids détaillé
+//     (DOS52009), machines possibles et plan d'imposition (P3d) et stock (P6) viendront ensuite.
 // =====================================================================
 public interface IElementsDossier
 {
@@ -39,7 +46,7 @@ public interface IElementsDossier
 
 public sealed record ElementsDossierLus(
     int Numero, string Cle, TypeDossier Type, string Designation, long Quantite, string MachinePrincipale, bool Solde, bool Modifiable,
-    IReadOnlyList<ElementSaisi> Elements, string Empreinte, ProduitImpose? Produit = null);
+    IReadOnlyList<ElementSaisi> Elements, string Empreinte, ProduitImpose? Produit = null, string ControleOutil = "");
 
 public sealed record ImpositionCalculee(ElementSaisi Element, string? Erreur, bool Refaite);
 
@@ -93,6 +100,15 @@ public sealed class ElementSaisi
     public int? BordFeuille { get; set; }
     public int? PrisePince { get; set; }
     public int? FinPression { get; set; }
+    // Outils (AB003C) et libellés des couleurs d'impression (AB0031), lot P3c
+    public int? Outil { get; set; }
+    public int? OutilSupplementaire1 { get; set; }
+    public int? OutilSupplementaire2 { get; set; }
+    public string CouleursRecto1 { get; set; } = "";
+    public string CouleursRecto2 { get; set; } = "";
+    public string CouleursVerso1 { get; set; } = "";
+    public string CouleursVerso2 { get; set; } = "";
+
     // Zones de la dernière imposition faite par le bouton (l'enregistrement ne la refait pas si elles n'ont pas changé)
     public string? Impose { get; set; }
 
@@ -117,7 +133,9 @@ public sealed class SaisieElementsInvalideException(IReadOnlyList<ErreurElement>
 }
 
 // Existence des références d'un élément (une lecture par code renseigné)
-internal sealed record ReferencesElement(bool SorteExiste, bool SousSorteExiste, bool PapierExiste, bool ColorisExiste, bool MachineExiste);
+// Outils : 0 correct, 9059 inconnu, 9060 non utilisable sur la machine de l'élément
+internal sealed record ReferencesElement(bool SorteExiste, bool SousSorteExiste, bool PapierExiste, bool ColorisExiste, bool MachineExiste,
+    int Outil = 0, int OutilSupplementaire1 = 0, int OutilSupplementaire2 = 0);
 
 internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur,
     IImpositionElements imposition) : IElementsDossier
@@ -141,14 +159,14 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
             throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         if (elements.Count > MaximumElements) throw new RegleMetierException($"Un dossier a au plus {MaximumElements} éléments.");
         var saisis = elements.Select(Normaliser).ToList();
-        var refs = await donnees.VerifierAsync(u.Societe, saisis, ct);
+        var representant = await tiers.RepresentantImposeAsync(ct);
+        var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct)
+                  ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+        var refs = OutilsInchanges(saisis, await donnees.VerifierAsync(u.Societe, saisis, lus.ControleOutil, ct), lus.Elements);
         var erreurs = Controler(saisis, refs);
         if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
 
         // Imposition des éléments nouveaux ou modifiés (sauf ceux déjà imposés par le bouton, sans changement depuis)
-        var representant = await tiers.RepresentantImposeAsync(ct);
-        var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct)
-                  ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
         for (var i = 0; i < saisis.Count; i++)
         {
             if (saisis[i].Impose is { } fait && fait == Signature(saisis[i])) continue;
@@ -166,7 +184,8 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct)
                   ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
         var e = Normaliser(element);
-        var erreurs = Controler([e], await donnees.VerifierAsync(u.Societe, [e], ct));
+        // Les outils ne servent pas à l'imposition : leurs erreurs attendront l'enregistrement
+        var erreurs = Controler([e], await donnees.VerifierAsync(u.Societe, [e], lus.ControleOutil, ct)).Where(x => !x.Zone.StartsWith("Outil")).ToList();
         if (erreurs.Count > 0) return new ImpositionCalculee(e, string.Join(" ", erreurs.Select(x => x.Message)), false);
         var r = await ImposerAsync(lus, e, true, ct);
         if (r.Erreur is null) r.Element.Impose = Signature(r.Element);
@@ -181,6 +200,23 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var avant = e.Ligne > 0 ? lus.Elements.FirstOrDefault(x => x.Ligne == e.Ligne) : null;
         var r = await imposition.ImposerAsync(lus.Produit, Zones(e), avant is null || forcee ? null : Zones(Normaliser(avant)), ct);
         return new ImpositionCalculee(Normaliser(Appliquer(e, r)), r.Erreur, r.Refaite);
+    }
+
+    // Outil inchangé sur un élément enregistré dont la machine n'a pas changé : pas de contrôle (accepté par le passé)
+    internal static IReadOnlyList<ReferencesElement> OutilsInchanges(IReadOnlyList<ElementSaisi> saisis, IReadOnlyList<ReferencesElement> refs,
+        IReadOnlyList<ElementSaisi> enregistres)
+    {
+        var lus = enregistres.ToDictionary(x => x.Ligne);
+        return [.. saisis.Select((e, i) =>
+        {
+            if (e.Ligne == 0 || !lus.TryGetValue(e.Ligne, out var a) || Normaliser(a).Machine != e.Machine) return refs[i];
+            return refs[i] with
+            {
+                Outil = (a.Outil ?? 0) == (e.Outil ?? 0) ? 0 : refs[i].Outil,
+                OutilSupplementaire1 = (a.OutilSupplementaire1 ?? 0) == (e.OutilSupplementaire1 ?? 0) ? 0 : refs[i].OutilSupplementaire1,
+                OutilSupplementaire2 = (a.OutilSupplementaire2 ?? 0) == (e.OutilSupplementaire2 ?? 0) ? 0 : refs[i].OutilSupplementaire2,
+            };
+        })];
     }
 
     // Zones lues par l'imposition, telles que l'écran les montre
@@ -232,7 +268,8 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         e.LargeurOuvert, e.HauteurOuvert, e.LargeurTirage, e.HauteurTirage, e.LargeurPapier, e.HauteurPapier, e.Machine, e.Poses, e.Idem, e.Pages,
         e.Pli, e.CouleursRecto, e.CouleursVerso, e.GacheVariable, e.GacheFixe, e.NbFeuilles, e.QuantiteElement, e.Plaques, e.Bck, e.Cote3Fini,
         e.CouleursBascule, e.PlaquesDifferentes, e.CouleursDifferentes, e.FondPerdu, e.TailleFondPerdu, e.Depassant, e.TailleDepassant,
-        e.PosesLargeur, e.PosesHauteur, e.TypeBascule, e.SensPoses, e.BordFeuille, e.PrisePince, e.FinPression)));
+        e.PosesLargeur, e.PosesHauteur, e.TypeBascule, e.SensPoses, e.BordFeuille, e.PrisePince, e.FinPression, e.Outil, e.OutilSupplementaire1,
+        e.OutilSupplementaire2, e.CouleursRecto1, e.CouleursRecto2, e.CouleursVerso1, e.CouleursVerso2)));
 
     // Codes en majuscules, textes coupés à la longueur des zones AB003 ; idem et pages au moins 1 (valeurs par défaut de DOS520)
     internal static ElementSaisi Normaliser(ElementSaisi saisi)
@@ -247,6 +284,13 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         e.Provenance = Code(e.Provenance, 1);
         e.Machine = Code(e.Machine, 3);
         e.Pli = Code(e.Pli, 6);
+        if (e.Outil == 0) e.Outil = null;
+        if (e.OutilSupplementaire1 == 0) e.OutilSupplementaire1 = null;
+        if (e.OutilSupplementaire2 == 0) e.OutilSupplementaire2 = null;
+        e.CouleursRecto1 = Coupe((e.CouleursRecto1 ?? "").Trim(), 40);
+        e.CouleursRecto2 = Coupe((e.CouleursRecto2 ?? "").Trim(), 40);
+        e.CouleursVerso1 = Coupe((e.CouleursVerso1 ?? "").Trim(), 20);
+        e.CouleursVerso2 = Coupe((e.CouleursVerso2 ?? "").Trim(), 20);
         e.Bck = Code(e.Bck, 1);
         e.FondPerdu = Code(e.FondPerdu, 1) is "" ? "N" : Code(e.FondPerdu, 1);   // DOS520 exige O ou N (1727)
         e.Depassant = Code(e.Depassant, 1);
@@ -304,6 +348,12 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
             foreach (var (zone, valeur) in new[] { (nameof(e.PosesLargeur), e.PosesLargeur), (nameof(e.PosesHauteur), e.PosesHauteur),
                          (nameof(e.BordFeuille), e.BordFeuille), (nameof(e.PrisePince), e.PrisePince), (nameof(e.FinPression), e.FinPression) })
                 if (valeur is < 0 or > 99) Erreur(zone, "Valeur de 0 à 99.");
+            foreach (var (zone, valeur, code) in new[] { (nameof(e.Outil), e.Outil, r.Outil),
+                         (nameof(e.OutilSupplementaire1), e.OutilSupplementaire1, r.OutilSupplementaire1),
+                         (nameof(e.OutilSupplementaire2), e.OutilSupplementaire2, r.OutilSupplementaire2) })
+                if (valeur is < 0 or > 999_999) Erreur(zone, "N° d'outil de 0 à 999 999.");
+                else if (code == 9059) Erreur(zone, "Outil ou forme de découpe inconnu (9059).");
+                else if (code == 9060) Erreur(zone, "Outil non utilisable sur la machine de l'élément (9060).");
             if (e.HauteurPapier is > 0 && e.LargeurPapier is not > 0)
                 Erreur(nameof(e.LargeurPapier), "Format papier : indiquez la laize avec la hauteur.");
         }

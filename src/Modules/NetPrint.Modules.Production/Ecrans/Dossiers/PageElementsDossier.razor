@@ -155,6 +155,20 @@
                         }
                     </div>
                     <div class="@Classe(c, "Imposition")">@Message(c, "Imposition")</div>
+                    <h4>Outils et couleurs d'impression</h4>
+                    <div class="ligne-champs">
+                        <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />@Message(c, nameof(e.Outil))</label>
+                        <label class="champ @Classe(c, nameof(e.OutilSupplementaire1))"><span>Outil supp. 1</span><input type="number" class="num6" title="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />@Message(c, nameof(e.OutilSupplementaire1))</label>
+                        <label class="champ @Classe(c, nameof(e.OutilSupplementaire2))"><span>Outil supp. 2</span><input type="number" class="num6" title="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />@Message(c, nameof(e.OutilSupplementaire2))</label>
+                    </div>
+                    <div class="ligne-champs">
+                        <label class="champ large"><span>Libellé des couleurs recto</span><span class="ligne-champs">
+                            <input maxlength="40" title="Couleurs recto (ligne 1)" @bind="e.CouleursRecto1" />
+                            <input maxlength="40" title="Couleurs recto (ligne 2)" @bind="e.CouleursRecto2" /></span></label>
+                        <label class="champ"><span>Libellé des couleurs verso</span><span class="ligne-champs">
+                            <input maxlength="20" title="Couleurs verso (ligne 1)" @bind="e.CouleursVerso1" />
+                            <input maxlength="20" title="Couleurs verso (ligne 2)" @bind="e.CouleursVerso2" /></span></label>
+                    </div>
                     <h4>Quantités et gâche</h4>
                     <div class="ligne-champs">
                         <label class="champ @Classe(c, nameof(e.QuantiteElement))"><span>Quantité de l'élément</span><input type="number" class="num8" title="Quantité de l'élément (vide : celle du dossier)" placeholder="du dossier" @bind="e.QuantiteElement" />@Message(c, nameof(e.QuantiteElement))</label>

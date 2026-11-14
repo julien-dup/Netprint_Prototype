@@ -71,6 +71,28 @@ public sealed class ElementsDossierTests
     }
 
     [Fact]
+    public void Outils_inconnus_ou_hors_machine_signales()
+    {
+        var e = ElementsDossierService.Normaliser(new ElementSaisi { Sorte = "CB", Outil = 12, OutilSupplementaire1 = 13, OutilSupplementaire2 = -1 });
+        var erreurs = ElementsDossierService.Controler([e], [new ReferencesElement(true, true, true, true, true, 9059, 9060)]);
+        Assert.Equal(["Outil:Outil ou forme de découpe inconnu (9059).", "OutilSupplementaire1:Outil non utilisable sur la machine de l'élément (9060).",
+            "OutilSupplementaire2:N° d'outil de 0 à 999 999."], erreurs.Select(x => $"{x.Zone}:{x.Message}"));
+    }
+
+    [Fact]
+    public void Outil_inchange_non_controle_sauf_si_la_machine_change()
+    {
+        var enregistre = new ElementSaisi { Ligne = 1, Sorte = "CB", Machine = "H01", Outil = 12 };
+        var refus = new ReferencesElement(true, true, true, true, true, 9060);
+        var meme = ElementsDossierService.Normaliser(enregistre.Copier());
+        var autreMachine = ElementsDossierService.Normaliser(enregistre.Copier());
+        autreMachine.Machine = "H02";
+        var nouveau = ElementsDossierService.Normaliser(new ElementSaisi { Sorte = "CB", Machine = "H01", Outil = 12 });
+        var refs = ElementsDossierService.OutilsInchanges([meme, autreMachine, nouveau], [refus, refus, refus], [enregistre]);
+        Assert.Equal([0, 9060, 9060], refs.Select(r => r.Outil));
+    }
+
+    [Fact]
     public void Fond_perdu_et_depassant_controles() =>
         Assert.Equal(["0:FondPerdu", "0:Depassant", "0:TypeBascule"],
             Zones(new ElementSaisi { Sorte = "CB", FondPerdu = "X", Depassant = "Z", TypeBascule = "3" }));
@@ -79,6 +101,48 @@ public sealed class ElementsDossierTests
     public void Empreinte_change_avec_un_element() =>
         Assert.NotEqual(ElementsDossierService.Empreinte([new ElementSaisi { Ligne = 1, Poses = 4 }]),
             ElementsDossierService.Empreinte([new ElementSaisi { Ligne = 1, Poses = 6 }]));
+
+    // Outils (lot P3c) : dernier élément de la société 22 (outils de FOU001P, contrôle « 1 ») avec un outil ; un outil inexistant
+    // est refusé (9059)
+    [FactDb2]
+    public async Task Outil_relu_et_controle_sur_un_dossier_reel()
+    {
+        await using var cnx = BaseDb2.Connexion(BaseDeTest.Configuration);
+        await cnx.OpenAsync();
+        await using var cmd = Db2Production.Commande(cnx, null, """
+            SELECT o.RDOSS, o.F3DCLE FROM NP11F.AB003C o JOIN NP11F.AB001 a ON a.RSOC = o.RSOC AND a.RDOSS = o.RDOSS AND a.CCDCLE = o.F3DCLE
+            JOIN NP11F.FOU001P f ON f.RSOC = o.RSOC AND f.ONOUT = o.F3NOUT
+            WHERE o.RSOC = 22 AND o.F3NOUT > 0 ORDER BY a.CCDATA DESC, a.CCDATM DESC, a.CCDATJ DESC FETCH FIRST 1 ROW ONLY
+            """, []);
+        await using var rd = await cmd.ExecuteReaderAsync();
+        Assert.True(await rd.ReadAsync());
+        var (numero, cle) = (Convert.ToInt32(rd.GetValue(0)), Convert.ToString(rd.GetValue(1))!.Trim());
+
+        var donnees = new ElementsDossierDb2(BaseDeTest.Configuration);
+        var lus = await donnees.LireAsync(22, numero, cle, null, default);
+        Assert.NotNull(lus);
+        Assert.Equal("1", lus.ControleOutil);
+        var avecOutil = lus.Elements.First(e => e.Outil > 0);
+        Assert.Equal(0, (await donnees.VerifierAsync(22, [avecOutil], lus.ControleOutil, default))[0].Outil);
+        var inconnu = avecOutil.Copier();
+        inconnu.Outil = 999_998;
+        Assert.Equal(9059, (await donnees.VerifierAsync(22, [inconnu], lus.ControleOutil, default))[0].Outil);
+    }
+
+    // Société 29 : type de produit 6, contrôle « 2 » (formes de découpe FDD010) ; 999999 = sans forme, accepté
+    [FactDb2]
+    public async Task Forme_de_decoupe_controlee_dans_FDD010()
+    {
+        var donnees = new ElementsDossierDb2(BaseDeTest.Configuration);
+        var lus = await donnees.LireAsync(29, 26160, "A", null, default);
+        Assert.NotNull(lus);
+        Assert.Equal("2", lus.ControleOutil);
+        var e = lus.Elements[0].Copier();
+        e.Outil = 999_999;
+        Assert.Equal(0, (await donnees.VerifierAsync(29, [e], lus.ControleOutil, default))[0].Outil);
+        e.Outil = 999_998;
+        Assert.Equal(9059, (await donnees.VerifierAsync(29, [e], lus.ControleOutil, default))[0].Outil);
+    }
 
     // Dossier complexe 26160/A (société 29, client 411029/1) : élément 1 modifié, un élément ajouté, le dernier supprimé, dans une
     // transaction annulée
@@ -96,6 +160,7 @@ public sealed class ElementsDossierTests
         var saisis = lus.Elements.Take(lus.Elements.Count - 1).Select(e => e.Copier()).ToList();
         saisis[0].Poses = (saisis[0].Poses ?? 1) + 1;
         saisis[0].Designation = "ESSAI P3A";
+        saisis[0].CouleursRecto1 = "NOIR + PANTONE 485";
         saisis.Add(new ElementSaisi { Designation = "AJOUT", Sorte = saisis[0].Sorte, Machine = saisis[0].Machine, Grammage = 90 });
         saisis = [.. saisis.Select(ElementsDossierService.Normaliser)];
 
@@ -117,6 +182,7 @@ public sealed class ElementsDossierTests
             Assert.Equal(0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {dossier} AND F3LIG = {dernier}"));
             Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {dossier} AND F3LIG = {maximum + 1} AND F3DESI = 'AJOUT' AND F3NTR > 0"));
             Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003C WHERE {dossier} AND F3LIG = {maximum + 1}"));
+            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0031 WHERE {dossier} AND F3LIG = {saisis[0].Ligne} AND F3LBR1 = 'NOIR + PANTONE 485'"));
             Assert.Equal(lus.Elements.Count, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {dossier}"));
             Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.DOS040 WHERE RSOC = 29 AND RDOSS = 26160 AND HICLE = 'A' AND HITYPM = 'PA' AND HIINAM = 'ESS'"));
 
