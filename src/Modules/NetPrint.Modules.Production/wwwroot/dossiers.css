@@ -134,3 +134,7 @@ a.pastille-bag { text-decoration: none; }
 .grille-bag td { white-space: nowrap; }
 .grille-bag input[type=date] { width: 9.5em; }
 .grille-bag .obs-bag { width: 16em; }
+
+/* ARC d'un dossier (ARC100, lot P8a) */
+.arc-dossier .confirmation-prix, .arc-dossier .envoi-arc { margin: 0.75rem 0; }
+.arc-dossier .arc-genere button { margin-left: 0.5rem; }

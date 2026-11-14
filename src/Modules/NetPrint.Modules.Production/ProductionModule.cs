@@ -43,6 +43,8 @@ public static class ProductionModule
         services.AddScoped<TexteLibreDossierDb2>();
         services.AddScoped<PropositionTexteLibreDb2>();                           // DOS596 SPCRE (lot P4f)
         services.AddScoped<ITexteLibreDossier, TexteLibreDossierService>();        // DOS596 (lot P4a)
+        services.AddScoped<ArcDossierDb2>();
+        services.AddScoped<IArcDossier, ArcDossierService>();                    // ARC d'une fabrication simple (ARC100, lot P8a)
         services.AddScoped<DonneesFabricationDb2>();
         services.AddScoped<IDonneesFabrication, DonneesFabricationService>();      // DOS570 (lot P4b)
         services.AddScoped<MatieresDossierDb2>();
@@ -120,6 +122,9 @@ public static class ProductionModule
             Pdf(() => e.ArticlesAFabriquerAsync(numero, cle, ct), http));
         api.MapGet("/dossiers/{numero:int}/{cle}/repartition/pdf", (int numero, string cle, HttpContext http, IEditionsDossier e, CancellationToken ct) =>
             Pdf(() => e.RepartitionAsync(numero, cle, ct), http));
+        // ARC d'une fabrication simple (ARC100, lot P8a) : texte enregistré ; ?apercu=true : filigrane « APERÇU »
+        api.MapGet("/dossiers/{numero:int}/{cle}/arc/pdf", (int numero, string cle, bool? apercu, HttpContext http, IArcDossier a, CancellationToken ct) =>
+            Pdf(() => a.EditerAsync(numero, cle, apercu ?? false, ct), http));
         return app;
     }
 }
