@@ -110,3 +110,12 @@
 .pastille-bag { display: inline-block; min-width: 1.8em; text-align: center; font-weight: 700; color: #fff; border-radius: 3px; margin-right: 0.3rem; }
 .pastille-bag.rouge { background: var(--danger); }
 .pastille-bag.vert { background: var(--vert); }
+/* Répartition des articles par planche (DOSREP) */
+.defilement-horizontal { overflow-x: auto; max-width: 100%; }
+.grille-repartition th { text-align: left; white-space: nowrap; }
+.grille-repartition td { white-space: nowrap; }
+.grille-repartition .code3 { width: 3.5em; }
+.grille-repartition .entete-planches tr:last-child td, .grille-repartition .entete-planches tr:last-child th { border-bottom: 2px solid var(--bordure, #ccc); }
+.grille-repartition .article-repartition { display: flex; flex-direction: column; font-weight: normal; }
+.grille-repartition tfoot th, .grille-repartition tfoot td { font-weight: 600; }
+.grille-repartition .poses-vides td { color: var(--danger); }

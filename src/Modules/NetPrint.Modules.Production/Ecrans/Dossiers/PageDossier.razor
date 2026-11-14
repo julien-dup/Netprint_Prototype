@@ -37,6 +37,11 @@
             <button title="Articles fabriqués par l'OF et commandes servies (DOS591)"
                     @onclick='() => Navigation.NavigateTo(UrlsProduction.ArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle))'>🏷 Articles à fabriquer</button>
         }
+        @if (fe.Chapitres.Any(c => c.Code == "DOSREP"))
+        {
+            <button title="Répartition des articles sur les planches (DOSREP)"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.RepartitionDossier(fe.Entete.Numero, fe.Entete.Cle))'>🗂 Répartition</button>
+        }
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>

@@ -65,6 +65,7 @@ public static class UrlsProduction
 
     // Articles à fabriquer d'un OF (DOS591, lot P6b)
     public static string ArticlesAFabriquer(int numero, string cle) => Dossier(numero, cle) + "/articles";
+    public static string RepartitionDossier(int numero, string cle) => Dossier(numero, cle) + "/repartition";
 
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";

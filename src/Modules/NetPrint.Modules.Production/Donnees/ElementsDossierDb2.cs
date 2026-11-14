@@ -276,6 +276,9 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         // Tours, mètres et quantité de papier de tous les éléments
         await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
 
+        // Répartition planche d'un dossier d'un seul élément et d'un seul article stocké (fin de DOS520)
+        await RepartitionAutomatiqueDb2.GenererAsync(cnx, tx, b, societe, numero, cle, ct);
+
         // Historique d'un dossier modifié après le jour de sa saisie (DOS040 « PA »)
         await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, compteGeneral, compteClient, profil, "PA", dateDossier, maintenant, ct);
     }
