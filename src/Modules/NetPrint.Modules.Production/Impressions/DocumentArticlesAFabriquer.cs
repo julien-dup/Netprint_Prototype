@@ -11,7 +11,8 @@ namespace NetPrint.Modules.Production.Impressions;
 // désignation, modification) ; par article : code-barres, désignation, références, conditionnement, matière, box, EAN, description
 // technique, observations BAG, données de fabrication ; par ligne : quantité lancée, commande servie, MAD, case « quantité
 // fabriquée » à remplir à la main, textes et livraisons de la commande, dépôt de destination. Une page par article si la société
-// le demande (DOS005.PDDEVT, 5e caractère).
+// le demande (DOS005.PDDEVT, 5e caractère). Fers à dorer / gaufrer de l'outillage (AFC020) par ligne, modèle (SOP22 = N), LIMITE P1
+// (POPT07 = O).
 // =====================================================================
 internal sealed class DocumentArticlesAFabriquer(ModeleArticlesAFabriquer modele) : IDocument
 {
@@ -57,6 +58,7 @@ internal sealed class DocumentArticlesAFabriquer(ModeleArticlesAFabriquer modele
                 });
                 if (e.Designation2 != "") g.Item().PaddingLeft(58).Text(e.Designation2).Bold();
                 if (e.Modification != "") g.Item().Text($"Avec modification : {e.Modification}").Bold().FontColor(Couleurs.Accent);
+                if (e.Modele != "") g.Item().Text($"Modèle : {e.Modele}");
             });
             r.ConstantItem(150).AlignRight().Column(g =>
             {
@@ -140,11 +142,23 @@ internal sealed class DocumentArticlesAFabriquer(ModeleArticlesAFabriquer modele
                 table.Cell().PaddingTop(3).Text(l.ReferenceCommande);
                 table.Cell().PaddingTop(3).Text(Date(l.MiseADisposition));
                 table.Cell().PaddingTop(3).Height(18).Border(0.6f).BorderColor(Couleurs.Discret);
-                if (l.TextesCommande.Count > 0 || l.Livraisons.Count > 0 || l.Depot != "")
+                if (l.TextesCommande.Count > 0 || l.Livraisons.Count > 0 || l.Depot != "" || l.Fers.Count > 0 || l.LimiteP1 is not null)
                     table.Cell().ColumnSpan(5).PaddingLeft(70).PaddingBottom(2).Column(g =>
                     {
                         foreach (var t in l.TextesCommande) g.Item().Text(t).FontSize(8);
                         if (l.Livraisons.Count > 0) g.Item().PaddingTop(2).Element(x => Livraisons(x, l));
+                        if (l.LimiteP1 is { } limite) g.Item().Text($"LIMITE P1 : {Quantite(limite)}").Bold();
+                        foreach (var (dorer, fers) in new[] { (true, "Fers à dorer"), (false, "Fers à gaufrer") })
+                        {
+                            var liste = l.Fers.Where(f => f.Dorer == dorer).ToList();
+                            for (var i = 0; i < liste.Count; i++)
+                                g.Item().Row(r =>
+                                {
+                                    r.ConstantItem(80).Text(i == 0 ? $"{fers} :" : "").FontColor(Couleurs.Discret);
+                                    r.ConstantItem(80).Text(liste[i].Code).Bold();
+                                    r.RelativeItem().Text(liste[i].Designation);
+                                });
+                        }
                         if (l.Depot != "") g.Item().Text($"Dépôt de destination : {l.Depot}").Bold();
                     });
             }

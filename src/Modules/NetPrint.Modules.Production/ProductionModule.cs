@@ -72,17 +72,20 @@ public static class ProductionModule
     {
         var api = app.MapGroup("/api/production").RequireAuthorization();
 
-        // Réponse PDF commune : règle métier → 404 (403 pour un droit refusé, convention de Ventes), fichier illisible → 502
+        // Réponse PDF commune : droit refusé → 403, règle métier (dossier absent…) → 404, fichier illisible → 502
         static async Task<IResult> Pdf(Func<Task<DocumentGenere>> generer, HttpContext http)
         {
             try
             {
                 return DocumentsPdf.Reponse(http, await generer());
             }
+            catch (AccesRefuseException ex)
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+            }
             catch (RegleMetierException ex)
             {
-                var statut = ex.Message.Contains("autorisé") ? StatusCodes.Status403Forbidden : StatusCodes.Status404NotFound;
-                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: statut);
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

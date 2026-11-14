@@ -12,7 +12,7 @@ namespace NetPrint.Modules.Production.Donnees;
 // cycle BAG AB009, fiche de composition AFC020, livraisons NEG100 (+ A500F, NEG100T), données de fabrication AB0072 / SPF071,
 // sens d'enroulement AA00081 « LS ».
 // Répartition (DOSREPP) : la répartition est lue par RepartitionDossierDb2 ; ici le complément (client, MAD, étude, matières).
-internal sealed record ArticlesEditionLus(EnteteEditionOf Entete, bool UneParPage, NatureEdition? Nature, IReadOnlyList<LigneArticleLue> Lignes,
+internal sealed record ArticlesEditionLus(EnteteEditionOf Entete, bool UneParPage, bool LimiteP1, NatureEdition? Nature, IReadOnlyList<LigneArticleLue> Lignes,
     IReadOnlyDictionary<(string, string), ZonesFabricationLues> DonneesOf, IReadOnlyDictionary<(string, string), ZonesFabricationLues> DonneesArticles,
     IReadOnlyDictionary<string, string> SensEnroulement);
 
@@ -20,7 +20,8 @@ internal sealed record LigneArticleLue(string Article, string Indice, long Quant
     string Depot, string Designation, string ReferenceImprimee, string Norme, int Produit, bool Bag, string TypeEmballage, int EmballagePar, int ParPalette,
     int MatiereUc, string LibelleMatiereUc, string LibelleStructure, string Box, string Ean, string ReferenceCouleur,
     IReadOnlyList<string> DescriptionTechnique, IReadOnlyList<string> ObservationsBagDossier, IReadOnlyList<string> ObservationsBagArticle,
-    string BoxFicheComposition, IReadOnlyList<string> TextesCommande, IReadOnlyList<LivraisonEditee> Livraisons);
+    string BoxFicheComposition, IReadOnlyList<string> TextesCommande, IReadOnlyList<LivraisonEditee> Livraisons, long QuantiteAffectee = 0,
+    IReadOnlyList<FerEdite>? Fers = null);
 
 // DOS020 : libellés NDTX01..24, affichage NDAA01..24 = O, sens d'enroulement NSENSE = O
 internal sealed record NatureEdition(IReadOnlyList<string> Libelles, IReadOnlyList<bool> Affichees, bool SensEnroulement)
@@ -31,7 +32,9 @@ internal sealed record NatureEdition(IReadOnlyList<string> Libelles, IReadOnlyLi
 // AB0072 (F7LB, F7RA, F7SENSE, F7RPSE) ou SPF071 (A7LB, A7RP, A7SENSE, A7RPSE) ; « à reprendre » = indicateur différent de N
 internal sealed record ZonesFabricationLues(IReadOnlyList<string> Valeurs, IReadOnlyList<bool> AReprendre, string Sens, bool SensAReprendre);
 
-internal sealed record ComplementRepartition(EnteteEditionOf Entete, string DesignationEtude, IReadOnlyDictionary<int, string> Matieres);
+// Conditionnement imprimé si DOS005.PIGNOR <> O ; dorure du devis
+internal sealed record ComplementRepartition(EnteteEditionOf Entete, string DesignationEtude, IReadOnlyDictionary<int, string> Matieres,
+    bool AvecConditionnement = false, IReadOnlyList<DorureEditee>? Dorures = null);
 
 internal sealed class EditionsDossierDb2(IConfiguration config)
 {
@@ -49,9 +52,13 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
 
         var entete = await EnteteAsync(lecture, societe, numero, cle, representant);
         if (entete is null) return null;
-        var (e, categorie) = entete.Value;
+        var (e, categorie, _) = entete.Value;
 
-        var uneParPage = (await lecture.Texte($"SELECT PDDEVT FROM {b}.DOS005 WHERE RSOC = ?", societe) ?? "").PadRight(5)[4] == 'O';
+        bool uneParPage = false, limiteP1 = false;
+        await using (var rd = await lecture.Lire($"SELECT PDDEVT, POPT07 FROM {b}.DOS005 WHERE RSOC = ?", societe))
+            // PDDEVT : drapeaux par position, lus sans retirer les blancs de tête
+            if (await rd.ReadAsync(ct))
+                (uneParPage, limiteP1) = ((rd.IsDBNull(0) ? "" : Convert.ToString(rd.GetValue(0))!).PadRight(5)[4] == 'O', rd.Texte(1) == "O");
 
         // Nature de dossier de la catégorie, seulement si TTPRED = 1 (BalisesSup)
         NatureEdition? nature = null;
@@ -66,6 +73,7 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
 
         var lignes = new List<LigneArticleLue>();
         var commandes = new List<(int Numero, string Cle)>();
+        var fiches = new List<(int Ligne, int Fiche)>();
         var details = Liste("s.ADET", 19);
         await using (var rd = await lecture.Lire($"""
             SELECT TRIM(l.LAART), TRIM(l.LAIND), l.LAQTEC, l.LADOSC, l.LACLDC, l.LADTFF, l.LADEPD, l.LALIG,
@@ -76,8 +84,8 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
                    COALESCE(NULLIF(TRIM(d.DDIR), ''), TRIM(d.DLIB), ''),
                    COALESCE(g.F9LIG, -1), COALESCE(g.F9OBSBG1, ''), COALESCE(g.F9OBSBG2, ''),
                    COALESCE((SELECT TRIM(f.FCBOX) FROM {b}.AFC020 f WHERE f.RSOC = l.RSOC AND f.RNFICO = s.ANFICO AND f.FCDOSS = l.RDOSS
-                             AND f.FCDCLE = l.LADCLE AND f.LALIG = l.LALIG FETCH FIRST 1 ROW ONLY), ''),
-                   {details}
+                             AND f.FCDCLE = l.LADCLE AND f.LALIG = l.LALIG ORDER BY f.FDCREA DESC FETCH FIRST 1 ROW ONLY), ''),
+                   {details}, l.LAQTEA, COALESCE(s.ANFICO, 0)
             FROM {b}.AB0020 l
             LEFT OUTER JOIN {b}.SPF010 s ON s.RSOC = l.RSOC AND s.AARTIC = l.LAART AND s.AINDIC = l.LAIND
             LEFT OUTER JOIN {b}.C000F m ON m.RSOC = s.RSOC AND m.RMATIE = s.AMATUC AND s.AMATUC <> 0
@@ -103,8 +111,9 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
                     Non([.. Enumerable.Range(29, 19).Select(rd.Texte)]),
                     // Observations du cycle BAG du dossier, imprimées si la 1re est renseignée (sinon celles de l'article)
                     cycleBag && rd.Texte(26) != "" ? Non(rd.Texte(26), rd.Texte(27)) : [], Non(rd.Texte(21), rd.Texte(22)), rd.Texte(28),
-                    [], []));
+                    [], [], (long)rd.Nombre(48)));
                 commandes.Add((commande, cleCommande));
+                fiches.Add((rd.Entier(7), rd.Entier(49)));
             }
         // Textes et livraisons de la commande servie, lus après (un seul lecteur ouvert à la fois), une fois par commande × article
         var dejaLus = new Dictionary<(int, string, string, string), (IReadOnlyList<string>, IReadOnlyList<LivraisonEditee>)>();
@@ -119,6 +128,30 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
                     await LivraisonsAsync(lecture, societe, commande, cleCommande, l.Article, l.Indice));
             lignes[i] = l with { TextesCommande = lu.Item1, Livraisons = lu.Item2 };
         }
+
+        // Fers à dorer / gaufrer de la fiche de composition de chaque ligne (AFC020, outillage DOSAFC), désignés par FOU010
+        var fers = new Dictionary<(int, int), List<(bool Dorer, string Code)>>();
+        await using (var rd = await lecture.Lire($"""
+            SELECT LALIG, RNFICO, {Liste("", 5, i => $"FCFAD{i}")}, {Liste("", 5, i => $"FCGAU{i}")}
+            FROM {b}.AFC020 WHERE RSOC = ? AND FCDOSS = ? AND FCDCLE = ? ORDER BY FDCREA DESC
+            """, societe, numero, cle))
+            while (await rd.ReadAsync(ct))
+            {
+                var cleFers = (rd.Entier(0), rd.Entier(1));
+                if (fers.ContainsKey(cleFers)) continue;
+                fers[cleFers] = [.. Enumerable.Range(2, 5).Select(i => (Dorer: true, Code: rd.Texte(i)))
+                    .Concat(Enumerable.Range(7, 5).Select(i => (Dorer: false, Code: rd.Texte(i)))).Where(f => f.Code != "")];
+            }
+        var outils = new Dictionary<string, string>();
+        foreach (var lot in fers.Values.SelectMany(f => f).Select(f => f.Code).Distinct().Chunk(200))
+        {
+            await using var rd = await lecture.Lire($"SELECT TRIM(DGOUT), TRIM(DGDES) FROM {b}.FOU010 WHERE RSOC = ? AND DGOUT IN ({string.Join(", ", lot.Select(_ => "?"))})",
+                [societe, .. lot.Cast<object?>()]);
+            while (await rd.ReadAsync(ct)) outils[rd.Texte(0)] = rd.Texte(1);
+        }
+        for (var i = 0; i < lignes.Count; i++)
+            if (fers.TryGetValue(fiches[i], out var f) && f.Count > 0)
+                lignes[i] = lignes[i] with { Fers = [.. f.Select(x => new FerEdite(x.Dorer, x.Code, outils.GetValueOrDefault(x.Code, "")))] };
 
         // Données de fabrication de l'OF par article (AB0072) et de l'article (SPF071)
         var donneesOf = new Dictionary<(string, string), ZonesFabricationLues>();
@@ -143,7 +176,7 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
                 await using (var rd = await lecture.Lire($"SELECT TRIM(RARG), TRIM(TLIBR), TRIM(TLIB1) FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'LS'", societe))
                     while (await rd.ReadAsync(ct)) sens[rd.Texte(0)] = $"{rd.Texte(1)} {rd.Texte(2)}".Trim();
         }
-        return new ArticlesEditionLus(e, uneParPage, nature, lignes, donneesOf, donneesArticles, sens);
+        return new ArticlesEditionLus(e, uneParPage, limiteP1, nature, lignes, donneesOf, donneesArticles, sens);
     }
 
     private static ZonesFabricationLues Donnees(DbDataReader rd) =>
@@ -185,7 +218,7 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
         {
             var aLaDemande = rd.Texte(1) == "3";
             if (aLaDemande && rd.Texte(2) == "O") continue;
-            var (rs, ville) = rd.Entier(6) != 0
+            var (rs, ville) = rd.Entier(6) != 0 && !rd.IsDBNull(13)          // adresse DNLIGA trouvée, sinon celle de la ligne
                 ? (rd.Texte(10), $"{rd.Texte(11)} {rd.Texte(12)}".Trim())
                 : (rd.Texte(7), $"{rd.Texte(8)} {rd.Texte(9)}".Trim());
             if (rs == "" && ville == "") (rs, ville) = (rd.Texte(14), $"{rd.Texte(15)} {rd.Texte(16)}".Trim());
@@ -196,20 +229,23 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
     }
 
     // En-tête commun : AB001 (accès du représentant imposé), client AA0003 (forme juridique + nom), modification, MAD
-    private static async Task<(EnteteEditionOf Entete, string Categorie)?> EnteteAsync(Lecture lecture, int societe, int numero,
+    // Modèle imprimé si AA0007.SOP22 = N et CCMODL <> 0 (DOS514P) ; devis du dossier pour la dorure (DOSREPP)
+    private static async Task<(EnteteEditionOf Entete, string Categorie, (int, int, int) Devis)?> EnteteAsync(Lecture lecture, int societe, int numero,
         string cle, int? representant)
     {
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         await using var rd = await lecture.Lire($"""
             SELECT a.RGEN, a.RCLI, TRIM(k.CFJ), TRIM(k.CNOM), TRIM(a.CCDES1), TRIM(a.CCDES2), a.CCMODC, TRIM(a.CCLMOD), a.CCAT,
-                   a.CCDTLA, a.CCDTLM, a.CCDTLJ
+                   a.CCDTLA, a.CCDTLM, a.CCDTLJ, a.CCMODL, TRIM(a.CCINDC), COALESCE(p.SOP22, ''), a.CCDEV, a.CCVERS, a.CCHYP
             FROM {lecture.B}.AB001 a LEFT OUTER JOIN {lecture.B}.AA0003 k ON k.RSOC = a.RSOC AND k.RGEN = a.RGEN AND k.RCLI = a.RCLI
+            LEFT OUTER JOIN {lecture.B}.AA0007 p ON p.RSOC = a.RSOC
             WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
             """, acces);
         if (!await rd.ReadAsync(lecture.Ct)) return null;
         var client = $"{rd.Texte(2)} {rd.Texte(3)}".Trim();
+        var modele = rd.Texte(14) == "N" && rd.Entier(12) != 0 ? $"{rd.Entier(12)}{rd.Texte(13)}" : "";
         return (new EnteteEditionOf(numero, cle, rd.Entier(0), rd.Entier(1), client, rd.Texte(4), rd.Texte(5), rd.Texte(6) == "O" ? rd.Texte(7) : "",
-            BaseDb2.Date(rd.Entier(9), rd.Entier(10), rd.Entier(11)), DateTime.Now), rd.Texte(8));
+            BaseDb2.Date(rd.Entier(9), rd.Entier(10), rd.Entier(11)), DateTime.Now, modele), rd.Texte(8), (rd.Entier(15), rd.Entier(16), rd.Entier(17)));
     }
 
     public async Task<ComplementRepartition?> ComplementRepartitionAsync(int societe, int numero, string cle, int? representant, int? etude,
@@ -222,14 +258,39 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
         var entete = await EnteteAsync(lecture, societe, numero, cle, representant);
         if (entete is null) return null;
         var designation = etude is > 0 ? await lecture.Texte($"SELECT TRIM(ETDES1) FROM {b}.ETU010E WHERE RSOC = ? AND RETUDE = ?", societe, etude) ?? "" : "";
-        var noms = new Dictionary<int, string>();
-        foreach (var lot in matieres.Where(m => m is not (0 or RepartitionDossierService.SansForme)).Distinct().Chunk(200))
+        var avecConditionnement = (await lecture.Texte($"SELECT PIGNOR FROM {b}.DOS005 WHERE RSOC = ?", societe) ?? "") != "O";
+
+        // Dorure du devis (DOSREPP, KD6002) : lignes matière dont la rubrique est une dorure, quantité > 0
+        var dorures = new List<(int Element, decimal Laize, string Reference, decimal Rouleaux, decimal M2, decimal Avance)>();
+        var (devis, version, hypothese) = entete.Value.Devis;
+        if (devis != 0)
+            await using (var rd = await lecture.Lire($"""
+                SELECT d.RELMT, d.DDRES2, TRIM(d.DDREF), d.DDRES4, d.DDRSQT, d.DDRES1
+                FROM {b}.D60002 d JOIN {b}.E300F r ON r.RSOC = d.RSOC AND r.RTYPR = 'C' AND r.RRUB = d.DDRUBF
+                WHERE d.RSOC = ? AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ? AND d.DDTYPL = 'M' AND d.DDRSQT > 0
+                  AND 'D' IN (r.TRCRD1, r.TRCRD2, r.TRCRD3, r.TRCRD4, r.TRCRD5)
+                ORDER BY d.RELMT, d.DDLIG
+                """, societe, devis, version, hypothese))
+                while (await rd.ReadAsync(ct)) dorures.Add((rd.Entier(0), rd.Nombre(1), rd.Texte(2), rd.Nombre(3), rd.Nombre(4), rd.Nombre(5)));
+        static int Matiere(string reference) => int.TryParse(reference, out var m) ? m : 0;
+
+        var noms = new Dictionary<int, (string Nom, decimal Hauteur)>();
+        foreach (var lot in matieres.Concat(dorures.Select(d => Matiere(d.Reference))).Where(m => m is not (0 or RepartitionDossierService.MatiereIgnoree))
+                     .Distinct().Chunk(200))
         {
-            await using var rd = await lecture.Lire($"SELECT RMATIE, TRIM(GNOM) FROM {b}.C000F WHERE RSOC = ? AND RMATIE IN ({string.Join(", ", lot.Select(_ => "?"))})",
+            await using var rd = await lecture.Lire(
+                $"SELECT RMATIE, TRIM(GNOM), GHAUT FROM {b}.C000F WHERE RSOC = ? AND RMATIE IN ({string.Join(", ", lot.Select(_ => "?"))})",
                 [societe, .. lot.Cast<object?>()]);
-            while (await rd.ReadAsync(ct)) noms[rd.Entier(0)] = rd.Texte(1);
+            while (await rd.ReadAsync(ct)) noms[rd.Entier(0)] = (rd.Texte(1), rd.Nombre(2));
         }
-        return new ComplementRepartition(entete.Value.Entete, designation, noms);
+        return new ComplementRepartition(entete.Value.Entete, designation, noms.ToDictionary(n => n.Key, n => n.Value.Nom), avecConditionnement,
+            [.. dorures.Select(d =>
+            {
+                var m = Matiere(d.Reference);
+                var (nom, hauteur) = noms.GetValueOrDefault(m, ("", 0m));
+                return new DorureEditee(d.Element, d.Laize, m, nom, d.Rouleaux, d.M2, d.Avance,
+                    EditionsDossierService.Bobines(d.M2, d.Laize, hauteur));
+            })]);
     }
 
     private sealed class Lecture(OdbcConnection cnx, string b, CancellationToken ct)

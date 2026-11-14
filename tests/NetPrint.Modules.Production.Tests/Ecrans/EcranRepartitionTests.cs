@@ -51,6 +51,17 @@ public sealed class EcranRepartitionTests : ContexteEcran
         Assert.Equal("api/production/dossiers/24722/X/repartition/pdf", ecran.Find("a[title^='Édition de la répartition']").GetAttribute("href"));
     }
 
+    // Sans le droit « Édition », pas de lien vers le PDF
+    [Fact]
+    public void Lien_d_edition_masque_sans_le_droit()
+    {
+        Dossier();
+        Services.GetRequiredService<IEditionsDossier>().PeutEditerAsync(Arg.Any<CancellationToken>()).Returns(false);
+        var ecran = Ouvrir();
+
+        Assert.Empty(ecran.FindAll("a[title^='Édition de la répartition']"));
+    }
+
     [Fact]
     public async Task Etude_chargee_reprend_les_poses_et_garde_les_process()
     {

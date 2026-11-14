@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using NetPrint.Web.Commun;
 
 namespace NetPrint.Modules.Production.Tests.Ecrans;
@@ -24,6 +25,10 @@ public abstract class ContexteEcran : BunitContext
         Services.AddScoped<Dialogues>();
         Services.AddScoped<Notifications>();
         Services.AddScoped<FenetresChoix>();
+        // Éditions PDF : droit accordé par défaut (liens « Éditer » affichés)
+        var editions = NSubstitute.Substitute.For<NetPrint.Modules.Production.Services.IEditionsDossier>();
+        editions.PeutEditerAsync(Arg.Any<CancellationToken>()).Returns(true);
+        Services.AddSingleton(editions);
     }
 
     // Événements de l'utilisateur. Chaque helper attend que la file du moteur de rendu soit vide (un événement arrivé pendant

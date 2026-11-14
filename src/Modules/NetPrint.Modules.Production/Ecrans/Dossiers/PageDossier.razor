@@ -7,6 +7,7 @@
    ===================================================================== *@
 @inject IConsultationDossiers Consultation
 @inject ICopieDossier Copie
+@inject IEditionsDossier Editions
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 
@@ -36,15 +37,21 @@
         {
             <button title="Articles fabriqués par l'OF et commandes servies (DOS591)"
                     @onclick='() => Navigation.NavigateTo(UrlsProduction.ArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle))'>🏷 Articles à fabriquer</button>
-            <a class="bouton" href="@UrlsProduction.EditionArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
-               title="Édition des articles à fabriquer (DOS514), commune à toutes les éditions d'OF">🖨 Éditer les articles</a>
+            @if (peutEditer)
+            {
+                <a class="bouton" href="@UrlsProduction.EditionArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
+                   title="Édition des articles à fabriquer (DOS514), commune à toutes les éditions d'OF">🖨 Éditer les articles</a>
+            }
         }
         @if (fe.Chapitres.Any(c => c.Code == "DOSREP"))
         {
             <button title="Répartition des articles sur les planches (DOSREP)"
                     @onclick='() => Navigation.NavigateTo(UrlsProduction.RepartitionDossier(fe.Entete.Numero, fe.Entete.Cle))'>🗂 Répartition</button>
-            <a class="bouton" href="@UrlsProduction.EditionRepartition(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
-               title="Édition de la répartition des articles par planche (DOSREPP)">🖨 Éditer la répartition</a>
+            @if (peutEditer)
+            {
+                <a class="bouton" href="@UrlsProduction.EditionRepartition(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
+                   title="Édition de la répartition des articles par planche (DOSREPP)">🖨 Éditer la répartition</a>
+            }
         }
         @if (peutCopier)
         {
@@ -276,6 +283,7 @@
     private FicheDossier? fiche;
     private bool? copie;                    // fenêtre ouverte : false copie, true renouvellement
     private bool peutCopier;
+    private bool peutEditer;
     private IReadOnlyList<DossierResume>? choix;
     private bool chargement = true, erreur;
     private string onglet = "DOS500";
@@ -286,11 +294,13 @@
     private readonly Dictionary<string, string> echecs = [];
     private readonly HashSet<string> enCours = [];
 
-    // Droit de créer des dossiers (copie, renouvellement) : sans lui, les boutons n'apparaissent pas
+    // Droits de créer des dossiers (copie, renouvellement) et d'éditer : sans eux, les boutons n'apparaissent pas
     protected override async Task OnInitializedAsync()
     {
         try { peutCopier = await Copie.PeutCopierAsync(); }
         catch (Exception) { peutCopier = false; }
+        try { peutEditer = await Editions.PeutEditerAsync(); }
+        catch (Exception) { peutEditer = false; }
     }
 
     protected override async Task OnParametersSetAsync()

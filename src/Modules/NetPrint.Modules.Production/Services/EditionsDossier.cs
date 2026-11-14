@@ -20,10 +20,11 @@ public interface IEditionsDossier
 {
     Task<DocumentGenere> ArticlesAFabriquerAsync(int numero, string cle, CancellationToken ct = default);
     Task<DocumentGenere> RepartitionAsync(int numero, string cle, CancellationToken ct = default);
+    Task<bool> PeutEditerAsync(CancellationToken ct = default);      // boutons « Éditer » affichés seulement avec le droit
 }
 
 public sealed record EnteteEditionOf(int Numero, string Cle, int CompteGeneral, int CompteClient, string Client, string Designation1,
-    string Designation2, string Modification, DateOnly? MiseADisposition, DateTime Edition)
+    string Designation2, string Modification, DateOnly? MiseADisposition, DateTime Edition, string Modele = "")
 {
     public string Dossier => Cle == "" ? $"{Numero:00000}" : $"{Numero:00000}/{Cle}";
     public string CodeBarre => $"{Numero:00000}{(Cle == "" ? " " : Cle)}";   // DOSSIE : n° sur 5 + clé (DOS51401)
@@ -43,28 +44,40 @@ public sealed record ArticleEdite(string Article, string Indice, string Designat
     public bool AvecTotal => Lignes.Count > 1 && TotalLance != 0;                // SPTOT8 : « TOTAL LANCEE »
 }
 
+// LimiteP1 : quantité affectée (LAQTEA) imprimée sous les livraisons si DOS005.POPT07 = O ; Fers : outillage de la fiche de composition
 public sealed record LigneArticleEditee(long Quantite, string Commande, string ReferenceCommande, DateOnly? MiseADisposition,
-    IReadOnlyList<string> TextesCommande, IReadOnlyList<LivraisonEditee> Livraisons, string Depot)
+    IReadOnlyList<string> TextesCommande, IReadOnlyList<LivraisonEditee> Livraisons, string Depot, IReadOnlyList<FerEdite> Fers, long? LimiteP1 = null)
 {
     public long? TotalCommande => Livraisons.Count > 1 ? Livraisons.Sum(l => l.Quantite) : null;
 }
+
+// Fer à dorer (Dorer) ou à gaufrer de la fiche de composition AFC020, désigné par FOU010
+public sealed record FerEdite(bool Dorer, string Code, string Designation);
 
 public sealed record LivraisonEditee(DateOnly? Date, bool ALaDemande, long Quantite, long QuantiteMax, string Appel, string Destinataire, string Ville);
 
 // --- Répartition (DOSREPP) ---
 
 public sealed record ModeleRepartitionEditee(EnteteEditionOf Entete, int? Etude, string DesignationEtude, int NombrePlanches,
-    IReadOnlyList<PlancheRepartition> Planches, IReadOnlyList<LigneRepartitionEditee> Lignes, IReadOnlyList<int>? Vides, TotauxRepartition Totaux)
+    IReadOnlyList<PlancheRepartition> Planches, IReadOnlyList<LigneRepartitionEditee> Lignes, IReadOnlyList<int>? Vides, TotauxRepartition Totaux,
+    IReadOnlyList<ConditionnementEdite> Conditionnements, IReadOnlyList<DorureEditee> Dorures)
 {
     public long TotalQuantite => Lignes.Sum(l => l.Quantite);
 }
 
 public sealed record LigneRepartitionEditee(long Quantite, string Article, string Indice, string Designation, string ReferenceImprimee,
-    string Matiere, int Emballage, IReadOnlyList<int> Poses)
+    string Matiere, int Emballage, IReadOnlyList<int> Poses, int MatiereUc = 0)
 {
     // NB caisses : quantité / emballage, arrondi au supérieur (DOSREPP, DSCAIS)
     public long Caisses => Emballage > 0 ? (Quantite + Emballage - 1) / Emballage : 0;
 }
+
+// Conditionnement (DOSREPP, si DOS005.PIGNOR <> O) : nombre d'UC par matière d'emballage et quantité par UC
+public sealed record ConditionnementEdite(long Caisses, int Matiere, string LibelleMatiere, int Par);
+
+// Dorure du devis (DOSREPP) : laize, matière, rouleaux, m², avance, nombre de bobines, n° d'élément
+public sealed record DorureEditee(int Element, decimal Laize, int Matiere, string LibelleMatiere, decimal Rouleaux, decimal MetresCarres,
+    decimal Avance, long Bobines);
 
 internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, RepartitionDossierDb2 repartitions, SaisieEnteteDossierDb2 droits, ITiers tiers,
     IUtilisateurCourant utilisateur) : IEditionsDossier
@@ -92,11 +105,17 @@ internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, Reparti
         return DocumentsPdf.Generer($"Répartition {modele.Entete.Dossier.Replace('/', '-')}.pdf", new DocumentRepartition(modele));
     }
 
+    public async Task<bool> PeutEditerAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionEdition, ct);
+    }
+
     private async Task<(int Societe, int? Representant)> ContexteAsync(CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionEdition, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à éditer les dossiers de fabrication.");
+        if (!await PeutEditerAsync(ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à éditer les dossiers de fabrication.");
         return (u.Societe, await tiers.RepresentantImposeAsync(ct));
     }
 
@@ -124,7 +143,7 @@ internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, Reparti
             donnees, sens is { } s && lu.SensEnroulement.TryGetValue(s, out var libelle) ? $"{libelle} ({s})" : sens ?? "",
             a.BoxFicheComposition,
             [.. lignes.Select(l => new LigneArticleEditee(l.Quantite, l.Commande, l.ReferenceCommande, l.MiseADisposition, l.TextesCommande,
-                l.Livraisons, l.Depot))]);
+                l.Livraisons, l.Depot, l.Fers ?? [], lu.LimiteP1 && l.Commande != "" ? l.QuantiteAffectee : null))]);
     }
 
     // Conditionnement (SPDET, 1re ligne de l'article) : « Carton(s) de 500 ex (40 par palette) »
@@ -174,9 +193,9 @@ internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, Reparti
         // Articles triés par poses décroissantes, planche après planche (ORDER BY LDPOS1 DESC, …, LDPO15 DESC)
         var lignes = s.Lignes
             .Select(l => new LigneRepartitionEditee(l.Quantite, l.Article, l.Indice, l.Designation, l.ReferenceImprimee,
-                l.MatiereUc is 0 or RepartitionDossierService.SansForme ? ""
+                l.MatiereUc is 0 or RepartitionDossierService.MatiereIgnoree ? ""
                     : $"{complement.Matieres.GetValueOrDefault(l.MatiereUc, "")} ({l.MatiereUc})".TrimStart(),
-                l.EmballagePar, [.. l.Poses.Select(p => p ?? 0)]))
+                l.EmballagePar, [.. l.Poses.Select(p => p ?? 0)], l.MatiereUc))
             .Order(Comparer<LigneRepartitionEditee>.Create((x, y) =>
             {
                 for (var n = 0; n < RepartitionDossierService.Planches; n++)
@@ -187,6 +206,16 @@ internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, Reparti
         // Poses vides : seulement avec une étude d'imposition (DOSREPP : poses de la planche − poses des articles)
         IReadOnlyList<int>? vides = s.Etude is > 0 ? totaux.Vides : null;
         return new ModeleRepartitionEditee(complement.Entete, s.Etude is > 0 ? s.Etude : null, complement.DesignationEtude, nombre,
-            s.Planches, lignes, vides, totaux);
+            s.Planches, lignes, vides, totaux, complement.AvecConditionnement ? Conditionnements(lignes, complement.Matieres) : [],
+            complement.Dorures ?? []);
     }
+
+    // Tableau TEMBP / TCAIS de DOSREPP : caisses cumulées par (emballage, matière UC), dans l'ordre des lignes
+    internal static IReadOnlyList<ConditionnementEdite> Conditionnements(IEnumerable<LigneRepartitionEditee> lignes, IReadOnlyDictionary<int, string> matieres) =>
+        [.. lignes.Where(l => l.Emballage > 0).Select(l => l.MatiereUc == RepartitionDossierService.MatiereIgnoree ? l with { MatiereUc = 0 } : l).GroupBy(l => (l.Emballage, l.MatiereUc))
+            .Select(g => new ConditionnementEdite(g.Sum(l => l.Caisses), g.Key.MatiereUc, matieres.GetValueOrDefault(g.Key.MatiereUc, ""), g.Key.Emballage))];
+
+    // Bobines de dorure : (m² / laize en m) / hauteur de la bobine, arrondi au supérieur ; 0 sans laize ou sans hauteur
+    internal static long Bobines(decimal metresCarres, decimal laizeMm, decimal hauteur) =>
+        laizeMm == 0 || hauteur == 0 ? 0 : (long)Math.Ceiling(metresCarres / (laizeMm / 1000m) / hauteur);
 }

@@ -56,11 +56,11 @@ public sealed class EditionsDossierTests
     [Fact]
     public void Articles_regroupes_avec_total_et_livraisons()
     {
-        var lu = new ArticlesEditionLus(Entete, false, null,
+        var lu = new ArticlesEditionLus(Entete, false, true, null,
             [
                 Ligne("A1", 1_000, new LivraisonEditee(new DateOnly(2026, 12, 1), false, 600, 0, "", "Client", "76000 Rouen"),
                     new LivraisonEditee(null, true, 400, 450, "AP1", "Client", "")),
-                Ligne("A1", 500),
+                Ligne("A1", 500) with { Fers = [new FerEdite(true, "E00038", "Fer logo"), new FerEdite(false, "E00049", "")] },
                 Ligne("B2", 300) with { ObservationsBagDossier = ["Obs dossier"] },
             ],
             new Dictionary<(string, string), ZonesFabricationLues>(), new Dictionary<(string, string), ZonesFabricationLues>(),
@@ -78,6 +78,16 @@ public sealed class EditionsDossierTests
         Assert.Equal(["Obs article"], a1.ObservationsBag);
         Assert.False(m.Articles[1].AvecTotal);
         Assert.Equal(["Obs dossier"], m.Articles[1].ObservationsBag);           // le cycle BAG du dossier passe avant l'article
+        Assert.Equal(2, a1.Lignes[1].Fers.Count);                                  // outillage de la fiche de composition
+        Assert.Null(a1.Lignes[0].LimiteP1);                                        // LIMITE P1 : seulement avec une commande servie
+        Assert.Equal(700, EditionsDossierService.Construire(lu with
+        {
+            Lignes = [Ligne("C3", 900) with { Commande = "00012/8", QuantiteAffectee = 700 }],
+        }).Articles[0].Lignes[0].LimiteP1);
+        Assert.Null(EditionsDossierService.Construire(lu with
+        {
+            LimiteP1 = false, Lignes = [Ligne("C3", 900) with { Commande = "00012/8", QuantiteAffectee = 700 }],
+        }).Articles[0].Lignes[0].LimiteP1);
 
         var pdf = DocumentsPdf.Generer("a.pdf", new DocumentArticlesAFabriquer(m with { UneParPage = true }));
         Assert.True(pdf.Contenu.Length > 1_000);
@@ -96,7 +106,8 @@ public sealed class EditionsDossierTests
         c.Poses[0] = 3;
         s.Lignes.AddRange([a, c]);
 
-        var m = EditionsDossierService.Construire(s, new ComplementRepartition(Entete, "Étude 12", new Dictionary<int, string> { [77] = "Carton" }));
+        var m = EditionsDossierService.Construire(s, new ComplementRepartition(Entete, "Étude 12", new Dictionary<int, string> { [77] = "Carton" }, true,
+            [new DorureEditee(1, 120, 5, "Or", 2, 300, 10, EditionsDossierService.Bobines(300, 120, 122))]));
 
         Assert.Equal(2, m.NombrePlanches);
         Assert.Equal(["C", "A"], m.Lignes.Select(l => l.Article));                // 3 poses avant 1 sur la planche 1
@@ -105,8 +116,14 @@ public sealed class EditionsDossierTests
         Assert.Equal("", m.Lignes[0].Matiere);
         Assert.Equal(1, m.Vides![0]);                                               // 5 poses, 4 occupées
         Assert.Equal(4_001, m.TotalQuantite);
+        var uc = Assert.Single(m.Conditionnements);                               // C n'a pas d'emballage
+        Assert.Equal((3L, 77, "Carton", 500), (uc.Caisses, uc.Matiere, uc.LibelleMatiere, uc.Par));
+        Assert.Equal(21, m.Dorures[0].Bobines);                                     // 300 m² / 0,12 m = 2 500 m, / 122 m = 20,5 → 21
+        Assert.Equal(0, EditionsDossierService.Bobines(300, 0, 122));
 
-        Assert.Null(EditionsDossierService.Construire(new SaisieRepartition { Lignes = { a } }, new ComplementRepartition(Entete, "", new Dictionary<int, string>())).Vides);
+        var sansEtude = EditionsDossierService.Construire(new SaisieRepartition { Lignes = { a } }, new ComplementRepartition(Entete, "", new Dictionary<int, string>()));
+        Assert.Null(sansEtude.Vides);
+        Assert.Empty(sansEtude.Conditionnements);                                 // PIGNOR = O : pas de conditionnement
         Assert.True(DocumentsPdf.Generer("r.pdf", new DocumentRepartition(m)).Contenu.Length > 1_000);
     }
 
@@ -136,6 +153,18 @@ public sealed class EditionsDossierTests
         Assert.Contains(m.Articles, a => a.Lignes.Any(l => l.Commande != ""));
         var pdf = DocumentsPdf.Generer("a.pdf", new DocumentArticlesAFabriquer(m));
         await File.WriteAllBytesAsync(Path.Combine(Path.GetTempPath(), $"DOS514-{numero}.pdf"), pdf.Contenu);
+
+        // Outillage : dossier de la société 8 avec des fers à dorer sur sa fiche de composition
+        (numero, cle) = await Dossier($"""
+            SELECT f.FCDOSS, f.FCDCLE FROM {b}.AFC020 f WHERE f.RSOC = 8 AND f.FCFAD1 <> ' '
+              AND EXISTS (SELECT 1 FROM {b}.AB0020 l JOIN {b}.SPF010 s ON s.RSOC = l.RSOC AND s.AARTIC = l.LAART AND s.AINDIC = l.LAIND
+                          WHERE l.RSOC = f.RSOC AND l.RDOSS = f.FCDOSS AND l.LADCLE = f.FCDCLE AND l.LALIG = f.LALIG AND s.ANFICO = f.RNFICO)
+            ORDER BY f.FCDOSS DESC FETCH FIRST 1 ROW ONLY
+            """);
+        var fers = EditionsDossierService.Construire((await new EditionsDossierDb2(BaseDeTest.Configuration).ArticlesAsync(8, numero, cle, null, default))!);
+        Assert.Contains(fers.Articles.SelectMany(a => a.Lignes), l => l.Fers.Any(f => f.Dorer));
+        await File.WriteAllBytesAsync(Path.Combine(Path.GetTempPath(), $"DOS514-fers-{numero}.pdf"),
+            DocumentsPdf.Generer("f.pdf", new DocumentArticlesAFabriquer(fers)).Contenu);
 
         (numero, cle) = await Dossier($"""
             SELECT e.RDOSS, e.LADCLE FROM {b}.ABREPE e JOIN {b}.AB001 a ON a.RSOC = e.RSOC AND a.RDOSS = e.RDOSS AND a.CCDCLE = e.LADCLE

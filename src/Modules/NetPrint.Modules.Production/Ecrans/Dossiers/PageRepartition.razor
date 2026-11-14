@@ -5,6 +5,7 @@
    Les planches affichées vont jusqu'à la dernière utilisée + 1 (5 au moins, 15 au plus).
    ===================================================================== *@
 @inject IRepartitionDossier Repartition
+@inject IEditionsDossier Editions
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 @inject Dialogues Dialogues
@@ -14,7 +15,10 @@
 
 <fieldset class="barre-outils" disabled="@occupe">
     <button @onclick="Retour">← Retour au dossier</button>
-    <a class="bouton" href="@UrlsProduction.EditionRepartition(Numero, Cle)" target="_blank" rel="noopener" title="Édition de la répartition enregistrée (DOSREPP)">🖨 Éditer</a>
+    @if (peutEditer)
+    {
+        <a class="bouton" href="@UrlsProduction.EditionRepartition(Numero, Cle)" target="_blank" rel="noopener" title="Édition de la répartition enregistrée (DOSREPP)">🖨 Éditer</a>
+    }
     @if (lu is { Modifiable: true })
     {
         <span class="separateur-vertical"></span>
@@ -148,6 +152,15 @@
 </div>
 
 @code {
+    private bool peutEditer;
+
+    // Droit « Édition » : sans lui, le lien « Éditer » n'apparaît pas
+    protected override async Task OnInitializedAsync()
+    {
+        try { peutEditer = await Editions.PeutEditerAsync(); }
+        catch (Exception) { peutEditer = false; }
+    }
+
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
 

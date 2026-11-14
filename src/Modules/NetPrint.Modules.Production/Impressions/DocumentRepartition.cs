@@ -12,7 +12,7 @@ namespace NetPrint.Modules.Production.Impressions;
 // code-barres, client, MAD, étude d'imposition) ; une ligne par article (quantité, article, réf. client, désignation, matière,
 // emballage, nombre de caisses, poses par planche) ; poses vides avec une étude ; totaux : exemplaires, code planche, poses,
 // feuilles, n° de forme. Toutes les planches utilisées sur la même page (le RPG en imprimait 8, puis 9 à 15 sur une 2e page).
-// Non repris (inutilisés sur la base, 14/11) : conditionnement (PIGNOR = O partout), dorure du devis (aucune répartition).
+// Conditionnement (si DOS005.PIGNOR <> O) et dorure du devis sous le tableau.
 // =====================================================================
 internal sealed class DocumentRepartition(ModeleRepartitionEditee modele) : IDocument
 {
@@ -21,7 +21,12 @@ internal sealed class DocumentRepartition(ModeleRepartitionEditee modele) : IDoc
         page.PageStandard(false);
         page.Size(PageSizes.A4.Landscape());
         page.Header().Element(Entete);
-        page.Content().PaddingTop(8).Element(Tableau);
+        page.Content().PaddingTop(8).Column(col =>
+        {
+            col.Item().Element(Tableau);
+            if (modele.Conditionnements.Count > 0) col.Item().PaddingTop(10).Element(Conditionnement);
+            if (modele.Dorures.Count > 0) col.Item().PaddingTop(10).Element(Dorure);
+        });
         page.Footer().Row(r =>
         {
             r.RelativeItem().Text($"Édité le {modele.Entete.Edition:dd/MM/yyyy} à {modele.Entete.Edition:HH:mm}").FontSize(7).FontColor(Couleurs.Discret);
@@ -67,6 +72,54 @@ internal sealed class DocumentRepartition(ModeleRepartitionEditee modele) : IDoc
             });
         });
         col.Item().PaddingTop(4).LineHorizontal(0.8f).LineColor(Couleurs.Accent);
+    });
+
+    // Conditionnement (DOSREPP 07) : « 12 UC  Carton 40x30 (77)  par 500 »
+    private void Conditionnement(IContainer c) => c.PreventPageBreak().Column(col =>
+    {
+        col.Item().Text("CONDITIONNEMENT").Bold().FontColor(Couleurs.Accent);
+        foreach (var u in modele.Conditionnements)
+            col.Item().Row(r =>
+            {
+                r.ConstantItem(60).AlignRight().Text($"{Quantite(u.Caisses)} UC").Bold();
+                r.ConstantItem(12);
+                r.RelativeItem().Text(u.Matiere == 0 ? "" : $"{u.LibelleMatiere} ({u.Matiere})".TrimStart());
+                r.ConstantItem(120).Text($"par {Quantite(u.Par)} ex");
+            });
+    });
+
+    // Dorure du devis (DOSREPP 13 / 14)
+    private void Dorure(IContainer c) => c.PreventPageBreak().Column(col =>
+    {
+        col.Item().Text("DORURE").Bold().FontColor(Couleurs.Accent);
+        col.Item().Table(table =>
+        {
+            table.ColumnsDefinition(cols =>
+            {
+                cols.ConstantColumn(60);
+                cols.RelativeColumn();
+                cols.ConstantColumn(70);
+                cols.ConstantColumn(70);
+                cols.ConstantColumn(70);
+                cols.ConstantColumn(70);
+                cols.ConstantColumn(50);
+            });
+            table.Header(h =>
+            {
+                foreach (var t in new[] { "Laize", "Matière", "Rouleaux", "M²", "Avance", "Nb bobines", "N° élt" })
+                    h.Cell().BorderBottom(0.5f).BorderColor(Couleurs.Trait).Text(t).FontSize(7.5f).FontColor(Couleurs.Discret);
+            });
+            foreach (var d in modele.Dorures)
+            {
+                table.Cell().Text(Quantite(d.Laize));
+                table.Cell().Text(d.Matiere == 0 ? "" : $"{d.LibelleMatiere} ({d.Matiere})".TrimStart());
+                table.Cell().Text(Quantite(d.Rouleaux));
+                table.Cell().Text(Quantite(d.MetresCarres));
+                table.Cell().Text(Quantite(d.Avance));
+                table.Cell().Text(d.Bobines == 0 ? "" : $"{d.Bobines}");
+                table.Cell().Text($"{d.Element}");
+            }
+        });
     });
 
     private void Tableau(IContainer c) => c.Table(table =>
