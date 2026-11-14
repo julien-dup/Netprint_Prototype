@@ -68,3 +68,8 @@
 /* Données de fabrication (DOS570, lot P4b) : variables de la nature de dossier en grille */
 .variables-fabrication { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.4rem 1rem; }
 .variables-fabrication input { width: 100%; }
+
+/* Matières (DOS530, lot P4c) */
+.grille-matieres td { vertical-align: top; }
+.grille-matieres input.large { width: 62ch; max-width: 100%; }
+.grille-matieres tr.reservee { background: var(--fond-discret, #f5f5f5); }

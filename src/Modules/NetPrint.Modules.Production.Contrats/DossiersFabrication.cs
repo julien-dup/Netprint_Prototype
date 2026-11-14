@@ -49,6 +49,9 @@ public static class UrlsProduction
     // Données de fabrication du dossier (DOS570, lot P4b)
     public static string DonneesFabricationDossier(int numero, string cle) => Dossier(numero, cle) + "/donnees-fabrication";
 
+    // Matières du dossier (DOS530, lot P4c)
+    public static string MatieresDossier(int numero, string cle) => Dossier(numero, cle) + "/matieres";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

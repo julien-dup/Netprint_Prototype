@@ -39,6 +39,8 @@ public static class ProductionModule
         services.AddScoped<ITexteLibreDossier, TexteLibreDossierService>();        // DOS596 (lot P4a)
         services.AddScoped<DonneesFabricationDb2>();
         services.AddScoped<IDonneesFabrication, DonneesFabricationService>();      // DOS570 (lot P4b)
+        services.AddScoped<MatieresDossierDb2>();
+        services.AddScoped<IMatieresDossier, MatieresDossierService>();            // DOS530 (lot P4c)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
         services.AddScoped<IDossiersFabrication, DossiersFabricationService>();     // OF d'une commande (liens croisés)
         services.AddScoped<IRechercheModule, RechercheProduction>();                 // recherche unique : n° de dossier
