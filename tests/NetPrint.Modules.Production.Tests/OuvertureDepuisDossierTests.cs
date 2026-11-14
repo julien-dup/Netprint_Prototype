@@ -83,7 +83,7 @@ public sealed class OuvertureDepuisDossierTests
         try
         {
             var source = new DossierPrecedentSource(57132, "1");
-            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 58498, "Z", source, DateTime.Now, default);
+            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 58498, "Z", source, new DateOnly(2027, 1, 15), DateTime.Now, default);
 
             Assert.Equal(1, await Compter(tx, $"""
                 SELECT COUNT(*) FROM {b}.AB001 a JOIN {b}.AB001 p ON p.RSOC = a.RSOC AND p.RDOSS = 57132 AND p.CCDCLE = '1'

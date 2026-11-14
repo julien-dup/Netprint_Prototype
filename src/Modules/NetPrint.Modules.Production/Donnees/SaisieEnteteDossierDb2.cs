@@ -176,15 +176,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
         Task<bool> Table(string table, string code) => Existe(
             $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = ? AND RARG = ? AND TTAG <> '*'", societe, table, code);
 
-        (int, int)? semaineDate = null;
-        if (s.DateLivraison is { } d)
-        {
-            await using var rd = await Db2Production.Lire(cnx, null, $"""
-                SELECT RAN, RSEM FROM {b}.D300F WHERE RSOC = ? AND (SEMAD * 10000 + SEMMD * 100 + SEMJD) BETWEEN ? AND ?
-                ORDER BY SEMAD DESC, SEMMD DESC, SEMJD DESC FETCH FIRST 1 ROW ONLY
-                """, ct, societe, BaseDb2.AAAAMMJJ(d.AddDays(-6)), BaseDb2.AAAAMMJJ(d));
-            if (await rd.ReadAsync(ct)) semaineDate = (rd.Entier(0), rd.Entier(1));
-        }
+        var semaineDate = s.DateLivraison is { } d ? await CreationDossierDb2.SemaineAsync(cnx, null, b, societe, d, ct) : null;
         string? typeCode = null;
         if (s.CodeVente != "")
             await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT LTYPE FROM {b}.FAC020 WHERE RSOC = ? AND RLIGNE = ?", ct, societe, s.CodeVente))

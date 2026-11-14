@@ -26,7 +26,8 @@ namespace NetPrint.Modules.Production.Donnees;
 //      l'OF (SPRECE, RecalculElementsDb2 : ne lit que l'en-tête et les éléments, donc avant les étapes 3 et 4). ÉCART : DOS500 recalcule aussi
 //      après la recopie d'un devis, mais 96 % des OF de NP11F ouverts depuis un devis ont les tours du devis (arrondis au-dessus
 //      par DEV100) : ils sont gardés ;
-//   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de livraison de la demande ; quantité en commande du
+//   date de mise à disposition (CCDTLA/M/J) saisie à l'ouverture, proposée d'après la demande (CreationDossierDb2.DateAsync) ;
+//   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de mise à disposition ; quantité en commande du
 //      stock (AK00F) recalculée comme STOCK04 pour chaque article stocké lancé, ou position créée (R45) ;
 //   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; journal NEG100E
 //      « C » et audit EVE200 « CR » (CreationDossierDb2 ; le journal NEG100E manquait au lot P2b).
@@ -114,7 +115,8 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
     // Une seule transaction ; la demande y est verrouillée (une autre ouverture de la même demande attend, puis la trouve ouverte).
     // Demande d'un autre représentant que celui imposé : refusée comme absente.
-    public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, SourceOf source, int? representant,
+    public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, SourceOf source, DateOnly date,
+        int? representant,
         CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
@@ -122,7 +124,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         var ouvert = false;
         try
         {
-            await OuvrirDansAsync(cnx, tx, Bib, societe, profil, initialesProfil, numero, cle, source, DateTime.Now, ct, representant);
+            await OuvrirDansAsync(cnx, tx, Bib, societe, profil, initialesProfil, numero, cle, source, date, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             ouvert = true;
         }
@@ -139,7 +141,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
     // Ouverture dans une transaction fournie (les tests l'annulent ensuite)
     internal static async Task OuvrirDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, string initialesProfil,
-        int numero, string cle, SourceOf source, DateTime maintenant, CancellationToken ct, int? representant = null)
+        int numero, string cle, SourceOf source, DateOnly date, DateTime maintenant, CancellationToken ct, int? representant = null)
     {
         async Task<int> Executer(string sql, params object?[] valeurs)
         {
@@ -150,18 +152,17 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
         // Demande à ouvrir, verrouillée ; refus si un dossier existe déjà sous ce n° et cette clé (le RPG recopiait alors le détail
         // sans écrire l'en-tête)
-        int compteGeneral, compteClient, livraison, dateDossier, semaine, anneeSemaine;
+        int compteGeneral, compteClient, dateDossier;
         string enseigne, categorie;
         await using (var rd = await Lire($"""
-            SELECT RGEN, RCLI, CCENSE, CCAT, CCDTLA * 10000 + CCDTLM * 100 + CCDTLJ, CCDATA * 10000 + CCDATM * 100 + CCDATJ, CCDTSS, CCDTSA
+            SELECT RGEN, RCLI, CCENSE, CCAT, CCDATA * 10000 + CCDATM * 100 + CCDATJ
             FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?{(representant is null ? "" : " AND CCREP = ?")}
             WITH RS USE AND KEEP EXCLUSIVE LOCKS
             """, representant is null ? [societe, numero, cle] : [societe, numero, cle, representant]))
         {
             if (!await rd.ReadAsync(ct))
                 throw new RegleMetierException($"La demande d'OF {numero:00000}/{cle} n'existe plus (déjà ouverte ou supprimée) ou ne vous est pas accessible.");
-            (compteGeneral, compteClient, enseigne, categorie, livraison, dateDossier, semaine, anneeSemaine) =
-                (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Entier(4), rd.Entier(5), rd.Entier(6), rd.Entier(7));
+            (compteGeneral, compteClient, enseigne, categorie, dateDossier) = (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Entier(4));
         }
         await using (var rd = await Lire($"SELECT 1 FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", societe, numero, cle))
             if (await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} existe déjà : la demande ne peut pas être ouverte.");
@@ -196,19 +197,22 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         if (source is DevisSource devisSource)
         {
             await EnteteDuDevisAsync(devisSource);
+            await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             await RecopieDevisDb2.RecopierAsync(cnx, tx, b, societe, numero, cle, categorie,
                 new RecopieDevisDb2.Devis(devisSource.Numero, devisSource.Version, devisSource.Hypothese), ct);
         }
         else if (precedent is not null)
         {
             await EnteteDuPrecedentAsync(precedent);
+            var (annee, semaine) = await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(precedent.Numero, precedent.Cle),
-                new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, copie: false, ct);
+                new RecopieDossierDb2.Dossier(numero, cle), semaine, annee, copie: false, ct);
             await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
         }
         else if (source is FicheProduitSource fiche)
         {
             await EnteteDeLaFicheAsync(fiche);
+            await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             string categorieFiche;
             await using (var rd = await Lire($"SELECT CCAT FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", societe, numero, cle))
                 categorieFiche = await rd.ReadAsync(ct) ? rd.Texte(0) : categorie;
@@ -218,13 +222,9 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         }
         else throw new RegleMetierException("Source du détail technique non prévue.");
 
-        // Date confirmée initiale : celle de livraison si la demande n'en a pas (DOS500 SPVAL)
-        if (livraison != 0)
-            await Executer($"UPDATE {b}.AB001 SET CCDCONF = ? WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ? AND CCDCONF = 0",
-                livraison, societe, numero, cle);
 
         // 3. Articles à fabriquer et stock en commande
-        await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", livraison, societe, numero, cle);
+        await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", BaseDb2.AAAAMMJJ(date), societe, numero, cle);
         await StockEnCommandeAsync(cnx, tx, b, societe, numero, cle, ct);
 
         // 4. Demande supprimée, marqueurs, historique d'un dossier antidaté

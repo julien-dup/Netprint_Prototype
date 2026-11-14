@@ -53,7 +53,7 @@ public sealed class OuvertureDepuisFicheTests
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
-            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 67227, "M", new FicheProduitSource(23294, new DevisSource(12865, 0, 1)),
+            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 67227, "M", new FicheProduitSource(23294, new DevisSource(12865, 0, 1)), new DateOnly(2027, 1, 15),
                 DateTime.Now, default);
 
             Assert.Equal(1, await Compter(tx, $"""

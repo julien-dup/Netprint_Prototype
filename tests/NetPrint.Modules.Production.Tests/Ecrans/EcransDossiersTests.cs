@@ -327,10 +327,11 @@ public sealed class EcransDossiersTests : ContexteEcran
         Assert.Equal("12000", fenetre.QuerySelector("input[title='Quantité']")!.GetAttribute("value"));
         Changer(ecran.Find(".fenetre-copie-dossier input[title='Compte client']"), "20");
         Changer(ecran.Find(".fenetre-copie-dossier input[title='Quantité']"), "5000");
+        Changer(ecran.Find(".fenetre-copie-dossier input[title='Date de mise à disposition']"), "2027-01-15");
         Soumettre(ecran.Find("form.fenetre-copie-dossier"));
 
         ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97000/1/entete", Adresse));
-        await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(false, 411100, 20, 5000), Arg.Any<CancellationToken>());
+        await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(false, 411100, 20, 5000, new DateOnly(2027, 1, 15)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -341,10 +342,11 @@ public sealed class EcransDossiersTests : ContexteEcran
 
         Clic(Bouton(ecran, "Renouveler"));
         Assert.True(ecran.Find(".fenetre-copie-dossier input[title='Compte client']").HasAttribute("disabled"));
+        Changer(ecran.Find(".fenetre-copie-dossier input[title='Date de mise à disposition']"), "2027-01-15");
         Soumettre(ecran.Find("form.fenetre-copie-dossier"));
 
         ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97001/2/entete", Adresse));
-        await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(true, 411100, 376, 12000), Arg.Any<CancellationToken>());
+        await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(true, 411100, 376, 12000, new DateOnly(2027, 1, 15)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -355,12 +357,25 @@ public sealed class EcransDossiersTests : ContexteEcran
         var ecran = FicheCopiable();
 
         Clic(Bouton(ecran, "Copier"));
+        Changer(ecran.Find(".fenetre-copie-dossier input[title='Date de mise à disposition']"), "2027-01-15");
         Soumettre(ecran.Find("form.fenetre-copie-dossier"));
 
         ecran.WaitForAssertion(() => Assert.Equal("Le client 411100 999 n'existe pas.", Dialogues.Courante?.Message));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
         Assert.Single(ecran.FindAll(".fenetre-copie-dossier"));
         Assert.Equal("", Adresse);
+    }
+
+    [Fact]
+    public async Task Copie_sans_date_refusee_avant_tout_appel()
+    {
+        var ecran = FicheCopiable();
+
+        Clic(Bouton(ecran, "Copier"));
+        Soumettre(ecran.Find("form.fenetre-copie-dossier"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Indiquez le client, la quantité et la date de mise à disposition.", Dialogues.Courante?.Message));
+        await copie.DidNotReceiveWithAnyArgs().CopierAsync(default!, default!, default);
     }
 
     [Fact]

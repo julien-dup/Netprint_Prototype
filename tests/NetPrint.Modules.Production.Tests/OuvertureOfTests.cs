@@ -60,7 +60,8 @@ public sealed class OuvertureOfTests
         try
         {
             var elementsDevis = await Compter(tx, $"SELECT COUNT(*) FROM {b}.D60001 WHERE RSOC = 8 AND RCOUT = 'C' AND RDEV = 12865 AND RVERS = 0 AND RHYPO = 1");
-            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 67227, "M", new DevisSource(12865, 0, 1), DateTime.Now, default);
+            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 67227, "M", new DevisSource(12865, 0, 1), new DateOnly(2027, 1, 15), DateTime.Now,
+                default);
 
             Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB001 WHERE RSOC = 8 AND RDOSS = 67227 AND CCDCLE = 'M' AND CCTYPC = '2' AND CCDEV = 12865 AND CCPXVE = 0"));
             Assert.Equal(0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB001T WHERE RSOC = 8 AND RDOSS = 67227 AND CCDCLE = 'M'"));
