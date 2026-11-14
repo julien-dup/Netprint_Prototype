@@ -29,7 +29,7 @@
     }
     else if (lu is null)
     {
-        <p class="message-erreur">Dossier introuvable ou non accessible.</p>
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
     }
     else
     {
@@ -110,6 +110,7 @@
     private MatieresDossierLues? lu;
     private List<LigneMatiereDossier> lignes = [];
     private IReadOnlyList<ErreurMatiere> erreurs = [];
+    private bool lectureImpossible;
     private bool chargement = true, enregistrement;
 
     protected override async Task OnParametersSetAsync() => await ChargerAsync();
@@ -117,13 +118,14 @@
     private async Task ChargerAsync()
     {
         chargement = true;
+        lectureImpossible = false;
         try
         {
             lu = await Matieres.LireAsync(Numero, Cle);
             lignes = lu?.Lignes.Select(l => l.Copier()).ToList() ?? [];
             erreurs = [];
         }
-        catch (Exception ex) { Notifications.Erreur($"Lecture des matières impossible : {ex.Message}"); }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des matières impossible : {ex.Message}"); }
         finally { chargement = false; }
     }
 
@@ -168,7 +170,14 @@
         finally { enregistrement = false; }
     }
 
-    private void Retour() => Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && lignes is not null && MatieresDossierService.Empreinte(lignes.Select(MatieresDossierService.Normaliser)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
 
     private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
 

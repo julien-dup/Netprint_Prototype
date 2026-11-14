@@ -29,7 +29,7 @@
     }
     else if (lu is null)
     {
-        <p class="message-erreur">Dossier introuvable ou non accessible.</p>
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
     }
     else
     {
@@ -92,6 +92,7 @@
     private TexteLibreLu? lu;
     private List<LigneTexte> lignes = [];
     private string? coller;
+    private bool lectureImpossible;
     private bool chargement = true, enregistrement;
 
     protected override async Task OnParametersSetAsync() => await ChargerAsync();
@@ -99,13 +100,14 @@
     private async Task ChargerAsync()
     {
         chargement = true;
+        lectureImpossible = false;
         try
         {
             lu = await Texte.LireAsync(Numero, Cle);
             lignes = [.. lu?.Lignes ?? []];
             coller = null;
         }
-        catch (Exception ex) { Notifications.Erreur($"Lecture du texte libre impossible : {ex.Message}"); }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du texte libre impossible : {ex.Message}"); }
         finally { chargement = false; }
     }
 
@@ -141,5 +143,12 @@
         finally { enregistrement = false; }
     }
 
-    private void Retour() => Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && lignes is not null && TexteLibreDossierService.Empreinte(TexteLibreDossierService.Normaliser(lignes)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
 }

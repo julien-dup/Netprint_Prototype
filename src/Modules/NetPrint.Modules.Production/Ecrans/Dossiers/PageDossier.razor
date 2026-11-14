@@ -28,6 +28,8 @@
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.DonneesFabricationDossier(fe.Entete.Numero, fe.Entete.Cle))'>📦 Données de fabrication</button>
         <button title="@(fe.Entete.Solde ? "Dossier soldé : les matières en lecture seule" : "Matières du dossier (DOS530)")"
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.MatieresDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧪 Matières</button>
+        <button title="@(fe.Entete.Solde ? "Dossier soldé : le texte technique en lecture seule" : "Texte technique et où l'imprimer (DOS560)")"
+                @onclick='() => Navigation.NavigateTo(UrlsProduction.TexteTechniqueDossier(fe.Entete.Numero, fe.Entete.Cle))'>🔧 Texte technique</button>
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>

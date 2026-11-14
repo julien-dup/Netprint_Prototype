@@ -45,20 +45,7 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
     public async Task EnregistrerAsync(int societe, string profil, int numero, string cle, IReadOnlyList<LigneTexte> lignes, string empreinte,
         Func<IEnumerable<LigneTexte>, string> empreinteDe, int? representant, CancellationToken ct)
     {
-        await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
-        await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        var valide = false;
-        try
-        {
-            await EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, lignes, empreinte, empreinteDe, DateTime.Now, ct, representant);
-            await tx.CommitAsync(ct);
-            valide = true;
-        }
-        finally
-        {
-            if (!valide) await tx.RollbackAsync(CancellationToken.None);
-        }
+        await Db2Production.EnTransactionAsync(config, (cnx, tx) => EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, lignes, empreinte, empreinteDe, DateTime.Now, ct, representant), ct);
     }
 
     // Dans une transaction fournie (les tests l'annulent ensuite)

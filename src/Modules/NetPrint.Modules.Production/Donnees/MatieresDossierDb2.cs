@@ -89,20 +89,7 @@ internal sealed class MatieresDossierDb2(IConfiguration config)
     public async Task EnregistrerAsync(int societe, string profil, int numero, string cle, IReadOnlyList<LigneMatiereDossier> lignes, string empreinte,
         Func<IEnumerable<LigneMatiereDossier>, string> empreinteDe, int? representant, CancellationToken ct)
     {
-        await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
-        await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        var valide = false;
-        try
-        {
-            await EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, lignes, empreinte, empreinteDe, DateTime.Now, ct, representant);
-            await tx.CommitAsync(ct);
-            valide = true;
-        }
-        finally
-        {
-            if (!valide) await tx.RollbackAsync(CancellationToken.None);
-        }
+        await Db2Production.EnTransactionAsync(config, (cnx, tx) => EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, lignes, empreinte, empreinteDe, DateTime.Now, ct, representant), ct);
     }
 
     internal static async Task EnregistrerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero, string cle,
