@@ -82,7 +82,8 @@ public sealed class SaisieBagInvalideException(IReadOnlyList<ErreurBag> erreurs)
     public IReadOnlyList<ErreurBag> Erreurs { get; } = erreurs;
 }
 
-internal sealed class BagDossierService(BagDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class BagDossierService(BagDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur,
+    MessagesEvenements messages)
     : IBagDossier
 {
     public async Task<BagLu?> LireAsync(int numero, string cle, string article, string indice, CancellationToken ct = default)
@@ -108,7 +109,9 @@ internal sealed class BagDossierService(BagDossierDb2 donnees, SaisieEnteteDossi
         var s = Normaliser(saisie);
         var erreurs = Controler(s, lu.EmailInterlocuteur);
         if (erreurs.Count > 0) throw new SaisieBagInvalideException(erreurs);
-        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, c, Code(article), Code(indice), s, empreinte, Empreinte, representant, ct);
+        var evenements = new List<EvenementDossier>();
+        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, c, Code(article), Code(indice), s, empreinte, Empreinte, representant, ct, evenements);
+        messages.Soumettre(u.Societe, u.Profil, numero, c, evenements);                 // TRTMSG, après la transaction
     }
 
     // Article et indice de l'adresse : « _ » = blanc (BAG du dossier)
