@@ -9,16 +9,22 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Donnees;
 
 // =====================================================================
-// Ouverture d'un OF demandé (DOS500, création depuis un dossier temporaire, origine L ; lot P2b), source : un devis client.
-// Le détail non journalisé sur NP11F (AB002, AB003…, voir RecopieDevisDb2) est écrit avant, hors transaction, et retiré si elle
-// échoue ; tout le reste en une transaction (le RPG n'en avait pas) :
-//   1. en-tête AB001 recopié de la demande AB001T (même n° et même clé), type 2, BAT / maquette / BAT machine à N, avec devis,
+// Ouverture d'un OF demandé (DOS500, création depuis un dossier temporaire, origine L ; lots P2b et P2c), source : un devis
+// client ou le dossier précédent (RecopieDossierDb2). Le détail non journalisé sur NP11F (AB002, AB003…, voir RecopieDevisDb2)
+// est écrit avant, hors transaction, et retiré si elle échoue ; tout le reste en une transaction (le RPG n'en avait pas) :
+//   1. en-tête AB001 recopié de la demande AB001T (même n° et même clé), type 2, BAT / maquette / BAT machine à N ;
+//      depuis le dossier précédent : formats, façonnage, livraison, facturation, machines… de ce dossier, sans devis, BAT
+//      demandé si ce dossier a un BAG ; représentant et commission du client (AA0003, sinon taux du représentant B000F),
+//      fabricant : initiales de l'utilisateur si SOP13 = 2 ou 3, sinon celles du client ; depuis un devis, avec devis,
 //      prix de vente à 0 (R34, un OF n'a pas de prix), complété par le devis (D5000F : fabricant si SOP13 ≠ 3, formats,
 //      emballage, représentant et commission, honoraires, poids, réf. imprimé, interlocuteur s'il manque, semaine, livraison,
 //      façonnage ; nombre de plis DEPLI NUMERIC(3,1) dans CCEXPL CHAR(1) par MOVE : son dernier chiffre, d'où les « 0 » des
 //      anciens OF) et les machines (premières opérations d'impression RO / RM / RP du devis) ; BAT demandé si un BAG existe
 //      déjà (AB009) ; compteur de dossiers du client (AA00082 IC) ;
-//   2. détail technique recopié du devis (RecopieDevisDb2) ;
+//   2. détail technique recopié du devis (RecopieDevisDb2) ou du dossier précédent (RecopieDossierDb2) ; depuis le dossier
+//      précédent, éléments recalculés pour la quantité de l'OF (SPRECE, RecalculElementsDb2). ÉCART : DOS500 recalcule aussi
+//      après la recopie d'un devis, mais 96 % des OF de NP11F ouverts depuis un devis ont les tours du devis (arrondis au-dessus
+//      par DEV100) : ils sont gardés ;
 //   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de livraison de la demande ; quantité en commande du
 //      stock (AK00F) recalculée comme STOCK04 pour chaque article stocké lancé, ou position créée (R45) ;
 //   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; audit EVE200.
@@ -61,9 +67,28 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                 rd.Entier(0), rd.Texte(1), rd.Entier(2), rd.Entier(3), rd.Texte(4), $"{rd.Texte(5)} {rd.Texte(6)}".Trim(), (long)rd.Nombre(7),
                 BaseDb2.Date(rd.Entier(8), rd.Entier(9), rd.Entier(10)), BaseDb2.Date(rd.Entier(11), rd.Entier(12), rd.Entier(13)),
                 rd.Entier(14) > 0 ? new DevisSource(rd.Entier(14), rd.Entier(15), rd.Entier(16)) : null,
-                rd.Entier(17) > 0 ? $"{rd.Entier(17):00000}/{rd.Texte(18)}" : "", rd.Entier(19),
+                rd.Entier(17) > 0 ? new DossierPrecedentSource(rd.Entier(17), rd.Texte(18)) : null, rd.Entier(19),
                 ConsultationDossiersDb2.CommandeDuLot(rd.Texte(20)), rd.Entier(21)));
         return liste;
+    }
+
+    // Le dossier existe-t-il ?
+    public async Task<bool> DossierExisteAsync(int societe, DossierPrecedentSource dossier, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Db2Production.Lire(cnx, null, $"SELECT 1 FROM {Bib}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", ct,
+            societe, dossier.Numero, dossier.Cle);
+        return await rd.ReadAsync(ct);
+    }
+
+    // Dernier dossier d'un modèle (AB001L3 lu à rebours : n° puis clé les plus grands)
+    public async Task<DossierPrecedentSource?> DernierDossierDuModeleAsync(int societe, int modele, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT RDOSS, CCDCLE FROM {Bib}.AB001 WHERE RSOC = ? AND CCMODL = ? ORDER BY RDOSS DESC, CCDCLE DESC FETCH FIRST 1 ROW ONLY
+            """, ct, societe, modele);
+        return await rd.ReadAsync(ct) ? new DossierPrecedentSource(rd.Entier(0), rd.Texte(1)) : null;
     }
 
     // Le devis client existe-t-il ?
@@ -80,7 +105,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
     // demande attend, puis la trouve ouverte) ; le détail technique non journalisé (éléments, matières, sous-traitances, constantes,
     // texte libre) est écrit sur une seconde connexion, sans contrôle de validation ; puis tout le reste dans la transaction.
     // En cas d'échec, le détail écrit est retiré avant que le verrou ne soit levé ; l'erreur d'origine est gardée.
-    public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, DevisSource devis, int? representant,
+    public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, SourceOf source, int? representant,
         CancellationToken ct)
     {
         var b = Bib;
@@ -92,24 +117,26 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         try
         {
             string categorie;
+            int semaine, anneeSemaine;
             object?[] p = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
             await using (var rd = await Db2Production.Lire(cnx, tx, $"""
-                SELECT CCAT FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?{(representant is null ? "" : " AND CCREP = ?")}
+                SELECT CCAT, CCDTSS, CCDTSA FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?{(representant is null ? "" : " AND CCREP = ?")}
                 WITH RS USE AND KEEP EXCLUSIVE LOCKS
                 """, ct, p))
             {
                 if (!await rd.ReadAsync(ct))
                     throw new RegleMetierException($"La demande d'OF {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-                categorie = rd.Texte(0);
+                (categorie, semaine, anneeSemaine) = (rd.Texte(0), rd.Entier(1), rd.Entier(2));
             }
             if (await RecopieDevisDb2.DetailExistantAsync(detail, b, societe, numero, cle, ct) is { } table)
                 throw new RegleMetierException($"Le dossier {numero:00000}/{cle} a déjà du détail technique ({table}, reste d'un ancien dossier) : "
                     + "l'OF ne peut pas être ouvert sans vérification.");
 
             detailEcrit = true;
-            await RecopieDevisDb2.RecopierDetailAsync(detail, b, societe, numero, cle, categorie,
-                new RecopieDevisDb2.Devis(devis.Numero, devis.Version, devis.Hypothese), ct);
-            await OuvrirDansAsync(cnx, tx, b, societe, profil, initialesProfil, numero, cle, devis, DateTime.Now, ct);
+            await EcrireDetailAsync(detail, b, societe, numero, cle, categorie, semaine, anneeSemaine, source, ct);
+            await OuvrirDansAsync(cnx, tx, b, societe, profil, initialesProfil, numero, cle, source, DateTime.Now, ct);
+            if (source is DossierPrecedentSource)
+                await RecalculElementsDb2.RecalculerAsync(cnx, tx, detail, b, societe, numero, cle, ct);
             await tx.CommitAsync(ct);
             ouvert = true;
         }
@@ -126,9 +153,19 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         await AuditAsync(cnx, b, societe, profil, numero, cle);
     }
 
+    // Détail non journalisé de la source, sur la connexion sans transaction
+    internal static Task EcrireDetailAsync(OdbcConnection detail, string b, int societe, int numero, string cle, string categorie, int semaine,
+        int anneeSemaine, SourceOf source, CancellationToken ct) => source switch
+    {
+        DevisSource d => RecopieDevisDb2.RecopierDetailAsync(detail, b, societe, numero, cle, categorie, new RecopieDevisDb2.Devis(d.Numero, d.Version, d.Hypothese), ct),
+        DossierPrecedentSource p => RecopieDossierDb2.RecopierDetailAsync(detail, b, societe, new RecopieDossierDb2.Dossier(p.Numero, p.Cle),
+            new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, ct),
+        _ => throw new RegleMetierException("Source du détail technique non prévue."),
+    };
+
     // Ouverture dans une transaction fournie (les tests l'annulent ensuite)
     internal static async Task OuvrirDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, string initialesProfil,
-        int numero, string cle, DevisSource devis, DateTime maintenant, CancellationToken ct)
+        int numero, string cle, SourceOf source, DateTime maintenant, CancellationToken ct)
     {
         async Task<int> Executer(string sql, params object?[] valeurs)
         {
@@ -168,35 +205,17 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         var sop13 = "";
         await using (var rd = await Lire($"SELECT SOP13 FROM {b}.AA0007 WHERE RSOC = ?", societe))
             if (await rd.ReadAsync(ct)) sop13 = rd.Texte(0);
+        // BAG déjà présent : pour ce n° (devis), pour le dossier précédent sinon (le RPG lisait AB009 avec la clé courante)
+        var precedent = source as DossierPrecedentSource;
         var bag = false;
-        await using (var rd = await Lire($"SELECT 1 FROM {b}.AB009 WHERE RSOC = ? AND RDOSS = ? AND F9DCLE = ? FETCH FIRST 1 ROW ONLY", societe, numero, cle))
+        await using (var rd = await Lire($"SELECT 1 FROM {b}.AB009 WHERE RSOC = ? AND RDOSS = ? AND F9DCLE = ? FETCH FIRST 1 ROW ONLY", societe,
+                         precedent?.Numero ?? numero, precedent?.Cle ?? cle))
             bag = await rd.ReadAsync(ct);
-        var (machine, machine2) = await MachinesAsync(cnx, tx, b, societe, devis, ct);
         var compteur = await Db2Production.CompteurSuivantAsync(cnx, tx, b, societe, "IC", Argument(enseigne, compteClient), ct);
 
-        // Zones de l'ouverture (DOS500 origine L avec devis), puis celles du devis
-        await Executer($"""
-            UPDATE {b}.AB001 a SET
-                CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
-                CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
-                CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCMACP = ?, CCMACS = ?,
-                (CCINAT, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCREP, CCTXCO,
-                 CCNOMH, CCTXHO, CCMTHO, CCPDSE, CCRFIM, CCNINT, CCMON, CCDTSS, CCDTSA, CCCAGL, CCCAGD, CCCADL, CCCADD,
-                 CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CCESPM, CCOPT3, CCDOSP, CCCLEP, CCCHEF, CCCHEP) =
-                (SELECT CASE WHEN ? = '3' THEN a.CCINAT ELSE d.DEINAT END, d.DELRFF, d.DEHAFF, d.DE3CFF, d.DELRFA, d.DEHAFA, d.DECODH,
-                        d.DENCAH, d.DENCAR, d.DELIPC, d.DETXGA, RIGHT(DIGITS(d.DEPLI), 1), d.DEEMBP, d.DEREPR, d.DETXRP, d.DENMHO, d.DETXHO, d.DEMTHO,
-                        d.DEPDSE, d.DERFIM, CASE WHEN a.CCNINT = ' ' THEN d.DECONT ELSE a.CCNINT END, d.DEMON,
-                        CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCS ELSE d.DEDSDS END, CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCA ELSE d.DEDSDA END,
-                        d.DECAGL, d.DECAGD, d.DECADL, d.DECADD, d.DECLAL, d.DEPORT, d.DELIEU, d.DEFAC, d.DEFRAC, d.DEFATL, d.DEMOIS,
-                        d.DEOPT3, d.DEDOSP, d.DECLEP, d.DECHEF, d.DECHEP
-                 FROM {b}.D5000F d WHERE d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ?)
-            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
-            """, bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
-            machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle);
-
-        // 2. Partie journalisée du détail : devis passé en commande, texte technique (le reste est écrit avant, hors transaction)
-        await RecopieDevisDb2.RecopierJournaliseAsync(cnx, tx, b, societe, numero, cle,
-            new RecopieDevisDb2.Devis(devis.Numero, devis.Version, devis.Hypothese), ct);
+        if (source is DevisSource devisSource) await EnteteDuDevisAsync(devisSource);
+        else if (precedent is not null) await EnteteDuPrecedentAsync(precedent);
+        else throw new RegleMetierException("Source du détail technique non prévue.");
 
         // 3. Articles à fabriquer et stock en commande
         await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", livraison, societe, numero, cle);
@@ -216,6 +235,80 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                                   AND HIHEUR = ?)
                 """, societe, numero, cle, compteGeneral, compteClient, initialesProfil, maintenant.Year, maintenant.Month, maintenant.Day,
                 Heure(maintenant), societe, numero, cle, maintenant.Year, maintenant.Month, maintenant.Day, Heure(maintenant));
+
+        // ------------------------------------------------------------------
+        // Depuis un devis : ses zones, machines de ses opérations d'impression
+        async Task EnteteDuDevisAsync(DevisSource devis)
+        {
+            var (machine, machine2) = await MachinesAsync(cnx, tx, b, societe, devis, ct);
+
+            // Zones de l'ouverture (DOS500 origine L avec devis), puis celles du devis
+            await Executer($"""
+                UPDATE {b}.AB001 a SET
+                    CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
+                    CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
+                    CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCMACP = ?, CCMACS = ?,
+                    (CCINAT, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCREP, CCTXCO,
+                     CCNOMH, CCTXHO, CCMTHO, CCPDSE, CCRFIM, CCNINT, CCMON, CCDTSS, CCDTSA, CCCAGL, CCCAGD, CCCADL, CCCADD,
+                     CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CCESPM, CCOPT3, CCDOSP, CCCLEP, CCCHEF, CCCHEP) =
+                    (SELECT CASE WHEN ? = '3' THEN a.CCINAT ELSE d.DEINAT END, d.DELRFF, d.DEHAFF, d.DE3CFF, d.DELRFA, d.DEHAFA, d.DECODH,
+                            d.DENCAH, d.DENCAR, d.DELIPC, d.DETXGA, RIGHT(DIGITS(d.DEPLI), 1), d.DEEMBP, d.DEREPR, d.DETXRP, d.DENMHO, d.DETXHO, d.DEMTHO,
+                            d.DEPDSE, d.DERFIM, CASE WHEN a.CCNINT = ' ' THEN d.DECONT ELSE a.CCNINT END, d.DEMON,
+                            CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCS ELSE d.DEDSDS END, CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCA ELSE d.DEDSDA END,
+                            d.DECAGL, d.DECAGD, d.DECADL, d.DECADD, d.DECLAL, d.DEPORT, d.DELIEU, d.DEFAC, d.DEFRAC, d.DEFATL, d.DEMOIS,
+                            d.DEOPT3, d.DEDOSP, d.DECLEP, d.DECHEF, d.DECHEP
+                     FROM {b}.D5000F d WHERE d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ?)
+                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+                """, bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
+                machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle);
+
+            // 2. Partie journalisée du détail : devis passé en commande, texte technique (le reste est écrit avant, hors transaction)
+            await RecopieDevisDb2.RecopierJournaliseAsync(cnx, tx, b, societe, numero, cle,
+                new RecopieDevisDb2.Devis(devis.Numero, devis.Version, devis.Hypothese), ct);
+        }
+
+        // Depuis le dossier précédent (ou le dernier dossier du modèle) : ses zones, sans devis ; représentant et commission du client
+        async Task EnteteDuPrecedentAsync(DossierPrecedentSource p)
+        {
+            await Executer($"""
+                UPDATE {b}.AB001 a SET
+                    CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
+                    CCDEV = 0, CCVERS = 0, CCHYP = 0, CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
+                    CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCDOSP = ?, CCCLEP = ?,   -- CCADEV = O comme DOS500 (origine L)
+                    (CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCNOMH, CCTXHO, CCMTHO, CCARC,
+                     CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CGENF, CCLIF, CCRCVD, CCINDC, CCMACP, CCMACS, CCRFIM, CCTYPV, CCOPT3, CCPDSE,
+                     CCCAGL, CCCAGD, CCCADL, CCCADD) =
+                    (SELECT p.CCLRFF, p.CCHAFF, p.CC3CFF, p.CCLRFA, p.CCHAFA, p.CCODHT, p.CCNCAH, p.CCNCAR, p.CCNEXL, p.CCGACT, p.CCEXPL, p.CCEMBP,
+                            p.CCNOMH, p.CCTXHO, p.CCMTHO, p.CCARC, p.CCECAL, p.CCPORT, p.CCNBLV, p.CCLFAC, p.CCNBFR, p.CCFACT, p.CGENF, p.CCLIF,
+                            p.CCRCVD, p.CCINDC, p.CCMACP, p.CCMACS, p.CCRFIM, p.CCTYPV, p.CCOPT3, p.CCPDSE, p.CCCAGL, p.CCCAGD, p.CCCADL, p.CCCADD
+                     FROM {b}.AB001 p WHERE p.RSOC = a.RSOC AND p.RDOSS = ? AND p.CCDCLE = ?)
+                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+                """, bag ? "O" : "N", bag ? "C" : " ", profil.ToUpperInvariant(), compteur, p.Numero, p.Cle, p.Numero, p.Cle, societe, numero, cle);
+
+            // Zones du client (DOS500 au contrôle du client) : représentant et commission, fabricant ; revendeur et transport s'ils sont vides.
+            // ÉCART : le représentant de la demande est gardé (celui du client seulement s'il manque), ce qui respecte le représentant
+            // imposé de l'utilisateur ; DOS500 le remettait à 0 puis reprenait celui du client.
+            var client =$"FROM {b}.AA0003 c WHERE c.RSOC = a.RSOC AND c.RGEN = a.RGEN AND c.RCLI = a.RCLI";
+            string Client(string colonne) => $"(SELECT c.{colonne} {client})";
+            await Executer($"""
+                UPDATE {b}.AB001 a SET
+                    CCREP = CASE WHEN a.CCREP <> 0 THEN a.CCREP ELSE COALESCE({Client("CREPRE")}, 0) END,
+                    CCINAT = COALESCE(NULLIF(CASE WHEN CAST(? AS CHAR(1)) IN ('2', '3') THEN (SELECT MIN(i.ACINI) FROM {b}.AI00F i WHERE i.RPRF = ?)
+                                                  ELSE {Client("CINAT")} END, ' '), a.CCINAT),
+                    CCRCVD = CASE WHEN a.CCRCVD = ' ' THEN COALESCE({Client("CREVEN")}, ' ') ELSE a.CCRCVD END,
+                    CCECAL = CASE WHEN a.CCECAL = ' ' THEN COALESCE({Client("CMODTR")}, ' ') ELSE a.CCECAL END
+                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+                """, sop13, profil.ToUpperInvariant(), societe, numero, cle);
+            await Executer($"""
+                UPDATE {b}.AB001 a SET CCTXCO = COALESCE((SELECT c.CTXCO {client} AND c.CTXCO <> 0),
+                                                         (SELECT r.ITXCOM FROM {b}.B000F r WHERE r.RSOC = a.RSOC AND r.RREPR = a.CCREP), 0)
+                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+                """, societe, numero, cle);
+
+            // Partie journalisée du détail : texte technique, plan de livraison (le reste est écrit avant, hors transaction)
+            await RecopieDossierDb2.RecopierJournaliseAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(p.Numero, p.Cle),
+                new RecopieDossierDb2.Dossier(numero, cle), ct);
+        }
     }
 
     private static int Heure(DateTime d) => d.Hour * 10000 + d.Minute * 100 + d.Second;

@@ -1,7 +1,9 @@
 @page "/production/ofs-a-ouvrir"
 @* =====================================================================
    OF à ouvrir — demandes d'OF du lancement en fabrication (AB001T), ouvertes en dossiers de fabrication avec le détail technique
-   du devis (DOS500 origine L, lot P2b). La liste se charge à la demande (charte), ou directement pour un n° (?numero=).
+   d'une source au choix, comme la fenêtre DOS50004 : devis (lot P2b), dossier précédent ou dernier dossier du modèle (lot P2c).
+   Source proposée : le devis de la demande, sinon son dossier précédent, sinon son modèle. La liste se charge à la demande
+   (charte), ou directement pour un n° (?numero=).
    ===================================================================== *@
 @inject IOuvertureOf Ouverture
 @inject NavigationManager Navigation
@@ -31,14 +33,14 @@
                 <thead>
                     <tr>
                         <th>OF</th><th>Client</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">Articles</th><th>Commande</th>
-                        <th>Demandé le</th><th>Livraison</th><th>Précédent</th><th class="nombre">Modèle</th><th>Devis (n°, version, hyp.)</th><th></th>
+                        <th>Demandé le</th><th>Livraison</th><th>Détail technique repris de</th><th></th>
                     </tr>
                 </thead>
                 <tbody>
-                    @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="12">Aucun OF à ouvrir.</td></tr> }
+                    @if (liste.Count == 0) { <tr class="ligne-vide"><td colspan="10">Aucun OF à ouvrir.</td></tr> }
                     @foreach (var d in liste)
                     {
-                        var devis = Devis(d);
+                        var source = Source(d);
                         <tr>
                             <td>@d.Libelle</td>
                             <td title="@($"{d.CompteGeneral} {d.CompteClient}")">@d.NomClient</td>
@@ -48,13 +50,28 @@
                             <td>@if (d.Commande is { } c) { <a href="@UrlsVentes.Commande(c.Numero, c.Cle)">@($"{c.Numero:00000}/{c.Cle}")</a> }</td>
                             <td>@Date(d.DateDemande)</td>
                             <td>@Date(d.DateLivraison)</td>
-                            <td>@d.DossierPrecedent</td>
-                            <td class="nombre">@(d.Modele > 0 ? d.Modele.ToString() : "")</td>
                             <td>
                                 <div class="ligne-champs">
-                                    <input type="number" class="num6" title="N° de devis" @bind="devis.Numero" />
-                                    <input type="number" class="num2" title="Version" @bind="devis.Version" />
-                                    <input type="number" class="num2" title="Hypothèse" @bind="devis.Hypothese" />
+                                    <select title="Source du détail technique" @bind="source.Type">
+                                        <option value="@TypeSource.Devis">du devis</option>
+                                        <option value="@TypeSource.Precedent">du dossier précédent</option>
+                                        <option value="@TypeSource.Modele">du dernier dossier du modèle</option>
+                                    </select>
+                                    @switch (source.Type)
+                                    {
+                                        case TypeSource.Devis:
+                                            <input type="number" class="num6" title="N° de devis" @bind="source.Numero" />
+                                            <input type="number" class="num2" title="Version" @bind="source.Version" />
+                                            <input type="number" class="num2" title="Hypothèse" @bind="source.Hypothese" />
+                                            break;
+                                        case TypeSource.Precedent:
+                                            <input type="number" class="num6" title="N° du dossier précédent" @bind="source.Dossier" />
+                                            <input class="num2" maxlength="1" title="Clé du dossier précédent" @bind="source.Cle" />
+                                            break;
+                                        default:
+                                            <input type="number" class="num6" title="N° de modèle" @bind="source.Modele" />
+                                            break;
+                                    }
                                 </div>
                             </td>
                             <td><button disabled="@(!peutOuvrir || enCours)" @onclick="() => OuvrirAsync(d)">Ouvrir l'OF</button></td>
@@ -70,14 +87,20 @@
     [SupplyParameterFromQuery(Name = "numero")] public int? Numero { get; set; }
 
     private IReadOnlyList<OfAOuvrir>? demandes;
-    private readonly Dictionary<string, DevisSaisi> devisSaisis = [];
+    private readonly Dictionary<string, SourceSaisie> sourcesSaisies = [];
     private bool chargement, enCours, peutOuvrir = true;
 
-    private sealed class DevisSaisi
+    private enum TypeSource { Devis, Precedent, Modele }
+
+    private sealed class SourceSaisie
     {
+        public TypeSource Type { get; set; }
         public int? Numero { get; set; }
         public int? Version { get; set; }
         public int? Hypothese { get; set; }
+        public int? Dossier { get; set; }
+        public string? Cle { get; set; }
+        public int? Modele { get; set; }
     }
 
     private int? numeroCharge;
@@ -101,42 +124,53 @@
         try
         {
             demandes = await Ouverture.DemandesAsync(numero);
-            devisSaisis.Clear();
+            sourcesSaisies.Clear();
         }
         catch (Exception ex) { Notifications.Erreur($"Lecture des OF à ouvrir impossible : {ex.Message}"); }
         finally { chargement = false; }
     }
 
-    // Devis proposé : celui de la demande, modifiable
-    private DevisSaisi Devis(OfAOuvrir d)
+    // Source proposée : le devis de la demande, sinon son dossier précédent, sinon son modèle ; modifiable
+    private SourceSaisie Source(OfAOuvrir d)
     {
-        if (!devisSaisis.TryGetValue(d.Libelle, out var s))
-            devisSaisis[d.Libelle] = s = new DevisSaisi { Numero = d.Devis?.Numero, Version = d.Devis?.Version ?? 0, Hypothese = d.Devis?.Hypothese ?? 1 };
+        if (!sourcesSaisies.TryGetValue(d.Libelle, out var s))
+            sourcesSaisies[d.Libelle] = s = new SourceSaisie
+            {
+                Type = d.Devis is not null ? TypeSource.Devis : d.Precedent is not null ? TypeSource.Precedent : TypeSource.Modele,
+                Numero = d.Devis?.Numero, Version = d.Devis?.Version ?? 0, Hypothese = d.Devis?.Hypothese ?? 1,
+                Dossier = d.Precedent?.Numero, Cle = d.Precedent?.Cle, Modele = d.Modele > 0 ? d.Modele : null,
+            };
         return s;
     }
 
+    // Source saisie → source de l'ouverture ; null : message à afficher
+    private static (SourceOf? Source, string? Erreur) Lire(SourceSaisie s) => s.Type switch
+    {
+        TypeSource.Devis when s.Numero is not > 0 => (null, "Indiquez le devis dont l'OF reprend le détail technique."),
+        TypeSource.Devis when s.Version is not (>= 0 and <= 9) || s.Hypothese is not (>= 0 and <= 9) => (null, "La version et l'hypothèse du devis vont de 0 à 9."),
+        TypeSource.Devis => (new DevisSource(s.Numero!.Value, s.Version!.Value, s.Hypothese!.Value), null),
+        TypeSource.Precedent when s.Dossier is not > 0 => (null, "Indiquez le dossier précédent dont l'OF reprend le détail technique."),
+        TypeSource.Precedent => (new DossierPrecedentSource(s.Dossier!.Value, s.Cle ?? ""), null),
+        _ when s.Modele is not > 0 => (null, "Indiquez le modèle dont l'OF reprend le dernier dossier."),
+        _ => (new ModeleSource(s.Modele!.Value), null),
+    };
+
     private async Task OuvrirAsync(OfAOuvrir d)
     {
-        var s = Devis(d);
-        if (s.Numero is not > 0)
+        var (source, erreur) = Lire(Source(d));
+        if (source is null)
         {
-            await Dialogues.AlerterAsync("Indiquez le devis dont l'OF reprend le détail technique.", "Ouverture de l'OF");
+            await Dialogues.AlerterAsync(erreur!, "Ouverture de l'OF");
             return;
         }
-        if (s.Version is not (>= 0 and <= 9) || s.Hypothese is not (>= 0 and <= 9))
-        {
-            await Dialogues.AlerterAsync("La version et l'hypothèse du devis vont de 0 à 9.", "Ouverture de l'OF");
-            return;
-        }
-        var devis = new DevisSource(s.Numero.Value, s.Version.Value, s.Hypothese.Value);
         if (!await Dialogues.ConfirmerAsync(
-                $"Ouvrir l'OF {d.Libelle} avec le détail technique du devis {devis.Libelle} (éléments, matières, sous-traitances, textes) ?",
+                $"Ouvrir l'OF {d.Libelle} avec le détail technique du {source.Libelle} (éléments, matières, sous-traitances, textes) ?",
                 "Ouverture de l'OF", "Ouvrir")) return;
         enCours = true;
         StateHasChanged();
         try
         {
-            var of = await Ouverture.OuvrirAsync(d.Numero, d.Cle, devis);
+            var of = await Ouverture.OuvrirAsync(d.Numero, d.Cle, source);
             Notifications.Succes($"OF {of.Libelle} ouvert. Vous pouvez compléter son en-tête.");
             Navigation.NavigateTo(UrlsProduction.Dossier(of.Numero, of.Cle));
         }

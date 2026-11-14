@@ -27,11 +27,12 @@ internal static class RecopieDevisDb2
     internal sealed record Devis(int Numero, int Version, int Hypothese);
 
     // Tables du détail non journalisées sur NP11F (écrites hors transaction, avant elle ; retirées si elle échoue)
-    internal static readonly string[] TablesNonJournalisees = ["AB007", "AB003", "AB003C", "AB0031", "AB003B", "AB002", "AB006", "AB0014"];
+    internal static readonly string[] TablesNonJournalisees =
+        ["AB007", "AB0071", "AB003", "AB003C", "AB0031", "AB003B", "AB002", "AB006", "AB0014", "AB0015", "AB008"];
     private static readonly Dictionary<string, string> ColonneCle = new()
     {
         ["AB007"] = "F7DCLE", ["AB003"] = "F3DCLE", ["AB003C"] = "F3DCLE", ["AB0031"] = "F3DCLE", ["AB003B"] = "F3DCLE", ["AB002"] = "F2DCLE",
-        ["AB006"] = "F6DCLE", ["AB0014"] = "F14CLE",
+        ["AB006"] = "F6DCLE", ["AB0014"] = "F14CLE", ["AB0071"] = "F7DCLE", ["AB0015"] = "F15CLE", ["AB008"] = "F8DCLE",
     };
 
     // Détail déjà présent pour ce n° et cette clé (reste d'un ancien dossier) : l'ouverture est refusée plutôt que de le mélanger

@@ -147,8 +147,8 @@ ensuite par DOS500 (origine `L`).
 | Sous-lot | Contenu | État |
 |---|---|---|
 | **P2a** | Modification de l'en-tête (option 02), marqueurs DIR100, agenda EVE100, facturation automatique d'une commande simple | fait (branche `production/p2a-entete`) |
-| **P2b** | Ouverture d'un OF demandé (origine `L`, fenêtre DOS50004 : une source parmi dossier précédent, devis, dernier dossier d'un modèle, fiche produit) avec recopie **depuis le devis** (SPValDev) | à faire |
-| **P2c** | Recopie depuis le dossier précédent (SPValDos) et la fiche modèle (SPValMod), recalcul des éléments si la quantité change (SPRECE) | à faire |
+| **P2b** | Ouverture d'un OF demandé (origine `L`, fenêtre DOS50004 : une source parmi dossier précédent, devis, dernier dossier d'un modèle, fiche produit) avec recopie **depuis le devis** (SPValDev) | fait (13/11) |
+| **P2c** | Recopie depuis le dossier précédent ou le dernier dossier d'un modèle (SPValDos), recalcul des éléments (SPRECE) ; fiche produit (SPValMod) | fait (14/11), sauf la fiche produit |
 | **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | à faire |
 | (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
 

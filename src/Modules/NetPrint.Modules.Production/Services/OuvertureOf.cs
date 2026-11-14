@@ -7,9 +7,10 @@ using NetPrint.Socle.Session;
 namespace NetPrint.Modules.Production.Services;
 
 // =====================================================================
-// Ouverture des OF demandés (lot P2b) : les demandes d'OF du lancement en fabrication (AB001T, NEG515) deviennent des dossiers
-// de fabrication (AB001) avec le détail technique du devis, comme DOS500 en création depuis un dossier temporaire (origine L).
-// Source retenue : le devis client (celui de la demande, ou un autre saisi) ; dossier précédent et fiche modèle au lot P2c.
+// Ouverture des OF demandés (lots P2b, P2c) : les demandes d'OF du lancement en fabrication (AB001T, NEG515) deviennent des
+// dossiers de fabrication (AB001) avec leur détail technique, comme DOS500 en création depuis un dossier temporaire (origine L,
+// fenêtre DOS50004). Une seule source : le devis client (P2b), le dossier précédent ou le dernier dossier d'un modèle (P2c,
+// AB001L3 : n° le plus grand) ; la fiche produit (MOD010) reste à faire.
 // ÉCART : l'ouverture se fait en un geste ; l'en-tête se retouche ensuite (écran P2a), au lieu d'être saisi avant la validation.
 // Droits : création de DOS500C (AOPT02).
 // =====================================================================
@@ -21,19 +22,35 @@ public interface IOuvertureOf
     // Droit d'ouvrir (création des dossiers)
     Task<bool> PeutOuvrirAsync(CancellationToken ct = default);
 
-    // RegleMetierException : droits, demande absente, dossier déjà existant, devis inconnu
-    Task<NumeroOf> OuvrirAsync(int numero, string cle, DevisSource devis, CancellationToken ct = default);
+    // RegleMetierException : droits, demande absente, dossier déjà existant, source inconnue
+    Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, CancellationToken ct = default);
 }
 
-public sealed record DevisSource(int Numero, int Version, int Hypothese)
+// Source du détail technique de l'OF ouvert
+public abstract record SourceOf
 {
-    public string Libelle => $"{Numero} / {Version} / {Hypothese}";
+    public abstract string Libelle { get; }
+}
+
+public sealed record DevisSource(int Numero, int Version, int Hypothese) : SourceOf
+{
+    public override string Libelle => $"devis {Numero} / {Version} / {Hypothese}";
+}
+
+public sealed record DossierPrecedentSource(int Numero, string Cle) : SourceOf
+{
+    public override string Libelle => $"dossier {Numero:00000}/{Cle}";
+}
+
+public sealed record ModeleSource(int Modele) : SourceOf
+{
+    public override string Libelle => $"dernier dossier du modèle {Modele}";
 }
 
 // Demande d'OF à ouvrir (AB001T) : devis et dossier précédent tels que demandés, première commande servie (AB0020)
 public sealed record OfAOuvrir(
     int Numero, string Cle, int CompteGeneral, int CompteClient, string NomClient, string Designation, long Quantite, DateOnly? DateDemande,
-    DateOnly? DateLivraison, DevisSource? Devis, string DossierPrecedent, int Modele, CommandeOrigine? Commande, int NombreArticles)
+    DateOnly? DateLivraison, DevisSource? Devis, DossierPrecedentSource? Precedent, int Modele, CommandeOrigine? Commande, int NombreArticles)
 {
     public string Libelle => $"{Numero:00000}/{Cle}";
 }
@@ -53,20 +70,39 @@ internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, SaisieEnteteDos
         return await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 1, ct);
     }
 
-    public async Task<NumeroOf> OuvrirAsync(int numero, string cle, DevisSource devis, CancellationToken ct = default)
+    public async Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         if (!await PeutOuvrirAsync(ct)) throw new RegleMetierException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
-        cle = (cle ?? "").Trim().ToUpperInvariant();
-        if (cle == UrlsProduction.CleBlanche) cle = "";
-        if (devis.Numero <= 0) throw new RegleMetierException("Indiquez le devis dont l'OF reprend le détail technique.");
-        if (devis.Version is < 0 or > 9 || devis.Hypothese is < 0 or > 9)
-            throw new RegleMetierException("La version et l'hypothèse du devis vont de 0 à 9.");
-        if (!await donnees.DevisExisteAsync(u.Societe, devis, ct))
-            throw new RegleMetierException($"Le devis {devis.Libelle} n'existe pas.");
+        cle = NormaliserCle(cle);
+        switch (source)
+        {
+            case DevisSource devis:
+                if (devis.Numero <= 0) throw new RegleMetierException("Indiquez le devis dont l'OF reprend le détail technique.");
+                if (devis.Version is < 0 or > 9 || devis.Hypothese is < 0 or > 9)
+                    throw new RegleMetierException("La version et l'hypothèse du devis vont de 0 à 9.");
+                if (!await donnees.DevisExisteAsync(u.Societe, devis, ct))
+                    throw new RegleMetierException($"Le {devis.Libelle} n'existe pas.");
+                break;
+            case DossierPrecedentSource p:
+                if (p.Numero <= 0) throw new RegleMetierException("Indiquez le dossier précédent dont l'OF reprend le détail technique.");
+                source = p = p with { Cle = NormaliserCle(p.Cle) };
+                if (p.Numero == numero && p.Cle == cle) throw new RegleMetierException("Le dossier précédent ne peut pas être l'OF lui-même.");
+                if (!await donnees.DossierExisteAsync(u.Societe, p, ct)) throw new RegleMetierException($"Le {p.Libelle} n'existe pas.");
+                break;
+            case ModeleSource m:
+                if (m.Modele <= 0) throw new RegleMetierException("Indiquez le modèle dont l'OF reprend le dernier dossier.");
+                source = await donnees.DernierDossierDuModeleAsync(u.Societe, m.Modele, ct)
+                    ?? throw new RegleMetierException($"Aucun dossier pour le modèle {m.Modele}.");
+                break;
+            default:
+                throw new RegleMetierException("Indiquez la source du détail technique de l'OF.");
+        }
         // Demande lue et verrouillée dans la transaction de l'ouverture, avec le représentant imposé
-        await donnees.OuvrirAsync(u.Societe, u.Profil, u.Profil.Length > 3 ? u.Profil[..3] : u.Profil, numero, cle, devis,
+        await donnees.OuvrirAsync(u.Societe, u.Profil, u.Profil.Length > 3 ? u.Profil[..3] : u.Profil, numero, cle, source,
             await tiers.RepresentantImposeAsync(ct), ct);
         return new NumeroOf(numero, cle);
     }
+
+    private static string NormaliserCle(string? cle) => UrlsProduction.CleLue(cle);
 }

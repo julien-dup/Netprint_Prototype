@@ -166,11 +166,7 @@ internal sealed class ConsultationDossiersService(ConsultationDossiersDb2 donnee
     }
 
     // « _ » dans l'adresse : clé à blanc (UrlsProduction.CleBlanche)
-    private static string CleLue(string? cle)
-    {
-        var c = (cle ?? "").Trim().ToUpperInvariant();
-        return c == UrlsProduction.CleBlanche ? "" : c;
-    }
+    private static string CleLue(string? cle) => UrlsProduction.CleLue(cle);
 
     internal static CriteresDossiers Normaliser(CriteresDossiers criteres)
     {

@@ -211,11 +211,7 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         return resultat;
     }
 
-    private static string CleLue(string? cle)
-    {
-        var c = (cle ?? "").Trim().ToUpperInvariant();
-        return c == Contrats.UrlsProduction.CleBlanche ? "" : c;
-    }
+    private static string CleLue(string? cle) => Contrats.UrlsProduction.CleLue(cle);
 
     // Zones comparées pour détecter une modification concurrente
     internal static string Empreinte(EnteteDossierSaisie e) => string.Join("|",

@@ -27,6 +27,13 @@ public static class UrlsProduction
     // plusieurs dossiers)
     public const string CleBlanche = "_";
 
+    // Clé lue dans une adresse ou une saisie : majuscules, « _ » = clé à blanc
+    public static string CleLue(string? cle)
+    {
+        var c = (cle ?? "").Trim().ToUpperInvariant();
+        return c == CleBlanche ? "" : c;
+    }
+
     public static string Dossier(int numero, string cle) =>
         $"production/dossiers/{numero}/{(string.IsNullOrWhiteSpace(cle) ? CleBlanche : Uri.EscapeDataString(cle.Trim()))}";
 
