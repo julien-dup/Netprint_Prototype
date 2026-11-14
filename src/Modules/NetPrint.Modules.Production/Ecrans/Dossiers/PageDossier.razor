@@ -53,6 +53,11 @@
                    title="Édition de la répartition des articles par planche (DOSREPP)">🖨 Éditer la répartition</a>
             }
         }
+        @if (fe.Chapitres.Any(c => c.Code == "DOSAFC"))
+        {
+            <button title="Outillage du dossier : box, format, fers à dorer, gaufrages, BAT découpe, e-mails du BAG (DOSAFC)"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.OutillageDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧰 Outillage</button>
+        }
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>

@@ -20,7 +20,7 @@ public enum ListeChoix
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
-    CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe,
+    CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe, OutilDorure, OutilGaufrage,
 }
 
 public interface IListesDeChoix
@@ -162,6 +162,13 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         [ListeChoix.FormeDecoupe] = new("Choix d'une forme de découpe", [new("Forme", true), new("Réf. usuelle"), new("Désignation"), new("Poses", true)],
             true, b => new($"SELECT FDFORME, FDREFUS, FDDES, FDPOSES FROM {b}.FDD010 WHERE RSOC = ? AND FDDATD = 0"),
             ["FDREFUS", "FDDES"], "FDFORME", "FDFORME"),
+        // Outillage d'un dossier (DOSAFC, POU050R) : outils FOU010 destinés à la dorure (D) ou au gaufrage (G, R, E, A)
+        [ListeChoix.OutilDorure] = new("Choix d'un fer à dorer", [new("Outil"), new("Désignation"), new("Dest.")], true,
+            b => new($"SELECT DGOUT, DGDES, DGDEST FROM {b}.FOU010 WHERE RSOC = ? AND DGDEST = 'D'"),
+            ["DGOUT", "DGDES"], null, "DGOUT"),
+        [ListeChoix.OutilGaufrage] = new("Choix d'un outil de gaufrage", [new("Outil"), new("Désignation"), new("Dest.")], true,
+            b => new($"SELECT DGOUT, DGDES, DGDEST FROM {b}.FOU010 WHERE RSOC = ? AND DGDEST IN ('G', 'R', 'E', 'A')"),
+            ["DGOUT", "DGDES"], null, "DGOUT"),
         // Onglets « Appro/Stock » et « Étiquettes » de la saisie d'un article (FEN_RecEmplacement, FEN_RecModeleEtiq)
         [ListeChoix.Emplacement] = new("Choix d'un emplacement", [new("Emplacement"), new("Libellé")], true,
             b => new($"SELECT DISTINCT ESEMP, ESLIB FROM {b}.STO050 WHERE RSOC = ?"),

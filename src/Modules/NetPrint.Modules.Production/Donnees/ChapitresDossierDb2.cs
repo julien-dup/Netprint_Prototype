@@ -136,7 +136,8 @@ internal sealed class ChapitresDossierDb2(IConfiguration config)
                    FC1FF, FC2FF, FCDBAD
             FROM {b}.AFC020 WHERE RSOC = ? AND FCDOSS = ? AND FCDCLE = ? ORDER BY LALIG
             """, [new("Ligne", Genre.Entier), new("Fiche", Genre.Entier), new("Box"), new("Réf. client"), new("Fers à dorer"),
-                  new("Gaufrages"), new("Format fini", Genre.Format), new("BAT découpe", Genre.Date)])],
+                  new("Gaufrages"), new("Format fini", Genre.Format), new("BAT découpe", Genre.Date)],
+            Vide: "Pas d'outillage enregistré : bouton « 🧰 Outillage » pour le saisir.")],
 
         "GAMME" => [new("Gamme opératoire (Direct Planning)", $"""
             SELECT CNSEQ, CSECT, COPEDP, CQTE, CTPSF, CTPSP, CTPSA, CDATP, CDATC, CDATR, CPLAN, CTPSE, COBS

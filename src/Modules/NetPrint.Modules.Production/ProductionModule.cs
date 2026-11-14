@@ -55,6 +55,8 @@ public static class ProductionModule
         services.AddScoped<RepartitionDossierDb2>();
         services.AddScoped<IRepartitionDossier, RepartitionDossierService>();       // répartition des articles par planche (DOSREP, lot P6c)
         services.AddScoped<EditionsDossierDb2>();
+        services.AddScoped<OutillageDossierDb2>();
+        services.AddScoped<IOutillageDossier, OutillageDossierService>();         // outillage d'un dossier (DOSAFC, lot P7a)
         services.AddScoped<IEditionsDossier, EditionsDossierService>();             // éditions DOS514 et DOSREPP (lot P6e)
         services.AddScoped<OutilsElementDb2>();
         services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)
