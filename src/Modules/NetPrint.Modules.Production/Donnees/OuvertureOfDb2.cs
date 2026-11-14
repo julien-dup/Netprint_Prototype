@@ -218,6 +218,11 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         }
         else throw new RegleMetierException("Source du détail technique non prévue.");
 
+        // Date confirmée initiale : celle de livraison si la demande n'en a pas (DOS500 SPVAL)
+        if (livraison != 0)
+            await Executer($"UPDATE {b}.AB001 SET CCDCONF = ? WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ? AND CCDCONF = 0",
+                livraison, societe, numero, cle);
+
         // 3. Articles à fabriquer et stock en commande
         await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", livraison, societe, numero, cle);
         await StockEnCommandeAsync(cnx, tx, b, societe, numero, cle, ct);

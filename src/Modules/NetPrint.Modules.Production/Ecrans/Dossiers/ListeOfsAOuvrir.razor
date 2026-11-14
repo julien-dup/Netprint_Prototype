@@ -186,8 +186,8 @@
         try
         {
             var of = await Ouverture.OuvrirAsync(d.Numero, d.Cle, source);
-            Notifications.Succes($"OF {of.Libelle} ouvert. Vous pouvez compléter son en-tête.");
-            Navigation.NavigateTo(UrlsProduction.Dossier(of.Numero, of.Cle));
+            Notifications.Succes($"OF {of.Libelle} ouvert.");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(of.Numero, of.Cle));
         }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Ouverture de l'OF"); }
         catch (Exception ex) { Notifications.Erreur($"Ouverture impossible : {ex.Message}"); }

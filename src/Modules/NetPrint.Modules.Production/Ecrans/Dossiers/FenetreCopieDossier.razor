@@ -73,7 +73,7 @@
             var cree = await Copie.CopierAsync(new NumeroOf(Source.Numero, Source.Cle), new ParametresCopie(Renouvellement,
                 compteGeneral, compteClient, quantite));
             Notifications.Succes($"Dossier {cree.Libelle} créé. Complétez son en-tête.");
-            Navigation.NavigateTo(UrlsProduction.Dossier(cree.Numero, cree.Cle) + "/entete");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(cree.Numero, cree.Cle));
         }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, Renouvellement ? "Renouvellement" : "Copie"); }
         catch (Exception ex) { Notifications.Erreur($"{(Renouvellement ? "Renouvellement" : "Copie")} impossible : {ex.Message}"); }

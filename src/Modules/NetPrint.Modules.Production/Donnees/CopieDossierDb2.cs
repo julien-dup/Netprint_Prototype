@@ -35,7 +35,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
         "CCENSE", "CCAT", "CCSCAT", "CCDES1", "CCDES2", "CCLRFF", "CCHAFF", "CC3CFF", "CCLRFA", "CCHAFA", "CCODHT", "CCNCAH", "CCNCAR",
         "CCNEXL", "CCGACT", "CCEXPL", "CCEMBP", "CCECAL", "CCPORT", "CCLFAC", "CCFACT", "CCCAGL", "CCCAGD", "CCCADL", "CCCADD", "CCUNIT",
         "CCMON", "CCTYPC", "CCOPT3", "CCOPT4", "CCNORM", "CCOPT6", "CCPDSE", "CCCHEF", "CCCHEP", "CCQTOL", "CCTOLP", "CCBATR", "CCINDC",
-        "CCADEV", "CCMACP", "CCMACS", "CCRFIM", "CCSTA1", "CCSTA2", "CCSTA3",
+        "CCADEV", "CCMACP", "CCMACS", "CCRFIM", "CCSTA1", "CCSTA2", "CCSTA3", "CCOP13",
     ];
 
     // Renouvellement seulement (SPRNV)
