@@ -60,6 +60,9 @@ public static class UrlsProduction
     // Texte technique du dossier (DOS560, lot P4d)
     public static string TexteTechniqueDossier(int numero, string cle) => Dossier(numero, cle) + "/texte-technique";
 
+    // Réservations de stock du dossier (ReservationsStocks, lot P6d)
+    public static string ReservationsDossier(int numero, string cle) => Dossier(numero, cle) + "/reservations";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

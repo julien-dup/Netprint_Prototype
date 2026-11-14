@@ -48,6 +48,8 @@ public static class ProductionModule
         services.AddScoped<IMatieresDossier, MatieresDossierService>();            // DOS530 (lot P4c)
         services.AddScoped<TexteTechniqueDossierDb2>();
         services.AddScoped<ITexteTechniqueDossier, TexteTechniqueDossierService>(); // DOS560 (lot P4d)
+        services.AddScoped<ReservationsDossierDb2>();
+        services.AddScoped<IReservationsDossier, ReservationsDossierService>();    // réservations de stock (ReservationsStocks, lot P6d)
         services.AddScoped<OutilsElementDb2>();
         services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)

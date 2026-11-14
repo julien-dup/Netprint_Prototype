@@ -1,0 +1,282 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/reservations"
+@* =====================================================================
+   Réservations de stock d'un dossier (lot P6d, reprise native de ReservationsStocks) : liste des réservations du dossier,
+   création depuis les éléments papier ou les matières à réserver, modification, solde, réactivation, suppression.
+   ===================================================================== *@
+@using System.Globalization
+@inject IReservationsDossier Reservations
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Réservations de stock du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { PeutCreer: true } && saisie is null)
+    {
+        <span class="separateur-vertical"></span>
+        <label class="champ-ligne">Nouvelle réservation sur
+            <select title="Type de stock de la nouvelle réservation" @bind="typeNouveau">
+                <option value="">— type de stock —</option>
+                @foreach (var t in lu.TypesStock)
+                {
+                    <option value="@t.Code">@t.Code @t.Libelle (@(t.Nature == "P" ? "papier" : "matière"))</option>
+                }
+            </select>
+        </label>
+        <button disabled="@(typeNouveau == "")" @onclick="PreparerAsync">➕ Réserver</button>
+    }
+    @if (saisie is not null)
+    {
+        <span class="espace"></span>
+        <button @onclick="() => { saisie = null; erreurs = []; }">Annuler</button>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer la réservation</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail reservations-dossier">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Réservations de stock du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        @if (lu.Solde) { <p class="compteur">Dossier soldé : lecture seule</p> }
+
+        @if (saisie is not null)
+        {
+            <fieldset class="carte saisie-reservation" disabled="@occupe">
+                <h3>@(saisie.Numero == 0 ? "Nouvelle réservation" : $"Réservation {saisie.Numero}") — type de stock @saisie.TypeStock (@(saisie.Nature == "P" ? "papier" : "matière"))</h3>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(-1, "Depot")"><span>Dépôt</span>
+                        <input type="number" class="num4" title="Dépôt de la réservation" disabled="@(saisie.Numero != 0)" @bind="saisie.Depot" />@Message(-1, "Depot")</label>
+                    <label class="champ @Classe(-1, "DateUtilisation")"><span>Date d'utilisation</span>
+                        <input type="date" title="Date d'utilisation" @bind="saisie.DateUtilisation" @bind:format="yyyy-MM-dd" />@Message(-1, "DateUtilisation")</label>
+                    <button type="button" @onclick="AjouterLigne">➕ Ajouter une ligne</button>
+                </div>
+                @foreach (var e in erreurs.Where(x => x.Index == -1 && x.Zone == ""))
+                {
+                    <p class="message-erreur">@e.Message</p>
+                }
+                <table class="grille grille-reservation">
+                    <thead>
+                        <tr><th>@(saisie.Nature == "P" ? "Papier" : "Matière")</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">Sorti</th>
+                            <th>Dépôt</th><th>Observation</th><th>Soldée</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < saisie.Lignes.Count; i++)
+                        {
+                            var index = i;
+                            var l = saisie.Lignes[index];
+                            <tr class="@(l.Soldee ? "soldee" : "")">
+                                <td class="@Classe(index, "Reference")">
+                                    <div class="ligne-champs"><input class="num6" maxlength="6" title="Référence" disabled="@(l.Sortie > 0 || l.Soldee)" @bind="l.Reference" />
+                                        @if (l.Sortie == 0 && !l.Soldee)
+                                        {
+                                            <BoutonRecherche Liste="@(saisie.Nature == "P" ? ListeChoix.Papier : ListeChoix.Matiere)" OnChoix="c => Choisir(l, c)" />
+                                        }
+                                    </div>@Message(index, "Reference")</td>
+                                <td>@l.Designation</td>
+                                <td class="nombre @Classe(index, "Quantite")">
+                                    <input type="number" step="0.001" class="num8" title="Quantité réservée" disabled="@l.Soldee" @bind="l.Quantite" />
+                                    <span class="discret">@l.Unite</span>@Message(index, "Quantite")</td>
+                                <td class="nombre">@Nombre(l.Sortie)</td>
+                                <td><input type="number" class="num4" title="Dépôt de la ligne (vide : celui de la réservation)" disabled="@l.Soldee" @bind="l.Depot" /></td>
+                                <td><input maxlength="120" title="Observation" disabled="@l.Soldee" @bind="l.Observation" /></td>
+                                <td>@if (saisie.Numero != 0) { <input type="checkbox" title="Ligne soldée" @bind="l.Soldee" /> }</td>
+                                <td>
+                                    @if (l.Sortie == 0 && !l.Soldee)
+                                    {
+                                        <button type="button" class="bouton-icone" title="Supprimer la ligne" @onclick="() => { saisie.Lignes.RemoveAt(index); erreurs = []; }">✕</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (saisie.Lignes.Count == 0) { <p class="discret">Aucune ligne à réserver dans le dossier pour ce type de stock : ajoutez des lignes.</p> }
+            </fieldset>
+        }
+
+        @if (lu.Reservations.Count == 0)
+        {
+            <p class="discret">Aucune réservation de stock pour ce dossier.</p>
+        }
+        @foreach (var r in lu.Reservations)
+        {
+            <div class="carte reservation @(r.Soldee ? "soldee" : "")">
+                <div class="ligne-champs entete-reservation">
+                    <h3>Réservation @r.Numero</h3>
+                    <span>Type de stock @r.TypeStock · dépôt @r.Depot · réservée le @Date(r.DateReservation) · utilisation @Date(r.DateUtilisation)</span>
+                    @if (r.Soldee) { <span class="etiquette">soldée</span> }
+                    <span class="espace"></span>
+                    @if (!r.Soldee && lu.PeutModifier && saisie is null)
+                    {
+                        <button @onclick="() => Modifier(r)">✏️ Modifier</button>
+                        <button @onclick="() => SolderAsync(r, true)">Solder</button>
+                    }
+                    @if (r.Soldee && lu.PeutModifier && saisie is null)
+                    {
+                        <button @onclick="() => SolderAsync(r, false)">Réactiver</button>
+                    }
+                    @if (!r.Soldee && !r.Entamee && lu.PeutSupprimer && saisie is null)
+                    {
+                        <button class="bouton-danger-discret" @onclick="() => SupprimerAsync(r)">🗑 Supprimer</button>
+                    }
+                </div>
+                <table class="grille">
+                    <thead>
+                        <tr><th class="nombre">Ligne</th><th>Référence</th><th>Désignation</th><th class="nombre">Réservé</th><th class="nombre">Sorti</th>
+                            <th class="nombre">Reste</th><th class="nombre">Disponible</th><th>Observation</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var l in r.Lignes)
+                        {
+                            <tr class="@(l.Soldee ? "soldee" : "")">
+                                <td class="nombre">@l.Ligne</td>
+                                <td>@l.Reference @(l.Depot is { } d ? $"(dépôt {d})" : "")</td>
+                                <td>@l.Designation</td>
+                                <td class="nombre">@Nombre(l.Quantite ?? 0) <span class="discret">@l.Unite</span></td>
+                                <td class="nombre">@Nombre(l.Sortie)</td>
+                                <td class="nombre">@(l.Soldee ? "soldée" : Nombre(l.Reste))</td>
+                                <td class="nombre @(l.Disponible < 0 ? "negatif" : "")">@(l.Disponible is { } dispo ? Nombre(dispo) : "")</td>
+                                <td>@l.Observation</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private ReservationsDossierLues? lu;
+    private ReservationSaisie? saisie;
+    private string typeNouveau = "";
+    private IReadOnlyList<ErreurReservation> erreurs = [];
+    private bool chargement = true, occupe, lectureImpossible;
+    private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try { lu = await Reservations.LireAsync(Numero, Cle); }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des réservations impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task PreparerAsync()
+    {
+        occupe = true;
+        try
+        {
+            saisie = await Reservations.PreparerAsync(Numero, Cle, typeNouveau);
+            erreurs = [];
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Réservations de stock"); }
+        catch (Exception ex) { Notifications.Erreur($"Préparation impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private void Modifier(Reservation r)
+    {
+        saisie = new ReservationSaisie
+        {
+            Numero = r.Numero, TypeStock = r.TypeStock, Nature = r.Nature, Depot = r.Depot, DateUtilisation = r.DateUtilisation, Empreinte = r.Empreinte,
+            Lignes = [.. r.Lignes.Select(l => l.Copier())],
+        };
+        erreurs = [];
+    }
+
+    private void AjouterLigne() => saisie?.Lignes.Add(new LigneReservation());
+
+    private static void Choisir(LigneReservation l, LigneChoix c)
+    {
+        l.Reference = c.Code;
+        l.Designation = string.Join(" ", c.Valeurs.Skip(1).Take(3).Where(v => v.Trim() != "").Select(v => v.Trim()));
+        l.Unite = "";
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (saisie is null) return;
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            var r = await Reservations.EnregistrerAsync(Numero, Cle, saisie);
+            Notifications.Succes($"Réservation {r.Numero} enregistrée.");
+            saisie = null;
+            typeNouveau = "";
+            await ChargerAsync();
+            if (r.Avertissements.Count > 0) await Dialogues.AlerterAsync(string.Join("\n", r.Avertissements), "Disponibilité du stock");
+        }
+        catch (SaisieReservationInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Réservations de stock"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task SolderAsync(Reservation r, bool solder)
+    {
+        if (solder && !await Dialogues.ConfirmerAsync($"Solder définitivement la réservation {r.Numero} ? Le reste à sortir ne sera plus réservé.",
+                "Réservations de stock", "Solder"))
+            return;
+        await ActionAsync(() => solder ? Reservations.SolderAsync(Numero, Cle, r.Numero, r.Empreinte) : Reservations.ReactiverAsync(Numero, Cle, r.Numero, r.Empreinte),
+            solder ? $"Réservation {r.Numero} soldée." : $"Réservation {r.Numero} réactivée.");
+    }
+
+    private async Task SupprimerAsync(Reservation r)
+    {
+        if (!await Dialogues.ConfirmerAsync($"Supprimer la réservation {r.Numero} ? Les lignes du dossier redeviendront à réserver.", "Réservations de stock", "Supprimer"))
+            return;
+        await ActionAsync(() => Reservations.SupprimerAsync(Numero, Cle, r.Numero, r.Empreinte), $"Réservation {r.Numero} supprimée.");
+    }
+
+    private async Task ActionAsync(Func<Task> action, string message)
+    {
+        occupe = true;
+        try
+        {
+            await action();
+            Notifications.Succes(message);
+            await ChargerAsync();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Réservations de stock"); }
+        catch (Exception ex) { Notifications.Erreur($"Action impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task Retour()
+    {
+        if (saisie is not null && !await Dialogues.ConfirmerAsync("La réservation en cours n'est pas enregistrée : l'abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private static string Nombre(decimal v) => v.ToString("#,##0.###", Fr);
+    private static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "—";
+
+    private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(int index, string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(x => x.Index == index && x.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

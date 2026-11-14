@@ -45,6 +45,10 @@ public static class ReserveStock
         return new Cible(p with { Depot = depot }, nature);
     }
 
+    // Position où le réservé est porté (dépôt principal pour le négoce, le produit fini, le papier par lot au dépôt de production)
+    public static async Task<PositionStock> PositionCibleAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, PositionStock position,
+        CancellationToken ct) => (await CibleAsync(cnx, tx, b, societe, position, ct)).Position;
+
     // Réservé calculé (sans écrire) ; null si la position n'existe pas
     public static async Task<decimal?> CalculerAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, PositionStock position,
         CancellationToken ct)
