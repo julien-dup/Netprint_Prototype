@@ -14,9 +14,11 @@ namespace NetPrint.Modules.Production.Services;
 //     « TX » si le dossier date d'avant le jour. Une transaction ; refus si le dossier est soldé ou si le texte a changé depuis
 //     la lecture. Droits : modification de DOS500C (AOPT03), comme les éléments.
 //   - Mesuré depuis 2025 : 2 933 modifications sur 1 955 dossiers (le chapitre le plus modifié après l'en-tête et les livraisons).
-//   - Non repris : chargement du corps de l'ARC (F17 : ARC105 chapitre 3, jamais renseigné), du corps de l'offre (F18 :
-//     ancienne table OFFRE, remplacée par les offres DOCX), canevas ARC010 / ARC015 d'un texte vide (la recopie de la création
-//     reprend le texte du devis) ; nombre de lignes par page mémorisé par profil (PREF01).
+//   - Texte proposé (lot P4f, SPCRE) quand le dossier n'a pas encore de texte : texte libre du devis, sinon canevas du
+//     chapitre 9 décodé (PropositionTexteLibre) ; affiché à l'écran, rien n'est écrit avant l'enregistrement ; « Reprendre le
+//     canevas » refait la proposition (F13 Rechargement, avec confirmation si le texte n'est pas vide : anomalie 11).
+//   - F17 corps de l'ARC (ARC105F chapitre 3, fabrications simples) et F18 corps de l'offre (lot P4e).
+//   - Non repris : nombre de lignes par page mémorisé par profil (PREF01).
 // =====================================================================
 public interface ITexteLibreDossier
 {
@@ -29,15 +31,24 @@ public interface ITexteLibreDossier
     // vides ignorées). Lignes à mettre à la place du texte, enregistrées ensuite comme une saisie. Liste vide : rien à reprendre.
     Task<IReadOnlyList<LigneTexte>> CorpsArcAsync(int numero, string cle, CancellationToken ct = default);
     Task<IReadOnlyList<LigneTexte>> CorpsOffreAsync(int numero, string cle, CancellationToken ct = default);
+
+    // F13 / création (SPCRE) : texte libre du devis, sinon canevas du chapitre 9 décodé ; rien n'est écrit
+    Task<PropositionTexte> PropositionAsync(int numero, string cle, CancellationToken ct = default);
 }
 
 public sealed record LigneTexte(string Texte, bool Gras);
 
-public sealed record TexteLibreLu(int Numero, string Cle, TypeDossier Type, string Designation, bool Solde, bool Modifiable,
-    IReadOnlyList<LigneTexte> Lignes, string Empreinte);
+public enum OrigineProposition { Aucune, Devis, Canevas }
 
-internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
-    : ITexteLibreDossier
+// Texte proposé à un dossier sans texte libre (lot P4f)
+public sealed record PropositionTexte(OrigineProposition Origine, IReadOnlyList<LigneTexte> Lignes);
+
+// Proposition : renseignée quand le dossier n'a pas de texte libre et qu'il est modifiable
+public sealed record TexteLibreLu(int Numero, string Cle, TypeDossier Type, string Designation, bool Solde, bool Modifiable,
+    IReadOnlyList<LigneTexte> Lignes, string Empreinte, PropositionTexte? Proposition = null);
+
+internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, PropositionTexteLibreDb2 proposition, SaisieEnteteDossierDb2 droits,
+    ITiers tiers, IUtilisateurCourant utilisateur) : ITexteLibreDossier
 {
     public const int Largeur = 74;          // F14TXT
     public const int MaximumLignes = 999;   // F14LIG (3,0)
@@ -48,7 +59,21 @@ internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, Sai
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lu is null) return null;
         var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
-        return lu with { Modifiable = modifiable, Empreinte = Empreinte(lu.Lignes) };
+        var propose = modifiable && lu.Lignes.Count == 0 ? await ProposerAsync(u.Societe, numero, cle, ct) : null;
+        return lu with { Modifiable = modifiable, Empreinte = Empreinte(lu.Lignes), Proposition = propose };
+    }
+
+    public async Task<PropositionTexte> PropositionAsync(int numero, string cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await ProposerAsync(u.Societe, numero, cle, ct)
+               ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+    }
+
+    private async Task<PropositionTexte?> ProposerAsync(int societe, int numero, string cle, CancellationToken ct)
+    {
+        var lues = await proposition.LireAsync(societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
+        return lues is null ? null : PropositionTexteLibre.Proposer(lues, DateOnly.FromDateTime(DateTime.Today));
     }
 
     public async Task EnregistrerAsync(int numero, string cle, IReadOnlyList<LigneTexte> lignes, string empreinte, CancellationToken ct = default)

@@ -41,6 +41,7 @@ public static class ProductionModule
         services.AddScoped<ElementsDossierDb2>();
         services.AddScoped<IElementsDossier, ElementsDossierService>();            // DOS520 (lot P3a)
         services.AddScoped<TexteLibreDossierDb2>();
+        services.AddScoped<PropositionTexteLibreDb2>();                           // DOS596 SPCRE (lot P4f)
         services.AddScoped<ITexteLibreDossier, TexteLibreDossierService>();        // DOS596 (lot P4a)
         services.AddScoped<DonneesFabricationDb2>();
         services.AddScoped<IDonneesFabrication, DonneesFabricationService>();      // DOS570 (lot P4b)
