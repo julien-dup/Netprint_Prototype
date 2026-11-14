@@ -94,3 +94,10 @@
 .entete-outil { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, auto) minmax(12rem, 1fr)); gap: 0.2rem 0.8rem; margin: 0 0 0.8rem; }
 .entete-outil dt { color: var(--texte-discret, #666); }
 .entete-outil dd { margin: 0; }
+
+/* Réservations de stock (lot P6d) */
+.reservations-dossier .reservation { margin-bottom: 1rem; }
+.reservations-dossier .entete-reservation h3 { margin: 0; }
+.reservations-dossier tr.soldee, .reservations-dossier .reservation.soldee { opacity: 0.6; }
+.reservations-dossier td.negatif { color: var(--couleur-erreur, #c62828); font-weight: 600; }
+.saisie-reservation input[title='Observation'] { width: 24ch; }
