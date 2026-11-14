@@ -188,7 +188,7 @@ fabrication (DOS570) 2 400 sur 1 863, MA matières (DOS530) 203 sur 172, TT text
 
 | Sous-lot | Contenu | État |
 |---|---|---|
-| **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Corps de l'ARC (F17) et de l'offre (F18) repris au lot P4e (14/11) ; reste le canevas d'un texte vide (chapitre 9) | fait (14/11) |
+| **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Corps de l'ARC (F17) et de l'offre (F18) repris au lot P4e (14/11) ; texte proposé à un dossier sans texte (texte du devis, sinon canevas du chapitre 9 avec ses 114 variables et ses lignes répétées par élément, brochure ou liasse) au lot P4f (14/11) | fait (14/11) |
 | **P4b** | Données de fabrication (DOS570) : emballage (AB007), foliotage (AB001.CCFOLI, CCEMBP recopié), variables de la nature de dossier (AB0071, libellés DOS020) ; historique « FA » | fait (14/11) |
 | **P4c** | Matières (DOS530, AB002) : matières codées (C000F) ou non codées, fournisseur, quantité, lignes de texte ; ligne réservée verrouillée ; n° stables ; historique « MA » | fait (14/11) |
 | **P4d** | Texte technique (DOS560, AB0011) : 8 lignes de 40 caractères, impression sur ARC / BL / facture, historique « TT ». Sous-traitances (DOS540, AB006) : reprises au lot P7d (remarque de David du 14/11 : la base de test ne représente pas tous les clients) | fait (14/11) |

@@ -21,7 +21,12 @@ public static class CanevasTexte
     // « $CODE » (ou « £CODE ») remplacé par sa valeur ; le code lu fait 4 caractères (un code de 3 lettres absorbe le caractère qui
     // suit, comme ARC105P) ; un code inconnu est supprimé. « § » reprend l'écriture à sa colonne dans le canevas (réalignement après
     // une valeur longue). 74 colonnes au plus.
-    public static string Decoder(string ligne, IReadOnlyDictionary<string, string> variables)
+    public static string Decoder(string ligne, IReadOnlyDictionary<string, string> variables) =>
+        Decoder(ligne, (code, _) => variables.TryGetValue(code, out var valeur) ? valeur : null);
+
+    // Variante où la valeur dépend du signe (DOS596 : « $ » longueur fixe, « £ » blancs de fin retirés) : valeur(code, livre) avec
+    // livre = true pour « £ », null si le code est inconnu ; placee(code, colonne) reçoit la colonne (base 0) où la valeur est écrite
+    public static string Decoder(string ligne, Func<string, bool, string?> valeur, Action<string, int>? placee = null)
     {
         var sortie = new StringBuilder();
         for (var i = 0; i < ligne.Length; i++)
@@ -30,7 +35,11 @@ public static class CanevasTexte
             if (c is '$' or '£' && i + 1 < ligne.Length)
             {
                 var code = ligne.Substring(i + 1, Math.Min(4, ligne.Length - i - 1));
-                if (variables.TryGetValue(code.Trim(), out var valeur)) sortie.Append(valeur);
+                if (valeur(code.Trim(), c == '£') is { } v)
+                {
+                    placee?.Invoke(code.Trim(), sortie.Length);
+                    sortie.Append(v);
+                }
                 i += code.Length;
                 continue;
             }
@@ -58,7 +67,8 @@ public static class CanevasTexte
         return resultat;
     }
 
-    // Canevas d'un chapitre : recherche élargie d'ARC105P (type, catégorie, sous-catégorie → … → tout à blanc), dans la langue du
+    // Canevas d'un chapitre : recherche élargie d'ARC105P (DOS596 a la sienne, sans l'étape « catégorie seule » : voir
+    // PropositionTexteLibre dans le module Production) (type, catégorie, sous-catégorie → … → tout à blanc), dans la langue du
     // client puis en français (langue à blanc)
     public static List<LigneCanevas> Rechercher(IReadOnlyList<LigneCanevas> tous, string typeProduit, string categorie, string sousCategorie,
         string langue, string chapitre)
