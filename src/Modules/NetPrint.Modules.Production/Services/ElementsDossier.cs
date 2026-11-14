@@ -23,7 +23,9 @@ namespace NetPrint.Modules.Production.Services;
 //     (bouton « Calculer l'imposition »).
 //   - Outils (lot P3c, AB003C) : outil de l'élément contrôlé selon le type de produit (AA0002.TPOPT1, 10e car.) : « 1 » outil
 //     de FOU001P (9059) utilisable sur la machine si l'outil a des machines (FOU005P, 9060), « 2 » forme de découpe de FDD010
-//     (999999 : sans forme) ; outils supplémentaires 1 et 2 toujours contrôlés dans FOU001P / FOU005P (SPINFS). Libellés des
+//     (999999 : sans forme) ; outils supplémentaires 1 et 2 contrôlés dans FOU001P / FOU005P (SPINFS). ÉCART (David, 14/11) :
+//     avec une forme de découpe (contrôle « 2 », forme autre que 999999), un élément n'a qu'une forme : outils supplémentaires
+//     refusés (9061 ; DOS520 les acceptait), sauf ceux déjà enregistrés et inchangés. Libellés des
 //     couleurs recto (2 × 40) et verso (2 × 20) d'AB0031 (les codes couleur 'CO' ne sont utilisés par aucune société).
 //     Bandes caroll, frais fixes multipliés et verso identique au recto : jamais renseignés, non repris. Seuls les outils
 //     nouveaux ou modifiés (ou dont la machine a changé) sont contrôlés : un outil ancien devenu incohérent ne bloque pas
@@ -136,7 +138,7 @@ public sealed class SaisieElementsInvalideException(IReadOnlyList<ErreurElement>
 }
 
 // Existence des références d'un élément (une lecture par code renseigné)
-// Outils : 0 correct, 9059 inconnu, 9060 non utilisable sur la machine de l'élément
+// Outils : 0 correct, 9059 inconnu, 9060 non utilisable sur la machine de l'élément, 9061 outil supplémentaire avec une forme
 internal sealed record ReferencesElement(bool SorteExiste, bool SousSorteExiste, bool PapierExiste, bool ColorisExiste, bool MachineExiste,
     int Outil = 0, int OutilSupplementaire1 = 0, int OutilSupplementaire2 = 0);
 
@@ -165,7 +167,8 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var representant = await tiers.RepresentantImposeAsync(ct);
         var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct)
                   ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-        var refs = OutilsInchanges(saisis, await donnees.VerifierAsync(u.Societe, saisis, lus.ControleOutil, ct), lus.Elements);
+        var refs = OutilsInchanges(saisis, FormeSansSupplementaires(saisis, await donnees.VerifierAsync(u.Societe, saisis, lus.ControleOutil, ct),
+            lus.ControleOutil), lus.Elements);
         var erreurs = Controler(saisis, refs);
         if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
 
@@ -205,14 +208,35 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         return new ImpositionCalculee(Normaliser(Appliquer(e, r)), r.Erreur, r.Refaite);
     }
 
-    // Outil inchangé sur un élément enregistré dont la machine n'a pas changé : pas de contrôle (accepté par le passé)
+    // Outils supplémentaires permis : pas avec une forme de découpe (un élément n'a qu'une forme), sauf « sans forme » (999999)
+    public static bool OutilsSupplementairesPermis(string controleOutil, int? outil) =>
+        controleOutil != "2" || outil is not > 0 || outil == PapierNonCode;
+
+    internal static IReadOnlyList<ReferencesElement> FormeSansSupplementaires(IReadOnlyList<ElementSaisi> saisis, IReadOnlyList<ReferencesElement> refs,
+        string controleOutil) =>
+        [.. saisis.Select((e, i) => OutilsSupplementairesPermis(controleOutil, e.Outil) ? refs[i] : refs[i] with
+        {
+            OutilSupplementaire1 = e.OutilSupplementaire1 is > 0 ? 9061 : refs[i].OutilSupplementaire1,
+            OutilSupplementaire2 = e.OutilSupplementaire2 is > 0 ? 9061 : refs[i].OutilSupplementaire2,
+        })];
+
+    // Outil inchangé sur un élément enregistré dont la machine n'a pas changé : pas de contrôle (accepté par le passé) ; outil
+    // supplémentaire inchangé avec une forme (9061, indépendant de la machine) : accepté même si la machine change
     internal static IReadOnlyList<ReferencesElement> OutilsInchanges(IReadOnlyList<ElementSaisi> saisis, IReadOnlyList<ReferencesElement> refs,
         IReadOnlyList<ElementSaisi> enregistres)
     {
         var lus = enregistres.ToDictionary(x => x.Ligne);
         return [.. saisis.Select((e, i) =>
         {
-            if (e.Ligne == 0 || !lus.TryGetValue(e.Ligne, out var a) || Normaliser(a).Machine != e.Machine) return refs[i];
+            if (e.Ligne == 0 || !lus.TryGetValue(e.Ligne, out var a)) return refs[i];
+            if (Normaliser(a).Machine != e.Machine)
+                return refs[i] with
+                {
+                    OutilSupplementaire1 = refs[i].OutilSupplementaire1 == 9061 && (a.OutilSupplementaire1 ?? 0) == (e.OutilSupplementaire1 ?? 0)
+                        ? 0 : refs[i].OutilSupplementaire1,
+                    OutilSupplementaire2 = refs[i].OutilSupplementaire2 == 9061 && (a.OutilSupplementaire2 ?? 0) == (e.OutilSupplementaire2 ?? 0)
+                        ? 0 : refs[i].OutilSupplementaire2,
+                };
             return refs[i] with
             {
                 Outil = (a.Outil ?? 0) == (e.Outil ?? 0) ? 0 : refs[i].Outil,
@@ -358,6 +382,7 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
                 if (valeur is < 0 or > 999_999) Erreur(zone, "N° d'outil de 0 à 999 999.");
                 else if (code == 9059) Erreur(zone, "Outil ou forme de découpe inconnu (9059).");
                 else if (code == 9060) Erreur(zone, "Outil non utilisable sur la machine de l'élément (9060).");
+                else if (code == 9061) Erreur(zone, "Pas d'outil supplémentaire avec une forme de découpe : un élément n'a qu'une forme.");
             if (e.HauteurPapier is > 0 && e.LargeurPapier is not > 0)
                 Erreur(nameof(e.LargeurPapier), "Format papier : indiquez la laize avec la hauteur.");
         }

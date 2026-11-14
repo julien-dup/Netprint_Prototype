@@ -24,6 +24,12 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Machine = "H01", Poses = 8, CouleursRecto = 4, CouleursVerso = 1, Tours = 1300, QuantitePapier = 650.5m, Unite = "UN", Idem = 1, Pages = 1,
     };
 
+    private static ElementSaisi AvecForme(ElementSaisi e)
+    {
+        e.Outil = 4567;
+        return e;
+    }
+
     private void Dossier(bool solde = false, bool modifiable = true, params ElementSaisi[] elements) =>
         service.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new ElementsDossierLus(96334, "A", TypeDossier.Of, "Étiquettes", 12_000,
             "H02", solde, modifiable && !solde, elements.Length > 0 ? elements : [Element(1, "Étiquette"), Element(2, "Contre-étiquette")], "emp"));
@@ -192,6 +198,18 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Clic(Bouton(ecran, "Calculer l'imposition"));
 
         ecran.WaitForAssertion(() => Assert.Contains("(805)", ecran.Find(".formulaire-element .en-erreur .message-erreur").TextContent));
+    }
+
+    // Forme de découpe (FDD010) : une seule forme par élément, pas d'outils supplémentaires
+    [Fact]
+    public void Forme_de_decoupe_sans_outils_supplementaires()
+    {
+        service.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new ElementsDossierLus(96334, "A", TypeDossier.Of, "Étiquettes", 12_000,
+            "H02", false, true, [AvecForme(Element(1, "Étiquette"))], "emp", ControleOutil: "2"));
+        var ecran = Ouvrir();
+
+        Assert.Contains("Forme de découpe", ecran.Find(".formulaire-element").TextContent);
+        Assert.Empty(ecran.FindAll(".formulaire-element input[title^='Outil supplémentaire']"));
     }
 
     [Fact]

@@ -158,8 +158,13 @@
                     <h4>Outils et couleurs d'impression</h4>
                     <div class="ligne-champs">
                         <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />@Message(c, nameof(e.Outil))</label>
-                        <label class="champ @Classe(c, nameof(e.OutilSupplementaire1))"><span>Outil supp. 1</span><input type="number" class="num6" title="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />@Message(c, nameof(e.OutilSupplementaire1))</label>
-                        <label class="champ @Classe(c, nameof(e.OutilSupplementaire2))"><span>Outil supp. 2</span><input type="number" class="num6" title="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />@Message(c, nameof(e.OutilSupplementaire2))</label>
+                        @* Forme de découpe : un élément n'a qu'une forme ; zones montrées s'il reste une valeur à effacer ou à corriger *@
+                        @if (ElementsDossierService.OutilsSupplementairesPermis(lus.ControleOutil, e.Outil) || e.OutilSupplementaire1 is not (null or 0)
+                             || e.OutilSupplementaire2 is not (null or 0))
+                        {
+                            <label class="champ @Classe(c, nameof(e.OutilSupplementaire1))"><span>Outil supp. 1</span><input type="number" class="num6" title="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />@Message(c, nameof(e.OutilSupplementaire1))</label>
+                            <label class="champ @Classe(c, nameof(e.OutilSupplementaire2))"><span>Outil supp. 2</span><input type="number" class="num6" title="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />@Message(c, nameof(e.OutilSupplementaire2))</label>
+                        }
                     </div>
                     <div class="ligne-champs">
                         <label class="champ large"><span>Libellé des couleurs recto</span><span class="ligne-champs">

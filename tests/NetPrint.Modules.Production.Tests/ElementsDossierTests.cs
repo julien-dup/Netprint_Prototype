@@ -92,6 +92,23 @@ public sealed class ElementsDossierTests
         Assert.Equal([0, 9060, 9060], refs.Select(r => r.Outil));
     }
 
+    // Forme de découpe : pas d'outil supplémentaire (9061), sauf « sans forme » ; un ancien outil supplémentaire inchangé passe,
+    // même si la machine change
+    [Fact]
+    public void Forme_de_decoupe_sans_outil_supplementaire()
+    {
+        var ok = new ReferencesElement(true, true, true, true, true);
+        var forme = ElementsDossierService.Normaliser(new ElementSaisi { Ligne = 1, Sorte = "CB", Machine = "H01", Outil = 4567, OutilSupplementaire1 = 12 });
+        var sansForme = ElementsDossierService.Normaliser(new ElementSaisi { Sorte = "CB", Machine = "H01", Outil = 999_999, OutilSupplementaire1 = 12 });
+        var refs = ElementsDossierService.FormeSansSupplementaires([forme, sansForme], [ok, ok], "2");
+        Assert.Equal([9061, 0], refs.Select(r => r.OutilSupplementaire1));
+        Assert.Equal(0, ElementsDossierService.FormeSansSupplementaires([forme], [ok], "1")[0].OutilSupplementaire1);
+
+        var autreMachine = forme.Copier();
+        autreMachine.Machine = "H02";
+        Assert.Equal(0, ElementsDossierService.OutilsInchanges([autreMachine], [refs[0]], [forme])[0].OutilSupplementaire1);
+    }
+
     [Fact]
     public void Fond_perdu_et_depassant_controles() =>
         Assert.Equal(["0:FondPerdu", "0:Depassant", "0:TypeBascule"],

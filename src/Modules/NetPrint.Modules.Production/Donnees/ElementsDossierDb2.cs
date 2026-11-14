@@ -101,7 +101,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
     }
 
     // Existence des références de chaque élément
-    // controleOutil : 10e caractère de AA0002.TPOPT1 (« 1 » outils FOU001P, « 2 » formes de découpe FDD010, sinon pas de contrôle)
+    // controleOutil : 10e caractère de AA0002.TPOPT1 (« 1 » outils FOU001P, « 2 » formes de découpe FDD010, sinon pas de contrôle) ;
+    // outils : 0 correct, 9059 inconnu, 9060 non utilisable sur la machine
     public async Task<IReadOnlyList<ReferencesElement>> VerifierAsync(int societe, IReadOnlyList<ElementSaisi> elements, string controleOutil,
         CancellationToken ct)
     {
