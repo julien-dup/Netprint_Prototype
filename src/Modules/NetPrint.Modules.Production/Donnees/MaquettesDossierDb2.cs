@@ -51,13 +51,13 @@ internal sealed class MaquettesDossierDb2(IConfiguration config)
     private static int Jour(DateOnly? d) => d is { } x ? BaseDb2.AAAAMMJJ(x) : 0;
 
     public Task EnregistrerAsync(int societe, string profil, int numero, string cle, IReadOnlyList<Maquette> maquettes, string empreinte,
-        Func<IEnumerable<Maquette>, string> empreinteDe, int? representant, CancellationToken ct) =>
+        Func<IEnumerable<Maquette>, string> empreinteDe, int? representant, CancellationToken ct, ICollection<EvenementDossier>? ecrits = null) =>
         Db2Production.EnTransactionAsync(config, (cnx, tx) => EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, maquettes, empreinte,
-            empreinteDe, DateTime.Now, representant, ct), ct);
+            empreinteDe, DateTime.Now, representant, ct, ecrits), ct);
 
     internal static async Task EnregistrerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero, string cle,
         IReadOnlyList<Maquette> saisies, string empreinte, Func<IEnumerable<Maquette>, string> empreinteDe, DateTime maintenant, int? representant,
-        CancellationToken ct)
+        CancellationToken ct, ICollection<EvenementDossier>? ecrits = null)
     {
         var (dateDossier, compteGeneral, compteClient) = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant,
             "ses maquettes ne peuvent plus être modifiées", ct);
@@ -105,13 +105,13 @@ internal sealed class MaquettesDossierDb2(IConfiguration config)
             if (m.Envoi is { } envoi && m.Retour is null && avant?.Envoi is null)
             {
                 await EvenementsDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, "EEPR", MaquettesDossierService.TexteEvenement("EEPR", envoi),
-                    m.Observation, profil, maintenant, ct);
+                    m.Observation, profil, maintenant, ct, ecrits);
                 await MarqueursAgendaDb2.EcrireMarqueurAsync(cnx, tx, b, societe, numero, cle, "MAQ", "3", commentaire, Jour(envoi), 0, maintenant, ct);
             }
             if (m.Envoi is { } e && m.Retour is { } retour && retour != avant?.Retour)
             {
                 await EvenementsDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, "RMAQ", MaquettesDossierService.TexteEvenement("RMAQ", retour),
-                    m.Observation, profil, maintenant, ct);
+                    m.Observation, profil, maintenant, ct, ecrits);
                 await MarqueursAgendaDb2.EcrireMarqueurAsync(cnx, tx, b, societe, numero, cle, "MAQ", "4", commentaire, Jour(e), Jour(retour), maintenant, ct);
             }
         }

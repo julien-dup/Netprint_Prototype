@@ -50,7 +50,8 @@ public sealed class SaisieMaquettesInvalideException(IReadOnlyList<ErreurMaquett
     public IReadOnlyList<ErreurMaquette> Erreurs { get; } = erreurs;
 }
 
-internal sealed class MaquettesDossierService(MaquettesDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class MaquettesDossierService(MaquettesDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur,
+    MessagesEvenements messages)
     : IMaquettesDossier
 {
     public async Task<MaquettesLues?> LireAsync(int numero, string cle, CancellationToken ct = default)
@@ -76,7 +77,9 @@ internal sealed class MaquettesDossierService(MaquettesDossierDb2 donnees, Saisi
         var m = Normaliser(maquettes);
         var erreurs = Controler(m, lu.Maquettes);
         if (erreurs.Count > 0) throw new SaisieMaquettesInvalideException(erreurs);
-        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, c, m, empreinte, Empreinte, representant, ct);
+        var evenements = new List<EvenementDossier>();
+        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, c, m, empreinte, Empreinte, representant, ct, evenements);
+        messages.Soumettre(u.Societe, u.Profil, numero, c, evenements);                 // TRTMSG, après la transaction
     }
 
     internal static string Empreinte(IEnumerable<Maquette> maquettes) => string.Join("§", maquettes.Where(x => !x.Vide)

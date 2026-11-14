@@ -58,6 +58,8 @@ public static class ProductionModule
         services.AddScoped<OutillageDossierDb2>();
         services.AddScoped<BagDossierDb2>();
         services.AddScoped<MaquettesDossierDb2>();
+        services.AddScoped<MessagesEvenementsDb2>();
+        services.AddScoped<MessagesEvenements>();                                  // e-mails internes des événements (TRTMSG, lot P7f)
         services.AddScoped<SousTraitancesDossierDb2>();
         services.AddScoped<FicheCompositionDb2>();
         services.AddScoped<CreationDossierViergeDb2>();

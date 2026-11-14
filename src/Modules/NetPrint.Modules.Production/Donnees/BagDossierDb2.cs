@@ -119,13 +119,13 @@ internal sealed class BagDossierDb2(IConfiguration config)
     private static int Jour(DateOnly? d) => d is { } x ? BaseDb2.AAAAMMJJ(x) : 0;
 
     public Task EnregistrerAsync(int societe, string profil, int numero, string cle, string article, string indice, SaisieBag s, string empreinte,
-        Func<SaisieBag, string> empreinteDe, int? representant, CancellationToken ct) =>
+        Func<SaisieBag, string> empreinteDe, int? representant, CancellationToken ct, ICollection<EvenementDossier>? ecrits = null) =>
         Db2Production.EnTransactionAsync(config, (cnx, tx) => EnregistrerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, article, indice, s, empreinte,
-            empreinteDe, DateTime.Now, representant, ct), ct);
+            empreinteDe, DateTime.Now, representant, ct, ecrits), ct);
 
     internal static async Task EnregistrerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero, string cle,
         string article, string indice, SaisieBag s, string empreinte, Func<SaisieBag, string> empreinteDe, DateTime maintenant, int? representant,
-        CancellationToken ct)
+        CancellationToken ct, ICollection<EvenementDossier>? ecrits = null)
     {
         var (dateDossier, compteGeneral, compteClient) = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant,
             "son BAG ne peut plus être modifié", ct);
@@ -249,7 +249,7 @@ internal sealed class BagDossierDb2(IConfiguration config)
         async Task EvenementAsync(string type, DateOnly date, CycleBag c)
         {
             var (texte1, texte2) = BagDossierService.TexteEvenement(type, date, c.Action, commandeSimple, article, indice, c.Observation);
-            await EvenementsDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, type, texte1, texte2, profil, maintenant, ct);
+            await EvenementsDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, type, texte1, texte2, profil, maintenant, ct, ecrits);
         }
     }
 }
