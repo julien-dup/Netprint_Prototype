@@ -58,6 +58,8 @@ public static class ProductionModule
         services.AddScoped<OutillageDossierDb2>();
         services.AddScoped<BagDossierDb2>();
         services.AddScoped<MaquettesDossierDb2>();
+        services.AddScoped<SousTraitancesDossierDb2>();
+        services.AddScoped<ISousTraitancesDossier, SousTraitancesDossierService>(); // sous-traitances d'un dossier (DOS540, lot P7d)
         services.AddScoped<IMaquettesDossier, MaquettesDossierService>();         // maquettes d'un dossier (DOSMAQ, lot P7c)
         services.AddScoped<IBagDossier, BagDossierService>();                     // BAG d'un article (DOS595, lot P7b)
         services.AddScoped<IOutillageDossier, OutillageDossierService>();         // outillage d'un dossier (DOSAFC, lot P7a)

@@ -175,6 +175,7 @@ décision : suppression d'une réservation → l'élément redevient à réserve
 | **P7a** | Outillage du dossier (DOSAFC : AFC020, ABCONTB), primordial pour plusieurs clients (David, 14/11) | fait (14/11) : écran « Outillage », pré-remplissage selon DOS006.PUBOX, contrôles des outils FOU010 par destination, e-mails BAG, une transaction ; reste la fiche de composition AFC010 |
 | **P7b** | BAG d'un article (DOS595 : AB009, ABCONTB) en saisie, pour les clients sans CloudFlow comme pour les autres | fait (14/11) : cycles, interlocuteurs, agenda 9001 / 9012 / 9013, événements RBAT / EEPR, marqueurs BAT, historique ; restent les e-mails internes (TRTMSG) et la lettre BAT |
 | **P7c** | Maquettes du dossier (DOSMAQ : ABMAQ), utilisé par un client | fait (14/11) : envoi, retour, relance, événements EEPR / RMAQ, marqueurs MAQ, sans limite de 5 maquettes |
+| **P7d** | Sous-traitances du dossier (DOS540 : AB006), jumelle des matières | fait (14/11) : fournisseur et opération codés ou non codés, quantité, textes, n° de ligne stables |
 | (à reprendre, cf. remarque du 14/11) | Réservation d'emballage de DOSREP (DOS005.PIGNOR = O partout), commande du papier d'un dossier (F3CDE = 0 depuis 2025), fenêtre STO100 / STO140 de DOS520 (STO005.PSOPT3 = O partout), lots en réservation, purge PET | — |
 
 ### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)
@@ -188,7 +189,7 @@ fabrication (DOS570) 2 400 sur 1 863, MA matières (DOS530) 203 sur 172, TT text
 | **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Non repris : corps de l'ARC (jamais renseigné), corps de l'ancienne offre RTF, canevas d'un texte vide | fait (14/11) |
 | **P4b** | Données de fabrication (DOS570) : emballage (AB007), foliotage (AB001.CCFOLI, CCEMBP recopié), variables de la nature de dossier (AB0071, libellés DOS020) ; historique « FA » | fait (14/11) |
 | **P4c** | Matières (DOS530, AB002) : matières codées (C000F) ou non codées, fournisseur, quantité, lignes de texte ; ligne réservée verrouillée ; n° stables ; historique « MA » | fait (14/11) |
-| **P4d** | Texte technique (DOS560, AB0011) : 8 lignes de 40 caractères, impression sur ARC / BL / facture, historique « TT ». Sous-traitances (DOS540, AB006) : **non reprises** — aucune modification (« ST ») depuis 2025, elles viennent toutes de la recopie à la création | fait (14/11) |
+| **P4d** | Texte technique (DOS560, AB0011) : 8 lignes de 40 caractères, impression sur ARC / BL / facture, historique « TT ». Sous-traitances (DOS540, AB006) : reprises au lot P7d (remarque de David du 14/11 : la base de test ne représente pas tous les clients) | fait (14/11) |
 
 ### Lot P3 : éléments du dossier (DOS520), découpage retenu (14/11)
 

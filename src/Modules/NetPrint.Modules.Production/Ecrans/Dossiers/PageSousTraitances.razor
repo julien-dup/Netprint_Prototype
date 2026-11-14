@@ -1,0 +1,188 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/sous-traitances"
+@* =====================================================================
+   Sous-traitances d'un dossier (DOS540, lot P7d) : fournisseur et opération (codés ou 999 non codés avec libellé), quantité ;
+   lignes de texte.
+   ===================================================================== *@
+@inject ISousTraitancesDossier SousTraitances
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Sous-traitances du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils" disabled="@enregistrement">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button disabled="@(lignes.Count >= Maximum)" @onclick="() => Ajouter(false)">➕ Ajouter une sous-traitance</button>
+        <button disabled="@(lignes.Count >= Maximum)" @onclick="() => Ajouter(true)">➕ Ajouter un texte</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Sous-traitances du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @lignes.Count ligne(s)
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || enregistrement)">
+            <table class="grille grille-matieres">
+                <thead>
+                    <tr><th class="nombre">N°</th><th>Fournisseur (999 : non codé)</th><th>Opération (999 : non codée)</th><th class="nombre">Quantité</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < lignes.Count; i++)
+                    {
+                        var index = i;
+                        var l = lignes[index];
+                        <tr>
+                            <td class="nombre discret">@(l.Ligne > 0 ? l.Ligne : "neuve")</td>
+                            @if (l.Texte)
+                            {
+                                <td colspan="3" class="@Classe(index, nameof(l.Commentaire))">
+                                    <input class="large" maxlength="60" title="Texte" @bind="l.Commentaire" />@Message(index, nameof(l.Commentaire))</td>
+                            }
+                            else
+                            {
+                                <td class="@Classe(index, nameof(l.Fournisseur)) @Classe(index, nameof(l.LibelleFournisseur))">
+                                    <div class="ligne-champs"><input type="number" class="num4" title="Fournisseur" @bind="l.Fournisseur" @bind:after="() => l.LibelleFournisseur = string.Empty" />
+                                        <BoutonRecherche Liste="ListeChoix.Fournisseur" OnChoix="c => ChoisirFournisseur(l, c)" />
+                                        @if (l.Fournisseur == NonCode)
+                                        {
+                                            <input maxlength="25" title="Nom du fournisseur non codé" @bind="l.LibelleFournisseur" />
+                                        }
+                                        else { <span class="discret">@l.LibelleFournisseur</span> }</div>
+                                    @Message(index, nameof(l.Fournisseur))@Message(index, nameof(l.LibelleFournisseur))</td>
+                                <td class="@Classe(index, nameof(l.Operation)) @Classe(index, nameof(l.LibelleOperation))">
+                                    <div class="ligne-champs"><input type="number" class="num4" title="Opération" @bind="l.Operation" @bind:after="() => l.LibelleOperation = string.Empty" />
+                                        @if (l.Fournisseur is > 0 and < NonCode)
+                                        {
+                                            <BoutonRecherche Liste="ListeChoix.OperationSousTraitance" Parent="@l.Fournisseur.ToString()" OnChoix="c => ChoisirOperation(l, c)" />
+                                        }
+                                        else { <BoutonRecherche Liste="ListeChoix.Operation" OnChoix="c => ChoisirOperation(l, c)" /> }
+                                        @if (l.Operation == NonCode)
+                                        {
+                                            <input maxlength="25" title="Libellé de l'opération non codée" @bind="l.LibelleOperation" />
+                                        }
+                                        else { <span class="discret">@l.LibelleOperation</span> }</div>
+                                    @Message(index, nameof(l.Operation))@Message(index, nameof(l.LibelleOperation))</td>
+                                <td class="nombre @Classe(index, nameof(l.Quantite))">
+                                    <input type="number" class="num8" title="Quantité" @bind="l.Quantite" />@Message(index, nameof(l.Quantite))</td>
+                            }
+                            <td class="actions-ligne">
+                                @if (lu.Modifiable)
+                                {
+                                    <button type="button" class="bouton-icone" title="Supprimer la ligne" @onclick="() => Supprimer(index)">✕</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </fieldset>
+        @if (lignes.Count == 0) { <p class="discret">Aucune sous-traitance.</p> }
+        @foreach (var e in erreurs.Where(x => x.Index < 0))
+        {
+            <p class="message-erreur">@e.Message</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private const int NonCode = SousTraitancesDossierService.NonCode;
+    private const int Maximum = SousTraitancesDossierService.MaximumLignes;
+    private SousTraitancesLues? lu;
+    private List<LigneSousTraitanceDossier> lignes = [];
+    private IReadOnlyList<ErreurSousTraitance> erreurs = [];
+    private bool lectureImpossible;
+    private bool chargement = true, enregistrement;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await SousTraitances.LireAsync(Numero, Cle);
+            lignes = lu?.Lignes.Select(l => l.Copier()).ToList() ?? [];
+            erreurs = [];
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des sous-traitances impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Ajouter(bool texte) => lignes.Add(new LigneSousTraitanceDossier { Texte = texte });
+
+    private void Supprimer(int index)
+    {
+        lignes.RemoveAt(index);
+        erreurs = [];
+    }
+
+    private static void ChoisirFournisseur(LigneSousTraitanceDossier l, LigneChoix c)
+    {
+        l.Fournisseur = int.TryParse(c.Code, out var f) ? f : null;
+        l.LibelleFournisseur = c.Valeurs.Count > 2 ? c.Valeurs[2].Trim() : "";
+    }
+
+    private static void ChoisirOperation(LigneSousTraitanceDossier l, LigneChoix c)
+    {
+        l.Operation = int.TryParse(c.Code, out var o) ? o : null;
+        l.LibelleOperation = c.Valeurs.Count > 1 ? c.Valeurs[1].Trim() : "";
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        enregistrement = true;
+        erreurs = [];
+        try
+        {
+            await SousTraitances.EnregistrerAsync(Numero, Cle, lignes, lu.Empreinte);
+            Notifications.Succes("Sous-traitances enregistrées.");
+            await ChargerAsync();
+        }
+        catch (SaisieSousTraitancesInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Sous-traitances du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && SousTraitancesDossierService.Empreinte(lignes.Select(SousTraitancesDossierService.Normaliser)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(int index, string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(x => x.Index == index && x.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

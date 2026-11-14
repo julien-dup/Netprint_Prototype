@@ -58,6 +58,11 @@
             <button title="BAG du dossier : cycles d'épreuve, interlocuteurs (DOS595 ; pour un OF, depuis les articles à fabriquer)"
                     @onclick='() => Navigation.NavigateTo(UrlsProduction.BagArticle(fe.Entete.Numero, fe.Entete.Cle, "", ""))'>✅ BAG</button>
         }
+        @if (fe.Chapitres.Any(c => c.Code == "DOS540"))
+        {
+            <button title="@(fe.Entete.Solde ? "Dossier soldé : les sous-traitances en lecture seule" : "Sous-traitances du dossier : fournisseur, opération, quantité (DOS540)")"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.SousTraitancesDossier(fe.Entete.Numero, fe.Entete.Cle))'>🤝 Sous-traitances</button>
+        }
         @if (fe.Chapitres.Any(c => c.Code == "DOSMAQ"))
         {
             <button title="Maquettes envoyées au client : envoi, retour, relance (DOSMAQ)"
