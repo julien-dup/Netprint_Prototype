@@ -246,6 +246,35 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
     }
 
     [Fact]
+    public async Task Ouverture_depuis_la_fiche_produit_avec_le_devis_de_la_demande_pour_les_gaches()
+    {
+        Demandes(Demande(devis: new DevisSource(5120, 0, 1), modele: 812));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        var ecran = Afficher();
+
+        Changer(Source(ecran), "Fiche");
+        Assert.Equal("812", Zone(ecran, "N° de fiche produit").GetAttribute("value"));
+        await Ouvrir(ecran);
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812, new DevisSource(5120, 0, 1)), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Ouverture_depuis_la_fiche_produit_sans_devis()
+    {
+        Demandes(Demande(modele: 812));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        var ecran = Afficher();
+
+        Changer(Source(ecran), "Fiche");
+        await Ouvrir(ecran);
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Refus_du_service_affiche_en_dialogue()
     {
         Demandes(Demande(modele: 812));

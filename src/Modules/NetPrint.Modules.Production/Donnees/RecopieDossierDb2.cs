@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Data.Odbc;
 using NetPrint.Socle.Donnees;
@@ -90,7 +89,7 @@ internal static class RecopieDossierDb2
         }
 
         // Un seul lieu, livré à l'adresse de facturation : première ligne du dossier précédent à l'adresse du client
-        var colonnes = await ColonnesAsync(cnx, tx, b, "EXP020", ct);
+        var colonnes = await TablesDb2.ColonnesAsync(cnx, tx, b, "EXP020", ct);
         var adresse = new Dictionary<string, string>
         {
             ["RSOC"] = "c.RSOC", ["F4NLIG"] = "1", ["F4FJ"] = "c.CFJ", ["F4RS"] = "c.CNOM", ["F4RUE1"] = "c.CRUE1", ["F4RUE2"] = "c.CRUE2",
@@ -105,9 +104,9 @@ internal static class RecopieDossierDb2
         var parametres = new List<object?>();
         var select = new List<string>();
         foreach (var c in ordre)
-            if (imposees.TryGetValue(c, out var v)) { select.Add(Cast(colonnes[c])); parametres.Add(v); }
+            if (imposees.TryGetValue(c, out var v)) { select.Add(TablesDb2.Cast(colonnes[c])); parametres.Add(v); }
             else if (adresse.TryGetValue(c, out var e)) select.Add(e);
-            else select.Add($"COALESCE(p.{c}, {Defaut(colonnes[c])})");
+            else select.Add($"COALESCE(p.{c}, {TablesDb2.DefautSql(colonnes[c])})");
         parametres.AddRange([societe, precedent.Numero, precedent.Cle, societe, precedent.Numero, precedent.Cle, societe, compteGeneral, compteClient]);
         await using var cmd = Db2Production.Commande(cnx, tx, $"""
             INSERT INTO {b}.EXP020 ({string.Join(", ", ordre)})
@@ -127,12 +126,12 @@ internal static class RecopieDossierDb2
     private static async Task CopierAsync(OdbcConnection cnx, OdbcTransaction tx, string b, string table, string colonneCle, int societe,
         Dossier precedent, Dossier cible, Dictionary<string, object?> imposees, CancellationToken ct)
     {
-        var colonnes = await ColonnesAsync(cnx, tx, b, table, ct);
+        var colonnes = await TablesDb2.ColonnesAsync(cnx, tx, b, table, ct);
         var valeurs = new Dictionary<string, object?>(imposees) { ["RDOSS"] = cible.Numero, [colonneCle] = cible.Cle };
         var select = new List<string>();
         var parametres = new List<object?>();
         foreach (var (c, type) in colonnes)
-            if (valeurs.TryGetValue(c, out var v)) { select.Add(Cast(type)); parametres.Add(v); }
+            if (valeurs.TryGetValue(c, out var v)) { select.Add(TablesDb2.Cast(type)); parametres.Add(v); }
             else select.Add(c);
         parametres.AddRange([societe, precedent.Numero, precedent.Cle]);
         await using var cmd = Db2Production.Commande(cnx, tx, $"""
@@ -141,32 +140,4 @@ internal static class RecopieDossierDb2
             """, [.. parametres]);
         await cmd.ExecuteNonQueryAsync(ct);
     }
-
-    // Colonnes d'une table dans l'ordre, avec leur type SQL (lues une fois par bibliothèque et par table). Tables du détail :
-    // colonnes CHAR et NUMERIC / DECIMAL seulement, sans colonne générée ; une autre colonne est refusée plutôt que mal recopiée.
-    private static readonly ConcurrentDictionary<(string, string), Dictionary<string, string>> Catalogue = new();
-
-    private static async Task<Dictionary<string, string>> ColonnesAsync(OdbcConnection cnx, OdbcTransaction tx, string b, string table, CancellationToken ct)
-    {
-        var bibliotheque = b.Trim().ToUpperInvariant();
-        if (Catalogue.TryGetValue((bibliotheque, table), out var connues)) return connues;
-        var colonnes = new Dictionary<string, string>();
-        await using (DbDataReader rd = await Db2Production.Lire(cnx, tx, """
-            SELECT COLUMN_NAME, DATA_TYPE, LENGTH, COALESCE(NUMERIC_SCALE, 0), IS_IDENTITY, HAS_DEFAULT FROM QSYS2.SYSCOLUMNS
-            WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION
-            """, ct, bibliotheque, table))
-            while (await rd.ReadAsync(ct))
-            {
-                var type = rd.Texte(1);
-                if (type is not ("CHAR" or "NUMERIC" or "DECIMAL") || rd.Texte(4) == "YES" || rd.Texte(5) is not ("N" or "Y"))
-                    throw new InvalidOperationException($"{bibliotheque}.{table}.{rd.Texte(0)} : colonne {type} non prévue par la recopie du dossier précédent.");
-                colonnes[rd.Texte(0)] = type == "CHAR" ? $"CHAR({rd.Entier(2)})" : $"{type}({rd.Entier(2)}, {rd.Entier(3)})";
-            }
-        if (colonnes.Count == 0) throw new InvalidOperationException($"Table {bibliotheque}.{table} introuvable.");
-        Catalogue[(bibliotheque, table)] = colonnes;
-        return colonnes;
-    }
-
-    private static string Cast(string type) => $"CAST(? AS {type})";
-    private static string Defaut(string type) => type.StartsWith("NUMERIC") || type.StartsWith("DECIMAL") ? "0" : "' '";
 }

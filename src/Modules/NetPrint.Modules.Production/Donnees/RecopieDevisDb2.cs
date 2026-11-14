@@ -55,13 +55,22 @@ internal static class RecopieDevisDb2
         await RecopierDetailAsync(cnx, tx, b, societe, numero, cle, categorie, devis, ct);
     }
 
+    // Devis passé en commande (DETAG = '*' : DEV100 refuse alors de le modifier)
+    public static async Task PasserEnCommandeAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, Devis devis, CancellationToken ct)
+    {
+        await using var cmd = Db2Production.Commande(cnx, tx,
+            $"UPDATE {b}.D5000F SET DETAG = '*' WHERE RSOC = ? AND RCOUT = 'C' AND RDEV = ? AND RVERS = ? AND RHYPO = ?",
+            [societe, devis.Numero, devis.Version, devis.Hypothese]);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     // Devis passé en commande, texte technique
     private static async Task RecopierTexteTechniqueAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
         Devis devis, CancellationToken ct)
     {
         object?[] cleDevis = [societe, devis.Numero, devis.Version, devis.Hypothese];
         const string filtreDevis = "RSOC = ? AND RCOUT = 'C' AND RDEV = ? AND RVERS = ? AND RHYPO = ?";
-        await Executer($"UPDATE {b}.D5000F SET DETAG = '*' WHERE {filtreDevis}", cleDevis);
+        await PasserEnCommandeAsync(cnx, tx, b, societe, devis, ct);
 
         // Texte technique : les six lignes du devis dans les six premières du dossier
         await using (var rd = await Lire($"SELECT DETXT1, DETXT2, DETXT3, DETXT4, DETXT5, DETXT6 FROM {b}.D50002 WHERE {filtreDevis}", cleDevis))
