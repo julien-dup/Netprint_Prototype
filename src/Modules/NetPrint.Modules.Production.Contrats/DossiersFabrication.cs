@@ -43,6 +43,9 @@ public static class UrlsProduction
     // Éléments du dossier (DOS520)
     public static string ElementsDossier(int numero, string cle) => Dossier(numero, cle) + "/elements";
 
+    // Texte libre du dossier (DOS596, lot P4a)
+    public static string TexteLibreDossier(int numero, string cle) => Dossier(numero, cle) + "/texte-libre";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

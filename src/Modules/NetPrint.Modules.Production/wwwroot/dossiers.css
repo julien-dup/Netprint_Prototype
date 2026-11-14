@@ -58,3 +58,9 @@
 .fenetre-copie-dossier fieldset.sans-cadre, .fenetre-ouverture-of fieldset.sans-cadre, .fenetre-creation-devis fieldset.sans-cadre { border: none; padding: 0; margin: 0; }
 .fenetre-facturation-auto fieldset.sans-cadre { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .fenetre-facturation-auto h3 { margin: 6px 0 0; font-size: 13px; }
+
+/* Texte libre (DOS596, lot P4a) : lignes de 74 caractères en chasse fixe */
+.grille-texte-libre input { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; width: 76ch; max-width: 100%; }
+.grille-texte-libre tr.gras input { font-weight: 700; }
+.grille-texte-libre .actions-ligne { white-space: nowrap; }
+.coller-texte textarea { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; width: 100%; }

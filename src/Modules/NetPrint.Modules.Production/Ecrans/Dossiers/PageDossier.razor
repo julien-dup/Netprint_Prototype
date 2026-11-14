@@ -22,6 +22,8 @@
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.EnteteDossier(fe.Entete.Numero, fe.Entete.Cle))'>✏️ Modifier l'en-tête</button>
         <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : les éléments ne se modifient plus" : "Éléments du dossier : papier, formats, machine, poses, gâches (DOS520)")"
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.ElementsDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧩 Modifier les éléments</button>
+        <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : le texte libre ne se modifie plus" : "Texte libre du dossier (DOS596)")"
+                @onclick='() => Navigation.NavigateTo(UrlsProduction.TexteLibreDossier(fe.Entete.Numero, fe.Entete.Cle))'>📝 Texte libre</button>
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>
