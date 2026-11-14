@@ -51,6 +51,7 @@
     <div class="boutons-criteres">
         <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
         <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer"><img src="gomme.png" alt="" /> Effacer</button>
+        <button type="button" title="Demandes d'OF du lancement en fabrication à ouvrir" @onclick='() => Navigation.NavigateTo("production/ofs-a-ouvrir")'>OF à ouvrir</button>
         <button type="button" class="bouton-lien" @onclick="() => plusDeCriteres = !plusDeCriteres">
             @(plusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")
         </button>

@@ -23,3 +23,25 @@ public sealed class FactDb2Attribute : FactAttribute
         if (!BaseDeTest.Disponible) Skip = "Pas de connexion DB2 de test (ConnectionStrings:Db2) sur ce poste.";
     }
 }
+
+// Tests qui écrivent dans NP11F (données d'essai de la société 8 seulement, restaurées) : lancés à la demande
+public sealed class FactDb2EcritureAttribute : FactAttribute
+{
+    public FactDb2EcritureAttribute()
+    {
+        if (!BaseDeTest.Disponible) Skip = "Pas de connexion DB2 de test (ConnectionStrings:Db2) sur ce poste.";
+        else if (Environment.GetEnvironmentVariable("NETPRINT_TESTS_ECRITURE") != "1")
+            Skip = "Test d'écriture dans NP11F : lancer avec NETPRINT_TESTS_ECRITURE=1.";
+    }
+}
+
+// Culture de l'application (Program.cs de NetPrint.Web) : les écrans formatent les nombres et les dates en français, quel que
+// soit le poste qui lance les tests (la vérification automatique GitHub tourne sous Linux, en culture invariante)
+internal static class CultureDesTests
+{
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Initialiser() =>
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.DefaultThreadCurrentUICulture =
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                new System.Globalization.CultureInfo("fr-FR");
+}

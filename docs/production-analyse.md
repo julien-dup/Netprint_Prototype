@@ -138,6 +138,37 @@ David (13/11) : « il faudra qu'on discute de comment on transforme tous les ser
 
 P1 d'abord : il donne une vue de tous les dossiers réels (sociétés 9, 11, 22) sans rien écrire, et sert de base aux saisies.
 
+### Lot P2 : découpage retenu (13/11, d'après les données réelles)
+
+Mesuré sur les sociétés 9, 11 et 22 depuis 2023 : 34 700 OF (type 2) pour 3 commandes simples ; 85 à 90 % liés à un devis ;
+commission partout en méthode A. Les OF naissent surtout des demandes d'OF du lancement en fabrication (AB001T), ouvertes
+ensuite par DOS500 (origine `L`).
+
+| Sous-lot | Contenu | État |
+|---|---|---|
+| **P2a** | Modification de l'en-tête (option 02), marqueurs DIR100, agenda EVE100, facturation automatique d'une commande simple | fait (branche `production/p2a-entete`) |
+| **P2b** | Ouverture d'un OF demandé (origine `L`, fenêtre DOS50004 : une source parmi dossier précédent, devis, dernier dossier d'un modèle, fiche produit) avec recopie **depuis le devis** (SPValDev) | fait (13/11) |
+| **P2c** | Recopie depuis le dossier précédent ou le dernier dossier d'un modèle (SPValDos), recalcul des éléments (SPRECE) ; fiche produit (SPValMod) | fait (14/11) |
+| **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | à faire |
+| (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
+
+**P2b, détail** (DOS500 l. 3962-4362 et SPValDev l. 6056-6427) :
+1. Conversion des quantités papier (STO141B) depuis des feuilles (`UN`) ou des mètres (`ML`) vers l'unité de stock du papier
+   (B7000F.FSUS) : à porter dans le **Noyau** (le moteur du devis n'a que les conversions depuis le kilo).
+2. En-tête repris de la demande (AB001T : client, enseigne, désignations, dates, quantité, prix, norme, sous-traitance),
+   type forcé à 2, **n° et clé de la demande gardés** ; BAT, maquette, BAT machine à N ; catégorie de la demande sauf fiche
+   produit ; puis complété par la source choisie.
+3. Recopie depuis le devis : texte technique D50002 → AB0011 ; constantes AB007 (emballage du devis en carton) ; plan de
+   livraison D50001 → EXP020 (devis client à livrer) ; éléments D60001 → AB003 (+ outil D6001C, coloris D60003 → AB0031 si
+   DOS005.PDMODC = 1, annexe AB003B, feuilles ou mètres convertis, plaques comptées sur les matières `M` de la section
+   AA000J) ; matières D60002 `M` → AB002 (regroupées, si C000F.GREDOS = O) ; sous-traitances `S` → AB006 ; textes D50004 →
+   AB0014 ; devis marqué « passé en commande ».
+4. Validation de l'ouverture (R45) : AB001 écrit, AB001T supprimé, date de fin de fabrication des articles (AB0020) = date
+   de livraison, quantité en commande des articles stockés (AK00F.PRQCDE) augmentée ; DIR100, DOS040, audit, comme P2a.
+   Recalcul du stock (STOCK04, appel IBM i) : à remplacer par la mise à jour native des cumuls concernés.
+5. Écran : liste des OF à ouvrir (AB001T) dans « Dossiers de fabrication » et dans la fiche commande (carte Fabrication),
+   bouton « Ouvrir l'OF ».
+
 ## 6. Questions ouvertes
 
 Regroupées depuis les fiches (le détail et les références sont dans chaque fiche) :

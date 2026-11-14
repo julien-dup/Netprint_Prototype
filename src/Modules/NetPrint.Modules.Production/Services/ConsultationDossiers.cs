@@ -88,7 +88,7 @@ public sealed record EnteteDossier(
     long Quantite, long QuantiteTolerance, decimal PourcentageTolerance, long QuantiteFabriquee, long QuantiteLivree, long QuantiteFacturee,
     decimal Prix, string Unite, int Devis, int VersionDevis, int HypotheseDevis, int Modele,
     CommandeOrigine? DossierMere, CommandeOrigine? DossierPrecedent,
-    string Fabricant, int Representant, string NomRepresentant, string ReferenceImprime, bool BonATirer, bool ClientEnBat,
+    string Fabricant, int Representant, string NomRepresentant, string ReferenceImprime, bool BonATirer, bool BatMachine,
     string Norme, string Enseigne, string MachinePrincipale, decimal LargeurFini, decimal HauteurFini, string TypeProduction,
     string Profil, string TypeCoutDevis)
 {
@@ -166,11 +166,7 @@ internal sealed class ConsultationDossiersService(ConsultationDossiersDb2 donnee
     }
 
     // « _ » dans l'adresse : clé à blanc (UrlsProduction.CleBlanche)
-    private static string CleLue(string? cle)
-    {
-        var c = (cle ?? "").Trim().ToUpperInvariant();
-        return c == UrlsProduction.CleBlanche ? "" : c;
-    }
+    private static string CleLue(string? cle) => UrlsProduction.CleLue(cle);
 
     internal static CriteresDossiers Normaliser(CriteresDossiers criteres)
     {
@@ -192,5 +188,14 @@ internal sealed class DossiersFabricationService(ConsultationDossiersDb2 donnees
         var u = await utilisateur.ExigerAsync();
         var impose = await tiers.RepresentantImposeAsync(ct);
         return await donnees.OfsDeLaCommandeAsync(u.Societe, commande.Numero, (commande.Cle ?? "").Trim().ToUpperInvariant(), impose, ct);
+    }
+
+    public async Task<EnteteFacturationDossier?> EnteteFacturationAsync(CommandeOrigine dossier, CancellationToken ct = default)
+    {
+        if (dossier.Numero <= 0) return null;
+        var u = await utilisateur.ExigerAsync();
+        var cle = (dossier.Cle ?? "").Trim().ToUpperInvariant();
+        return await donnees.EnteteFacturationAsync(u.Societe, dossier.Numero, cle == UrlsProduction.CleBlanche ? "" : cle,
+            await tiers.RepresentantImposeAsync(ct), ct);
     }
 }

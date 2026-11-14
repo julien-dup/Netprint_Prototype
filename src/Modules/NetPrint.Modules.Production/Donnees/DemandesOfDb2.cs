@@ -289,20 +289,8 @@ internal sealed class DemandesOfDb2(IConfiguration config)
     }
 
     // Compteur des modèles NK (AA00082, argument blanc), verrouillé jusqu'à la fin de la transaction
-    private static async Task<int> NouveauModeleAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct)
-    {
-        int? actuel = null;
-        await using (var rd = await Lire(cnx, tx, $"""
-            SELECT TNUM FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = 'NK' AND RARG = ' ' WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, ct, societe))
-            if (await rd.ReadAsync(ct)) actuel = rd.Entier(0);
-        var suivant = (actuel ?? 0) + 1;
-        if (actuel is null)
-            await Executer(cnx, tx, $"INSERT INTO {b}.AA00082 (RSOC, RTABLE, RARG, TNUM) VALUES (?, 'NK', ' ', ?)", ct, societe, suivant);
-        else
-            await Executer(cnx, tx, $"UPDATE {b}.AA00082 SET TNUM = ? WHERE RSOC = ? AND RTABLE = 'NK' AND RARG = ' '", ct, suivant, societe);
-        return suivant;
-    }
+    private static Task<int> NouveauModeleAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, CancellationToken ct) =>
+        Db2Production.CompteurSuivantAsync(cnx, tx, b, societe, "NK", " ", ct);
 
     private static async Task ExigerAOuvrirAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, NumeroOf of, CancellationToken ct)
     {
@@ -325,31 +313,35 @@ internal sealed class DemandesOfDb2(IConfiguration config)
         return EtatOf.Inconnu;
     }
 
-    // OF à ouvrir sans plus aucun lien : en-têtes AB001T supprimés (une seule instruction par OF, sur une connexion) ;
-    // rend ceux qui l'ont été (leur suivi du BAG est à supprimer aussi)
+    // OF à ouvrir sans plus aucun lien : en-têtes AB001T supprimés avec leur suivi du BAG (une transaction par OF) ; rend ceux
+    // qui l'ont été
     public async Task<IReadOnlyList<NumeroOf>> SupprimerSansLienAsync(int societe, IReadOnlyList<NumeroOf> ofs, CancellationToken ct)
     {
         var supprimes = new List<NumeroOf>();
         await using var cnx = await OuvrirAsync(ct);
         foreach (var of in ofs)
-            if (await SupprimerEnteteSansLienAsync(cnx, null, Bib, societe, of, ct)) supprimes.Add(of);
+        {
+            await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+            var supprime = await SupprimerEnteteSansLienAsync(cnx, tx, Bib, societe, of, ct);
+            await tx.CommitAsync(ct);
+            if (supprime) supprimes.Add(of);
+        }
         return supprimes;
     }
 
-    // Règle commune : l'en-tête d'un OF à ouvrir disparaît quand plus aucune commande n'y est liée ; jamais celui d'un OF ouvert
-    private static async Task<bool> SupprimerEnteteSansLienAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, NumeroOf of,
-        CancellationToken ct) =>
-        await Executer(cnx, tx, $"""
+    // Règle commune : l'en-tête d'un OF à ouvrir disparaît quand plus aucune commande n'y est liée ; jamais celui d'un OF ouvert.
+    // Son suivi du BAG (AB009) part avec lui, dans la même transaction.
+    private static async Task<bool> SupprimerEnteteSansLienAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, NumeroOf of,
+        CancellationToken ct)
+    {
+        var supprime = await Executer(cnx, tx, $"""
             DELETE FROM {b}.AB001T T WHERE T.RSOC = ? AND T.RDOSS = ? AND T.CCDCLE = ?
               AND NOT EXISTS (SELECT 1 FROM {b}.AB0020 L WHERE L.RSOC = T.RSOC AND L.RDOSS = T.RDOSS AND L.LADCLE = T.CCDCLE)
               AND NOT EXISTS (SELECT 1 FROM {b}.AB001 O WHERE O.RSOC = T.RSOC AND O.RDOSS = T.RDOSS AND O.CCDCLE = T.CCDCLE)
             """, ct, societe, of.Numero, of.Cle) > 0;
-
-    // Suivi du BAG de l'OF supprimé (AB009, table non journalisée : après la validation)
-    public async Task SupprimerBagAsync(int societe, NumeroOf of, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        await Executer(cnx, null, $"DELETE FROM {Bib}.AB009 WHERE RSOC = ? AND RDOSS = ? AND F9DCLE = ?", ct, societe, of.Numero, of.Cle);
+        if (supprime)
+            await Executer(cnx, tx, $"DELETE FROM {b}.AB009 WHERE RSOC = ? AND RDOSS = ? AND F9DCLE = ?", ct, societe, of.Numero, of.Cle);
+        return supprime;
     }
 
     // ------------------------------------------------------------------

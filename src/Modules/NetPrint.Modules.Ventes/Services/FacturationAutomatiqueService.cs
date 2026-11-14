@@ -8,15 +8,27 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 // Paramètres de facturation automatique (F13 de DOS505, fenêtre DOS50505) : contrôles de DOS505, messages PRTMSG.
 // ÉCART : le n° d'adresse est vérifié dans les adresses du client (A500F) ; DOS505 ne le contrôlait qu'à la recherche F4.
+// Sert aussi aux commandes simples (dossiers de fabrication de type 1, F13 de DOS500, même table AB001FA) : leur en-tête et
+// leur accès sont donnés par le module Production (IDossiersFabrication).
 // =====================================================================
 internal sealed class FacturationAutomatiqueService(FacturationAutomatiqueDb2 donnees, ISaisieCommandes saisie, ISourceCommandes commandes,
-    IUtilisateurCourant utilisateur) : IFacturationAutomatique
+    IUtilisateurCourant utilisateur, NetPrint.Modules.Production.Contrats.IDossiersFabrication dossiers) : IFacturationAutomatique
 {
+    // Client, solde, blocage de la commande (types 3 et 4) ou de la commande simple (type 1) ; null si ni l'une ni l'autre
+    // n'existe ou n'est accessible
+    private async Task<(int CompteGeneral, int CompteClient, bool Soldee, bool Bloquee)?> EnteteAsync(CleCommande commande, CancellationToken ct)
+    {
+        if (await saisie.LireAsync(commande, ct) is { } e) return (e.CompteGeneral, e.CompteClient, e.Soldee, e.Bloquee);
+        if (await dossiers.EnteteFacturationAsync(new NetPrint.Modules.Production.Contrats.CommandeOrigine(commande.Numero, commande.Cle), ct) is { } d)
+            return (d.CompteGeneral, d.CompteClient, d.Solde, d.Bloque);
+        return null;
+    }
+
     public async Task<FacturationAutomatique?> LireAsync(CleCommande commande, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         // Lecture de l'en-tête : commande accessible au profil (représentant imposé)
-        if (await saisie.LireAsync(commande, ct) is not { } e) return null;
+        if (await EnteteAsync(commande, ct) is not { } e) return null;
         return await donnees.LireAsync(u.Societe, commande, e.CompteGeneral, e.CompteClient, ct);
     }
 
@@ -26,9 +38,9 @@ internal sealed class FacturationAutomatiqueService(FacturationAutomatiqueDb2 do
         var droits = ConsultationCommandesService.Droits(
             await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
         if (!droits.Modifier) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
-        var e = await saisie.LireAsync(commande, ct) ?? throw new RegleMetierException("Cette commande n'existe pas ou ne vous est pas accessible.");
+        var e = await EnteteAsync(commande, ct) ?? throw new RegleMetierException("Ce dossier n'existe pas ou ne vous est pas accessible.");
         if (e.Soldee) throw new RegleMetierException("Option impossible, dossier soldé.");
-        if (e.Bloquee) throw new RegleMetierException("Commande sous-traitée. Modification impossible.");
+        if (e.Bloquee) throw new RegleMetierException("Dossier sous-traité. Modification impossible.");
 
         var f = Normaliser(facturation);
         var actuels = await donnees.LireAsync(u.Societe, commande, e.CompteGeneral, e.CompteClient, ct);

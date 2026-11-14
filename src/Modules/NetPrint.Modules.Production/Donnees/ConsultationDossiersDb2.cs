@@ -88,7 +88,7 @@ internal sealed class ConsultationDossiersDb2(IConfiguration config)
                 Devis: rd.Entier(38), VersionDevis: rd.Entier(39), HypotheseDevis: rd.Entier(40), Modele: rd.Entier(41),
                 DossierMere: Dossier(rd.Entier(42), rd.Texte(43)), DossierPrecedent: Dossier(rd.Entier(44), rd.Texte(45)),
                 Fabricant: rd.Texte(46), Representant: rd.Entier(47), NomRepresentant: rd.Texte(48), ReferenceImprime: rd.Texte(49),
-                BonATirer: rd.Texte(50) == "O", ClientEnBat: rd.Texte(51) == "O", Norme: rd.Texte(52), Enseigne: rd.Texte(53),
+                BonATirer: rd.Texte(50) == "O", BatMachine: rd.Texte(51) == "O", Norme: rd.Texte(52), Enseigne: rd.Texte(53),
                 MachinePrincipale: rd.Texte(54), LargeurFini: rd.Nombre(55), HauteurFini: rd.Nombre(56),
                 TypeProduction: rd.Texte(58) != "" ? rd.Texte(58) : rd.Texte(57), Profil: rd.Texte(59),
                 // Type de coût du devis (HistoriqueDossiers, lien vers ConsultationDevis) : T si CCARC = 'T', sinon C
@@ -182,9 +182,22 @@ internal sealed class ConsultationDossiersDb2(IConfiguration config)
             var (numero, cleOf, ouvert) = (rd.Entier(0), rd.Texte(1), rd.Entier(6) == 1);
             // Soldé : tous les articles de la commande dans cet OF sont soldés (MIN de LASOLD : ' ' / 'N' < 'O')
             liste.Add(new OfServant(new NumeroOf(numero, cleOf), rd.Entier(2), Convert.ToInt64(rd.Nombre(3)), rd.Nombre(4), rd.Texte(5) == "O",
-                ouvert, ouvert ? UrlsProduction.Dossier(numero, cleOf) : ""));
+                ouvert, ouvert ? UrlsProduction.Dossier(numero, cleOf) : UrlsProduction.OfAOuvrir(numero)));
         }
         return liste;
+    }
+
+    // Commande simple (type 1) accessible : client et solde
+    public async Task<EnteteFacturationDossier?> EnteteFacturationAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        object?[] p = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
+        await using var rd = await LireAsync(cnx, $"""
+            SELECT a.RGEN, a.RCLI, a.CCTAGS, a.CCOP11 FROM {b}.AB001 a
+            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ? AND a.CCTYPC = '1'{(representant is null ? "" : " AND a.CCREP = ?")}
+            """, p, ct);
+        return await rd.ReadAsync(ct) ? new EnteteFacturationDossier(rd.Entier(0), rd.Entier(1), rd.Texte(2) != "", rd.Texte(3) == "O") : null;
     }
 
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)

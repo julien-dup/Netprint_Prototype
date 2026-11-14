@@ -181,7 +181,8 @@ public class SaisieCommandesDb2Tests(ITestOutputHelper sortie)
                 ("TEST NETPRINT SAAS FACTURATION - A SUPPRIMER", DateOnly.FromDateTime(DateTime.Today.AddDays(15)), "TEST SAAS", "LEN");
             cle = await service.CreerAsync(e);
             var facturation = new FacturationAutomatiqueService(new FacturationAutomatiqueDb2(BaseDeTest.Configuration), service,
-                new ConsultationCommandesDb2(BaseDeTest.Configuration), new Utilisateur());
+                new ConsultationCommandesDb2(BaseDeTest.Configuration), new Utilisateur(),
+                NSubstitute.Substitute.For<NetPrint.Modules.Production.Contrats.IDossiersFabrication>());
 
             var f = (await facturation.LireAsync(cle))!;
             sortie.WriteLine($"Commande {cle.Libelle} : auto {f.Automatique}, adresse {f.NumeroAdresse}, règlement {f.ConditionsReglement}, texte {f.TextePied}");

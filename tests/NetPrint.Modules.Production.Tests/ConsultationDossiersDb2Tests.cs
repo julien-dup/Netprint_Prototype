@@ -106,4 +106,14 @@ public sealed class ConsultationDossiersDb2Tests
         Assert.Null(await chapitres.LireAsync(Societe, 96334, "4", "DOS520", 999, default));   // autre représentant
         Assert.Empty((await chapitres.LireAsync(Societe, 96334, "4", "DOS590", null, default))!);  // hors périmètre
     }
+
+    // Facturation automatique (F13) : seulement pour une commande simple (type 1)
+    [FactDb2]
+    public async Task En_tete_de_facturation_d_une_commande_simple_seulement()
+    {
+        var e = await Donnees.EnteteFacturationAsync(8, 62400, "1", null, default);
+        Assert.NotNull(e);
+        Assert.True(e.CompteGeneral > 0);
+        Assert.Null(await Donnees.EnteteFacturationAsync(8, 69315, "2", null, default));   // un OF
+    }
 }
