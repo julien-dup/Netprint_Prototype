@@ -11,20 +11,28 @@ namespace NetPrint.Modules.Production.Donnees;
 // =====================================================================
 internal static class RecalculElementsDb2
 {
+    // Paramètres du dossier pour le calcul (tolérance CCTOLP et macule TPMACU : poids détaillé) ; null si le dossier n'existe pas
+    public static async Task<RecalculElements.Dossier?> DossierAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero,
+        string cle, CancellationToken ct)
+    {
+        await using var rd = await Db2Production.Lire(cnx, tx, $"""
+            SELECT a.CCQTEC, a.CCNEXP, a.CCEXPL, a.CCODHT, a.CCGACT,
+                   COALESCE(p.TPMILL, ' '), a.CCTOLP, COALESCE(p.TPMACU, 0)
+            FROM {b}.AB001 a
+            LEFT OUTER JOIN {b}.AA0009 t ON t.RSOC = a.RSOC AND t.RCAT = a.CCAT
+            LEFT OUTER JOIN LATERAL (SELECT x.TPMILL, x.TPMACU FROM {b}.AA0002 x WHERE x.RSOC = a.RSOC AND x.RTYPD = t.TTYPDT AND x.RCAT IN (a.CCAT, ' ')
+                                     ORDER BY CASE WHEN x.RCAT = a.CCAT THEN 0 ELSE 1 END FETCH FIRST 1 ROW ONLY) p ON 1 = 1
+            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+            """, ct, societe, numero, cle);
+        return await rd.ReadAsync(ct)
+            ? new(rd.Nombre(0), rd.Nombre(1), rd.Texte(2), rd.Texte(3), rd.Nombre(4), rd.Texte(5) == "O", rd.Nombre(6), rd.Nombre(7))
+            : null;
+    }
+
     public static async Task RecalculerAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
         CancellationToken ct)
     {
-        RecalculElements.Dossier? dossier = null;
-        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
-            SELECT a.CCQTEC, a.CCNEXP, a.CCEXPL, a.CCODHT, a.CCGACT,
-                   COALESCE((SELECT p.TPMILL FROM {b}.AA0002 p WHERE p.RSOC = a.RSOC AND p.RTYPD = t.TTYPDT AND p.RCAT IN (a.CCAT, ' ')
-                             ORDER BY CASE WHEN p.RCAT = a.CCAT THEN 0 ELSE 1 END FETCH FIRST 1 ROW ONLY), ' ')
-            FROM {b}.AB001 a
-            LEFT OUTER JOIN {b}.AA0009 t ON t.RSOC = a.RSOC AND t.RCAT = a.CCAT
-            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
-            """, ct, societe, numero, cle))
-            if (await rd.ReadAsync(ct))
-                dossier = new(rd.Nombre(0), rd.Nombre(1), rd.Texte(2), rd.Texte(3), rd.Nombre(4), rd.Texte(5) == "O");
+        var dossier = await DossierAsync(cnx, tx, b, societe, numero, cle, ct);
         if (dossier is null) return;
 
         var elements = new List<(int Ligne, RecalculElements.Element Element, decimal QteFeuilles)>();

@@ -155,6 +155,25 @@
                         }
                     </div>
                     <div class="@Classe(c, "Imposition")">@Message(c, "Imposition")</div>
+                    <h4>Outils et couleurs d'impression</h4>
+                    <div class="ligne-champs">
+                        <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />@Message(c, nameof(e.Outil))</label>
+                        @* Forme de découpe : un élément n'a qu'une forme ; zones montrées s'il reste une valeur à effacer ou à corriger *@
+                        @if (ElementsDossierService.OutilsSupplementairesPermis(lus.ControleOutil, e.Outil) || e.OutilSupplementaire1 is not (null or 0)
+                             || e.OutilSupplementaire2 is not (null or 0))
+                        {
+                            <label class="champ @Classe(c, nameof(e.OutilSupplementaire1))"><span>Outil supp. 1</span><input type="number" class="num6" title="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />@Message(c, nameof(e.OutilSupplementaire1))</label>
+                            <label class="champ @Classe(c, nameof(e.OutilSupplementaire2))"><span>Outil supp. 2</span><input type="number" class="num6" title="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />@Message(c, nameof(e.OutilSupplementaire2))</label>
+                        }
+                    </div>
+                    <div class="ligne-champs">
+                        <label class="champ large"><span>Libellé des couleurs recto</span><span class="ligne-champs">
+                            <input maxlength="40" title="Couleurs recto (ligne 1)" @bind="e.CouleursRecto1" />
+                            <input maxlength="40" title="Couleurs recto (ligne 2)" @bind="e.CouleursRecto2" /></span></label>
+                        <label class="champ"><span>Libellé des couleurs verso</span><span class="ligne-champs">
+                            <input maxlength="20" title="Couleurs verso (ligne 1)" @bind="e.CouleursVerso1" />
+                            <input maxlength="20" title="Couleurs verso (ligne 2)" @bind="e.CouleursVerso2" /></span></label>
+                    </div>
                     <h4>Quantités et gâche</h4>
                     <div class="ligne-champs">
                         <label class="champ @Classe(c, nameof(e.QuantiteElement))"><span>Quantité de l'élément</span><input type="number" class="num8" title="Quantité de l'élément (vide : celle du dossier)" placeholder="du dossier" @bind="e.QuantiteElement" />@Message(c, nameof(e.QuantiteElement))</label>
@@ -165,6 +184,28 @@
                             <span class="discret">Calculé : @e.Tours.ToString("N0") tours, @e.Metres.ToString("N0") m, @e.QuantitePapier.ToString("N3") @e.Unite</span>
                         }
                     </div>
+                    @if (e.Poids is { } p)
+                    {
+                        <details class="poids-element">
+                            <summary>⚖ Poids et métrage (au dernier enregistrement) : @p.Total.Poids.ToString("N1") kg</summary>
+                            <table class="grille">
+                                <thead><tr><th></th><th class="nombre">Tours</th><th class="nombre">Poids (kg)</th><th class="nombre">Mètres</th><th class="nombre">m²</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (libelle, l) in new[] { ("Utile", p.Utile), ("Gâche fixe", p.GacheFixe), ("Gâche variable", p.GacheVariable), ("Total", p.Total) })
+                                    {
+                                        <tr><td>@libelle</td><td class="nombre">@l.Tours.ToString("N0")</td><td class="nombre">@l.Poids.ToString("N1")</td>
+                                            <td class="nombre">@l.Metres.ToString("N0")</td><td class="nombre">@l.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                    @if (p.TotalTolere is { } t)
+                                    {
+                                        <tr><td>Total avec la tolérance (@p.Tolerance.ToString("0.##") %)</td><td class="nombre">@t.Tours.ToString("N0")</td>
+                                            <td class="nombre">@t.Poids.ToString("N1")</td><td class="nombre">@t.Metres.ToString("N0")</td><td class="nombre">@t.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <span class="discret">Poids d'une feuille : @((p.PoidsFeuille * 1000).ToString("N2")) g</span>
+                        </details>
+                    }
                 </div>
             </fieldset>
         }

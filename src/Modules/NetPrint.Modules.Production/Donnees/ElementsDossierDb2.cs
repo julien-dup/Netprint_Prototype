@@ -31,7 +31,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         e.F3LRFT, e.F3HAFT, e.F3LRFP, e.F3HAFP, e.F3SECP, e.F3POSE, e.F3IDEM, e.F3PAGE, e.F3PLI, e.F3CRO, e.F3CVO, e.F3GACV, e.F3NTRG,
         e.F3NBFT, e.F3QTEE, COALESCE(p.F3PLQ, 0), e.F3NTR, e.F3NML, e.F3QTE, e.F3US, e.F3FOUB,
         e.F3BCK, e.F33CFF, e.F3CBAS, e.F3PQDF, e.F3CLDF, e.F3FOND, e.F3TFON, e.F3DOUG, e.F3TDG, e.F3POSL, e.F3POSH, e.F3TYBA, e.F3LOUH,
-        e.F3BOFL, e.F3PRPI, e.F3FIPR
+        e.F3BOFL, e.F3PRPI, e.F3FIPR, COALESCE(o.F3NOUT, 0), COALESCE(o.F3NOU1, 0), COALESCE(o.F3NOU2, 0), COALESCE(k.F3LBR1, ''),
+        COALESCE(k.F3LBR2, ''), COALESCE(k.F3LBV1, ''), COALESCE(k.F3LBV2, '')
         """;
 
     public async Task<ElementsDossierLus?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
@@ -41,16 +42,26 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         ElementsDossierLus? lus = null;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
-            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS, a.CCAT, a.CCODHT, a.CCLRFF, a.CCHAFF, a.CC3CFF
+            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS, a.CCAT, a.CCODHT, a.CCLRFF, a.CCHAFF, a.CC3CFF,
+                   COALESCE((SELECT MAX(SUBSTR(t.TPOPT1, 10, 1)) FROM {b}.AA0009 c JOIN {b}.AA0002 t ON t.RSOC = c.RSOC AND t.RTYPD = c.TTYPDT
+                             WHERE c.RSOC = a.RSOC AND c.RCAT = a.CCAT AND t.RCAT = a.CCAT),
+                            (SELECT MAX(SUBSTR(t.TPOPT1, 10, 1)) FROM {b}.AA0009 c JOIN {b}.AA0002 t ON t.RSOC = c.RSOC AND t.RTYPD = c.TTYPDT
+                             WHERE c.RSOC = a.RSOC AND c.RCAT = a.CCAT AND t.RCAT = ' '), ' ')
             FROM {b}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
             """, ct, acces))
         {
             if (!await rd.ReadAsync(ct)) return null;
             lus = new ElementsDossierLus(numero, cle, rd.Texte(0) == "2" ? TypeDossier.Of : TypeDossier.CommandeSimple, rd.Texte(1),
                 (long)rd.Nombre(2), rd.Texte(3), rd.Texte(4) != "", false, [], "",
-                new ProduitImpose(rd.Texte(5), rd.Texte(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9)));
+                new ProduitImpose(rd.Texte(5), rd.Texte(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9)), rd.Texte(10));
         }
-        return lus with { Elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct) };
+        var elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct);
+        if (await RecalculElementsDb2.DossierAsync(cnx, null, b, societe, numero, cle, ct) is { } dossier)
+            foreach (var e in elements)
+                e.Poids = RecalculElements.Poids(new RecalculElements.Element(e.QuantiteElement ?? 0, e.Idem ?? 0, e.Poses ?? 0, e.GacheVariable ?? 0,
+                    e.GacheFixe ?? 0, e.NbFeuilles ?? 0, e.HauteurTirage ?? 0, e.Unite, e.FeuilleOuBobine, e.LargeurPapier ?? 0, e.HauteurPapier ?? 0,
+                    e.Grammage ?? 0, e.QuantitePapier), dossier);
+        return lus with { Elements = elements };
     }
 
     private static async Task<List<ElementSaisi>> ElementsAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero, string cle,
@@ -61,6 +72,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
             SELECT {ColonnesElement}
             FROM {b}.AB003 e
             LEFT OUTER JOIN {b}.AB003B p ON p.RSOC = e.RSOC AND p.RDOSS = e.RDOSS AND p.F3DCLE = e.F3DCLE AND p.F3LIG = e.F3LIG
+            LEFT OUTER JOIN {b}.AB003C o ON o.RSOC = e.RSOC AND o.RDOSS = e.RDOSS AND o.F3DCLE = e.F3DCLE AND o.F3LIG = e.F3LIG
+            LEFT OUTER JOIN {b}.AB0031 k ON k.RSOC = e.RSOC AND k.RDOSS = e.RDOSS AND k.F3DCLE = e.F3DCLE AND k.F3LIG = e.F3LIG
             WHERE e.RSOC = ? AND e.RDOSS = ? AND e.F3DCLE = ? ORDER BY e.F3LIG
             """, ct, societe, numero, cle);
         while (await rd.ReadAsync(ct)) elements.Add(Lire(rd));
@@ -82,11 +95,16 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
             Bck = rd.Texte(34), Cote3Fini = D(35), CouleursBascule = N(36), PlaquesDifferentes = N(37), CouleursDifferentes = N(38),
             FondPerdu = rd.Texte(39), TailleFondPerdu = D(40), Depassant = rd.Texte(41), TailleDepassant = D(42), PosesLargeur = N(43),
             PosesHauteur = N(44), TypeBascule = rd.Texte(45), SensPoses = rd.Texte(46), BordFeuille = N(47), PrisePince = N(48), FinPression = N(49),
+            Outil = N(50), OutilSupplementaire1 = N(51), OutilSupplementaire2 = N(52), CouleursRecto1 = rd.Texte(53), CouleursRecto2 = rd.Texte(54),
+            CouleursVerso1 = rd.Texte(55), CouleursVerso2 = rd.Texte(56),
         };
     }
 
     // Existence des références de chaque élément
-    public async Task<IReadOnlyList<ReferencesElement>> VerifierAsync(int societe, IReadOnlyList<ElementSaisi> elements, CancellationToken ct)
+    // controleOutil : 10e caractère de AA0002.TPOPT1 (« 1 » outils FOU001P, « 2 » formes de découpe FDD010, sinon pas de contrôle) ;
+    // outils : 0 correct, 9059 inconnu, 9060 non utilisable sur la machine
+    public async Task<IReadOnlyList<ReferencesElement>> VerifierAsync(int societe, IReadOnlyList<ElementSaisi> elements, string controleOutil,
+        CancellationToken ct)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
@@ -97,6 +115,24 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
             await using var rd = await Db2Production.Lire(cnx, null, sql, ct, v);
             return cache[cle] = await rd.ReadAsync(ct);
         }
+        // Outil de FOU001P, utilisable sur la machine s'il a des machines (FOU005P) : 0, 9059 ou 9060
+        async Task<int> OutilFou(int? outil, string machine)
+        {
+            if (outil is not > 0) return 0;
+            if (outil > 99_999) return 9059;   // ONOUT a 5 chiffres (AB003C.F3NOUT en a 6)
+            if (!await Existe("O" + outil, $"SELECT 1 FROM {b}.FOU001P WHERE RSOC = ? AND ONOUT = ? FETCH FIRST 1 ROW ONLY", societe, outil)) return 9059;
+            if (machine is "" or "***") return 0;
+            if (!await Existe("C" + outil, $"SELECT 1 FROM {b}.FOU005P WHERE RSOC = ? AND OCOUT = ? FETCH FIRST 1 ROW ONLY", societe, outil)) return 0;
+            return await Existe($"C{outil}/{machine}", $"SELECT 1 FROM {b}.FOU005P WHERE RSOC = ? AND OCOUT = ? AND OCMACC = ? FETCH FIRST 1 ROW ONLY",
+                societe, outil, machine) ? 0 : 9060;
+        }
+        async Task<int> Outil(int? outil, string machine) => controleOutil switch
+        {
+            "1" => await OutilFou(outil, machine),
+            "2" when outil is > 0 and not 999999 =>
+                await Existe("F" + outil, $"SELECT 1 FROM {b}.FDD010 WHERE RSOC = ? AND FDFORME = ?", societe, outil) ? 0 : 9059,
+            _ => 0,
+        };
         var refs = new List<ReferencesElement>();
         foreach (var e in elements)
             refs.Add(new ReferencesElement(
@@ -105,7 +141,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
                     $"SELECT 1 FROM {b}.AE0004 WHERE RSOC = ? AND RSORTE = ? AND RSSORT = ? AND TTAG <> '*'", societe, e.Sorte, e.SousSorte),
                 e.Papier is not > 0 or ElementsDossierService.PapierNonCode || await Existe("P" + e.Papier, $"SELECT 1 FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ?", societe, e.Papier),
                 e.Coloris == "" || await Existe("K" + e.Coloris, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'KL' AND RARG = ? AND TTAG <> '*'", societe, e.Coloris),
-                e.Machine is "" or "***" || await Existe("M" + e.Machine, $"SELECT 1 FROM {b}.C800F WHERE RSOC = ? AND RSECT = ? AND RSTAG <> '*'", societe, e.Machine)));
+                e.Machine is "" or "***" || await Existe("M" + e.Machine, $"SELECT 1 FROM {b}.C800F WHERE RSOC = ? AND RSECT = ? AND RSTAG <> '*'", societe, e.Machine),
+                await Outil(e.Outil, e.Machine), await OutilFou(e.OutilSupplementaire1, e.Machine), await OutilFou(e.OutilSupplementaire2, e.Machine)));
         return refs;
     }
 
@@ -132,10 +169,10 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, Func<IEnumerable<ElementSaisi>, string> empreinteDe, DateTime maintenant,
         CancellationToken ct, int? representant = null)
     {
-        async Task Executer(string sql, params object?[] valeurs)
+        async Task<int> Executer(string sql, params object?[] valeurs)
         {
             await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
-            await cmd.ExecuteNonQueryAsync(ct);
+            return await cmd.ExecuteNonQueryAsync(ct);
         }
 
         // Dossier verrouillé : soldé ou éléments changés depuis la lecture → refus
@@ -214,10 +251,23 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
                     ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne, ["F3WRES"] = "N", ["F3WCDE"] = "N", ["F3VIR"] = "N",
                 };
                 await TablesDb2.InsererAsync(cnx, tx, b, "AB003", nouveau, ct);
-                await TablesDb2.InsererAsync(cnx, tx, b, "AB003C",
-                    new Dictionary<string, object?> { ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne }, ct);
-                await TablesDb2.InsererAsync(cnx, tx, b, "AB0031",
-                    new Dictionary<string, object?> { ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne }, ct);
+            }
+
+            // Outils (AB003C) et libellés des couleurs (AB0031, codes couleur gardés) : mis à jour, créés s'ils manquent
+            foreach (var (table, valeurs) in new[]
+                     {
+                         ("AB003C", new Dictionary<string, object?> { ["F3NOUT"] = e.Outil ?? 0, ["F3NOU1"] = e.OutilSupplementaire1 ?? 0,
+                             ["F3NOU2"] = e.OutilSupplementaire2 ?? 0 }),
+                         ("AB0031", new Dictionary<string, object?> { ["F3LBR1"] = Texte(e.CouleursRecto1), ["F3LBR2"] = Texte(e.CouleursRecto2),
+                             ["F3LBV1"] = Texte(e.CouleursVerso1), ["F3LBV2"] = Texte(e.CouleursVerso2) }),
+                     })
+            {
+                if (await Executer($"""
+                        UPDATE {b}.{table} SET {string.Join(", ", valeurs.Keys.Select(n => n + " = ?"))}
+                        WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?
+                        """, [.. valeurs.Values, societe, numero, cle, ligne]) == 0)
+                    await TablesDb2.InsererAsync(cnx, tx, b, table,
+                        new Dictionary<string, object?>(valeurs) { ["RSOC"] = societe, ["RDOSS"] = numero, ["F3DCLE"] = cle, ["F3LIG"] = ligne }, ct);
             }
 
             // Plaques (AB003B : une ligne par élément)
