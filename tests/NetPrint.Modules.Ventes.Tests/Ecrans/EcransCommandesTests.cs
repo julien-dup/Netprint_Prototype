@@ -111,6 +111,42 @@ public sealed class EcransCommandesTests : ContexteEcran
         Assert.Equal("Vous n'êtes pas autorisé à éditer les commandes", envoi.GetAttribute("title"));
     }
 
+    // Remarque de David (13/11) : comme EnvoiARC, l'envoi des ARC se fait sans recherche préalable : client et période
+    [Fact]
+    public void Envoi_des_arc_par_client_et_periode_sans_recherche_prealable()
+    {
+        var criteres = new List<CriteresCommandes>();
+        consultation.RechercherAsync(Arg.Do<CriteresCommandes>(c => criteres.Add(c.Copier())), Arg.Any<CancellationToken>())
+            .Returns(new ResultatRechercheCommandes([Commande(1), Commande(2)], false));
+        var ecran = Charge(Render<ListeCommandes>());
+
+        Clic(Bouton(ecran, "Envoyer les ARC"));
+        var choix = ecran.Find("form.choix-envoi-arc");
+        Assert.Empty(choix.QuerySelectorAll("input[type=radio]"));     // rien d'affiché : client et période seulement
+        Changer(choix.QuerySelectorAll("input[type=number]")[1], "376");
+        Soumettre(ecran.Find("form.choix-envoi-arc"));
+
+        // La fenêtre de l'ARC s'ouvre avec les commandes trouvées (elle lit leurs options d'envoi)
+        ecran.WaitForAssertion(() => arc.Received(1).LireOptionsAsync(Arg.Is<IReadOnlyList<CleCommande>>(l => l.Count == 2)));
+        var c = Assert.Single(criteres);
+        Assert.Equal((411100, 376, true), (c.CompteGeneral, c.CompteClient, c.AvecSoldees));
+        Assert.Equal(DateOnly.FromDateTime(DateTime.Today), c.DateAu);
+        Assert.Empty(ecran.FindAll("form.choix-envoi-arc"));
+    }
+
+    [Fact]
+    public void Envoi_des_arc_client_obligatoire()
+    {
+        var ecran = Charge(Render<ListeCommandes>());
+        Etat.Criteres.CompteGeneral = null;
+
+        Clic(Bouton(ecran, "Envoyer les ARC"));
+        Soumettre(ecran.Find("form.choix-envoi-arc"));
+
+        Assert.Equal("⚠ Le client doit être renseigné.", ecran.Find("form.choix-envoi-arc p.erreur").TextContent.Trim());
+        consultation.DidNotReceive().RechercherAsync(Arg.Any<CriteresCommandes>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public void Recherche_affiche_compteurs_et_pastilles_d_etat()
     {

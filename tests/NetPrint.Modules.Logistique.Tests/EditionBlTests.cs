@@ -262,7 +262,8 @@ public class EditionBlTests(ITestOutputHelper sortie)
             Task.FromResult<IdentiteSociete?>(null);
     }
 
-    private static EditionBlService Service() => new(new EditionBlDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur());
+    private static EditionBlService Service() => new(new EditionBlDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur(),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<EditionBlService>.Instance);
 
     private static async Task<(int Bl, string Edite, int Date)> BlDuClientAsync(int? numero = null)
     {

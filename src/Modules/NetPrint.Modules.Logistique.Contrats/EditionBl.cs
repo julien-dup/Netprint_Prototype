@@ -8,6 +8,13 @@ public interface IEditionBl
 {
     Task<DocumentGenere> EditerAsync(int numeroBl, bool apercu, CancellationToken ct = default);
 
+    // Remarque de David (13/11) : documents joints selon la fiche client (EnvoideBL → EXPEMANA2) : certificat de conformité
+    // (PRT054F.CFEDIT, EXP045P) et liste de colisage (AA0003.CDRES2, EXP046P / EXP046P2) ; vide si aucun
+    Task<IReadOnlyList<DocumentGenere>> DocumentsJointsAsync(int numeroBl, CancellationToken ct = default);
+
+    // Impression : le BL suivi de ses documents joints, en un seul PDF
+    Task<DocumentGenere> ImprimerAsync(int numeroBl, bool apercu, CancellationToken ct = default);
+
     // Marque « édité » d'EXP035P2 : EXP009.HEDBL = 'N' et date d'édition. Refusée si le profil ne voit pas tout le BL.
     Task MarquerEditeAsync(int numeroBl, CancellationToken ct = default);
 

@@ -17,6 +17,16 @@
 <fieldset class="barre-outils">
     <button title="Facturer des BL : choix d'un BL, d'une commande ou d'un client" @onclick='() => Navigation.NavigateTo("facturation/saisie")'>➕ Nouvelle facture</button>
     <span class="espace"></span>
+    @* Remarque de David (13/11) : impression de la facture sélectionnée depuis la liste, aussi au clic droit *@
+    @if (Selection is { } sel)
+    {
+        <a class="bouton-ancre" href="@AdressePdf(sel)" target="_blank" rel="noopener"
+           title="Facture @sel.Numero en PDF (« BROUILLON » tant qu'elle n'est pas éditée en définitif)">🖨 Imprimer</a>
+    }
+    else
+    {
+        <button disabled title="Sélectionnez une facture">🖨 Imprimer</button>
+    }
     <button class="bouton-principal" disabled="@(Selection is null)" title="Fiche de la facture (double-clic)" @onclick="() => Ouvrir(Selection)">🔎 Ouvrir la facture</button>
 </fieldset>
 
@@ -97,7 +107,8 @@
                     <tbody>
                         @foreach (var f in Etat.Resultat.Lignes)
                         {
-                            <tr class="@(f.Cle == Etat.Selection ? "selection" : "") @(f.Avoir ? "avoir" : "")" @onclick="() => Etat.Selection = f.Cle" @ondblclick="() => Ouvrir(f)">
+                            <tr class="@(f.Cle == Etat.Selection ? "selection" : "") @(f.Avoir ? "avoir" : "")" @onclick="() => Etat.Selection = f.Cle" @ondblclick="() => Ouvrir(f)"
+                                @oncontextmenu="ev => OuvrirMenu(ev, f)" @oncontextmenu:preventDefault="true">
                                 <td class="nombre"><b>@f.Numero</b>@if (f.Avoir) {<span class="badge badge-bl-r">avoir</span>}</td>
                                 <td>@f.Date.ToString("dd/MM/yyyy")</td>
                                 <td title="@($"{f.CompteGeneralFacture} {f.CompteClientFacture}")">@f.NomFacture <span class="discret">@f.Ville</span></td>
@@ -118,7 +129,29 @@
     </section>
 </div>
 
+@if (menu is not null)
+{
+    var m = menu;
+    <div class="fond-menu" @onclick="() => menu = null" @oncontextmenu="() => menu = null" @oncontextmenu:preventDefault="true"></div>
+    <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px">
+        <li @onclick="() => { menu = null; Ouvrir(m.Ligne); }">🔎 Ouvrir la facture</li>
+        <li class="li-lien"><a href="@AdressePdf(m.Ligne)" target="_blank" rel="noopener" @onclick="() => menu = null">🖨 Imprimer la facture</a></li>
+    </ul>
+}
+
 @code {
+    // ---------- Impression depuis la liste (remarque de David du 13/11), même PDF que la fiche de la facture ----------
+    private sealed record MenuLigne(int X, int Y, FactureListe Ligne);
+    private MenuLigne? menu;
+
+    private static string AdressePdf(FactureListe f) => $"api/facturation/factures/{f.Numero}/{f.Date:yyyyMMdd}/pdf";
+
+    private void OuvrirMenu(MouseEventArgs ev, FactureListe f)
+    {
+        Etat.Selection = f.Cle;
+        menu = new MenuLigne((int)ev.ClientX, (int)ev.ClientY, f);
+    }
+
     private CriteresFactures C => Etat.Criteres;
     private bool chargement;
 

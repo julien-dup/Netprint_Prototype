@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
+@inject IEditionBl Edition
 
 <PageTitle>Bons de livraison · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Logistique/logistique.css" /></HeadContent>
@@ -17,7 +18,19 @@
     <button @onclick='() => Navigation.NavigateTo("logistique/bl/nouveau")' title="Créer un BL à partir des lignes de commande d'un dossier">➕ Nouveau BL</button>
     <button @onclick='() => Navigation.NavigateTo("logistique/bl/divers")' title="BL divers : client, dossier ou fournisseur, sans stock ni commande">➕ BL divers</button>
     <button disabled="@chargement" title="Tous les BL facturables pas encore facturés, sans autre critère" @onclick="NonFacturesAsync">🧾 BL non facturés</button>
+    @* Remarque de David (13/11) : envoi des BL d'un client sur une période (EnvoideBL), sans dépendre de la liste *@
+    <button title="Envoyer par e-mail les BL d'un client sur une période (un seul message)" @onclick="() => choixEnvoi = true">✉ Envoyer des BL</button>
     <span class="espace"></span>
+    @* Remarque de David (13/11) : impression du BL sélectionné depuis la liste, aussi au clic droit *@
+    @if (Selection is { } sel)
+    {
+        <a class="bouton-ancre" href="@AdressePdf(sel.NumeroBl)" target="_blank" rel="noopener" @onclick="() => MarquerEditeAsync(sel.NumeroBl)"
+           title="BL @sel.NumeroBl en PDF à imprimer ; le BL est marqué édité">🖨 Imprimer</a>
+    }
+    else
+    {
+        <button disabled title="Sélectionnez un BL">🖨 Imprimer</button>
+    }
     <button class="bouton-principal" disabled="@(Selection is null)" title="Fiche du BL sélectionné (double-clic)" @onclick="() => Ouvrir(Selection)">🔎 Ouvrir le BL</button>
 </fieldset>
 
@@ -115,7 +128,8 @@
                     <tbody>
                         @foreach (var e in Tries)
                         {
-                            <tr class="@Classe(e)" @onclick="() => Etat.Selection = (e.NumeroBl, e.Element)" @ondblclick="() => Ouvrir(e)">
+                            <tr class="@Classe(e)" @onclick="() => Etat.Selection = (e.NumeroBl, e.Element)" @ondblclick="() => Ouvrir(e)"
+                                @oncontextmenu="ev => OuvrirMenu(ev, e)" @oncontextmenu:preventDefault="true">
                                 <td class="nombre"><b>@e.Libelle</b></td>
                                 <td>@e.DateExpedition?.ToString("dd/MM/yyyy")</td>
                                 <td><span class="badge badge-bl-@e.Etat.ToLowerInvariant()">@EtatsBl.Libelle(e.Etat)</span></td>
@@ -140,7 +154,67 @@
     </section>
 </div>
 
+@if (choixEnvoi)
+{
+    <FenetreChoixEnvoiBl CompteGeneral="C.CompteGeneral" CompteClient="C.CompteClient" Du="C.Du" Au="C.Au"
+                         OnChoisis="c => { choixEnvoi = false; envoi = c; }" OnFermer="() => choixEnvoi = false" />
+}
+@if (envoi is { } en)
+{
+    <FenetreEnvoiBl Bls="en.Bls" Client="@en.Client" OnFermer="FermerEnvoiAsync" />
+}
+
+@if (menu is not null)
+{
+    var m = menu;
+    <div class="fond-menu" @onclick="() => menu = null" @oncontextmenu="() => menu = null" @oncontextmenu:preventDefault="true"></div>
+    <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px">
+        <li @onclick="() => { menu = null; Ouvrir(m.Ligne); }">🔎 Ouvrir le BL</li>
+        <li class="li-lien"><a href="@AdressePdf(m.Ligne.NumeroBl)" target="_blank" rel="noopener"
+                               @onclick="() => { menu = null; return MarquerEditeAsync(m.Ligne.NumeroBl); }">🖨 Imprimer le BL</a></li>
+        <li class="li-lien"><a href="@($"{AdressePdf(m.Ligne.NumeroBl)}?apercu=1")" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu (sans le marquer édité)</a></li>
+    </ul>
+}
+
 @code {
+    // ---------- Impression depuis la liste (remarque de David du 13/11), comme le bouton de la fiche du BL ----------
+    private sealed record MenuLigne(int X, int Y, ElementBl Ligne);
+    private bool choixEnvoi;
+    private (IReadOnlyList<int> Bls, string Client)? envoi;
+
+    // Après un envoi (BL marqués édités), la liste affichée est relue
+    private async Task FermerEnvoiAsync()
+    {
+        envoi = null;
+        if (Etat.Resultat is not null) await RechercherAsync();
+    }
+    private MenuLigne? menu;
+
+    private static string AdressePdf(int numeroBl) => $"api/logistique/bl/{numeroBl}/pdf";
+
+    private void OuvrirMenu(MouseEventArgs ev, ElementBl e)
+    {
+        Etat.Selection = (e.NumeroBl, e.Element);
+        menu = new MenuLigne((int)ev.ClientX, (int)ev.ClientY, e);
+    }
+
+    // Le lien ouvre le PDF (sans écriture) ; le clic pose la marque « édité » (EXP035P2), comme la fiche du BL
+    private async Task MarquerEditeAsync(int numeroBl)
+    {
+        try
+        {
+            await Edition.MarquerEditeAsync(numeroBl);
+        }
+        catch (RegleMetierException ex)
+        {
+            Notifications.Info(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"BL {numeroBl} non marqué édité : {ex.Message}");
+        }
+    }
+
     private CriteresBl C => Etat.Criteres;
     private bool chargement;
 
