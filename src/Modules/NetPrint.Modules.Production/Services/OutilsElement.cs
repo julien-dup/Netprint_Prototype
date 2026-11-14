@@ -105,12 +105,13 @@ internal sealed class OutilsElementService(OutilsElementDb2 donnees, IParametres
         return new DocumentGenere(Path.GetFileName(chemin), await File.ReadAllBytesAsync(chemin, ct));
     }
 
-    // Chemin complet du fichier, null s'il sort du répertoire (« ..\ », chemin absolu)
+    // Chemin complet du fichier, null s'il sort du répertoire (« ..\ », chemin absolu, lecteur « C: ») ; « \ » et « / » sont des
+    // séparateurs quel que soit le système (noms enregistrés par les postes Windows ; vérification GitHub sous Linux)
     internal static string? CheminSur(string repertoire, string fichier)
     {
         var baseComplete = Path.GetFullPath(repertoire.Trim().TrimEnd('\\', '/') + Path.DirectorySeparatorChar);
-        var nom = fichier.Trim().TrimStart('\\', '/');
-        if (Path.IsPathRooted(nom)) return null;
+        var nom = fichier.Trim().Replace('\\', '/').TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        if (nom.Contains(':') || Path.IsPathRooted(nom)) return null;
         var complet = Path.GetFullPath(Path.Combine(baseComplete, nom));
         return complet.StartsWith(baseComplete, StringComparison.OrdinalIgnoreCase) ? complet : null;
     }

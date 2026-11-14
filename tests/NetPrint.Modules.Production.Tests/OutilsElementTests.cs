@@ -25,6 +25,8 @@ public sealed class OutilsElementTests
     [InlineData(@"sous\230055.pdf", true)]
     [InlineData(@"..\secret.pdf", false)]
     [InlineData(@"C:\Windows\win.ini", false)]
+    [InlineData("../secret.pdf", false)]
+    [InlineData(@"sous/..\..\secret.pdf", false)]
     public void Fichier_garde_dans_le_repertoire(string fichier, bool accepte) =>
         Assert.Equal(accepte, OutilsElementService.CheminSur(@"C:\Formes", fichier) is not null);
 
