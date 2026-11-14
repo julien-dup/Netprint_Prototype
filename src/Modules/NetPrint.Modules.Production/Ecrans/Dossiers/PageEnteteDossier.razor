@@ -95,9 +95,9 @@
             </div>
 
             <div class="carte">
-                <h3>Livraison</h3>
+                <h3>@(e.Type == TypeDossier.Of ? "Mise à disposition" : "Livraison")</h3>
                 <div class="ligne-champs">
-                    <label class="champ @Classe(nameof(e.DateLivraison))"><span>Date</span><input type="date" @bind="e.DateLivraison" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateLivraison))</label>
+                    <label class="champ @Classe(nameof(e.DateLivraison))"><span>@(e.Type == TypeDossier.Of ? "Mise à disposition" : "Date de livraison")</span><input type="date" @bind="e.DateLivraison" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateLivraison))</label>
                     <span class="ou">ou</span>
                     <div class="champ @Classe(nameof(e.SemaineLivraison))">
                         <span>Semaine / année</span>
@@ -109,6 +109,16 @@
                     </div>
                     <label class="champ @Classe(nameof(e.Heure))"><span>Heure</span><input class="num4" maxlength="5" placeholder="hh:mm" @bind="e.Heure" />@Message(nameof(e.Heure))</label>
                 </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(e.DateMiseADisposition))"><span>Date souhaitée par le client</span>
+                        <input type="date" @bind="e.DateMiseADisposition" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateMiseADisposition))</label>
+                    <label class="champ @Classe(nameof(e.DateConfirmee))" title="Vide : la date ci-dessus, à l'enregistrement">
+                        <span>Date confirmée initiale</span>
+                        <input type="date" @bind="e.DateConfirmee" @bind:format="yyyy-MM-dd" />@Message(nameof(e.DateConfirmee))</label>
+                </div>
+                @* Pas de livraison pour un OF (production stockée, David 14/11) : mode, port, lieux et adresse pour une fabrication simple *@
+                @if (e.Type != TypeDossier.Of)
+                {
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.EnlevementOuLivraison))">
                         <span>Mode</span>
@@ -131,6 +141,7 @@
                         <label class="champ @Classe(nameof(e.EspacementMois))"><span>tous les (mois)</span><input type="number" class="num2" @bind="e.EspacementMois" />@Message(nameof(e.EspacementMois))</label>
                     }
                 </div>
+                }
             </div>
 
             <div class="carte">
@@ -272,6 +283,7 @@
                     <label class="case"><input type="checkbox" @bind="e.EditionDossier" /> Édition du dossier</label>
                     <label class="case"><input type="checkbox" @bind="e.EditionEtiquettes" /> Édition des étiquettes</label>
                     @if (contexte.SousTraitanceSaisissable) { <label class="case"><input type="checkbox" @bind="e.SousTraitee" /> Sous-traité</label> }
+                    <label class="case"><input type="checkbox" @bind="e.UneReferenceParMontage" /> 1 réf. par montage</label>
                 </div>
                 <div class="ligne-champs">
                     <label class="champ @Classe("CodeStat1")"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="e.CodeStat1" />@Message("CodeStat1")</label>
@@ -314,7 +326,7 @@
         finally { chargement = false; }
     }
 
-    private void Retour() => Navigation.NavigateTo($"production/dossiers/{Numero}/{Uri.EscapeDataString(Cle)}");
+    private void Retour() => Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
 
     private async Task EnregistrerAsync()
     {

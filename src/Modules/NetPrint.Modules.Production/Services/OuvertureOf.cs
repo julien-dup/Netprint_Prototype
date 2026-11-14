@@ -23,7 +23,8 @@ public interface IOuvertureOf
     Task<bool> PeutOuvrirAsync(CancellationToken ct = default);
 
     // RegleMetierException : droits, demande absente, dossier déjà existant, source inconnue
-    Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, CancellationToken ct = default);
+    // date : mise à disposition de l'OF (CCDTLA/M/J), exigée avant l'ouverture
+    Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, DateOnly date, CancellationToken ct = default);
 }
 
 // Source du détail technique de l'OF ouvert
@@ -76,8 +77,9 @@ internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, SaisieEnteteDos
         return await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 1, ct);
     }
 
-    public async Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, CancellationToken ct = default)
+    public async Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, DateOnly date, CancellationToken ct = default)
     {
+        if (date == default) throw new RegleMetierException("Indiquez la date de mise à disposition de l'OF.");
         var u = await utilisateur.ExigerAsync();
         if (!await PeutOuvrirAsync(ct)) throw new RegleMetierException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
         cle = NormaliserCle(cle);
@@ -116,7 +118,7 @@ internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, SaisieEnteteDos
                 throw new RegleMetierException("Indiquez la source du détail technique de l'OF.");
         }
         // Demande lue et verrouillée dans la transaction de l'ouverture, avec le représentant imposé
-        await donnees.OuvrirAsync(u.Societe, u.Profil, u.Profil.Length > 3 ? u.Profil[..3] : u.Profil, numero, cle, source,
+        await donnees.OuvrirAsync(u.Societe, u.Profil, u.Profil.Length > 3 ? u.Profil[..3] : u.Profil, numero, cle, source, date,
             await tiers.RepresentantImposeAsync(ct), ct);
         return new NumeroOf(numero, cle);
     }

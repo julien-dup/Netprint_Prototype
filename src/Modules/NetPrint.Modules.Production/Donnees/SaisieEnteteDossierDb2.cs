@@ -101,7 +101,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
         a.CCNAEA, a.CCINAT, a.CCOPT6, a.CCMACP, a.CCMACS, a.CCBAT, a.CCTBAT, a.CCBATA, a.CCBATM, a.CCBATJ, a.CCMAQ, a.CCMAQA, a.CCMAQM,
         a.CCMAQJ, a.CCNORM, a.CCLRFF, a.CCHAFF, a.CC3CFF, a.CCLRFA, a.CCHAFA, a.CCEXPL, a.CCNEXP, a.CCEMBP, a.CCPDSE,
         a.CCMOD, a.CCECH, a.CCLE, a.CCART, a.CCREL, a.CCFACT, a.CCADEV, a.CCEDIT, a.CCEDIQ, a.CCOP10, a.CCSTA1, a.CCSTA2, a.CCSTA3,
-        a.CCPXCE, a.CCOPT9
+        a.CCPXCE, a.CCOPT9, a.CCDMADC, a.CCDCONF, a.CCOP13
         """;
 
     public async Task<EnteteDossierSaisie?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
@@ -156,6 +156,8 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
             EditionEtiquettes = rd.Texte(86) == "O", SousTraitee = rd.Texte(87) == "O",
             CodeStat1 = rd.Texte(88), CodeStat2 = rd.Texte(89), CodeStat3 = rd.Texte(90),
             PrixCession = rd.Nombre(91), BatMachine = rd.Texte(92) == "O",
+            DateMiseADisposition = BaseDb2.DateAAAAMMJJ(rd.Entier(93)), DateConfirmee = BaseDb2.DateAAAAMMJJ(rd.Entier(94)),
+            UneReferenceParMontage = rd.Texte(95) == "O",
         };
     }
 
@@ -174,15 +176,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
         Task<bool> Table(string table, string code) => Existe(
             $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = ? AND RARG = ? AND TTAG <> '*'", societe, table, code);
 
-        (int, int)? semaineDate = null;
-        if (s.DateLivraison is { } d)
-        {
-            await using var rd = await Db2Production.Lire(cnx, null, $"""
-                SELECT RAN, RSEM FROM {b}.D300F WHERE RSOC = ? AND (SEMAD * 10000 + SEMMD * 100 + SEMJD) BETWEEN ? AND ?
-                ORDER BY SEMAD DESC, SEMMD DESC, SEMJD DESC FETCH FIRST 1 ROW ONLY
-                """, ct, societe, BaseDb2.AAAAMMJJ(d.AddDays(-6)), BaseDb2.AAAAMMJJ(d));
-            if (await rd.ReadAsync(ct)) semaineDate = (rd.Entier(0), rd.Entier(1));
-        }
+        var semaineDate = s.DateLivraison is { } d ? await CreationDossierDb2.SemaineAsync(cnx, null, b, societe, d, ct) : null;
         string? typeCode = null;
         if (s.CodeVente != "")
             await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT LTYPE FROM {b}.FAC020 WHERE RSOC = ? AND RLIGNE = ?", ct, societe, s.CodeVente))
@@ -411,6 +405,8 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
             ("CCMOD", s.ModeReglement), ("CCECH", s.Echeance ?? 0), ("CCLE", s.Le ?? 0), ("CCART", s.Arrete ?? 0), ("CCREL", s.Releve),
             ("CCFACT", s.TypeFacturation), ("CCADEV", ON(s.AvecDevis)), ("CCEDIT", ON(s.EditionDossier)), ("CCEDIQ", ON(s.EditionEtiquettes)),
             ("CCOP10", ON(s.SousTraitee)), ("CCSTA1", s.CodeStat1), ("CCSTA2", s.CodeStat2), ("CCSTA3", s.CodeStat3),
+            ("CCDMADC", s.DateMiseADisposition is { } mad ? BaseDb2.AAAAMMJJ(mad) : 0),
+            ("CCDCONF", s.DateConfirmee is { } conf ? BaseDb2.AAAAMMJJ(conf) : 0), ("CCOP13", ON(s.UneReferenceParMontage)),
         };
         if (s.Type == TypeDossier.CommandeSimple)
             colonnes.AddRange([("CCPXVE", s.Prix ?? 0m), ("CCPAVE", s.Prix ?? 0m), ("CCUNIT", s.Unite)]);

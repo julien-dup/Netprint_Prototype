@@ -1,4 +1,5 @@
 using System.Data.Odbc;
+using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Production.Donnees;
@@ -9,7 +10,10 @@ namespace NetPrint.Modules.Production.Donnees;
 //     vides. ÉCART : un représentant déjà présent est gardé (celui du client seulement s'il manque), ce qui respecte le
 //     représentant imposé de l'utilisateur ; DOS500 le remettait à 0 puis reprenait celui du client ;
 //   - journal NEG100E, ligne 0 « C » (création) : quantité, prix, unité, représentant et type du nouveau dossier (DOS500 SPVAL) ;
-//   - audit EVE200 « CR » (EVE400).
+//   - audit EVE200 « CR » (EVE400) ;
+//   - date de livraison (fabrication simple) ou de mise à disposition (OF), même zone CCDTLA/M/J : exigée avant toute création
+//     (David, 14/11 : « très dangereux de valider un dossier sans date de mise à disposition »), pas avant la commande du client ;
+//     semaine de la date (D300F), date confirmée initiale = cette date.
 // =====================================================================
 internal static class CreationDossierDb2
 {
@@ -35,6 +39,39 @@ internal static class CreationDossierDb2
                                                      (SELECT r.ITXCOM FROM {b}.B000F r WHERE r.RSOC = a.RSOC AND r.RREPR = a.CCREP), 0)
             WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
             """, ct, societe, numero, cle);
+    }
+
+    // Date du nouveau dossier ; rend sa semaine (celle de l'en-tête, gardée si la date est hors du calendrier D300F), que la
+    // charge machine recopiée (AB008) reprend. Date confirmée initiale = cette date. Refus si elle précède la commande du client.
+    public static async Task<(int Annee, int Semaine)> DateAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero,
+        string cle, DateOnly date, CancellationToken ct)
+    {
+        int commande = 0, anneeActuelle = 0, semaineActuelle = 0, type = 0;
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+            SELECT CCDENA * 10000 + CCDENM * 100 + CCDENJ, CCDTSA, CCDTSS, CASE WHEN CCTYPC = '2' THEN 2 ELSE 1 END
+            FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?
+            """, ct, societe, numero, cle))
+            if (await rd.ReadAsync(ct)) (commande, anneeActuelle, semaineActuelle, type) = (rd.Entier(0), rd.Entier(1), rd.Entier(2), rd.Entier(3));
+        if (BaseDb2.DateAAAAMMJJ(commande) is { } c && date < c)
+            throw new RegleMetierException($"La date {(type == 2 ? "de mise à disposition" : "de livraison")} ({date:dd/MM/yyyy}) précède la "
+                + $"commande du client ({c:dd/MM/yyyy}).");
+        var (annee, semaine) = await SemaineAsync(cnx, tx, b, societe, date, ct) ?? (anneeActuelle, semaineActuelle);
+        await Executer(cnx, tx, $"""
+            UPDATE {b}.AB001 SET CCDTLA = ?, CCDTLM = ?, CCDTLJ = ?, CCDTSA = ?, CCDTSS = ?, CCDCONF = ?
+            WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?
+            """, ct, date.Year, date.Month, date.Day, annee, semaine, BaseDb2.AAAAMMJJ(date), societe, numero, cle);
+        return (annee, semaine);
+    }
+
+    // Semaine d'une date dans le calendrier de la société (D300F : semaine commencée dans les 6 jours avant la date) ; null si absente
+    public static async Task<(int Annee, int Semaine)?> SemaineAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, DateOnly date,
+        CancellationToken ct)
+    {
+        await using var rd = await Db2Production.Lire(cnx, tx, $"""
+            SELECT RAN, RSEM FROM {b}.D300F WHERE RSOC = ? AND (SEMAD * 10000 + SEMMD * 100 + SEMJD) BETWEEN ? AND ?
+            ORDER BY SEMAD DESC, SEMMD DESC, SEMJD DESC FETCH FIRST 1 ROW ONLY
+            """, ct, societe, BaseDb2.AAAAMMJJ(date.AddDays(-6)), BaseDb2.AAAAMMJJ(date));
+        return await rd.ReadAsync(ct) ? (rd.Entier(0), rd.Entier(1)) : null;
     }
 
     public static Task JournalCreationAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, int numero, string cle,

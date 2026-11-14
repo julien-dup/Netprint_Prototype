@@ -19,8 +19,9 @@ public interface ICopieDossier
     Task<NumeroOf> CopierAsync(NumeroOf source, ParametresCopie parametres, CancellationToken ct = default);
 }
 
-// Client et quantité : null = ceux du dossier copié
-public sealed record ParametresCopie(bool Renouvellement, int? CompteGeneral = null, int? CompteClient = null, long? Quantite = null);
+// Client et quantité : null = ceux du dossier copié ; date : livraison (fabrication simple) ou mise à disposition (OF), exigée
+public sealed record ParametresCopie(bool Renouvellement, int? CompteGeneral = null, int? CompteClient = null, long? Quantite = null,
+    DateOnly? Date = null);
 
 internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteDossierDb2 droits, IUtilisateurCourant utilisateur) : ICopieDossier
 {
@@ -38,14 +39,14 @@ internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteD
         source = source with { Cle = UrlsProduction.CleLue(source.Cle) };
         var lu = await donnees.SourceAsync(u.Societe, source, ct)
             ?? throw new RegleMetierException($"Le dossier {source.Libelle} n'existe pas.");
-        var (general, client, quantite, autreClient) = Controler(source, lu, p);
+        var (general, client, quantite, autreClient, date) = Controler(source, lu, p);
         if (autreClient && !await donnees.ClientExisteAsync(u.Societe, general, client, ct))
             throw new RegleMetierException($"Le client {general} {client} n'existe pas.");
-        return await donnees.CopierAsync(u.Societe, u.Profil, source, p.Renouvellement, general, client, quantite, ct);
+        return await donnees.CopierAsync(u.Societe, u.Profil, source, p.Renouvellement, general, client, quantite, date, ct);
     }
 
     // Règles de la copie (sans base) : type, client, quantité ; autreClient : à vérifier dans le fichier des clients
-    internal static (int CompteGeneral, int CompteClient, long Quantite, bool AutreClient) Controler(NumeroOf source,
+    internal static (int CompteGeneral, int CompteClient, long Quantite, bool AutreClient, DateOnly Date) Controler(NumeroOf source,
         (int CompteGeneral, int CompteClient, string Type, decimal Quantite) lu, ParametresCopie p)
     {
         if (lu.Type is not ("1" or "2"))
@@ -56,6 +57,8 @@ internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteD
             throw new RegleMetierException("Un renouvellement garde le client du dossier : faites une copie pour un autre client.");
         var quantite = p.Quantite ?? (long)lu.Quantite;
         if (quantite is <= 0 or > 99_999_999) throw new RegleMetierException("La quantité doit être comprise entre 1 et 99 999 999.");
-        return (general, client, quantite, autreClient);
+        if (p.Date is not { } date || date == default)
+            throw new RegleMetierException($"Indiquez la date {(lu.Type == "2" ? "de mise à disposition" : "de livraison")} du nouveau dossier.");
+        return (general, client, quantite, autreClient, date);
     }
 }

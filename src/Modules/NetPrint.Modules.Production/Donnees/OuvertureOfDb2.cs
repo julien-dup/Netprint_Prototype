@@ -26,7 +26,8 @@ namespace NetPrint.Modules.Production.Donnees;
 //      l'OF (SPRECE, RecalculElementsDb2 : ne lit que l'en-tête et les éléments, donc avant les étapes 3 et 4). ÉCART : DOS500 recalcule aussi
 //      après la recopie d'un devis, mais 96 % des OF de NP11F ouverts depuis un devis ont les tours du devis (arrondis au-dessus
 //      par DEV100) : ils sont gardés ;
-//   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de livraison de la demande ; quantité en commande du
+//   date de mise à disposition (CCDTLA/M/J) saisie à l'ouverture, proposée d'après la demande (CreationDossierDb2.DateAsync) ;
+//   3. articles à fabriquer (AB0020) : date de fin de fabrication = date de mise à disposition ; quantité en commande du
 //      stock (AK00F) recalculée comme STOCK04 pour chaque article stocké lancé, ou position créée (R45) ;
 //   4. demande AB001T supprimée ; marqueurs DIR100, historique DOS040 si la demande est antérieure au jour ; journal NEG100E
 //      « C » et audit EVE200 « CR » (CreationDossierDb2 ; le journal NEG100E manquait au lot P2b).
@@ -114,7 +115,8 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
     // Une seule transaction ; la demande y est verrouillée (une autre ouverture de la même demande attend, puis la trouve ouverte).
     // Demande d'un autre représentant que celui imposé : refusée comme absente.
-    public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, SourceOf source, int? representant,
+    public async Task OuvrirAsync(int societe, string profil, string initialesProfil, int numero, string cle, SourceOf source, DateOnly date,
+        int? representant,
         CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
@@ -122,7 +124,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         var ouvert = false;
         try
         {
-            await OuvrirDansAsync(cnx, tx, Bib, societe, profil, initialesProfil, numero, cle, source, DateTime.Now, ct, representant);
+            await OuvrirDansAsync(cnx, tx, Bib, societe, profil, initialesProfil, numero, cle, source, date, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             ouvert = true;
         }
@@ -139,7 +141,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
     // Ouverture dans une transaction fournie (les tests l'annulent ensuite)
     internal static async Task OuvrirDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil, string initialesProfil,
-        int numero, string cle, SourceOf source, DateTime maintenant, CancellationToken ct, int? representant = null)
+        int numero, string cle, SourceOf source, DateOnly date, DateTime maintenant, CancellationToken ct, int? representant = null)
     {
         async Task<int> Executer(string sql, params object?[] valeurs)
         {
@@ -150,18 +152,17 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
         // Demande à ouvrir, verrouillée ; refus si un dossier existe déjà sous ce n° et cette clé (le RPG recopiait alors le détail
         // sans écrire l'en-tête)
-        int compteGeneral, compteClient, livraison, dateDossier, semaine, anneeSemaine;
+        int compteGeneral, compteClient, dateDossier;
         string enseigne, categorie;
         await using (var rd = await Lire($"""
-            SELECT RGEN, RCLI, CCENSE, CCAT, CCDTLA * 10000 + CCDTLM * 100 + CCDTLJ, CCDATA * 10000 + CCDATM * 100 + CCDATJ, CCDTSS, CCDTSA
+            SELECT RGEN, RCLI, CCENSE, CCAT, CCDATA * 10000 + CCDATM * 100 + CCDATJ
             FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?{(representant is null ? "" : " AND CCREP = ?")}
             WITH RS USE AND KEEP EXCLUSIVE LOCKS
             """, representant is null ? [societe, numero, cle] : [societe, numero, cle, representant]))
         {
             if (!await rd.ReadAsync(ct))
                 throw new RegleMetierException($"La demande d'OF {numero:00000}/{cle} n'existe plus (déjà ouverte ou supprimée) ou ne vous est pas accessible.");
-            (compteGeneral, compteClient, enseigne, categorie, livraison, dateDossier, semaine, anneeSemaine) =
-                (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Entier(4), rd.Entier(5), rd.Entier(6), rd.Entier(7));
+            (compteGeneral, compteClient, enseigne, categorie, dateDossier) = (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Entier(4));
         }
         await using (var rd = await Lire($"SELECT 1 FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", societe, numero, cle))
             if (await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} existe déjà : la demande ne peut pas être ouverte.");
@@ -196,19 +197,22 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         if (source is DevisSource devisSource)
         {
             await EnteteDuDevisAsync(devisSource);
+            await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             await RecopieDevisDb2.RecopierAsync(cnx, tx, b, societe, numero, cle, categorie,
                 new RecopieDevisDb2.Devis(devisSource.Numero, devisSource.Version, devisSource.Hypothese), ct);
         }
         else if (precedent is not null)
         {
             await EnteteDuPrecedentAsync(precedent);
+            var (annee, semaine) = await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(precedent.Numero, precedent.Cle),
-                new RecopieDossierDb2.Dossier(numero, cle), semaine, anneeSemaine, copie: false, ct);
+                new RecopieDossierDb2.Dossier(numero, cle), semaine, annee, copie: false, versOf: true, ct);
             await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
         }
         else if (source is FicheProduitSource fiche)
         {
             await EnteteDeLaFicheAsync(fiche);
+            await CreationDossierDb2.DateAsync(cnx, tx, b, societe, numero, cle, date, ct);
             string categorieFiche;
             await using (var rd = await Lire($"SELECT CCAT FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", societe, numero, cle))
                 categorieFiche = await rd.ReadAsync(ct) ? rd.Texte(0) : categorie;
@@ -218,8 +222,9 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         }
         else throw new RegleMetierException("Source du détail technique non prévue.");
 
+
         // 3. Articles à fabriquer et stock en commande
-        await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", livraison, societe, numero, cle);
+        await Executer($"UPDATE {b}.AB0020 SET LADTFF = ? WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", BaseDb2.AAAAMMJJ(date), societe, numero, cle);
         await StockEnCommandeAsync(cnx, tx, b, societe, numero, cle, ct);
 
         // 4. Demande supprimée, marqueurs, historique d'un dossier antidaté
@@ -241,31 +246,8 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
 
         // ------------------------------------------------------------------
         // Depuis un devis : ses zones, machines de ses opérations d'impression
-        async Task EnteteDuDevisAsync(DevisSource devis)
-        {
-            var (machine, machine2) = await MachinesAsync(cnx, tx, b, societe, devis, ct);
-
-            // Zones de l'ouverture (DOS500 origine L avec devis), puis celles du devis
-            await Executer($"""
-                UPDATE {b}.AB001 a SET
-                    CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
-                    CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
-                    CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCMACP = ?, CCMACS = ?,
-                    (CCINAT, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCREP, CCTXCO,
-                     CCNOMH, CCTXHO, CCMTHO, CCPDSE, CCRFIM, CCNINT, CCMON, CCDTSS, CCDTSA, CCCAGL, CCCAGD, CCCADL, CCCADD,
-                     CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CCESPM, CCOPT3, CCDOSP, CCCLEP, CCCHEF, CCCHEP) =
-                    (SELECT CASE WHEN ? = '3' THEN a.CCINAT ELSE d.DEINAT END, d.DELRFF, d.DEHAFF, d.DE3CFF, d.DELRFA, d.DEHAFA, d.DECODH,
-                            d.DENCAH, d.DENCAR, d.DELIPC, d.DETXGA, RIGHT(DIGITS(d.DEPLI), 1), d.DEEMBP, d.DEREPR, d.DETXRP, d.DENMHO, d.DETXHO, d.DEMTHO,
-                            d.DEPDSE, d.DERFIM, CASE WHEN a.CCNINT = ' ' THEN d.DECONT ELSE a.CCNINT END, d.DEMON,
-                            CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCS ELSE d.DEDSDS END, CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCA ELSE d.DEDSDA END,
-                            d.DECAGL, d.DECAGD, d.DECADL, d.DECADD, d.DECLAL, d.DEPORT, d.DELIEU, d.DEFAC, d.DEFRAC, d.DEFATL, d.DEMOIS,
-                            d.DEOPT3, d.DEDOSP, d.DECLEP, d.DECHEF, d.DECHEP
-                     FROM {b}.D5000F d WHERE d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ?)
-                WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
-                """, bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
-                machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle);
-
-        }
+        Task EnteteDuDevisAsync(DevisSource devis) =>
+            EnteteDevisAsync(cnx, tx, b, societe, numero, cle, profil, devis, bag, compteur, sop13, ct);
 
         // Depuis le dossier précédent (ou le dernier dossier du modèle) : ses zones, sans devis ; représentant et commission du client
         async Task EnteteDuPrecedentAsync(DossierPrecedentSource p)
@@ -312,6 +294,34 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             await CreationDossierDb2.ZonesDuClientAsync(cnx, tx, b, societe, profil, numero, cle, ct);
         }
 
+    }
+
+    // En-tête depuis un devis client : zones de l'ouverture (DOS500 origine L / D avec devis), puis celles du devis ; machines de ses
+    // opérations d'impression
+    internal static async Task EnteteDevisAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        string profil, DevisSource devis, bool bag, int compteur, string sop13, CancellationToken ct)
+    {
+        var (machine, machine2) = await MachinesAsync(cnx, tx, b, societe, devis, ct);
+
+        await using var cmd = Db2Production.Commande(cnx, tx, $"""
+            UPDATE {b}.AB001 a SET
+                CCTYPC = '2', CCBAT = ?, CCTBAT = ?, CCBATR = 'N', CCMODC = 'N', CCADEV = 'O', CCREL = ' ', CCQTOL = 0, CCMAQ = 'N', CCOPT9 = 'N',
+                CCDEV = ?, CCVERS = ?, CCHYP = ?, CCARC = 'C', CCPXVE = 0, CCPAVE = 0, CCPXQS = 0, CCPAQS = 0, CCPXCE = 0, CCPXCA = 0,
+                CCTCOM = 0, CCTAGS = ' ', CCPROF = ?, CCCPTC = ?, CCMACP = ?, CCMACS = ?,
+                (CCINAT, CCLRFF, CCHAFF, CC3CFF, CCLRFA, CCHAFA, CCODHT, CCNCAH, CCNCAR, CCNEXL, CCGACT, CCEXPL, CCEMBP, CCREP, CCTXCO,
+                 CCNOMH, CCTXHO, CCMTHO, CCPDSE, CCRFIM, CCNINT, CCMON, CCDTSS, CCDTSA, CCCAGL, CCCAGD, CCCADL, CCCADD,
+                 CCECAL, CCPORT, CCNBLV, CCLFAC, CCNBFR, CCFACT, CCESPM, CCOPT3, CCDOSP, CCCLEP, CCCHEF, CCCHEP) =
+                (SELECT CASE WHEN ? = '3' THEN a.CCINAT ELSE d.DEINAT END, d.DELRFF, d.DEHAFF, d.DE3CFF, d.DELRFA, d.DEHAFA, d.DECODH,
+                        d.DENCAH, d.DENCAR, d.DELIPC, d.DETXGA, RIGHT(DIGITS(d.DEPLI), 1), d.DEEMBP, d.DEREPR, d.DETXRP, d.DENMHO, d.DETXHO, d.DEMTHO,
+                        d.DEPDSE, d.DERFIM, CASE WHEN a.CCNINT = ' ' THEN d.DECONT ELSE a.CCNINT END, d.DEMON,
+                        CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCS ELSE d.DEDSDS END, CASE WHEN d.DEDSCS <> 0 THEN d.DEDSCA ELSE d.DEDSDA END,
+                        d.DECAGL, d.DECAGD, d.DECADL, d.DECADD, d.DECLAL, d.DEPORT, d.DELIEU, d.DEFAC, d.DEFRAC, d.DEFATL, d.DEMOIS,
+                        d.DEOPT3, d.DEDOSP, d.DECLEP, d.DECHEF, d.DECHEP
+                 FROM {b}.D5000F d WHERE d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = ? AND d.RVERS = ? AND d.RHYPO = ?)
+            WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+            """, [bag ? "O" : "N", bag ? "C" : " ", devis.Numero, devis.Version, devis.Hypothese, profil.ToUpperInvariant(), compteur,
+            machine, machine2, sop13, devis.Numero, devis.Version, devis.Hypothese, societe, numero, cle]);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     private static int Heure(DateTime d) => d.Hour * 10000 + d.Minute * 100 + d.Second;

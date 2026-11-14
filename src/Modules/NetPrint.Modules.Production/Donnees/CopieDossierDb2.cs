@@ -14,7 +14,7 @@ namespace NetPrint.Modules.Production.Donnees;
 //   1. n° et clé du nouveau dossier (NumerotationDossiersDb2 : GETDOSSIER de l'enseigne et de la catégorie du dossier copié) ;
 //   2. en-tête : zones du dossier copié, saisies le jour même, quantité donnée, par le profil courant, compteur de dossiers du
 //      client (IC) ; prix à 0 pour un OF ; les autres zones à leur valeur par défaut (dates de livraison, devis, solde,
-//      facturation…), à compléter ensuite dans l'en-tête (écran P2a) ;
+//      facturation…), à compléter ensuite dans l'en-tête (écran P2a), sauf la date de livraison / mise à disposition, exigée ;
 //      - copie : client au choix, nouveau n° de modèle (NK), BAT et maquette repris, pas de dossier précédent ;
 //      - renouvellement : même client, même modèle, honoraires, livraison, facturation, interlocuteur repris ; BAT et maquette
 //        à N ; dossier précédent = le dossier renouvelé, marqué « renouvelé » (CCTAGR = '*') ;
@@ -23,7 +23,7 @@ namespace NetPrint.Modules.Production.Donnees;
 //   4. marqueurs Direct Planning, journal NEG100E « C », audit EVE200 « CR ».
 // ÉCART : le dossier est créé en un geste, puis son en-tête se complète (DOS500 faisait saisir l'en-tête avant la validation).
 // Comme le RPG : plan de livraison à plusieurs lieux recopié avec ses quantités, zones de livraison du dossier copié même pour
-// un autre client, semaine de la charge machine à 0 jusqu'à la saisie des dates de l'en-tête.
+// un autre client. Charge machine à la semaine de la date donnée à la création.
 // =====================================================================
 internal sealed class CopieDossierDb2(IConfiguration config)
 {
@@ -35,7 +35,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
         "CCENSE", "CCAT", "CCSCAT", "CCDES1", "CCDES2", "CCLRFF", "CCHAFF", "CC3CFF", "CCLRFA", "CCHAFA", "CCODHT", "CCNCAH", "CCNCAR",
         "CCNEXL", "CCGACT", "CCEXPL", "CCEMBP", "CCECAL", "CCPORT", "CCLFAC", "CCFACT", "CCCAGL", "CCCAGD", "CCCADL", "CCCADD", "CCUNIT",
         "CCMON", "CCTYPC", "CCOPT3", "CCOPT4", "CCNORM", "CCOPT6", "CCPDSE", "CCCHEF", "CCCHEP", "CCQTOL", "CCTOLP", "CCBATR", "CCINDC",
-        "CCADEV", "CCMACP", "CCMACS", "CCRFIM", "CCSTA1", "CCSTA2", "CCSTA3",
+        "CCADEV", "CCMACP", "CCMACS", "CCRFIM", "CCSTA1", "CCSTA2", "CCSTA3", "CCOP13",
     ];
 
     // Renouvellement seulement (SPRNV)
@@ -64,7 +64,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
     }
 
     public async Task<NumeroOf> CopierAsync(int societe, string profil, NumeroOf source, bool renouvellement, int compteGeneral, int compteClient,
-        long quantite, CancellationToken ct)
+        long quantite, DateOnly date, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -72,7 +72,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
         try
         {
             var cree = await CopierDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config), societe, profil, source, renouvellement,
-                compteGeneral, compteClient, quantite, DateTime.Now, ct);
+                compteGeneral, compteClient, quantite, date, DateTime.Now, ct);
             await tx.CommitAsync(ct);
             valide = true;
             return cree;
@@ -85,7 +85,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
 
     // Copie dans une transaction fournie (les tests l'annulent ensuite)
     internal static async Task<NumeroOf> CopierDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, bool cleCalculee, int societe, string profil,
-        NumeroOf source, bool renouvellement, int compteGeneral, int compteClient, long quantite, DateTime maintenant, CancellationToken ct)
+        NumeroOf source, bool renouvellement, int compteGeneral, int compteClient, long quantite, DateOnly date, DateTime maintenant, CancellationToken ct)
     {
         async Task Executer(string sql, params object?[] valeurs)
         {
@@ -138,10 +138,11 @@ internal sealed class CopieDossierDb2(IConfiguration config)
             FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?
             """, [.. imposees.Select(i => i.Valeur), societe, source.Numero, source.Cle]);
         await CreationDossierDb2.ZonesDuClientAsync(cnx, tx, b, societe, profil, cree.Numero, cree.Cle, ct);
+        var (annee, semaine) = await CreationDossierDb2.DateAsync(cnx, tx, b, societe, cree.Numero, cree.Cle, date, ct);
 
         // Détail technique, avec les constantes et les étiquettes ; éléments recalculés pour la quantité
         await RecopieDossierDb2.RecopierAsync(cnx, tx, b, societe, new RecopieDossierDb2.Dossier(source.Numero, source.Cle),
-            new RecopieDossierDb2.Dossier(cree.Numero, cree.Cle), 0, 0, copie: true, ct);
+            new RecopieDossierDb2.Dossier(cree.Numero, cree.Cle), semaine, annee, copie: true, versOf: type == "2", ct);
         await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, cree.Numero, cree.Cle, ct);
 
         if (renouvellement)

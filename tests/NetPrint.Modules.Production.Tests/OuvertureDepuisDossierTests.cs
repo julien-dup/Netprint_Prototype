@@ -33,6 +33,34 @@ public sealed class OuvertureDepuisDossierTests
         Assert.Equal(787m, RecalculElements.Recalculer(Element(qteElement: 3000), Dossier(exemplaires: 2), 0).Tours);
     }
 
+    // Arrondi au-dessus comme le devis (David, 14/11) : OF 96331/U, 20 000 ex. sur 48 poses, gâche 15 % → 417 + 62 = 479 tours
+    // (DOS500 tronquait : 416 + 62 = 478, soit 19 968 ex. avant gâche)
+    [Fact]
+    public void Tours_arrondis_au_dessus_comme_le_devis()
+    {
+        var r = RecalculElements.Recalculer(Element(poses: 48), new RecalculElements.Dossier(20000, 0, " ", " ", 15, false), 0);
+        Assert.Equal(479m, r.Tours);
+        Assert.Equal(260m, r.Metres);   // 0,45 m × (479 + 100 de gâche fixe) = 260,55
+    }
+
+    [Theory]
+    [InlineData(0, 10000, 10500)]   // sans poses : quantité × idem, pas d'arrondi
+    [InlineData(4, 10000, 2625)]    // division exacte : pas de tour en plus
+    [InlineData(3, 10000, 3500)]    // 3 333,33 → 3 334, + 5 % de gâche (166) = 3 500 (tronqué : 3 333 + 166 = 3 499)
+    public void Arrondi_seulement_si_la_division_n_est_pas_entiere(int poses, long quantite, int attendu)
+    {
+        var tours = RecalculElements.Recalculer(Element(poses: poses), new RecalculElements.Dossier(quantite, 0, " ", " ", 5, false), 0).Tours;
+        Assert.Equal(attendu, (int)tours);
+    }
+
+    [Fact]
+    public void Tours_au_mille_au_moins_un()
+    {
+        // 1 000 / 2 exemplaires par tour = 500, sur 600 poses = 0,83 → 1 (le devis force au moins 1)
+        var r = RecalculElements.Recalculer(Element(poses: 600), new RecalculElements.Dossier(10000, 2, "E", " ", 5, false), 0);
+        Assert.Equal(1m, r.ToursMille);
+    }
+
     [Fact]
     public void Gache_de_l_element_et_mille_plus()
     {
@@ -83,7 +111,7 @@ public sealed class OuvertureDepuisDossierTests
         try
         {
             var source = new DossierPrecedentSource(57132, "1");
-            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 58498, "Z", source, DateTime.Now, default);
+            await OuvertureOfDb2.OuvrirDansAsync(cnx, tx, b, 8, "ESSAI", "ESS", 58498, "Z", source, new DateOnly(2027, 1, 15), DateTime.Now, default);
 
             Assert.Equal(1, await Compter(tx, $"""
                 SELECT COUNT(*) FROM {b}.AB001 a JOIN {b}.AB001 p ON p.RSOC = a.RSOC AND p.RDOSS = 57132 AND p.CCDCLE = '1'
@@ -94,7 +122,8 @@ public sealed class OuvertureDepuisDossierTests
             Assert.Equal(elements, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {nouveau} AND F3DCLE = 'Z' AND F3WRES = 'N' AND F3RES = 0"));
             Assert.Equal(matieres, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB002 WHERE {nouveau} AND F2DCLE = 'Z' AND F2WRES = 'O'"));
             Assert.Equal(0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB007 WHERE {nouveau} AND F7DCLE = 'Z'"));
-            Assert.True(await Compter(tx, $"SELECT COUNT(*) FROM {b}.EXP020 WHERE {nouveau} AND F4DCLE = 'Z' AND PDQDLI = 0") >= 1);
+            // Un OF n'est pas livré : pas de plan de livraison (David, 14/11)
+            Assert.Equal(0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.EXP020 WHERE {nouveau} AND F4DCLE = 'Z'"));
             // Éléments recalculés pour 20 500 exemplaires
             Assert.Equal(elements, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {nouveau} AND F3DCLE = 'Z' AND F3NTR > 0"));
         }

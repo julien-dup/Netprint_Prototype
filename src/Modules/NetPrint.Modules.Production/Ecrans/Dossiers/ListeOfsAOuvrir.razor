@@ -91,7 +91,43 @@
     }
 </div>
 
+@if (aOuvrir is { } fo)
+{
+    <div class="voile">
+        <form class="fenetre fenetre-ouverture-of" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ConfirmerOuvertureAsync">
+            <div class="titre-fenetre">Ouverture de l'OF @fo.Demande.Libelle</div>
+            <div class="corps-fenetre">
+                <p>Détail technique repris du @fo.Source.Libelle (éléments, matières, sous-traitances, textes).</p>
+                <fieldset class="sans-cadre" disabled="@enCours">
+                    <label class="champ"><span>Date de mise à disposition</span>
+                        <input type="date" title="Date de mise à disposition" @bind="fo.Date" @bind:format="yyyy-MM-dd" /></label>
+                </fieldset>
+                <p class="aide">Le reste de l'en-tête se complète ensuite.</p>
+            </div>
+            <div class="pied-fenetre">
+                <span class="espace"></span>
+                <button type="button" disabled="@enCours" @onclick="FermerOuverture">Annuler</button>
+                <button type="submit" class="bouton-principal" disabled="@enCours">Ouvrir</button>
+            </div>
+        </form>
+    </div>
+}
+
 @code {
+    // Fenêtre d'ouverture : la date de mise à disposition est exigée avant toute écriture (David, 14/11)
+    private sealed class FenetreOuverture
+    {
+        public required OfAOuvrir Demande { get; init; }
+        public required SourceOf Source { get; init; }
+        public DateOnly? Date { get; set; }
+    }
+    private FenetreOuverture? aOuvrir;
+
+    private void FermerOuverture()
+    {
+        if (!enCours) aOuvrir = null;
+    }
+
     [SupplyParameterFromQuery(Name = "numero")] public int? Numero { get; set; }
 
     private IReadOnlyList<OfAOuvrir>? demandes;
@@ -178,16 +214,25 @@
             await Dialogues.AlerterAsync(erreur!, "Ouverture de l'OF");
             return;
         }
-        if (!await Dialogues.ConfirmerAsync(
-                $"Ouvrir l'OF {d.Libelle} avec le détail technique du {source.Libelle} (éléments, matières, sous-traitances, textes) ?",
-                "Ouverture de l'OF", "Ouvrir")) return;
+        aOuvrir = new FenetreOuverture { Demande = d, Source = source, Date = d.DateLivraison };
+    }
+
+    private async Task ConfirmerOuvertureAsync()
+    {
+        if (aOuvrir is not { } fo) return;
+        if (fo.Date is not { } date)
+        {
+            await Dialogues.AlerterAsync("Indiquez la date de mise à disposition de l'OF.", "Ouverture de l'OF");
+            return;
+        }
         enCours = true;
         StateHasChanged();
         try
         {
-            var of = await Ouverture.OuvrirAsync(d.Numero, d.Cle, source);
-            Notifications.Succes($"OF {of.Libelle} ouvert. Vous pouvez compléter son en-tête.");
-            Navigation.NavigateTo(UrlsProduction.Dossier(of.Numero, of.Cle));
+            var of = await Ouverture.OuvrirAsync(fo.Demande.Numero, fo.Demande.Cle, fo.Source, date);
+            aOuvrir = null;
+            Notifications.Succes($"OF {of.Libelle} ouvert.");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(of.Numero, of.Cle));
         }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Ouverture de l'OF"); }
         catch (Exception ex) { Notifications.Erreur($"Ouverture impossible : {ex.Message}"); }

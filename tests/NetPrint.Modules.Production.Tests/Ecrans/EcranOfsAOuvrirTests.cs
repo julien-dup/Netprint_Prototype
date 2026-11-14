@@ -49,13 +49,12 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
 
     private static IElement Zone(IRenderedComponent<ListeOfsAOuvrir> ecran, string titre) => ecran.Find($"tbody input[title='{titre}']");
 
-    // Clic sur « Ouvrir l'OF », confirmation acceptée
-    private async Task Ouvrir(IRenderedComponent<ListeOfsAOuvrir> ecran)
+    // Clic sur « Ouvrir l'OF » puis validation de la fenêtre, avec la date de mise à disposition proposée (celle de la demande)
+    private Task Ouvrir(IRenderedComponent<ListeOfsAOuvrir> ecran)
     {
         Clic(Bouton(ecran, "Ouvrir l'OF"));
-        ecran.WaitForAssertion(() => Assert.Equal("Ouverture de l'OF", Dialogues.Courante?.Titre));
-        Assert.True(Dialogues.Courante!.AvecAnnuler);
-        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+        Soumettre(ecran.Find("form.fenetre-ouverture-of"));
+        return Task.CompletedTask;
     }
 
     // ---------- Chargement ----------
@@ -168,7 +167,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Equal("Indiquez le modèle dont l'OF reprend le dernier dossier.", Dialogues.Courante?.Message));
         Assert.False(Dialogues.Courante!.AvecAnnuler);
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
-        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default);
+        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default, default);
     }
 
     [Fact]
@@ -182,45 +181,76 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
 
         ecran.WaitForAssertion(() => Assert.Equal("La version et l'hypothèse du devis vont de 0 à 9.", Dialogues.Courante?.Message));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
-        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default);
+        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default, default);
     }
 
     [Fact]
-    public async Task Ouverture_avec_le_devis_confirmee_puis_fiche_du_dossier()
+    public async Task Ouverture_avec_le_devis_puis_en_tete_du_dossier()
     {
         Demandes(Demande(devis: new DevisSource(5120, 2, 3)));
-        ouverture.OuvrirAsync(96334, "A", Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        ouverture.OuvrirAsync(96334, "A", Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
         var ecran = Afficher();
 
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
-        await ouverture.Received(1).OuvrirAsync(96334, "A", new DevisSource(5120, 2, 3), Arg.Any<CancellationToken>());
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new DevisSource(5120, 2, 3), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
         Assert.Contains(Notifications.Liste, n => n.Genre == "succes" && n.Message.StartsWith("OF 96334/A ouvert.", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Confirmation_annoncee_avec_la_source()
+    public async Task Fenetre_d_ouverture_annonce_la_source_et_propose_la_date()
     {
         Demandes(Demande(devis: new DevisSource(5120, 2, 3)));
         var ecran = Afficher();
 
         Clic(Bouton(ecran, "Ouvrir l'OF"));
 
-        ecran.WaitForAssertion(() => Assert.Equal(
-            "Ouvrir l'OF 96334/A avec le détail technique du devis 5120 / 2 / 3 (éléments, matières, sous-traitances, textes) ?",
-            Dialogues.Courante?.Message));
-        Assert.Equal("Ouvrir", Dialogues.Courante!.BoutonOk);
-        await ecran.InvokeAsync(() => Dialogues.Repondre(false));
-        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default);
+        var fenetre = ecran.Find(".fenetre-ouverture-of");
+        Assert.Contains("Ouverture de l'OF 96334/A", fenetre.TextContent);
+        Assert.Contains("Détail technique repris du devis 5120 / 2 / 3", Texte(fenetre));
+        Assert.Equal("2026-12-01", fenetre.QuerySelector("input[title='Date de mise à disposition']")!.GetAttribute("value"));
+        Clic(ecran.FindAll(".fenetre-ouverture-of button").Single(b => b.TextContent.Trim() == "Annuler"));
+
+        Assert.Empty(ecran.FindAll(".fenetre-ouverture-of"));
+        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default, default);
         Assert.Equal("", Adresse);
+    }
+
+    [Fact]
+    public async Task Sans_date_de_mise_a_disposition_rien_n_est_ouvert()
+    {
+        Demandes(Demande(devis: new DevisSource(5120, 2, 3)));
+        var ecran = Afficher();
+
+        Clic(Bouton(ecran, "Ouvrir l'OF"));
+        Changer(ecran.Find(".fenetre-ouverture-of input[title='Date de mise à disposition']"), "");
+        Soumettre(ecran.Find("form.fenetre-ouverture-of"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Indiquez la date de mise à disposition de l'OF.", Dialogues.Courante?.Message));
+        await ouverture.DidNotReceiveWithAnyArgs().OuvrirAsync(default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task Date_de_mise_a_disposition_modifiee_avant_l_ouverture()
+    {
+        Demandes(Demande(devis: new DevisSource(5120, 2, 3)));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        var ecran = Afficher();
+
+        Clic(Bouton(ecran, "Ouvrir l'OF"));
+        Changer(ecran.Find(".fenetre-ouverture-of input[title='Date de mise à disposition']"), "2026-12-18");
+        Soumettre(ecran.Find("form.fenetre-ouverture-of"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new DevisSource(5120, 2, 3), new DateOnly(2026, 12, 18), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Ouverture_depuis_le_dossier_precedent_choisi()
     {
         Demandes(Demande(devis: new DevisSource(5120, 0, 1)));
-        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
         var ecran = Afficher();
 
         Changer(Source(ecran), "Precedent");
@@ -228,57 +258,57 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
         Changer(Zone(ecran, "Clé du dossier précédent"), "B");
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
-        await ouverture.Received(1).OuvrirAsync(96334, "A", new DossierPrecedentSource(90000, "B"), Arg.Any<CancellationToken>());
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new DossierPrecedentSource(90000, "B"), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Ouverture_depuis_le_modele()
     {
         Demandes(Demande(modele: 812));
-        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
         var ecran = Afficher();
 
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
-        await ouverture.Received(1).OuvrirAsync(96334, "A", new ModeleSource(812), Arg.Any<CancellationToken>());
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new ModeleSource(812), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Ouverture_depuis_la_fiche_produit_avec_le_devis_de_la_demande_pour_les_gaches()
     {
         Demandes(Demande(devis: new DevisSource(5120, 0, 1), modele: 812));
-        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
         var ecran = Afficher();
 
         Changer(Source(ecran), "Fiche");
         Assert.Equal("812", Zone(ecran, "N° de fiche produit").GetAttribute("value"));
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
-        await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812, new DevisSource(5120, 0, 1)), Arg.Any<CancellationToken>());
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812, new DevisSource(5120, 0, 1)), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Ouverture_depuis_la_fiche_produit_sans_devis()
     {
         Demandes(Demande(modele: 812));
-        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(96334, "A"));
         var ecran = Afficher();
 
         Changer(Source(ecran), "Fiche");
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A", Adresse));
-        await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812), Arg.Any<CancellationToken>());
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Refus_du_service_affiche_en_dialogue()
     {
         Demandes(Demande(modele: 812));
-        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<CancellationToken>())
+        ouverture.OuvrirAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<SourceOf>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new RegleMetierException("Aucun dossier pour le modèle 812."));
         var ecran = Afficher();
 

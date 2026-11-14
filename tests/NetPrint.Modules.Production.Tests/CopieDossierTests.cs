@@ -15,14 +15,20 @@ public sealed class CopieDossierTests
 {
     private static readonly NumeroOf Source = new(57132, "1");
     private static readonly (int, int, string, decimal) Of = (411100, 20, "2", 5000m);
+    private static readonly DateOnly Le15 = new(2027, 1, 15);
+
+    [Fact]
+    public void Date_de_mise_a_disposition_exigee() =>
+        Assert.Contains("date de mise à disposition", Assert.Throws<RegleMetierException>(() =>
+            CopieDossierService.Controler(Source, Of, new ParametresCopie(false))).Message);
 
     [Fact]
     public void Copie_par_defaut_meme_client_et_meme_quantite() =>
-        Assert.Equal((411100, 20, 5000L, false), CopieDossierService.Controler(Source, Of, new ParametresCopie(false)));
+        Assert.Equal((411100, 20, 5000L, false, Le15), CopieDossierService.Controler(Source, Of, new ParametresCopie(false, Date: Le15)));
 
     [Fact]
     public void Copie_pour_un_autre_client_a_verifier() =>
-        Assert.Equal((411100, 376, 800L, true), CopieDossierService.Controler(Source, Of, new ParametresCopie(false, 411100, 376, 800)));
+        Assert.Equal((411100, 376, 800L, true, Le15), CopieDossierService.Controler(Source, Of, new ParametresCopie(false, 411100, 376, 800, Le15)));
 
     [Fact]
     public void Renouvellement_pour_un_autre_client_refuse() =>
@@ -65,7 +71,7 @@ public sealed class CopieDossierTests
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
-            var cree = await CopieDossierDb2.CopierDansAsync(cnx, tx, b, true, 8, "ESSAI", Source, renouvellement, 411100, 20, 12345, DateTime.Now,
+            var cree = await CopieDossierDb2.CopierDansAsync(cnx, tx, b, true, 8, "ESSAI", Source, renouvellement, 411100, 20, 12345, new DateOnly(2027, 1, 15), DateTime.Now,
                 default);
             var nouveau = $"RSOC = 8 AND RDOSS = {cree.Numero}";
             var cle = cree.Cle;
@@ -78,6 +84,7 @@ public sealed class CopieDossierTests
                 """));
             Assert.Equal(elements, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB003 WHERE {nouveau} AND F3DCLE = '{cle}'"));
             Assert.Equal(constantes, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB007 WHERE {nouveau} AND F7DCLE = '{cle}'"));
+            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB001 WHERE {nouveau} AND CCDCLE = '{cle}' AND CCDTLA = 2027 AND CCDTLM = 1 AND CCDTLJ = 15 AND CCDCONF = 20270115"));
             Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.NEG100E WHERE {nouveau} AND DNDCLE = '{cle}' AND DETYMO = 'C' AND DNQTEC = 12345"));
             Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.EVE200 WHERE AMDOSS = {cree.Numero} AND AMDCLE = '{cle}' AND AMTYPE = 'CR'"));
             Assert.Equal(renouvellement ? 1 : 0, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB001 WHERE {source} AND CCDCLE = '1' AND CCTAGR = '*'"));

@@ -88,6 +88,9 @@ public sealed class EnteteDossierSaisie
     public string AdresseLivraison { get; set; } = "";     // CCLFAC : F, L, R, C
     public int? NbFractions { get; set; }
     public int? EspacementMois { get; set; }
+    public DateOnly? DateMiseADisposition { get; set; }   // CCDMADC : date souhaitée par le client (la date de mise à disposition
+                                                          // d'un OF est DateLivraison, CCDTLA/M/J, comme la livraison d'une commande simple)
+    public DateOnly? DateConfirmee { get; set; }          // CCDCONF : date confirmée initiale (vide : celle de livraison, DOS500)
 
     // Client et commercial
     public string ReferenceCommande { get; set; } = "";
@@ -136,6 +139,7 @@ public sealed class EnteteDossierSaisie
     public bool EditionDossier { get; set; }
     public bool EditionEtiquettes { get; set; }
     public bool SousTraitee { get; set; }
+    public bool UneReferenceParMontage { get; set; }      // CCOP13 (DOS50003 « 1 réf/montage »)
     public string CodeStat1 { get; set; } = "";
     public string CodeStat2 { get; set; } = "";
     public string CodeStat3 { get; set; } = "";
@@ -223,7 +227,8 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         e.Fabricant, e.TypeProduction, e.MachinePrincipale, e.MachineSecondaire, e.Bat, e.TypeBat, e.DateBat, e.Maquette,
         e.DateMaquette, e.BatMachine, e.Norme, e.LargeurFini, e.HauteurFini, e.TroisiemeCote, e.LargeurOuvert, e.HauteurOuvert, e.ExemplaireOuPli,
         e.NombreExemplaires, e.EmballagePar, e.Poids, e.ModeReglement, e.Echeance, e.Le, e.Arrete, e.Releve, e.TypeFacturation,
-        e.AvecDevis, e.EditionDossier, e.EditionEtiquettes, e.SousTraitee, e.CodeStat1, e.CodeStat2, e.CodeStat3, e.Solde);
+        e.AvecDevis, e.EditionDossier, e.EditionEtiquettes, e.SousTraitee, e.CodeStat1, e.CodeStat2, e.CodeStat3, e.Solde,
+        e.DateMiseADisposition, e.DateConfirmee, e.UneReferenceParMontage);
 
     // Codes en majuscules, textes sans blancs autour, coupés à la longueur des zones AB001
     internal static EnteteDossierSaisie Normaliser(EnteteDossierSaisie saisie)
@@ -264,6 +269,8 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         // Sans BAT ni maquette : pas de type ni de date (R21)
         if (!s.Bat) (s.TypeBat, s.DateBat) = ("", null);
         if (!s.Maquette) s.DateMaquette = null;
+        // Date confirmée initiale : celle de livraison tant qu'elle n'est pas donnée (DOS500 SPVAL)
+        s.DateConfirmee ??= s.DateLivraison;
         if (s.ExemplaireOuPli == "") s.NombreExemplaires = null;
         return s;
     }
@@ -282,14 +289,20 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         if (s.Quantite is < 0) Erreur(nameof(s.Quantite), "La quantité ne peut pas être négative.");
 
         // Livraison : date ou semaine (DOS0014), semaine existante, après la commande du client (DAT0022)
+        // Même zone (CCDTLA/M/J) : date de livraison d'une fabrication simple, de mise à disposition d'un OF (David, 14/11)
+        var quoi = s.Type == TypeDossier.Of ? "mise à disposition" : "livraison";
         if (s.DateLivraison is null && s.SemaineLivraison is not > 0)
-            Erreur(nameof(s.DateLivraison), "Indiquez la date ou la semaine de livraison.");
+            Erreur(nameof(s.DateLivraison), $"Indiquez la date ou la semaine de {quoi}.");
         if (s.DateLivraison is null && s.SemaineLivraison is > 0 && s.AnneeLivraison is not > 0)
             Erreur(nameof(s.SemaineLivraison), "Indiquez l'année de la semaine de livraison.");
         else if (s.DateLivraison is null && s.SemaineLivraison is > 0 && (s.SemaineLivraison > 53 || !r.SemaineExiste))
             Erreur(nameof(s.SemaineLivraison), "Cette semaine n'existe pas dans le calendrier.");
         if (s.DateLivraison is { } dl && s.DateCommandeClient is { } dc && dl < dc)
-            Erreur(nameof(s.DateLivraison), "La date de livraison est antérieure à la date de commande du client.");
+            Erreur(nameof(s.DateLivraison), $"La date de {quoi} est antérieure à la date de commande du client.");
+        if (s.DateMiseADisposition is { } ds && s.DateCommandeClient is { } dc2 && ds < dc2)
+            Erreur(nameof(s.DateMiseADisposition), "La date souhaitée est antérieure à la date de commande du client.");
+        if (s.DateConfirmee is { } dcf && s.DateCommandeClient is { } dc3 && dcf < dc3)
+            Erreur(nameof(s.DateConfirmee), "La date confirmée est antérieure à la date de commande du client.");
         if (s.Heure != "" && !HeureValide(s.Heure)) Erreur(nameof(s.Heure), "Heure invalide (hh:mm, 24:59 au plus).");
 
         if (s.Interlocuteur == "" && s.InterlocuteurObligatoire && s.Type == TypeDossier.CommandeSimple)
@@ -351,16 +364,20 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         if (s.Releve != "" && !Releves.Contains(s.Releve, StringComparison.Ordinal)) Erreur(nameof(s.Releve), "Relevé : R, N, H, D, Q ou M.");
         if (s.TypeFacturation is not ("" or "1" or "2")) Erreur(nameof(s.TypeFacturation), "Facturation totale (1) ou par livraison (2).");
 
-        // Livraison (R26)
+        // Livraison (R26), fabrication simple seulement : pas de livraison pour un OF (production stockée, David 14/11), ses zones
+        // de livraison ne sont ni affichées ni contrôlées (gardées telles quelles)
         // Vide : ancien dossier sans mode de livraison, accepté tel quel (les contrôles « à livrer » ne s'appliquent pas)
-        if (s.EnlevementOuLivraison is not ("" or "E" or "A")) Erreur(nameof(s.EnlevementOuLivraison), "Enlèvement (E) ou à livrer (A).");
-        if (s.EnlevementOuLivraison == "A")
+        if (s.Type != TypeDossier.Of)
         {
-            if (s.Port is not ("D" or "A" or "F")) Erreur(nameof(s.Port), "Port : D, A ou F.");
-            if (s.NbLieux is not > 0) Erreur(nameof(s.NbLieux), "Indiquez le nombre de lieux de livraison.");
-            if (s.AdresseLivraison is not ("F" or "L" or "R" or "C")) Erreur(nameof(s.AdresseLivraison), "Adresse : F, L, R ou C.");
-            if (s.NbFractions is > 1 && s.EspacementMois is not > 0) Erreur(nameof(s.EspacementMois), "Livré en plusieurs fois : indiquez l'espacement en mois.");
-            if (s.NbFractions is not > 1 && s.EspacementMois is > 0) Erreur(nameof(s.EspacementMois), "Une seule livraison : pas d'espacement.");
+            if (s.EnlevementOuLivraison is not ("" or "E" or "A")) Erreur(nameof(s.EnlevementOuLivraison), "Enlèvement (E) ou à livrer (A).");
+            if (s.EnlevementOuLivraison == "A")
+            {
+                if (s.Port is not ("D" or "A" or "F")) Erreur(nameof(s.Port), "Port : D, A ou F.");
+                if (s.NbLieux is not > 0) Erreur(nameof(s.NbLieux), "Indiquez le nombre de lieux de livraison.");
+                if (s.AdresseLivraison is not ("F" or "L" or "R" or "C")) Erreur(nameof(s.AdresseLivraison), "Adresse : F, L, R ou C.");
+                if (s.NbFractions is > 1 && s.EspacementMois is not > 0) Erreur(nameof(s.EspacementMois), "Livré en plusieurs fois : indiquez l'espacement en mois.");
+                if (s.NbFractions is not > 1 && s.EspacementMois is > 0) Erreur(nameof(s.EspacementMois), "Une seule livraison : pas d'espacement.");
+            }
         }
         return e;
     }

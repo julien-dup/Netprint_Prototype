@@ -19,7 +19,7 @@
     {
         <span class="separateur-vertical"></span>
         <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : l'en-tête ne se modifie plus" : "Modifier l'en-tête du dossier (DOS500)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.Dossier(fe.Entete.Numero, fe.Entete.Cle) + "/entete")'>✏️ Modifier l'en-tête</button>
+                @onclick='() => Navigation.NavigateTo(UrlsProduction.EnteteDossier(fe.Entete.Numero, fe.Entete.Cle))'>✏️ Modifier l'en-tête</button>
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>

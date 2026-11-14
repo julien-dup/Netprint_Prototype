@@ -1,0 +1,83 @@
+@* =====================================================================
+   Nouvel OF d'après un devis client, sans demande du lancement (DOS500 création, origine D ; lot P2e) : devis, enseigne si la
+   société en gère, quantité (celle du devis si vide) et date de mise à disposition, exigée avant toute écriture. Le nouvel OF
+   s'ouvre ensuite sur son en-tête.
+   ===================================================================== *@
+@inject ICreationDepuisDevis Creation
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<div class="voile">
+    <form class="fenetre fenetre-creation-devis" role="dialog" aria-modal="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">➕ Nouvel OF d'après un devis</div>
+        <div class="corps-fenetre">
+            <p class="aide">L'OF reprend l'en-tête et le détail technique du devis, qui passe en commande. Le reste de l'en-tête se complète ensuite.</p>
+            <fieldset class="sans-cadre" disabled="@enCours">
+                <div class="ligne-champs">
+                    <label class="champ"><span>Devis</span>
+                        <span class="ligne-champs">
+                            <input type="number" class="num6" title="N° de devis" @bind="numero" />
+                            <input type="number" class="num2" title="Version" @bind="version" />
+                            <input type="number" class="num2" title="Hypothèse" @bind="hypothese" />
+                        </span></label>
+                    @if (Contexte.Enseignes is { } enseignes)
+                    {
+                        <label class="champ"><span>Enseigne</span>
+                            <select title="Enseigne" @bind="enseigne">
+                                <option value=""></option>
+                                @foreach (var ens in enseignes) { <option value="@ens.Code">@ens.Code · @ens.Nom</option> }
+                            </select></label>
+                    }
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ"><span>Quantité</span>
+                        <input type="number" class="num8" title="Quantité (vide : celle du devis)" placeholder="du devis" @bind="quantite" /></label>
+                    <label class="champ"><span>Date de mise à disposition</span>
+                        <input type="date" title="Date de mise à disposition" @bind="date" @bind:format="yyyy-MM-dd" /></label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button type="button" disabled="@enCours" @onclick="Annuler">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@enCours">Créer l'OF</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ContexteCreationDevis Contexte { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private int? numero, version = 0, hypothese = 1;
+    private long? quantite;
+    private DateOnly? date;
+    private string enseigne = "";
+    private bool enCours;
+
+    private async Task Annuler()
+    {
+        if (!enCours) await OnFermer.InvokeAsync();
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (numero is not > 0 || version is null || hypothese is null || date is null)
+        {
+            await Dialogues.AlerterAsync("Indiquez le devis (n°, version, hypothèse) et la date de mise à disposition.", "Nouvel OF");
+            return;
+        }
+        enCours = true;
+        try
+        {
+            var cree = await Creation.CreerAsync(new CreationDevis(new DevisSource(numero.Value, version.Value, hypothese.Value), date.Value,
+                quantite, enseigne));
+            Notifications.Succes($"OF {cree.Libelle} créé d'après le devis {numero}.");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(cree.Numero, cree.Cle));
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Nouvel OF"); }
+        catch (Exception ex) { Notifications.Erreur($"Création impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+}

@@ -37,6 +37,9 @@ public static class UrlsProduction
     public static string Dossier(int numero, string cle) =>
         $"production/dossiers/{numero}/{(string.IsNullOrWhiteSpace(cle) ? CleBlanche : Uri.EscapeDataString(cle.Trim()))}";
 
+    // Modification de l'en-tête du dossier
+    public static string EnteteDossier(int numero, string cle) => Dossier(numero, cle) + "/entete";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

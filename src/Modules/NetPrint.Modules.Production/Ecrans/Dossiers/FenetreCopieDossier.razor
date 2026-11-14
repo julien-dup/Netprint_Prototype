@@ -7,7 +7,7 @@
 @inject Notifications Notifications
 @inject Dialogues Dialogues
 
-<div class="voile" @onclick="Annuler">
+<div class="voile">
     <form class="fenetre fenetre-copie-dossier" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
         <div class="titre-fenetre">@(Renouvellement ? "🔁 Renouveler" : "📄 Copier") le dossier @Libelle</div>
         <div class="corps-fenetre">
@@ -31,6 +31,10 @@
                     <label class="champ"><span>Quantité</span>
                         <input type="number" class="num8" title="Quantité" @bind="quantite" /></label>
                 </div>
+                <div class="ligne-champs">
+                    <label class="champ"><span>@LibelleDate</span>
+                        <input type="date" title="@LibelleDate" @bind="date" @bind:format="yyyy-MM-dd" /></label>
+                </div>
             </fieldset>
         </div>
         <div class="pied-fenetre">
@@ -48,6 +52,10 @@
 
     private int? compteGeneral, compteClient;
     private long? quantite;
+    private DateOnly? date;
+
+    // Même zone (CCDTLA/M/J) : date de mise à disposition d'un OF, de livraison d'une fabrication simple ; exigée avant la création
+    private string LibelleDate => Source.Type == TypeDossier.Of ? "Date de mise à disposition" : "Date de livraison";
     private bool enCours;
 
     private string Libelle => new NumeroOf(Source.Numero, Source.Cle).Libelle;
@@ -62,18 +70,18 @@
 
     private async Task ValiderAsync()
     {
-        if (compteGeneral is not > 0 || compteClient is not > 0 || quantite is not > 0)
+        if (compteGeneral is not > 0 || compteClient is not > 0 || quantite is not > 0 || date is null)
         {
-            await Dialogues.AlerterAsync("Indiquez le client et la quantité.", Renouvellement ? "Renouvellement" : "Copie");
+            await Dialogues.AlerterAsync($"Indiquez le client, la quantité et la {LibelleDate.ToLowerInvariant()}.", Renouvellement ? "Renouvellement" : "Copie");
             return;
         }
         enCours = true;
         try
         {
             var cree = await Copie.CopierAsync(new NumeroOf(Source.Numero, Source.Cle), new ParametresCopie(Renouvellement,
-                compteGeneral, compteClient, quantite));
+                compteGeneral, compteClient, quantite, date));
             Notifications.Succes($"Dossier {cree.Libelle} créé. Complétez son en-tête.");
-            Navigation.NavigateTo(UrlsProduction.Dossier(cree.Numero, cree.Cle) + "/entete");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(cree.Numero, cree.Cle));
         }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, Renouvellement ? "Renouvellement" : "Copie"); }
         catch (Exception ex) { Notifications.Erreur($"{(Renouvellement ? "Renouvellement" : "Copie")} impossible : {ex.Message}"); }
