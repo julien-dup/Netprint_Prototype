@@ -41,6 +41,9 @@ public interface IElementsDossier
     // SaisieElementsInvalideException : erreurs par élément ; RegleMetierException : droits, dossier soldé, modification concurrente
     Task EnregistrerAsync(int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, CancellationToken ct = default);
 
+    // Papier des éléments à réserver / commander après l'enregistrement (DOS520 R12, fenêtre DOS52006) : rien si STO005.PSOPT3 = O
+    Task<PapierATraiter> PapierATraiterAsync(int numero, string cle, CancellationToken ct = default);
+
     // Imposition de l'élément saisi (sans enregistrer), refaite même si rien n'a changé : zones calculées reportées, message si
     // l'imposition est refusée ; l'enregistrement ne la refait pas tant que ses zones ne changent plus
     Task<ImpositionCalculee> ImposerAsync(int numero, string cle, ElementSaisi element, CancellationToken ct = default);
@@ -142,6 +145,12 @@ public sealed class SaisieElementsInvalideException(IReadOnlyList<ErreurElement>
 internal sealed record ReferencesElement(bool SorteExiste, bool SousSorteExiste, bool PapierExiste, bool ColorisExiste, bool MachineExiste,
     int Outil = 0, int OutilSupplementaire1 = 0, int OutilSupplementaire2 = 0);
 
+// Éléments dont le papier (provenance S ou N) est encore à réserver (F3WRES = O) ou à commander (F3WCDE = O)
+public sealed record PapierATraiter(int AReserver, int ACommander)
+{
+    public bool Rien => AReserver == 0 && ACommander == 0;
+}
+
 internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur,
     IImpositionElements imposition) : IElementsDossier
 {
@@ -182,6 +191,12 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         }
         if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
         await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), saisis, empreinte, Empreinte, representant, ct);
+    }
+
+    public async Task<PapierATraiter> PapierATraiterAsync(int numero, string cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return await donnees.PapierATraiterAsync(u.Societe, numero, UrlsProduction.CleLue(cle), ct);
     }
 
     public async Task<ImpositionCalculee> ImposerAsync(int numero, string cle, ElementSaisi element, CancellationToken ct = default)

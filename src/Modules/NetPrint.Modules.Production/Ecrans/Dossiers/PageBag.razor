@@ -1,0 +1,186 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/bag/{Article}/{Indice}"
+@* =====================================================================
+   BAG d'un article sur un dossier (DOS595, lot P7b) : cycles d'épreuve (documents, envoi, relance, retour, action),
+   observations BAG, interlocuteurs BAG du dossier. Article « _ » : BAG du dossier (commande simple).
+   ===================================================================== *@
+@inject IBagDossier Bags
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>BAG du dossier @Numero/@Cle</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button @onclick="Ajouter" title="Nouveau cycle d'épreuve">➕ Ajouter un cycle</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null || saisie is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>BAG du dossier @Numero/@Cle
+            <span class="discret">@(lu.Article == "" ? lu.DesignationDossier : $"article {lu.Article} {lu.Indice} · {lu.DesignationArticle}")</span></h2>
+        <p class="compteur">
+            @if (lu.ReferenceImprimee != "") { <span>Réf. imprimée @lu.ReferenceImprimee</span> }
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
+            <div class="carte">
+                <div class="ligne-champs">
+                    <label class="champ-ligne">Observations BAG
+                        <input class="@Classe(-1, "Observations", 0)" maxlength="40" title="Observation BAG 1" @bind="saisie.Observation1" />
+                        <input maxlength="40" title="Observation BAG 2" @bind="saisie.Observation2" />
+                    </label>
+                    @foreach (var o in lu.ObservationsArticle) { <span class="discret" title="Observation BAG de l'article">@o</span> }
+                </div>
+            </div>
+            <div class="carte defilement-horizontal">
+                <table class="grille grille-bag">
+                    <thead>
+                        <tr><th>N°</th><th>Docs prévus</th><th>Docs reçus</th><th>Envoi prévu</th><th>Envoi réel</th><th>Relance</th><th>Jours</th>
+                            <th>Retour</th><th>Action</th><th>Observation</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @if (saisie.Cycles.Count == 0)
+                        {
+                            <tr><td colspan="11" class="discret">Aucun cycle : « Ajouter un cycle » pour commencer.</td></tr>
+                        }
+                        @for (var i = 0; i < saisie.Cycles.Count; i++)
+                        {
+                            var index = i;
+                            var c = saisie.Cycles[index];
+                            <tr class="@Classe(index, "Ligne", 0)">
+                                <td class="nombre discret">@(c.Ligne > 0 ? c.Ligne : "neuf")</td>
+                                <td><input type="date" title="Réception prévue des documents, cycle @(index + 1)" @bind="c.DocumentsPrevus" @bind:format="yyyy-MM-dd" /></td>
+                                <td><input type="date" title="Réception réelle des documents, cycle @(index + 1)" @bind="c.DocumentsRecus" @bind:format="yyyy-MM-dd" /></td>
+                                <td><input type="date" title="Envoi prévu, cycle @(index + 1)" @bind="c.EnvoiPrevu" @bind:format="yyyy-MM-dd" /></td>
+                                <td><input type="date" title="Envoi réel, cycle @(index + 1)" @bind="c.EnvoiReel" @bind:format="yyyy-MM-dd" /></td>
+                                <td class="@Classe(index, "Relance", 0)"><input type="date" title="Date de relance, cycle @(index + 1)" @bind="c.Relance" @bind:format="yyyy-MM-dd" /></td>
+                                <td><input type="number" class="num2" title="Jours de relance, cycle @(index + 1)" @bind="c.JoursRelance" /></td>
+                                <td class="@Classe(index, "Retour", 0)"><input type="date" title="Retour, cycle @(index + 1)" @bind="c.Retour" @bind:format="yyyy-MM-dd" /></td>
+                                <td class="@Classe(index, "Action", 0)">
+                                    <select title="Action, cycle @(index + 1)" @bind="c.Action">
+                                        <option value="">en cours</option>
+                                        <option value="O">O validé</option>
+                                        <option value="M">M à modifier</option>
+                                    </select>
+                                </td>
+                                <td><input class="obs-bag" maxlength="30" title="Observation, cycle @(index + 1)" @bind="c.Observation" /></td>
+                                <td>@if (lu.Modifiable) { <button class="bouton-icone" title="Retirer le cycle @(index + 1)" @onclick="() => { saisie.Cycles.RemoveAt(index); erreurs = []; }">✖</button> }</td>
+                            </tr>
+                            @if (erreurs.Any(e => e.Ligne == index))
+                            {
+                                <tr><td></td><td colspan="10">@foreach (var m in erreurs.Where(e => e.Ligne == index)) { <span class="message-erreur">@m.Message </span> }</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="carte">
+                <h3>Interlocuteurs BAG du dossier</h3>
+                <div class="ligne-champs">
+                    <label class="champ-ligne">Mode d'envoi
+                        <select class="@Classe(-1, "ModeEnvoi", 0)" title="Mode d'envoi du BAG" @bind="saisie.ModeEnvoi">
+                            <option value="1">1 Mail</option>
+                            <option value="2">2 Web</option>
+                            <option value="3">3 ADV</option>
+                        </select>
+                    </label>
+                    <label class="champ-ligne">Suivi par <input class="code10" maxlength="10" title="Profil qui suit le BAG" @bind="saisie.SuiviPar" /></label>
+                    @if (lu.EmailSuiviPar != "") { <span class="discret">@lu.EmailSuiviPar</span> }
+                    <label class="champ-ligne">Interlocuteur client <input maxlength="39" title="Interlocuteur client du BAG" @bind="saisie.Interlocuteur" /></label>
+                    @if (lu.EmailInterlocuteur != "") { <span class="discret">@lu.EmailInterlocuteur</span> }
+                </div>
+                <div class="ligne-champs">
+                    @for (var n = 0; n < SaisieBag.EmailsMax; n++)
+                    {
+                        var position = n;
+                        <span>
+                            <input type="email" class="@Classe(-1, "Email", position)" maxlength="50" title="E-mail @(position + 1) d'envoi du BAG"
+                                   value="@saisie.Emails[position]" @onchange="e => saisie.Emails[position] = e.Value?.ToString() ?? string.Empty" />
+                        </span>
+                    }
+                </div>
+                @foreach (var m in erreurs.Where(e => e.Ligne == -1)) { <p class="message-erreur">@m.Message</p> }
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+    [Parameter] public string Article { get; set; } = "";
+    [Parameter] public string Indice { get; set; } = "";
+
+    private BagLu? lu;
+    private SaisieBag? saisie;
+    private IReadOnlyList<ErreurBag> erreurs = [];
+    private bool lectureImpossible;
+    private bool chargement = true, occupe;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        erreurs = [];
+        try
+        {
+            lu = await Bags.LireAsync(Numero, Cle, Article, Indice);
+            saisie = lu?.Saisie.Copier();
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du BAG impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Ajouter() => saisie?.Cycles.Add(new CycleBag());
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null || saisie is null) return;
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            await Bags.EnregistrerAsync(Numero, Cle, Article, Indice, saisie, lu.Empreinte);
+            Notifications.Succes("BAG enregistré.");
+            await ChargerAsync();
+        }
+        catch (SaisieBagInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "BAG"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && saisie is not null
+            && BagDossierService.Empreinte(BagDossierService.Normaliser(saisie)) != BagDossierService.Empreinte(BagDossierService.Normaliser(lu.Saisie))
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private string Classe(int ligne, string zone, int position) =>
+        erreurs.Any(e => e.Ligne == ligne && e.Zone == zone && e.Position == position) ? "en-erreur" : "";
+}

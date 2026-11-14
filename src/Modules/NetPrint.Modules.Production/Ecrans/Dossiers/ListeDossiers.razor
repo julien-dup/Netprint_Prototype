@@ -53,7 +53,8 @@
         <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
         <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer"><img src="gomme.png" alt="" /> Effacer</button>
         <button type="button" title="Demandes d'OF du lancement en fabrication à ouvrir" @onclick='() => Navigation.NavigateTo("production/ofs-a-ouvrir")'>OF à ouvrir</button>
-        <button type="button" title="Nouvel OF d'après un devis client, sans demande du lancement (DOS500 origine D)" @onclick="OuvrirCreationDevisAsync">➕ OF d'après un devis</button>
+        <button type="button" title="Nouvel OF d'après un devis client, sans demande du lancement (DOS500 origine D)" @onclick="() => OuvrirCreationDevisAsync()">➕ OF d'après un devis</button>
+        <button type="button" title="Nouveau dossier vide, sans devis ni modèle (DOS500 création pure)" @onclick="() => OuvrirCreationDevisAsync(vierge: true)">➕ Dossier sans source</button>
         <button type="button" class="bouton-lien" @onclick="() => plusDeCriteres = !plusDeCriteres">
             @(plusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")
         </button>
@@ -152,7 +153,14 @@
 
 @if (creationDevis && contexteCreation is { } cc)
 {
-    <FenetreCreationDevis Contexte="@cc" OnFermer="() => creationDevis = false" />
+    @if (creationVierge)
+    {
+        <FenetreCreationVierge Contexte="@cc" OnFermer="() => (creationDevis, creationVierge) = (false, false)" />
+    }
+    else
+    {
+        <FenetreCreationDevis Contexte="@cc" OnFermer="() => (creationDevis, creationVierge) = (false, false)" />
+    }
 }
 
 @code {
@@ -166,11 +174,12 @@
     // Dernier client demandé par l'adresse : Blazor garde la page quand seule la chaîne de requête change (autre client)
     private (int?, int?) clientDemande;
     private ContexteCreationDevis? contexteCreation;   // droit de créer et enseignes (création d'après un devis)
-    private bool creationDevis;
+    private bool creationDevis, creationVierge;
 
     // Droit de créer et enseignes : lus à l'ouverture de la fenêtre seulement
-    private async Task OuvrirCreationDevisAsync()
+    private async Task OuvrirCreationDevisAsync(bool vierge = false)
     {
+        creationVierge = vierge;
         try { contexteCreation = await CreationDevis.ContexteAsync(); }
         catch (Exception ex) { Notifications.Erreur($"Lecture des droits impossible : {ex.Message}"); return; }
         if (!contexteCreation.PeutCreer)

@@ -41,6 +41,7 @@ public static class ProductionModule
         services.AddScoped<ElementsDossierDb2>();
         services.AddScoped<IElementsDossier, ElementsDossierService>();            // DOS520 (lot P3a)
         services.AddScoped<TexteLibreDossierDb2>();
+        services.AddScoped<PropositionTexteLibreDb2>();                           // DOS596 SPCRE (lot P4f)
         services.AddScoped<ITexteLibreDossier, TexteLibreDossierService>();        // DOS596 (lot P4a)
         services.AddScoped<DonneesFabricationDb2>();
         services.AddScoped<IDonneesFabrication, DonneesFabricationService>();      // DOS570 (lot P4b)
@@ -55,6 +56,18 @@ public static class ProductionModule
         services.AddScoped<RepartitionDossierDb2>();
         services.AddScoped<IRepartitionDossier, RepartitionDossierService>();       // répartition des articles par planche (DOSREP, lot P6c)
         services.AddScoped<EditionsDossierDb2>();
+        services.AddScoped<OutillageDossierDb2>();
+        services.AddScoped<BagDossierDb2>();
+        services.AddScoped<MaquettesDossierDb2>();
+        services.AddScoped<SousTraitancesDossierDb2>();
+        services.AddScoped<FicheCompositionDb2>();
+        services.AddScoped<CreationDossierViergeDb2>();
+        services.AddScoped<ICreationDossierVierge, CreationDossierViergeService>(); // dossier sans source (DOS500 origine à blanc, lot P2f)
+        services.AddScoped<IFicheComposition, FicheCompositionService>();         // fiche de composition (AFC010, lot P7e)
+        services.AddScoped<ISousTraitancesDossier, SousTraitancesDossierService>(); // sous-traitances d'un dossier (DOS540, lot P7d)
+        services.AddScoped<IMaquettesDossier, MaquettesDossierService>();         // maquettes d'un dossier (DOSMAQ, lot P7c)
+        services.AddScoped<IBagDossier, BagDossierService>();                     // BAG d'un article (DOS595, lot P7b)
+        services.AddScoped<IOutillageDossier, OutillageDossierService>();         // outillage d'un dossier (DOSAFC, lot P7a)
         services.AddScoped<IEditionsDossier, EditionsDossierService>();             // éditions DOS514 et DOSREPP (lot P6e)
         services.AddScoped<OutilsElementDb2>();
         services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)

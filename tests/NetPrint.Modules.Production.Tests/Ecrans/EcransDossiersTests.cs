@@ -17,12 +17,14 @@ public sealed class EcransDossiersTests : ContexteEcran
     private readonly IConsultationDossiers consultation = Substitute.For<IConsultationDossiers>();
     private readonly ICopieDossier copie = Substitute.For<ICopieDossier>();
     private readonly ICreationDepuisDevis creation = Substitute.For<ICreationDepuisDevis>();
+    private readonly ICreationDossierVierge vierge = Substitute.For<ICreationDossierVierge>();
 
     public EcransDossiersTests()
     {
         Services.AddSingleton(consultation);
         Services.AddSingleton(copie);
         Services.AddSingleton(creation);
+        Services.AddSingleton(vierge);
         Services.AddScoped<EtatListeDossiers>();
         consultation.RepresentantImposeAsync(Arg.Any<CancellationToken>()).Returns((int?)null);
     }
@@ -427,6 +429,28 @@ public sealed class EcransDossiersTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4500/1/entete", Adresse));
         await creation.Received(1).CreerAsync(new CreationDevis(new DevisSource(4194, 0, 1), new DateOnly(2027, 2, 15), null, ""),
             Arg.Any<CancellationToken>());
+    }
+
+    // Lot P2f : dossier sans source (DOS500 origine à blanc)
+    [Fact]
+    public async Task Creation_d_un_dossier_sans_source_puis_en_tete()
+    {
+        vierge.CreerAsync(Arg.Any<CreationVierge>(), Arg.Any<CancellationToken>()).Returns(new NumeroOf(4501, "2"));
+        var ecran = ListeAvecCreation();
+
+        Clic(Bouton(ecran, "Dossier sans source"));
+        Changer(ecran.Find(".fenetre-creation-devis select[title='Type de dossier']"), "CommandeSimple");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Compte général du client']"), "411029");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Compte client']"), "1");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Catégorie']"), "AB");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Désignation, ligne 1']"), "Étiquettes");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Quantité']"), "5000");
+        Changer(ecran.Find(".fenetre-creation-devis input[title='Date']"), "2027-02-15");
+        Soumettre(ecran.Find("form.fenetre-creation-devis"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4501/2/entete", Adresse));
+        await vierge.Received(1).CreerAsync(Arg.Is<CreationVierge>(c => c.Type == TypeDossier.CommandeSimple && c.CompteGeneral == 411029
+            && c.Categorie == "AB" && c.Quantite == 5_000 && c.Date == new DateOnly(2027, 2, 15)), Arg.Any<CancellationToken>());
     }
 
     [Fact]

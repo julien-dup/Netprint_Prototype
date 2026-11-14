@@ -79,6 +79,22 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         await service.Received(2).LireAsync(96334, "A", Arg.Any<CancellationToken>());   // relu : tours recalculés
     }
 
+    // DOS52006 : papier à réserver après l'enregistrement → réservations du dossier ; papier à commander → simple rappel
+    [Fact]
+    public async Task Papier_a_reserver_propose_apres_l_enregistrement()
+    {
+        Dossier();
+        service.PapierATraiterAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new PapierATraiter(1, 1));
+        var ecran = Ouvrir();
+
+        Clic(Bouton(ecran, "Enregistrer"));
+        ecran.WaitForAssertion(() => Assert.Contains("à réserver", Dialogues.Courante?.Message));
+        Assert.Contains(Notifications.Liste, n => n.Message.Contains("à commander"));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+
+        ecran.WaitForAssertion(() => Assert.EndsWith("/reservations", Adresse));
+    }
+
     [Fact]
     public async Task Ajout_avec_la_machine_principale_du_dossier()
     {

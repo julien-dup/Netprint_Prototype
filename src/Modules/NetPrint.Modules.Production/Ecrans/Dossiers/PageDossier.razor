@@ -53,6 +53,26 @@
                    title="Édition de la répartition des articles par planche (DOSREPP)">🖨 Éditer la répartition</a>
             }
         }
+        @if (fe.Entete.Type == TypeDossier.CommandeSimple && fe.Chapitres.Any(c => c.Code == "DOS595"))
+        {
+            <button title="BAG du dossier : cycles d'épreuve, interlocuteurs (DOS595 ; pour un OF, depuis les articles à fabriquer)"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.BagArticle(fe.Entete.Numero, fe.Entete.Cle, "", ""))'>✅ BAG</button>
+        }
+        @if (fe.Chapitres.Any(c => c.Code == "DOS540"))
+        {
+            <button title="@(fe.Entete.Solde ? "Dossier soldé : les sous-traitances en lecture seule" : "Sous-traitances du dossier : fournisseur, opération, quantité (DOS540)")"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.SousTraitancesDossier(fe.Entete.Numero, fe.Entete.Cle))'>🤝 Sous-traitances</button>
+        }
+        @if (fe.Chapitres.Any(c => c.Code == "DOSMAQ"))
+        {
+            <button title="Maquettes envoyées au client : envoi, retour, relance (DOSMAQ)"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.MaquettesDossier(fe.Entete.Numero, fe.Entete.Cle))'>🎨 Maquettes</button>
+        }
+        @if (fe.Chapitres.Any(c => c.Code == "DOSAFC"))
+        {
+            <button title="Outillage du dossier : box, format, fers à dorer, gaufrages, BAT découpe, e-mails du BAG (DOSAFC)"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.OutillageDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧰 Outillage</button>
+        }
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>

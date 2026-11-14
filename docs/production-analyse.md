@@ -132,7 +132,7 @@ David (13/11) : « il faudra qu'on discute de comment on transforme tous les ser
 | **P4** | Petits chapitres : matières (DOS530), sous-traitances (DOS540), compléments de facturation (DOS550), texte technique (DOS560), texte libre (DOS596), données de fabrication (DOS570) | moyen (six écrans simples) |
 | **P5** | Plan de livraison (EXP040), n° de ligne stables. **Reporté** (David, 14/11) : ne concerne que les fabrications simples (type 1), pas les OF | petit à moyen |
 | **P6** | Articles à fabriquer (DOS591), répartition (DOSREP), réservations de stock AJ001 / AJ002 (d'après le WinDev ReservationsStocks) et recalcul natif des réservés | gros |
-| **P7** | BAG (DOS595) en saisie, y compris les zones envoyées à CloudFlow (clients sans CloudFlow), maquettes (DOSMAQ, utilisé par un client), outillage (DOSAFC, **primordial** : plusieurs clients) ; ARC du dossier (ARC100) | moyen. Remarque de David (14/11) : la base de test ne montre pas l'usage des autres clients, rien n'est écarté sur cette seule base (liste à reprendre dans `points-en-attente.md`) |
+| **P7** | BAG (DOS595) en saisie, y compris les zones envoyées à CloudFlow (clients sans CloudFlow), maquettes (DOSMAQ, utilisé par un client), outillage (DOSAFC, **primordial** : plusieurs clients) ; ARC du dossier (ARC100), fabrications simples seulement (David, 14/11) | moyen. Remarque de David (14/11) : la base de test ne montre pas l'usage des autres clients, rien n'est écarté sur cette seule base (liste à reprendre dans `points-en-attente.md`) |
 | **P8** | Gamme opératoire Direct Planning (GammeDP2, calcul des dates, CSV) | moyen à gros, **après la discussion du § 4** |
 | **P9** | Flux PAO Hybrid (export et retours) | gros, **après la discussion du § 4** |
 
@@ -149,7 +149,7 @@ ensuite par DOS500 (origine `L`).
 | **P2a** | Modification de l'en-tête (option 02), marqueurs DIR100, agenda EVE100, facturation automatique d'une commande simple | fait (branche `production/p2a-entete`) |
 | **P2b** | Ouverture d'un OF demandé (origine `L`, fenêtre DOS50004 : une source parmi dossier précédent, devis, dernier dossier d'un modèle, fiche produit) avec recopie **depuis le devis** (SPValDev) | fait (13/11) |
 | **P2c** | Recopie depuis le dossier précédent ou le dernier dossier d'un modèle (SPValDos), recalcul des éléments (SPRECE) ; fiche produit (SPValMod) | fait (14/11) |
-| **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11). **Reportés** : valeurs AB001FA (facturation automatique : fabrications simples seulement, David 14/11) ; création sans source (18 OF sans devis ni modèle depuis 2025, tous en société 9) |
+| **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11). **Reportés** : valeurs AB001FA (facturation automatique : fabrications simples seulement, David 14/11) ; création sans source faite au lot P2f (14/11) |
 | (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
 
 ### Lot P6 : stock du dossier, découpage retenu (14/11, d'après les données réelles)
@@ -172,7 +172,13 @@ décision : suppression d'une réservation → l'élément redevient à réserve
 | **P6b** | Articles à fabriquer (DOS591, AB0020) : n° stables, contrôles, solde / réactivation / suppression, dépôt, chargement d'une commande, attendu recalculé (`Noyau.Stock.AttenduStock`, STOCK04 natif : 0 écart sur 177 positions) | fait (14/11) |
 | **P6c** | Répartition : répartition automatique de DOS520 (manque de P3, sociétés 9 et 22), puis écran DOSREP (société 11) | répartition automatique faite (14/11) : à l'enregistrement des éléments, un dossier d'un élément et d'un article stocké reçoit sa planche 1 (poses, code planche F3SENS, forme = outil ou 999999, process de l'article) ; ABREPD sur la ligne de l'article (DOS520 prenait la 1re ligne ABREPD du dossier). Mesures : 95 % des OF concernés ont une répartition en société 9, 79 % en 22. Écran DOSREP fait (14/11) : planches, poses des articles, calculs, étude, process, une transaction ; calculs identiques à DOSREP sur 283 des 300 dernières répartitions de la société 11 ; édition DOSREPP non reprise (société 11 depuis 2025 : 732 répartitions, 162 sur plusieurs planches, jamais au-delà de 10, process 438, étude 298, 274 à plusieurs articles ; TABREPE vide ; PIGNOR = O et PUBOX = 2 partout) |
 | **P6e** | Éditions PDF du dossier : articles à fabriquer (DOS514P, commune à toutes les éditions d'OF) et répartition (DOSREPP, types DNOR / DKE2) | fait (14/11) : PDF natifs, boutons de la fiche et des écrans Articles à fabriquer / Répartition, droit « Édition ». Mesures sur la base (OF depuis 2025) : données de fabrication de la nature imprimées pour les sociétés 9 et 22 (TTPRED = 1), une page par article pour la seule société 31. Complété le 14/11 (remarque de David : la base de test ne représente pas tous les clients) : fers à dorer / gaufrer de l'outillage, modèle (SOP22 = N), LIMITE P1 (POPT07 = O), conditionnement (PIGNOR ≠ O) et dorure du devis de DOSREPP |
-| (à reprendre, cf. remarque du 14/11) | Réservation d'emballage de DOSREP (DOS005.PIGNOR = O partout), commande du papier d'un dossier (F3CDE = 0 depuis 2025), fenêtre STO100 / STO140 de DOS520 (STO005.PSOPT3 = O partout), lots en réservation, purge PET | — |
+| **P6f** | Répartition complète (DOSREP) : matière d'emballage saisie et réservée (PIGNOR ≠ O), contrôle forme / BOX (PUBOX = 1), répartition préparée TABREPE | fait (14/11) |
+| **P7a** | Outillage du dossier (DOSAFC : AFC020, ABCONTB), primordial pour plusieurs clients (David, 14/11) | fait (14/11) : écran « Outillage », pré-remplissage selon DOS006.PUBOX, contrôles des outils FOU010 par destination, e-mails BAG, une transaction ; reste la fiche de composition AFC010 |
+| **P7b** | BAG d'un article (DOS595 : AB009, ABCONTB) en saisie, pour les clients sans CloudFlow comme pour les autres | fait (14/11) : cycles, interlocuteurs, agenda 9001 / 9012 / 9013, événements RBAT / EEPR, marqueurs BAT, historique ; restent les e-mails internes (TRTMSG) et la lettre BAT |
+| **P7c** | Maquettes du dossier (DOSMAQ : ABMAQ), utilisé par un client | fait (14/11) : envoi, retour, relance, événements EEPR / RMAQ, marqueurs MAQ, sans limite de 5 maquettes |
+| **P7d** | Sous-traitances du dossier (DOS540 : AB006), jumelle des matières | fait (14/11) : fournisseur et opération codés ou non codés, quantité, textes, n° de ligne stables |
+| **P7e** | Fiche de composition (AFC010), depuis l'outillage quand il est porté par la fiche (PUBOX = 1) | fait (14/11) : client, statut, recto seul, noms de CTP, fiche de référence, découpe, désignation, observations ; proposée depuis l'article |
+| (à reprendre, cf. remarque du 14/11) | ~~Réservation d'emballage de DOSREP~~ (faite au lot P6f), commande du papier d'un dossier (STO140, à faire avec un module Achats), fenêtre de réservation de DOS520 faite (lot P3e : proposition d'ouvrir les réservations, sauf PSOPT3 = O), lots en réservation, purge PET | — |
 
 ### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)
 
@@ -182,10 +188,10 @@ fabrication (DOS570) 2 400 sur 1 863, MA matières (DOS530) 203 sur 172, TT text
 
 | Sous-lot | Contenu | État |
 |---|---|---|
-| **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Non repris : corps de l'ARC (jamais renseigné), corps de l'ancienne offre RTF, canevas d'un texte vide | fait (14/11) |
+| **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Corps de l'ARC (F17) et de l'offre (F18) repris au lot P4e (14/11) ; texte proposé à un dossier sans texte (texte du devis, sinon canevas du chapitre 9 avec ses 114 variables et ses lignes répétées par élément, brochure ou liasse) au lot P4f (14/11) | fait (14/11) |
 | **P4b** | Données de fabrication (DOS570) : emballage (AB007), foliotage (AB001.CCFOLI, CCEMBP recopié), variables de la nature de dossier (AB0071, libellés DOS020) ; historique « FA » | fait (14/11) |
 | **P4c** | Matières (DOS530, AB002) : matières codées (C000F) ou non codées, fournisseur, quantité, lignes de texte ; ligne réservée verrouillée ; n° stables ; historique « MA » | fait (14/11) |
-| **P4d** | Texte technique (DOS560, AB0011) : 8 lignes de 40 caractères, impression sur ARC / BL / facture, historique « TT ». Sous-traitances (DOS540, AB006) : **non reprises** — aucune modification (« ST ») depuis 2025, elles viennent toutes de la recopie à la création | fait (14/11) |
+| **P4d** | Texte technique (DOS560, AB0011) : 8 lignes de 40 caractères, impression sur ARC / BL / facture, historique « TT ». Sous-traitances (DOS540, AB006) : reprises au lot P7d (remarque de David du 14/11 : la base de test ne représente pas tous les clients) | fait (14/11) |
 
 ### Lot P3 : éléments du dossier (DOS520), découpage retenu (14/11)
 

@@ -119,3 +119,18 @@
 .grille-repartition .article-repartition { display: flex; flex-direction: column; font-weight: normal; }
 .grille-repartition tfoot th, .grille-repartition tfoot td { font-weight: 600; }
 .grille-repartition .poses-vides td { color: var(--danger); }
+
+/* Outillage d'un dossier (DOSAFC, lot P7a) */
+.outillage-article { margin-bottom: 0.75rem; }
+.outils-ligne { flex-wrap: wrap; align-items: flex-start; }
+.outils-ligne .libelle-outils { width: 7.5em; font-weight: 600; }
+.outils-ligne .outil { display: inline-flex; flex-direction: column; gap: 0.1rem; }
+.outils-ligne .code15 { width: 9em; }
+.outils-ligne .designation-outil { font-size: 0.8em; max-width: 11em; }
+
+/* BAG d'un article (DOS595, lot P7b) */
+a.pastille-bag { text-decoration: none; }
+.lien-bag { font-size: 0.8em; margin-right: 0.3em; }
+.grille-bag td { white-space: nowrap; }
+.grille-bag input[type=date] { width: 9.5em; }
+.grille-bag .obs-bag { width: 16em; }

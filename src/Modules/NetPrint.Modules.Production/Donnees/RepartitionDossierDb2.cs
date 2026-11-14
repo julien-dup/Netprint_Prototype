@@ -62,7 +62,8 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
             options = await Texte($"SELECT TPOPT1 FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ?", societe, typeProduit, categorie)
                       ?? await Texte($"SELECT TPOPT1 FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ?", societe, typeProduit, " ") ?? "";
         options = options.PadRight(9);
-        var parametres = new ParametresRepartition(avecProcess, options[7] == 'O', options[8] == '1');
+        var controleBox = await Texte($"SELECT PUBOX FROM {b}.DOS006 WHERE RSOC = ?", societe) == "1";
+        var parametres = new ParametresRepartition(avecProcess, options[7] == 'O', options[8] == '1', !ignorerMatiere, controleBox);
 
         var etudeDevis = devis == 0 ? 0 : await Entier($"""
             SELECT DEETUD FROM {b}.D5000F WHERE RSOC = ? AND RCOUT = 'C' AND RDEV = ? AND RVERS = ? AND RHYPO = ?
@@ -81,14 +82,18 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
         var saisie = new SaisieRepartition { Etude = etude };
         var colonnes = string.Join(", ", Enumerable.Range(1, N).Select(n =>
             $"{Col("LRPO", "LRPOS", n)}, {Col2("LRCO", n)}, {Col2("LRFD", n)}, {Col2("LPRC", n)}"));
-        await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT {colonnes} FROM {b}.ABREPE WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?",
+        var reservation = 0;
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT {colonnes}, LRRESM FROM {b}.ABREPE WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?",
                          ct, societe, numero, cle))
             if (await rd.ReadAsync(ct))
+            {
+                reservation = rd.Entier(4 * N);
                 for (var n = 0; n < N; n++)
                     saisie.Planches[n] = new PlancheRepartition
                     {
                         Poses = Nul(rd.Entier(4 * n)), Code = rd.Texte(4 * n + 1), Forme = Nul(rd.Entier(4 * n + 2)), Process = Nul(rd.Entier(4 * n + 3)),
                     };
+            }
 
         // Articles en stock du dossier, regroupés par article + indice sur leur 1re ligne (SPCHAR)
         var parArticle = new Dictionary<string, LigneRepartition>();
@@ -126,10 +131,103 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
             l.EmballagePar = r.Emballage != 0 ? r.Emballage : emballageArticle;
             for (var n = 0; n < N; n++) l.Poses[n] = Nul(r.Poses[n]);
         }
-        return new RepartitionLue(numero, cle, designation, solde, false, parametres, etudeDevis == 0 ? null : etudeDevis, exportee, textes, saisie, "");
+        // Réservation d'emballage : lignes entamées ou soldées figées ; libellés des matières
+        if (!ignorerMatiere)
+        {
+            if (reservation != 0)
+                await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT RDLIG FROM {b}.AJ002 WHERE RSOC = ? AND RDRES = ? AND (RDQSOR <> 0 OR RDSOLD = 'S')",
+                                 ct, societe, reservation))
+                    while (await rd.ReadAsync(ct))
+                        if (saisie.Lignes.FirstOrDefault(x => x.Ligne == rd.Entier(0)) is { } figee) figee.ReservationFigee = true;
+            var codes = saisie.Lignes.Where(l => l.MatiereUc is > 0 and not RepartitionDossierService.MatiereIgnoree).Select(l => l.MatiereUc).Distinct().ToList();
+            var noms = new Dictionary<int, string>();
+            foreach (var lot in codes.Chunk(200))
+                await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT RMATIE, TRIM(GNOM) FROM {b}.C000F WHERE RSOC = ? AND RMATIE IN ({string.Join(", ", lot.Select(_ => "?"))})",
+                                 ct, [societe, .. lot.Cast<object?>()]))
+                    while (await rd.ReadAsync(ct)) noms[rd.Entier(0)] = rd.Texte(1);
+            foreach (var l in saisie.Lignes) l.LibelleMatiere = noms.GetValueOrDefault(l.MatiereUc, "");
+        }
+        var importDisponible = await Texte($"SELECT 'O' FROM {b}.TABREPE WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? FETCH FIRST 1 ROW ONLY",
+            societe, numero, cle) is not null;
+        return new RepartitionLue(numero, cle, designation, solde, false, parametres, etudeDevis == 0 ? null : etudeDevis, exportee, textes, saisie, "",
+            importDisponible);
     }
 
     private static int? Nul(int v) => v == 0 ? null : v;
+
+    // Matières connues (C000F)
+    public async Task<IReadOnlySet<int>> MatieresAsync(int societe, IEnumerable<int> matieres, CancellationToken ct)
+    {
+        var connues = new HashSet<int>();
+        var codes = matieres.Distinct().ToList();
+        if (codes.Count == 0) return connues;
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        foreach (var lot in codes.Chunk(200))
+        {
+            await using var rd = await Db2Production.Lire(cnx, null, $"SELECT RMATIE FROM {Bib}.C000F WHERE RSOC = ? AND RMATIE IN ({string.Join(", ", lot.Select(_ => "?"))})",
+                ct, [societe, .. lot.Cast<object?>()]);
+            while (await rd.ReadAsync(ct)) connues.Add(rd.Entier(0));
+        }
+        return connues;
+    }
+
+    // BOX de la fiche de composition de chaque ligne du dossier (AFC020, la plus récente) et liens forme / BOX (FDD020) des formes
+    public async Task<(IReadOnlyDictionary<int, string>, IReadOnlySet<(string Box, int Forme)>)> BoxAsync(int societe, int numero, string cle,
+        IEnumerable<int> formes, CancellationToken ct)
+    {
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        var boxes = new Dictionary<int, string>();
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT f.LALIG, TRIM(f.FCBOX) FROM {Bib}.AFC020 f
+            JOIN {Bib}.AB0020 l ON l.RSOC = f.RSOC AND l.RDOSS = f.FCDOSS AND l.LADCLE = f.FCDCLE AND l.LALIG = f.LALIG
+            JOIN {Bib}.SPF010 s ON s.RSOC = l.RSOC AND s.AARTIC = l.LAART AND s.AINDIC = l.LAIND AND s.ANFICO = f.RNFICO
+            WHERE f.RSOC = ? AND f.FCDOSS = ? AND f.FCDCLE = ? ORDER BY f.FDCREA
+            """, ct, societe, numero, cle))
+            while (await rd.ReadAsync(ct)) boxes[rd.Entier(0)] = rd.Texte(1);
+        var liens = new HashSet<(string, int)>();
+        var codes = formes.Distinct().ToList();
+        foreach (var lot in codes.Chunk(200))
+        {
+            await using var rd = await Db2Production.Lire(cnx, null, $"SELECT TRIM(FLBOX), FDFORME FROM {Bib}.FDD020 WHERE RSOC = ? AND FDFORME IN ({string.Join(", ", lot.Select(_ => "?"))})",
+                ct, [societe, .. lot.Cast<object?>()]);
+            while (await rd.ReadAsync(ct)) liens.Add((rd.Texte(0), rd.Entier(1)));
+        }
+        return (boxes, liens);
+    }
+
+    // Répartition préparée (TABREPE / TABREPD, SPCHA2) appliquée aux lignes du dossier : planches de l'en-tête, poses des lignes de
+    // même n° (LALIG) ; une ligne préparée qui n'est pas la 1re ligne d'un article affiché est ignorée (le prototype regroupe les articles)
+    public async Task<SaisieRepartition?> ImportAsync(int societe, int numero, string cle, SaisieRepartition actuelle, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        var s = actuelle.Copier();
+        var colonnes = string.Join(", ", Enumerable.Range(1, N).Select(n => $"{Col("LRPO", "LRPOS", n)}, {Col2("LRCO", n)}, {Col2("LRFD", n)}"));
+        await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT {colonnes} FROM {b}.TABREPE WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?",
+                         ct, societe, numero, cle))
+        {
+            if (!await rd.ReadAsync(ct)) return null;
+            for (var n = 0; n < N; n++)
+                (s.Planches[n].Poses, s.Planches[n].Code, s.Planches[n].Forme) = (Nul(rd.Entier(3 * n)), rd.Texte(3 * n + 1), Nul(rd.Entier(3 * n + 2)));
+        }
+        // Comme SPCHA2, seules les lignes préparées portent des poses : les autres repartent de zéro
+        foreach (var l in s.Lignes) l.Poses = new int?[N];
+        var poses = string.Join(", ", Enumerable.Range(1, N).Select(n => Col("LDPO", "LDPOS", n)));
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT LALIG, LDMATU, LDEMBP, {poses} FROM {b}.TABREPD WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? ORDER BY LALIGXL
+            """, ct, societe, numero, cle))
+            while (await rd.ReadAsync(ct))
+            {
+                if (s.Lignes.FirstOrDefault(l => l.Ligne == rd.Entier(0)) is not { } l) continue;
+                if (!l.ReservationFigee && rd.Entier(1) != 0) (l.MatiereUc, l.EmballagePar) = (rd.Entier(1), rd.Entier(2));
+                for (var n = 0; n < N; n++) l.Poses[n] = Nul(rd.Entier(3 + n));
+            }
+        s.DepuisImport = true;
+        return s;
+    }
 
     public async Task<EtudeImposition?> EtudeAsync(int societe, int etude, CancellationToken ct)
     {
@@ -213,6 +311,11 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
         if (empreinteDe(actuelle.Saisie) != empreinte)
             throw new RegleMetierException("La répartition a été modifiée par un autre utilisateur depuis son ouverture : rechargez-la.");
 
+        // Ligne dont la réservation a été entamée depuis l'ouverture : sa matière et son emballage ne changent plus
+        foreach (var a in actuelle.Saisie.Lignes.Where(a => a.ReservationFigee))
+            if (saisie.Lignes.FirstOrDefault(l => l.Ligne == a.Ligne) is { } l && (l.MatiereUc != a.MatiereUc || l.EmballagePar != a.EmballagePar))
+                throw new RegleMetierException($"La réservation de l'article {a.Article} vient d'être entamée : sa matière et son emballage ne se modifient plus.");
+
         // Nouvelle étude : toujours libre (ou déjà à ce dossier) au moment d'écrire
         if (saisie.Etude is { } nouvelle && nouvelle != actuelle.Saisie.Etude)
         {
@@ -257,6 +360,16 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
             };
             for (var n = 1; n <= N; n++) ligne[Col("LDPO", "LDPOS", n)] = l.Poses[n - 1] ?? 0;
             await TablesDb2.InsererAsync(cnx, tx, b, "ABREPD", ligne, ct);
+        }
+
+        // Réservation de la matière d'emballage (DOSREP R12) si la société ne l'ignore pas
+        if (actuelle.Parametres.MatiereEditable)
+            await ReservationEmballageDb2.ReserverAsync(cnx, tx, b, societe, numero, cle, saisie.Lignes, DateTime.Now, ct);
+        // Répartition préparée reprise : supprimée (R5)
+        if (saisie.DepuisImport)
+        {
+            await Executer($"DELETE FROM {b}.TABREPD WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", societe, numero, cle);
+            await Executer($"DELETE FROM {b}.TABREPE WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?", societe, numero, cle);
         }
 
         // Étude : l'ancienne détachée, la nouvelle rattachée

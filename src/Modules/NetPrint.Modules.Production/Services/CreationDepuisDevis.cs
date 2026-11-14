@@ -51,7 +51,13 @@ internal sealed class CreationDepuisDevisService(CreationDepuisDevisDb2 donnees,
             throw new RegleMetierException("La version et l'hypothèse du devis vont de 0 à 9.");
         if (c.Date == default) throw new RegleMetierException("Indiquez la date de mise à disposition de l'OF.");
         if (c.Quantite is <= 0 or > 99_999_999) throw new RegleMetierException("La quantité doit être comprise entre 1 et 99 999 999.");
-        var enseigne = (c.Enseigne ?? "").Trim().ToUpperInvariant();
+        return ControlerEnseigne(c.Enseigne, enseignes);
+    }
+
+    // Enseigne obligatoire et connue si la société numérote ses dossiers par enseigne (AA0007.SOP03) ; « » sinon
+    internal static string ControlerEnseigne(string? saisie, IReadOnlyList<(string Code, string Nom)>? enseignes)
+    {
+        var enseigne = (saisie ?? "").Trim().ToUpperInvariant();
         if (enseignes is null) return "";
         if (enseignes.Count == 0)
             throw new RegleMetierException("La société numérote ses dossiers par enseigne, mais aucune enseigne n'est active (PRT320F).");

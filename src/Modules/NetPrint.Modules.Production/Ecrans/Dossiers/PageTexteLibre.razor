@@ -2,6 +2,8 @@
 @* =====================================================================
    Texte libre d'un dossier de fabrication (DOS596, lot P4a) : lignes de 74 caractères, en gras ou non ; insertion,
    suppression, texte collé découpé en lignes ; enregistrement de tout le texte (historique DOS040 « TX »).
+   Dossier sans texte (lot P4f) : texte proposé (texte libre du devis, sinon canevas du chapitre 9), rien n'est écrit avant
+   l'enregistrement ; « Reprendre le canevas » refait la proposition (F13).
    ===================================================================== *@
 @inject ITexteLibreDossier Texte
 @inject NavigationManager Navigation
@@ -17,6 +19,13 @@
         <span class="separateur-vertical"></span>
         <button disabled="@(lignes.Count >= Maximum || enregistrement)" @onclick="() => Inserer(lignes.Count)">➕ Ajouter une ligne</button>
         <button disabled="@enregistrement" @onclick="() => coller = coller is null ? string.Empty : null">📋 Coller un texte</button>
+        @if (lu.Type == TypeDossier.CommandeSimple)
+        {
+            @* L'ARC ne concerne que les fabrications simples (David, 14/11) *@
+            <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'ARC du dossier (F17)" @onclick="() => ReprendreAsync(arc: true)">📄 Corps de l'ARC</button>
+        }
+        <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'offre du devis (F18)" @onclick="() => ReprendreAsync(arc: false)">📄 Corps de l'offre</button>
+        <button disabled="@enregistrement" title="Remplacer le texte par le texte libre du devis, sinon par le canevas du chapitre 9 (F13)" @onclick="ReprendreCanevasAsync">↺ Reprendre le canevas</button>
         <span class="espace"></span>
         <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
     }
@@ -39,6 +48,14 @@
             @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
             else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
         </p>
+
+        @if (origineProposee is { } origine)
+        {
+            <p class="info proposition-texte">
+                Le dossier n'a pas encore de texte libre : texte proposé depuis @(origine == OrigineProposition.Devis ? "le texte libre du devis" : "le canevas du chapitre 9").
+                Rien n'est enregistré tant que vous n'enregistrez pas.
+            </p>
+        }
 
         @if (coller is not null && lu.Modifiable)
         {
@@ -91,6 +108,8 @@
     private const int Maximum = TexteLibreDossierService.MaximumLignes;
     private TexteLibreLu? lu;
     private List<LigneTexte> lignes = [];
+    private OrigineProposition? origineProposee;          // texte affiché = proposition, pas encore enregistrée
+    private string empreinteAffichee = "";                 // texte à l'ouverture (enregistré ou proposé) : référence du retour
     private string? coller;
     private bool lectureImpossible;
     private bool chargement = true, enregistrement;
@@ -105,10 +124,60 @@
         {
             lu = await Texte.LireAsync(Numero, Cle);
             lignes = [.. lu?.Lignes ?? []];
+            origineProposee = null;
+            if (lu is { Lignes.Count: 0, Proposition: { Lignes.Count: > Maximum } trop })
+                Notifications.Erreur($"Proposition écartée : le texte libre a au plus {Maximum} lignes, elle en a {trop.Lignes.Count}.");
+            else if (lu is { Lignes.Count: 0, Proposition: { Lignes.Count: > 0 } p })
+            {
+                lignes = [.. p.Lignes];
+                origineProposee = p.Origine;
+            }
+            empreinteAffichee = TexteLibreDossierService.Empreinte(TexteLibreDossierService.Normaliser(lignes));
             coller = null;
         }
         catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du texte libre impossible : {ex.Message}"); }
         finally { chargement = false; }
+    }
+
+    // F17 / F18 : le texte est remplacé (confirmation s'il n'est pas vide), à enregistrer ensuite
+    private async Task ReprendreAsync(bool arc)
+    {
+        var quoi = arc ? "le corps de l'ARC" : "le corps de l'offre";
+        IReadOnlyList<LigneTexte> nouvelles;
+        enregistrement = true;                              // écran bloqué pendant la lecture
+        try { nouvelles = arc ? await Texte.CorpsArcAsync(Numero, Cle) : await Texte.CorpsOffreAsync(Numero, Cle); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte libre"); return; }
+        catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); return; }
+        finally { enregistrement = false; }
+        // Rien à reprendre ou trop long : le texte n'est pas touché, sans rien demander
+        if (nouvelles.Count == 0) { Notifications.Info($"Pas de texte dans {quoi} de ce dossier."); return; }
+        if (nouvelles.Count > Maximum) { Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : {quoi} en a {nouvelles.Count}."); return; }
+        if (lignes.Any(l => l.Texte.Trim() != "")
+            && !await Dialogues.ConfirmerAsync($"Charger {quoi} remplace le texte libre actuel. Continuer ?", "Texte libre", "Remplacer"))
+            return;
+        lignes = [.. nouvelles];
+        origineProposee = null;
+        Notifications.Info($"Texte remplacé par {quoi} : enregistrez pour le garder.");
+    }
+
+    // F13 : la proposition remplace le texte (confirmation s'il n'est pas vide), à enregistrer ensuite
+    private async Task ReprendreCanevasAsync()
+    {
+        PropositionTexte proposition;
+        enregistrement = true;
+        try { proposition = await Texte.PropositionAsync(Numero, Cle); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte libre"); return; }
+        catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); return; }
+        finally { enregistrement = false; }
+        if (proposition.Lignes.Count == 0) { Notifications.Info("Ni texte libre du devis ni canevas du chapitre 9 pour ce dossier."); return; }
+        if (proposition.Lignes.Count > Maximum) { Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : la proposition en a {proposition.Lignes.Count}."); return; }
+        if (lignes.Any(l => l.Texte.Trim() != "")
+            && !await Dialogues.ConfirmerAsync("Reprendre le canevas remplace le texte libre actuel. Continuer ?", "Texte libre", "Remplacer"))
+            return;
+        lignes = [.. proposition.Lignes];
+        origineProposee = proposition.Origine;
+        var source = proposition.Origine == OrigineProposition.Devis ? "le texte libre du devis" : "le canevas du chapitre 9";
+        Notifications.Info($"Texte remplacé par {source} : enregistrez pour le garder.");
     }
 
     private void Inserer(int index) => lignes.Insert(index, new LigneTexte("", false));
@@ -123,7 +192,7 @@
             Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : ce texte en ferait {total}.");
             return;
         }
-        if (remplacer) lignes = nouvelles;
+        if (remplacer) { lignes = nouvelles; origineProposee = null; }
         else lignes.AddRange(nouvelles);
         coller = null;
     }
@@ -146,7 +215,7 @@
     // Retour au dossier : confirmation s'il reste des modifications non enregistrées
     private async Task Retour()
     {
-        if (lu is { Modifiable: true } && lignes is not null && TexteLibreDossierService.Empreinte(TexteLibreDossierService.Normaliser(lignes)) != lu.Empreinte
+        if (lu is { Modifiable: true } && lignes is not null && TexteLibreDossierService.Empreinte(TexteLibreDossierService.Normaliser(lignes)) != empreinteAffichee
             && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
             return;
         Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
