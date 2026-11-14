@@ -130,7 +130,7 @@ David (13/11) : « il faudra qu'on discute de comment on transforme tous les ser
 | **P2** | En-tête : création depuis un devis, un dossier précédent ou une fiche modèle, modification, copie, renouvellement (DOS500), avec la recopie du détail technique ; compteurs natifs | gros (≈ 3 × DOS505) |
 | **P3** | Éléments (DOS520) avec le moteur d'imposition du devis ; tours, gâche, poids du dossier ; plan d'imposition et machines possibles (DEV101 / DEV104, absents du prototype) | gros |
 | **P4** | Petits chapitres : matières (DOS530), sous-traitances (DOS540), compléments de facturation (DOS550), texte technique (DOS560), texte libre (DOS596), données de fabrication (DOS570) | moyen (six écrans simples) |
-| **P5** | Plan de livraison (EXP040), n° de ligne stables | petit à moyen |
+| **P5** | Plan de livraison (EXP040), n° de ligne stables. **Reporté** (David, 14/11) : ne concerne que les fabrications simples (type 1), pas les OF | petit à moyen |
 | **P6** | Articles à fabriquer (DOS591), répartition (DOSREP), réservations de stock AJ001 / AJ002 (d'après le WinDev ReservationsStocks) et recalcul natif des réservés | gros |
 | **P7** | BAG (DOS595), maquettes (DOSMAQ), outillage (DOSAFC) selon l'usage réel ; ARC du dossier (ARC100) | moyen |
 | **P8** | Gamme opératoire Direct Planning (GammeDP2, calcul des dates, CSV) | moyen à gros, **après la discussion du § 4** |
@@ -149,7 +149,7 @@ ensuite par DOS500 (origine `L`).
 | **P2a** | Modification de l'en-tête (option 02), marqueurs DIR100, agenda EVE100, facturation automatique d'une commande simple | fait (branche `production/p2a-entete`) |
 | **P2b** | Ouverture d'un OF demandé (origine `L`, fenêtre DOS50004 : une source parmi dossier précédent, devis, dernier dossier d'un modèle, fiche produit) avec recopie **depuis le devis** (SPValDev) | fait (13/11) |
 | **P2c** | Recopie depuis le dossier précédent ou le dernier dossier d'un modèle (SPValDos), recalcul des éléments (SPRECE) ; fiche produit (SPValMod) | fait (14/11) |
-| **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11) ; création sans source et AB001FA à faire |
+| **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11). **Reportés** : valeurs AB001FA (facturation automatique : fabrications simples seulement, David 14/11) ; création sans source (18 OF sans devis ni modèle depuis 2025, tous en société 9) |
 | (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
 
 ### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)
