@@ -30,17 +30,27 @@ internal sealed class ArticlesAFabriquerDb2(IConfiguration config)
             lu = new ArticlesAFabriquerLus(numero, cle, rd.Texte(0), rd.Texte(1) != "", rd.Texte(2) == "O", false, (long)rd.Nombre(3),
                 BaseDb2.DateAAAAMMJJ(rd.Entier(4)), [], "");
         }
-        return lu with { Lignes = await LignesAsync(cnx, null, b, societe, numero, cle, ct) };
+        return lu with { Lignes = await LignesAsync(cnx, null, b, societe, numero, cle, ct, avecBag: true) };
     }
 
+    // avecBag : dernier cycle AB009 de chaque article pour sa pastille (pas utile pour la relecture de l'enregistrement)
     private static async Task<List<LigneArticle>> LignesAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero, string cle,
-        CancellationToken ct)
+        CancellationToken ct, bool avecBag = false)
     {
+        var bag = avecBag
+            ? $"""
+              LEFT OUTER JOIN {b}.AB009 g ON g.RSOC = l.RSOC AND g.RDOSS = l.RDOSS AND g.F9DCLE = l.LADCLE AND g.F9ART = l.LAART AND g.F9IND = l.LAIND
+                AND g.F9LIG = (SELECT MAX(x.F9LIG) FROM {b}.AB009 x WHERE x.RSOC = l.RSOC AND x.RDOSS = l.RDOSS AND x.F9DCLE = l.LADCLE
+                                 AND x.F9ART = l.LAART AND x.F9IND = l.LAIND)
+              """
+            : "";
+        var colonnesBag = avecBag ? "CASE WHEN g.F9LIG IS NULL THEN 0 ELSE 1 END, COALESCE(g.F9ACT, ' '), COALESCE(g.F9DTR, 0)" : "0, ' ', 0";
         var lignes = new List<LigneArticle>();
         await using var rd = await Db2Production.Lire(cnx, tx, $"""
             SELECT l.LALIG, TRIM(l.LAART), TRIM(l.LAIND), l.LAQTEC, l.LAQTEA, l.LADOSC, l.LACLDC, l.LADTFF, l.LADEPD, l.LASOLD, l.LAQTEF, l.LATYPE,
-                   COALESCE(TRIM(s.ADES), ''), COALESCE(TRIM(s.ARFIMP), '')
+                   COALESCE(TRIM(s.ADES), ''), COALESCE(TRIM(s.ARFIMP), ''), {colonnesBag}
             FROM {b}.AB0020 l LEFT OUTER JOIN {b}.SPF010 s ON s.RSOC = l.RSOC AND s.AARTIC = l.LAART AND s.AINDIC = l.LAIND
+            {bag}
             WHERE l.RSOC = ? AND l.RDOSS = ? AND l.LADCLE = ? ORDER BY l.LALIG
             """, ct, societe, numero, cle);
         while (await rd.ReadAsync(ct))
@@ -50,6 +60,7 @@ internal sealed class ArticlesAFabriquerDb2(IConfiguration config)
                 QuantiteAffectee = (long)rd.Nombre(4) is var a && a != 0 ? a : null, Commande = rd.Entier(5) is var c && c != 0 ? c : null,
                 CleCommande = rd.Texte(6), DateFin = BaseDb2.DateAAAAMMJJ(rd.Entier(7)), Depot = rd.Entier(8) is var d && d != 0 ? d : null,
                 Soldee = rd.Texte(9) == "O", Fabriquee = rd.Nombre(10), Type = rd.Texte(11), Designation = rd.Texte(12), ReferenceImprimee = rd.Texte(13),
+                Bag = ArticlesAFabriquerService.Pastille(rd.Entier(14) > 0, rd.Texte(15), rd.Entier(16)),
             });
         return lignes;
     }

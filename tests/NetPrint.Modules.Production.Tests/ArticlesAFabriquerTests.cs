@@ -54,6 +54,15 @@ public sealed class ArticlesAFabriquerTests
         Assert.Equal(["1:Article", "0:Article", "1:Article", "-1:"], Zones(lignes, [Negoce, Negoce], new HashSet<string> { "B9|" }));
     }
 
+    [Theory]
+    [InlineData(false, "O", 20261201, PastilleBag.Aucune)]
+    [InlineData(true, " ", 20261201, PastilleBag.EnAttente)]
+    [InlineData(true, "M", 20261201, PastilleBag.EnAttente)]
+    [InlineData(true, "O", 0, PastilleBag.EnAttente)]
+    [InlineData(true, "O", 20261201, PastilleBag.Retourne)]
+    public void Pastille_BAG_de_SPBAG(bool cycle, string action, int dateRetour, PastilleBag attendue) =>
+        Assert.Equal(attendue, ArticlesAFabriquerService.Pastille(cycle, action, dateRetour));
+
     [Fact]
     public void Ligne_protegee_ou_soldee_non_recontrolee()
     {

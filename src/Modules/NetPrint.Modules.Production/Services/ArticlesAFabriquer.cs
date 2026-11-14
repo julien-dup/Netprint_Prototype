@@ -60,11 +60,15 @@ public sealed class LigneArticle
     public string Type { get; set; } = "";            // LATYPE (S : affectation de stock restant, protégée)
     public string Designation { get; set; } = "";
     public string ReferenceImprimee { get; set; } = "";
+    public PastilleBag Bag { get; set; }              // dernier cycle AB009 de l'article sur le dossier (SPBAG)
 
     public bool Protegee => Type == "S";
 
     public LigneArticle Copier() => (LigneArticle)MemberwiseClone();
 }
+
+// Pastille BAG d'une ligne (DOS591 SPBAG) : « B » rouge (en attente) ou vert (retourné)
+public enum PastilleBag { Aucune, EnAttente, Retourne }
 
 public sealed record ErreurArticle(int Index, string Zone, string Message);
 
@@ -115,6 +119,13 @@ internal sealed class ArticlesAFabriquerService(ArticlesAFabriquerDb2 donnees, S
 
     internal static string Empreinte(IEnumerable<LigneArticle> lignes) => string.Join("§", lignes.OrderBy(l => l.Ligne).Select(l => string.Join("|",
         l.Ligne, l.Article, l.Indice, l.QuantiteLancee, l.QuantiteAffectee, l.Commande, l.CleCommande, l.DateFin, l.Depot, l.Soldee, l.Fabriquee, l.Type)));
+
+    // SPBAG : sur le dernier cycle AB009 (F9LIG le plus grand), code action vide ou M, ou pas de date de retour → en attente ;
+    // sinon retourné ; pas de cycle → pas de pastille
+    internal static PastilleBag Pastille(bool cycle, string action, int dateRetour) =>
+        !cycle ? PastilleBag.Aucune
+        : action.Trim() is "" or "M" || dateRetour == 0 ? PastilleBag.EnAttente
+        : PastilleBag.Retourne;
 
     internal static LigneArticle Normaliser(LigneArticle saisie)
     {

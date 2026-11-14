@@ -52,7 +52,7 @@
         <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
             <table class="grille grille-articles">
                 <thead>
-                    <tr><th class="nombre">N°</th><th>Article</th><th>Désignation</th><th class="nombre">Lancée</th><th class="nombre">Affectée</th>
+                    <tr><th class="nombre">N°</th><th>Article</th><th>BAG · désignation</th><th class="nombre">Lancée</th><th class="nombre">Affectée</th>
                         <th>Commande</th><th class="nombre">Fabriquée</th><th>Fin de fab.</th><th>Dépôt dest.</th><th></th></tr>
                 </thead>
                 <tbody>
@@ -65,11 +65,17 @@
                             <td class="nombre discret">@(l.Ligne > 0 ? l.Ligne : "neuve")</td>
                             <td class="@Classe(index, "Article")">
                                 <div class="ligne-champs">
-                                    <input class="code-article" maxlength="15" title="Article" disabled="@(figee || l.Fabriquee != 0)" @bind="l.Article" />
-                                    <input class="code" maxlength="2" title="Indice" disabled="@(figee || l.Fabriquee != 0)" @bind="l.Indice" />
+                                    <input class="code-article" maxlength="15" title="Article" disabled="@(figee || l.Fabriquee != 0)" @bind="l.Article" @bind:after="() => OublierBag(l)" />
+                                    <input class="code" maxlength="2" title="Indice" disabled="@(figee || l.Fabriquee != 0)" @bind="l.Indice" @bind:after="() => OublierBag(l)" />
                                     @if (!figee && l.Fabriquee == 0) { <BoutonRecherche Liste="ListeChoix.Article" OnChoix="c => ChoisirArticle(l, c)" /> }
                                 </div>@Message(index, "Article")</td>
-                            <td>@l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "")
+                            <td>@if (l.Bag != PastilleBag.Aucune)
+                                {
+                                    var retourne = l.Bag == PastilleBag.Retourne;
+                                    var texte = retourne ? "BAG retourné" : "BAG en attente (pas de retour, ou à modifier)";
+                                    <span class="pastille-bag @(retourne ? "vert" : "rouge")" role="img" title="@texte" aria-label="@texte">B@(retourne ? "✓" : "!")</span>
+                                }
+                                @l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "")
                                 @if (l.Protegee) { <span class="etiquette" title="Affectation du stock restant d'une fabrication à une nouvelle commande">stock restant</span> }</td>
                             <td class="nombre @Classe(index, "QuantiteLancee")">
                                 <input type="number" class="num8" title="Quantité lancée" disabled="@figee" @bind="l.QuantiteLancee" />@Message(index, "QuantiteLancee")</td>
@@ -144,7 +150,11 @@
         l.Article = c.Code;
         l.Indice = c.Codes.Count > 1 ? c.Codes[1].Trim() : "";
         l.Designation = c.Valeurs.Count > 2 ? c.Valeurs[2].Trim() : "";
+        OublierBag(l);
     }
+
+    // La pastille lue concerne l'ancien article de la ligne
+    private static void OublierBag(LigneArticle l) => l.Bag = PastilleBag.Aucune;
 
     private async Task SupprimerAsync(int index)
     {
