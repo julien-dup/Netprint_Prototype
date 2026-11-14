@@ -1,7 +1,12 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Production.Contrats;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Modules.Production.Services;
+using NetPrint.Socle;
+using NetPrint.Socle.Documents;
 using NetPrint.Socle.Modules;
 
 namespace NetPrint.Modules.Production;
@@ -35,6 +40,8 @@ public static class ProductionModule
         services.AddScoped<ICreationDepuisDevis, CreationDepuisDevisService>();    // DOS500 création, origine D (lot P2e)
         services.AddScoped<ElementsDossierDb2>();
         services.AddScoped<IElementsDossier, ElementsDossierService>();            // DOS520 (lot P3a)
+        services.AddScoped<OutilsElementDb2>();
+        services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
         services.AddScoped<IDossiersFabrication, DossiersFabricationService>();     // OF d'une commande (liens croisés)
         services.AddScoped<IRechercheModule, RechercheProduction>();                 // recherche unique : n° de dossier
@@ -43,5 +50,29 @@ public static class ProductionModule
         services.AddScoped<ReferencesProductionDb2>();
         services.AddScoped<IInitialisationProduction, InitialisationProductionService>();   // demandes d'OF (NEG515, NEG510 F10)
         return services;
+    }
+
+    public static IEndpointRouteBuilder MapModuleProduction(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/production").RequireAuthorization();
+
+        // PDF d'un outil, d'une forme de découpe ou de son étude, lu dans le répertoire paramétré (lot P3d)
+        static async Task<IResult> Pdf(DocumentOutil document, int numero, HttpContext http, IOutilsElement outils, CancellationToken ct)
+        {
+            try
+            {
+                var pdf = await outils.PdfAsync(document, numero, ct);
+                http.Response.Headers.ContentDisposition = $"inline; filename=\"{pdf.Nom}\"";
+                return Results.File(pdf.Contenu, DocumentGenere.TypePdf);
+            }
+            catch (RegleMetierException ex)
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+            }
+        }
+        api.MapGet("/outils/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.Outil, numero, http, o, ct));
+        api.MapGet("/formes/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.Forme, numero, http, o, ct));
+        api.MapGet("/formes/{numero:int}/etude", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.EtudeForme, numero, http, o, ct));
+        return app;
     }
 }

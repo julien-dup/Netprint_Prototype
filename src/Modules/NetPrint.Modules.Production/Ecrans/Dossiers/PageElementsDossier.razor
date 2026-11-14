@@ -157,7 +157,12 @@
                     <div class="@Classe(c, "Imposition")">@Message(c, "Imposition")</div>
                     <h4>Outils et couleurs d'impression</h4>
                     <div class="ligne-champs">
-                        <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />@Message(c, nameof(e.Outil))</label>
+                        <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />
+                            @if (e.Outil is > 0 and < 999_999)
+                            {
+                                <button type="button" class="bouton-icone" title="@(lus.ControleOutil == "2" ? "Voir la forme de découpe et son PDF" : "Voir l'outil, son schéma et son PDF")"
+                                        @onclick="() => VoirOutil(e.Outil!.Value)">👁</button>
+                            }@Message(c, nameof(e.Outil))</label>
                         @* Forme de découpe : un élément n'a qu'une forme ; zones montrées s'il reste une valeur à effacer ou à corriger *@
                         @if (ElementsDossierService.OutilsSupplementairesPermis(lus.ControleOutil, e.Outil) || e.OutilSupplementaire1 is not (null or 0)
                              || e.OutilSupplementaire2 is not (null or 0))
@@ -212,6 +217,11 @@
     }
 </div>
 
+@if (outilAffiche is { } oa)
+{
+    <FenetreOutil Numero="@oa.Numero" Forme="@oa.Forme" OnFermer="() => outilAffiche = null" />
+}
+
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
@@ -222,6 +232,8 @@
     private int? choisi;
     private IReadOnlyList<ErreurElement> erreurs = [];
     private bool chargement = true, enregistrement, imposition;
+    private (int Numero, bool Forme)? outilAffiche;
+    private void VoirOutil(int numero) => outilAffiche = (numero, lus?.ControleOutil == "2");
 
     protected override async Task OnParametersSetAsync() => await ChargerAsync();
 

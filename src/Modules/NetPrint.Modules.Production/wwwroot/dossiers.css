@@ -58,3 +58,22 @@
 .fenetre-copie-dossier fieldset.sans-cadre, .fenetre-ouverture-of fieldset.sans-cadre, .fenetre-creation-devis fieldset.sans-cadre { border: none; padding: 0; margin: 0; }
 .fenetre-facturation-auto fieldset.sans-cadre { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .fenetre-facturation-auto h3 { margin: 6px 0 0; font-size: 13px; }
+
+/* Outil d'un élément (lot P3d) : schéma repris de POutil, légende à droite */
+.fenetre-outil { width: min(960px, 96vw); }
+.schema-outil { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; }
+.schema-outil svg { flex: 1 1 420px; max-height: 60vh; }
+.schema-outil .pose { fill: none; stroke: currentColor; stroke-width: 0.4; vector-effect: non-scaling-stroke; }
+.schema-outil .bande { stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.schema-outil .bande-pointillee { stroke: currentColor; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.schema-outil .cote { stroke: #c62828; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.schema-outil .fleche { fill: #c62828; }
+.schema-outil .defilement { stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.schema-outil .lettre-cote { fill: #c62828; text-anchor: middle; dominant-baseline: middle; }
+.schema-outil .silhouette { fill: currentColor; text-anchor: middle; dominant-baseline: central; opacity: 0.5; }
+.legende-outil { display: grid; grid-template-columns: auto auto; gap: 0.2rem 0.8rem; margin: 0; }
+.legende-outil dt { color: var(--texte-discret, #666); }
+.legende-outil dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.entete-outil { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, auto) minmax(12rem, 1fr)); gap: 0.2rem 0.8rem; margin: 0 0 0.8rem; }
+.entete-outil dt { color: var(--texte-discret, #666); }
+.entete-outil dd { margin: 0; }
