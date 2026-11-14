@@ -152,6 +152,27 @@ ensuite par DOS500 (origine `L`).
 | **P2d** | Copie, renouvellement, création pure (options 03, RN, origine ` `/C/D/T) ; valeurs AB001FA par défaut | copie et renouvellement faits (14/11). **Reportés** : valeurs AB001FA (facturation automatique : fabrications simples seulement, David 14/11) ; création sans source (18 OF sans devis ni modèle depuis 2025, tous en société 9) |
 | (P8) | Export Direct Planning à la modification de la date (DIRCAL / DIRCALV2 + CSV IFS, R40) | avec la gamme |
 
+### Lot P6 : stock du dossier, découpage retenu (14/11, d'après les données réelles)
+
+Analyse : fiches `docs/production/fiches/DOS591.md`, `DOSREP.md`, `ReservationStocks.md`, complétées par les mesures du 14/11.
+Réservations (AJ001 / AJ002) : environ 150 par mois en société 9, 60 en 11, 300 en 22, presque toutes faites par le WinDev
+ReservationsStocks depuis les éléments (papier, sociétés 9 et 22) ou les matières (société 11) du dossier. Réservé AK00F.PRQRES =
+Σ(RDQRES − RDQSOR) des lignes ouvertes : 0 écart mesuré avec la formule de STOCK03. AJ001, AJ002, ETU010E, ABPRC journalisées
+sur NP11F le 14/11 (`db/db2/20261114-2300_journalisation_reservations.sql`).
+
+Décisions de David (14/11) : disponible insuffisant = avertissement seulement ; AB0020.LATYPE = 'S' = affectation du stock
+restant d'une fabrication à une nouvelle commande ; les réservations ont des lignes qui renvoient aux lignes papier / matières
+du dossier (origine des réservations « 01 / 02 » de la société 11 sans ligne de dossier : inconnue). Choix retenu sans
+décision : suppression d'une réservation → l'élément redevient à réserver ; solde → lien gardé.
+
+| Sous-lot | Contenu | État |
+|---|---|---|
+| **P6a** | Recalcul natif du réservé (STOCK03) et de l'attendu (STOCK04) dans un service partagé, dans la transaction de l'appelant ; remplace les appels IBM i de Ventes (STOCK03) et Logistique (STOREVNAV, sauf MAJPMP) | à faire |
+| **P6d** | Réservations de stock natives (ReservationsStocks) : liste, création depuis les éléments / matières du dossier, modification, solde, réactivation, suppression ; n° « RV » sans doublon ; disponible en avertissement | à faire |
+| **P6b** | Articles à fabriquer (DOS591, AB0020) : n° stables, contrôles, options S / R / 4 / G, commande F17, attendu recalculé | à faire |
+| **P6c** | Répartition : répartition automatique de DOS520 (manque de P3, sociétés 9 et 22), puis écran DOSREP (société 11) | à faire |
+| (non repris) | Réservation d'emballage de DOSREP (DOS005.PIGNOR = O partout), commande du papier d'un dossier (F3CDE = 0 depuis 2025), fenêtre STO100 / STO140 de DOS520 (STO005.PSOPT3 = O partout), lots en réservation, purge PET | — |
+
 ### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)
 
 Modifications après la création depuis 2025 (DOS040) : TX texte libre (DOS596) 2 933 sur 1 955 dossiers, FA données de
