@@ -132,7 +132,7 @@ David (13/11) : « il faudra qu'on discute de comment on transforme tous les ser
 | **P4** | Petits chapitres : matières (DOS530), sous-traitances (DOS540), compléments de facturation (DOS550), texte technique (DOS560), texte libre (DOS596), données de fabrication (DOS570) | moyen (six écrans simples) |
 | **P5** | Plan de livraison (EXP040), n° de ligne stables. **Reporté** (David, 14/11) : ne concerne que les fabrications simples (type 1), pas les OF | petit à moyen |
 | **P6** | Articles à fabriquer (DOS591), répartition (DOSREP), réservations de stock AJ001 / AJ002 (d'après le WinDev ReservationsStocks) et recalcul natif des réservés | gros |
-| **P7** | BAG (DOS595), maquettes (DOSMAQ), outillage (DOSAFC) selon l'usage réel ; ARC du dossier (ARC100) | moyen |
+| **P7** | BAG (DOS595), maquettes (DOSMAQ), outillage (DOSAFC) selon l'usage réel ; ARC du dossier (ARC100) | moyen. **Mesures du 14/11 (NP11F)** : ARC100 jamais utilisé sur un dossier de fabrication (2 ARC de type 2 en 2006 ; ARC100F ne sert qu'aux commandes, déjà reprises) ; maquettes ABMAQ : dernier dossier en 2019 ; outillage AFC020 : 4 lignes depuis 2025 (dernière en 12/2025, société 11) ; BAG AB009 : très utilisé (22 701 cycles en société 22, 2 469 en 11, 2 130 en 9 depuis 2025), alimenté par CloudFlow. Proposé : ne reprendre que le BAG, **à décider avec David** (écran BAG à rediscuter) |
 | **P8** | Gamme opératoire Direct Planning (GammeDP2, calcul des dates, CSV) | moyen à gros, **après la discussion du § 4** |
 | **P9** | Flux PAO Hybrid (export et retours) | gros, **après la discussion du § 4** |
 
