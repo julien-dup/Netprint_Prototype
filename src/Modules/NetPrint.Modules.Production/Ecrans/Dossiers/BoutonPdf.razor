@@ -1,0 +1,16 @@
+@* Lien vers un PDF servi par l'application ; grisé (avec la raison) s'il n'y a pas de fichier ou pas de répertoire paramétré *@
+@if (Present && Parametre)
+{
+    <a class="bouton" href="@Adresse" target="_blank" rel="noopener">📄 @Libelle</a>
+}
+else
+{
+    <button type="button" disabled title="@(Present ? "Répertoire des PDF non paramétré (SAASPARVAL, domaine PRODUCTION)" : "Aucun PDF enregistré")">📄 @Libelle</button>
+}
+
+@code {
+    [Parameter] public bool Present { get; set; }
+    [Parameter] public bool Parametre { get; set; }
+    [Parameter] public string Libelle { get; set; } = "";
+    [Parameter] public string Adresse { get; set; } = "";
+}

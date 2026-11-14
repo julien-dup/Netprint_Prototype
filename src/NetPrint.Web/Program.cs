@@ -54,6 +54,7 @@ app.MapEndpointsCompte();
 app.MapModuleVentes();
 app.MapModuleLogistique();
 app.MapModuleFacturation();
+app.MapModuleProduction();
 
 // Écrans : ceux de NetPrint.Web + ceux de chaque module (trouvés via leur DescriptionModule)
 var assemblagesModules = app.Services.GetServices<DescriptionModule>()
