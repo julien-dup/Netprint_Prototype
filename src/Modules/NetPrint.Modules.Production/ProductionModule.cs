@@ -33,6 +33,8 @@ public static class ProductionModule
         services.AddScoped<ICopieDossier, CopieDossierService>();                  // DOS500 options 03 et RN (lot P2d)
         services.AddScoped<CreationDepuisDevisDb2>();
         services.AddScoped<ICreationDepuisDevis, CreationDepuisDevisService>();    // DOS500 création, origine D (lot P2e)
+        services.AddScoped<ElementsDossierDb2>();
+        services.AddScoped<IElementsDossier, ElementsDossierService>();            // DOS520 (lot P3a)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
         services.AddScoped<IDossiersFabrication, DossiersFabricationService>();     // OF d'une commande (liens croisés)
         services.AddScoped<IRechercheModule, RechercheProduction>();                 // recherche unique : n° de dossier
