@@ -158,7 +158,7 @@
                     <h4>Outils et couleurs d'impression</h4>
                     <div class="ligne-champs">
                         <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />
-                            @if (e.Outil is > 0 and < 999_999)
+                            @if (e.Outil is > 0 and < 999_999 && (lus.ControleOutil == "2" || e.Outil <= 99_999))
                             {
                                 <button type="button" class="bouton-icone" title="@(lus.ControleOutil == "2" ? "Voir la forme de découpe et son PDF" : "Voir l'outil, son schéma et son PDF")"
                                         @onclick="() => VoirOutil(e.Outil!.Value)">👁</button>

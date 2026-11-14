@@ -72,7 +72,7 @@
                     }
                     else
                     {
-                        <p class="discret">Format de l'étiquette non renseigné : pas de schéma.</p>
+                        <p class="discret">Pas de schéma : format de l'étiquette non renseigné ou plus de @SchemaOutil.PosesMaximum poses.</p>
                     }
                     <dl class="legende-outil">
                         <dt>Laize étiq. (A)</dt><dd>@Mm(o.Laize) mm</dd>
@@ -135,9 +135,13 @@
     private string? erreur;
     private bool chargement = true;
 
+    private (int, bool)? charge;
+
     protected override async Task OnParametersSetAsync()
     {
-        chargement = true;
+        if (charge == (Numero, Forme)) return;   // le parent se réaffiche : rien à relire
+        charge = (Numero, Forme);
+        (outil, forme, erreur, chargement) = (null, null, null, true);
         try
         {
             if (Forme) forme = await Outils.FormeAsync(Numero);

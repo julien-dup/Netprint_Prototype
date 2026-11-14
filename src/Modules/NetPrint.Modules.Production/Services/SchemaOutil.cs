@@ -29,9 +29,12 @@ public static class SchemaOutil
         public string ViewBox => FormattableString.Invariant($"{-Marge} {-Marge} {LaizeUtile + 2 * Marge + 3 * Unite} {Developpe + 2 * Marge}");
     }
 
+    public const int PosesMaximum = 400;   // au-delà (données fausses), pas de schéma
+
     public static Schema? Construire(FicheOutil o)
     {
         int nL = Math.Max(1, o.PosesLaize), nD = Math.Max(1, o.PosesDeveloppement);
+        if (nL * nD > PosesMaximum) return null;
         decimal h = o.Laize, l = o.Avance;
         if (h <= 0 || l <= 0) return null;
         var cac = o.CentreACentre > 0 ? o.CentreACentre : h;

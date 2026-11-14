@@ -11,8 +11,9 @@ namespace NetPrint.Modules.Production.Services;
 // vraie plus-value » ; DEV101 / DEV104 ne sont plus utilisés).
 //   - Outil (FOU001P, première fiche du n° comme le CHAIN du RPG) : caractéristiques et schéma (SchemaOutil, repris de
 //     POutil.exe lancé par GestionOutils). Développé recalculé comme GestionOutils (procédure Calculs) : à plat (P) poses en
-//     développement × pas ; semi-rotatif (S) avec pignon et dents, cylindrique (C) : dents × taille du pignon (AA00083 « PI »,
-//     TNUM / 10⁸, 1 si absent), le pas devenant développé / poses.
+//     développement × pas ; semi-rotatif (S) avec un code pignon et des dents, cylindrique (C) : dents × taille du pignon
+//     (AA00083 « PI », TNUM / 10⁸, 1 si le code n'y est pas), le pas devenant développé / poses. Géométries : libellés de la
+//     table « FG » (AA00081), comme GestionOutils.
 //   - Forme de découpe (FDD010) : référence, désignation, format, poses, machine de découpe, observations.
 //   - PDF : nom du fichier en base (OTCHEPDF, FDCHEPDF, FDPDFETU), répertoire dans les paramètres SAASPARDEF / SAASPARVAL
 //     (domaine PRODUCTION : PDFOUTILS, PDFFORMES, PDFFORMEETU) au lieu des .ini des postes (GestionOutils.ini « Chemin »,
@@ -67,7 +68,7 @@ internal sealed class OutilsElementService(OutilsElementDb2 donnees, IParametres
         var u = await utilisateur.ExigerAsync();
         var lu = await donnees.OutilAsync(u.Societe, numero, ct);
         if (lu is null) return null;
-        var (developpe, pas) = Developpe(lu.Type, lu.PosesDeveloppement, lu.Pas, lu.Dents, lu.Pignon);
+        var (developpe, pas) = Developpe(lu.Type, lu.PosesDeveloppement, lu.Pas, lu.Dents, lu.CodePignon, lu.Pignon);
         return new FicheOutil(numero, lu.Type, lu.Forme, lu.Laize, lu.Avance, lu.PosesLaize, lu.PosesDeveloppement, lu.CentreACentre, pas,
             lu.LaizeUtile, developpe, lu.Rayon, lu.Coin, lu.Geometrie, lu.AvecPasse, lu.Machine, lu.Observations, lu.Pdf,
             await parametres.LireAsync(Domaine, "PDFOUTILS", ct) is not null)
@@ -90,19 +91,9 @@ internal sealed class OutilsElementService(OutilsElementDb2 donnees, IParametres
 
     public async Task<DocumentGenere> PdfAsync(DocumentOutil document, int numero, CancellationToken ct = default)
     {
-        string? fichier;
-        string cle;
-        if (document == DocumentOutil.Outil)
-        {
-            fichier = (await OutilAsync(numero, ct))?.Pdf;
-            cle = "PDFOUTILS";
-        }
-        else
-        {
-            var f = await FormeAsync(numero, ct);
-            fichier = document == DocumentOutil.Forme ? f?.Pdf : f?.PdfEtude;
-            cle = document == DocumentOutil.Forme ? "PDFFORMES" : "PDFFORMEETU";
-        }
+        var u = await utilisateur.ExigerAsync();
+        var fichier = await donnees.FichierPdfAsync(u.Societe, document, numero, ct);
+        var cle = document switch { DocumentOutil.Outil => "PDFOUTILS", DocumentOutil.Forme => "PDFFORMES", _ => "PDFFORMEETU" };
         if (string.IsNullOrWhiteSpace(fichier)) throw new RegleMetierException("Aucun PDF n'est enregistré pour cet outil ou cette forme.");
         var repertoire = await parametres.LireAsync(Domaine, cle, ct)
                          ?? throw new RegleMetierException($"Le répertoire des PDF n'est pas paramétré ({Domaine} / {cle}).");
@@ -124,11 +115,12 @@ internal sealed class OutilsElementService(OutilsElementDb2 donnees, IParametres
         return complet.StartsWith(baseComplete, StringComparison.OrdinalIgnoreCase) ? complet : null;
     }
 
-    // Développé et pas (GestionOutils, procédure Calculs) ; taille du pignon : TNUM / 10⁸ (1 si absent)
-    internal static (decimal Developpe, decimal Pas) Developpe(string type, int posesDeveloppement, decimal pas, int dents, decimal? pignon)
+    // Développé et pas (GestionOutils, procédure Calculs) ; taille du pignon : TNUM / 10⁸ (1 si le code n'est pas dans la table)
+    internal static (decimal Developpe, decimal Pas) Developpe(string type, int posesDeveloppement, decimal pas, int dents, string codePignon,
+        decimal? pignon)
     {
         var taille = pignon ?? 1;
-        var parDents = type == "C" || type == "S" && pignon is not null && dents != 0;
+        var parDents = type == "C" || type == "S" && codePignon != "" && dents != 0;
         if (!parDents) return (posesDeveloppement * pas, pas);
         var developpe = Math.Round(dents * taille, 3, MidpointRounding.AwayFromZero);
         return (developpe, posesDeveloppement > 0 ? Math.Round(dents * taille / posesDeveloppement, 3, MidpointRounding.AwayFromZero) : pas);

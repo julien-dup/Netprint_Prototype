@@ -61,13 +61,16 @@ public static class ProductionModule
         {
             try
             {
-                var pdf = await outils.PdfAsync(document, numero, ct);
-                http.Response.Headers.ContentDisposition = $"inline; filename=\"{pdf.Nom}\"";
-                return Results.File(pdf.Contenu, DocumentGenere.TypePdf);
+                return DocumentsPdf.Reponse(http, await outils.PdfAsync(document, numero, ct));
             }
             catch (RegleMetierException ex)
             {
                 return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Results.Text($"Lecture du PDF impossible (répertoire inaccessible ?) : {ex.Message}", "text/plain; charset=utf-8",
+                    statusCode: StatusCodes.Status502BadGateway);
             }
         }
         api.MapGet("/outils/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.Outil, numero, http, o, ct));

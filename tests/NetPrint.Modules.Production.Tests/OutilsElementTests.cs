@@ -14,10 +14,11 @@ public sealed class OutilsElementTests
 
     [Fact]
     public void Developpe_a_plat_par_le_pas_et_cylindrique_par_les_dents() =>
-        Assert.Equal(((66m, 33m), (317.5m, 158.75m), (66m, 33m)), (
-            OutilsElementService.Developpe("P", 2, 33, 0, null),
-            OutilsElementService.Developpe("C", 2, 33, 100, 3.175m),
-            OutilsElementService.Developpe("S", 2, 33, 100, null)));   // semi-rotatif sans pignon : par le pas
+        Assert.Equal(((66m, 33m), (317.5m, 158.75m), (66m, 33m), (96m, 48m)), (
+            OutilsElementService.Developpe("P", 2, 33, 0, "", null),
+            OutilsElementService.Developpe("C", 2, 33, 100, "08", 3.175m),
+            OutilsElementService.Developpe("S", 2, 33, 100, "", null),       // semi-rotatif sans pignon : par le pas
+            OutilsElementService.Developpe("S", 2, 33, 96, "12", null)));    // pignon absent de la table : taille 1, comme GestionOutils
 
     [Theory]
     [InlineData("230055.pdf", true)]
@@ -49,6 +50,7 @@ public sealed class OutilsElementTests
         Assert.Contains(arrondi.Cotes, c => c.Lettre == "G");
         Assert.DoesNotContain(arrondi.Cotes, c => c.Lettre is "C" or "D");   // une seule pose
         Assert.Null(SchemaOutil.Construire(Outil() with { Laize = 0 }));
+        Assert.Null(SchemaOutil.Construire(Outil(posesLaize: 99, posesDev: 99)));   // données fausses : pas de schéma
     }
 
     private sealed class Parametres(string? valeur) : IParametresSaas
@@ -94,6 +96,7 @@ public sealed class OutilsElementTests
         Assert.Equal((50m, 98m, 22m, 98m, 3m), (o.Forme1!.Laize, o.Forme1.Hauteur, o.Forme2!.Laize, o.Forme2.Hauteur, o.EcartFormes));
         Assert.StartsWith("411022 81052", o.Client);
         Assert.Equal("219", o.Machine);
+        Assert.Equal(("Rectangle", "Rectangle"), (o.Geometrie, o.Forme1.Geometrie));   // table « FG », comme POutil
         Assert.Equal(6, SchemaOutil.Construire(o)!.Poses.Count);
     }
 

@@ -22,8 +22,8 @@ public static class NoyauModule
         services.AddScoped<IMessagerie, MessagerieSmtp>();        // envoi SMTP (FAC010), garde-fou Messagerie:Mode
         services.AddScoped<IJournalEnvois, JournalEnvoisDb2>();   // journal des envois (ENV100)
         services.AddScoped<NetPrint.Noyau.Utilisateurs.IUtilisateurs, NetPrint.Noyau.Utilisateurs.UtilisateursDb2>();   // profils (AI00F)
-        services.AddScoped<IListesDeChoix, ListesDeChoixDb2>();
-        services.AddScoped<NetPrint.Noyau.Parametres.IParametresSaas, NetPrint.Noyau.Parametres.ParametresSaasDb2>();   // paramètres SAASPARDEF / SAASPARVAL (au lieu des .ini)   // recherches F4 / bouton « … »
+        services.AddScoped<IListesDeChoix, ListesDeChoixDb2>();   // recherches F4 / bouton « … »
+        services.AddScoped<NetPrint.Noyau.Parametres.IParametresSaas, NetPrint.Noyau.Parametres.ParametresSaasDb2>();   // paramètres SAASPARDEF / SAASPARVAL (au lieu des .ini)
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
         return services;
