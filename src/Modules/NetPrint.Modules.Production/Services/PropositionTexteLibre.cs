@@ -300,7 +300,7 @@ internal static class PropositionTexteLibre
         if (!livre) return zone;
         return v.Ajustement switch
         {
-            Ajustement.Alpha => v.Zone.TrimEnd() is { Length: > 0 } t ? t : " ",
+            Ajustement.Alpha => zone.TrimEnd() is { Length: > 0 } t ? t : " ",             // coupée à sa longueur comme « $ »
             Ajustement.Beta => zone.Trim() is { Length: > 0 } t ? t : " ",
             _ => zone,
         };
@@ -390,8 +390,8 @@ internal static class PropositionTexteLibre
             ["ENCH"] = B(EditionZ(d.Ncah, 2), 2), ["ENCR"] = B(EditionZ(d.Ncar, 2), 2),
             ["ELPC"] = B(EditionZ(d.ExemplairesLiasse, 4), 4),
             ["ECGL"] = B(EditionZ(d.CaroleGauche, 2), 2), ["ECDL"] = B(EditionZ(d.CaroleDroite, 2), 2),
-            ["ELCG"] = N(detachableG, d.CaroleGaucheDetachable == "N" ? 14 : 10),
-            ["ELCD"] = N(detachableD, d.CaroleDroiteDetachable == "N" ? 14 : 10),
+            ["ELCG"] = N(detachableG, detachableG.Length),
+            ["ELCD"] = N(detachableD, detachableD.Length),
             ["EEMB"] = B(EditionZ(d.Emballage, 8), 8),
             ["ERFI"] = A(Coupe(d.ReferenceImprime, 15), 15), ["ERFC"] = A(Coupe(d.ReferenceCommande, 15), 15),
             ["EMDP"] = N(EditionZ(d.Modele, 6), 6),
@@ -496,7 +496,7 @@ internal static class PropositionTexteLibre
     public static (string Recto, string Recto2, string Verso) Coloris(ElementTexte e)
     {
         if (e.LibreRecto1.Trim() != "")
-            return (Coupe(e.LibreRecto1, 40), Coupe(e.LibreRecto2, 40), Coupe(e.LibreVerso1.TrimEnd() + " " + e.LibreVerso2, 40).TrimEnd());
+            return (Coupe(e.LibreRecto1, 40), Coupe(e.LibreRecto2, 40), Coupe(string.Join(" ", new[] { e.LibreVerso1.TrimEnd(), e.LibreVerso2.Trim() }.Where(x => x != "")), 40).TrimEnd());
         return (Liste(e.ColorisRecto), "", Liste(e.ColorisVerso));
 
         static string Liste(IReadOnlyList<ColorisTexte> coloris)

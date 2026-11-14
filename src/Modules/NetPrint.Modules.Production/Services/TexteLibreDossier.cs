@@ -48,7 +48,7 @@ public sealed record TexteLibreLu(int Numero, string Cle, TypeDossier Type, stri
     IReadOnlyList<LigneTexte> Lignes, string Empreinte, PropositionTexte? Proposition = null);
 
 internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, PropositionTexteLibreDb2 proposition, SaisieEnteteDossierDb2 droits,
-    ITiers tiers, IUtilisateurCourant utilisateur) : ITexteLibreDossier
+    ITiers tiers, IUtilisateurCourant utilisateur, Microsoft.Extensions.Logging.ILogger<TexteLibreDossierService> journal) : ITexteLibreDossier
 {
     public const int Largeur = 74;          // F14TXT
     public const int MaximumLignes = 999;   // F14LIG (3,0)
@@ -56,23 +56,31 @@ internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, Pro
     public async Task<TexteLibreLu?> LireAsync(int numero, string cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
+        var representant = await tiers.RepresentantImposeAsync(ct);
+        var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct);
         if (lu is null) return null;
         var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
-        var propose = modifiable && lu.Lignes.Count == 0 ? await ProposerAsync(u.Societe, numero, cle, ct) : null;
+        PropositionTexte? propose = null;
+        if (modifiable && lu.Lignes.Count == 0)
+            try { propose = await ProposerAsync(u.Societe, numero, cle, representant, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // La proposition est un confort : sans elle, le texte libre s'ouvre vide et reste saisissable
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(journal, ex, "Proposition du texte libre du dossier {Numero}/{Cle} impossible", numero, cle);
+            }
         return lu with { Modifiable = modifiable, Empreinte = Empreinte(lu.Lignes), Proposition = propose };
     }
 
     public async Task<PropositionTexte> PropositionAsync(int numero, string cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await ProposerAsync(u.Societe, numero, cle, ct)
+        return await ProposerAsync(u.Societe, numero, cle, await tiers.RepresentantImposeAsync(ct), ct)
                ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
     }
 
-    private async Task<PropositionTexte?> ProposerAsync(int societe, int numero, string cle, CancellationToken ct)
+    private async Task<PropositionTexte?> ProposerAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
-        var lues = await proposition.LireAsync(societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
+        var lues = await proposition.LireAsync(societe, numero, UrlsProduction.CleLue(cle), representant, ct);
         return lues is null ? null : PropositionTexteLibre.Proposer(lues, DateOnly.FromDateTime(DateTime.Today));
     }
 

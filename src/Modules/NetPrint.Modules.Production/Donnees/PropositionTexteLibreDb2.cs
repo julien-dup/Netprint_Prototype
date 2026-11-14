@@ -238,6 +238,6 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                 LibelleCodeCouleurRecto = Libelle("CQ", rd.Texte(19)), LibelleCodeCouleurVerso = Libelle("CQ", rd.Texte(20)),
             });
         }
-        return elements;
+        return [.. elements.DistinctBy(e => e.Ligne)];                          // une jointure en double ne répète pas un élément
     }
 }

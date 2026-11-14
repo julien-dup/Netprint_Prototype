@@ -125,7 +125,9 @@
             lu = await Texte.LireAsync(Numero, Cle);
             lignes = [.. lu?.Lignes ?? []];
             origineProposee = null;
-            if (lu is { Lignes.Count: 0, Proposition: { Lignes.Count: > 0 } p })
+            if (lu is { Lignes.Count: 0, Proposition: { Lignes.Count: > Maximum } trop })
+                Notifications.Erreur($"Proposition écartée : le texte libre a au plus {Maximum} lignes, elle en a {trop.Lignes.Count}.");
+            else if (lu is { Lignes.Count: 0, Proposition: { Lignes.Count: > 0 } p })
             {
                 lignes = [.. p.Lignes];
                 origineProposee = p.Origine;
@@ -154,6 +156,7 @@
             && !await Dialogues.ConfirmerAsync($"Charger {quoi} remplace le texte libre actuel. Continuer ?", "Texte libre", "Remplacer"))
             return;
         lignes = [.. nouvelles];
+        origineProposee = null;
         Notifications.Info($"Texte remplacé par {quoi} : enregistrez pour le garder.");
     }
 
@@ -167,10 +170,12 @@
         catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); return; }
         finally { enregistrement = false; }
         if (proposition.Lignes.Count == 0) { Notifications.Info("Ni texte libre du devis ni canevas du chapitre 9 pour ce dossier."); return; }
+        if (proposition.Lignes.Count > Maximum) { Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : la proposition en a {proposition.Lignes.Count}."); return; }
         if (lignes.Any(l => l.Texte.Trim() != "")
             && !await Dialogues.ConfirmerAsync("Reprendre le canevas remplace le texte libre actuel. Continuer ?", "Texte libre", "Remplacer"))
             return;
         lignes = [.. proposition.Lignes];
+        origineProposee = proposition.Origine;
         var source = proposition.Origine == OrigineProposition.Devis ? "le texte libre du devis" : "le canevas du chapitre 9";
         Notifications.Info($"Texte remplacé par {source} : enregistrez pour le garder.");
     }
@@ -187,7 +192,7 @@
             Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : ce texte en ferait {total}.");
             return;
         }
-        if (remplacer) lignes = nouvelles;
+        if (remplacer) { lignes = nouvelles; origineProposee = null; }
         else lignes.AddRange(nouvelles);
         coller = null;
     }
