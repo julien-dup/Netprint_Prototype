@@ -17,6 +17,8 @@
         <span class="separateur-vertical"></span>
         <button disabled="@(lignes.Count >= Maximum || enregistrement)" @onclick="() => Inserer(lignes.Count)">➕ Ajouter une ligne</button>
         <button disabled="@enregistrement" @onclick="() => coller = coller is null ? string.Empty : null">📋 Coller un texte</button>
+        <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'ARC du dossier (F17)" @onclick="() => ReprendreAsync(arc: true)">📄 Corps de l'ARC</button>
+        <button disabled="@enregistrement" title="Remplacer le texte par le corps de l'offre du devis (F18)" @onclick="() => ReprendreAsync(arc: false)">📄 Corps de l'offre</button>
         <span class="espace"></span>
         <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
     }
@@ -109,6 +111,26 @@
         }
         catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du texte libre impossible : {ex.Message}"); }
         finally { chargement = false; }
+    }
+
+    // F17 / F18 : le texte est remplacé (confirmation s'il n'est pas vide), à enregistrer ensuite
+    private async Task ReprendreAsync(bool arc)
+    {
+        var quoi = arc ? "le corps de l'ARC" : "le corps de l'offre";
+        IReadOnlyList<LigneTexte> nouvelles;
+        enregistrement = true;                              // écran bloqué pendant la lecture
+        try { nouvelles = arc ? await Texte.CorpsArcAsync(Numero, Cle) : await Texte.CorpsOffreAsync(Numero, Cle); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte libre"); return; }
+        catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); return; }
+        finally { enregistrement = false; }
+        // Rien à reprendre ou trop long : le texte n'est pas touché, sans rien demander
+        if (nouvelles.Count == 0) { Notifications.Info($"Pas de texte dans {quoi} de ce dossier."); return; }
+        if (nouvelles.Count > Maximum) { Notifications.Erreur($"Le texte libre a au plus {Maximum} lignes : {quoi} en a {nouvelles.Count}."); return; }
+        if (lignes.Any(l => l.Texte.Trim() != "")
+            && !await Dialogues.ConfirmerAsync($"Charger {quoi} remplace le texte libre actuel. Continuer ?", "Texte libre", "Remplacer"))
+            return;
+        lignes = [.. nouvelles];
+        Notifications.Info($"Texte remplacé par {quoi} : enregistrez pour le garder.");
     }
 
     private void Inserer(int index) => lignes.Insert(index, new LigneTexte("", false));

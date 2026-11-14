@@ -103,4 +103,37 @@ public sealed class EcranTexteLibreTests : ContexteEcran
         Assert.Empty(ecran.FindAll("button.bouton-principal"));
         Assert.Empty(ecran.FindAll(".actions-ligne"));
     }
+
+    // Lot P4e : F17 corps de l'ARC, confirmé avant de remplacer le texte, à enregistrer ensuite
+    [Fact]
+    public async Task Corps_de_l_arc_remplace_le_texte_apres_confirmation()
+    {
+        Dossier();
+        service.CorpsArcAsync(96334, "A", Arg.Any<CancellationToken>()).Returns([new LigneTexte("Nous accusons réception de votre commande", true)]);
+        var ecran = Ouvrir();
+
+        Clic(Bouton(ecran, "Corps de l'ARC"));
+        ecran.WaitForAssertion(() => Assert.Contains("remplace le texte libre", Dialogues.Courante?.Message));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+        Clic(Bouton(ecran, "Enregistrer"));
+
+        ecran.WaitForAssertion(() => Assert.Contains(Notifications.Liste, n => n.Genre == "succes"));
+        await service.Received(1).EnregistrerAsync(96334, "A", Arg.Is<IReadOnlyList<LigneTexte>>(l => l.Count == 1 && l[0].Gras
+            && l[0].Texte.StartsWith("Nous accusons")), "emp", Arg.Any<CancellationToken>());
+    }
+
+    // F18 sans offre : rien ne change, sans question
+    [Fact]
+    public void Corps_de_l_offre_vide_ne_change_rien()
+    {
+        Dossier();
+        service.CorpsOffreAsync(96334, "A", Arg.Any<CancellationToken>()).Returns([]);
+        var ecran = Ouvrir();
+
+        Clic(Bouton(ecran, "Corps de l'offre"));
+
+        ecran.WaitForAssertion(() => Assert.Contains(Notifications.Liste, n => n.Message.Contains("Pas de texte")));
+        Assert.Null(Dialogues.Courante);
+        Assert.Contains("VERNIS SELECTIF", ecran.Markup);
+    }
 }

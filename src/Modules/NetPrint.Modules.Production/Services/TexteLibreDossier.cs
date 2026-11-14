@@ -24,6 +24,11 @@ public interface ITexteLibreDossier
 
     // RegleMetierException : droits, dossier soldé, texte modifié entre-temps, trop de lignes
     Task EnregistrerAsync(int numero, string cle, IReadOnlyList<LigneTexte> lignes, string empreinte, CancellationToken ct = default);
+
+    // F17 : corps de l'ARC du dossier (ARC105F, chapitre 3) ; F18 : corps de l'offre du devis du dossier (OFFRE.CORPSTXT, lignes
+    // vides ignorées). Lignes à mettre à la place du texte, enregistrées ensuite comme une saisie. Liste vide : rien à reprendre.
+    Task<IReadOnlyList<LigneTexte>> CorpsArcAsync(int numero, string cle, CancellationToken ct = default);
+    Task<IReadOnlyList<LigneTexte>> CorpsOffreAsync(int numero, string cle, CancellationToken ct = default);
 }
 
 public sealed record LigneTexte(string Texte, bool Gras);
@@ -56,6 +61,26 @@ internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, Sai
         await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), propres, empreinte, Empreinte,
             await tiers.RepresentantImposeAsync(ct), ct);
     }
+
+    public async Task<IReadOnlyList<LigneTexte>> CorpsArcAsync(int numero, string cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        return Normaliser(await donnees.CorpsArcAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct)
+            ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible."));
+    }
+
+    public async Task<IReadOnlyList<LigneTexte>> CorpsOffreAsync(int numero, string cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var texte = await donnees.CorpsOffreAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct)
+                    ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+        return LignesOffre(texte);
+    }
+
+    // SPOFR : texte coupé aux fins de ligne puis en lignes de 74 caractères ; les morceaux d'un caractère ou moins sont ignorés
+    // (lignes vides comprises), comme le RPG
+    internal static List<LigneTexte> LignesOffre(string texte) =>
+        [.. Decouper(texte.Replace("\t", " ")).Where(l => l.TrimEnd().Length > 1).Select(l => new LigneTexte(l, false))];
 
     internal static string Empreinte(IEnumerable<LigneTexte> lignes) => string.Join("\n", lignes.Select(l => (l.Gras ? "*" : " ") + l.Texte));
 

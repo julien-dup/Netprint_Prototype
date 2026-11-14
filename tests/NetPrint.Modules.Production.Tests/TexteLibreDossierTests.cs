@@ -32,7 +32,18 @@ public sealed class TexteLibreDossierTests
         Assert.Equal([new LigneTexte("Haut", true), new LigneTexte("", false), new LigneTexte("Bas", false)], n);
     }
 
+    // F18 : corps de l'offre coupé aux fins de ligne puis à 74 caractères, morceaux d'un caractère ou moins ignorés (SPOFR)
+    [Fact]
+    public void Corps_de_l_offre_en_lignes()
+    {
+        var lignes = TexteLibreDossierService.LignesOffre("Madame, Monsieur,\n\nVoici notre offre.\r\n" + new string('x', 80));
+        Assert.Equal(["Madame, Monsieur,", "Voici notre offre.", new string('x', 74), "xxxxxx"], lignes.Select(l => l.Texte));
+        Assert.Empty(TexteLibreDossierService.LignesOffre(""));
+        Assert.Equal(["Ligne"], TexteLibreDossierService.LignesOffre("-" + (char)10 + "Ligne").Select(l => l.Texte));
+    }
+
     // Dossier récent de la société 22 avec un texte libre : une ligne modifiée, une ajoutée en gras, dans une transaction annulée
+
     [FactDb2Ecriture]
     public async Task Texte_reecrit_et_historique_transaction_annulee()
     {

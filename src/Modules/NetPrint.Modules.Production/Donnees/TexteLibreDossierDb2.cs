@@ -30,6 +30,45 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
         return lu with { Lignes = await LignesAsync(cnx, null, Bib, societe, numero, cle, ct) };
     }
 
+    // Dossier accessible : null sinon
+    private async Task<(int Devis, int Version)?> DossierAsync(OdbcConnection cnx, int societe, int numero, string cle, int? representant,
+        CancellationToken ct)
+    {
+        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
+        await using var rd = await Db2Production.Lire(cnx, null, $"SELECT a.CCDEV, a.CCVERS FROM {Bib}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}",
+            ct, acces);
+        return await rd.ReadAsync(ct) ? (rd.Entier(0), rd.Entier(1)) : null;
+    }
+
+    // Corps de l'ARC du dossier (ARC105F, chapitre d'origine 3) ; gras repris (TADB : DOS596 le perdait, anomalie 10)
+    public async Task<List<LigneTexte>?> CorpsArcAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        if (await DossierAsync(cnx, societe, numero, cle, representant, ct) is null) return null;
+        var lignes = new List<LigneTexte>();
+        await using var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT TATXT, TADB FROM {Bib}.ARC105F WHERE RSOC = ? AND RDOSS = ? AND RDCLE = ? AND TACHAP = '3' ORDER BY TANLIG
+            """, ct, societe, numero, cle);
+        while (await rd.ReadAsync(ct)) lignes.Add(new LigneTexte(Convert.ToString(rd.GetValue(0))?.TrimEnd() ?? "", rd.Texte(1) == "O"));
+        return lignes;
+    }
+
+    // Corps de l'offre (texte) du devis du dossier : « » sans devis ni offre ; offre en plusieurs langues : le français d'abord
+    // (DOS596 ne chargeait rien, SELECT INTO sur plusieurs lignes)
+    public async Task<string?> CorpsOffreAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OpenAsync(ct);
+        if (await DossierAsync(cnx, societe, numero, cle, representant, ct) is not { } d) return null;
+        if (d.Devis == 0) return "";
+        await using var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT CORPSTXT FROM {Bib}.OFFRE WHERE RSOC = ? AND RDEV = ? AND RVERS = ?
+            ORDER BY CASE WHEN TOLANG IN (' ', 'F') THEN 0 ELSE 1 END, TOLANG FETCH FIRST 1 ROW ONLY
+            """, ct, societe, d.Devis, d.Version);
+        return await rd.ReadAsync(ct) && !rd.IsDBNull(0) ? Convert.ToString(rd.GetValue(0)) ?? "" : "";
+    }
+
     private static async Task<List<LigneTexte>> LignesAsync(OdbcConnection cnx, OdbcTransaction? tx, string b, int societe, int numero, string cle,
         CancellationToken ct)
     {
