@@ -76,12 +76,15 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
 
     // ---------- Aides ----------
 
-    private IRenderedComponent<PageSaisieDevis> Page(string onglet)
+    private IRenderedComponent<PageSaisieDevis> Page(string onglet, bool saisieLignes = true)
     {
         var page = Render<PageSaisieDevis>(p => p
             .Add(x => x.Numero, Cle.Numero).Add(x => x.Version, Cle.Version).Add(x => x.Hypothese, Cle.Hypothese).Add(x => x.TypeCout, Cle.TypeCout));
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".chargement")));
         Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith(onglet, StringComparison.Ordinal)));
+        // Recette du 13/11 : grille en lecture par défaut ; ces tests saisissent : interrupteur « Modifier les lignes »
+        if (onglet == "Récap") page.WaitForAssertion(() => Assert.Contains("CahierDesCharges", saisie.Appels));
+        if (onglet == "Fabrication" && saisieLignes) Changer(page.Find(".barre-fabrication label.interrupteur input"), true);
         return page;
     }
 
@@ -94,14 +97,14 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         page.FindAll("table.tableau-fabrication tbody tr:not(.ligne-groupe)");
 
     // Cellules d’une ligne de fabrication : 0 type, 1 référence, 2 désignation, 3 règle, 4 à 8 boîtes N T C Q D, 9 base,
-    // 10 résultat, 11 valeur
+    // 10 résultat, 11 valeur, 12 commentaire
     private static IElement Cellule(IRenderedComponent<PageSaisieDevis> page, int ligne, int colonne) =>
         Lignes(page)[ligne].QuerySelectorAll("td")[colonne];
 
     private const int N = 4, T = 5, C = 6, Resultat = 10;
 
     private static void ColonnesAttendues(IRenderedComponent<PageSaisieDevis> page) =>
-        Assert.Equal(12, page.FindAll("table.tableau-fabrication thead th").Count);
+        Assert.Equal(13, page.FindAll("table.tableau-fabrication thead th").Count);
 
     private ElementDevis Element => session!.Devis.Elements[0];
 
@@ -116,7 +119,7 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.Equal(["*** · sans impression", "P1 · Offset 4 couleurs", "P2 · Numérique"], options);
         Assert.Equal("P1", ListeMachines(page).GetAttribute("value"));
         Assert.DoesNotContain("modifie", ChampMachine(page).ClassName);
-        Assert.Equal("Machine d'impression (machines de tirage C800F)", ChampMachine(page).GetAttribute("title"));
+        Assert.Equal("Machine d'impression", ChampMachine(page).GetAttribute("title"));
     }
 
     // Machine du devis qui n'est plus une machine de tirage : gardée et signalée dans la liste
@@ -163,6 +166,57 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     }
 
     // ---------- Lignes de fabrication ----------
+
+    // Recette du 13/11 : détail du prix de revient du récap : un total papier, un total par atelier, matières, sous-traitance,
+    // transport ; la somme est le PRA du calcul
+    [Fact]
+    public void Recap_detail_du_prix_de_revient_par_atelier()
+    {
+        saisie.Ateliers = new Dictionary<string, string> { ["I"] = "IMPRESSION" };
+        var page = Page("Récap", saisieLignes: false);
+
+        var r = session!.Resultat;
+        var lignes = DetailPrixRevient.Lignes(r.Postes, saisie.Ateliers, 1, 1);
+        Assert.Equal(r.Pra, lignes.Sum(l => l.Total));
+        var atelier = Assert.Single(lignes, l => l.Libelle == "I IMPRESSION");
+        Assert.True(atelier.Total > 0);
+        page.WaitForAssertion(() => Assert.Contains("I IMPRESSION", page.Find(".detail-pra").TextContent));
+        Assert.Equal(r.Pra.ToString("N2"), page.Find(".detail-pra tfoot td.nombre b").TextContent);
+    }
+
+    // Recette du 13/11 : grille en lecture par défaut : ni saisie des boîtes ni réponses des rubriques ; rappel du calcul
+    [Fact]
+    public void Fabrication_en_lecture_par_defaut_avec_le_rappel_du_calcul()
+    {
+        var page = Page("Fabrication", saisieLignes: false);
+
+        Assert.Empty(page.FindAll("table.tableau-fabrication input"));
+        Assert.Empty(page.FindAll(".reponse-rubrique"));
+        Assert.Equal("1", Cellule(page, 0, N).TextContent.Trim());
+        var rappel = page.Find("dl.rappel-element").TextContent;
+        Assert.Contains("Gâche fixe", rappel);
+        Assert.Contains("Tours", rappel);
+
+        Changer(page.Find(".barre-fabrication label.interrupteur input"), true);
+        Assert.NotEmpty(page.FindAll("table.tableau-fabrication input.saisie-boite"));
+        Assert.NotEmpty(page.FindAll(".reponse-rubrique input"));
+    }
+
+    // Recette du 13/11 : commentaire de chaque ligne (DDCOMF, 10 caractères) : saisi, signalé modifié, écrit à l'enregistrement
+    [Fact]
+    public void Commentaire_de_ligne_saisi_et_ecrit()
+    {
+        var page = Page("Fabrication");
+
+        Changer(Cellule(page, 0, 12).QuerySelector("input")!, "  Calage spécial  ");
+
+        Assert.Equal("Calage spé", Element.LignesImpression[0].Commentaire);
+        Assert.Contains("modifie", Cellule(page, 0, 12).ClassName);
+        Assert.Equal(1, session!.NombreModifications);
+        var ecrites = session.Ecriture().Lignes;
+        Assert.Equal("Calage spé", ecrites.Single(l => l.Ligne == 1).Commentaire);
+        Assert.All(ecrites.Where(l => l.Ligne != 1), l => Assert.Null(l.Commentaire));   // lignes inchangées : DDCOMF non réécrit
+    }
 
     [Fact]
     public void Fabrication_lignes_d_impression_puis_rubriques_avec_leurs_questions()

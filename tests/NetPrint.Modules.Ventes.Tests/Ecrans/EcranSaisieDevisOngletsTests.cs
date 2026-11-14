@@ -35,6 +35,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
             .Add(x => x.Numero, Cle.Numero).Add(x => x.Version, Cle.Version).Add(x => x.Hypothese, Cle.Hypothese).Add(x => x.TypeCout, Cle.TypeCout));
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".chargement")));
         Onglet(page, onglet);
+        // Récap : libellés d'ateliers et cahier des charges lus à l'ouverture de l'onglet (attendre leur affichage)
+        if (onglet == "Récap") page.WaitForAssertion(() => Assert.Contains("CahierDesCharges", saisie.Appels));
         return page;
     }
 
@@ -72,6 +74,67 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
     }
 
     // ---------- En-tête ----------
+
+    // Recette du 13/11 : zones de l'élément masquées par le type de produit (AA0002 : VDIDEM, VDNBPA, VDTYPL à « N »,
+    // 3e côté de TPOPT1), même avec une valeur (par défaut ou enregistrée), comme DEV100
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Elements_zones_masquees_par_le_type_de_produit(bool affichees)
+    {
+        saisie.Ouvrir = (c, m, _) => session = EcranSaisieDevisTests.Session(c, m, elements: 1, preparer: (d, _) =>
+        {
+            d.typeProduit = new NetPrint.Modules.Ventes.Moteur.Modele.TypeProduit
+            {
+                Id = "1", AfficheElementsIdentiques = affichees, AfficheNombrePages = affichees, AfficheTypePli = affichees, Affiche3emeCote = affichees,
+            };
+            d.Elements[0].TypePli = "R";   // valeurs par défaut gardées mais zones masquées, comme DEV100
+        });
+        var page = Page("Éléments");
+
+        var libelles = page.FindAll("label.champ-saisie span").Select(x => Espaces(x.TextContent.Trim())).ToList();
+        Assert.Equal(affichees, libelles.Contains("Pages"));
+        Assert.Equal(affichees, libelles.Contains("Type de pli"));
+        Assert.Equal(affichees, libelles.Contains("Fini : 3e côté"));
+        Assert.Equal(affichees, libelles.Contains("Éléments identiques"));
+    }
+
+    // Recette du 13/11 : interlocuteur choisi dans les contacts du client
+    [Fact]
+    public void Entete_interlocuteur_choisi_dans_les_contacts()
+    {
+        saisie.Ouvrir = (c, m, _) => session = EcranSaisieDevisTests.Session(c, m, elements: 2,
+            contacts: [new ContactClient(1, "Mme DURAND", false), new ContactClient(2, "M. MARTIN", true)]);
+        var page = Page();
+
+        Clic(Champ(page, "Interlocuteur").QuerySelector("button")!);
+        var options = page.FindAll(".liste-contacts button");
+        Assert.Equal(2, options.Count);
+        Assert.Contains("★", options[1].TextContent);
+        Clic(options[1]);
+
+        Assert.Equal("M. MARTIN", session!.Devis.ContactNom);
+        Assert.Empty(page.FindAll(".liste-contacts"));
+        Assert.Contains("modifie", Champ(page, "Interlocuteur").ClassName);
+    }
+
+    // Recette du 13/11 : n° d'étude choisi dans les études du client (filtre par mots de la désignation)
+    [Fact]
+    public void Entete_etude_choisie_dans_les_etudes_du_client()
+    {
+        saisie.Etudes = [new EtudeTrouvee(812, new DateTime(2026, 10, 2), "ETIQUETTE VIN ROUGE", 0, false),
+                         new EtudeTrouvee(640, null, "CONTRE-ETIQUETTE", 4410, true)];
+        var page = Page();
+
+        Clic(Champ(page, "N° d'étude").QuerySelector("button")!);
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".fenetre-etudes tbody tr").Count));
+        page.Find(".fenetre-etudes input").Input("vin");
+        Assert.Single(page.FindAll(".fenetre-etudes tbody tr"));
+        Clic(page.Find(".fenetre-etudes tbody tr"));
+
+        page.WaitForAssertion(() => Assert.Contains("Etude 812", saisie.Appels));
+        Assert.Empty(page.FindAll(".fenetre-etudes"));
+    }
 
     [Fact]
     public void Entete_designation_videe_bloque_l_enregistrement()
@@ -355,6 +418,28 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
     // ---------- Récap ----------
 
+    // Recette du 13/11 : cahier des charges du client affiché dans le récap, lu une seule fois
+    [Fact]
+    public void Recap_cahier_des_charges_du_client()
+    {
+        saisie.Cahier = [new ChapitreCahierDesCharges("DEV", "Devis-Commande", ["ARC à envoyer au donneur d'ordre."]),
+                         new ChapitreCahierDesCharges("CON", "Conditionnement Adhésif", ["NE JAMAIS DÉPASSER 0260MM", "X 1000 EN 1.5L"])];
+        var page = Page("Récap");
+
+        page.WaitForAssertion(() => Assert.Equal(["Devis-Commande", "Conditionnement Adhésif"], page.FindAll(".cahier-des-charges h4").Select(h => h.TextContent)));
+        Assert.Equal("NE JAMAIS DÉPASSER 0260MM\nX 1000 EN 1.5L", page.FindAll(".cahier-des-charges pre")[1].TextContent);
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("En-tête", StringComparison.Ordinal)));
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("Récap", StringComparison.Ordinal)));
+        Assert.Single(saisie.Appels, a => a == "CahierDesCharges");
+    }
+
+    [Theory]
+    [InlineData("O", "N", "N", "N", "N", true)]
+    [InlineData("N", "N", "N", "N", "N", false)]
+    [InlineData("N", "", "N", "N", "N", true)]     // indicateur à blanc : affiché, comme A550R
+    public void Recap_cahier_chapitre_affiche_comme_A550R(string devis, string dossier, string bl, string facture, string recap, bool affiche) =>
+        Assert.Equal(affiche, CahierDesCharges.Affiche(devis, dossier, bl, facture, recap));
+
     [Fact]
     public void Recap_pv_remis_par_unite_et_par_total()
     {
@@ -457,8 +542,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
     {
         var page = Creation("type=C&cat=DE&scat=PL&date=20261111&gen=411100&cli=376");
 
-        Assert.Equal(["OuvrirCreation C 411100/376/0 DE/PL 20261111"], saisie.Appels);
-        Assert.Contains("Nouveau devis (n° attribué à l'enregistrement)", page.Find(".badge-saisie").TextContent);
+        Assert.Equal(["OuvrirCreation C 411100/376/0 DE/PL 20261111", "NumeroProvisoire"], saisie.Appels);
+        Assert.Contains("Nouveau devis (n° définitif à l'enregistrement)", page.Find(".badge-saisie").TextContent);
         Assert.NotNull(Bouton(page, "💾 Créer le devis"));
         Assert.Equal("← Devis", page.Find("fieldset.barre-outils button").TextContent.Trim());
     }
@@ -473,6 +558,21 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
         Assert.Equal(4521, demande?.Modele);
         Assert.Contains("Nouveau devis depuis le modèle 4521", page.Find(".badge-saisie").TextContent);
+    }
+
+    // Recette du 13/11 : n° probable lu dans le compteur (sans le réserver), suivi de « provisoire » ; compteur illisible :
+    // « Nouveau devis »
+    [Theory]
+    [InlineData(15003, "15003/0/1")]
+    [InlineData(null, "Nouveau devis")]
+    public void Creation_numero_provisoire_dans_le_bandeau(int? numero, string attendu)
+    {
+        saisie.NumeroProvisoire = numero;
+        var page = Creation("type=C&cat=DE&date=20261111&gen=411100&cli=376");
+
+        page.WaitForAssertion(() => Assert.Equal(attendu, page.Find(".bandeau-complement b").TextContent.Trim()));
+        Assert.Equal("provisoire", page.Find(".bandeau-complement .badge-provisoire").TextContent.Trim());
+        Assert.Contains("NumeroProvisoire", saisie.Appels);
     }
 
     [Fact]

@@ -129,7 +129,7 @@
                 : $"Réservé à un devis passé en commande : le devis {l.Numero} n'a pas de dossier. Utilisez Copier."),
         new("reactualiser", "🔄", "Réactualiser",
             l => l.EnCommande
-                ? $"Impossible : le devis {l.Numero} est passé en commande (comme DEV100). Utilisez Renouveler."
+                ? $"Impossible : le devis {l.Numero} est passé en commande. Utilisez Renouveler."
                 : $"Recalculer le devis {l.Numero} lui-même avec les prix du papier (fichier papier) et les taux horaires du jour, pour le proposer de nouveau au client ; n°, version et PV remis inchangés."),
     ];
 
@@ -204,7 +204,7 @@
         {
             if (Ligne.EnCommande)
             {
-                Notifications.Erreur($"Le devis {Ligne.Numero} est passé en commande : pas de réactualisation (comme DEV100). Utilisez Renouveler.");
+                Notifications.Erreur($"Le devis {Ligne.Numero} est passé en commande : pas de réactualisation. Utilisez Renouveler.");
                 return;
             }
             var c = Ligne.Cle;
