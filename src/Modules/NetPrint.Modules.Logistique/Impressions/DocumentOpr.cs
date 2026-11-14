@@ -1,4 +1,5 @@
 using NetPrint.Modules.Logistique.Services;
+using NetPrint.Socle.Documents;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;

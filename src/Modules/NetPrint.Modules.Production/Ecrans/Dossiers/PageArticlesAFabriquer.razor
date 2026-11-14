@@ -4,6 +4,7 @@
    destination ; solde, réactivation, suppression ; chargement des lignes d'une commande.
    ===================================================================== *@
 @inject IArticlesAFabriquer Articles
+@inject IEditionsDossier Editions
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 @inject Dialogues Dialogues
@@ -12,6 +13,10 @@
 
 <fieldset class="barre-outils" disabled="@occupe">
     <button @onclick="Retour">← Retour au dossier</button>
+    @if (peutEditer)
+    {
+        <a class="bouton" href="@UrlsProduction.EditionArticlesAFabriquer(Numero, Cle)" target="_blank" rel="noopener" title="Édition des articles à fabriquer enregistrés (DOS514)">🖨 Éditer</a>
+    }
     @if (lu is { Modifiable: true })
     {
         <span class="separateur-vertical"></span>
@@ -117,6 +122,15 @@
 </div>
 
 @code {
+    private bool peutEditer;
+
+    // Droit « Édition » : sans lui, le lien « Éditer » n'apparaît pas
+    protected override async Task OnInitializedAsync()
+    {
+        try { peutEditer = await Editions.PeutEditerAsync(); }
+        catch (Exception) { peutEditer = false; }
+    }
+
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
 

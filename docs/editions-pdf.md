@@ -9,6 +9,7 @@ schéma.
 | Où | Quoi |
 |---|---|
 | `Socle/Documents/DocumentsPdf.cs` | Licence et polices QuestPDF, `PageStandard(apercu)` (A4, marges, police, filigrane « APERÇU »), formats français (`Montant`, `Prix`, `Quantite`, `Date`), `Gras(bool)`, couleurs, `Reponse(http, document)` (PDF affiché dans le navigateur), `DocumentGenere(Nom, Contenu)` |
+| `Socle/Documents/CodeBarres.cs` | `CodeBarres.Code39Svg(valeur)` : code-barres Code 39 en SVG (ZXing.Net), à placer avec `.Svg(...).FitArea()` (lots du BL, n° de dossier et articles des éditions d'OF) |
 | `Noyau/Societes` : `ISocietes.LireIdentiteAsync(societe, enseigne)` | Société émettrice (AA0007) : raison sociale, adresse, contacts, `MentionsLegales` (forme, capital, SIRET, APE), logo |
 | `Directory.Packages.props` | QuestPDF (licence Community : gratuite sous 1 M$ de chiffre d'affaires annuel, sinon licence Professional) |
 | `Socle/Documents/MessageBrouillon.cs` | Message à envoyer par la messagerie de l'utilisateur, **sans serveur SMTP** : fichier `.eml` « non envoyé » (`X-Unsent: 1`) avec destinataires, objet, texte et pièces jointes ; Outlook l'ouvre comme un brouillon prêt à partir |

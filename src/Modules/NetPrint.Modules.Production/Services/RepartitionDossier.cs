@@ -114,6 +114,7 @@ internal sealed class RepartitionDossierService(RepartitionDossierDb2 donnees, S
 {
     public const int Planches = 15;
     public const int SansForme = RepartitionAutomatiqueDb2.SansForme;
+    public const int MatiereIgnoree = 999_999;                  // LDMATU quand DOS005.PIGNOR = O (matière d'emballage ignorée)
 
     public async Task<RepartitionLue?> LireAsync(int numero, string cle, CancellationToken ct = default)
     {

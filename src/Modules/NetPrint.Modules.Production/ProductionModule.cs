@@ -54,6 +54,8 @@ public static class ProductionModule
         services.AddScoped<IArticlesAFabriquer, ArticlesAFabriquerService>();       // articles à fabriquer d'un OF (DOS591, lot P6b)
         services.AddScoped<RepartitionDossierDb2>();
         services.AddScoped<IRepartitionDossier, RepartitionDossierService>();       // répartition des articles par planche (DOSREP, lot P6c)
+        services.AddScoped<EditionsDossierDb2>();
+        services.AddScoped<IEditionsDossier, EditionsDossierService>();             // éditions DOS514 et DOSREPP (lot P6e)
         services.AddScoped<OutilsElementDb2>();
         services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
@@ -70,12 +72,16 @@ public static class ProductionModule
     {
         var api = app.MapGroup("/api/production").RequireAuthorization();
 
-        // PDF d'un outil, d'une forme de découpe ou de son étude, lu dans le répertoire paramétré (lot P3d)
-        static async Task<IResult> Pdf(DocumentOutil document, int numero, HttpContext http, IOutilsElement outils, CancellationToken ct)
+        // Réponse PDF commune : droit refusé → 403, règle métier (dossier absent…) → 404, fichier illisible → 502
+        static async Task<IResult> Pdf(Func<Task<DocumentGenere>> generer, HttpContext http)
         {
             try
             {
-                return DocumentsPdf.Reponse(http, await outils.PdfAsync(document, numero, ct));
+                return DocumentsPdf.Reponse(http, await generer());
+            }
+            catch (AccesRefuseException ex)
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
             }
             catch (RegleMetierException ex)
             {
@@ -87,9 +93,20 @@ public static class ProductionModule
                     statusCode: StatusCodes.Status502BadGateway);
             }
         }
-        api.MapGet("/outils/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.Outil, numero, http, o, ct));
-        api.MapGet("/formes/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.Forme, numero, http, o, ct));
-        api.MapGet("/formes/{numero:int}/etude", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) => Pdf(DocumentOutil.EtudeForme, numero, http, o, ct));
+
+        // PDF d'un outil, d'une forme de découpe ou de son étude, lu dans le répertoire paramétré (lot P3d)
+        api.MapGet("/outils/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) =>
+            Pdf(() => o.PdfAsync(DocumentOutil.Outil, numero, ct), http));
+        api.MapGet("/formes/{numero:int}/pdf", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) =>
+            Pdf(() => o.PdfAsync(DocumentOutil.Forme, numero, ct), http));
+        api.MapGet("/formes/{numero:int}/etude", (int numero, HttpContext http, IOutilsElement o, CancellationToken ct) =>
+            Pdf(() => o.PdfAsync(DocumentOutil.EtudeForme, numero, ct), http));
+
+        // Éditions d'un dossier (lot P6e) : articles à fabriquer (DOS514), répartition (DOSREPP)
+        api.MapGet("/dossiers/{numero:int}/{cle}/articles-a-fabriquer/pdf", (int numero, string cle, HttpContext http, IEditionsDossier e, CancellationToken ct) =>
+            Pdf(() => e.ArticlesAFabriquerAsync(numero, cle, ct), http));
+        api.MapGet("/dossiers/{numero:int}/{cle}/repartition/pdf", (int numero, string cle, HttpContext http, IEditionsDossier e, CancellationToken ct) =>
+            Pdf(() => e.RepartitionAsync(numero, cle, ct), http));
         return app;
     }
 }

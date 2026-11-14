@@ -48,6 +48,18 @@ public sealed class EcranRepartitionTests : ContexteEcran
         var exemplaires = ecran.FindAll(".grille-repartition tfoot tr").Single(t => t.TextContent.Contains("Exemplaires"));
         Assert.Contains("7 500", Texte(exemplaires));        // 9 000 × 2/3 + 3 000 × 1/2
         Assert.Contains("étude du devis : 1701", Texte(ecran.Find(".barre-outils")));
+        Assert.Equal("api/production/dossiers/24722/X/repartition/pdf", ecran.Find("a[title^='Édition de la répartition']").GetAttribute("href"));
+    }
+
+    // Sans le droit « Édition », pas de lien vers le PDF
+    [Fact]
+    public void Lien_d_edition_masque_sans_le_droit()
+    {
+        Dossier();
+        Services.GetRequiredService<IEditionsDossier>().PeutEditerAsync(Arg.Any<CancellationToken>()).Returns(false);
+        var ecran = Ouvrir();
+
+        Assert.Empty(ecran.FindAll("a[title^='Édition de la répartition']"));
     }
 
     [Fact]
