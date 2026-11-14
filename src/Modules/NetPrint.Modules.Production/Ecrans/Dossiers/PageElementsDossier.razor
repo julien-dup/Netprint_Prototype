@@ -277,6 +277,21 @@
         (e.Sorte, e.SousSorte, e.Grammage, e.Coloris, e.LargeurPapier, e.HauteurPapier) = (V(1), V(2), N(4), V(5), N(6), N(7));
     }
 
+    // DOS52006 : « Voulez-vous commander / réserver ? » ; la réservation s'ouvre dans l'écran des réservations du dossier (STO100
+    // natif), la commande fournisseur (STO140) n'est pas encore reprise : simple rappel
+    private async Task ProposerPapierAsync()
+    {
+        PapierATraiter? papier;
+        try { papier = await Elements.PapierATraiterAsync(Numero, Cle); }
+        catch (Exception ex) { Notifications.Erreur($"Papier à réserver non vérifié : {ex.Message}"); return; }
+        if (papier is null || papier.Rien) return;
+        if (papier.ACommander > 0)
+            Notifications.Info($"Papier à commander pour {papier.ACommander} élément(s) : la commande fournisseur n'est pas encore dans NetPrint SaaS.");
+        if (papier.AReserver > 0 && await Dialogues.ConfirmerAsync(
+                $"Le papier de {papier.AReserver} élément(s) est à réserver. Ouvrir les réservations de stock du dossier ?", "Papier du dossier", "Réserver"))
+            Navigation.NavigateTo(UrlsProduction.ReservationsDossier(Numero, Cle));
+    }
+
     private async Task EnregistrerAsync()
     {
         if (lus is null) return;
@@ -287,6 +302,7 @@
             await Elements.EnregistrerAsync(Numero, Cle, elements, lus.Empreinte);
             Notifications.Succes("Éléments enregistrés ; tours et quantités de papier recalculés.");
             await ChargerAsync();
+            await ProposerPapierAsync();
         }
         catch (SaisieElementsInvalideException ex)
         {

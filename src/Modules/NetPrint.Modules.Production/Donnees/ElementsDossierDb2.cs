@@ -292,4 +292,17 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         await cnx.OpenAsync(ct);
         return cnx;
     }
+
+    // DOS520 R12 : nombre d'éléments à réserver / à commander, sauf si la société ne le propose pas (STO005.PSOPT3 = O)
+    public async Task<PapierATraiter> PapierATraiterAsync(int societe, int numero, string cle, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT PSOPT3 FROM {Bib}.STO005 WHERE RSOC = ?", ct, societe))
+            if (await rd.ReadAsync(ct) && rd.Texte(0) == "O") return new PapierATraiter(0, 0);
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT SUM(CASE WHEN F3WRES = 'O' AND F3RES = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN F3WCDE = 'O' AND F3CDE = 0 THEN 1 ELSE 0 END)
+            FROM {Bib}.AB003 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3PROV IN ('S', 'N') AND F3PAP NOT IN (0, 999999)
+            """, ct, societe, numero, cle))
+            return await rd.ReadAsync(ct) ? new PapierATraiter(rd.Entier(0), rd.Entier(1)) : new PapierATraiter(0, 0);
+    }
 }
