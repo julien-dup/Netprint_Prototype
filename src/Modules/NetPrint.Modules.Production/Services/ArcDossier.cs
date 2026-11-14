@@ -347,8 +347,8 @@ internal static class ArcDossierTexte
         return e.LargeurAPlat > 0 && e.HauteurAPlat > 0 ? (e.LargeurAPlat, e.HauteurAPlat) : (e.LargeurOuvert, e.HauteurOuvert);
     }
 
-    private static bool PrixDansLaMonnaie(DossierTexte d) =>
-        d.MonnaieSociete == "E" && d.MonnaieCommande == "E" || d.MonnaieSociete == "F" && d.MonnaieCommande == "F";
+    // Même choix que le texte libre (prix société si la monnaie de la commande est celle de la société)
+    private static bool PrixDansLaMonnaie(DossierTexte d) => PropositionTexteLibre.PrixSociete(d);
 
     // ------------------------------------------------------------------
     // R13 : confirmation des prix

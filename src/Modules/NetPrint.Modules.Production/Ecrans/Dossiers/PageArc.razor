@@ -150,12 +150,12 @@
             <label class="champ large"><span>Objet</span><input maxlength="100" @bind="envoi.Objet" /></label>
             <p class="discret">
                 Le destinataire, l'expéditeur et l'objet sont enregistrés avec l'ARC. Le message joint le PDF du texte enregistré.
-                @if (!lu.EnvoiDisponible) { <span> Envoi direct indisponible : @lu.RaisonEnvoi</span> }
+                @if (!lu.EnvoiDisponible) { <span> Envoi direct indisponible avec l'expéditeur proposé : @lu.RaisonEnvoi</span> }
                 else if (lu.Redirection is { } r) { <span> Test : le message part vers @r.</span> }
             </p>
             @if (lu.PeutEditer)
             {
-                <button disabled="@(!lu.Existe || Modifie || !lu.EnvoiDisponible)" title="@(Modifie || !lu.Existe ? "Enregistrez l'ARC avant de l'envoyer" : "Envoyer le PDF de l'ARC")"
+                <button disabled="@(!lu.Existe || Modifie)" title="@(Modifie || !lu.Existe ? "Enregistrez l'ARC avant de l'envoyer" : "Envoyer le PDF de l'ARC")"
                         @onclick="EnvoyerAsync">✉ Envoyer par e-mail</button>
             }
         </fieldset>
@@ -195,7 +195,9 @@
         public EnvoiArc VersEnvoi() => new(Destinataire, Copie, Expediteur, Objet, CopieRepresentant);
     }
 
-    private bool Modifie => Empreinte(lignes) != empreinteAffichee;
+    // Texte et champs enregistrés avec l'ARC (destinataire, expéditeur, objet)
+    private bool Modifie => EmpreinteEcran() != empreinteAffichee;
+    private string EmpreinteEcran() => $"{Empreinte(lignes)}¤{envoi.Destinataire}¤{envoi.Expediteur}¤{envoi.Objet}";
 
     private static string Empreinte(IReadOnlyList<LigneArc> l) => ArcDossierTexte.Empreinte(true, ArcDossierTexte.Normaliser(l));
 
@@ -209,7 +211,6 @@
         {
             lu = await Arc.LireAsync(Numero, Cle);
             lignes = [.. lu?.Lignes ?? []];
-            empreinteAffichee = Empreinte(lignes);
             empreintePrix = lu?.EmpreintePrix ?? "";
             prix = null;
             if (lu is not null)
@@ -218,6 +219,7 @@
                     Destinataire = lu.Envoi.Destinataire, Copie = lu.Envoi.Copie, Expediteur = lu.Envoi.Expediteur, Objet = lu.Envoi.Objet,
                     CopieRepresentant = lu.Envoi.CopieRepresentant && lu.EmailRepresentant.Trim() != "",
                 };
+            empreinteAffichee = EmpreinteEcran();
         }
         catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture de l'ARC impossible : {ex.Message}"); }
         finally { chargement = false; }

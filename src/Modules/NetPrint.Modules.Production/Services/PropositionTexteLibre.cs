@@ -378,7 +378,7 @@ internal static class PropositionTexteLibre
         return Math.Truncate(prix * d.Quantite / d.DiviseurUnite * 100) / 100;
     }
 
-    private static bool PrixSociete(DossierTexte d) =>
+    internal static bool PrixSociete(DossierTexte d) =>
         d.MonnaieSociete == "E" && d.MonnaieCommande == "E" || d.MonnaieSociete == "F" && d.MonnaieCommande == "F";
 
     // ------------------------------------------------------------------

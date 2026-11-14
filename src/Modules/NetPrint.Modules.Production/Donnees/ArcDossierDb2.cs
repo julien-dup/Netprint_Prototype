@@ -53,8 +53,12 @@ internal sealed class ArcDossierDb2(IConfiguration config)
         var precedent = new List<LigneArc>();
         if (d.DossierPrecedent != 0)
             await using (var rd = await Db2Production.Lire(cnx, null, $"""
-                SELECT TATXT, TADB, TACHAP FROM {b}.ARC105F WHERE RSOC = ? AND RDOSS = ? AND RDCLE = ? AND TACHAP = '3' ORDER BY TANLIG
-                """, ct, societe, d.DossierPrecedent, d.ClePrecedente))
+                SELECT t.TATXT, t.TADB, t.TACHAP FROM {b}.ARC105F t
+                JOIN {b}.AB001 a ON a.RSOC = t.RSOC AND a.RDOSS = t.RDOSS AND a.CCDCLE = t.RDCLE
+                WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)} AND t.TACHAP = '3'
+                ORDER BY t.TANLIG
+                """, ct, representant is null ? [societe, d.DossierPrecedent, d.ClePrecedente]
+                        : [societe, d.DossierPrecedent, d.ClePrecedente, representant]))   // même périmètre que le dossier
                 while (await rd.ReadAsync(ct)) precedent.Add(Ligne(rd));
 
         string raisonSociale = "", emailSociete = "";
@@ -181,10 +185,10 @@ internal sealed class ArcDossierDb2(IConfiguration config)
             throw new RegleMetierException("L'ARC a été modifié par un autre utilisateur depuis son ouverture : rechargez-le.");
 
         // ARC100F : la demande d'édition et d'envoi différés (TAEDIT / TAEMAI) n'est pas touchée en mise à jour (pas de file
-        // différée dans le web) ; format PDF ; pas de fax
+        // différée dans le web) ; format PDF et pas de fax en création ; en mise à jour, format et fax gardés (chaîne RPG ARC103 / ARC106)
         var sql = stocke.Existe
             ? $"""
-               UPDATE {b}.ARC100F SET TANMAI = ?, TAFROM = ?, TASUBJ = ?, TAFMTM = '2', TAEFAX = ' ', TANFAX = ' '
+               UPDATE {b}.ARC100F SET TANMAI = ?, TAFROM = ?, TASUBJ = ?
                WHERE RSOC = ? AND RDOSS = ? AND RDCLE = ?
                """
             : $"""
