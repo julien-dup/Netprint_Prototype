@@ -163,6 +163,38 @@ public sealed class EcranElementsDossierTests : ContexteEcran
     }
 
     [Fact]
+    public void Imposition_calculee_reportee_dans_le_formulaire()
+    {
+        Dossier();
+        service.ImposerAsync(96334, "A", Arg.Any<ElementSaisi>(), Arg.Any<CancellationToken>())
+            .Returns(c =>
+            {
+                var e = ((ElementSaisi)c[2]).Copier();
+                e.Poses = 16;
+                return new ImpositionCalculee(e, null, true);
+            });
+        var ecran = Ouvrir();
+
+        Clic(Bouton(ecran, "Calculer l'imposition"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("16", ecran.Find(".formulaire-element input[title='Poses']").GetAttribute("value")));
+        Assert.Contains(Notifications.Liste, n => n.Genre == "succes");
+    }
+
+    [Fact]
+    public void Imposition_refusee_affichee_sous_l_imposition()
+    {
+        Dossier();
+        service.ImposerAsync(96334, "A", Arg.Any<ElementSaisi>(), Arg.Any<CancellationToken>())
+            .Returns(c => new ImpositionCalculee((ElementSaisi)c[2], "Nombre de poses nul (805)", true));
+        var ecran = Ouvrir();
+
+        Clic(Bouton(ecran, "Calculer l'imposition"));
+
+        ecran.WaitForAssertion(() => Assert.Contains("(805)", ecran.Find(".formulaire-element .en-erreur .message-erreur").TextContent));
+    }
+
+    [Fact]
     public void Retour_au_dossier()
     {
         Dossier();

@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Odbc;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Modules.Production.Services;
+using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 
@@ -50,6 +51,29 @@ public sealed class ElementsDossierTests
         {
             Sorte = "CB", Papier = -5, LargeurFini = 12000, LargeurPapier = 700, HauteurPapier = 10000, Idem = 1000, Plaques = 120,
         }));
+
+    [Fact]
+    public void Imposition_reportee_dans_l_element_et_papier_trouve_complete_les_zones_vides()
+    {
+        var saisi = ElementsDossierService.Normaliser(new ElementSaisi { Ligne = 2, Sorte = "CB", Machine = "H01", Poses = 0, LargeurFini = 210, HauteurFini = 297 });
+        var zones = ElementsDossierService.Zones(saisi) with
+        {
+            Poses = 8, PosesLargeur = 2, PosesHauteur = 4, LargeurTirage = 640, HauteurTirage = 899.5m, LargeurPapier = 650, HauteurPapier = 920,
+            CodePapier = 1234, Sens = "L", BordFeuille = 5,
+        };
+        var e = ElementsDossierService.Appliquer(saisi,
+            new ResultatImpositionElement(zones, null, new PapierImpose(1234, "CB", "01", "B", "F", 90, "BL", 650, 920, 12), true));
+
+        Assert.Equal((8, 2, 4, 640, 900, 650, 920, 1234, "L", 5), (e.Poses!.Value, e.PosesLargeur!.Value, e.PosesHauteur!.Value, e.LargeurTirage!.Value,
+            e.HauteurTirage!.Value, e.LargeurPapier!.Value, e.HauteurPapier!.Value, e.Papier!.Value, e.SensPoses, e.BordFeuille!.Value));
+        Assert.Equal(("CB", "01", 90, "BL", 12), (e.Sorte, e.SousSorte, e.Grammage!.Value, e.Coloris, e.Fournisseur!.Value));
+        Assert.Equal(0, saisi.Poses ?? 0);   // l'élément saisi n'est pas modifié
+    }
+
+    [Fact]
+    public void Fond_perdu_et_depassant_controles() =>
+        Assert.Equal(["0:FondPerdu", "0:Depassant", "0:TypeBascule"],
+            Zones(new ElementSaisi { Sorte = "CB", FondPerdu = "X", Depassant = "Z", TypeBascule = "3" }));
 
     [Fact]
     public void Empreinte_change_avec_un_element() =>

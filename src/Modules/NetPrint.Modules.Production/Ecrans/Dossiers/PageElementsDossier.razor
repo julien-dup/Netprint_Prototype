@@ -17,9 +17,9 @@
     @if (lus is { Modifiable: true })
     {
         <span class="separateur-vertical"></span>
-        <button disabled="@(elements.Count >= ElementsMaximum)" title="Ajouter un élément (au plus @ElementsMaximum)" @onclick="Ajouter">➕ Ajouter un élément</button>
+        <button disabled="@(elements.Count >= ElementsMaximum || imposition)" title="Ajouter un élément (au plus @ElementsMaximum)" @onclick="Ajouter">➕ Ajouter un élément</button>
         <span class="espace"></span>
-        <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+        <button class="bouton-principal" disabled="@(enregistrement || imposition)" @onclick="EnregistrerAsync">✔ Enregistrer</button>
     }
 </fieldset>
 
@@ -76,7 +76,7 @@
         @if (choisi is { } c && c < elements.Count)
         {
             var e = elements[c];
-            <fieldset class="formulaire-entete formulaire-element" disabled="@(!lus.Modifiable || enregistrement)">
+            <fieldset class="formulaire-entete formulaire-element" disabled="@(!lus.Modifiable || enregistrement || imposition)">
                 <div class="carte">
                     <h3>@e.Libelle</h3>
                     <div class="ligne-champs">
@@ -104,13 +104,20 @@
                     <h4>Formats (mm)</h4>
                     <div class="ligne-champs">
                         <label class="champ"><span>Fini</span><span class="ligne-champs"><input type="number" step="0.01" class="num6" title="Largeur finie" @bind="e.LargeurFini" />
-                            <input type="number" step="0.01" class="num6" title="Hauteur finie" @bind="e.HauteurFini" /></span></label>
+                            <input type="number" step="0.01" class="num6" title="Hauteur finie" @bind="e.HauteurFini" />
+                            <input type="number" step="0.01" class="num6" title="3e côté fini (étuis)" @bind="e.Cote3Fini" /></span></label>
                         <label class="champ"><span>Ouvert</span><span class="ligne-champs"><input type="number" step="0.01" class="num6" title="Largeur ouverte" @bind="e.LargeurOuvert" />
                             <input type="number" step="0.01" class="num6" title="Hauteur ouverte" @bind="e.HauteurOuvert" /></span></label>
                         <label class="champ"><span>Tirage</span><span class="ligne-champs"><input type="number" class="num4" title="Largeur de tirage" @bind="e.LargeurTirage" />
                             <input type="number" class="num4" title="Hauteur de tirage" @bind="e.HauteurTirage" /></span></label>
                         <div class="champ @Classe(c, nameof(e.LargeurPapier))"><span>Papier (laize × hauteur)</span><span class="ligne-champs"><input type="number" class="num4" title="Laize du papier" @bind="e.LargeurPapier" />
                             <input type="number" class="num4" title="Hauteur du papier (vide : bobine)" @bind="e.HauteurPapier" /></span>@Message(c, nameof(e.LargeurPapier))</div>
+                        <label class="champ @Classe(c, nameof(e.FondPerdu))"><span>Fond perdu</span><span class="ligne-champs">
+                            <input class="code" maxlength="1" title="Fond perdu (O / N)" @bind="e.FondPerdu" />
+                            <input type="number" step="0.1" class="num4" title="Taille du fond perdu (vide : celle du type de produit)" @bind="e.TailleFondPerdu" /></span>@Message(c, nameof(e.FondPerdu))</label>
+                        <label class="champ @Classe(c, nameof(e.Depassant))"><span>Dépassant</span><span class="ligne-champs">
+                            <input class="code" maxlength="1" title="Dépassant / grecquage (D / G)" @bind="e.Depassant" />
+                            <input type="number" step="0.1" class="num4" title="Taille du dépassant" @bind="e.TailleDepassant" /></span>@Message(c, nameof(e.Depassant))</label>
                         <label class="champ @Classe(c, nameof(e.NbFeuilles))"><span>Feuilles au format</span><input type="number" class="num2" title="Feuilles au format de tirage dans le papier" @bind="e.NbFeuilles" />@Message(c, nameof(e.NbFeuilles))</label>
                     </div>
                     <h4>Impression</h4>
@@ -124,8 +131,30 @@
                         <label class="champ"><span>Pli</span><input class="code" maxlength="6" title="Type de pli" @bind="e.Pli" /></label>
                         <label class="champ @Classe(c, nameof(e.CouleursRecto))"><span>Couleurs recto</span><input type="number" class="num2" title="Couleurs recto" @bind="e.CouleursRecto" />@Message(c, nameof(e.CouleursRecto))</label>
                         <label class="champ @Classe(c, nameof(e.CouleursVerso))"><span>Couleurs verso</span><input type="number" class="num2" title="Couleurs verso" @bind="e.CouleursVerso" />@Message(c, nameof(e.CouleursVerso))</label>
+                        <label class="champ"><span>Couleurs basculées</span><input type="number" class="num2" title="Couleurs basculées" @bind="e.CouleursBascule" /></label>
                         <label class="champ"><span>Plaques</span><input type="number" class="num2" title="Plaques" @bind="e.Plaques" /></label>
+                        <label class="champ"><span>Plaques / couleurs diff.</span><span class="ligne-champs">
+                            <input type="number" class="num2" title="Plaques différentes" @bind="e.PlaquesDifferentes" />
+                            <input type="number" class="num2" title="Couleurs différentes" @bind="e.CouleursDifferentes" /></span></label>
                     </div>
+                    <h4>Imposition</h4>
+                    <div class="ligne-champs">
+                        <label class="champ"><span>Poses (largeur × hauteur)</span><span class="ligne-champs">
+                            <input type="number" class="num2" title="Poses en largeur" @bind="e.PosesLargeur" />
+                            <input type="number" class="num2" title="Poses en hauteur" @bind="e.PosesHauteur" /></span></label>
+                        <label class="champ"><span>Sens</span><input class="code" maxlength="1" title="Sens des poses (L / H)" @bind="e.SensPoses" /></label>
+                        <label class="champ @Classe(c, nameof(e.TypeBascule))"><span>Bascule</span><input class="code" maxlength="1" title="Type de bascule (1 / 2)" @bind="e.TypeBascule" />@Message(c, nameof(e.TypeBascule))</label>
+                        <label class="champ"><span>Bord / pince / fin de pression</span><span class="ligne-champs">
+                            <input type="number" class="num2" title="Bord de feuille" @bind="e.BordFeuille" />
+                            <input type="number" class="num2" title="Prise de pince" @bind="e.PrisePince" />
+                            <input type="number" class="num2" title="Fin de pression" @bind="e.FinPression" /></span></label>
+                        @if (lus.Modifiable)
+                        {
+                            <button type="button" disabled="@imposition" title="Format de tirage, format ouvert, poses et papier le plus adéquat calculés par le moteur du devis (SPIMPF)"
+                                    @onclick="() => ImposerAsync(c)">📐 Calculer l'imposition</button>
+                        }
+                    </div>
+                    <div class="@Classe(c, "Imposition")">@Message(c, "Imposition")</div>
                     <h4>Quantités et gâche</h4>
                     <div class="ligne-champs">
                         <label class="champ @Classe(c, nameof(e.QuantiteElement))"><span>Quantité de l'élément</span><input type="number" class="num8" title="Quantité de l'élément (vide : celle du dossier)" placeholder="du dossier" @bind="e.QuantiteElement" />@Message(c, nameof(e.QuantiteElement))</label>
@@ -151,7 +180,7 @@
     private List<ElementSaisi> elements = [];
     private int? choisi;
     private IReadOnlyList<ErreurElement> erreurs = [];
-    private bool chargement = true, enregistrement;
+    private bool chargement = true, enregistrement, imposition;
 
     protected override async Task OnParametersSetAsync() => await ChargerAsync();
 
@@ -214,6 +243,23 @@
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Éléments du dossier"); }
         catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
         finally { enregistrement = false; }
+    }
+
+    // Imposition de l'élément choisi, sans enregistrer : zones calculées reportées, refus affiché sous l'imposition
+    private async Task ImposerAsync(int index)
+    {
+        imposition = true;
+        try
+        {
+            var r = await Elements.ImposerAsync(Numero, Cle, elements[index]);
+            elements[index] = r.Element;
+            erreurs = [.. erreurs.Where(x => x.Index != index || x.Zone != "Imposition"),
+                       .. r.Erreur is { } m ? [new ErreurElement(index, "Imposition", m)] : Array.Empty<ErreurElement>()];
+            if (r.Erreur is null) Notifications.Succes("Imposition calculée ; elle sera enregistrée avec les éléments.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Éléments du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Imposition impossible : {ex.Message}"); }
+        finally { imposition = false; }
     }
 
     private void Retour() => Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));

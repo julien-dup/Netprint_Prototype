@@ -1,5 +1,6 @@
 using NetPrint.Modules.Production.Contrats;
 using NetPrint.Modules.Production.Donnees;
+using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -15,9 +16,14 @@ namespace NetPrint.Modules.Production.Services;
 //   - Enregistrement (SPVAL) : feuille ou bobine d'après la hauteur du papier, unité de stock du papier (sinon feuilles UN ou
 //     mètres ML), papier à commander / réserver si la provenance est S ou N (et pas déjà commandé / réservé).
 //   - Dossier soldé : en lecture seule (DOS0048). Droits : modification de DOS500C (AOPT03), DOS520 n'en a pas en propre.
+//   - Imposition (lot P3b, SPMACH / SPIMPF / SPIMPC / SPRCPA, mêmes sous-programmes que DEV100) : par le moteur du devis
+//     (IImpositionElements de Ventes.Contrats), pour un élément nouveau ou dont une zone lue par l'imposition a changé depuis
+//     le dernier enregistrement : format de tirage et contraintes de la machine, format ouvert (type de pli), poses, papier le
+//     plus adéquat de la sorte si le code papier est vide, refente. Faite à l'enregistrement (refus par élément) et à la demande
+//     (bouton « Calculer l'imposition »).
 //   - ÉCART : les n° d'élément gardés ne changent plus (DOS520 supprimait tout et renumérotait, ce qui cassait les liens des
-//     autres programmes vers un n° d'élément) ; un nouvel élément prend le n° suivant le plus grand restant ; imposition (P3b), coloris d'impression,
-//     informations complémentaires, outils (P3c) et stock (P6) viendront ensuite.
+//     autres programmes vers un n° d'élément) ; un nouvel élément prend le n° suivant le plus grand restant. Coloris
+//     d'impression, informations complémentaires, outils (P3c) et stock (P6) viendront ensuite.
 // =====================================================================
 public interface IElementsDossier
 {
@@ -25,11 +31,17 @@ public interface IElementsDossier
 
     // SaisieElementsInvalideException : erreurs par élément ; RegleMetierException : droits, dossier soldé, modification concurrente
     Task EnregistrerAsync(int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, CancellationToken ct = default);
+
+    // Imposition de l'élément saisi (sans enregistrer), refaite même si rien n'a changé : zones calculées reportées, message si
+    // l'imposition est refusée ; l'enregistrement ne la refait pas tant que ses zones ne changent plus
+    Task<ImpositionCalculee> ImposerAsync(int numero, string cle, ElementSaisi element, CancellationToken ct = default);
 }
 
 public sealed record ElementsDossierLus(
     int Numero, string Cle, TypeDossier Type, string Designation, long Quantite, string MachinePrincipale, bool Solde, bool Modifiable,
-    IReadOnlyList<ElementSaisi> Elements, string Empreinte);
+    IReadOnlyList<ElementSaisi> Elements, string Empreinte, ProduitImpose? Produit = null);
+
+public sealed record ImpositionCalculee(ElementSaisi Element, string? Erreur, bool Refaite);
 
 // Élément saisi ; Ligne = 0 pour un nouvel élément. Zones calculées (tours, mètres, quantité) en lecture seule.
 public sealed class ElementSaisi
@@ -64,6 +76,26 @@ public sealed class ElementSaisi
     public long? QuantiteElement { get; set; }       // sinon celle du dossier
     public int? Plaques { get; set; }                // AB003B
 
+    // Zones de l'imposition (P3b)
+    public string Bck { get; set; } = "";            // blanc / couleur / carbone
+    public decimal? Cote3Fini { get; set; }
+    public int? CouleursBascule { get; set; }
+    public int? PlaquesDifferentes { get; set; }
+    public int? CouleursDifferentes { get; set; }
+    public string FondPerdu { get; set; } = "N";     // O / N
+    public decimal? TailleFondPerdu { get; set; }
+    public string Depassant { get; set; } = "";      // D / G / blanc
+    public decimal? TailleDepassant { get; set; }
+    public int? PosesLargeur { get; set; }
+    public int? PosesHauteur { get; set; }
+    public string TypeBascule { get; set; } = "";    // 1 / 2
+    public string SensPoses { get; set; } = "";      // L / H
+    public int? BordFeuille { get; set; }
+    public int? PrisePince { get; set; }
+    public int? FinPression { get; set; }
+    // Zones de la dernière imposition faite par le bouton (l'enregistrement ne la refait pas si elles n'ont pas changé)
+    public string? Impose { get; set; }
+
     // Calculé à l'enregistrement
     public decimal Tours { get; set; }
     public decimal Metres { get; set; }
@@ -87,8 +119,8 @@ public sealed class SaisieElementsInvalideException(IReadOnlyList<ErreurElement>
 // Existence des références d'un élément (une lecture par code renseigné)
 internal sealed record ReferencesElement(bool SorteExiste, bool SousSorteExiste, bool PapierExiste, bool ColorisExiste, bool MachineExiste);
 
-internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
-    : IElementsDossier
+internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur,
+    IImpositionElements imposition) : IElementsDossier
 {
     public const int MaximumElements = 30;   // IDESCR OCCURS(30)
     public const int PapierNonCode = 999999;
@@ -112,15 +144,95 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var refs = await donnees.VerifierAsync(u.Societe, saisis, ct);
         var erreurs = Controler(saisis, refs);
         if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
-        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), saisis, empreinte, Empreinte,
-            await tiers.RepresentantImposeAsync(ct), ct);
+
+        // Imposition des éléments nouveaux ou modifiés (sauf ceux déjà imposés par le bouton, sans changement depuis)
+        var representant = await tiers.RepresentantImposeAsync(ct);
+        var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct)
+                  ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+        for (var i = 0; i < saisis.Count; i++)
+        {
+            if (saisis[i].Impose is { } fait && fait == Signature(saisis[i])) continue;
+            var r = await ImposerAsync(lus, saisis[i], false, ct);
+            saisis[i] = r.Element;
+            if (r.Erreur is { } m) erreurs.Add(new ErreurElement(i, "Imposition", m));
+        }
+        if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
+        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), saisis, empreinte, Empreinte, representant, ct);
+    }
+
+    public async Task<ImpositionCalculee> ImposerAsync(int numero, string cle, ElementSaisi element, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct)
+                  ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
+        var e = Normaliser(element);
+        var erreurs = Controler([e], await donnees.VerifierAsync(u.Societe, [e], ct));
+        if (erreurs.Count > 0) return new ImpositionCalculee(e, string.Join(" ", erreurs.Select(x => x.Message)), false);
+        var r = await ImposerAsync(lus, e, true, ct);
+        if (r.Erreur is null) r.Element.Impose = Signature(r.Element);
+        return r;
+    }
+
+    // Imposition d'un élément normalisé, comparé à l'élément enregistré (aucun pour un nouvel élément, ou si elle est forcée :
+    // l'imposition est alors refaite même sans changement)
+    private async Task<ImpositionCalculee> ImposerAsync(ElementsDossierLus lus, ElementSaisi e, bool forcee, CancellationToken ct)
+    {
+        if (lus.Produit is null) return new ImpositionCalculee(e, null, false);
+        var avant = e.Ligne > 0 ? lus.Elements.FirstOrDefault(x => x.Ligne == e.Ligne) : null;
+        var r = await imposition.ImposerAsync(lus.Produit, Zones(e), avant is null || forcee ? null : Zones(Normaliser(avant)), ct);
+        return new ImpositionCalculee(Normaliser(Appliquer(e, r)), r.Erreur, r.Refaite);
+    }
+
+    // Zones lues par l'imposition, telles que l'écran les montre
+    internal static string Signature(ElementSaisi e) => Zones(e).ToString();
+
+    internal static ZonesElementImpose Zones(ElementSaisi e) => new()
+    {
+        LargeurFini = e.LargeurFini ?? 0, HauteurFini = e.HauteurFini ?? 0, Cote3Fini = e.Cote3Fini ?? 0,
+        LargeurOuvert = e.LargeurOuvert ?? 0, HauteurOuvert = e.HauteurOuvert ?? 0, LargeurTirage = e.LargeurTirage ?? 0,
+        HauteurTirage = e.HauteurTirage ?? 0, LargeurPapier = e.LargeurPapier ?? 0, HauteurPapier = e.HauteurPapier ?? 0,
+        CodePapier = e.Papier ?? 0, Poses = e.Poses ?? 0, PosesLargeur = e.PosesLargeur ?? 0, PosesHauteur = e.PosesHauteur ?? 0,
+        TypeBascule = e.TypeBascule, Sens = e.SensPoses, CouleursRecto = e.CouleursRecto ?? 0, CouleursVerso = e.CouleursVerso ?? 0,
+        CouleursBascule = e.CouleursBascule ?? 0, PlaquesDifferentes = e.PlaquesDifferentes ?? 0, CouleursDifferentes = e.CouleursDifferentes ?? 0,
+        NbFeuilles = e.NbFeuilles ?? 0, FeuilleOuBobine = e.FeuilleOuBobine, Sorte = e.Sorte, SousSorte = e.SousSorte, Bck = e.Bck,
+        Grammage = e.Grammage ?? 0, Coloris = e.Coloris, Provenance = e.Provenance, FondPerdu = e.FondPerdu, TailleFondPerdu = e.TailleFondPerdu ?? 0,
+        TypePli = e.Pli, Pages = e.Pages ?? 1, Depassant = e.Depassant, TailleDepassant = e.TailleDepassant ?? 0, BordFeuille = e.BordFeuille ?? 0,
+        PrisePince = e.PrisePince ?? 0, FinPression = e.FinPression ?? 0, Machine = e.Machine,
+    };
+
+    // Zones calculées reportées dans l'élément ; papier trouvé : son code, et ce qui n'était pas renseigné (sorte, grammage…)
+    internal static ElementSaisi Appliquer(ElementSaisi saisi, ResultatImpositionElement r)
+    {
+        var e = saisi.Copier();
+        var z = r.Zones;
+        static int? N(decimal v) => v == 0 ? null : (int)Math.Truncate(v);
+        static decimal? D(decimal v) => v == 0 ? null : v;
+        (e.LargeurOuvert, e.HauteurOuvert, e.LargeurTirage, e.LargeurPapier, e.HauteurPapier) =
+            (D(z.LargeurOuvert), D(z.HauteurOuvert), N(z.LargeurTirage), N(z.LargeurPapier), N(z.HauteurPapier));
+        e.HauteurTirage = z.HauteurTirage == 0 ? null : (int)Math.Ceiling(z.HauteurTirage);   // F3HAFT (4,0) : arrondi au-dessus, comme DOS520
+        (e.Poses, e.PosesLargeur, e.PosesHauteur, e.NbFeuilles) = (N(z.Poses), N(z.PosesLargeur), N(z.PosesHauteur), N(z.NbFeuilles));
+        (e.TypeBascule, e.SensPoses, e.BordFeuille, e.PrisePince, e.FinPression) = (z.TypeBascule, z.Sens, N(z.BordFeuille), N(z.PrisePince), N(z.FinPression));
+        (e.TailleFondPerdu, e.TailleDepassant) = (D(z.TailleFondPerdu), D(z.TailleDepassant));
+        e.Papier = z.CodePapier == 0 ? null : z.CodePapier;
+        if (r.Papier is { } p)
+        {
+            if (e.Sorte == "") e.Sorte = p.Sorte;
+            if (e.SousSorte == "") e.SousSorte = p.SousSorte;
+            if (e.Bck == "") e.Bck = p.Bck;
+            if (e.Grammage is not > 0) e.Grammage = p.Grammage;
+            if (e.Coloris == "") e.Coloris = p.Coloris;
+            if (e.Fournisseur is not > 0 && p.Fournisseur > 0) e.Fournisseur = p.Fournisseur;
+        }
+        return e;
     }
 
     // Empreinte des éléments lus (modification concurrente)
     internal static string Empreinte(IEnumerable<ElementSaisi> elements) => string.Join("§", elements.OrderBy(e => e.Ligne).Select(e => string.Join("|",
         e.Ligne, e.Designation, e.Sorte, e.SousSorte, e.Papier, e.Grammage, e.Coloris, e.Provenance, e.Fournisseur, e.LargeurFini, e.HauteurFini,
         e.LargeurOuvert, e.HauteurOuvert, e.LargeurTirage, e.HauteurTirage, e.LargeurPapier, e.HauteurPapier, e.Machine, e.Poses, e.Idem, e.Pages,
-        e.Pli, e.CouleursRecto, e.CouleursVerso, e.GacheVariable, e.GacheFixe, e.NbFeuilles, e.QuantiteElement, e.Plaques)));
+        e.Pli, e.CouleursRecto, e.CouleursVerso, e.GacheVariable, e.GacheFixe, e.NbFeuilles, e.QuantiteElement, e.Plaques, e.Bck, e.Cote3Fini,
+        e.CouleursBascule, e.PlaquesDifferentes, e.CouleursDifferentes, e.FondPerdu, e.TailleFondPerdu, e.Depassant, e.TailleDepassant,
+        e.PosesLargeur, e.PosesHauteur, e.TypeBascule, e.SensPoses, e.BordFeuille, e.PrisePince, e.FinPression)));
 
     // Codes en majuscules, textes coupés à la longueur des zones AB003 ; idem et pages au moins 1 (valeurs par défaut de DOS520)
     internal static ElementSaisi Normaliser(ElementSaisi saisi)
@@ -135,6 +247,11 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         e.Provenance = Code(e.Provenance, 1);
         e.Machine = Code(e.Machine, 3);
         e.Pli = Code(e.Pli, 6);
+        e.Bck = Code(e.Bck, 1);
+        e.FondPerdu = Code(e.FondPerdu, 1) is "" ? "N" : Code(e.FondPerdu, 1);   // DOS520 exige O ou N (1727)
+        e.Depassant = Code(e.Depassant, 1);
+        e.TypeBascule = Code(e.TypeBascule, 1);
+        e.SensPoses = Code(e.SensPoses, 1);
         if (e.Idem is not > 0) e.Idem = 1;
         if (e.Pages is not > 0) e.Pages = 1;
         e.FeuilleOuBobine = e.HauteurPapier is > 0 ? "F" : "B";
@@ -175,6 +292,18 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
             if (e.Idem is < 1 or > 999) Erreur(nameof(e.Idem), "Éléments identiques de 1 à 999.");
             if (e.Pages is < 1 or > 999) Erreur(nameof(e.Pages), "Pages de 1 à 999.");
             if (e.Plaques is < 0 or > 99) Erreur(nameof(e.Plaques), "Plaques de 0 à 99.");
+            if (e.FondPerdu is not ("O" or "N")) Erreur(nameof(e.FondPerdu), "Fond perdu : O ou N.");
+            if (e.Depassant is not ("" or "D" or "G")) Erreur(nameof(e.Depassant), "Dépassant / grecquage : D, G ou à blanc.");
+            if (e.TailleFondPerdu is < 0 or > 99.9m) Erreur(nameof(e.TailleFondPerdu), "Taille de 0 à 99,9 mm.");
+            if (e.TailleDepassant is < 0 or > 99.9m) Erreur(nameof(e.TailleDepassant), "Taille de 0 à 99,9 mm.");
+            if (e.Cote3Fini is < 0 or > 9999.99m) Erreur(nameof(e.Cote3Fini), "Format de 0 à 9 999,99 mm.");
+            if (e.CouleursBascule is < 0 or > 99) Erreur(nameof(e.CouleursBascule), "Couleurs de 0 à 99.");
+            if (e.PlaquesDifferentes is < 0 or > 9) Erreur(nameof(e.PlaquesDifferentes), "Plaques différentes de 0 à 9.");
+            if (e.CouleursDifferentes is < 0 or > 9) Erreur(nameof(e.CouleursDifferentes), "Couleurs différentes de 0 à 9.");
+            if (e.TypeBascule is not ("" or "1" or "2")) Erreur(nameof(e.TypeBascule), "Type de bascule : 1, 2 ou à blanc.");
+            foreach (var (zone, valeur) in new[] { (nameof(e.PosesLargeur), e.PosesLargeur), (nameof(e.PosesHauteur), e.PosesHauteur),
+                         (nameof(e.BordFeuille), e.BordFeuille), (nameof(e.PrisePince), e.PrisePince), (nameof(e.FinPression), e.FinPression) })
+                if (valeur is < 0 or > 99) Erreur(zone, "Valeur de 0 à 99.");
             if (e.HauteurPapier is > 0 && e.LargeurPapier is not > 0)
                 Erreur(nameof(e.LargeurPapier), "Format papier : indiquez la laize avec la hauteur.");
         }

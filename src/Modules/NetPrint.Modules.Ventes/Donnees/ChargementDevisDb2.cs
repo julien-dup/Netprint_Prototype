@@ -219,6 +219,22 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             libelleSousCategorie, defauts, cheminInconnu);
     }
 
+    // Lot P3b (imposition d'un élément de dossier) : type de produit de la catégorie (AA0009) et tailles par défaut du fond
+    // perdu et du dépassant (AA0002 VDTFON / VDTDG) ; null si la catégorie est inconnue
+    public (string TypeProduit, decimal TailleFondPerdu, decimal TailleDepassant)? LireProduitImposition(int societe, string categorie)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Open();
+        string typeProduit;
+        using (var read = Lire(cnx, $"SELECT trim(TTYPDT) FROM {Bib}.AA0009 WHERE RSOC = ? AND RCAT = ? AND TTAG <> '*'", societe, Cle2(categorie)))
+        {
+            if (!read.Read()) return null;
+            typeProduit = read.GetString(0).Trim();
+        }
+        var defauts = LireDefautsTypeProduit(cnx, societe, typeProduit == "" ? " " : typeProduit, categorie);
+        return (typeProduit, defauts?.TailleFondPerdu ?? 0, defauts?.TailleDepassant ?? 0);
+    }
+
     private static string Cle2(string code) => code.Trim() == "" ? " " : code.Trim().ToUpperInvariant();
 
     // Initiales du profil utilisateur (AI00F, clé RPRF) : fabricant d'une copie si SOP13 = 2 ou 3 (lot S3b-2)

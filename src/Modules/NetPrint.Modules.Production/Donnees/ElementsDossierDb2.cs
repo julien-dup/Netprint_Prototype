@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Production.Services;
+using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 
@@ -28,7 +29,9 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
     private const string ColonnesElement = """
         e.F3LIG, e.F3DESI, e.F3SORT, e.F3SSOR, e.F3PAP, e.F3GRAM, e.F3COUL, e.F3PROV, e.F3FOU, e.F3LRFF, e.F3HAFF, e.F3LRFO, e.F3HAFO,
         e.F3LRFT, e.F3HAFT, e.F3LRFP, e.F3HAFP, e.F3SECP, e.F3POSE, e.F3IDEM, e.F3PAGE, e.F3PLI, e.F3CRO, e.F3CVO, e.F3GACV, e.F3NTRG,
-        e.F3NBFT, e.F3QTEE, COALESCE(p.F3PLQ, 0), e.F3NTR, e.F3NML, e.F3QTE, e.F3US, e.F3FOUB
+        e.F3NBFT, e.F3QTEE, COALESCE(p.F3PLQ, 0), e.F3NTR, e.F3NML, e.F3QTE, e.F3US, e.F3FOUB,
+        e.F3BCK, e.F33CFF, e.F3CBAS, e.F3PQDF, e.F3CLDF, e.F3FOND, e.F3TFON, e.F3DOUG, e.F3TDG, e.F3POSL, e.F3POSH, e.F3TYBA, e.F3LOUH,
+        e.F3BOFL, e.F3PRPI, e.F3FIPR
         """;
 
     public async Task<ElementsDossierLus?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
@@ -38,12 +41,14 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         ElementsDossierLus? lus = null;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
-            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS FROM {b}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
+            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS, a.CCAT, a.CCODHT, a.CCLRFF, a.CCHAFF, a.CC3CFF
+            FROM {b}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
             """, ct, acces))
         {
             if (!await rd.ReadAsync(ct)) return null;
             lus = new ElementsDossierLus(numero, cle, rd.Texte(0) == "2" ? TypeDossier.Of : TypeDossier.CommandeSimple, rd.Texte(1),
-                (long)rd.Nombre(2), rd.Texte(3), rd.Texte(4) != "", false, [], "");
+                (long)rd.Nombre(2), rd.Texte(3), rd.Texte(4) != "", false, [], "",
+                new ProduitImpose(rd.Texte(5), rd.Texte(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9)));
         }
         return lus with { Elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct) };
     }
@@ -74,6 +79,9 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
             Poses = N(18), Idem = N(19), Pages = N(20), Pli = rd.Texte(21), CouleursRecto = N(22), CouleursVerso = N(23), GacheVariable = N(24),
             GacheFixe = N(25), NbFeuilles = N(26), QuantiteElement = rd.Nombre(27) is var q && q != 0 ? (long)q : null, Plaques = N(28),
             Tours = rd.Nombre(29), Metres = rd.Nombre(30), QuantitePapier = rd.Nombre(31), Unite = rd.Texte(32), FeuilleOuBobine = rd.Texte(33),
+            Bck = rd.Texte(34), Cote3Fini = D(35), CouleursBascule = N(36), PlaquesDifferentes = N(37), CouleursDifferentes = N(38),
+            FondPerdu = rd.Texte(39), TailleFondPerdu = D(40), Depassant = rd.Texte(41), TailleDepassant = D(42), PosesLargeur = N(43),
+            PosesHauteur = N(44), TypeBascule = rd.Texte(45), SensPoses = rd.Texte(46), BordFeuille = N(47), PrisePince = N(48), FinPression = N(49),
         };
     }
 
@@ -183,6 +191,10 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
                 ["F3POSE"] = e.Poses ?? 0, ["F3IDEM"] = e.Idem ?? 1, ["F3PAGE"] = e.Pages ?? 1, ["F3PLI"] = e.Pli, ["F3CRO"] = e.CouleursRecto ?? 0,
                 ["F3CVO"] = e.CouleursVerso ?? 0, ["F3GACV"] = e.GacheVariable ?? 0, ["F3NTRG"] = e.GacheFixe ?? 0, ["F3NBFT"] = e.NbFeuilles ?? 0,
                 ["F3QTEE"] = e.QuantiteElement ?? 0, ["F3FOUB"] = e.FeuilleOuBobine, ["F3US"] = unite,
+                ["F3BCK"] = e.Bck, ["F33CFF"] = e.Cote3Fini ?? 0m, ["F3CBAS"] = e.CouleursBascule ?? 0, ["F3PQDF"] = e.PlaquesDifferentes ?? 0,
+                ["F3CLDF"] = e.CouleursDifferentes ?? 0, ["F3FOND"] = e.FondPerdu, ["F3TFON"] = e.TailleFondPerdu ?? 0m, ["F3DOUG"] = e.Depassant,
+                ["F3TDG"] = e.TailleDepassant ?? 0m, ["F3POSL"] = e.PosesLargeur ?? 0, ["F3POSH"] = e.PosesHauteur ?? 0, ["F3TYBA"] = e.TypeBascule,
+                ["F3LOUH"] = e.SensPoses, ["F3BOFL"] = e.BordFeuille ?? 0, ["F3PRPI"] = e.PrisePince ?? 0, ["F3FIPR"] = e.FinPression ?? 0,
             };
             int ligne;
             if (e.Ligne > 0)

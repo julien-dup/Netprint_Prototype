@@ -163,10 +163,14 @@ implémenté par Ventes et appelé par Production. Un seul moteur, pas de copie.
 
 | Sous-lot | Contenu | État |
 |---|---|---|
-| **P3a** | Écran « Éléments » du dossier : liste, modification d'un élément (désignation, papier, sorte, grammage, coloris, formats, machine, poses, couleurs, gâches, idem, pages), ajout, suppression ; contrôles du tronc commun de SPCTR4 (sorte, papier, machine) ; recalcul des tours, mètres et quantité en unité de stock (CALNTR) ; une transaction ; historique DOS040 « PA » ; dossier soldé en lecture seule. ÉCART : n° d'élément stables (DOS520 supprimait et renumérotait tout) | en cours |
-| **P3b** | Imposition par le moteur du devis (service de `Ventes.Contrats`) : formats ouvert / tirage / papier, poses, recherche du papier | à faire |
+| **P3a** | Écran « Éléments » du dossier : liste, modification d'un élément (désignation, papier, sorte, grammage, coloris, formats, machine, poses, couleurs, gâches, idem, pages), ajout, suppression ; contrôles du tronc commun de SPCTR4 (sorte, papier, machine) ; recalcul des tours, mètres et quantité en unité de stock (CALNTR) ; une transaction ; historique DOS040 « PA » ; dossier soldé en lecture seule. ÉCART : n° d'élément stables (DOS520 supprimait et renumérotait tout) | fait (14/11, PR #70) |
+| **P3b** | Imposition par le moteur du devis (`IImpositionElements` de `Ventes.Contrats`) : formats ouvert / tirage / papier, poses, recherche du papier, refente, contraintes de la machine ; zones d'imposition de l'élément (fond perdu, dépassant, bascule, poses L × H, sens, bord / pince / fin de pression, 3e côté) | fait (14/11) |
 | **P3c** | Coloris recto / verso (AB0031), informations complémentaires (DOS52091), outils (AB003C), plaques (AB003B), poids détaillé (DOS52009) | à faire |
 | **P3d** | Machines possibles (DEV101) et plan d'imposition (DEV104), absents du prototype | à faire |
+**Modes d'imposition mesurés (AA0002.TPOPT1, 4e car.) :** sociétés 8, 22, 29 et 11 (sauf catégorie 90) en mode « 2 » ou
+« 3 » : l'utilisateur renseigne formats et poses, seule la refente est calculée (des poses effacées sont refusées, 805) ;
+calcul complet (mode « 1 ») en société 9 (continu, type de produit 2) et 11 (catégorie 90).
+
 | (P6) | Réservation et commande du papier (STO100 / STO140 en natif, F3WRES / F3WCDE), répartition planche ABREPE / ABREPD | avec les articles et réservations |
 
 **P2b, détail** (DOS500 l. 3962-4362 et SPValDev l. 6056-6427) :
