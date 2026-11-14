@@ -48,6 +48,7 @@ public sealed class EcranRepartitionTests : ContexteEcran
         var exemplaires = ecran.FindAll(".grille-repartition tfoot tr").Single(t => t.TextContent.Contains("Exemplaires"));
         Assert.Contains("7 500", Texte(exemplaires));        // 9 000 × 2/3 + 3 000 × 1/2
         Assert.Contains("étude du devis : 1701", Texte(ecran.Find(".barre-outils")));
+        Assert.Equal("api/production/dossiers/24722/X/repartition/pdf", ecran.Find("a[title^='Édition de la répartition']").GetAttribute("href"));
     }
 
     [Fact]

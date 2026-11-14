@@ -203,7 +203,7 @@ public class EditionBlTests(ITestOutputHelper sortie)
     [Fact]
     public void Code_39_relu_par_un_lecteur()
     {
-        var svg = NetPrint.Modules.Logistique.Impressions.CodeBarres.Code39Svg("66426A");
+        var svg = NetPrint.Socle.Documents.CodeBarres.Code39Svg("66426A");
         // Barres du SVG → ligne de pixels → lecture Code 39
         var barres = System.Text.RegularExpressions.Regex.Matches(svg, "x=\"([0-9]+)\" y=\"0\" width=\"([0-9]+)\"")
             .Select(x => (int.Parse(x.Groups[1].Value), int.Parse(x.Groups[2].Value))).ToList();

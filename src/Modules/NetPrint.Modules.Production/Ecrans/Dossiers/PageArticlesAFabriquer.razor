@@ -12,6 +12,7 @@
 
 <fieldset class="barre-outils" disabled="@occupe">
     <button @onclick="Retour">← Retour au dossier</button>
+    <a class="bouton" href="@UrlsProduction.EditionArticlesAFabriquer(Numero, Cle)" target="_blank" rel="noopener" title="Édition des articles à fabriquer enregistrés (DOS514)">🖨 Éditer</a>
     @if (lu is { Modifiable: true })
     {
         <span class="separateur-vertical"></span>
