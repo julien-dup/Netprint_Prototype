@@ -20,7 +20,7 @@ public enum ListeChoix
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
-    CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette,
+    CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe,
 }
 
 public interface IListesDeChoix
@@ -158,6 +158,10 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         [ListeChoix.Process] = new("Choix d'un process", [new("Process", true), new("Désignation")], false,
             b => new($"SELECT RPROCESS, PRDES1 FROM {b}.PRC100 WHERE RSOC = ?"),
             ["PRDES1"], "RPROCESS", "RPROCESS"),
+        // Répartition d'un dossier (DOSREP, FDD010R) : formes non détruites
+        [ListeChoix.FormeDecoupe] = new("Choix d'une forme de découpe", [new("Forme", true), new("Réf. usuelle"), new("Désignation"), new("Poses", true)],
+            true, b => new($"SELECT FDFORME, FDREFUS, FDDES, FDPOSES FROM {b}.FDD010 WHERE RSOC = ? AND FDDATD = 0"),
+            ["FDREFUS", "FDDES"], "FDFORME", "FDFORME"),
         // Onglets « Appro/Stock » et « Étiquettes » de la saisie d'un article (FEN_RecEmplacement, FEN_RecModeleEtiq)
         [ListeChoix.Emplacement] = new("Choix d'un emplacement", [new("Emplacement"), new("Libellé")], true,
             b => new($"SELECT DISTINCT ESEMP, ESLIB FROM {b}.STO050 WHERE RSOC = ?"),

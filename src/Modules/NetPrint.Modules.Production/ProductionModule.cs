@@ -52,6 +52,8 @@ public static class ProductionModule
         services.AddScoped<IReservationsDossier, ReservationsDossierService>();    // réservations de stock (ReservationsStocks, lot P6d)
         services.AddScoped<ArticlesAFabriquerDb2>();
         services.AddScoped<IArticlesAFabriquer, ArticlesAFabriquerService>();       // articles à fabriquer d'un OF (DOS591, lot P6b)
+        services.AddScoped<RepartitionDossierDb2>();
+        services.AddScoped<IRepartitionDossier, RepartitionDossierService>();       // répartition des articles par planche (DOSREP, lot P6c)
         services.AddScoped<OutilsElementDb2>();
         services.AddScoped<IOutilsElement, OutilsElementService>();                // outil, forme de découpe, PDF (lot P3d)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
