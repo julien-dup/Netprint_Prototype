@@ -23,6 +23,11 @@ public sealed record OfServant(NumeroOf Of, int NombreArticles, long QuantiteLan
 
 public static class UrlsProduction
 {
+    // PDF d'un outil, d'une forme de découpe et de son étude (lot P3d), servis par l'application
+    public static string PdfOutil(int numero) => $"api/production/outils/{numero}/pdf";
+    public static string PdfForme(int numero) => $"api/production/formes/{numero}/pdf";
+    public static string PdfEtudeForme(int numero) => $"api/production/formes/{numero}/etude";
+
     // Clé à blanc (CCDCLE = ' ') : « _ » dans l'adresse, car une adresse sans clé est l'accès direct par n° (choix si le n° a
     // plusieurs dossiers)
     public const string CleBlanche = "_";
