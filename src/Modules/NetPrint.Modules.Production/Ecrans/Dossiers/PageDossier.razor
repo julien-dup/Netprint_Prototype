@@ -6,6 +6,7 @@
    dossiers de ce n° sont proposés ; une clé à blanc s'écrit « _ » (UrlsProduction.CleBlanche).
    ===================================================================== *@
 @inject IConsultationDossiers Consultation
+@inject ICopieDossier Copie
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 
@@ -19,8 +20,19 @@
         <span class="separateur-vertical"></span>
         <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : l'en-tête ne se modifie plus" : "Modifier l'en-tête du dossier (DOS500)")"
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.Dossier(fe.Entete.Numero, fe.Entete.Cle) + "/entete")'>✏️ Modifier l'en-tête</button>
+        @if (peutCopier)
+        {
+            <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>
+            <button title="Nouveau dossier pour le même client et le même modèle ; celui-ci devient son dossier précédent (DOS500 option RN)"
+                    @onclick="() => copie = true">🔁 Renouveler</button>
+        }
     }
 </fieldset>
+
+@if (copie is { } renouveler && fiche is { } fc)
+{
+    <FenetreCopieDossier Source="@fc.Entete" Renouvellement="@renouveler" OnFermer="() => copie = null" />
+}
 
 <div class="contenu contenu-detail fiche-dossier">
     @if (chargement)
@@ -236,6 +248,8 @@
     [Parameter] public string? Cle { get; set; }
 
     private FicheDossier? fiche;
+    private bool? copie;                    // fenêtre ouverte : false copie, true renouvellement
+    private bool peutCopier;
     private IReadOnlyList<DossierResume>? choix;
     private bool chargement = true, erreur;
     private string onglet = "DOS500";
@@ -246,10 +260,17 @@
     private readonly Dictionary<string, string> echecs = [];
     private readonly HashSet<string> enCours = [];
 
+    // Droit de créer des dossiers (copie, renouvellement) : sans lui, les boutons n'apparaissent pas
+    protected override async Task OnInitializedAsync()
+    {
+        try { peutCopier = await Copie.PeutCopierAsync(); }
+        catch (Exception) { peutCopier = false; }
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         var g = ++generation;
-        (chargement, erreur, choix, onglet) = (true, false, null, "DOS500");
+        (chargement, erreur, choix, onglet, copie) = (true, false, null, "DOS500", null);
         contenus.Clear();
         echecs.Clear();
         enCours.Clear();

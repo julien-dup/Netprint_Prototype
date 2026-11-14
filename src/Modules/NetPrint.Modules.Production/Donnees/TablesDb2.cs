@@ -15,9 +15,11 @@ internal static class TablesDb2
 {
     private static readonly ConcurrentDictionary<(string, string), Dictionary<string, string>> Catalogue = new();
 
-    // Colonnes dans l'ordre, avec leur type SQL (« CHAR(3) », « NUMERIC(5, 0) »)
+    // Colonnes dans l'ordre, avec leur type SQL (« CHAR(3) », « NUMERIC(5, 0) »). strict : tables du détail (recopiées ou
+    // insérées colonne par colonne) ; sinon (en-tête AB001, dont toutes les colonnes ont une valeur par défaut) types seulement,
+    // pour typer les valeurs passées en paramètre
     public static async Task<Dictionary<string, string>> ColonnesAsync(OdbcConnection cnx, OdbcTransaction tx, string b, string table,
-        CancellationToken ct)
+        CancellationToken ct, bool strict = true)
     {
         var bibliotheque = b.Trim().ToUpperInvariant();
         if (Catalogue.TryGetValue((bibliotheque, table), out var connues)) return connues;
@@ -29,9 +31,10 @@ internal static class TablesDb2
             while (await rd.ReadAsync(ct))
             {
                 var type = rd.Texte(1);
-                if (type is not ("CHAR" or "NUMERIC" or "DECIMAL") || rd.Texte(4) == "YES" || rd.Texte(5) is not ("N" or "Y"))
+                if (strict && (type is not ("CHAR" or "NUMERIC" or "DECIMAL") || rd.Texte(4) == "YES" || rd.Texte(5) is not ("N" or "Y")))
                     throw new InvalidOperationException($"{bibliotheque}.{table}.{rd.Texte(0)} : colonne {type} non prévue par la recopie du détail.");
-                colonnes[rd.Texte(0)] = type == "CHAR" ? $"CHAR({rd.Entier(2)})" : $"{type}({rd.Entier(2)}, {rd.Entier(3)})";
+                colonnes[rd.Texte(0)] = type is "NUMERIC" or "DECIMAL" ? $"{type}({rd.Entier(2)}, {rd.Entier(3)})"
+                    : type is "CHAR" or "VARCHAR" ? $"{type}({rd.Entier(2)})" : type;
             }
         if (colonnes.Count == 0) throw new InvalidOperationException($"Table {bibliotheque}.{table} introuvable.");
         Catalogue[(bibliotheque, table)] = colonnes;

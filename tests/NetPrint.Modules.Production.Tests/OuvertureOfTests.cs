@@ -7,8 +7,8 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Tests;
 
 // Lot P2b : ouverture d'un OF demandé (AB001T) avec le détail technique du devis
-// Même demande d'essai que OuvertureDepuisFicheTests : jamais en parallèle (verrou de la demande)
-[Collection("Demande 67227/M")]
+// Tests d'écriture : jamais en parallèle (BaseDeTest.EcrituresNp11f)
+[Collection(BaseDeTest.EcrituresNp11f)]
 public sealed class OuvertureOfTests
 {
     [Theory]

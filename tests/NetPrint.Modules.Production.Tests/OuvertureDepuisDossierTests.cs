@@ -7,6 +7,7 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Tests;
 
 // Lot P2c : ouverture d'un OF demandé depuis le dossier précédent, recalcul des éléments (SPRECE)
+[Collection(BaseDeTest.EcrituresNp11f)]
 public sealed class OuvertureDepuisDossierTests
 {
     private static RecalculElements.Element Element(decimal qteElement = 0, decimal poses = 4, decimal gache = 0, string unite = "UN", string fb = "F",

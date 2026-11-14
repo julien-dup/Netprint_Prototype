@@ -28,7 +28,9 @@ public static class ProductionModule
         services.AddScoped<SaisieEnteteDossierDb2>();
         services.AddScoped<ISaisieEnteteDossier, SaisieEnteteDossierService>();    // DOS500 option 02 (lot P2a)
         services.AddScoped<OuvertureOfDb2>();
-        services.AddScoped<IOuvertureOf, OuvertureOfService>();                    // DOS500 origine L, source devis (lot P2b)
+        services.AddScoped<IOuvertureOf, OuvertureOfService>();                    // DOS500 origine L (lots P2b, P2c)
+        services.AddScoped<CopieDossierDb2>();
+        services.AddScoped<ICopieDossier, CopieDossierService>();                  // DOS500 options 03 et RN (lot P2d)
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
         services.AddScoped<IDossiersFabrication, DossiersFabricationService>();     // OF d'une commande (liens croisés)
         services.AddScoped<IRechercheModule, RechercheProduction>();                 // recherche unique : n° de dossier

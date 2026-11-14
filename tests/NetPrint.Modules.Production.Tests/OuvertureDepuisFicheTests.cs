@@ -7,7 +7,7 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Production.Tests;
 
 // Lot P2c : ouverture d'un OF demandé depuis la fiche produit (DOS500 SPValMod)
-[Collection("Demande 67227/M")]
+[Collection(BaseDeTest.EcrituresNp11f)]
 public sealed class OuvertureDepuisFicheTests
 {
     [Fact]
