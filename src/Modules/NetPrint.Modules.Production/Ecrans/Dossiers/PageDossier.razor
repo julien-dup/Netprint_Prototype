@@ -25,6 +25,12 @@
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.ElementsDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧩 Modifier les éléments</button>
         <button title="@(fe.Entete.Solde ? "Dossier soldé : le texte libre en lecture seule" : "Texte libre du dossier (DOS596)")"
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.TexteLibreDossier(fe.Entete.Numero, fe.Entete.Cle))'>📝 Texte libre</button>
+        @if (fe.Entete.Type == TypeDossier.CommandeSimple)
+        {
+            @* ARC100 : fabrications simples seulement ; affiché même sans le chapitre « Saisie ARC » dans DOS005 (absent de NP11F) *@
+            <button title="@(fe.Entete.Solde ? "Dossier soldé : l'ARC en lecture seule" : "Accusé de réception de commande : texte, prix, édition, envoi (ARC100)")"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.ArcDossier(fe.Entete.Numero, fe.Entete.Cle))'>📨 ARC</button>
+        }
         <button title="@(fe.Entete.Solde ? "Dossier soldé : les données de fabrication en lecture seule" : "Emballage, foliotage, variables de fabrication (DOS570)")"
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.DonneesFabricationDossier(fe.Entete.Numero, fe.Entete.Cle))'>📦 Données de fabrication</button>
         <button title="@(fe.Entete.Solde ? "Dossier soldé : les matières en lecture seule" : "Matières du dossier (DOS530)")"

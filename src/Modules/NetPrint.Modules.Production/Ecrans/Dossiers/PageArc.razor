@@ -1,0 +1,344 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/arc"
+@* =====================================================================
+   ARC d'un dossier de fabrication simple (ARC100, lot P8a) : texte de 74 colonnes généré depuis les canevas (chapitres 1 à 5)
+   tant que l'ARC n'est pas enregistré, sinon texte enregistré ; retouche ligne par ligne (gras, insérer, supprimer), F13
+   « Régénérer », F10 « Régénérer l'adresse », F14 « Confirmer les prix » (AB001 mis à jour aussitôt, chapitre 4 régénéré),
+   reprise du corps de l'ARC du dossier précédent (R3). Enregistrer : ARC100F + ARC105F. Aperçu PDF et envoi par e-mail du
+   texte enregistré.
+   ===================================================================== *@
+@inject IArcDossier Arc
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>ARC du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { CommandeSimple: true })
+    {
+        @if (lu.Modifiable)
+        {
+            <span class="separateur-vertical"></span>
+            <button disabled="@(lignes.Count >= Maximum || occupe)" @onclick="() => Inserer(lignes.Count)">➕ Ajouter une ligne</button>
+            <button disabled="@occupe" title="Remplacer tout le texte par celui des canevas (F13)" @onclick="RegenererAsync">↺ Régénérer</button>
+            <button disabled="@occupe" title="Régénérer seulement le chapitre 1 : référence, interlocuteur, adresse (F10)" @onclick="RegenererAdresseAsync">↺ Régénérer l'adresse</button>
+            <button disabled="@occupe" title="Confirmer la quantité, l'unité et les prix du dossier, puis régénérer le chapitre des prix (F14)"
+                    @onclick="OuvrirPrix">💶 Confirmer les prix</button>
+        }
+        @if (lu.PeutEditer)
+        {
+            <span class="separateur-vertical"></span>
+            @if (lu.Existe && !Modifie)
+            {
+                <a class="bouton" href="@UrlsProduction.EditionArcDossier(Numero, Cle, apercu: true)" target="_blank" rel="noopener"
+                   title="PDF de l'ARC enregistré, avec le filigrane « APERÇU »">📄 Aperçu PDF</a>
+                <a class="bouton" href="@UrlsProduction.EditionArcDossier(Numero, Cle)" target="_blank" rel="noopener" title="PDF de l'ARC enregistré">🖨 Éditer</a>
+            }
+            else
+            {
+                <button type="button" disabled title="Enregistrez l'ARC pour l'éditer">📄 Aperçu PDF</button>
+            }
+        }
+        @if (lu.Modifiable)
+        {
+            <span class="espace"></span>
+            <button class="bouton-principal" disabled="@occupe" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+        }
+    }
+</fieldset>
+
+<div class="contenu contenu-detail texte-libre-dossier arc-dossier">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else if (!lu.CommandeSimple)
+    {
+        <div class="carte carte-message"><p>L'ARC ne concerne que les fabrications simples : le dossier @Numero/@Cle est un OF.</p></div>
+    }
+    else
+    {
+        <h2>ARC du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @lignes.Count ligne(s) de @Largeur caractères au plus
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+        </p>
+
+        @if (!lu.Existe)
+        {
+            <p class="info arc-genere">
+                L'ARC n'est pas encore enregistré : texte généré depuis les canevas (chapitres 1 à 5).
+                Rien n'est enregistré tant que vous n'enregistrez pas.
+                @if (lu.Precedent is { } p && lu.Modifiable)
+                {
+                    <button type="button" disabled="@occupe" @onclick="ReprendrePrecedentAsync">Reprendre le corps de l'ARC du dossier précédent @p.Dossier</button>
+                }
+            </p>
+        }
+        @if (lu.ErreurGeneration is { } erreurGeneration)
+        {
+            <p class="message-erreur">Génération du texte impossible : @erreurGeneration</p>
+        }
+
+        @if (prix is not null && lu.Modifiable)
+        {
+            <fieldset class="carte confirmation-prix" disabled="@occupe">
+                <legend>Confirmation des prix (en @lu.Monnaie)</legend>
+                <p class="discret">La quantité, l'unité et les prix du dossier sont mis à jour dès la validation ; le chapitre des prix est régénéré dans le texte.</p>
+                <div class="ligne-champs">
+                    <label class="champ"><span>Quantité commandée</span><input type="number" class="num8" min="1" @bind="prix.Quantite" /></label>
+                    <label class="champ"><span>Unité</span><input maxlength="2" class="court" @bind="prix.Unite" /></label>
+                    <label class="champ"><span>Prix unitaire</span><input type="number" step="0.01" class="num8" @bind="prix.PrixUnitaire" /></label>
+                    <label class="champ"><span>Prix de l'unité suivante</span><input type="number" step="0.01" class="num8" @bind="prix.PrixSuivant" /></label>
+                </div>
+                <div class="ligne-champs">
+                    <button class="bouton-principal" @onclick="ConfirmerPrixAsync">Valider les prix</button>
+                    <button @onclick="() => prix = null">Annuler</button>
+                </div>
+            </fieldset>
+        }
+
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
+            <table class="grille grille-texte-libre grille-arc">
+                <tbody>
+                    @for (var i = 0; i < lignes.Count; i++)
+                    {
+                        var index = i;
+                        var l = lignes[index];
+                        <tr class="@(l.Gras ? "gras" : "")">
+                            <td class="nombre discret">@(index + 1)</td>
+                            <td class="discret" title="Chapitre du canevas">@l.Chapitre</td>
+                            <td><input maxlength="@Largeur" title="Ligne @(index + 1)" value="@l.Texte"
+                                       @onchange="e => lignes[index] = lignes[index] with { Texte = e.Value?.ToString() ?? string.Empty }" /></td>
+                            @if (lu.Modifiable)
+                            {
+                                <td class="actions-ligne">
+                                    <button type="button" class="bouton-icone" title="@(l.Gras ? "Enlever le gras" : "Mettre en gras")" aria-pressed="@(l.Gras ? "true" : "false")"
+                                            @onclick="() => lignes[index] = lignes[index] with { Gras = !lignes[index].Gras }"><strong>G</strong></button>
+                                    <button type="button" class="bouton-icone" title="Insérer une ligne au-dessus" disabled="@(lignes.Count >= Maximum)"
+                                            @onclick="() => Inserer(index)">↥</button>
+                                    <button type="button" class="bouton-icone" title="Supprimer la ligne" @onclick="() => lignes.RemoveAt(index)">✕</button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </fieldset>
+        @if (lignes.Count == 0) { <p class="discret">Aucun texte : pas de canevas d'ARC pour ce dossier.</p> }
+
+        <fieldset class="carte envoi-arc" disabled="@occupe">
+            <legend>Envoi par e-mail</legend>
+            <datalist id="contacts-arc">
+                @foreach (var c in lu.Contacts) { <option value="@c.Email">@c.Nom</option> }
+            </datalist>
+            <div class="ligne-champs">
+                <label class="champ large"><span>Destinataire</span><input maxlength="50" list="contacts-arc" @bind="envoi.Destinataire" /></label>
+                <label class="champ large"><span>Copie (adresses séparées par « ; »)</span><input list="contacts-arc" @bind="envoi.Copie" /></label>
+            </div>
+            <div class="ligne-champs">
+                <label class="champ large"><span>Expéditeur</span><input maxlength="50" @bind="envoi.Expediteur" /></label>
+                <label class="champ case"><input type="checkbox" @bind="envoi.CopieRepresentant" disabled="@(lu.EmailRepresentant.Trim() == "")" />
+                    <span>Copie au représentant @(lu.EmailRepresentant.Trim() == "" ? "(sans adresse)" : $"({lu.EmailRepresentant.Trim()})")</span></label>
+            </div>
+            <label class="champ large"><span>Objet</span><input maxlength="100" @bind="envoi.Objet" /></label>
+            <p class="discret">
+                Le destinataire, l'expéditeur et l'objet sont enregistrés avec l'ARC. Le message joint le PDF du texte enregistré.
+                @if (!lu.EnvoiDisponible) { <span> Envoi direct indisponible : @lu.RaisonEnvoi</span> }
+                else if (lu.Redirection is { } r) { <span> Test : le message part vers @r.</span> }
+            </p>
+            @if (lu.PeutEditer)
+            {
+                <button disabled="@(!lu.Existe || Modifie || !lu.EnvoiDisponible)" title="@(Modifie || !lu.Existe ? "Enregistrez l'ARC avant de l'envoyer" : "Envoyer le PDF de l'ARC")"
+                        @onclick="EnvoyerAsync">✉ Envoyer par e-mail</button>
+            }
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private const int Largeur = 74;
+    private const int Maximum = ArcDossierTexte.MaximumLignes;
+    private ArcDossierLu? lu;
+    private List<LigneArc> lignes = [];
+    private string empreinteAffichee = "";                // texte à l'ouverture (enregistré ou généré) : référence du retour
+    private string empreintePrix = "";
+    private PrixSaisi? prix;
+    private EnvoiSaisi envoi = new();
+    private bool lectureImpossible;
+    private bool chargement = true, occupe;
+
+    private sealed class PrixSaisi
+    {
+        public int? Quantite { get; set; }
+        public string Unite { get; set; } = "";
+        public decimal? PrixUnitaire { get; set; }
+        public decimal? PrixSuivant { get; set; }
+    }
+
+    private sealed class EnvoiSaisi
+    {
+        public string Destinataire { get; set; } = "";
+        public string Copie { get; set; } = "";
+        public string Expediteur { get; set; } = "";
+        public string Objet { get; set; } = "";
+        public bool CopieRepresentant { get; set; }
+        public EnvoiArc VersEnvoi() => new(Destinataire, Copie, Expediteur, Objet, CopieRepresentant);
+    }
+
+    private bool Modifie => Empreinte(lignes) != empreinteAffichee;
+
+    private static string Empreinte(IReadOnlyList<LigneArc> l) => ArcDossierTexte.Empreinte(true, ArcDossierTexte.Normaliser(l));
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Arc.LireAsync(Numero, Cle);
+            lignes = [.. lu?.Lignes ?? []];
+            empreinteAffichee = Empreinte(lignes);
+            empreintePrix = lu?.EmpreintePrix ?? "";
+            prix = null;
+            if (lu is not null)
+                envoi = new EnvoiSaisi
+                {
+                    Destinataire = lu.Envoi.Destinataire, Copie = lu.Envoi.Copie, Expediteur = lu.Envoi.Expediteur, Objet = lu.Envoi.Objet,
+                    CopieRepresentant = lu.Envoi.CopieRepresentant && lu.EmailRepresentant.Trim() != "",
+                };
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture de l'ARC impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    // Une ligne insérée prend le chapitre de la ligne qu'elle précède (sinon de la dernière)
+    private void Inserer(int index)
+    {
+        var chapitre = index < lignes.Count ? lignes[index].Chapitre : lignes.Count > 0 ? lignes[^1].Chapitre : "5";
+        lignes.Insert(index, new LigneArc("", false, chapitre));
+    }
+
+    // F13 : tout le texte régénéré (confirmation s'il change un texte non vide : anomalie 8)
+    private async Task RegenererAsync()
+    {
+        if (await GenererAsync(null) is not { } nouvelles) return;
+        if (nouvelles.Count == 0) { Notifications.Info("Pas de canevas d'ARC pour ce dossier : le texte n'est pas modifié."); return; }
+        if (nouvelles.Count > Maximum) { Notifications.Erreur($"L'ARC a au plus {Maximum} lignes : le texte généré en a {nouvelles.Count}."); return; }
+        if (lignes.Any(l => l.Texte.Trim() != "") && Empreinte(nouvelles) != Empreinte(lignes)
+            && !await Dialogues.ConfirmerAsync("Régénérer remplace tout le texte de l'ARC par celui des canevas : vos retouches seront perdues. Continuer ?",
+                "ARC du dossier", "Régénérer"))
+            return;
+        lignes = [.. nouvelles];
+        Notifications.Info("Texte régénéré depuis les canevas : enregistrez pour le garder.");
+    }
+
+    // F10 : chapitre 1 seulement, les autres lignes gardées à leur suite
+    private async Task RegenererAdresseAsync()
+    {
+        if (await GenererAsync("1") is not { } nouvelles) return;
+        var actuelles = lignes.Where(l => l.Chapitre == "1").ToList();
+        if (actuelles.Any(l => l.Texte.Trim() != "") && Empreinte(actuelles) != Empreinte(nouvelles)
+            && !await Dialogues.ConfirmerAsync("Régénérer l'adresse remplace les lignes du chapitre 1 : leurs retouches seront perdues. Continuer ?",
+                "ARC du dossier", "Régénérer"))
+            return;
+        lignes = ArcDossierTexte.RemplacerChapitre(lignes, "1", nouvelles);
+        Notifications.Info(nouvelles.Count == 0 ? "Pas de canevas du chapitre 1 : ses lignes sont retirées." : "Chapitre 1 régénéré : enregistrez pour le garder.");
+    }
+
+    private async Task<IReadOnlyList<LigneArc>?> GenererAsync(string? chapitre)
+    {
+        occupe = true;
+        try { return await Arc.GenererAsync(Numero, Cle, chapitre); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "ARC du dossier"); return null; }
+        catch (Exception ex) { Notifications.Erreur($"Génération impossible : {ex.Message}"); return null; }
+        finally { occupe = false; }
+    }
+
+    // R3 : corps (chapitre 3) de l'ARC du dossier précédent à la place du corps généré
+    private async Task ReprendrePrecedentAsync()
+    {
+        if (lu?.Precedent is not { } p) return;
+        var corps = lignes.Where(l => l.Chapitre == "3").ToList();
+        if (corps.Any(l => l.Texte.Trim() != "")
+            && !await Dialogues.ConfirmerAsync($"Le corps de l'ARC du dossier {p.Dossier} remplace le chapitre 3 actuel. Continuer ?", "ARC du dossier", "Remplacer"))
+            return;
+        lignes = ArcDossierTexte.RemplacerChapitre(lignes, "3", p.Lignes);
+        Notifications.Info($"Corps de l'ARC du dossier {p.Dossier} repris : enregistrez pour le garder.");
+    }
+
+    private void OuvrirPrix()
+    {
+        if (lu is null) return;
+        prix = new PrixSaisi { Quantite = lu.Prix.Quantite, Unite = lu.Prix.Unite, PrixUnitaire = lu.Prix.PrixUnitaire, PrixSuivant = lu.Prix.PrixSuivant };
+    }
+
+    // F14 : AB001 mis à jour, puis le chapitre 4 du texte remplacé par celui régénéré avec les nouveaux prix
+    private async Task ConfirmerPrixAsync()
+    {
+        if (prix is null || lu is null) return;
+        occupe = true;
+        try
+        {
+            var r = await Arc.ConfirmerPrixAsync(Numero, Cle, new PrixArc(prix.Quantite ?? 0, prix.Unite ?? "", prix.PrixUnitaire ?? 0, prix.PrixSuivant ?? 0),
+                empreintePrix);
+            empreintePrix = r.EmpreintePrix;
+            lu = lu with { Prix = r.Prix, EmpreintePrix = r.EmpreintePrix };
+            lignes = ArcDossierTexte.RemplacerChapitre(lignes, "4", r.Chapitre4);
+            prix = null;
+            Notifications.Succes("Prix du dossier mis à jour, chapitre des prix régénéré : enregistrez l'ARC pour garder le texte.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Confirmation des prix"); }
+        catch (Exception ex) { Notifications.Erreur($"Confirmation des prix impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        occupe = true;
+        try
+        {
+            await Arc.EnregistrerAsync(Numero, Cle, lignes, envoi.VersEnvoi(), lu.Empreinte);
+            Notifications.Succes("ARC enregistré.");
+            await ChargerAsync();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "ARC du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task EnvoyerAsync()
+    {
+        if (lu is null) return;
+        occupe = true;
+        try
+        {
+            await Arc.EnvoyerAsync(Numero, Cle, envoi.VersEnvoi());
+            Notifications.Succes(lu.Redirection is { } r ? $"ARC envoyé (test : vers {r})." : "ARC envoyé.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Envoi de l'ARC"); }
+        catch (Exception ex) { Notifications.Erreur($"Envoi impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && Modifie
+            && !await Dialogues.ConfirmerAsync("Vos modifications de l'ARC ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+}

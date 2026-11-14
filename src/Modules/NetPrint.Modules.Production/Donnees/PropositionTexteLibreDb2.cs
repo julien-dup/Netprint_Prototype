@@ -8,7 +8,8 @@ namespace NetPrint.Modules.Production.Donnees;
 
 // Données de la proposition de texte libre (DOS596 SPCRE, lot P4f), en lecture seule : texte du devis D50004 ; si celui-ci est
 // blanc, le dossier et ses tables liées (AA0009, AE0003, AA0007, AB0011, AA0003, PRT051F, AA00081 / AA00083, B000F, AI00F,
-// EXP020, AB0020), les éléments (AB003, AB0031, AE0004, C800F, OFR020F) et les canevas du chapitre 9 (ARC010F / ARC015F, Noyau)
+// EXP020, AB0020), les éléments (AB003, AB0031, AE0004, C800F, OFR020F) et les canevas du chapitre 9 (ARC010F / ARC015F, Noyau).
+// L'en-tête, les compléments, les tables et les éléments servent aussi à l'ARC du dossier (ArcDossierDb2, lot P8a).
 internal sealed class PropositionTexteLibreDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
@@ -24,10 +25,37 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
     internal static async Task<DonneesProposition?> LireAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, int? representant,
         CancellationToken ct)
     {
+        if (await EnteteAsync(cnx, b, societe, numero, cle, representant, ct) is not { } entete) return null;
+        var (d, compteGeneralFacture, hypothese) = entete;
+        var (devis, version) = (d.Devis, d.Version);
+
+        // Texte libre du devis (coût « C », devis / version / hypothèse du dossier), blancs de tête gardés (mise en page)
+        var texteDevis = new List<LigneTexte>();
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT F14TXT, F14DB FROM {b}.D50004 WHERE RSOC = ? AND RCOUT = 'C' AND RDEV = ? AND RVERS = ? AND RHYPO = ? ORDER BY F14LIG
+            """, ct, societe, devis, version, hypothese))
+            while (await rd.ReadAsync(ct)) texteDevis.Add(new LigneTexte(Convert.ToString(rd.GetValue(0))?.TrimEnd() ?? "", rd.Texte(1) == "O"));
+        if (PropositionTexteLibre.TexteDevisUtilisable(texteDevis)) return new DonneesProposition(texteDevis, d, [], [], []);
+
+        d = await ComplementsAsync(cnx, b, societe, numero, cle, d.CompteGeneral, compteGeneralFacture, d, ct);
+        var tables = await TablesAsync(cnx, b, societe, ct);
+        var elements = await ElementsAsync(cnx, b, societe, numero, cle, d.TypeProduit, tables, ct);
+
+        var entetes = new List<EnteteCanevas>();
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT RTYPD, RCAT, RSCAT, ARTYPE FROM {b}.ARC010F WHERE RSOC = ? AND RCHAP = ? AND ARLANG = ' '
+            """, ct, societe, PropositionTexteLibre.Chapitre))
+            while (await rd.ReadAsync(ct)) entetes.Add(new EnteteCanevas(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3)));
+        var lignes = await CanevasTexteDb2.LireAsync(cnx, null, b, societe, [PropositionTexteLibre.Chapitre], "", ct);
+        return new DonneesProposition(texteDevis, d, elements, entetes, lignes);
+    }
+
+    // En-tête du dossier (AB001) et ses libellés directs (catégorie, sous-catégorie, monnaie de la société, texte technique) ;
+    // null si le dossier n'existe pas ou n'est pas accessible. Partagé avec l'ARC du dossier (ArcDossierDb2, lot P8a).
+    internal static async Task<(DossierTexte Dossier, int CompteGeneralFacture, int Hypothese)?> EnteteAsync(OdbcConnection cnx, string b,
+        int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
-        DossierTexte d;
-        int compteGeneral, compteGeneralFacture;
-        int devis, version, hypothese;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT a.RGEN, a.RCLI, a.CGENF, a.CCLIF, a.CCAT, a.CCSCAT, a.CCDEV, a.CCVERS, a.CCHYP, a.CCMON, a.CCNINT,
                    a.CCDATA, a.CCDATM, a.CCDATJ, a.CCDENA, a.CCDENM, a.CCDENJ, a.CCBATA, a.CCBATM, a.CCBATJ,
@@ -36,7 +64,8 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                    a.CCCAGL, a.CCCADL, a.CCCAGD, a.CCCADD, a.CCEMBP, a.CCREP, a.CCRFIM, a.CCREFC, a.CCMODL, a.CCINDC,
                    a.CCECAL, a.CCPORT, a.CCNBLV, a.CCNBFR, a.CCFACT, a.CCUNIT, a.CCPXVE, a.CCPAVE, a.CCPXQS, a.CCPAQS, a.CCQTEC,
                    t.TLIB1, t.TTYPDT, s.TLIB1, s.TLIB2, so.SMON,
-                   x.CCTXT1, x.CCTXT2, x.CCTXT3, x.CCTXT4, x.CCTXT5, x.CCTXT6
+                   x.CCTXT1, x.CCTXT2, x.CCTXT3, x.CCTXT4, x.CCTXT5, x.CCTXT6,
+                   a.CCTYPC, a.CCTAGS, a.CCOPT5, a.CCLRFA, a.CCHAFA, a.CC3CFF, a.CCNORM, a.CCENSE, a.CCNAEA, a.CCDOSP, a.CCCLEP
             FROM {b}.AB001 a
             LEFT OUTER JOIN {b}.AA0009 t ON t.RSOC = a.RSOC AND t.RCAT = a.CCAT
             LEFT OUTER JOIN {b}.AE0003 s ON s.RSOC = a.RSOC AND s.RCAT = a.CCAT AND s.RSCAT = a.CCSCAT
@@ -46,13 +75,10 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
             """, ct, acces))
         {
             if (!await rd.ReadAsync(ct)) return null;
-            compteGeneral = rd.Entier(0);
-            compteGeneralFacture = rd.Entier(2);
-            (devis, version, hypothese) = (rd.Entier(6), rd.Entier(7), rd.Entier(8));
-            d = new DossierTexte
+            var d = new DossierTexte
             {
-                Numero = numero, Cle = cle, CompteClient = rd.Entier(1), CompteClientFacture = rd.Entier(3),
-                Categorie = rd.Texte(4), SousCategorie = rd.Texte(5), Devis = devis, Version = version,
+                Numero = numero, Cle = cle, CompteGeneral = rd.Entier(0), CompteClient = rd.Entier(1), CompteClientFacture = rd.Entier(3),
+                Categorie = rd.Texte(4), SousCategorie = rd.Texte(5), Devis = rd.Entier(6), Version = rd.Entier(7),
                 MonnaieCommande = rd.Texte(9), Interlocuteur = rd.Texte(10),
                 DateDossier = BaseDb2.Date(rd.Entier(11), rd.Entier(12), rd.Entier(13)),
                 DateCommandeClient = BaseDb2.Date(rd.Entier(14), rd.Entier(15), rd.Entier(16)),
@@ -71,39 +97,24 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                 LibelleCategorie = rd.Texte(56), TypeProduit = rd.Texte(57), LibelleSousCategorie1 = rd.Texte(58), LibelleSousCategorie2 = rd.Texte(59),
                 MonnaieSociete = rd.Texte(60),
                 TexteTechnique = [.. Enumerable.Range(61, 6).Select(i => rd.Texte(i))],
+                TypeDossier = rd.Texte(67), Solde = rd.Texte(68) != "", Cartons = rd.Texte(69) == "O", LargeurAPlat = rd.Nombre(70),
+                HauteurAPlat = rd.Nombre(71), TroisiemeCote = rd.Nombre(72), Norme = rd.Texte(73), Enseigne = rd.Texte(74),
+                AdresseArc = rd.Entier(75), DossierPrecedent = rd.Entier(76), ClePrecedente = rd.Texte(77),
             };
+            return (d, rd.Entier(2), rd.Entier(8));
         }
-
-        // Texte libre du devis (coût « C », devis / version / hypothèse du dossier), blancs de tête gardés (mise en page)
-        var texteDevis = new List<LigneTexte>();
-        await using (var rd = await Db2Production.Lire(cnx, null, $"""
-            SELECT F14TXT, F14DB FROM {b}.D50004 WHERE RSOC = ? AND RCOUT = 'C' AND RDEV = ? AND RVERS = ? AND RHYPO = ? ORDER BY F14LIG
-            """, ct, societe, devis, version, hypothese))
-            while (await rd.ReadAsync(ct)) texteDevis.Add(new LigneTexte(Convert.ToString(rd.GetValue(0))?.TrimEnd() ?? "", rd.Texte(1) == "O"));
-        if (PropositionTexteLibre.TexteDevisUtilisable(texteDevis)) return new DonneesProposition(texteDevis, d, [], [], []);
-
-        d = await ComplementsAsync(cnx, b, societe, numero, cle, compteGeneral, compteGeneralFacture, d, ct);
-        var tables = await TablesAsync(cnx, b, societe, ct);
-        var elements = await ElementsAsync(cnx, b, societe, numero, cle, d.TypeProduit, tables, ct);
-
-        var entetes = new List<EnteteCanevas>();
-        await using (var rd = await Db2Production.Lire(cnx, null, $"""
-            SELECT RTYPD, RCAT, RSCAT, ARTYPE FROM {b}.ARC010F WHERE RSOC = ? AND RCHAP = ? AND ARLANG = ' '
-            """, ct, societe, PropositionTexteLibre.Chapitre))
-            while (await rd.ReadAsync(ct)) entetes.Add(new EnteteCanevas(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3)));
-        var lignes = await CanevasTexteDb2.LireAsync(cnx, null, b, societe, [PropositionTexteLibre.Chapitre], "", ct);
-        return new DonneesProposition(texteDevis, d, elements, entetes, lignes);
     }
 
     // Client, client facturé, contact, représentant, fabricant, profil, unité, première adresse de livraison, article à fabriquer
-    private static async Task<DossierTexte> ComplementsAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, int compteGeneral,
+    internal static async Task<DossierTexte> ComplementsAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, int compteGeneral,
         int compteGeneralFacture, DossierTexte d, CancellationToken ct)
     {
         // Client donneur d'ordre (AA0003) ; libellés du pays (PY) et du mode de règlement du client (RG)
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT c.CFJ, c.CNOM, c.CRUE1, c.CRUE2, c.CPOSTA, c.CVILLE, c.CTELEP, c.CTELEC, c.CNBJOU, c.CJOULE, c.CARRET,
                    COALESCE((SELECT MIN(p.TLIB1) FROM {b}.AA00081 p WHERE p.RSOC = c.RSOC AND p.RTABLE = 'PY' AND p.RARG = c.CPAYS), ''),
-                   COALESCE((SELECT MIN(g.TLIB1) FROM {b}.AA00081 g WHERE g.RSOC = c.RSOC AND g.RTABLE = 'RG' AND g.RARG = c.CMODE), '')
+                   COALESCE((SELECT MIN(g.TLIB1) FROM {b}.AA00081 g WHERE g.RSOC = c.RSOC AND g.RTABLE = 'RG' AND g.RARG = c.CMODE), ''),
+                   c.CDOP10, c.CEMAIL, c.CREFFO
             FROM {b}.AA0003 c WHERE c.RSOC = ? AND c.RGEN = ? AND c.RCLI = ?
             """, ct, societe, compteGeneral, d.CompteClient))
             if (await rd.ReadAsync(ct))
@@ -112,6 +123,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                     Client = new AdresseTexte(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5)),
                     Telephone = rd.Texte(6), Fax = rd.Texte(7), JoursEcheance = rd.Entier(8), JourLe = rd.Entier(9), Arrete = rd.Entier(10),
                     LibellePays = rd.Texte(11), LibelleModeReglement = rd.Texte(12),
+                    Langue = rd.Texte(13), EmailClient = rd.Texte(14), ReferenceFournisseurClient = rd.Texte(15),
                 };
 
         // Client facturé (CGENF / CCLIF)
@@ -132,7 +144,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
             {
                 await using var rd = await Db2Production.Lire(cnx, null, $"""
                     SELECT n.CNCIV, n.CNTELP, n.CNTELX,
-                           (SELECT MIN(t.TLIB1) FROM {b}.AA00081 t WHERE t.RSOC = n.RSOC AND t.RTABLE = 'CI' AND t.RARG = n.CNCIV)
+                           (SELECT MIN(t.TLIB1) FROM {b}.AA00081 t WHERE t.RSOC = n.RSOC AND t.RTABLE = 'CI' AND t.RARG = n.CNCIV), n.CNEMAI
                     FROM {b}.PRT051F n WHERE n.RSOC = ? AND n.RGEN = ? AND n.RCLI = ? AND n.RPROSP = 0 AND n.CNNOM = ?
                     ORDER BY n.CNLIG FETCH FIRST 1 ROW ONLY
                     """, ct, societe, compteGeneral, d.CompteClient, nom);
@@ -141,6 +153,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                 {
                     CodeCivilite = rd.Texte(0), LibelleCivilite = rd.IsDBNull(3) ? null : rd.Texte(3),
                     Telephone = rd.Texte(1) != "" ? rd.Texte(1) : d.Telephone, Fax = rd.Texte(2) != "" ? rd.Texte(2) : d.Fax,
+                    EmailInterlocuteur = rd.Texte(4),
                 };
                 break;
             }
@@ -178,7 +191,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
     }
 
     // Libellés des tables SP (sorte), KL (couleur du papier, libellé réduit), TO (sens), CQ (code couleur), CO (coloris)
-    private static async Task<Dictionary<(string Table, string Code), (string Libelle, string Reduit)>> TablesAsync(OdbcConnection cnx, string b,
+    internal static async Task<Dictionary<(string Table, string Code), (string Libelle, string Reduit)>> TablesAsync(OdbcConnection cnx, string b,
         int societe, CancellationToken ct)
     {
         var tables = new Dictionary<(string, string), (string, string)>();
@@ -191,7 +204,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
 
     // Éléments (AB003) dans l'ordre de leur n°, coloris (AB0031) du même n°, sous-sorte (AE0004), machine (C800F), libellés du code
     // couleur (OFR020F du type de produit, sinon « * »)
-    private static async Task<List<ElementTexte>> ElementsAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, string typeProduit,
+    internal static async Task<List<ElementTexte>> ElementsAsync(OdbcConnection cnx, string b, int societe, int numero, string cle, string typeProduit,
         Dictionary<(string Table, string Code), (string Libelle, string Reduit)> tables, CancellationToken ct)
     {
         string Libelle(string table, string code) => code != "" && tables.TryGetValue((table, code), out var l) ? l.Libelle : "";
@@ -203,7 +216,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                    e.F3LRFP, e.F3HAFP, e.F3LRFO, e.F3HAFO, e.F3SECP, e.F3POSE, e.F3IDEM, e.F3PAGE, e.F3CCR, e.F3CCV, e.F3DOUG,
                    COALESCE(ss.TLIB1, ''), COALESCE(ss.TLIB12, ''), COALESCE(m.RSLB6, ''),
                    COALESCE(o.OLCLB1, o2.OLCLB1, ''), COALESCE(o.OLCLB2, o2.OLCLB2, ''),
-                   c.F3LBR1, c.F3LBR2, c.F3LBV1, c.F3LBV2, {coloris}, {colorisVerso}
+                   c.F3LBR1, c.F3LBR2, c.F3LBV1, c.F3LBV2, {coloris}, {colorisVerso}, e.F3LRFA, e.F3HAFA
             FROM {b}.AB003 e
             LEFT OUTER JOIN {b}.AB0031 c ON c.RSOC = e.RSOC AND c.RDOSS = e.RDOSS AND c.F3DCLE = e.F3DCLE AND c.F3LIG = e.F3LIG
             LEFT OUTER JOIN {b}.AE0004 ss ON ss.RSOC = e.RSOC AND ss.RSORTE = e.F3SORT AND ss.RSSORT = e.F3SSOR
@@ -236,6 +249,7 @@ internal sealed class PropositionTexteLibreDb2(IConfiguration config)
                 LibelleCouleurPapier = couleurPapier != "" && tables.TryGetValue(("KL", couleurPapier), out var kl) ? kl.Reduit : "",
                 LibelleSens = Libelle("TO", rd.Texte(2)),
                 LibelleCodeCouleurRecto = Libelle("CQ", rd.Texte(19)), LibelleCodeCouleurVerso = Libelle("CQ", rd.Texte(20)),
+                LargeurAPlat = rd.Nombre(63), HauteurAPlat = rd.Nombre(64),
             });
         }
         return [.. elements.DistinctBy(e => e.Ligne)];                          // une jointure en double ne répète pas un élément

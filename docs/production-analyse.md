@@ -178,6 +178,7 @@ décision : suppression d'une réservation → l'élément redevient à réserve
 | **P7c** | Maquettes du dossier (DOSMAQ : ABMAQ), utilisé par un client | fait (14/11) : envoi, retour, relance, événements EEPR / RMAQ, marqueurs MAQ, sans limite de 5 maquettes |
 | **P7d** | Sous-traitances du dossier (DOS540 : AB006), jumelle des matières | fait (14/11) : fournisseur et opération codés ou non codés, quantité, textes, n° de ligne stables |
 | **P7e** | Fiche de composition (AFC010), depuis l'outillage quand il est porté par la fiche (PUBOX = 1) | fait (14/11) : client, statut, recto seul, noms de CTP, fiche de référence, découpe, désignation, observations ; proposée depuis l'article |
+| **P8a** | ARC d'un dossier de fabrication simple (ARC100 : ARC100F, ARC105F), type 1 seulement (David, 14/11) | fait (15/11) : texte généré depuis les canevas (chapitres 1 à 5, variables du texte libre et d'ARC100) ou rechargé, retouche, régénération (tout / adresse), reprise du dossier précédent, confirmation des prix (AB001, chapitre 4 régénéré), enregistrement en une transaction, PDF et envoi par e-mail |
 | (à reprendre, cf. remarque du 14/11) | ~~Réservation d'emballage de DOSREP~~ (faite au lot P6f), commande du papier d'un dossier (STO140, à faire avec un module Achats), fenêtre de réservation de DOS520 faite (lot P3e : proposition d'ouvrir les réservations, sauf PSOPT3 = O), lots en réservation, purge PET | — |
 
 ### Lot P4 : petits chapitres, découpage retenu (14/11, d'après les données réelles)
