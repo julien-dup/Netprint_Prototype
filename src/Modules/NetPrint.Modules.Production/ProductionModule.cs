@@ -60,6 +60,8 @@ public static class ProductionModule
         services.AddScoped<MaquettesDossierDb2>();
         services.AddScoped<SousTraitancesDossierDb2>();
         services.AddScoped<FicheCompositionDb2>();
+        services.AddScoped<CreationDossierViergeDb2>();
+        services.AddScoped<ICreationDossierVierge, CreationDossierViergeService>(); // dossier sans source (DOS500 origine à blanc, lot P2f)
         services.AddScoped<IFicheComposition, FicheCompositionService>();         // fiche de composition (AFC010, lot P7e)
         services.AddScoped<ISousTraitancesDossier, SousTraitancesDossierService>(); // sous-traitances d'un dossier (DOS540, lot P7d)
         services.AddScoped<IMaquettesDossier, MaquettesDossierService>();         // maquettes d'un dossier (DOSMAQ, lot P7c)
