@@ -63,6 +63,9 @@ public static class UrlsProduction
     // Réservations de stock du dossier (ReservationsStocks, lot P6d)
     public static string ReservationsDossier(int numero, string cle) => Dossier(numero, cle) + "/reservations";
 
+    // Articles à fabriquer d'un OF (DOS591, lot P6b)
+    public static string ArticlesAFabriquer(int numero, string cle) => Dossier(numero, cle) + "/articles";
+
     // Demande d'OF à ouvrir (lot P2b)
     public static string OfAOuvrir(int numero) => $"production/ofs-a-ouvrir?numero={numero}";
 }

@@ -4,6 +4,7 @@ using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Production.Services;
 using NetPrint.Socle;
+using NetPrint.Noyau.Stock;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Production.Donnees;
@@ -350,11 +351,10 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
         return (principale == "" ? " " : principale, secondaire == "" ? " " : secondaire);
     }
 
-    // Quantité en commande des articles lancés (R45 + STOCK04) au dépôt principal : position existante recalculée (reste à fabriquer
-    // des OF ouverts, plus les commandes d'achat non soldées pour un stock de négoce / client N ou C) ; position créée pour un article
-    // géré en stock qui n'en a pas. Comme STOCK04, toutes les lignes d'OF ouverts comptent (soldées comprises).
-    // ÉCART : achats du même article et du même indice (STOCK04 lisait A1002L3 avec une clé décalée). Stock de matières ou de papier (M, P : STOCK04 ne relit que les achats) : quantité
-    // lancée ajoutée, comme DOS500 avant l'appel de STOCK04.
+    // Quantité en commande des articles lancés (R45 + STOCK04) au dépôt principal : article fabriqué → attendu recalculé par
+    // Noyau.Stock.AttenduStock (STOCK04 natif, lot P6b : lignes d'OF non soldées du logique AB0020L1, achats pour N / C, position
+    // créée si absente ; avant le 14/11, les lignes soldées étaient comptées à tort) ; matière ou papier (M, P : STOCK04 ne relit que
+    // les achats) : quantité lancée ajoutée, comme DOS500 avant l'appel de STOCK04.
     private static async Task StockEnCommandeAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
         CancellationToken ct)
     {
@@ -387,6 +387,13 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
             var genre = "";
             await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT TSPOUM FROM {b}.AG00F WHERE RSOC = ? AND TSTSTO = ?", ct, societe, a.Stock))
                 if (await rd.ReadAsync(ct)) genre = rd.Texte(0);
+            if (genre is not ("M" or "P"))
+            {
+                // Article fabriqué : attendu recalculé comme STOCK04 (Noyau.Stock.AttenduStock : lignes d'OF non soldées, achats pour N / C)
+                await AttenduStock.RecalculerAsync(cnx, tx, b, societe, new PositionStock(a.Stock, depot, a.Art, a.Ind), ct);
+                continue;
+            }
+            // Matière ou papier (STOCK04 ne relit que les achats) : quantité lancée ajoutée, comme DOS500 avant l'appel de STOCK04
             object?[] cleStock = [societe, a.Stock, depot, a.Art, a.Ind];
             const string filtreStock = "RSOC = ? AND PRTSTO = ? AND PRDEP = ? AND PRREF = ? AND PRIND = ?";
             bool existe;
@@ -402,20 +409,7 @@ internal sealed class OuvertureOfDb2(IConfiguration config)
                 await cmd.ExecuteNonQueryAsync(ct);
                 continue;
             }
-            string sql = genre is "M" or "P"
-                ? $"UPDATE {b}.AK00F SET PRQCDE = PRQCDE + ? WHERE {filtreStock}"
-                : $"""
-                    UPDATE {b}.AK00F SET PRQCDE =
-                        (SELECT COALESCE(SUM(CASE WHEN l.LAQTEC >= l.LAQTEF THEN l.LAQTEC - l.LAQTEF ELSE 0 END), 0) FROM {b}.AB0020 l
-                         WHERE l.RSOC = ? AND l.LAART = ? AND l.LAIND = ?
-                           AND EXISTS (SELECT 1 FROM {b}.AB001 d WHERE d.RSOC = l.RSOC AND d.RDOSS = l.RDOSS AND d.CCDCLE = l.LADCLE))
-                        {(genre is "N" or "C" ? $"+ (SELECT COALESCE(SUM(c.CDQCD2 - c.CDQLI2), 0) FROM {b}.A1002 c WHERE c.RSOC = ? AND c.CDTSTO = ? AND c.CDDEP = ? AND c.CDREF = ? AND c.CDIND = ? AND c.CDSOLD = ' ' AND c.CDQCD2 > c.CDQLI2)" : "")}
-                    WHERE {filtreStock}
-                    """;
-            object?[] valeurs = genre is "M" or "P" ? [a.Lance, .. cleStock]
-                : genre is "N" or "C" ? [societe, a.Art, a.Ind, societe, a.Stock, depot, a.Art, a.Ind, .. cleStock]
-                : [societe, a.Art, a.Ind, .. cleStock];
-            await using (var cmd = Db2Production.Commande(cnx, tx, sql, valeurs))
+            await using (var cmd = Db2Production.Commande(cnx, tx, $"UPDATE {b}.AK00F SET PRQCDE = PRQCDE + ? WHERE {filtreStock}", [a.Lance, .. cleStock]))
                 await cmd.ExecuteNonQueryAsync(ct);
         }
     }

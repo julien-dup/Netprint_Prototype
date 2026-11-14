@@ -32,6 +32,11 @@
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.TexteTechniqueDossier(fe.Entete.Numero, fe.Entete.Cle))'>🔧 Texte technique</button>
         <button title="Réservations de stock du papier et des matières du dossier (ReservationsStocks)"
                 @onclick='() => Navigation.NavigateTo(UrlsProduction.ReservationsDossier(fe.Entete.Numero, fe.Entete.Cle))'>🗃 Réservations de stock</button>
+        @if (fe.Entete.Type == TypeDossier.Of)
+        {
+            <button title="Articles fabriqués par l'OF et commandes servies (DOS591)"
+                    @onclick='() => Navigation.NavigateTo(UrlsProduction.ArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle))'>🏷 Articles à fabriquer</button>
+        }
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>

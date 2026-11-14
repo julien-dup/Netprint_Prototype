@@ -101,3 +101,9 @@
 .reservations-dossier tr.soldee, .reservations-dossier .reservation.soldee { opacity: 0.6; }
 .reservations-dossier td.negatif { color: var(--couleur-erreur, #c62828); font-weight: 600; }
 .saisie-reservation input[title='Observation'] { width: 24ch; }
+
+/* Articles à fabriquer (DOS591, lot P6b) */
+.grille-articles td { vertical-align: top; }
+.grille-articles .code-article { width: 15ch; }
+.grille-articles tr.soldee { opacity: 0.6; }
+.grille-articles tr.protegee { background: var(--fond-discret, #f5f5f5); }
