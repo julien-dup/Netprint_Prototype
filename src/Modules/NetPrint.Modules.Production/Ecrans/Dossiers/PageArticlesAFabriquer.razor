@@ -1,0 +1,218 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/articles"
+@* =====================================================================
+   Articles à fabriquer d'un OF (DOS591, lot P6b) : lien article ↔ OF ↔ commande, quantités, date de fin, dépôt de
+   destination ; solde, réactivation, suppression ; chargement des lignes d'une commande.
+   ===================================================================== *@
+@inject IArticlesAFabriquer Articles
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Articles à fabriquer du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button @onclick="Ajouter">➕ Ajouter un article</button>
+        <label class="champ-ligne">Charger la commande
+            <input type="number" class="num6" title="N° de la commande à charger" @bind="commande" />
+            <input class="code" maxlength="1" title="Clé de la commande" @bind="cleCommande" />
+        </label>
+        <button disabled="@(commande is not > 0)" @onclick="ChargerCommandeAsync">📥 Charger</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "OF introuvable ou non accessible (les articles à fabriquer ne concernent que les OF).")</p>
+    }
+    else
+    {
+        <h2>Articles à fabriquer de l'OF @Numero/@Cle <span class="discret">@lu.Designation · @lu.QuantiteDossier.ToString("N0") ex.</span></h2>
+        <p class="compteur">
+            @lignes.Count ligne(s)
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (lu.SousTraite) { <span> · Dossier sous-traité : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        @foreach (var e in erreurs.Where(x => x.Index == -1))
+        {
+            <p class="message-erreur">@e.Message</p>
+        }
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
+            <table class="grille grille-articles">
+                <thead>
+                    <tr><th class="nombre">N°</th><th>Article</th><th>BAG · désignation</th><th class="nombre">Lancée</th><th class="nombre">Affectée</th>
+                        <th>Commande</th><th class="nombre">Fabriquée</th><th>Fin de fab.</th><th>Dépôt dest.</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < lignes.Count; i++)
+                    {
+                        var index = i;
+                        var l = lignes[index];
+                        var figee = l.Soldee || l.Protegee;
+                        <tr class="@(l.Soldee ? "soldee" : "") @(l.Protegee ? "protegee" : "")">
+                            <td class="nombre discret">@(l.Ligne > 0 ? l.Ligne : "neuve")</td>
+                            <td class="@Classe(index, "Article")">
+                                <div class="ligne-champs">
+                                    <input class="code-article" maxlength="15" title="Article" disabled="@(figee || l.Fabriquee != 0)" @bind="l.Article" @bind:after="() => OublierBag(l)" />
+                                    <input class="code" maxlength="2" title="Indice" disabled="@(figee || l.Fabriquee != 0)" @bind="l.Indice" @bind:after="() => OublierBag(l)" />
+                                    @if (!figee && l.Fabriquee == 0) { <BoutonRecherche Liste="ListeChoix.Article" OnChoix="c => ChoisirArticle(l, c)" /> }
+                                </div>@Message(index, "Article")</td>
+                            <td>@if (l.Bag != PastilleBag.Aucune)
+                                {
+                                    var retourne = l.Bag == PastilleBag.Retourne;
+                                    var texte = retourne ? "BAG retourné" : "BAG en attente (pas de retour, ou à modifier)";
+                                    <span class="pastille-bag @(retourne ? "vert" : "rouge")" role="img" title="@texte" aria-label="@texte">B@(retourne ? "✓" : "!")</span>
+                                }
+                                @l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "")
+                                @if (l.Protegee) { <span class="etiquette" title="Affectation du stock restant d'une fabrication à une nouvelle commande">stock restant</span> }</td>
+                            <td class="nombre @Classe(index, "QuantiteLancee")">
+                                <input type="number" class="num8" title="Quantité lancée" disabled="@figee" @bind="l.QuantiteLancee" />@Message(index, "QuantiteLancee")</td>
+                            <td class="nombre @Classe(index, "QuantiteAffectee")">
+                                <input type="number" class="num8" title="Quantité affectée" disabled="@figee" @bind="l.QuantiteAffectee" />@Message(index, "QuantiteAffectee")</td>
+                            <td class="@Classe(index, "Commande")">
+                                <div class="ligne-champs">
+                                    <input type="number" class="num6" title="Commande" disabled="@figee" @bind="l.Commande" />
+                                    <input class="code" maxlength="1" title="Clé de la commande" disabled="@figee" @bind="l.CleCommande" />
+                                </div>@Message(index, "Commande")</td>
+                            <td class="nombre">@l.Fabriquee.ToString("N0")</td>
+                            <td class="@Classe(index, "DateFin")">
+                                <input type="date" title="Date de fin de fabrication" disabled="@figee" @bind="l.DateFin" @bind:format="yyyy-MM-dd" />@Message(index, "DateFin")</td>
+                            <td><input type="number" class="num4" title="Dépôt de destination" disabled="@figee" @bind="l.Depot" /></td>
+                            <td class="actions-ligne">
+                                @if (lu.Modifiable && !l.Protegee)
+                                {
+                                    @if (l.Soldee)
+                                    {
+                                        <button type="button" class="bouton-icone" title="Réactiver la ligne" @onclick="() => l.Soldee = false">↺</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="bouton-icone" title="Solder la ligne" @onclick="() => l.Soldee = true">✔</button>
+                                        @if (l.Fabriquee == 0)
+                                        {
+                                            <button type="button" class="bouton-icone" title="Supprimer la ligne" @onclick="() => SupprimerAsync(index)">✕</button>
+                                        }
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </fieldset>
+        @if (lignes.Count == 0) { <p class="discret">Aucun article à fabriquer.</p> }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private ArticlesAFabriquerLus? lu;
+    private List<LigneArticle> lignes = [];
+    private IReadOnlyList<ErreurArticle> erreurs = [];
+    private int? commande;
+    private string cleCommande = "";
+    private bool chargement = true, occupe, lectureImpossible;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Articles.LireAsync(Numero, Cle);
+            lignes = lu?.Lignes.Select(l => l.Copier()).ToList() ?? [];
+            erreurs = [];
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des articles à fabriquer impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Ajouter() => lignes.Add(new LigneArticle { DateFin = lu?.DateLivraison });
+
+    private static void ChoisirArticle(LigneArticle l, LigneChoix c)
+    {
+        l.Article = c.Code;
+        l.Indice = c.Codes.Count > 1 ? c.Codes[1].Trim() : "";
+        l.Designation = c.Valeurs.Count > 2 ? c.Valeurs[2].Trim() : "";
+        OublierBag(l);
+    }
+
+    // La pastille lue concerne l'ancien article de la ligne
+    private static void OublierBag(LigneArticle l) => l.Bag = PastilleBag.Aucune;
+
+    private async Task SupprimerAsync(int index)
+    {
+        if (lignes[index].Ligne > 0
+            && !await Dialogues.ConfirmerAsync($"Supprimer la ligne {lignes[index].Ligne} ({lignes[index].Article}) ? Sa répartition par planche sera effacée à l'enregistrement.",
+                "Articles à fabriquer", "Supprimer"))
+            return;
+        lignes.RemoveAt(index);
+        erreurs = [];
+    }
+
+    private async Task ChargerCommandeAsync()
+    {
+        if (commande is not > 0) return;
+        occupe = true;
+        try
+        {
+            var proposees = await Articles.LignesCommandeAsync(Numero, Cle, commande.Value, cleCommande);
+            lignes.AddRange(proposees);
+            Notifications.Info(proposees.Count == 0 ? "Aucune ligne à fabriquer dans cette commande." : $"{proposees.Count} ligne(s) ajoutée(s) : enregistrez pour les garder.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Articles à fabriquer"); }
+        catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            await Articles.EnregistrerAsync(Numero, Cle, lignes, lu.Empreinte);
+            Notifications.Succes("Articles à fabriquer enregistrés ; quantités attendues en stock recalculées.");
+            await ChargerAsync();
+        }
+        catch (SaisieArticlesInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Articles à fabriquer"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && ArticlesAFabriquerService.Empreinte(lignes.Select(ArticlesAFabriquerService.Normaliser)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(int index, string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(x => x.Index == index && x.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

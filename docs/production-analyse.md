@@ -169,7 +169,7 @@ décision : suppression d'une réservation → l'élément redevient à réserve
 |---|---|---|
 | **P6a** | Recalcul natif du réservé (STOCK03) et de l'attendu (STOCK04) dans un service partagé, dans la transaction de l'appelant ; remplace les appels IBM i de Ventes (STOCK03) et Logistique (STOREVNAV, sauf MAJPMP) | réservé fait (14/11 : `Noyau.Stock.ReserveStock`, 0 écart sur 300 positions, Ventes branché) ; attendu (STOCK04) avec P6b ; STOREVNAV de la Logistique gardé (MAJPMP) |
 | **P6d** | Réservations de stock natives (ReservationsStocks) : liste, création depuis les éléments / matières du dossier, modification, solde, réactivation, suppression ; n° « RV » sans doublon ; disponible en avertissement | fait (14/11) : bouton « 🗃 Réservations de stock » du dossier ; cycle complet testé sur la société 22 |
-| **P6b** | Articles à fabriquer (DOS591, AB0020) : n° stables, contrôles, options S / R / 4 / G, commande F17, attendu recalculé | à faire |
+| **P6b** | Articles à fabriquer (DOS591, AB0020) : n° stables, contrôles, solde / réactivation / suppression, dépôt, chargement d'une commande, attendu recalculé (`Noyau.Stock.AttenduStock`, STOCK04 natif : 0 écart sur 177 positions) | fait (14/11) |
 | **P6c** | Répartition : répartition automatique de DOS520 (manque de P3, sociétés 9 et 22), puis écran DOSREP (société 11) | à faire |
 | (non repris) | Réservation d'emballage de DOSREP (DOS005.PIGNOR = O partout), commande du papier d'un dossier (F3CDE = 0 depuis 2025), fenêtre STO100 / STO140 de DOS520 (STO005.PSOPT3 = O partout), lots en réservation, purge PET | — |
 

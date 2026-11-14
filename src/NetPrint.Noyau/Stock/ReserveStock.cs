@@ -129,16 +129,9 @@ public static class ReserveStock
         }
     }
 
-    private static OdbcCommand Commande(OdbcConnection cnx, OdbcTransaction? tx, string sql, IEnumerable<object?> valeurs)
-    {
-        var cmd = cnx.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = sql;
-        foreach (var v in valeurs) cmd.Parameters.Valeur(v);
-        return cmd;
-    }
+    private static OdbcCommand Commande(OdbcConnection cnx, OdbcTransaction? tx, string sql, IEnumerable<object?> valeurs) =>
+        OutilsStock.Commande(cnx, tx, sql, valeurs);
 
-    // Le lecteur garde la commande ouverte jusqu'à sa fermeture (même usage que Db2Production.Lire)
-    private static async Task<DbDataReader> LireAsync(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
-        await Commande(cnx, tx, sql, valeurs).ExecuteReaderAsync(ct);
+    private static Task<DbDataReader> LireAsync(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
+        OutilsStock.LireAsync(cnx, tx, sql, ct, valeurs);
 }
