@@ -161,7 +161,7 @@ fabrication (DOS570) 2 400 sur 1 863, MA matières (DOS530) 203 sur 172, TT text
 | Sous-lot | Contenu | État |
 |---|---|---|
 | **P4a** | Texte libre (DOS596, AB0014) : lignes de 74 caractères, gras, insertion, suppression, texte collé ; historique « TX ». Non repris : corps de l'ARC (jamais renseigné), corps de l'ancienne offre RTF, canevas d'un texte vide | fait (14/11) |
-| **P4b** | Données de fabrication (DOS570, AB007) | à faire |
+| **P4b** | Données de fabrication (DOS570) : emballage (AB007), foliotage (AB001.CCFOLI, CCEMBP recopié), variables de la nature de dossier (AB0071, libellés DOS020) ; historique « FA » | fait (14/11) |
 | **P4c** | Matières (DOS530, AB002) | à faire |
 | **P4d** | Texte technique (DOS560, AB0011), sous-traitances (DOS540, AB006) | à faire |
 

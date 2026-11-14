@@ -66,17 +66,8 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
         string cle, IReadOnlyList<LigneTexte> lignes, string empreinte, Func<IEnumerable<LigneTexte>, string> empreinteDe, DateTime maintenant,
         CancellationToken ct, int? representant = null)
     {
-        int dateDossier, compteGeneral, compteClient;
-        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
-        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
-            SELECT a.CCTAGS, a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ, a.RGEN, a.RCLI FROM {b}.AB001 a
-            WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)} WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, ct, acces))
-        {
-            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-            if (rd.Texte(0) != "") throw new RegleMetierException("Le dossier est soldé : son texte libre ne peut plus être modifié.");
-            (dateDossier, compteGeneral, compteClient) = (rd.Entier(1), rd.Entier(2), rd.Entier(3));
-        }
+        var (dateDossier, compteGeneral, compteClient) = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant,
+            "son texte libre ne peut plus être modifié", ct);
         if (empreinteDe(await LignesAsync(cnx, tx, b, societe, numero, cle, ct)) != empreinte)
             throw new RegleMetierException("Le texte libre a été modifié par un autre utilisateur depuis son ouverture : rechargez le dossier.");
 

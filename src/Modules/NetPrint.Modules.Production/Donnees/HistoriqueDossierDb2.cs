@@ -6,7 +6,8 @@ namespace NetPrint.Modules.Production.Donnees;
 // =====================================================================
 // Historique des modifications d'un dossier (DOS040), écrit par chaque programme de saisie d'un chapitre quand le dossier date
 // d'avant le jour (DATDOS < DATSYS) : PA éléments (DOS520), TX texte libre (DOS596), FA données de fabrication (DOS570),
-// MA matières (DOS530), TT texte technique (DOS560)… Clé de DOS040 : société, dossier, clé, date, heure (sans le type) :
+// MA matières (DOS530), TT texte technique (DOS560)… Auteur : initiales du profil (AI00F.ACINI, PINAT du RPG), sinon ses
+// 3 premiers caractères. Clé de DOS040 : société, dossier, clé, date, heure (sans le type) :
 // déjà une ligne de ce type à cette seconde → rien ; une ligne d'un autre type → seconde suivante libre (jusqu'à 5 essais).
 // =====================================================================
 internal static class HistoriqueDossierDb2
@@ -36,12 +37,12 @@ internal static class HistoriqueDossierDb2
         await using var cmd = Db2Production.Commande(cnx, tx, $"""
             INSERT INTO {b}.DOS040 (RSOC, RDOSS, HICLE, HIGEN, HICLI, HIINAM, HITYPM, HIDTMA, HIDTMM, HIDTMJ, HIHEUR)
             SELECT CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)), CAST(? AS NUMERIC(6, 0)), CAST(? AS NUMERIC(7, 0)),
-                   CAST(? AS CHAR(3)), CAST(? AS CHAR(2)), CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(2, 0)), CAST(? AS NUMERIC(2, 0)),
+                   COALESCE((SELECT MIN(i.ACINI) FROM {b}.AI00F i WHERE i.RPRF = ?), CAST(? AS CHAR(3))), CAST(? AS CHAR(2)), CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(2, 0)), CAST(? AS NUMERIC(2, 0)),
                    CAST(? AS NUMERIC(6, 0))
             FROM SYSIBM.SYSDUMMY1
             WHERE NOT EXISTS (SELECT 1 FROM {b}.DOS040 WHERE RSOC = ? AND RDOSS = ? AND HICLE = ? AND HIDTMA = ? AND HIDTMM = ?
                               AND HIDTMJ = ? AND HIHEUR = ?)
-            """, [societe, numero, cle, compteGeneral, compteClient, profil.Length > 3 ? profil[..3] : profil, type, maintenant.Year, maintenant.Month,
+            """, [societe, numero, cle, compteGeneral, compteClient, profil, profil.Length > 3 ? profil[..3] : profil, type, maintenant.Year, maintenant.Month,
                 maintenant.Day, heure, societe, numero, cle, maintenant.Year, maintenant.Month, maintenant.Day, heure]);
         await cmd.ExecuteNonQueryAsync(ct);
         }

@@ -58,21 +58,21 @@ public sealed class TexteLibreDossierTests
         saisies.Add(new LigneTexte("LIGNE AJOUTEE", true));
         saisies = TexteLibreDossierService.Normaliser(saisies);
 
-        async Task<int> Compter(OdbcTransaction? tx, string sql)
+        async Task<int> Compter(OdbcTransaction? tx, string sql, params object?[] valeurs)
         {
-            await using var cmd = Db2Production.Commande(cnx, tx, sql, []);
+            await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
             return Convert.ToInt32(await cmd.ExecuteScalarAsync());
         }
-        var dossier = $"RSOC = 22 AND RDOSS = {numero} AND F14CLE = '{cle}'";
+        const string dossier = "RSOC = 22 AND RDOSS = ? AND F14CLE = ?";
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
             await TexteLibreDossierDb2.EnregistrerDansAsync(cnx, tx, b, 22, "ESSAI", numero, cle, saisies, empreinte, TexteLibreDossierService.Empreinte,
                 DateTime.Now, default);
-            Assert.Equal(saisies.Count, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier}"));
-            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier} AND F14LIG = 1 AND F14TXT = 'ESSAI P4A'"));
-            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier} AND F14LIG = {saisies.Count} AND F14DB = 'O'"));
-            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.DOS040 WHERE RSOC = 22 AND RDOSS = {numero} AND HICLE = '{cle}' AND HITYPM = 'TX' AND HIINAM = 'ESS'"));
+            Assert.Equal(saisies.Count, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier}", numero, cle));
+            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier} AND F14LIG = 1 AND F14TXT = 'ESSAI P4A'", numero, cle));
+            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier} AND F14LIG = ? AND F14DB = 'O'", numero, cle, saisies.Count));
+            Assert.Equal(1, await Compter(tx, $"SELECT COUNT(*) FROM {b}.DOS040 WHERE RSOC = 22 AND RDOSS = ? AND HICLE = ? AND HITYPM = 'TX' AND HIINAM = 'ESS'", numero, cle));
 
             var ex = await Assert.ThrowsAsync<RegleMetierException>(() => TexteLibreDossierDb2.EnregistrerDansAsync(cnx, tx, b, 22, "ESSAI", numero, cle,
                 saisies, empreinte, TexteLibreDossierService.Empreinte, DateTime.Now, default));
@@ -82,7 +82,7 @@ public sealed class TexteLibreDossierTests
         {
             await tx.RollbackAsync();
         }
-        Assert.Equal(0, await Compter(null, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier} AND F14TXT = 'ESSAI P4A'"));
-        Assert.Equal(lu.Lignes.Count, await Compter(null, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier}"));
+        Assert.Equal(0, await Compter(null, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier} AND F14TXT = 'ESSAI P4A'", numero, cle));
+        Assert.Equal(lu.Lignes.Count, await Compter(null, $"SELECT COUNT(*) FROM {b}.AB0014 WHERE {dossier}", numero, cle));
     }
 }

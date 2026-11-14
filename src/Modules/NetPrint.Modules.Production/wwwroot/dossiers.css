@@ -64,3 +64,7 @@
 .grille-texte-libre tr.gras input { font-weight: 700; }
 .grille-texte-libre .actions-ligne { white-space: nowrap; }
 .coller-texte textarea { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; width: 100%; }
+
+/* Données de fabrication (DOS570, lot P4b) : variables de la nature de dossier en grille */
+.variables-fabrication { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.4rem 1rem; }
+.variables-fabrication input { width: 100%; }

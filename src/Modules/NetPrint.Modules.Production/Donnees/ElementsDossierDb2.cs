@@ -176,17 +176,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         }
 
         // Dossier verrouillé : soldé ou éléments changés depuis la lecture → refus
-        int dateDossier, compteGeneral, compteClient;
-        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
-        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
-            SELECT a.CCTAGS, a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ, a.RGEN, a.RCLI FROM {b}.AB001 a
-            WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)} WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, ct, acces))
-        {
-            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-            if (rd.Texte(0) != "") throw new RegleMetierException("Le dossier est soldé : ses éléments ne peuvent plus être modifiés.");
-            (dateDossier, compteGeneral, compteClient) = (rd.Entier(1), rd.Entier(2), rd.Entier(3));
-        }
+        var (dateDossier, compteGeneral, compteClient) = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant,
+            "ses éléments ne peuvent plus être modifiés", ct);
         var actuels = await ElementsAsync(cnx, tx, b, societe, numero, cle, ct);
         var commandes = new Dictionary<int, bool>();
         await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT F3LIG, F3CDE, F3RES FROM {b}.AB003 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ?",
