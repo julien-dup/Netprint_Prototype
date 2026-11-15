@@ -18,7 +18,7 @@ internal sealed class EditionFacturesDb2(IConfiguration config)
     public async Task<DonneesEditionFacture?> LireAsync(int societe, int numero, DateOnly date, DateOnly echeance, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         Task<Lecteur> Lire(string sql, params object?[] v) => Lecteur.ExecuterAsync(cnx, sql.Replace("{b}", Bib), ct, v);
         var cle = new object[] { societe, numero, date.Year, date.Month, date.Day };
 

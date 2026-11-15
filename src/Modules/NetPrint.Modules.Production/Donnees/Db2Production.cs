@@ -44,7 +44,7 @@ internal static class Db2Production
         Func<OdbcConnection, OdbcTransaction, Task> action, CancellationToken ct)
     {
         await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         var valide = false;
         try

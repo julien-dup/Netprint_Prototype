@@ -39,7 +39,7 @@ internal sealed class ArcDossierDb2(IConfiguration config)
     public async Task<ArcDossierDonnees?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var b = Bib;
         if (await PropositionTexteLibreDb2.EnteteAsync(cnx, b, societe, numero, cle, representant, ct) is not { } entete) return null;
         var d = entete.Dossier;
@@ -74,7 +74,7 @@ internal sealed class ArcDossierDb2(IConfiguration config)
     public async Task<DonneesArc?> DonneesAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         if (await PropositionTexteLibreDb2.EnteteAsync(cnx, Bib, societe, numero, cle, representant, ct) is not { } entete) return null;
         return entete.Dossier.TypeDossier != "1"
             ? new DonneesArc(entete.Dossier, [], [], [], new NormeTexte(false, []))
@@ -149,7 +149,7 @@ internal sealed class ArcDossierDb2(IConfiguration config)
     public async Task<TexteArcEnregistre?> TexteEnregistreAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         TexteArcEnregistre texte;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""

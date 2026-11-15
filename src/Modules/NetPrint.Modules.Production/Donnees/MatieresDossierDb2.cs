@@ -16,7 +16,7 @@ internal sealed class MatieresDossierDb2(IConfiguration config)
     public async Task<MatieresDossierLues?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         MatieresDossierLues lu;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
@@ -68,7 +68,7 @@ internal sealed class MatieresDossierDb2(IConfiguration config)
         if (matieres.Count + fournisseurs.Count > 0)
         {
             await using var cnx = BaseDb2.Connexion(config);
-            await cnx.OpenAsync(ct);
+            await cnx.OuvrirAsync(ct);
             async Task Lire(string sql, List<int> codes, HashSet<int> connus)
             {
                 foreach (var paquet in codes.Chunk(100))

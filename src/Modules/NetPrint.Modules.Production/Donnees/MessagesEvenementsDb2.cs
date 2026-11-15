@@ -16,7 +16,7 @@ internal sealed class MessagesEvenementsDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT TRIM(a.CCDES1), COALESCE(TRIM(k.CNOM), ''),
                    COALESCE((SELECT COALESCE(NULLIF(TRIM(u.ACMEL), ''), TRIM(u.ACMELE)) FROM {b}.AI00F u WHERE u.RPRF = ? FETCH FIRST 1 ROW ONLY), ''),
@@ -44,7 +44,7 @@ internal sealed class MessagesEvenementsDb2(IConfiguration config)
     public async Task<ParametresMessage?> ParametresAsync(int societe, string type, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT TEEMFA, TEEMRP, TEEMPR, TEPRF1, TEPRF2, TEPRF3, TEPRF4, TEPRF5, TRIM(TELIB) FROM {Bib}.DOS030 WHERE RSOC = ? AND TETYPE = ?
             """, ct, societe, type);
@@ -59,7 +59,7 @@ internal sealed class MessagesEvenementsDb2(IConfiguration config)
         var codes = profils.Where(p => p != "").Distinct().ToList();
         if (codes.Count == 0) return resultat;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null,
             $"SELECT TRIM(RPRF), TRIM(ACNOM), COALESCE(NULLIF(TRIM(ACMEL), ''), TRIM(ACMELE)) FROM {Bib}.AI00F WHERE RPRF IN ({string.Join(", ", codes.Select(_ => "?"))})", ct, [.. codes]);
         while (await rd.ReadAsync(ct)) resultat.TryAdd(rd.Texte(0), new Destinataire(rd.Texte(0), rd.Texte(1), rd.Texte(2)));

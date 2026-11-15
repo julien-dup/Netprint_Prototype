@@ -26,7 +26,7 @@ internal sealed class LivraisonsDb2(IConfiguration config)
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         // Représentant limité : imposé
         var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct) ?? c.Representant;
 

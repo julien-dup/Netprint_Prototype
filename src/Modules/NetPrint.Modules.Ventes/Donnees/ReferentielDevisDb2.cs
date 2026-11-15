@@ -27,7 +27,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     {
         var r = new ReferentielDevis(societe);
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
 
         // Ordre de Devis2017 (AppService.LoadParametres)
         Etape(r, "SOP13", () => ChargerSop13(cnx, r));

@@ -12,7 +12,7 @@ internal sealed partial class ComptabilisationDb2
         var comptes = clients.Distinct().ToList();
         if (comptes.Count == 0) return ParametresInterSocietes.Aucun;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
 
         var trouves = new Dictionary<CompteComptable, ClientInterSocietes>();
         foreach (var paquet in comptes.Chunk(100))

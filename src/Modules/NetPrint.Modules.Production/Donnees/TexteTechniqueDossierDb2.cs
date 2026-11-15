@@ -18,7 +18,7 @@ internal sealed class TexteTechniqueDossierDb2(IConfiguration config)
     public async Task<TexteTechniqueLu?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         TexteTechniqueLu lu;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""

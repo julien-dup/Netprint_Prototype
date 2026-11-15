@@ -29,7 +29,7 @@ internal sealed class ChangementClientDb2(IConfiguration config)
         object?[] k = [societe, compteGeneral, compteClient, cle.Numero, cle.Cle];
         object?[] c = [societe, cle.Numero, cle.Cle];
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, $"""
             SELECT
               (SELECT COUNT(*) FROM {b}.EXP010 x WHERE x.RSOC = ? AND x.HGENE = ? AND x.HCLIE = ? AND x.HNODOS = ? AND x.HCLEF = ?),
@@ -54,7 +54,7 @@ internal sealed class ChangementClientDb2(IConfiguration config)
         var clientChange = compteGeneral != avant.CompteGeneral || compteClient != avant.CompteClient;
         object?[] k = [societe, avant.CompteGeneral, avant.CompteClient, cle.Numero, cle.Cle];
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using (var cmd = Commande(cnx, $"""
             UPDATE {b}.AB001 SET RGEN = ?, RCLI = ?, CCENSE = ?, CCDATA = ?, CCDATM = ?, CCDATJ = ?
             WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ? AND CCTYPC IN ('3', '4')

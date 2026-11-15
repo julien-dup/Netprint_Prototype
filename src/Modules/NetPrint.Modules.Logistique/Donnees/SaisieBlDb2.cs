@@ -52,7 +52,7 @@ internal sealed partial class SaisieBlDb2(IConfiguration config, ILogger<SaisieB
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 

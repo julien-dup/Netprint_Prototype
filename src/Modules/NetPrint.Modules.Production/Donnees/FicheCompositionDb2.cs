@@ -20,7 +20,7 @@ internal sealed class FicheCompositionDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         bool solde;
         await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT a.CCTAGS FROM {b}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}", ct, acces))
@@ -84,7 +84,7 @@ internal sealed class FicheCompositionDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         async Task<bool> Existe(string sql, params object?[] valeurs)
         {
             await using var rd = await Db2Production.Lire(cnx, null, sql, ct, valeurs);

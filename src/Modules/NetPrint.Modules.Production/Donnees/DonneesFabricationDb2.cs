@@ -22,7 +22,7 @@ internal sealed class DonneesFabricationDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         const int n = DonneesFabricationSaisie.NombreVariables;
         DonneesFabricationLues lu;

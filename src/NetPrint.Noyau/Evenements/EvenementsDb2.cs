@@ -52,7 +52,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     {
         var (critere, valeurs) = Critere(objet);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var liste = new List<Evenement>();
         await using var rd = await Lire(cnx, null, $"""
             SELECT A.EVLIG, A.EVTYPE, B.TELIB, A.EVDATE, A.EVPROF, A.EVDATP, A.EVHREP, A.EVDTRA, A.EVHRRA,
@@ -74,7 +74,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     public async Task<IReadOnlyList<TypeEvenement>> TypesAsync(int societe, string? code, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var liste = new List<TypeEvenement>();
         await using var rd = await Lire(cnx, null, $"""
             SELECT TETYPE, TELIB, TEGRAP, TEMRAP, TEHEUR, TEAGEN, TEAAUT, TEPRF1, TEPRF2, TEPRF3, TEPRF4, TEPRF5, TEEMFA, TEEMRP
@@ -92,7 +92,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     {
         var (numero, cle) = o.Commande > 0 ? (o.Commande, o.CleCommande) : (o.Dossier, o.Cle);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, null, $"""
             SELECT COALESCE((SELECT MIN(RPRF) FROM {Bib}.AI00F WHERE ACINI = A.CCINAT AND A.CCINAT <> ' '), ''),
                    COALESCE((SELECT MIN(IPROF) FROM {Bib}.B000F WHERE RSOC = A.RSOC AND RREPR = A.CCREP AND A.CCREP <> 0), '')
@@ -106,7 +106,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
         var existants = new HashSet<string>();
         if (profils.Count == 0) return existants;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, null,
             $"SELECT RPRF FROM {Bib}.AI00F WHERE RPRF IN ({string.Join(", ", profils.Select(_ => "?"))})", ct, [.. profils]);
         while (await rd.ReadAsync(ct)) existants.Add(rd.Texte(0).ToUpperInvariant());
@@ -117,7 +117,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     {
         var (critere, valeurs) = Critere(objet);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         SaisieEvenement s;
         await using (var rd = await Lire(cnx, null, $"""
             SELECT A.EVTYPE, B.TELIB, A.EVPROF, A.EVAUTO, A.EVDATP, A.EVHREP, A.EVTXT1, A.EVTXT2, A.EVTXT3, A.EVTXT4,
@@ -146,7 +146,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     public async Task<long> CreerAsync(int societe, ObjetEvenements o, SaisieEvenement s, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         // N° sur toute la table, toutes sociétés (AttribLigne) ; clé unique : un doublon concurrent fait échouer l'insertion
         long numero;
@@ -173,7 +173,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     public async Task ModifierAsync(int societe, ObjetEvenements o, long numero, SaisieEvenement s, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         int ancienRappel, ancienneHeure;
         bool ancienNavigateur;
@@ -212,7 +212,7 @@ internal sealed class EvenementsDb2(IConfiguration config)
     public async Task SupprimerAsync(int societe, ObjetEvenements o, long numero, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         bool navigateur;
         (int, string, int) compteur;

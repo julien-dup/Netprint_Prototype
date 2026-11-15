@@ -60,7 +60,7 @@ internal sealed partial class ComptabilisationDb2
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var executer = Executeur(cnx, tx, ct);
         var valide = false;
@@ -171,7 +171,7 @@ internal sealed partial class ComptabilisationDb2
     public async Task<Dictionary<(int Numero, DateOnly Date), EtatEnComptabilite>> EtatsAsync(IReadOnlyList<PieceAEcrire> pieces, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await EtatsAsync(cnx, null, pieces, ct);
     }
 
@@ -212,7 +212,7 @@ internal sealed partial class ComptabilisationDb2
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var trouves = new Dictionary<(int, string, int), long>();
         foreach (var g in pieces.GroupBy(p => p.SocieteComptable))
             foreach (var paquet in g.Select(p => p.Piece.Piece).Distinct().Chunk(100))

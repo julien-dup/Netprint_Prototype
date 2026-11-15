@@ -41,7 +41,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         var anomalies = new List<string>();
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
 
         string? source = null;
         object?[] valeursSource = [];
@@ -177,7 +177,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public DonneesCreation LireCreation(int societe, DemandeCreation d)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         var b = Bib;
         TiersCreation? tiers = null;
         if (d.TypeCout != "T" && (d.Client != 0 || d.Prospect != 0))
@@ -224,7 +224,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public (string TypeProduit, decimal TailleFondPerdu, decimal TailleDepassant)? LireProduitImposition(int societe, string categorie)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         string typeProduit;
         using (var read = Lire(cnx, $"SELECT trim(TTYPDT) FROM {Bib}.AA0009 WHERE RSOC = ? AND RCAT = ? AND TTAG <> '*'", societe, Cle2(categorie)))
         {
@@ -243,7 +243,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public (List<ContactClient> Contacts, DefautsEnteteClient Defauts, AdressesClient Adresses) LireTiers(int societe, CleDevis cle, Devis devis)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         var defauts = DefautsEnteteClient.Vide;
         if (cle.TypeCout != "T" && devis.ClientId != 0)
         {
@@ -267,7 +267,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         try
         {
             using var cnx = BaseDb2.Connexion(config);
-            cnx.Open();
+            cnx.Ouvrir();
             using var read = Lire(cnx, $"""
                 SELECT trim(a.FATE), trim(t.TELIB), a.FADATE, trim(a.FATXT1), trim(a.FATXT2)
                 FROM {Bib}.AB0019 a
@@ -290,7 +290,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public string? InitialesProfil(string profil)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"SELECT trim(ACINI) FROM {Bib}.AI00F WHERE RPRF = ?", profil.Trim().ToUpperInvariant());
         return read.Read() ? read.GetString(0) : null;
     }
@@ -300,7 +300,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public List<PapierCatalogue> LirePapiers(int societe, string sorte, string sousSorte)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"""
             SELECT RPAPIE, trim(FSORTE), trim(FSSORT), trim(FBCK), trim(FEUBOB), FGRAMM, trim(FCOLOR), FLAIZE, FHAUT,
                    FFRN1, trim(FUA1), FDA1, FPA1, trim(FCO1), FCON1, trim(FLI1), trim(FSSTOK), FEPAIS, trim(FUNEPAI), trim(FUTILD)
@@ -324,7 +324,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         var resultat = new Dictionary<int, PapierCatalogue>();
         if (codes.Count == 0) return resultat;
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         foreach (var lot in codes.Distinct().Chunk(100))
         {
             using var read = Lire(cnx, $"""
@@ -347,7 +347,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public ModeleDevis? LireModele(int societe, int numero)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         var b = Bib;
         ModeleDevis? m;
         using (var read = Lire(cnx, $"""
@@ -391,7 +391,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public EtudeDevis? LireEtude(int societe, int etude)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"SELECT ETDOSS, ETSOLD FROM {Bib}.ETU010E WHERE RSOC = ? AND RETUDE = ?", societe, etude);
         return read.Read() ? new EtudeDevis(read.GetInt32(0), read.GetString(1)) : null;
     }
@@ -401,7 +401,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         var ateliers = new Dictionary<string, string>(StringComparer.Ordinal);
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"SELECT trim(RARG), trim(TLIB1) FROM {Bib}.AA00081 WHERE RSOC = ? AND RTABLE = 'AT' AND TTAG <> '*'", societe);
         while (read.Read()) ateliers.TryAdd(read.GetString(0), read.GetString(1));
         return ateliers;
@@ -413,7 +413,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         var liste = new List<EtudeTrouvee>();
         if (client == 0 && prospect == 0) return liste;
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = client != 0
             ? Lire(cnx, $"""
                 SELECT RETUDE, ETDATC, trim(ETDES1), ETDOSS, ETSOLD FROM {Bib}.ETU010E
@@ -1071,7 +1071,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public CoefficientsPrix LireCoefficientsCategorie(int societe, string categorie)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         foreach (var cat in new[] { (categorie ?? "").Trim().ToUpperInvariant(), "**" }.Where(x => x != "").Distinct())
         {
             try
@@ -1104,7 +1104,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         // Une seule requête : chapitres et leurs lignes non vides (un chapitre sans ligne n'est pas affiché, comme A550R)
         var chapitres = new List<(string Code, string Titre, List<string> Lignes)>();
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"""
             SELECT e.CCACOD, COALESCE(c.TCCLIB, ''),
                    e.CCADEV, COALESCE(c.TCADEV, ''), e.CCADOS, COALESCE(c.TCADOS, ''), e.CCABL, COALESCE(c.TCABL, ''),
@@ -1135,7 +1135,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         var resultat = new Dictionary<string, string>(StringComparer.Ordinal);
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         foreach (var article in codes.Distinct())
         {
             using var read = Lire(cnx, $"SELECT trim(ADES) FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? FETCH FIRST 1 ROW ONLY", societe, article);
@@ -1179,7 +1179,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             _ => "a.AARTIC, a.AINDIC",
         };
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"""
             SELECT trim(a.AARTIC), trim(a.ADES), a.APRVT, trim(a.AINDIC), trim(a.AFAM), trim(a.ASFAM), a.AGEN, a.ACLI,
                    trim(COALESCE(c.CMODIR, '')), a.AMODEL, trim(a.ARFIMP), a.AREMPL

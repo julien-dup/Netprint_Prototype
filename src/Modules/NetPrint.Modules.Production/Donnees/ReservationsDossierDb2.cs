@@ -38,7 +38,7 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         string designation;
         bool solde;
@@ -110,7 +110,7 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var p = await ParametresAsync(cnx, null, b, societe, ct);
         if (p.Types.FirstOrDefault(t => t.Code == typeStock) is not { } type) return null;
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
@@ -158,7 +158,7 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var foub = (await ParametresAsync(cnx, null, b, societe, ct)).FeuilleOuBobine.GetValueOrDefault(s.TypeStock, "");
         var cache = new Dictionary<string, ReferenceReservation>();
         var refs = new List<ReferenceReservation>();

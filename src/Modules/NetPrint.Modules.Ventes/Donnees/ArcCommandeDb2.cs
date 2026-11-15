@@ -22,7 +22,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
 
         // ---------- En-tête et client donneur d'ordre ----------
         EnteteArc e;
@@ -234,7 +234,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, $"""
             SELECT COALESCE(d.PLGARC, 'O'), a.RGEN, a.RCLI, COALESCE(c.CNOM, '')
             FROM {b}.AB001 a
@@ -253,7 +253,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
         if (cles.Count == 0) return resultat;
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var conditions = string.Join(" OR ", cles.Select(_ => "(a.RDOSS = ? AND a.CCDCLE = ?)"));
         object?[] valeurs = [societe, .. cles.SelectMany(c => new object?[] { c.Numero, c.Cle }), .. representant is null ? [] : new object?[] { representant }];
         await using var rd = await Lire(cnx, $"""

@@ -24,7 +24,7 @@ internal sealed class CreationDossierViergeDb2(IConfiguration config)
     public async Task<NumeroOf> CreerAsync(int societe, string profil, CreationVierge c, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var valide = false;
         try

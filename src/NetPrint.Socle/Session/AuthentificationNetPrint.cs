@@ -33,6 +33,9 @@ public static class AuthentificationNetPrint
                 o.Events.OnRedirectToAccessDenied = c => Rediriger(c, StatusCodes.Status403Forbidden);
             });
 
+        // Accès DB2 : plafond de connexions simultanées et fils du pool (Db2:ConnexionsSimultanees, Db2:FilsMinimum)
+        Donnees.ConnexionsDb2.Configurer(builder.Configuration);
+
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddHttpContextAccessor();
