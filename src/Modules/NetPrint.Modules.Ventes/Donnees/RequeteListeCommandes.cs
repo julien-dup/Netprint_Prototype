@@ -134,9 +134,8 @@ internal static class RequeteListeCommandes
             Et($"(UPPER(b.DNDESA) LIKE ? {Echappement} OR UPPER(a.CCDES1) LIKE ? {Echappement} OR UPPER(a.CCDES2) LIKE ? {Echappement})",
                 Contient(mot), Contient(mot), Contient(mot));
 
-        const string dateOuverture = "(a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ)";
-        if (c.DateDu is { } du) Et($"{dateOuverture} >= ?", BaseDb2.AAAAMMJJ(du));
-        if (c.DateAu is { } au) Et($"{dateOuverture} <= ?", BaseDb2.AAAAMMJJ(au));
+        if (c.DateDu is { } du) Et(BaseDb2.DateDepuis("a.CCDATA", "a.CCDATM", "a.CCDATJ"), BaseDb2.BorneDate(du));
+        if (c.DateAu is { } au) Et(BaseDb2.DateJusqua("a.CCDATA", "a.CCDATM", "a.CCDATJ"), BaseDb2.BorneDate(au));
         if (c.LivraisonDu is { } ldu) Et("b.DNDLIV >= ?", BaseDb2.AAAAMMJJ(ldu));
         if (c.LivraisonAu is { } lau) Et("b.DNDLIV <= ?", BaseDb2.AAAAMMJJ(lau));
 

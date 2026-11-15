@@ -72,9 +72,8 @@ internal sealed partial class FacturationAutoDb2(IConfiguration config)
         if (c.BlDu is { } bd) { f += " AND e.HNOBL BETWEEN ? AND ?"; v.Add(bd); v.Add(c.BlAu ?? ReglesFacturationAuto.BlMaxi); }
         if (c.ExpedieDu is not null || c.ExpedieAu is not null)
         {
-            f += " AND b.HDEXAA * 10000 + b.HDEXMM * 100 + b.HDEXJJ BETWEEN ? AND ?";
-            v.Add(c.ExpedieDu is { } du ? BaseDb2.AAAAMMJJ(du) : 0);
-            v.Add(c.ExpedieAu is { } au ? BaseDb2.AAAAMMJJ(au) : 99999999);
+            f += " AND " + BaseDb2.DateEntre("b.HDEXAA", "b.HDEXMM", "b.HDEXJJ");
+            v.AddRange(BaseDb2.BornesDate(c.ExpedieDu, c.ExpedieAu));
         }
         f += " AND b.HGENE BETWEEN ? AND ? AND b.HCLIE BETWEEN ? AND ?";
         v.Add(c.CompteGeneralDu ?? 0); v.Add(c.CompteGeneralAu ?? ReglesFacturationAuto.CompteGeneralMaxi);

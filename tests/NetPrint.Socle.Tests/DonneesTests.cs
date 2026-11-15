@@ -86,4 +86,41 @@ public class SessionTests
         Assert.Equal(new UtilisateurConnecte("JDUPARC", 55, "AXIOGRAPH", 411000), u);
         Assert.Equal("JD", u.Initiales);
     }
+
+    // Filtres de date sur trois zones : la borne sur l'année ne change pas le résultat et peut s'appuyer sur un index
+    [Fact]
+    public void Filtre_de_date_borne_aussi_l_annee()
+    {
+        Assert.Equal("(a.FDANNE >= ? AND a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR >= ?)", BaseDb2.DateDepuis("a.FDANNE", "a.FDMOIS", "a.FDJOUR"));
+        Assert.Equal("(a.FDANNE <= ? AND a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR <= ?)", BaseDb2.DateJusqua("a.FDANNE", "a.FDMOIS", "a.FDJOUR"));
+        Assert.Equal("(a.FDANNE BETWEEN ? AND ? AND a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR BETWEEN ? AND ?)", BaseDb2.DateEntre("a.FDANNE", "a.FDMOIS", "a.FDJOUR"));
+        Assert.Equal<object?>([2026, 20261115], BaseDb2.BorneDate(new DateOnly(2026, 11, 15)));
+    }
+
+    [Fact]
+    public void Bornes_de_date_ouvertes_d_un_cote()
+    {
+        Assert.Equal<object?>([2025, 2026, 20251201, 20260131], BaseDb2.BornesDate(new DateOnly(2025, 12, 1), new DateOnly(2026, 1, 31)));
+        Assert.Equal<object?>([0, 2026, 0, 20260131], BaseDb2.BornesDate(null, new DateOnly(2026, 1, 31)));
+        Assert.Equal<object?>([2025, 9999, 20251201, 99999999], BaseDb2.BornesDate(new DateOnly(2025, 12, 1), null));
+    }
+
+    // La borne sur l'année ne retire ni n'ajoute aucune date : même réponse que la comparaison exacte seule
+    [Theory]
+    [InlineData(2025, 12, 31)]
+    [InlineData(2026, 1, 1)]
+    [InlineData(2026, 6, 15)]
+    [InlineData(2026, 12, 31)]
+    [InlineData(2027, 1, 1)]
+    [InlineData(0, 0, 0)]
+    public void La_borne_sur_l_annee_ne_change_pas_le_resultat(int annee, int mois, int jour)
+    {
+        var (du, au) = (new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
+        var valeur = annee * 10000 + mois * 100 + jour;
+        var depuis = BaseDb2.BorneDate(du);
+        var jusqua = BaseDb2.BorneDate(au);
+
+        Assert.Equal(valeur >= BaseDb2.AAAAMMJJ(du), annee >= (int)depuis[0]! && valeur >= (int)depuis[1]!);
+        Assert.Equal(valeur <= BaseDb2.AAAAMMJJ(au), annee <= (int)jusqua[0]! && valeur <= (int)jusqua[1]!);
+    }
 }

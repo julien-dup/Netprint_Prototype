@@ -100,12 +100,10 @@ internal static class RequeteListeDossiers
         foreach (var mot in Mots(c.Designation))
             Et($"(UPPER(a.CCDES1) LIKE ? {Echappement} OR UPPER(a.CCDES2) LIKE ? {Echappement})", Contient(mot), Contient(mot));
 
-        const string dateOuverture = "(a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ)";
-        const string dateLivraison = "(a.CCDTLA * 10000 + a.CCDTLM * 100 + a.CCDTLJ)";
-        if (c.Du is { } du) Et($"{dateOuverture} >= ?", BaseDb2.AAAAMMJJ(du));
-        if (c.Au is { } au) Et($"{dateOuverture} <= ?", BaseDb2.AAAAMMJJ(au));
-        if (c.LivraisonDu is { } ldu) Et($"{dateLivraison} >= ?", BaseDb2.AAAAMMJJ(ldu));
-        if (c.LivraisonAu is { } lau) Et($"{dateLivraison} <= ?", BaseDb2.AAAAMMJJ(lau));
+        if (c.Du is { } du) Et(BaseDb2.DateDepuis("a.CCDATA", "a.CCDATM", "a.CCDATJ"), BaseDb2.BorneDate(du));
+        if (c.Au is { } au) Et(BaseDb2.DateJusqua("a.CCDATA", "a.CCDATM", "a.CCDATJ"), BaseDb2.BorneDate(au));
+        if (c.LivraisonDu is { } ldu) Et(BaseDb2.DateDepuis("a.CCDTLA", "a.CCDTLM", "a.CCDTLJ"), BaseDb2.BorneDate(ldu));
+        if (c.LivraisonAu is { } lau) Et(BaseDb2.DateJusqua("a.CCDTLA", "a.CCDTLM", "a.CCDTLJ"), BaseDb2.BorneDate(lau));
 
         // Plus récents d'abord (DOS500S) ; une ligne de plus que le maximum pour savoir si on coupe
         sql.Append($"\nORDER BY a.RDOSS DESC, a.CCDCLE\nFETCH FIRST {LimitesRecherche.Maximum + 1} ROWS ONLY");

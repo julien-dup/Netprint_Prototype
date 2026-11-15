@@ -50,7 +50,7 @@ public sealed class ConsultationDossiersTests
         Assert.Equal(NbParametres(r.Sql), r.Parametres.Count);
         Assert.Equal<object?>(
             [9, 96334, "4", 411002, 87, 108, 43916, 12, 96334, "6747%", "AB\\_C%", "R\\%1%", "R\\%1%", "CM",
-             "%DIOR%", "%DIOR%", "%ETIQ%", "%ETIQ%", 20250101, 20251231, 20250201, 20250301],
+             "%DIOR%", "%DIOR%", "%ETIQ%", "%ETIQ%", 2025, 20250101, 2025, 20251231, 2025, 20250201, 2025, 20250301],
             r.Parametres);
         Assert.Contains("l.LADOSC = ?", r.Sql);
         Assert.Contains("l.LAART LIKE ?", r.Sql);
