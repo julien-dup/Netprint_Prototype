@@ -18,7 +18,7 @@ internal sealed class ArticlesAFabriquerDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         ArticlesAFabriquerLus lu;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
@@ -71,7 +71,7 @@ internal sealed class ArticlesAFabriquerDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         DateOnly? livraison;
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
@@ -111,7 +111,7 @@ internal sealed class ArticlesAFabriquerDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var articles = new Dictionary<string, (bool, bool, string, bool)>();
         var commandes = new Dictionary<string, (bool, string)>();
         var refs = new List<ReferencesArticle>();
@@ -150,7 +150,7 @@ internal sealed class ArticlesAFabriquerDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         int? etude = null;
         await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT MAX(RETUDE) FROM {b}.ETU010E WHERE RSOC = ? AND ETDOSS = ? AND ETDCLE = ?",
                          ct, societe, numero, cle))

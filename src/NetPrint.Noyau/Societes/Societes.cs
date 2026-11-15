@@ -47,7 +47,7 @@ internal sealed class SocietesDb2(IConfiguration config, IHostEnvironment env) :
 
         var bib = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"SELECT SRS FROM {bib}.AA0007 WHERE RSOC = ?";
         cmd.Parameters.Valeur(societe);
@@ -63,7 +63,7 @@ internal sealed class SocietesDb2(IConfiguration config, IHostEnvironment env) :
 
         var bib = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"""
             SELECT SRS, SFJ, SRUE1, SRUE2, SPOST, SVILLE, STEL, SEMAIL, SADWEB, SIREN, SIRET, SAPE, SCAPIT

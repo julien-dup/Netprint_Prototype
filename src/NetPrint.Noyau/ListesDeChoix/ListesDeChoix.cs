@@ -251,7 +251,7 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         var b = BaseDb2.Bibliotheque(config);
         var requete = d.Sql(b);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         var sql = new StringBuilder(requete.Select);
         if (requete.AvecSociete) cmd.Parameters.Valeur(u.Societe);

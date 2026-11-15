@@ -32,7 +32,7 @@ internal sealed partial class ComptabilisationDb2(IConfiguration config)
         SelectionComptabilisation selection, int maxi, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         if (await SocieteAsync(cnx, societe, ct) is not { } s) return null;
         var (factures, tronque) = await FacturesAsync(cnx, societe, s, selection, maxi, ct);
         return (s, factures, tronque);

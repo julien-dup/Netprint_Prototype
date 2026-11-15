@@ -26,7 +26,7 @@ internal sealed class EditionDefinitiveDb2(IConfiguration config, CalculFactures
     public async Task<TotauxFacture> EditerAsync(int societe, int numero, DateOnly date, DateOnly aujourdhui, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         Task<Lecteur> Lire(string sql, params object?[] v) => Lecteur.ExecuterAsync(cnx, tx, sql.Replace("{b}", Bib), ct, v);
         async Task<int> Executer(string sql, params object?[] v)

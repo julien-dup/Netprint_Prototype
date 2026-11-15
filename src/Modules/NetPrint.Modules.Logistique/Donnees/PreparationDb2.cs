@@ -34,7 +34,7 @@ internal sealed class PreparationDb2(IConfiguration config)
         bool Tronque)> LireAsync(int societe, string profil, CriteresPreparation c, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct) ?? c.Representant;
 
         var b = Bib;

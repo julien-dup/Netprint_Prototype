@@ -26,7 +26,7 @@ internal sealed partial class OprDb2(IConfiguration config, ILogger<OprDb2>? jou
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 

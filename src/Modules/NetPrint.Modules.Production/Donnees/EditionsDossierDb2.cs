@@ -47,7 +47,7 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var lecture = new Lecture(cnx, b, ct);
 
         var entete = await EnteteAsync(lecture, societe, numero, cle, representant);
@@ -253,7 +253,7 @@ internal sealed class EditionsDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var lecture = new Lecture(cnx, b, ct);
         var entete = await EnteteAsync(lecture, societe, numero, cle, representant);
         if (entete is null) return null;

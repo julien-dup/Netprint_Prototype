@@ -23,7 +23,7 @@ internal sealed class ParametresSaasDb2(IConfiguration config, IUtilisateurCoura
         var u = await utilisateur.ExigerAsync();
         var b = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"""
             SELECT COALESCE(

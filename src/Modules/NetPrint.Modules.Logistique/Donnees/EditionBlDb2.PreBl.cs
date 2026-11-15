@@ -17,7 +17,7 @@ internal sealed partial class EditionBlDb2
     public async Task<DonneesEditionBl?> LirePreBlAsync(int societe, string profil, int numero, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct);
 
         EnteteEditionBl entete;
