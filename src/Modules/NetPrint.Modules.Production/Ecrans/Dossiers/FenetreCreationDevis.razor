@@ -68,6 +68,7 @@
             await Dialogues.AlerterAsync("Indiquez le devis (n°, version, hypothèse) et la date de mise à disposition.", "Nouvel OF");
             return;
         }
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         try
         {

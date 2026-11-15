@@ -225,6 +225,7 @@
             await Dialogues.AlerterAsync("Indiquez la date de mise à disposition de l'OF.", "Ouverture de l'OF");
             return;
         }
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         StateHasChanged();
         try

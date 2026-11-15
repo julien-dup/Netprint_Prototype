@@ -108,6 +108,7 @@
     private async Task EnregistrerAsync()
     {
         if (m is null) return;
+        if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;
         try
         {

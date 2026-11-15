@@ -258,4 +258,21 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         retenue.SetResult(new CleCommande(70001, "3"));
         ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/70001/3", Adresse));
     }
+
+    // Double clic : le second clic part du navigateur avant que le bouton soit grisé ; il ne doit pas créer une seconde commande
+    [Fact]
+    public async Task Double_clic_ne_cree_qu_une_commande()
+    {
+        var retenue = new TaskCompletionSource<CleCommande>();
+        saisie.CreerAsync(Arg.Any<EnteteSaisie>(), Arg.Any<CancellationToken>()).Returns(retenue.Task);
+        var ecran = Etape2();
+        var bouton = Bouton(ecran, "Créer la commande");
+
+        var premier = bouton.ClickAsync(new());
+        var second = bouton.ClickAsync(new());
+        retenue.SetResult(new CleCommande(70001, "3"));
+        await Task.WhenAll(premier, second);
+
+        await saisie.Received(1).CreerAsync(Arg.Any<EnteteSaisie>(), Arg.Any<CancellationToken>());
+    }
 }

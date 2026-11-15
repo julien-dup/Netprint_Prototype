@@ -118,6 +118,7 @@
 
     private async Task CreerAsync()
     {
+        if (creation) return;   // garde contre le double clic
         creation = true;
         try
         {

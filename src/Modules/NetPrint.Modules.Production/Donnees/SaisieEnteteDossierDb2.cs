@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Production.Services;
 using NetPrint.Socle.Donnees;
 
@@ -11,7 +12,7 @@ namespace NetPrint.Modules.Production.Donnees;
 // Données de la modification de l'en-tête d'un dossier de fabrication (DOS500 option 02) : paramètres, listes, lecture de
 // AB001, contrôles d'existence, écriture en une transaction (tables journalisées). Voir SaisieEnteteDossierService.
 // =====================================================================
-internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
+internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<SaisieEnteteDossierDb2>? journal = null)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -354,8 +355,9 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
 
     // Audit EVE200 (EVE400) : hors transaction (table non journalisée), jamais bloquant ; trois essais si un autre poste a pris
     // le même n° de ligne (MAX + 1), comme l'audit des commandes
-    private static async Task AuditAsync(OdbcConnection cnx, string b, int societe, string profil, int numero, string cle, string type)
+    private async Task AuditAsync(OdbcConnection cnx, string b, int societe, string profil, int numero, string cle, string type)
     {
+        Exception? echec = null;
         for (var essai = 0; essai < 3; essai++)
         try
         {
@@ -367,10 +369,12 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config)
             await cmd.ExecuteNonQueryAsync(CancellationToken.None);
             return;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // audit non bloquant
+            echec = ex;   // audit non bloquant
         }
+        journal?.LogWarning(echec, "Audit EVE200 non écrit : société {Societe}, dossier {Numero}{Cle}, type {Type}, profil {Profil}",
+            societe, numero, cle, type, profil);
     }
 
     // Colonnes AB001 écrites par la modification de l'en-tête. Prix et unité : commande simple seulement (un OF n'a pas de

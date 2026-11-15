@@ -1,4 +1,5 @@
 using System.Data.Odbc;
+using Microsoft.Extensions.Logging;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 
@@ -29,7 +30,7 @@ internal static class VerrousApplicatifs
         }
     }
 
-    public static async Task LeverAsync(OdbcConnection cnx, string bib, string fichier, string cle, string profil)
+    public static async Task LeverAsync(OdbcConnection cnx, string bib, string fichier, string cle, string profil, ILogger? journal = null)
     {
         try
         {
@@ -40,9 +41,10 @@ internal static class VerrousApplicatifs
             cmd.Parameters.Valeur(profil);
             await cmd.ExecuteNonQueryAsync();
         }
-        catch (OdbcException)
+        catch (OdbcException ex)
         {
-            // verrou orphelin : se supprime comme ceux des écrans AS/400
+            // verrou orphelin : se supprime comme ceux des écrans AS/400 ; signalé dans les journaux pour pouvoir le retrouver
+            journal?.LogWarning(ex, "Verrou PRTLCK non levé : fichier {Fichier}, clé {Cle}, profil {Profil}", fichier, cle, profil);
         }
     }
 }

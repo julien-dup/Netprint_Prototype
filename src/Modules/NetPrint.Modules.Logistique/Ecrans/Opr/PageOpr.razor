@@ -183,6 +183,7 @@
         var retirees = lignes.Count(x => x.Saisie.Supprimer);
         if (retirees > 0 && !await Dialogues.ConfirmerAsync($"Retirer {retirees} ligne{(retirees > 1 ? "s" : "")} de l'OPR {Numero} ?", "Modification", "Retirer"))
             return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {
@@ -208,6 +209,7 @@
     // Les ajouts : le PDF est produit avant de marquer les lignes (sinon il serait vide), puis téléchargé
     private async Task ImprimerAjoutsAsync()
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

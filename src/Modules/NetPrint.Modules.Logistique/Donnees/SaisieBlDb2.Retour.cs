@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Odbc;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Logistique.Contrats;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
@@ -465,9 +466,11 @@ internal sealed partial class SaisieBlDb2
                 VALUES (?, ?, ?, ?, CURRENT TIMESTAMP, ' ', ?, 'BL', ' ', ' ', 0, 0, 0)
                 """, CancellationToken.None, societe, dossier, cle, BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(DateTime.Today)), numero);
         }
-        catch (OdbcException)
+        catch (OdbcException ex)
         {
-            // synchronisation rattrapée par l'exploitation
+            // synchronisation à rattraper par l'exploitation : l'échec est signalé dans les journaux
+            journal?.LogWarning(ex, "Message de synchronisation SYN100 non écrit : société {Societe}, dossier {Dossier}{Cle}, BL {Numero}",
+                societe, dossier, cle, numero);
         }
     }
 

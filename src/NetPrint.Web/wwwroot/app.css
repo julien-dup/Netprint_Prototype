@@ -108,6 +108,16 @@ button:disabled { opacity: .45; cursor: default; }
 .bouton-lien:hover:not(:disabled) { background: none; text-decoration: underline; }
 
 .erreur { color: var(--danger); margin: 4px 0; }
+
+/* Erreur d'un écran (ErrorBoundary du gabarit) et arrêt du circuit (bandeau affiché par blazor.web.js) */
+.erreur-ecran { margin: 32px auto; max-width: 560px; padding: 20px 24px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-clair); }
+.erreur-ecran h1 { margin: 0 0 8px; font-size: 18px; color: var(--danger); }
+.erreur-ecran p { margin: 0 0 14px; }
+#blazor-error-ui {
+  display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10000; padding: 10px 16px;
+  background: var(--danger); color: #fff; font-weight: 600; text-align: center;
+}
+#blazor-error-ui .reload { color: #fff; margin-left: 12px; text-decoration: underline; }
 .aide { margin: 0; color: var(--texte-2); font-size: 12.5px; }
 .nom-client { font-weight: 600; color: var(--texte); }
 kbd {

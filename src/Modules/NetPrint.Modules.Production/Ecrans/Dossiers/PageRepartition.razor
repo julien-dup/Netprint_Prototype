@@ -300,6 +300,7 @@
             && !await Dialogues.ConfirmerAsync($"Le texte du process {string.Join(", ", supprimes)} pour ce dossier va être supprimé. Continuer ?",
                 "Répartition", "Enregistrer"))
             return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         erreurs = [];
         try

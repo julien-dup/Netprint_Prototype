@@ -676,6 +676,7 @@
     // Appel au service : règle métier → message ; autre erreur → message technique
     private async Task Executer(Func<Task> action)
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try { await action(); }
         catch (RegleMetierException ex) { Notifications.Erreur(ex.Message); }

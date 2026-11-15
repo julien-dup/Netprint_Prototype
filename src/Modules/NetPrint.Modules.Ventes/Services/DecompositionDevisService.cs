@@ -95,7 +95,7 @@ internal sealed class DecompositionDevisService(
                 .Where(t => t != ""));
             Ajouter(new Noeud(element, 1, NatureLigneDecomposition.Papier, libelle)
             {
-                Table = TableVentilation.Papier, Element = p.Element, Valeur = Math.Round(p.Valeur * coef, 2),
+                Table = TableVentilation.Papier, Element = p.Element, Valeur = Math.Round(p.Valeur * coef, 2, MidpointRounding.AwayFromZero),
                 Valeurs = p.Valeurs, Pourcents = p.Pourcents, PapierStock = p.Provenance == "S",
             });
             AjouterFabrication(element, p.Element, fabrication[p.Element]);
@@ -362,7 +362,7 @@ internal sealed class DecompositionDevisService(
         if (entete is null) throw new RegleMetierException("Le devis n'existe pas ou ne vous est pas accessible.");
 
         if (saisie.PrixRemis is < 0m or > PrixMax) throw new RegleMetierException("Le prix de vente remis est invalide.");
-        var prixRemis = Math.Round(saisie.PrixRemis, 2);
+        var prixRemis = Math.Round(saisie.PrixRemis, 2, MidpointRounding.AwayFromZero);
         var unites = await donnees.LireUnitesAsync(societe, ct);
         var unite = unites.FirstOrDefault(u => u.Code == saisie.Unite.Trim())
                     ?? throw new RegleMetierException("L'unité de vente doit être renseignée.");
@@ -390,7 +390,7 @@ internal sealed class DecompositionDevisService(
         // Prix mini et conseillés convertis dans la nouvelle unité (« le tout » = quantité devisée)
         var nouveau = unite.Tnum == LeTout ? actuel.Quantite : unite.Tnum;
         var ancien = actuel.Tnum == LeTout ? actuel.Quantite : actuel.Tnum;
-        decimal Convertir(decimal v) => ancien <= 0 || nouveau <= 0 ? v : Math.Round(v * nouveau / ancien, 2);
+        decimal Convertir(decimal v) => ancien <= 0 || nouveau <= 0 ? v : Math.Round(v * nouveau / ancien, 2, MidpointRounding.AwayFromZero);
         var pvMini = Convertir(actuel.Depvm);
         var pvMiniMillePlus = Convertir(actuel.Depvmm);
         var pvConseille = Convertir(actuel.Depvc);

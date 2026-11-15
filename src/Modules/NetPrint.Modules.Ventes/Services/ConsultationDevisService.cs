@@ -346,7 +346,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
             el.Grammage, FormatPapier(el), el.Coloris, Provenance(el.Provenance), $"{el.LargeurTirage}x{el.HauteurTirage}",
             el.Pages, el.Recto, el.Verso, el.Basculees, el.GacheFixe, el.GacheVariable,
             sansPapier ? 0 : (int)el.Poids, sansPapier ? 0 : el.Metrage, el.Prix, el.UniteAchat,
-            Math.Round(el.Valeur * CoefficientBobine(el, perteBobine).Coefficient, 2),
+            Math.Round(el.Valeur * CoefficientBobine(el, perteBobine).Coefficient, 2, MidpointRounding.AwayFromZero),
             el.Poses, el.GacheFixe + (el.Tours - horsGache), horsGache, el.GacheFixe + el.Tours, el.Conditionnement,
             el.Epaisseur, el.UniteEpaisseur);
     }

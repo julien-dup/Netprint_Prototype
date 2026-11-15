@@ -295,6 +295,7 @@
     private async Task EnregistrerAsync()
     {
         if (lus is null) return;
+        if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;
         erreurs = [];
         try
@@ -317,6 +318,7 @@
     // Imposition de l'élément choisi, sans enregistrer : zones calculées reportées, refus affiché sous l'imposition
     private async Task ImposerAsync(int index)
     {
+        if (imposition) return;   // garde contre le double clic
         imposition = true;
         try
         {

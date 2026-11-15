@@ -117,6 +117,7 @@
 
     private async Task CalculerAsync()
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try { recap = await Saisie.CalculerRecapAsync(Numero, Groupes()); }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
@@ -126,6 +127,7 @@
 
     private async Task EnregistrerAsync()
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

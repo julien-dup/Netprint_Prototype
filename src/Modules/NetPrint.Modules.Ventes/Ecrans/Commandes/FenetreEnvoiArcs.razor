@@ -101,6 +101,7 @@
     {
         if (!await Dialogues.ConfirmerAsync($"Envoyer {AEnvoyer} message{(AEnvoyer > 1 ? "s" : "")} d'ARC à vos clients ?", "Envoi des ARC", "Envoyer"))
             return;
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try

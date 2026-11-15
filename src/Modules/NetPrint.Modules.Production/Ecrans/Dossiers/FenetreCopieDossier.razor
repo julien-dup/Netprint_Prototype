@@ -75,6 +75,7 @@
             await Dialogues.AlerterAsync($"Indiquez le client, la quantité et la {LibelleDate.ToLowerInvariant()}.", Renouvellement ? "Renouvellement" : "Copie");
             return;
         }
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         try
         {

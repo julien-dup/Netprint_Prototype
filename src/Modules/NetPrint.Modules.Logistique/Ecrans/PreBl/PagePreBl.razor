@@ -202,6 +202,7 @@
         if (fiche is null) return;
         if (!await Dialogues.ConfirmerAsync($"Transformer le pré-BL {Numero} en BL ?\nLe BL {Numero} est créé au {fiche.DateDepart:dd/MM/yyyy}, les palettes sortent du stock.",
                 "Transformation en BL", "Transformer")) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
