@@ -21,7 +21,7 @@ internal sealed partial class LancementCommandeDb2
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
 
         PreparationLancement.Commande commande;
         await using (var rd = await Lire(cnx, $"""
@@ -110,7 +110,7 @@ internal sealed partial class LancementCommandeDb2
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, $"""
             SELECT COUNT(*) FROM {b}.AB0020 l WHERE l.RSOC = ? AND l.LADOSC = ? AND l.LACLDC = ?
               AND (EXISTS (SELECT 1 FROM {b}.AB001 o WHERE o.RSOC = l.RSOC AND o.RDOSS = l.RDOSS AND o.CCDCLE = l.LADCLE)
@@ -126,7 +126,7 @@ internal sealed partial class LancementCommandeDb2
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var validee = false;
         try
@@ -200,7 +200,7 @@ internal sealed partial class LancementCommandeDb2
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var validee = false;
         try

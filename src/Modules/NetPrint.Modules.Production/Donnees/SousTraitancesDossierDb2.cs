@@ -16,7 +16,7 @@ internal sealed class SousTraitancesDossierDb2(IConfiguration config)
     public async Task<SousTraitancesLues?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         string designation;
         bool solde;
@@ -65,7 +65,7 @@ internal sealed class SousTraitancesDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         async Task<Dictionary<int, string>> Libelles(string sql, IEnumerable<int> codes)
         {
             var libelles = new Dictionary<int, string>();

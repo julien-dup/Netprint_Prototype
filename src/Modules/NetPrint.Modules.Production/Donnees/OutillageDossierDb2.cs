@@ -25,7 +25,7 @@ internal sealed class OutillageDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await LireDansAsync(cnx, null, b, societe, numero, cle, representant, ct);
     }
 
@@ -163,7 +163,7 @@ internal sealed class OutillageDossierDb2(IConfiguration config)
     public async Task<IReadOnlyDictionary<string, OutilFou>> OutilsAsync(int societe, IEnumerable<string> codes, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await OutilsDansAsync(cnx, null, Bib, societe, codes, ct);
     }
 

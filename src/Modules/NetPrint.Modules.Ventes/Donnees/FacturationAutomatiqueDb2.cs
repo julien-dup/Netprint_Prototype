@@ -25,7 +25,7 @@ internal sealed class FacturationAutomatiqueDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         string cadrs = "", cdopt2 = "", cdretf = "", fedebl = "";
         var cdnaf = 0;
         await using (var rd = await Lire(cnx, null, $"""
@@ -70,7 +70,7 @@ internal sealed class FacturationAutomatiqueDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var adresse = f.NumeroAdresse is not > 0 || await Existe(cnx, $"SELECT 1 FROM {b}.A500F WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND ALNLIG = ?",
             ct, societe, compteGeneral, compteClient, f.NumeroAdresse);
         var origine = f.OrigineTechnique == "" || await Existe(cnx, string.Join(" UNION ALL ",
@@ -86,7 +86,7 @@ internal sealed class FacturationAutomatiqueDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var validee = false;
         try

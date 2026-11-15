@@ -20,7 +20,7 @@ internal sealed class CalculFacturesDb2(IConfiguration config)
     public async Task<FacturePourCalcul?> LireAsync(int societe, int numero, DateOnly date, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await LireAsync(cnx, null, societe, numero, date, ct);
     }
 

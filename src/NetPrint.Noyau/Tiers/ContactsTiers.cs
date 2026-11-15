@@ -31,7 +31,7 @@ internal sealed class ContactsTiersDb2(IConfiguration config) : IContactsTiers
         };
         var bib = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"""
             SELECT CNCIV, CNNOM, CNEMAI, {defaut} FROM {bib}.PRT051F

@@ -17,7 +17,7 @@ internal sealed class UtilisateursDb2(IConfiguration config) : IUtilisateurs
     {
         var bib = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"SELECT ACMELE FROM {bib}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY";
         cmd.Parameters.Valeur(profil.Trim().ToUpperInvariant());

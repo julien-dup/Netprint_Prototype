@@ -11,7 +11,7 @@ internal sealed class ReferencesProductionDb2(IConfiguration config)
     {
         var b = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         async Task<bool> Existe(string sql, params object?[] v)
         {
             await using var cmd = cnx.CreateCommand();

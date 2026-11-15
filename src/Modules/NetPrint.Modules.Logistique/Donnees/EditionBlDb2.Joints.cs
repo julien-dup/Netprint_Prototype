@@ -32,7 +32,7 @@ internal sealed partial class EditionBlDb2
     public async Task<OptionsJointsBl?> LireOptionsJointsAsync(int societe, int numeroBl, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, """
             SELECT COALESCE(p.CFEDIT, ''), COALESCE(p.CFTXT1, ''), COALESCE(p.CFTXT2, ''), COALESCE(p.CFTXT3, ''),
                    COALESCE(p.CFTXT4, ''), COALESCE(p.CFTXT5, ''), COALESCE(p.CFSIG1, ''), COALESCE(p.CFSIG2, ''), COALESCE(p.CFSIG3, ''),
@@ -56,7 +56,7 @@ internal sealed partial class EditionBlDb2
     {
         var lignes = new List<LigneCertificatBrute>();
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, """
             SELECT b.HNUM, b.HNODOS, b.HCLEF, COALESCE(f.CCREFC, ''), COALESCE(f.CCOP10, ''), c.DART, c.DIND,
                    COALESCE(s.ADES, ''), COALESCE(s.ARFIMP, ''), COALESCE(s.ANFSPC, ''), e.DNAPPE, d.DNLOT, SUM(d.DNQTPL),
@@ -85,7 +85,7 @@ internal sealed partial class EditionBlDb2
     public async Task<(EnteteColisageBrut Entete, List<LigneColisageBrute> Lignes)?> LireColisageAsync(int societe, int numeroBl, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         EnteteColisageBrut entete;
         await using (var rd = await Lire(cnx, """
             SELECT COALESCE(s.SRS, ''), COALESCE(s.SRUE1, ''), COALESCE(s.SRUE2, ''), COALESCE(s.SPOST, ''), COALESCE(s.SVILLE, ''),

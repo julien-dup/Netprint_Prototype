@@ -23,7 +23,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
     public async Task<RepartitionLue?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await LireDansAsync(cnx, null, Bib, societe, numero, cle, representant, ct);
     }
 
@@ -162,7 +162,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
         var codes = matieres.Distinct().ToList();
         if (codes.Count == 0) return connues;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         foreach (var lot in codes.Chunk(200))
         {
             await using var rd = await Db2Production.Lire(cnx, null, $"SELECT RMATIE FROM {Bib}.C000F WHERE RSOC = ? AND RMATIE IN ({string.Join(", ", lot.Select(_ => "?"))})",
@@ -177,7 +177,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
         IEnumerable<int> formes, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var boxes = new Dictionary<int, string>();
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT f.LALIG, TRIM(f.FCBOX) FROM {Bib}.AFC020 f
@@ -203,7 +203,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var s = actuelle.Copier();
         var colonnes = string.Join(", ", Enumerable.Range(1, N).Select(n => $"{Col("LRPO", "LRPOS", n)}, {Col2("LRCO", n)}, {Col2("LRFD", n)}"));
         await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT {colonnes} FROM {b}.TABREPE WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ?",
@@ -233,7 +233,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var colonnes = string.Join(", ", Enumerable.Range(1, N).Select(n => $"{Col("ETPO", "ETPOS", n)}, {Col2("ETCO", n)}, {Col2("ETFD", n)}"));
         EtudeImposition e;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
@@ -267,7 +267,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
         var lues = new Dictionary<int, FormeDecoupe>();
         if (codes.Count == 0) return lues;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT FDFORME, FDDATD, FDPOSES FROM {Bib}.FDD010 WHERE RSOC = ? AND FDFORME IN ({string.Join(", ", codes.Select(_ => "?"))})
             """, ct, [societe, .. codes.Cast<object?>()]);
@@ -281,7 +281,7 @@ internal sealed class RepartitionDossierDb2(IConfiguration config)
         var connus = new HashSet<int>();
         if (codes.Count == 0) return connus;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT RPROCESS FROM {Bib}.PRC100 WHERE RSOC = ? AND RPROCESS IN ({string.Join(", ", codes.Select(_ => "?"))})
             """, ct, [societe, .. codes.Cast<object?>()]);

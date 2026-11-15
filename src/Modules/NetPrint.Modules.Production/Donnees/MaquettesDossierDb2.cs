@@ -16,7 +16,7 @@ internal sealed class MaquettesDossierDb2(IConfiguration config)
     public async Task<MaquettesLues?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await LireDansAsync(cnx, null, Bib, societe, numero, cle, representant, ct);
     }
 

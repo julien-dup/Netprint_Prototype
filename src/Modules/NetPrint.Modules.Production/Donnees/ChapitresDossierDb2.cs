@@ -169,7 +169,7 @@ internal sealed class ChapitresDossierDb2(IConfiguration config)
         var definitions = Definitions(code, b);
         if (definitions.Count == 0) return [];   // chapitre pas encore repris : rien à lire
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         await using (var rd = await Db2Production.Lire(cnx, null,
             $"SELECT 1 FROM {b}.AB001 a WHERE {FiltreAcces("a", representant)}",

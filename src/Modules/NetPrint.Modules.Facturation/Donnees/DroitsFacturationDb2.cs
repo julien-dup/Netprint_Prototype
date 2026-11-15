@@ -22,7 +22,7 @@ internal sealed class DroitsFacturationDb2(IConfiguration config)
         profil = profil.ToUpperInvariant();
         var options = $"SELECT AOPT01, AOPT02, AOPT03, AOPT04, AOPT05, AOPT06, AOPT07, AOPT08 FROM {Bib}.PRT000P1 WHERE APGM = ?";
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using (var rd = await Lecteur.ExecuterAsync(cnx, $"{options} AND AUSR = ? FETCH FIRST 1 ROW ONLY", ct, programme, profil))
             if (await rd.ReadAsync(ct)) return Options(rd);
         var groupe = "";

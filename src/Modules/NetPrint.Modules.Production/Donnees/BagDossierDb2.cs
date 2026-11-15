@@ -21,7 +21,7 @@ internal sealed class BagDossierDb2(IConfiguration config)
     public async Task<BagLu?> LireAsync(int societe, int numero, string cle, string article, string indice, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return await LireDansAsync(cnx, null, Bib, societe, numero, cle, article, indice, representant, ct);
     }
 

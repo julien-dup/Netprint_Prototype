@@ -16,7 +16,7 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
     public async Task<TexteLibreLu?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         TexteLibreLu? lu;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
@@ -44,7 +44,7 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
     public async Task<List<LigneTexte>?> CorpsArcAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         if (await DossierAsync(cnx, societe, numero, cle, representant, ct) is not { } d) return null;
         if (!d.CommandeSimple) throw new RegleMetierException("L'ARC ne concerne que les fabrications simples.");
         var lignes = new List<LigneTexte>();
@@ -60,7 +60,7 @@ internal sealed class TexteLibreDossierDb2(IConfiguration config)
     public async Task<string?> CorpsOffreAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         if (await DossierAsync(cnx, societe, numero, cle, representant, ct) is not { } d) return null;
         if (d.Devis == 0) return "";
         await using var rd = await Db2Production.Lire(cnx, null, $"""

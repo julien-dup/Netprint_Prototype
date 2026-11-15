@@ -17,7 +17,7 @@ internal sealed partial class ComptabilisationDb2
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
 
         var tiers = new Dictionary<CompteComptable, string>();
         var clients = pieces.SelectMany(p => p.Piece.Ecritures).Select(e => e.Compte)
@@ -61,7 +61,7 @@ internal sealed partial class ComptabilisationDb2
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var executer = Executeur(cnx, tx, ct);
         var valide = false;

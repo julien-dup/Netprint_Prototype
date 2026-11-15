@@ -29,7 +29,7 @@ internal sealed class OutilsElementDb2(IConfiguration config)
         if (numero is <= 0 or > 99_999) return null;   // ONOUT : 5 chiffres
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT o.OTYPE, o.OFORME, o.OFMTHA, o.OFMTLA, o.OPOLZE, o.OPODVL, o.OCAC, o.OPAS, o.OLZUTI, o.ONDTS,
                    (SELECT MAX(p.TNUM) FROM {b}.AA00083 p WHERE p.RSOC = o.RSOC AND p.RTABLE = 'PI' AND p.RARG = o.OPIGN AND p.TTAG <> '*'
@@ -69,7 +69,7 @@ internal sealed class OutilsElementDb2(IConfiguration config)
             _ => $"SELECT FDPDFETU FROM {Bib}.FDD010 WHERE RSOC = ? AND FDFORME = ?",
         };
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, sql, ct, societe, numero);
         return await rd.ReadAsync(ct) ? rd.Texte(0) : null;
     }
@@ -79,7 +79,7 @@ internal sealed class OutilsElementDb2(IConfiguration config)
         if (numero is <= 0 or >= 999_999) return null;   // 999999 : sans forme
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Db2Production.Lire(cnx, null, $"""
             SELECT FDREFUS, FDDES, FDLARGF, FDHAUTF, FDPOSES, FDPOSX, FDPOSY, FDMACD,
                    TRIM(FDOBSG1) || ' ' || TRIM(FDOBSG2) || ' ' || TRIM(FDOBSG3), FDCHEPDF, FDPDFETU
