@@ -14,6 +14,14 @@ if (o is null) return 2;
 using var playwright = await Playwright.CreateAsync();
 await using var navigateur = await playwright.Chromium.LaunchAsync(new() { Headless = !o.Visible });
 var mesures = new ConcurrentBag<Mesure>();
+// Les mesures sont écrites au fil de l'eau : un essai interrompu garde ce qu'il a mesuré
+using var fichier = new StreamWriter(o.Sortie, append: false, new System.Text.UTF8Encoding(true)) { AutoFlush = true };
+fichier.WriteLine("seconde;palier;utilisateur;action;ms;erreur");
+void Noter(Mesure m)
+{
+    mesures.Add(m);
+    lock (fichier) fichier.WriteLine(Bilan.Ligne(m));
+}
 var debut = Stopwatch.StartNew();
 using var arret = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; arret.Cancel(); };
@@ -71,11 +79,11 @@ async Task UtilisateurAsync(int numero)
         var palier = PalierCourant();
         try
         {
-            mesures.Add(new(debut.Elapsed, palier, numero, action, await faire(), null));
+            Noter(new(debut.Elapsed, palier, numero, action, await faire(), null));
         }
         catch (Exception ex) when (!arret.IsCancellationRequested)
         {
-            mesures.Add(new(debut.Elapsed, palier, numero, action, 0, ex.Message.ReplaceLineEndings(" ")));
+            Noter(new(debut.Elapsed, palier, numero, action, 0, ex.Message.ReplaceLineEndings(" ")));
         }
         catch (Exception)
         {
@@ -263,13 +271,15 @@ sealed class Options
 
 static class Bilan
 {
-    public static void Ecrire(Options o, List<Mesure> mesures)
+    public static string Ligne(Mesure m)
     {
         static string Csv(string s) => '"' + s.Replace("\"", "\"\"") + '"';
-        File.WriteAllLines(o.Sortie, mesures.OrderBy(m => m.Instant).Select(m => string.Join(';',
-            m.Instant.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture), m.Palier, m.Utilisateur, Csv(m.Action),
-            m.Millisecondes.ToString("F0", CultureInfo.InvariantCulture), Csv(m.Erreur ?? ""))).Prepend("seconde;palier;utilisateur;action;ms;erreur"));
+        return string.Join(';', m.Instant.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture), m.Palier, m.Utilisateur, Csv(m.Action),
+            m.Millisecondes.ToString("F0", CultureInfo.InvariantCulture), Csv(m.Erreur ?? ""));
+    }
 
+    public static void Ecrire(Options o, List<Mesure> mesures)
+    {
         Console.WriteLine();
         Console.WriteLine($"{"Palier",6}  {"Action",-36} {"Nb",5} {"Err.",5} {"Médiane",8} {"95e c.",8} {"Maxi",8}   (ms)");
         foreach (var g in mesures.GroupBy(m => (m.Palier, m.Action)).OrderBy(g => g.Key.Palier).ThenBy(g => g.Key.Action))
