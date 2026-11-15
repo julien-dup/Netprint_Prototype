@@ -25,6 +25,7 @@
     <Project Path="tests/NetPrint.Modules.Logistique.Tests/NetPrint.Modules.Logistique.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Facturation.Tests/NetPrint.Modules.Facturation.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Production.Tests/NetPrint.Modules.Production.Tests.csproj" />
+    <Project Path="tests/NetPrint.Charge/NetPrint.Charge.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />
