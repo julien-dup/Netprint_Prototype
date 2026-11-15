@@ -37,6 +37,8 @@ $env:NETPRINT_CHARGE_MDP = Read-Host "Mot de passe"      # jamais sur la ligne d
 dotnet run --project tests/NetPrint.Charge -- --url http://serveur:5100 --profil PROFIL --societe 8
 ```
 
+Le certificat du serveur n'est pas contrôlé : une adresse `https://` avec un certificat interne convient.
+
 | Option | Défaut | Rôle |
 |---|---|---|
 | `--url` | obligatoire | adresse de l'application |
@@ -61,6 +63,9 @@ Sur le serveur de l'application (outil `dotnet-counters`, `dotnet tool install -
 dotnet-counters collect --name NetPrint.Web --refresh-interval 5 --format csv -o compteurs.csv `
     --counters System.Runtime,Microsoft.AspNetCore.Hosting,Microsoft.AspNetCore.Components.Server.Circuits
 ```
+
+Sous IIS (VM de recette), l'application tourne dans le processus `w3wp` de son pool : remplacer `--name NetPrint.Web` par
+`--process-id <numéro>` (colonne PID des processus de travail dans le Gestionnaire IIS).
 
 À regarder : longueur de la file du pool de fils (doit rester proche de 0), nombre de fils, mémoire, circuits ouverts.
 
