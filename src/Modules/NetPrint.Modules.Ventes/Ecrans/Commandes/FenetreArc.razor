@@ -141,6 +141,7 @@
         var question = $"Envoyer {(cles.Count == 1 ? "l'ARC" : $"les {cles.Count} ARC")} à {d[0]}" +
                        (d.Count > 1 ? $" (copie : {string.Join(", ", d.Skip(1))})" : "") + " ?";
         if (!await Dialogues.ConfirmerAsync(question, "Envoi de l'ARC", "Envoyer")) return;
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
@@ -166,6 +167,7 @@
     // Brouillon produit ici (erreurs affichées dans l'application), puis téléchargé : le navigateur l'ouvre dans Outlook
     private async Task PreparerMessageAsync()
     {
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         try
         {

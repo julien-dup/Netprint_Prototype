@@ -124,6 +124,7 @@
         var libelle = (t.Client == CodeTiers.Vide ? "le tarif général" : $"le tarif de {t.Client}") + (t.Application is { } d ? $" du {d:dd/MM/yyyy}" : "");
         if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de {libelle} ?", "Tarif quantités", "Supprimer")) return;
         var (g, numero) = (generation, Numero);
+        if (action) return;   // garde contre le double clic
         action = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
@@ -143,6 +144,7 @@
     {
         if (cloturer && !await Dialogues.ConfirmerAsync($"Confirmez-vous la clôture du produit {Numero} ?", "Clôture", "Clôturer")) return;
         var (g, numero) = (generation, Numero);
+        if (action) return;   // garde contre le double clic
         action = true;
         try
         {

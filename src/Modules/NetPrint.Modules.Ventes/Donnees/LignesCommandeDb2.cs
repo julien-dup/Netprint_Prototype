@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Ventes.Services;
 using NetPrint.Socle.Donnees;
 
@@ -10,7 +11,7 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // Données des lignes de commande (NEG520 / CTL520 / MAJ520) : lecture des tarifs d'un article pour un client
 // (cascade SPRCPX), paramètres de commission et de maxi livrable.
 // =====================================================================
-internal sealed partial class LignesCommandeDb2(IConfiguration config)
+internal sealed partial class LignesCommandeDb2(IConfiguration config, ILogger<LignesCommandeDb2>? journal = null)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 

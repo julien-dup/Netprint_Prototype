@@ -144,6 +144,7 @@
     {
         var quoi = arc ? "le corps de l'ARC" : "le corps de l'offre";
         IReadOnlyList<LigneTexte> nouvelles;
+        if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;                              // écran bloqué pendant la lecture
         try { nouvelles = arc ? await Texte.CorpsArcAsync(Numero, Cle) : await Texte.CorpsOffreAsync(Numero, Cle); }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte libre"); return; }
@@ -164,6 +165,7 @@
     private async Task ReprendreCanevasAsync()
     {
         PropositionTexte proposition;
+        if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;
         try { proposition = await Texte.PropositionAsync(Numero, Cle); }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte libre"); return; }
@@ -200,6 +202,7 @@
     private async Task EnregistrerAsync()
     {
         if (lu is null) return;
+        if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;
         try
         {

@@ -1,5 +1,6 @@
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Logistique.Contrats;
 using NetPrint.Socle.Donnees;
 
@@ -44,7 +45,7 @@ internal sealed record ArticleBl(
     bool GereEnStock, string TypeArticle, string TypeFacturation, int EmballagePar, decimal PoidsUc, string TypeEmballage,
     bool Fractionnable, bool QuantiteEnUc, string Famille, string SousFamille);
 
-internal sealed partial class SaisieBlDb2(IConfiguration config)
+internal sealed partial class SaisieBlDb2(IConfiguration config, ILogger<SaisieBlDb2>? journal = null)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 

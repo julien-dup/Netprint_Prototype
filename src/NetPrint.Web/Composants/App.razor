@@ -12,6 +12,11 @@
 
 <body>
     <Routes @rendermode="ModeRendu" />
+    @* Affiché par blazor.web.js quand le circuit s'arrête sur une erreur non gérée : sans lui, l'écran reste figé sans message *@
+    <div id="blazor-error-ui" role="alert">
+        Une erreur inattendue a interrompu l'écran. Les saisies non enregistrées sont perdues.
+        <a href="" class="reload">Recharger la page</a>
+    </div>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script src="@Assets["_content/NetPrint.Web.Commun/saisie.js"]"></script>
 </body>
@@ -23,6 +28,10 @@
 
     // Pages marquées [ExcludeFromInteractiveRouting] (connexion, erreur) : rendu statique ;
     // tout le reste : interactif côté serveur (l'écran vit sur le serveur, rien n'est stocké dans le navigateur).
+    // Sans prérendu : sinon chaque écran s'initialise deux fois à un chargement direct (F5, nouvel onglet), soit deux lectures
+    // DB2, et la saisie de devis poserait puis rendrait son verrou PRTLCK avant de le reposer.
+    private static readonly IComponentRenderMode Interactif = new InteractiveServerRenderMode(prerender: false);
+
     private IComponentRenderMode? ModeRendu =>
-        HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null;
+        HttpContext.AcceptsInteractiveRouting() ? Interactif : null;
 }

@@ -140,6 +140,7 @@
             : NumerosBl.Count == 1 ? $"le BL {NumeroBl}" : $"les {NumerosBl.Count} BL";
         var pluriel = (PreBls ?? NumerosBl).Count > 1;
         var question = $"Envoyer {quoi} à {d[0]}" + (d.Count > 1 ? $" (copie : {string.Join(", ", d.Skip(1))})" : "") + " ?";
+        if (enCours) return;   // garde contre le double clic
         enCours = true;   // dès la question : un double clic n'ouvre pas deux confirmations
         try
         {
@@ -157,6 +158,7 @@
     // Brouillon produit ici (erreurs affichées dans l'application), puis téléchargé : le navigateur l'ouvre dans Outlook
     private async Task PreparerAsync()
     {
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         try
         {

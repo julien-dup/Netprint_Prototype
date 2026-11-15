@@ -187,6 +187,7 @@
 
     private async Task ValiderAsync()
     {
+        if (validation) return;   // garde contre le double clic
         validation = true;
         try
         {

@@ -92,6 +92,7 @@
             await Dialogues.AlerterAsync("Indiquez le client, la quantité et la date.", "Nouveau dossier");
             return;
         }
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         try
         {

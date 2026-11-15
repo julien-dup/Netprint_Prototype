@@ -1,6 +1,7 @@
 using System.Data.Odbc;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Logistique.Contrats;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
@@ -18,7 +19,7 @@ internal sealed record ReferenceOpr(int Numero, string Statut, int CompteGeneral
 // OPR010 (en-tête), OPR015 (lignes), OPR016 (texte de ligne), compteur AA00082 « NQ », verrou PRTLCK « OPR ».
 // Lectures : liste par élément (OPR + commande), lignes de commande candidates, fiche. Écritures en une transaction.
 // =====================================================================
-internal sealed partial class OprDb2(IConfiguration config)
+internal sealed partial class OprDb2(IConfiguration config, ILogger<OprDb2>? journal = null)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 

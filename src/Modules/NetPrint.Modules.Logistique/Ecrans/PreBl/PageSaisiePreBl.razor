@@ -274,6 +274,7 @@
     private async Task CommencerAsync()
     {
         erreur = null;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try { s = await Saisie.NouveauAsync(compteGeneral ?? 0, compteClient ?? 0, numeroAdresse ?? 0); }
         catch (RegleMetierException ex) { erreur = ex.Message; }
@@ -361,6 +362,7 @@
     private async Task EnregistrerAsync()
     {
         if (s is null) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {
@@ -376,6 +378,7 @@
     private async Task SupprimerAsync()
     {
         if (!await Dialogues.ConfirmerAsync($"Supprimer le pré-BL {Numero} ?\nSon n° de BL n'est pas réutilisé.", "Suppression", "Supprimer")) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try

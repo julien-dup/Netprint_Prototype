@@ -210,6 +210,7 @@
     private async Task GenererAsync()
     {
         if (!PeutGenerer) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;   // dès la question : un double clic n'ouvre pas deux confirmations
         try
         {

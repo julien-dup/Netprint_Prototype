@@ -180,6 +180,7 @@
 
     private async Task PreparerAsync()
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {
@@ -213,6 +214,7 @@
     private async Task EnregistrerAsync()
     {
         if (saisie is null) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         erreurs = [];
         try
@@ -248,6 +250,7 @@
 
     private async Task ActionAsync(Func<Task> action, string message)
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

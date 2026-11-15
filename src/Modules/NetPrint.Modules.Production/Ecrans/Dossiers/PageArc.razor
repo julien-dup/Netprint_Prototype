@@ -290,6 +290,7 @@
     private async Task ConfirmerPrixAsync()
     {
         if (prix is null || lu is null) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {
@@ -309,6 +310,7 @@
     private async Task EnregistrerAsync()
     {
         if (lu is null) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {
@@ -324,6 +326,7 @@
     private async Task EnvoyerAsync()
     {
         if (lu is null) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

@@ -154,6 +154,7 @@
     private async Task EnregistrerAsync()
     {
         if (lu is null) return;
+        if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;
         erreurs = [];
         try

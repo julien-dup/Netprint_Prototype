@@ -172,6 +172,7 @@
         if (situation is null) return;
         if (!await Dialogues.ConfirmerAsync($"Générer les BL de l'OPR {Numero} ({situation.LibelleMode}) ?\nLes palettes conditionnées sortent du stock.",
                 "Génération des BL", "Générer")) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try
@@ -189,6 +190,7 @@
 
     private async Task FinaliserAsync()
     {
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Services;
 using NetPrint.Socle.Donnees;
@@ -58,7 +59,7 @@ internal sealed record ReferencesEntete(
     (int Annee, int Semaine)? SemaineDeLaDate, bool SemaineExiste, bool AdresseArcExiste, bool ClientFactureExiste,
     bool RepresentantExiste, bool FabricantExiste, string? TypeCodeVente, bool ModeReglementExiste);
 
-internal sealed class SaisieCommandesDb2(IConfiguration config) : ISourceSaisieCommandes
+internal sealed class SaisieCommandesDb2(IConfiguration config, ILogger<SaisieCommandesDb2>? journal = null) : ISourceSaisieCommandes
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -364,7 +365,7 @@ internal sealed class SaisieCommandesDb2(IConfiguration config) : ISourceSaisieC
     // Audit EVE200 (programme EVE400) : CR création, MO modification.
     // EVE200 n'est pas journalisée : écrite après la validation, hors transaction ; une erreur est ignorée, comme dans EVE400.
     // Jamais d'exception ni d'annulation : appelé après la validation, il ne doit pas faire croire à un échec.
-    private static async Task AuditAsync(OdbcConnection cnx, string b, int societe, string profil,
+    private async Task AuditAsync(OdbcConnection cnx, string b, int societe, string profil,
         int numero, string cle, string type)
     {
         await using var cmd = Commande(cnx, null, $"""
@@ -376,9 +377,11 @@ internal sealed class SaisieCommandesDb2(IConfiguration config) : ISourceSaisieC
         {
             await cmd.ExecuteNonQueryAsync(CancellationToken.None);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // audit non bloquant
+            // audit non bloquant ; l'échec est signalé dans les journaux
+            journal?.LogWarning(ex, "Audit EVE200 non écrit : société {Societe}, commande {Numero}{Cle}, type {Type}, profil {Profil}",
+                societe, numero, cle, type, profil);
         }
     }
 

@@ -144,6 +144,7 @@
     {
         var numero = Numero;
         if (!await Dialogues.ConfirmerAsync($"Confirmez-vous la suppression de la proforma {numero} ?", "Proforma", "Supprimer")) return;
+        if (action) return;   // garde contre le double clic
         action = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try

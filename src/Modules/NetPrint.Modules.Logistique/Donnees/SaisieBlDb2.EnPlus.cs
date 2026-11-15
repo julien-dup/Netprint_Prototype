@@ -72,6 +72,6 @@ internal sealed partial class SaisieBlDb2
                     HPNELT, HPDFAA, HPDFAM, HPDFAJ, HPTXCO)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'N', 0, 0, 0, 0, 0, ?)
                 """, ct, societe, numero, element, ++no, Tronquer(l.CodeLigne, 1), Tronquer(l.Article, 15), Tronquer(l.Indice, 2), l.Quantite,
-                Tronquer(l.Designation, 40), Tronquer(l.Unite, 2), Math.Round(l.PrixUnitaire, 2), Math.Round(l.TauxCommission, 2));
+                Tronquer(l.Designation, 40), Tronquer(l.Unite, 2), Math.Round(l.PrixUnitaire, 2, MidpointRounding.AwayFromZero), Math.Round(l.TauxCommission, 2, MidpointRounding.AwayFromZero));
     }
 }
