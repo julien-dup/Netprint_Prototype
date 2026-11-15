@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Messagerie;
 using NetPrint.Socle.Documents;
+using NetPrint.Socle.Travaux;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace NetPrint.Modules.Production.Services;
 
@@ -12,7 +14,7 @@ namespace NetPrint.Modules.Production.Services;
 //   - le représentant si TEEMRP = O (e-mail du profil B000F.IPROF, sinon B000F.IEMAIL), s'il n'est pas déjà prévenu comme fabricant ;
 //   - les profils TEPRF1 à 5 si TEEMPR = O, sauf le fabricant et le représentant déjà prévenus.
 // Expéditeur : l'utilisateur (AI00F.ACMEL de son profil), sinon celui de la société (messagerie du Noyau). Objet et texte repris
-// de TRTMSG ; un message par événement. Envoi en tâche de fond après la transaction (le RPG soumettait un SNDEMAIL) : un envoi
+// de TRTMSG ; un message par événement. Envoi par la file des travaux de fond après la transaction (le RPG soumettait un SNDEMAIL) : un envoi
 // impossible (messagerie désactivée, serveur) est tracé et n'annule ni l'enregistrement ni les autres messages.
 // =====================================================================
 public sealed record EvenementDossier(string Type, string Texte1, string Texte2);
@@ -22,12 +24,22 @@ internal sealed record Destinataire(string Profil, string Nom, string Email);
 // TEEMFA / TEEMRP / TEEMPR, profils TEPRF1-5 et libellé du type (TELIB)
 internal sealed record ParametresMessage(bool Fabricant, bool Representant, bool Profils, IReadOnlyList<string> ProfilsPrevenus, string Libelle);
 
-internal sealed class MessagesEvenements(MessagesEvenementsDb2 donnees, IMessagerie messagerie, ILogger<MessagesEvenements> journal)
+internal sealed class MessagesEvenements(MessagesEvenementsDb2 donnees, IMessagerie messagerie, ILogger<MessagesEvenements> journal,
+    IFileTravaux? travaux = null)
 {
-    // Envoi en tâche de fond (comme le SNDEMAIL soumis par le RPG) : l'enregistrement validé n'attend pas le serveur de messagerie
+    // Envoi en travail de fond (comme le SNDEMAIL soumis par le RPG) : l'enregistrement validé n'attend pas le serveur de messagerie.
+    // Le travail a ses propres services : ceux de l'écran sont libérés dès que l'onglet se ferme.
     public void Soumettre(int societe, string profil, int numero, string cle, IReadOnlyList<EvenementDossier> evenements)
     {
-        if (evenements.Count > 0) _ = Task.Run(() => EnvoyerAsync(societe, profil, numero, cle, evenements, CancellationToken.None));
+        if (evenements.Count == 0) return;
+        if (travaux is null)
+        {
+            // Hors application (tests) : pas de file
+            _ = Task.Run(() => EnvoyerAsync(societe, profil, numero, cle, evenements, CancellationToken.None));
+            return;
+        }
+        travaux.Soumettre($"E-mails des événements du dossier {numero}/{cle}".TrimEnd('/'),
+            (services, ct) => services.GetRequiredService<MessagesEvenements>().EnvoyerAsync(societe, profil, numero, cle, evenements, ct));
     }
 
     // Un message par événement ; un envoi impossible est tracé et n'empêche pas les suivants

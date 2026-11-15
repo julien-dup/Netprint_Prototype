@@ -36,6 +36,11 @@ public static class AuthentificationNetPrint
         // Accès DB2 : plafond de connexions simultanées et fils du pool (Db2:ConnexionsSimultanees, Db2:FilsMinimum)
         Donnees.ConnexionsDb2.Configurer(builder.Configuration);
 
+        // Travaux de fond (e-mails internes, recalculs d'après validation) : une file, exécutée hors des écrans
+        builder.Services.AddSingleton<Travaux.FileTravaux>();
+        builder.Services.AddSingleton<Travaux.IFileTravaux>(sp => sp.GetRequiredService<Travaux.FileTravaux>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<Travaux.FileTravaux>());
+
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddHttpContextAccessor();
