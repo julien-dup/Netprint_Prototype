@@ -3,7 +3,8 @@
 .contenu-dossiers .compteur { flex: 0 0 auto; }
 .contenu-dossiers .zone-grille { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
 .grille-dossiers td { white-space: nowrap; }
-.grille-dossiers td:nth-child(4) { white-space: normal; min-width: 220px; }
+/* Désignation sur une ligne (le texte entier est dans la bulle) : la liste virtualisée demande des lignes de même hauteur */
+.grille-dossiers td:nth-child(4) { min-width: 220px; }
 .grille .nombre { text-align: right; font-variant-numeric: tabular-nums; }
 /* Soldés en gris, comme les commandes soldées */
 .grille tr.dossier-solde td { color: var(--texte-2); }
