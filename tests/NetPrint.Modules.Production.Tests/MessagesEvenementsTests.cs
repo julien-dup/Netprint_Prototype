@@ -65,6 +65,21 @@ public sealed class MessagesEvenementsTests
         await messagerie.DidNotReceiveWithAnyArgs().EnvoyerAsync(default, default!, default, default);
     }
 
+    // L'envoi part dans la file des travaux de fond, avec un libellé lisible dans les journaux ; rien à envoyer : rien de soumis
+    [Fact]
+    public void Envoi_soumis_a_la_file_des_travaux_de_fond()
+    {
+        var file = Substitute.For<NetPrint.Socle.Travaux.IFileTravaux>();
+        var service = new MessagesEvenements(new MessagesEvenementsDb2(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()),
+            Substitute.For<IMessagerie>(), NullLogger<MessagesEvenements>.Instance, file);
+
+        service.Soumettre(22, "ESSAI", 24728, "V", []);
+        file.DidNotReceiveWithAnyArgs().Soumettre(default!, default!);
+
+        service.Soumettre(22, "ESSAI", 24728, "V", [new EvenementDossier("RBAT", "x", "")]);
+        file.Received(1).Soumettre("E-mails des événements du dossier 24728/V", Arg.Any<Func<IServiceProvider, CancellationToken, Task>>());
+    }
+
     // Lecture du contexte et des paramètres sur NP11F (sans envoi)
     [FactDb2]
     public async Task Contexte_et_parametres_lus()
