@@ -94,13 +94,15 @@ async Task UtilisateurAsync(int numero)
     if (!connecte) return;
 
     while (!arret.IsCancellationRequested)
-        foreach (var ecran in Parcours.Ecrans)
+        foreach (var ecran in o.Ecrans)
         {
             if (arret.IsCancellationRequested) break;
             // Un mois au hasard dans les deux dernières années : les utilisateurs ne lancent pas tous la même requête
             var mois = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-hasard.Next(0, 24));
-            await Mesurer($"{ecran.Nom} : ouverture de l'écran", () => parcours.OuvrirEcranAsync(ecran));
+            var ouvert = false;
+            await Mesurer($"{ecran.Nom} : ouverture de l'écran", async () => { var ms = await parcours.OuvrirEcranAsync(ecran); ouvert = true; return ms; });
             await Pause();
+            if (!ouvert) continue;
             var lignes = 0;
             await Mesurer($"{ecran.Nom} : recherche sur un mois", async () => { var (ms, n) = await parcours.RechercherAsync(mois); lignes = n; return ms; });
             await Pause();
@@ -207,6 +209,7 @@ sealed class Options
 {
     public string Url = "", Profil = "", MotDePasse = "", Societe = "", CompteGeneral = "", Sortie = "";
     public int[] Paliers = [10, 25, 50];
+    public Ecran[] Ecrans = Parcours.Ecrans;
     public double Minutes = 15, PauseMin = 5, PauseMax = 15;
     public int DelaiSecondes = 60;
     public bool Visible;
@@ -227,6 +230,10 @@ sealed class Options
                     case "--societe": o.Societe = Valeur(); break;
                     case "--compte": o.CompteGeneral = Valeur(); break;
                     case "--paliers": o.Paliers = [.. Valeur().Split(',').Select(int.Parse).Order()]; break;
+                    case "--ecrans":
+                        o.Ecrans = [.. Valeur().Split(',').Select(n => Parcours.Ecrans.FirstOrDefault(e => e.Nom.Equals(n.Trim(), StringComparison.OrdinalIgnoreCase))
+                            ?? throw new ArgumentException($"écran inconnu : {n} (connus : {string.Join(", ", Parcours.Ecrans.Select(e => e.Nom))})"))];
+                        break;
                     case "--minutes": o.Minutes = Nombre(); break;
                     case "--pause": var p = Valeur().Split('-'); (o.PauseMin, o.PauseMax) = (double.Parse(p[0], CultureInfo.InvariantCulture), double.Parse(p[^1], CultureInfo.InvariantCulture)); break;
                     case "--delai": o.DelaiSecondes = (int)Nombre(); break;
@@ -246,7 +253,7 @@ sealed class Options
             Console.Error.WriteLine($"Erreur : {ex.Message}");
             Console.Error.WriteLine("""
                 Usage : dotnet run --project tests/NetPrint.Charge -- --url http://serveur:5100 --profil PROFIL --societe 8
-                        [--compte 411100] [--paliers 10,25,50] [--minutes 15] [--pause 5-15] [--delai 60] [--sortie mesures.csv] [--visible]
+                        [--compte 411100] [--paliers 10,25,50] [--ecrans Commandes,Devis,Factures,Dossiers] [--minutes 15] [--pause 5-15] [--delai 60] [--sortie mesures.csv] [--visible]
                 Le mot de passe se donne par la variable d'environnement NETPRINT_CHARGE_MDP, jamais sur la ligne de commande.
                 """);
             return null;

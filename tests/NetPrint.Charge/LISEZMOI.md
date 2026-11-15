@@ -45,6 +45,7 @@ Le certificat du serveur n'est pas contrôlé : une adresse `https://` avec un c
 | `--profil`, `--societe` | obligatoires | profil IBM i et société de connexion ; tous les utilisateurs simulés ouvrent une session avec ce profil |
 | `--compte` | vide | compte général de la page de connexion |
 | `--paliers` | `10,25,50` | nombres d'utilisateurs successifs |
+| `--ecrans` | `Commandes,Devis,Factures,Dossiers` | écrans du parcours ; à réduire si la version déployée n'en a pas un |
 | `--minutes` | `15` | durée de chaque palier |
 | `--pause` | `5-15` | pause entre deux gestes, en secondes ; `0-0` pour chercher le point de rupture |
 | `--delai` | `60` | au-delà, le geste compte comme une erreur |
