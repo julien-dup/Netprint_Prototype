@@ -126,8 +126,7 @@
                     {
                         <tr class="ligne-vide"><td colspan="9">Aucun tiers ne correspond à ces critères.</td></tr>
                     }
-                    @foreach (var t in res.Lignes)
-                    {
+                    <Virtualize Items="affichage.Pour(res.Lignes)" Context="t" ItemSize="36" OverscanCount="20" SpacerElement="tr">
                         <tr class="@(t.Prospect ? "prospect" : "") @(t.Cloture ? "cloture" : "")" @ondblclick="() => Ouvrir(t)"
                             title="@(t.Prospect ? "Double-clic : fiche du prospect" : "Double-clic : fiche du client")">
                             <td>@(t.Prospect ? $"prospect {t.Numero}" : $"{t.CompteGeneral} {t.Numero}")</td>
@@ -143,7 +142,7 @@
                             <td>@(t.Representant != 0 ? $"{t.Representant} · {t.NomRepresentant}" : "")</td>
                             <td title="@LibellesTiers.Qualite(t.Qualite)">@t.Qualite</td>
                         </tr>
-                    }
+                    </Virtualize>
                 </tbody>
             </table>
         </div>
@@ -151,6 +150,8 @@
 </div>
 
 @code {
+    // Liste donnée à <Virtualize> : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
+    private readonly ListeAffichee affichage = new();
     private CriteresTiers C => Etat.Criteres;
 
     // Critères du panneau « Plus de critères », restés actifs même replié

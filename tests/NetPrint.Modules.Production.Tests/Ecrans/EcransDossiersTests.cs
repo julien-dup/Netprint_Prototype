@@ -88,7 +88,7 @@ public sealed class EcransDossiersTests : ContexteEcran
 
         await consultation.Received(1).RechercherAsync(Arg.Is<CriteresDossiers>(c => c.CompteClient == 376), Arg.Any<CancellationToken>());
         Assert.Equal("2 dossiers", Texte(ecran.Find(".compteur")));
-        var lignes = ecran.FindAll("tbody tr");
+        var lignes = ecran.FindAll("tbody tr[title]");
         Assert.Equal(2, lignes.Count);
         Assert.Equal("production/dossiers/96334/A", lignes[0].QuerySelector("td:nth-child(2) a")!.GetAttribute("href"));
         Assert.Equal("production/dossiers/96340/_", lignes[1].QuerySelector("td:nth-child(2) a")!.GetAttribute("href"));
@@ -103,7 +103,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Resultat(Resume(), Resume(96340, "B"));
         var ecran = Rechercher(Render<ListeDossiers>());
 
-        DoubleClic(ecran.FindAll("tbody tr")[1]);
+        DoubleClic(ecran.FindAll("tbody tr[title]")[1]);
 
         Assert.Equal("production/dossiers/96340/B", Adresse);
     }
@@ -178,7 +178,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         var ecran = Render<ListeDossiers>();
 
         Assert.Equal("376", ecran.Find("input[title='Compte client (auxiliaire)']").GetAttribute("value"));
-        Assert.Single(ecran.FindAll("tbody tr"));
+        Assert.Single(ecran.FindAll("tbody tr[title]"));
     }
 
     // ---------- Fiche ----------

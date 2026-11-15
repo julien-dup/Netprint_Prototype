@@ -126,8 +126,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var e in Tries)
-                        {
+                        <Virtualize Items="Tries" Context="e" ItemSize="36" OverscanCount="20" SpacerElement="tr">
                             <tr class="@Classe(e)" @onclick="() => Etat.Selection = (e.NumeroBl, e.Element)" @ondblclick="() => Ouvrir(e)"
                                 @oncontextmenu="ev => OuvrirMenu(ev, e)" @oncontextmenu:preventDefault="true">
                                 <td class="nombre"><b>@e.Libelle</b></td>
@@ -146,7 +145,7 @@
                                 <td>@(e.Facture ? $"{e.NumeroFacture} du {e.DateFacture:dd/MM/yyyy}" : e.Facturable ? "à facturer" : "non facturable")</td>
                                 <td>@e.Profil</td>
                             </tr>
-                        }
+                        </Virtualize>
                     </tbody>
                 </table>
             </div>
@@ -288,32 +287,33 @@
     }
 
     // ---------- Tri par clic sur les titres (tri en mémoire sur la liste chargée) ----------
-    private IEnumerable<ElementBl> Tries
+    // Liste donnée à <Virtualize> : triée une fois par résultat et par tri, et non à chaque rendu
+    private readonly ListeAffichee affichage = new();
+
+    private ICollection<ElementBl> Tries => affichage.Pour(Etat.Resultat?.Lignes, (Etat.Tri, Etat.TriDescendant), Ordonner);
+
+    private IEnumerable<ElementBl> Ordonner(IReadOnlyList<ElementBl> l)
     {
-        get
+        Func<ElementBl, object?>? cle = Etat.Tri switch
         {
-            var l = Etat.Resultat?.Lignes ?? [];
-            Func<ElementBl, object?>? cle = Etat.Tri switch
-            {
-                "bl" => e => e.NumeroBl * 1000 + e.Element,
-                "date" => e => e.DateExpedition,
-                "type" => e => e.Etat,
-                "client" => e => e.MotDirecteur != "" ? e.MotDirecteur : e.NomClient,
-                "commande" => e => e.Dossier,
-                "refcde" => e => e.ReferenceCommande,
-                "qte" => e => e.Quantite,
-                "colis" => e => e.Colis,
-                "pal" => e => e.Palettes,
-                "poids" => e => e.Poids,
-                "ville" => e => e.Ville,
-                "transport" => e => e.Transporteur,
-                "facture" => e => e.NumeroFacture,
-                "profil" => e => e.Profil,
-                _ => null,
-            };
-            if (cle is null) return l;
-            return Etat.TriDescendant ? l.OrderByDescending(cle) : l.OrderBy(cle);
-        }
+            "bl" => e => e.NumeroBl * 1000 + e.Element,
+            "date" => e => e.DateExpedition,
+            "type" => e => e.Etat,
+            "client" => e => e.MotDirecteur != "" ? e.MotDirecteur : e.NomClient,
+            "commande" => e => e.Dossier,
+            "refcde" => e => e.ReferenceCommande,
+            "qte" => e => e.Quantite,
+            "colis" => e => e.Colis,
+            "pal" => e => e.Palettes,
+            "poids" => e => e.Poids,
+            "ville" => e => e.Ville,
+            "transport" => e => e.Transporteur,
+            "facture" => e => e.NumeroFacture,
+            "profil" => e => e.Profil,
+            _ => null,
+        };
+        if (cle is null) return l;
+        return Etat.TriDescendant ? l.OrderByDescending(cle) : l.OrderBy(cle);
     }
 
     private void Trier(string colonne)
