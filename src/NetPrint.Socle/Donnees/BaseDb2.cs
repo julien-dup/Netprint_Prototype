@@ -65,6 +65,26 @@ public static partial class BaseDb2
     // Date au format AAAAMMJJ, pour comparer avec (ANNEE * 10000 + MOIS * 100 + JOUR) dans le SQL
     public static int AAAAMMJJ(DateOnly d) => d.Year * 10000 + d.Month * 100 + d.Day;
 
+    // Filtres sur une date éclatée en trois zones. La comparaison calculée (ANNEE * 10000 + MOIS * 100 + JOUR) ne peut pas
+    // s'appuyer sur un index : seule, elle fait lire toute la table. On lui ajoute la même borne sur l'année seule, qui ne
+    // change pas le résultat et que les index commençant par société puis année servent (FAC080L3, EXP010L2, AB001L28,
+    // D5000L5…). Deux paramètres par borne : l'année, puis la date AAAAMMJJ (BorneDate, BornesDate).
+    public static string DateDepuis(string annee, string mois, string jour) =>
+        $"({annee} >= ? AND {annee} * 10000 + {mois} * 100 + {jour} >= ?)";
+
+    public static string DateJusqua(string annee, string mois, string jour) =>
+        $"({annee} <= ? AND {annee} * 10000 + {mois} * 100 + {jour} <= ?)";
+
+    public static string DateEntre(string annee, string mois, string jour) =>
+        $"({annee} BETWEEN ? AND ? AND {annee} * 10000 + {mois} * 100 + {jour} BETWEEN ? AND ?)";
+
+    // Paramètres de DateDepuis et de DateJusqua
+    public static object?[] BorneDate(DateOnly d) => [d.Year, AAAAMMJJ(d)];
+
+    // Paramètres de DateEntre ; une borne absente laisse ce côté ouvert
+    public static object?[] BornesDate(DateOnly? du, DateOnly? au) =>
+        [du?.Year ?? 0, au?.Year ?? 9999, du is { } d ? AAAAMMJJ(d) : 0, au is { } a ? AAAAMMJJ(a) : 99999999];
+
     // Vérifie le profil / mot de passe auprès de l'IBM i par une connexion ODBC d'essai.
     // Lève OdbcException si le profil ou le mot de passe est refusé (SQLSTATE 28xxx) ou si l'IBM i est injoignable.
     public static async Task VerifierProfilAsync(IConfiguration config, string profil, string motDePasse, CancellationToken ct = default)

@@ -65,9 +65,8 @@ internal sealed class EnvoiFacturesDb2(IConfiguration config)
         }
         else
         {
-            filtre += " AND a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR BETWEEN ? AND ?";
-            v.Add(du is { } d1 ? BaseDb2.AAAAMMJJ(d1) : 0);
-            v.Add(au is { } d2 ? BaseDb2.AAAAMMJJ(d2) : 99999999);
+            filtre += " AND " + BaseDb2.DateEntre("a.FDANNE", "a.FDMOIS", "a.FDJOUR");
+            v.AddRange(BaseDb2.BornesDate(du, au));
         }
         await using var rd = await Lire(cnx, $"""
             SELECT a.RNFAC, a.FDANNE, a.FDMOIS, a.FDJOUR, a.FDTYPE, COALESCE(b.CNOM, ''), a.FDMTN, a.FDTAGE, a.FDNONE, a.FDDATEE, a.FDMANAU,
@@ -100,9 +99,8 @@ internal sealed class EnvoiFacturesDb2(IConfiguration config)
         var filtre = "";
         if (c.Du is not null || c.Au is not null)
         {
-            filtre += " AND a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR BETWEEN ? AND ?";
-            v.Add(c.Du is { } du ? BaseDb2.AAAAMMJJ(du) : 0);
-            v.Add(c.Au is { } au ? BaseDb2.AAAAMMJJ(au) : 99999999);
+            filtre += " AND " + BaseDb2.DateEntre("a.FDANNE", "a.FDMOIS", "a.FDJOUR");
+            v.AddRange(BaseDb2.BornesDate(c.Du, c.Au));
         }
         if (c.NumeroDu is not null || c.NumeroAu is not null) { filtre += " AND a.RNFAC BETWEEN ? AND ?"; v.Add(c.NumeroDu ?? 0); v.Add(c.NumeroAu ?? 999999); }
         if (c.CompteGeneral is { } g && c.CompteClient is { } k) { filtre += $" AND {GeneralFacture} = ? AND {ClientFacture} = ?"; v.Add(g); v.Add(k); }
