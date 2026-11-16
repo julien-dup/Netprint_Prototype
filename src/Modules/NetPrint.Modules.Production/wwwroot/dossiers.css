@@ -204,3 +204,7 @@ input.code-cle { width: 40px; flex: none; text-align: center; text-transform: up
 :is(.contenu-chapitre, .contenu-detail) .grille tr:hover .actions-ligne .bouton-icone, .grille .actions-ligne .bouton-icone:focus-visible { opacity: 1; }
 .grille-articles td { vertical-align: middle; }
 .grille-articles td:nth-child(3) { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Cadre autour de la grille et boutons de recherche de chaque ligne : discrets */
+:is(.contenu-chapitre, .contenu-detail) fieldset.sans-cadre { border: 0; padding: 0; margin: 0; min-width: 0; }
+:is(.contenu-chapitre, .contenu-detail) .grille td .bouton-liste { opacity: .35; box-shadow: none; }
+:is(.contenu-chapitre, .contenu-detail) .grille tr:hover td .bouton-liste, .grille td .bouton-liste:focus-visible { opacity: 1; }
