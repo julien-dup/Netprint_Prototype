@@ -133,6 +133,38 @@ public sealed class EcranEnteteDossierTests : ContexteEcran
         Assert.Equal("24637", ecran.FindAll("input.code-cle")[0].PreviousElementSibling!.GetAttribute("value"));
     }
 
+    // Revue du 16/11 : libellés du type de produit (AA0002 de la société 11), nombre d'éléments, formats sur une ligne
+    [Fact]
+    public void Libelles_du_type_de_produit_et_nombre_d_elements()
+    {
+        var e = Entete();
+        e.TypeProduit = new TypeProduitDossier("FORMAT FINI", "NBRE DE FORME IMPRIMANTES", "NBRE DE LIASSES", false, false, false, false);
+        (e.LargeurFini, e.HauteurFini, e.NbElements) = (70m, 140m, 2);
+        var ecran = Afficher(e);
+
+        var libelles = ecran.FindAll(".champ > span:first-child").Select(x => x.TextContent).ToList();
+        Assert.Contains("Format fini", libelles);
+        Assert.Contains("Nbre de forme imprimantes", libelles);
+        Assert.DoesNotContain("Format ouvert", libelles);          // TPOPT1 1er car. = N
+        Assert.DoesNotContain("Nbre de liasses", libelles);        // ONNLC = N
+        Assert.Equal(2, ecran.FindAll("input[aria-label^='Format fini']").Count);   // pas de 3e côté
+        Assert.Equal("2", ecran.Find("input[title='Nbre de forme imprimantes']").GetAttribute("value"));
+    }
+
+    // Revue du 16/11 : pas de client facturé, de code vente ni d'adresse d'envoi de l'ARC sur un OF
+    [Theory]
+    [InlineData(TypeDossier.Of, false)]
+    [InlineData(TypeDossier.CommandeSimple, true)]
+    public void Facturation_et_ARC_pour_une_commande_simple_seulement(TypeDossier type, bool affiches)
+    {
+        var ecran = Afficher(Entete(type));
+
+        var libelles = ecran.FindAll(".champ > span:first-child").Select(x => x.TextContent).ToList();
+        Assert.Equal(affiches, libelles.Contains("Client facturé"));
+        Assert.Equal(affiches, libelles.Contains("Code vente"));
+        Assert.Equal(affiches, libelles.Contains("Adresse d'envoi ARC"));
+    }
+
     [Fact]
     public void Dossier_introuvable_le_dit()
     {

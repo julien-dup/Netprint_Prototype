@@ -161,6 +161,8 @@
     [Parameter] public string Cle { get; set; } = "";
     // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
     [Parameter] public bool Integre { get; set; }
+    // Dossier verrouillé ailleurs (PRTLCK : 5250, autre poste) : chapitre en consultation (revue du 16/11)
+    [CascadingParameter(Name = "DossierVerrouille")] public bool Verrouille { get; set; }
     public bool AModifications => saisie is not null;
     // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
     [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
@@ -186,7 +188,7 @@
     {
         chargement = true;
         lectureImpossible = false;
-        try { lu = await Reservations.LireAsync(Numero, Cle); }
+        try { lu = await Reservations.LireAsync(Numero, Cle); if (Verrouille && lu is not null) lu = lu with { PeutCreer = false, PeutModifier = false, PeutSupprimer = false }; }
         catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des réservations impossible : {ex.Message}"); }
         finally { chargement = false; }
     }

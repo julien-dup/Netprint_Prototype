@@ -239,6 +239,8 @@
     [Parameter] public string Cle { get; set; } = "";
     // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
     [Parameter] public bool Integre { get; set; }
+    // Dossier verrouillé ailleurs (PRTLCK : 5250, autre poste) : chapitre en consultation (revue du 16/11)
+    [CascadingParameter(Name = "DossierVerrouille")] public bool Verrouille { get; set; }
     public bool AModifications => lus is { Modifiable: true } && Instantane(elements) != instantane;
     private string instantane = "";
     private static string Instantane(object? saisie) => System.Text.Json.JsonSerializer.Serialize(saisie);
@@ -269,7 +271,7 @@
         chargement = true;
         try
         {
-            lus = await Elements.LireAsync(Numero, Cle);
+            lus = await Elements.LireAsync(Numero, Cle); if (Verrouille && lus is not null) lus = lus with { Modifiable = false };
             elements = lus?.Elements.Select(e => e.Copier()).ToList() ?? [];
             instantane = Instantane(elements);
             choisi = elements.Count > 0 ? 0 : null;

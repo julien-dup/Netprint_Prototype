@@ -102,7 +102,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
         a.CCNAEA, a.CCINAT, a.CCOPT6, a.CCMACP, a.CCMACS, a.CCBAT, a.CCTBAT, a.CCBATA, a.CCBATM, a.CCBATJ, a.CCMAQ, a.CCMAQA, a.CCMAQM,
         a.CCMAQJ, a.CCNORM, a.CCLRFF, a.CCHAFF, a.CC3CFF, a.CCLRFA, a.CCHAFA, a.CCEXPL, a.CCNEXP, a.CCEMBP, a.CCPDSE,
         a.CCMOD, a.CCECH, a.CCLE, a.CCART, a.CCREL, a.CCFACT, a.CCADEV, a.CCEDIT, a.CCEDIQ, a.CCOP10, a.CCSTA1, a.CCSTA2, a.CCSTA3,
-        a.CCPXCE, a.CCOPT9, a.CCDMADC, a.CCDCONF, a.CCOP13
+        a.CCPXCE, a.CCOPT9, a.CCDMADC, a.CCDCONF, a.CCOP13, a.CCNCAH, a.CCNCAR, a.CCNEXL
         """;
 
     public async Task<EnteteDossierSaisie?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
@@ -159,7 +159,27 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
             PrixCession = rd.Nombre(91), BatMachine = rd.Texte(92) == "O",
             DateMiseADisposition = BaseDb2.DateAAAAMMJJ(rd.Entier(93)), DateConfirmee = BaseDb2.DateAAAAMMJJ(rd.Entier(94)),
             UneReferenceParMontage = rd.Texte(95) == "O",
+            NbElements = N(96), NbElementsSupplementaires = N(97), NbLiasses = N(98),
         };
+    }
+
+    // Type de produit de la catégorie (AA0009.TTYPDT → AA0002 de la catégorie, sinon sans catégorie), comme DOS500 SPPROD
+    public async Task<TypeProduitDossier?> TypeProduitAsync(int societe, string categorie, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT t.TPLBFF, t.TPLBNC, t.TPLBNL, SUBSTR(t.TPOPT1, 1, 1), SUBSTR(t.TPOPT1, 3, 1), t.ONNCAR, t.ONNLC
+            FROM {b}.AA0009 c JOIN {b}.AA0002 t ON t.RSOC = c.RSOC AND t.RTYPD = c.TTYPDT AND t.RCAT IN (c.RCAT, ' ')
+            WHERE c.RSOC = ? AND c.RCAT = ?
+            ORDER BY CASE WHEN t.RCAT = ' ' THEN 1 ELSE 0 END
+            FETCH FIRST 1 ROW ONLY
+            """, ct, societe, categorie);
+        if (!await rd.ReadAsync(ct)) return null;
+        var d = TypeProduitDossier.ParDefaut;
+        string L(int i, string defaut) => rd.Texte(i) is { Length: > 0 } v ? v : defaut;
+        return new TypeProduitDossier(L(0, d.LibelleFormatFini), L(1, d.LibelleElements), L(2, d.LibelleLiasses),
+            rd.Texte(3) != "N", rd.Texte(4) != "N", rd.Texte(5) != "N", rd.Texte(6) != "N");
     }
 
     // ------------------------------------------------------------------
@@ -411,6 +431,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
             ("CCOP10", ON(s.SousTraitee)), ("CCSTA1", s.CodeStat1), ("CCSTA2", s.CodeStat2), ("CCSTA3", s.CodeStat3),
             ("CCDMADC", s.DateMiseADisposition is { } mad ? BaseDb2.AAAAMMJJ(mad) : 0),
             ("CCDCONF", s.DateConfirmee is { } conf ? BaseDb2.AAAAMMJJ(conf) : 0), ("CCOP13", ON(s.UneReferenceParMontage)),
+            ("CCNCAH", s.NbElements ?? 0), ("CCNCAR", s.NbElementsSupplementaires ?? 0), ("CCNEXL", s.NbLiasses ?? 0),
         };
         if (s.Type == TypeDossier.CommandeSimple)
             colonnes.AddRange([("CCPXVE", s.Prix ?? 0m), ("CCPAVE", s.Prix ?? 0m), ("CCUNIT", s.Unite)]);

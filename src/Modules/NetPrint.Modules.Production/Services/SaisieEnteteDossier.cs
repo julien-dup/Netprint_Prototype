@@ -32,6 +32,15 @@ public interface ISaisieEnteteDossier
 
 public sealed record CodeLibelleDossier(string Code, string Libelle);
 
+// Type de produit du dossier (AA0002 de sa catégorie, sinon celui sans catégorie), comme DOS500 SPPROD : libellés variables
+// (TPLBFF, TPLBNC, TPLBNL) et zones affichées (TPOPT1 : 1er car. format ouvert, 3e car. 3e côté ; ONNCAR, ONNLC)
+public sealed record TypeProduitDossier(string LibelleFormatFini, string LibelleElements, string LibelleLiasses, bool AfficheFormatOuvert,
+    bool Affiche3emeCote, bool AfficheElementsSupplementaires, bool AfficheLiasses)
+{
+    public static readonly TypeProduitDossier ParDefaut =
+        new("Format fini", "Nombre d'éléments", "Nombre de liasses", true, true, true, true);
+}
+
 public sealed record ContexteSaisieDossier(
     bool Modifier,                                         // PRT000P1 DOS500C AOPT03
     bool ToleranceObligatoire,                             // DOS005.PCTRTOL
@@ -123,6 +132,12 @@ public sealed class EnteteDossierSaisie
     public decimal? TroisiemeCote { get; set; }
     public decimal? LargeurOuvert { get; set; }
     public decimal? HauteurOuvert { get; set; }
+    // Revue du 16/11 : nombre d'éléments (CCNCAH, + CCNCAR), liasses (CCNEXL) ; libellés et zones affichées selon le type de
+    // produit (AA0002, comme DOS500 SPPROD)
+    public int? NbElements { get; set; }
+    public int? NbElementsSupplementaires { get; set; }
+    public int? NbLiasses { get; set; }
+    public TypeProduitDossier TypeProduit { get; set; } = TypeProduitDossier.ParDefaut;
     public string ExemplaireOuPli { get; set; } = "";      // E, P ; vide ou « 0 » (anciens dossiers) : ni l'un ni l'autre
     public int? NombreExemplaires { get; set; }
     public long? EmballagePar { get; set; }
@@ -182,7 +197,9 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         if (numero <= 0) return null;
         var u = await utilisateur.ExigerAsync();
         var e = await donnees.LireAsync(u.Societe, numero, CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
-        if (e is not null) e.Empreinte = Empreinte(e);
+        if (e is null) return null;
+        e.Empreinte = Empreinte(e);
+        e.TypeProduit = await donnees.TypeProduitAsync(u.Societe, e.Categorie, ct) ?? TypeProduitDossier.ParDefaut;
         return e;
     }
 
@@ -228,7 +245,7 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         e.DateMaquette, e.BatMachine, e.Norme, e.LargeurFini, e.HauteurFini, e.TroisiemeCote, e.LargeurOuvert, e.HauteurOuvert, e.ExemplaireOuPli,
         e.NombreExemplaires, e.EmballagePar, e.Poids, e.ModeReglement, e.Echeance, e.Le, e.Arrete, e.Releve, e.TypeFacturation,
         e.AvecDevis, e.EditionDossier, e.EditionEtiquettes, e.SousTraitee, e.CodeStat1, e.CodeStat2, e.CodeStat3, e.Solde,
-        e.DateMiseADisposition, e.DateConfirmee, e.UneReferenceParMontage);
+        e.DateMiseADisposition, e.DateConfirmee, e.UneReferenceParMontage, e.NbElements, e.NbElementsSupplementaires, e.NbLiasses);
 
     // Codes en majuscules, textes sans blancs autour, coupés à la longueur des zones AB001
     internal static EnteteDossierSaisie Normaliser(EnteteDossierSaisie saisie)
@@ -311,16 +328,17 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
             Erreur(nameof(s.Poids), "Ce client exige le poids unitaire.");
 
         // Références
-        if (s.CompteClientFacture is > 0 && !r.ClientFactureExiste) Erreur(nameof(s.CompteClientFacture), "Client facturé inconnu.");
+        // Client facturé, code vente, adresse d'envoi de l'ARC : commande simple seulement (un OF ne se facture pas, revue du 16/11)
+        if (s.Type != TypeDossier.Of && s.CompteClientFacture is > 0 && !r.ClientFactureExiste) Erreur(nameof(s.CompteClientFacture), "Client facturé inconnu.");
         if (s.Representant is > 0 && !r.RepresentantExiste) Erreur(nameof(s.Representant), "Représentant inconnu.");
         if (s.Fabricant != "" && !r.FabricantExiste) Erreur(nameof(s.Fabricant), "Fabricant inconnu.");
         if (s.TypeProduction != "" && !r.TypeProductionExiste) Erreur(nameof(s.TypeProduction), "Type de production inconnu.");
         if (s.MachinePrincipale != "" && !r.MachinePrincipaleExiste) Erreur(nameof(s.MachinePrincipale), "Machine inconnue.");
         if (s.MachineSecondaire != "" && !r.MachineSecondaireExiste) Erreur(nameof(s.MachineSecondaire), "Machine inconnue.");
         if (s.Norme != "" && !r.NormeExiste) Erreur(nameof(s.Norme), "Norme inconnue.");
-        if (s.CodeVente != "" && r.TypeCodeVente != "V") Erreur(nameof(s.CodeVente), r.TypeCodeVente is null ? "Code ligne inconnu." : "Ce code ligne n'est pas un code de vente.");
+        if (s.Type != TypeDossier.Of && s.CodeVente != "" && r.TypeCodeVente != "V") Erreur(nameof(s.CodeVente), r.TypeCodeVente is null ? "Code ligne inconnu." : "Ce code ligne n'est pas un code de vente.");
         if (s.Unite != "" && !r.UniteExiste) Erreur(nameof(s.Unite), "Unité de vente inconnue.");
-        if (s.AdresseArc is > 0 && !r.AdresseArcExiste) Erreur(nameof(s.AdresseArc), "Cette adresse n'existe pas pour le client.");
+        if (s.Type != TypeDossier.Of && s.AdresseArc is > 0 && !r.AdresseArcExiste) Erreur(nameof(s.AdresseArc), "Cette adresse n'existe pas pour le client.");
         if (s.Devis is > 0 && !r.DevisExiste) Erreur(nameof(s.Devis), "Devis inconnu (n°, version, hypothèse).");
         if (s.Devis is > 0 && r.DevisExiste && r.DevisDejaCommande && !s.ForcerDevisCommande)
             Erreur(nameof(s.ForcerDevisCommande), "Ce devis est déjà passé en commande : cochez « Lier quand même » pour le confirmer.");
@@ -354,6 +372,10 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
             Erreur(nameof(s.LargeurOuvert), "Le format ouvert ne peut pas être plus petit que le format fini.");
         if (s.ExemplaireOuPli is not ("" or "0" or "E" or "P")) Erreur(nameof(s.ExemplaireOuPli), "E (exemplaires) ou P (plis).");
         else if (s.ExemplaireOuPli is "E" or "P" && s.NombreExemplaires is not > 0) Erreur(nameof(s.NombreExemplaires), "Indiquez le nombre.");
+
+        if (s.NbElements is < 0 or > 99) Erreur(nameof(s.NbElements), "Entre 0 et 99.");
+        if (s.NbElementsSupplementaires is < 0 or > 99) Erreur(nameof(s.NbElements), "Entre 0 et 99.");
+        if (s.NbLiasses is < 0 or > 999) Erreur(nameof(s.NbLiasses), "Entre 0 et 999.");
 
         // Conditions (R25), fabrication simple seulement : un OF ne se facture pas, ses conditions de règlement et son type de
         // facturation ne sont ni affichés ni contrôlés (gardés tels quels, David 16/11)

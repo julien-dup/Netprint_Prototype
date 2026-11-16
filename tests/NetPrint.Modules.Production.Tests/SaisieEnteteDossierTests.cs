@@ -117,6 +117,7 @@ public sealed class SaisieEnteteDossierTests
     public void References_inconnues_signalees_sur_leur_zone()
     {
         var s = Valide();
+        s.Type = TypeDossier.CommandeSimple;      // code vente : commande simple seulement
         (s.Representant, s.Fabricant, s.MachinePrincipale, s.Norme, s.CodeVente, s.CodeStat2) = (999, "zz", "x1", "n1", "Q", "S2");
         var r = Tout() with
         {
@@ -124,6 +125,26 @@ public sealed class SaisieEnteteDossierTests
             CodesStatExistent = [true, false, true],
         };
         Assert.Equal(["Representant", "Fabricant", "MachinePrincipale", "Norme", "CodeVente", "CodeStat2"], Zones(s, r));
+    }
+
+    // Revue du 16/11 : client facturé, code vente et adresse d'envoi de l'ARC ne concernent pas un OF
+    [Fact]
+    public void Facturation_et_ARC_ignores_pour_un_OF()
+    {
+        var s = Valide();
+        (s.CompteGeneralFacture, s.CompteClientFacture, s.CodeVente, s.AdresseArc) = (411000, 99, "Q", 7);
+        var r = Tout() with { ClientFactureExiste = false, TypeCodeVente = "A", AdresseArcExiste = false };
+        Assert.Empty(Zones(s, r));
+        s.Type = TypeDossier.CommandeSimple;
+        Assert.Equal(["CompteClientFacture", "CodeVente", "AdresseArc"], Zones(s, r));
+    }
+
+    [Fact]
+    public void Nombre_d_elements_et_liasses_bornes()
+    {
+        var s = Valide();
+        (s.NbElements, s.NbLiasses) = (100, 1000);
+        Assert.Equal(["NbElements", "NbLiasses"], Zones(s));
     }
 
     [Fact]

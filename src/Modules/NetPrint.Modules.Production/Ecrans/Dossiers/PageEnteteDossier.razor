@@ -162,6 +162,8 @@
                     <div class="ligne-champs"><input class="large" maxlength="39" title="Interlocuteur" @bind="e.Interlocuteur" />
                         <BoutonRecherche Liste="ListeChoix.Contact" Parent="@($"{e.CompteGeneral} {e.CompteClient}")" Titre="Contacts du client"
                                          OnChoix="l => e.Interlocuteur = l.Code.Length > 39 ? l.Code[..39] : l.Code" /></div>@Message(nameof(e.Interlocuteur))</div>
+                @if (e.Type != TypeDossier.Of)
+                {
                 <div class="champ @Classe(nameof(e.CompteClientFacture))">
                     <span>Client facturé</span>
                     <div class="ligne-champs">
@@ -171,6 +173,7 @@
                     </div>
                     @Message(nameof(e.CompteClientFacture))
                 </div>
+                }
                 <div class="ligne-champs">
                     <div class="champ @Classe(nameof(e.Representant))">
                         <span>Représentant</span>
@@ -191,12 +194,15 @@
                     </div>
                 }
                 <div class="ligne-champs">
-                    <label class="champ @Classe(nameof(e.CodeVente))">
-                        <span>Code vente</span>
-                        <select @bind="e.CodeVente"><option value=""></option>@foreach (var c in contexte.CodesVente) { <option value="@c.Code">@c.Code · @c.Libelle</option> }</select>
-                        @Message(nameof(e.CodeVente))
-                    </label>
-                    <label class="champ @Classe(nameof(e.AdresseArc))"><span>Adresse d'envoi ARC</span><input type="number" class="num3" @bind="e.AdresseArc" />@Message(nameof(e.AdresseArc))</label>
+                    @if (e.Type != TypeDossier.Of)
+                    {
+                        <label class="champ @Classe(nameof(e.CodeVente))">
+                            <span>Code vente</span>
+                            <select @bind="e.CodeVente"><option value=""></option>@foreach (var c in contexte.CodesVente) { <option value="@c.Code">@c.Code · @c.Libelle</option> }</select>
+                            @Message(nameof(e.CodeVente))
+                        </label>
+                        <label class="champ @Classe(nameof(e.AdresseArc))"><span>Adresse d'envoi ARC</span><input type="number" class="num3" @bind="e.AdresseArc" />@Message(nameof(e.AdresseArc))</label>
+                    }
                     <label class="case"><input type="checkbox" @bind="e.Revendeur" /> Revendeur</label>
                 </div>
             </div>
@@ -245,23 +251,41 @@
                     }
                 </div>
                 <div class="ligne-champs">
+                    @* Zones masquées par le type de produit comme dans DOS500 (valeurs gardées telles quelles) *@
+                    @{ var tp = e.TypeProduit; }
                     <div class="champ @Classe(nameof(e.LargeurFini))">
-                        <span>Format fini (L × H × 3ᵉ cote)</span>
-                        <div class="ligne-champs">
-                            <input type="number" step="0.01" class="num6" @bind="e.LargeurFini" />
-                            <input type="number" step="0.01" class="num6" @bind="e.HauteurFini" />
-                            <input type="number" step="0.01" class="num6" @bind="e.TroisiemeCote" />
-                        </div>
+                        <span>@Majuscule(tp.LibelleFormatFini)</span>
+                        <SaisieFormat T="decimal?" Libelle="@Majuscule(tp.LibelleFormatFini)" @bind-Largeur="e.LargeurFini" @bind-Hauteur="e.HauteurFini"
+                                      AvecCote3="@tp.Affiche3emeCote" @bind-Cote3="e.TroisiemeCote" />
                         @Message(nameof(e.LargeurFini))
                     </div>
-                    <div class="champ @Classe(nameof(e.LargeurOuvert))">
-                        <span>Format ouvert (L × H)</span>
-                        <div class="ligne-champs">
-                            <input type="number" step="0.01" class="num6" @bind="e.LargeurOuvert" />
-                            <input type="number" step="0.01" class="num6" @bind="e.HauteurOuvert" />
+                    @if (tp.AfficheFormatOuvert)
+                    {
+                        <div class="champ @Classe(nameof(e.LargeurOuvert))">
+                            <span>Format ouvert</span>
+                            <SaisieFormat T="decimal?" Libelle="Format ouvert" @bind-Largeur="e.LargeurOuvert" @bind-Hauteur="e.HauteurOuvert" />
+                            @Message(nameof(e.LargeurOuvert))
                         </div>
-                        @Message(nameof(e.LargeurOuvert))
+                    }
+                </div>
+                <div class="ligne-champs">
+                    <div class="champ @Classe(nameof(e.NbElements))">
+                        <span>@Majuscule(tp.LibelleElements)</span>
+                        <div class="ligne-champs">
+                            <input type="number" class="num3" title="@Majuscule(tp.LibelleElements)" @bind="e.NbElements" />
+                            @if (tp.AfficheElementsSupplementaires)
+                            {
+                                <span class="ou">+</span>
+                                <input type="number" class="num3" title="@($"{Majuscule(tp.LibelleElements)} (supplémentaires)")" @bind="e.NbElementsSupplementaires" />
+                            }
+                        </div>
+                        @Message(nameof(e.NbElements))
                     </div>
+                    @if (tp.AfficheLiasses)
+                    {
+                        <label class="champ @Classe(nameof(e.NbLiasses))"><span>@Majuscule(tp.LibelleLiasses)</span>
+                            <input type="number" class="num3" @bind="e.NbLiasses" />@Message(nameof(e.NbLiasses))</label>
+                    }
                 </div>
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.ExemplaireOuPli))">
@@ -334,6 +358,8 @@
     [Parameter] public string Cle { get; set; } = "";
     // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
     [Parameter] public bool Integre { get; set; }
+    // Dossier verrouillé ailleurs (PRTLCK : 5250, autre poste) : chapitre en consultation (revue du 16/11)
+    [CascadingParameter(Name = "DossierVerrouille")] public bool Verrouille { get; set; }
     public bool AModifications => entete is not null && contexte is { Modifier: true } && !entete.Solde && Instantane(entete) != instantane;
     private string instantane = "";
     private static string Instantane(object? saisie) => System.Text.Json.JsonSerializer.Serialize(saisie);
@@ -360,7 +386,7 @@
         chargement = true;
         try
         {
-            contexte = await Saisie.LireContexteAsync();
+            contexte = await Saisie.LireContexteAsync(); if (Verrouille && contexte is not null) contexte = contexte with { Modifier = false };
             entete = await Saisie.LireAsync(Numero, Cle);
             instantane = Instantane(entete);
         }
@@ -394,6 +420,13 @@
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "En-tête du dossier"); }
         catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
         finally { enregistrement = false; }
+    }
+
+    // Libellés du type de produit (AA0002) saisis en majuscules : « FORMAT FINI » → « Format fini »
+    private static string Majuscule(string libelle)
+    {
+        var t = libelle.Trim();
+        return t.Length == 0 || t != t.ToUpperInvariant() ? t : char.ToUpperInvariant(t[0]) + t[1..].ToLowerInvariant();
     }
 
     // Dossier choisi dans la liste des dossiers : n° (code) et clé (2e colonne)

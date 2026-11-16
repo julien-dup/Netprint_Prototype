@@ -14,6 +14,8 @@
 @inject NavigationManager Navigation
 @inject Notifications Notifications
 @inject Dialogues Dialogues
+@inject IVerrouDossier Verrous
+@implements IAsyncDisposable
 
 <PageTitle>Dossier @Numero@(string.IsNullOrEmpty(Cle) || Cle == UrlsProduction.CleBlanche ? "" : $"/{Cle}") · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
@@ -27,7 +29,7 @@
     {
         <span class="espace"></span>
         @* Revue du 16/11 : un seul bouton pour enregistrer les modifications de tous les onglets *@
-        <button class="bouton-principal" disabled="@(!AModifications || enregistrementGlobal)"
+        <button class="bouton-principal" disabled="@(!AModifications || enregistrementGlobal || Verrouille)"
                 title="@(AModifications ? $"Enregistrer les onglets modifiés : {OngletsModifies}" : "Aucune modification à enregistrer")"
                 @onclick="EnregistrerToutAsync">✔ Enregistrer tout</button>
         @if (peutEditer && (fe.Entete.Type == TypeDossier.Of || fe.Chapitres.Any(c => c.Code == ChapitresDossier.Repartition)))
@@ -113,6 +115,10 @@
                 @if (e.DossierPrecedent is { } p) { <span>Précédent <a href="@UrlsProduction.Dossier(p.Numero, p.Cle)">@($"{p.Numero:00000}/{p.Cle}")</a></span> }
                 @if (e.DossierMere is { } m) { <span>Dossier mère <a href="@UrlsProduction.Dossier(m.Numero, m.Cle)">@($"{m.Numero:00000}/{m.Cle}")</a></span> }
             </div>
+            @if (verrou is { Detenu: false } v)
+            {
+                <p class="alerte-verrou" role="status">🔒 Ce dossier est en cours de modification par <b>@v.Detenteur</b> (5250 ou autre poste) : consultation seulement.</p>
+            }
         </section>
 
         <nav class="onglets onglets-chapitres" aria-label="Chapitres du dossier">
@@ -126,6 +132,7 @@
         </nav>
 
         @* Chapitres saisis dans leur onglet : un onglet ouvert reste en place (caché) pour garder les modifications en cours *@
+        <CascadingValue Name="DossierVerrouille" Value="Verrouille">
         @foreach (var code in visites)
         {
             if (!AEcran(code, e)) continue;
@@ -183,6 +190,7 @@
                 </CascadingValue>
             </section>
         }
+        </CascadingValue>
 
         @* Chapitres sans saisie (compléments de facturation, BAG de tous les articles d'un OF…) : consultation *@
         @if (!AEcran(onglet, e))
@@ -312,6 +320,8 @@
             if (g != generation) return;
             fiche = f;
             charge = (Numero, Cle);
+            await RendreVerrouAsync();
+            if (f is not null && !f.Entete.Solde) await PrendreVerrouAsync(f.Entete, g);
             chapitres = f is null ? [] : Chapitres(f);
             if (f is not null) OuvrirOnglet(Chapitre);
         }
@@ -435,6 +445,40 @@
         var onglets = string.Join(", ", chapitres.Where(c => Modifie(c.Code)).Select(c => c.Libelle));
         if (!await Dialogues.ConfirmerAsync($"Des modifications ne sont pas enregistrées ({onglets}) : les abandonner ?", "Quitter le dossier", "Abandonner"))
             contexte.PreventNavigation();
+    }
+
+    // ---------- Verrou PRTLCK du dossier (DOS510 SPMAJE / SPRABE, revue du 16/11) ----------
+    private VerrouPris? verrou;
+    private bool Verrouille => verrou is { Detenu: false };
+
+    private async Task PrendreVerrouAsync(EnteteDossier e, int g)
+    {
+        try
+        {
+            var v = await Verrous.PrendreAsync(e.Numero, e.Cle == "" ? UrlsProduction.CleBlanche : e.Cle);
+            if (g == generation) verrou = v;
+            else await Verrous.RendreAsync(v);      // autre dossier ouvert entre-temps
+        }
+        catch (Exception ex) { Notifications.Erreur($"Verrou du dossier non posé : {ex.Message}"); }
+    }
+
+    private async Task RendreVerrouAsync()
+    {
+        if (verrou is not { } v) return;
+        verrou = null;
+        if (!v.Detenu) return;
+        try { await Verrous.RendreAsync(v); }
+        catch (Exception ex) { Notifications.Erreur($"Verrou du dossier non levé : {ex.Message}"); }
+    }
+
+    // Fiche quittée (autre écran, onglet du navigateur fermé, fin du circuit) : verrou rendu
+    public async ValueTask DisposeAsync()
+    {
+        if (verrou is not { } v) return;
+        verrou = null;
+        if (!v.Detenu) return;
+        try { await Verrous.RendreAsync(v); }
+        catch { /* base indisponible : le verrou sera repris à la prochaine ouverture par le même profil */ }
     }
 
     // En-tête enregistré dans son onglet : le résumé en haut de la fiche est relu
