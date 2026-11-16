@@ -18,6 +18,9 @@ public sealed class EcransDossiersTests : ContexteEcran
     private readonly ICopieDossier copie = Substitute.For<ICopieDossier>();
     private readonly ICreationDepuisDevis creation = Substitute.For<ICreationDepuisDevis>();
     private readonly ICreationDossierVierge vierge = Substitute.For<ICreationDossierVierge>();
+    // Écrans des chapitres montrés dans les onglets de la fiche (revue d'ergonomie du 16/11)
+    private readonly ISaisieEnteteDossier saisieEntete = Substitute.For<ISaisieEnteteDossier>();
+    private readonly IArticlesAFabriquer articles = Substitute.For<IArticlesAFabriquer>();
 
     public EcransDossiersTests()
     {
@@ -25,6 +28,8 @@ public sealed class EcransDossiersTests : ContexteEcran
         Services.AddSingleton(copie);
         Services.AddSingleton(creation);
         Services.AddSingleton(vierge);
+        Services.AddSingleton(saisieEntete);
+        Services.AddSingleton(articles);
         Services.AddScoped<EtatListeDossiers>();
         consultation.RepresentantImposeAsync(Arg.Any<CancellationToken>()).Returns((int?)null);
     }
@@ -45,7 +50,7 @@ public sealed class EcransDossiersTests : ContexteEcran
     private static FicheDossier Fiche(TypeDossier type = TypeDossier.Of, bool solde = false) =>
         new(EnteteLue(type, solde),
             [new ArticleAFabriquer(1, "037625", "", "Étiquette parfum", "REF-1", 12_000, 11_500m, 0, null, false, false, 0, new CommandeOrigine(96334, "8"))],
-            [new ChapitreDossier("DOS500", "En-tête"), new ChapitreDossier("DOS591", "Articles"), new ChapitreDossier("DOS520", "Éléments")]);
+            [new ChapitreDossier("DOS500", "En-tête"), new ChapitreDossier("DOS591", "Articles"), new ChapitreDossier("DOS550", "Compléments de facturation")]);
 
     private void Resultat(params DossierResume[] lignes) =>
         consultation.RechercherAsync(Arg.Any<CriteresDossiers>(), Arg.Any<CancellationToken>())
@@ -194,7 +199,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Assert.Equal("Étiquettes 50 x 30 Vernis", ecran.Find(".nom-dossier").TextContent);
         Assert.Contains("12 000 ex.", Texte(ecran.Find(".resume-dossier")));
         Assert.Contains("Livraison le 01/12/2026", ecran.Find(".resume-dossier").TextContent);
-        Assert.Equal(["En-tête", "Articles", "Éléments"], ecran.FindAll("nav.onglets button").Select(b => b.TextContent));
+        Assert.Equal(["En-tête", "Articles", "Compléments de facturation", "Réservations de stock"], ecran.FindAll("nav.onglets button").Select(b => b.TextContent));
         Assert.Contains(ecran.FindAll("a"), a => a.GetAttribute("href") == "production/dossiers/90000/B");
         Assert.Empty(ecran.FindAll(".badge-solde"));
     }
@@ -243,60 +248,169 @@ public sealed class EcransDossiersTests : ContexteEcran
         await consultation.DidNotReceiveWithAnyArgs().LireAsync(default, default!, default);
     }
 
+    // Revue d'ergonomie du 16/11 : l'en-tête se saisit dans son onglet, sans bouton « Modifier » ni consultation en double
     [Fact]
-    public void Modifier_l_entete_mene_a_la_saisie()
+    public void Onglet_en_tete_contient_sa_saisie()
     {
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
         var ecran = OuvrirFiche(96334, "A");
 
-        Clic(Bouton(ecran, "Modifier l'en-tête"));
-
-        Assert.Equal("production/dossiers/96334/A/entete", Adresse);
+        Assert.True(ecran.FindComponent<PageEnteteDossier>().Instance.Integre);
+        Assert.Throws<InvalidOperationException>(() => Bouton(ecran, "Modifier l'en-tête"));
+        Assert.Throws<InvalidOperationException>(() => Bouton(ecran, "Retour au dossier"));
     }
 
     [Fact]
-    public void Dossier_solde_en_tete_non_modifiable()
+    public void Barre_reduite_au_retour_aux_editions_et_a_la_copie()
+    {
+        copie.PeutCopierAsync(Arg.Any<CancellationToken>()).Returns(true);
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        var ecran = OuvrirFiche(96334, "A");
+
+        Assert.Equal(["← Dossiers de fabrication", "✔ Enregistrer tout", "🖨 Éditions ▾", "📄 Copier", "🔁 Renouveler"],
+            ecran.FindAll("fieldset.barre-outils:not(.barre-chapitre) > button, fieldset.barre-outils:not(.barre-chapitre) > .menu > button")
+                .Select(b => b.TextContent.Trim()));
+        Clic(Bouton(ecran, "Éditions ▾"));
+        Assert.Equal(["api/production/dossiers/96334/A/articles-a-fabriquer/pdf"], ecran.FindAll(".menu-deroulant a").Select(a => a.GetAttribute("href")));
+    }
+
+    [Fact]
+    public void Adresse_d_un_chapitre_ouvre_son_onglet()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        Aller("production/dossiers/96334/A?chapitre=DOS591");
+        var ecran = OuvrirFiche(96334, "A");
+
+        Assert.Equal("Articles", ecran.Find("nav.onglets button.actif").TextContent);
+        Assert.True(ecran.FindComponent<PageArticlesAFabriquer>().Instance.Integre);
+    }
+
+    // Revue du 16/11 : pas de plan de livraison pour un OF
+    [Theory]
+    [InlineData(TypeDossier.Of, false)]
+    [InlineData(TypeDossier.CommandeSimple, true)]
+    public void Plan_de_livraison_pour_une_commande_simple_seulement(TypeDossier type, bool affiche)
+    {
+        var f = Fiche(type);
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(f with { Chapitres = [.. f.Chapitres, new ChapitreDossier("EXP040", "Plan de livraison")] });
+        var ecran = OuvrirFiche(96334, "A");
+
+        Assert.Equal(affiche, ecran.FindAll("nav.onglets button").Any(b => b.TextContent == "Plan de livraison"));
+    }
+
+    [Fact]
+    public void Dossier_solde_affiche_le_badge()
     {
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche(TypeDossier.CommandeSimple, solde: true));
         var ecran = OuvrirFiche(96334, "A");
 
         Assert.Equal("Soldé le 10/12/2026", ecran.Find(".badge-solde").TextContent);
-        Assert.True(Bouton(ecran, "Modifier l'en-tête").HasAttribute("disabled"));
-        Assert.Contains("Suivi", ecran.FindAll(".carte h3").Select(h => h.TextContent));
+        Assert.Contains("ARC", ecran.FindAll("nav.onglets button").Select(b => b.TextContent));
     }
 
     [Fact]
     public async Task Chapitre_lu_a_l_ouverture_de_son_onglet()
     {
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
-        consultation.LireChapitreAsync(96334, "A", "DOS520", Arg.Any<CancellationToken>()).Returns([
-            new TableauChapitre("Éléments", [new ColonneTableau("Élément", false), new ColonneTableau("Quantité", true)],
-                [["Couverture", "12 000"]], false, "Aucun élément."),
+        consultation.LireChapitreAsync(96334, "A", "DOS550", Arg.Any<CancellationToken>()).Returns([
+            new TableauChapitre("Compléments", [new ColonneTableau("Libellé", false), new ColonneTableau("Montant", true)],
+                [["Port", "12 000"]], false, "Aucun complément."),
         ]);
         var ecran = OuvrirFiche(96334, "A");
         await consultation.DidNotReceiveWithAnyArgs().LireChapitreAsync(default, default!, default!, default);
 
-        Clic(Bouton(ecran, "Éléments"));
+        Clic(Bouton(ecran, "Compléments de facturation"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("Couverture", ecran.Find("table.grille-annexe tbody td").TextContent));
-        Assert.Equal("Éléments", ecran.Find("section.carte h3").TextContent);
+        ecran.WaitForAssertion(() => Assert.Equal("Port", ecran.Find("table.grille-annexe tbody td").TextContent));
+        Assert.Equal("Compléments", ecran.Find("section.carte h3").TextContent);
+        Assert.Equal("production/dossiers/96334/A?chapitre=DOS550", Adresse);
         Clic(Bouton(ecran, "En-tête"));
-        Clic(Bouton(ecran, "Éléments"));
-        await consultation.Received(1).LireChapitreAsync(96334, "A", "DOS520", Arg.Any<CancellationToken>());
+        Clic(Bouton(ecran, "Compléments de facturation"));
+        await consultation.Received(1).LireChapitreAsync(96334, "A", "DOS550", Arg.Any<CancellationToken>());
     }
 
+    // Une seule saisie des articles à fabriquer : celle de leur onglet ; l'en-tête ouvert reste en place (saisie gardée)
     [Fact]
-    public void Onglet_articles_sans_lecture_supplementaire()
+    public void Onglet_articles_ouvre_leur_saisie_et_garde_l_en_tete()
     {
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
         var ecran = OuvrirFiche(96334, "A");
 
         Clic(Bouton(ecran, "Articles"));
 
-        var cellules = ecran.FindAll("table.grille-annexe tbody td");
-        Assert.Equal("037625", cellules[1].TextContent);
-        Assert.Equal("ventes/commandes/96334/8", cellules[4].QuerySelector("a")!.GetAttribute("href"));
-        Assert.Equal("500", Texte(cellules[7]));
+        Assert.True(ecran.FindComponent<PageArticlesAFabriquer>().Instance.Integre);
+        Assert.Single(ecran.FindComponents<PageEnteteDossier>());
+        Assert.Equal(2, ecran.FindAll("section.panneau-chapitre").Count);
+        Assert.Single(ecran.FindAll("section.panneau-chapitre:not([hidden])"));
+    }
+
+    // Revue d'ergonomie du 16/11 : repère sur l'onglet modifié, confirmation avant de quitter la fiche (pas en changeant d'onglet)
+    private IRenderedComponent<PageDossier> FicheAvecArticleModifie()
+    {
+        List<LigneArticle> lignes = [new LigneArticle { Ligne = 1, Article = "663177", QuantiteLancee = 5000, Commande = 25001, CleCommande = "A",
+            DateFin = new DateOnly(2026, 12, 15), Designation = "Étiquette 50 x 30" }];
+        articles.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new ArticlesAFabriquerLus(96334, "A", "Étiquettes", false, false, true,
+            12_000, new DateOnly(2026, 12, 15), lignes, ArticlesAFabriquerService.Empreinte(lignes.Select(ArticlesAFabriquerService.Normaliser))));
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        var ecran = OuvrirFiche(96334, "A");
+        Clic(Bouton(ecran, "Articles"));
+        ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll(".grille-articles tbody tr")));
+        Assert.Empty(ecran.FindAll("nav.onglets button.avec-modification"));
+
+        Changer(ecran.Find(".grille-articles input[title='Quantité lancée']"), "6000");
+        return ecran;
+    }
+
+    [Fact]
+    public void Onglet_modifie_marque_d_un_repere()
+    {
+        var ecran = FicheAvecArticleModifie();
+
+        ecran.WaitForAssertion(() => Assert.Equal("Articles ●", ecran.Find("nav.onglets button.avec-modification").TextContent));
+    }
+
+    [Fact]
+    public async Task Enregistrer_tout_enregistre_les_onglets_modifies()
+    {
+        var ecran = FicheAvecArticleModifie();
+        ecran.WaitForAssertion(() => Assert.False(Bouton(ecran, "Enregistrer tout").HasAttribute("disabled")));
+        Assert.Contains("Articles", Bouton(ecran, "Enregistrer tout").GetAttribute("title"));
+        Clic(Bouton(ecran, "En-tête"));
+
+        Clic(Bouton(ecran, "Enregistrer tout"));
+
+        await articles.Received(1).EnregistrerAsync(96334, "A", Arg.Is<IReadOnlyList<LigneArticle>>(l => l[0].QuantiteLancee == 6000), Arg.Any<string>(),
+            Arg.Any<CancellationToken>());
+        await saisieEntete.DidNotReceiveWithAnyArgs().ModifierAsync(default!, default);
+    }
+
+    [Fact]
+    public void Enregistrer_tout_refuse_ouvre_l_onglet_en_cause()
+    {
+        var ecran = FicheAvecArticleModifie();
+        articles.EnregistrerAsync(default, default!, default!, default!, default).ThrowsAsyncForAnyArgs(
+            new SaisieArticlesInvalideException([new ErreurArticle(0, "QuantiteLancee", "Quantité trop grande.")]));
+        Clic(Bouton(ecran, "En-tête"));
+
+        Clic(Bouton(ecran, "Enregistrer tout"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Articles ●", ecran.Find("nav.onglets button.actif").TextContent));
+        Assert.Contains(Notifications.Liste, n => n.Genre == "erreur" && n.Message.Contains("« Articles » n'a pas été enregistré"));
+    }
+
+    [Fact]
+    public void Quitter_la_fiche_avec_une_saisie_en_cours_demande_confirmation()
+    {
+        var ecran = FicheAvecArticleModifie();
+        ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll("nav.onglets button.avec-modification")));
+
+        Clic(Bouton(ecran, "En-tête"));                       // autre onglet du même dossier : pas de question
+        Assert.Null(Dialogues.Courante);
+        Clic(Bouton(ecran, "← Dossiers de fabrication"));
+
+        ecran.WaitForAssertion(() => Assert.Contains("(Articles)", Dialogues.Courante?.Message));
+        ecran.InvokeAsync(() => Dialogues.Repondre(false));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
     }
 
     // ---------- Copie et renouvellement (lot P2d) ----------
@@ -314,9 +428,9 @@ public sealed class EcransDossiersTests : ContexteEcran
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
         var ecran = OuvrirFiche(96334, "A");
 
-        ecran.WaitForAssertion(() => Assert.Contains("Modifier l'en-tête", ecran.Markup));
-        Assert.DoesNotContain("Copier", ecran.Find(".barre-outils").TextContent);
-        Assert.DoesNotContain("Renouveler", ecran.Find(".barre-outils").TextContent);
+        ecran.WaitForAssertion(() => Assert.Contains("96334/A", ecran.Markup));
+        Assert.DoesNotContain("Copier", ecran.Find(".barre-outils:not(.barre-chapitre)").TextContent);
+        Assert.DoesNotContain("Renouveler", ecran.Find(".barre-outils:not(.barre-chapitre)").TextContent);
     }
 
     [Fact]
@@ -334,7 +448,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Changer(ecran.Find(".fenetre-copie-dossier input[title='Date de mise à disposition']"), "2027-01-15");
         Soumettre(ecran.Find("form.fenetre-copie-dossier"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97000/1/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97000/1?chapitre=DOS500", Adresse));
         await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(false, 411100, 20, 5000, new DateOnly(2027, 1, 15)), Arg.Any<CancellationToken>());
     }
 
@@ -349,7 +463,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Changer(ecran.Find(".fenetre-copie-dossier input[title='Date de mise à disposition']"), "2027-01-15");
         Soumettre(ecran.Find("form.fenetre-copie-dossier"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97001/2/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/97001/2?chapitre=DOS500", Adresse));
         await copie.Received(1).CopierAsync(new NumeroOf(96334, "A"), new ParametresCopie(true, 411100, 376, 12000, new DateOnly(2027, 1, 15)), Arg.Any<CancellationToken>());
     }
 
@@ -426,7 +540,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Changer(ecran.Find(".fenetre-creation-devis input[title='Date de mise à disposition']"), "2027-02-15");
         Soumettre(ecran.Find("form.fenetre-creation-devis"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4500/1/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4500/1?chapitre=DOS500", Adresse));
         await creation.Received(1).CreerAsync(new CreationDevis(new DevisSource(4194, 0, 1), new DateOnly(2027, 2, 15), null, ""),
             Arg.Any<CancellationToken>());
     }
@@ -448,7 +562,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Changer(ecran.Find(".fenetre-creation-devis input[title='Date']"), "2027-02-15");
         Soumettre(ecran.Find("form.fenetre-creation-devis"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4501/2/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4501/2?chapitre=DOS500", Adresse));
         await vierge.Received(1).CreerAsync(Arg.Is<CreationVierge>(c => c.Type == TypeDossier.CommandeSimple && c.CompteGeneral == 411029
             && c.Categorie == "AB" && c.Quantite == 5_000 && c.Date == new DateOnly(2027, 2, 15)), Arg.Any<CancellationToken>());
     }
@@ -479,7 +593,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Changer(ecran.Find(".fenetre-creation-devis input[title='Date de mise à disposition']"), "2027-02-15");
         Soumettre(ecran.Find("form.fenetre-creation-devis"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4501/2/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/4501/2?chapitre=DOS500", Adresse));
         await creation.Received(1).CreerAsync(new CreationDevis(new DevisSource(99921, 0, 1), new DateOnly(2027, 2, 15), 5000, "3"),
             Arg.Any<CancellationToken>());
     }

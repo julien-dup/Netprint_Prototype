@@ -1183,3 +1183,8 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .fenetre-rubriques .case-rubrique.modifie { background: var(--jaune-clair); }
 .fenetre-rubriques .questionnaire-rubrique { margin-bottom: 10px; }
 .fenetre-rubriques .champ-saisie.en-erreur input, .fenetre-rubriques .champ-saisie.en-erreur select { border-color: var(--danger); }
+
+/* Format sur une ligne : largeur × hauteur (× 3e côté), revue d'ergonomie du 16/11 */
+.saisie-format { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.saisie-format input, .champ-saisie .saisie-format input { width: 72px; text-align: right; }
+.saisie-format .fois { color: var(--texte-3); }

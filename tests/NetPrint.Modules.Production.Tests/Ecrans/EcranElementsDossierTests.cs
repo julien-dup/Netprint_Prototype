@@ -10,7 +10,7 @@ using NSubstitute.ExceptionExtensions;
 
 namespace NetPrint.Modules.Production.Tests.Ecrans;
 
-// Éléments du dossier (DOS520, lot P3a) : liste, élément choisi, ajout (machine principale), suppression confirmée, papier
+// Éléments du dossier (DOS520, lot P3a ; présentés comme ceux du devis depuis la revue du 16/11) : choix de l'élément, ajout (machine principale), suppression confirmée, papier
 // choisi dans la liste, enregistrement, erreurs par élément, dossier soldé en lecture seule.
 public sealed class EcranElementsDossierTests : ContexteEcran
 {
@@ -47,10 +47,10 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Dossier();
         var ecran = Ouvrir();
 
-        Assert.Equal(2, ecran.FindAll(".grille-elements tbody tr").Count);
-        Assert.Contains("1 300", Texte(ecran.Find(".grille-elements tbody tr")));
-        Assert.Contains("Élément 1", ecran.Find(".formulaire-element h3").TextContent);
-        Assert.Equal("Étiquette", ecran.Find(".formulaire-element input[maxlength='25']").GetAttribute("value"));
+        Assert.Equal(["1 · Étiquette", "2 · Contre-étiquette", "＋ Ajouter un élément"], ecran.FindAll(".selecteur-elements button").Select(b => b.TextContent));
+        Assert.Equal("1 · Étiquette", ecran.Find(".selecteur-elements button.actif").TextContent);
+        Assert.Equal("Étiquette", ecran.Find(".saisie-element input[maxlength='25']").GetAttribute("value"));
+        Assert.Contains("1 300", Texte(ecran.Find(".resultats-element")));
     }
 
     [Fact]
@@ -59,9 +59,10 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Dossier();
         var ecran = Ouvrir();
 
-        Clic(ecran.FindAll(".grille-elements tbody tr")[1]);
+        Clic(ecran.FindAll(".selecteur-elements button")[1]);
 
-        Assert.Contains("Élément 2", ecran.Find(".formulaire-element h3").TextContent);
+        Assert.Equal("2 · Contre-étiquette", ecran.Find(".selecteur-elements button.actif").TextContent);
+        Assert.Equal("Contre-étiquette", ecran.Find(".saisie-element input[maxlength='25']").GetAttribute("value"));
     }
 
     [Fact]
@@ -70,7 +71,7 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Dossier();
         var ecran = Ouvrir();
 
-        Changer(ecran.Find(".formulaire-element input[title='Poses']"), "12");
+        Changer(ecran.Find(".saisie-element input[title='Poses']"), "12");
         Clic(Bouton(ecran, "Enregistrer"));
 
         ecran.WaitForAssertion(() => Assert.Contains(Notifications.Liste, n => n.Genre == "succes"));
@@ -92,7 +93,7 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Assert.Contains(Notifications.Liste, n => n.Message.Contains("à commander"));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
-        ecran.WaitForAssertion(() => Assert.EndsWith("/reservations", Adresse));
+        ecran.WaitForAssertion(() => Assert.EndsWith("?chapitre=RESERV", Adresse));
     }
 
     [Fact]
@@ -103,9 +104,9 @@ public sealed class EcranElementsDossierTests : ContexteEcran
 
         Clic(Bouton(ecran, "Ajouter un élément"));
 
-        Assert.Equal(3, ecran.FindAll(".grille-elements tbody tr").Count);
-        Assert.Contains("Nouvel élément", ecran.Find(".formulaire-element h3").TextContent);
-        Assert.Equal("H02", ecran.Find(".formulaire-element input[title^='Machine']").GetAttribute("value"));
+        Assert.Equal(4, ecran.FindAll(".selecteur-elements button").Count);
+        Assert.Equal("Nouveau", ecran.Find(".selecteur-elements button.actif").TextContent);
+        Assert.Equal("H02", ecran.Find(".saisie-element input[title^='Machine']").GetAttribute("value"));
         Clic(Bouton(ecran, "Enregistrer"));
         ecran.WaitForAssertion(() => Assert.Contains(Notifications.Liste, n => n.Genre == "succes"));
         await service.Received(1).EnregistrerAsync(96334, "A", Arg.Is<IReadOnlyList<ElementSaisi>>(l => l.Count == 3 && l[2].Ligne == 0 && l[2].Machine == "H02"),
@@ -118,12 +119,12 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Dossier();
         var ecran = Ouvrir();
 
-        Clic(ecran.FindAll(".grille-elements tbody tr")[1]);
+        Clic(ecran.FindAll(".selecteur-elements button")[1]);
         Clic(Bouton(ecran, "Supprimer l'élément"));
         ecran.WaitForAssertion(() => Assert.Contains("Supprimer élément 2", Dialogues.Courante?.Message));
         await ecran.InvokeAsync(() => Dialogues.Repondre(true));
 
-        ecran.WaitForAssertion(() => Assert.Single(ecran.FindAll(".grille-elements tbody tr")));
+        ecran.WaitForAssertion(() => Assert.Equal(2, ecran.FindAll(".selecteur-elements button").Count));
         await service.DidNotReceiveWithAnyArgs().EnregistrerAsync(default, default!, default!, default!, default);
     }
 
@@ -134,15 +135,15 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         var ecran = Ouvrir();
         var fenetres = Services.GetRequiredService<FenetresChoix>();
 
-        Clic(ecran.FindAll(".formulaire-element .bouton-liste")[0]);
+        Clic(ecran.FindAll(".saisie-element .bouton-liste")[0]);
         ecran.WaitForAssertion(() => Assert.Equal(ListeChoix.Papier, fenetres.Courante?.Liste));
         await ecran.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(
             new LigneChoix(["5678"], ["5678", "CO", "02", "Couché mat", "135", "BL", "720", "1020"])));
 
-        ecran.WaitForAssertion(() => Assert.Equal("5678", ecran.Find(".formulaire-element input[title^='Papier']").GetAttribute("value")));
-        Assert.Equal("CO", ecran.Find(".formulaire-element input[title='Sorte']").GetAttribute("value"));
-        Assert.Equal("135", ecran.Find(".formulaire-element input[title='Grammage']").GetAttribute("value"));
-        Assert.Equal("1020", ecran.Find(".formulaire-element input[title^='Hauteur du papier']").GetAttribute("value"));
+        ecran.WaitForAssertion(() => Assert.Equal("5678", ecran.Find(".saisie-element input[title^='Papier']").GetAttribute("value")));
+        Assert.Equal("CO", ecran.Find(".saisie-element input[title='Sorte']").GetAttribute("value"));
+        Assert.Equal("135", ecran.Find(".saisie-element input[title='Grammage']").GetAttribute("value"));
+        Assert.Equal("1020", ecran.Find(".saisie-element input[aria-label='Format du papier : hauteur']").GetAttribute("value"));
     }
 
     [Fact]
@@ -155,8 +156,9 @@ public sealed class EcranElementsDossierTests : ContexteEcran
 
         Clic(Bouton(ecran, "Enregistrer"));
 
-        ecran.WaitForAssertion(() => Assert.Contains("Élément 2", ecran.Find(".formulaire-element h3").TextContent));
-        Assert.Contains("Machine inconnue.", ecran.Find(".formulaire-element .en-erreur .message-erreur").TextContent);
+        ecran.WaitForAssertion(() => Assert.Equal("2 · Contre-étiquette", ecran.Find(".selecteur-elements button.actif").TextContent));
+        Assert.Contains("en-erreur", ecran.FindAll(".selecteur-elements button")[1].ClassName);
+        Assert.Contains("Machine inconnue.", ecran.Find(".saisie-element .en-erreur .message-erreur").TextContent);
         Assert.Contains("1 zone à corriger", ecran.Find(".compteur").TextContent);
     }
 
@@ -181,7 +183,7 @@ public sealed class EcranElementsDossierTests : ContexteEcran
 
         Assert.Contains("Dossier soldé", ecran.Find(".compteur").TextContent);
         Assert.Empty(ecran.FindAll("button.bouton-principal"));
-        Assert.True(ecran.Find(".formulaire-element").HasAttribute("disabled"));
+        Assert.True(ecran.Find(".saisie-element").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -199,7 +201,7 @@ public sealed class EcranElementsDossierTests : ContexteEcran
 
         Clic(Bouton(ecran, "Calculer l'imposition"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("16", ecran.Find(".formulaire-element input[title='Poses']").GetAttribute("value")));
+        ecran.WaitForAssertion(() => Assert.Equal("16", ecran.Find(".saisie-element input[title='Poses']").GetAttribute("value")));
         Assert.Contains(Notifications.Liste, n => n.Genre == "succes");
     }
 
@@ -213,7 +215,7 @@ public sealed class EcranElementsDossierTests : ContexteEcran
 
         Clic(Bouton(ecran, "Calculer l'imposition"));
 
-        ecran.WaitForAssertion(() => Assert.Contains("(805)", ecran.Find(".formulaire-element .en-erreur .message-erreur").TextContent));
+        ecran.WaitForAssertion(() => Assert.Contains("(805)", ecran.Find(".saisie-element .en-erreur .message-erreur").TextContent));
     }
 
     // Forme de découpe (FDD010) : une seule forme par élément, pas d'outils supplémentaires
@@ -224,8 +226,8 @@ public sealed class EcranElementsDossierTests : ContexteEcran
             "H02", false, true, [AvecForme(Element(1, "Étiquette"))], "emp", ControleOutil: "2"));
         var ecran = Ouvrir();
 
-        Assert.Contains("Forme de découpe", ecran.Find(".formulaire-element").TextContent);
-        Assert.Empty(ecran.FindAll(".formulaire-element input[title^='Outil supplémentaire']"));
+        Assert.Contains("Forme de découpe", ecran.Find(".saisie-element").TextContent);
+        Assert.Empty(ecran.FindAll(".saisie-element input[title^='Outil supplémentaire']"));
     }
 
     [Fact]
@@ -237,5 +239,25 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Clic(Bouton(ecran, "Retour au dossier"));
 
         Assert.Equal("production/dossiers/96334/A", Adresse);
+    }
+
+    // Revue d'ergonomie du 16/11 : formats sur une ligne, largeur × hauteur (× 3e côté)
+    [Fact]
+    public async Task Format_fini_saisi_sur_une_ligne()
+    {
+        Dossier();
+        var ecran = Ouvrir();
+
+        var fini = ecran.FindAll(".saisie-element .champ-saisie").First(c => c.QuerySelector("span")!.TextContent == "Fini");
+        Assert.Equal(["Format fini : largeur", "Format fini : hauteur", "Format fini : 3e côté"],
+            fini.QuerySelectorAll("input").Select(i => i.GetAttribute("aria-label")));
+        Assert.Equal(2, fini.QuerySelectorAll(".fois").Length);
+        Changer(fini.QuerySelectorAll("input")[0], "160.5");
+        Changer(ecran.FindAll(".saisie-element .champ-saisie").First(c => c.QuerySelector("span")!.TextContent == "Fini").QuerySelectorAll("input")[1], "80");
+        Clic(Bouton(ecran, "Enregistrer"));
+
+        ecran.WaitForAssertion(() => Assert.Contains(Notifications.Liste, n => n.Genre == "succes"));
+        await service.Received(1).EnregistrerAsync(96334, "A", Arg.Is<IReadOnlyList<ElementSaisi>>(l => l[0].LargeurFini == 160.5m && l[0].HauteurFini == 80m),
+            "emp", Arg.Any<CancellationToken>());
     }
 }
