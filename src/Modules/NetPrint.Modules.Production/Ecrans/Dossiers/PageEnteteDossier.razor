@@ -339,7 +339,13 @@
     private static string Instantane(object? saisie) => System.Text.Json.JsonSerializer.Serialize(saisie);
     // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
     [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
-    protected override void OnAfterRender(bool premierAffichage) => Suivi?.Signaler(AModifications);
+    protected override void OnAfterRender(bool premierAffichage)
+    {
+        if (Suivi is null) return;
+        // « Enregistrer tout » de la fiche : enregistrement de ce chapitre, puis son écran est réaffiché
+        Suivi.Inscrire(async () => { await EnregistrerAsync(); StateHasChanged(); }, () => AModifications);
+        Suivi.Signaler(AModifications);
+    }
 
     // Dans la fiche : prévenue après l'enregistrement (résumé du dossier relu)
     [Parameter] public EventCallback OnEnregistre { get; set; }

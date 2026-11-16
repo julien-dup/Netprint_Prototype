@@ -146,7 +146,13 @@
     public bool AModifications => lu is { Modifiable: true } && ArticlesAFabriquerService.Empreinte(lignes.Select(ArticlesAFabriquerService.Normaliser)) != lu.Empreinte;
     // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
     [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
-    protected override void OnAfterRender(bool premierAffichage) => Suivi?.Signaler(AModifications);
+    protected override void OnAfterRender(bool premierAffichage)
+    {
+        if (Suivi is null) return;
+        // « Enregistrer tout » de la fiche : enregistrement de ce chapitre, puis son écran est réaffiché
+        Suivi.Inscrire(async () => { await EnregistrerAsync(); StateHasChanged(); }, () => AModifications);
+        Suivi.Signaler(AModifications);
+    }
 
 
     private ArticlesAFabriquerLus? lu;

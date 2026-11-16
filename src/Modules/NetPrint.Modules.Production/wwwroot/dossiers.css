@@ -180,3 +180,27 @@ fieldset.barre-outils.barre-chapitre {
 .grille-articles input.code { width: 52px; }
 /* Clé d'un dossier (1 caractère) à côté de son n° (revue du 16/11) */
 input.code-cle { width: 40px; flex: none; text-align: center; text-transform: uppercase; }
+
+/* ---------- Saisies en grille des chapitres (revue du 16/11 : « illisibles, très dures à utiliser ») ----------
+   Grille posée sur un fond blanc (plus de rayures bleu / blanc du fond de page), largeur au contenu (actions à côté des
+   zones), zones sans cadre comme un tableur : le cadre apparaît au survol de la ligne et à la saisie. */
+.contenu-chapitre > h2:not(.garder) { display: none; }
+:is(.contenu-chapitre, .contenu-detail) table.grille {
+  width: auto; max-width: 100%; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); overflow: hidden;
+}
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr { cursor: default; background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr:nth-child(even) { background: #f6f8fb; }
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr:hover { background: #eef3fd; }
+:is(.contenu-chapitre, .contenu-detail) .grille td { height: 34px; padding: 1px 4px; vertical-align: middle; max-width: none; overflow: visible; }
+:is(.contenu-chapitre, .contenu-detail) .grille td :is(input:not([type=checkbox]), select) {
+  min-height: 28px; padding: 2px 6px; border-color: transparent; background: transparent; box-shadow: none;
+}
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr:hover td :is(input:not([type=checkbox]), select) { border-color: var(--bord); background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) .grille td :is(input, select):focus { border-color: var(--accent); background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) .grille td :is(input, select):disabled { color: var(--texte); }
+:is(.contenu-chapitre, .contenu-detail) .grille .en-erreur :is(input, select) { border-color: var(--danger); background: var(--danger-clair); }
+:is(.contenu-chapitre, .contenu-detail) .grille .actions-ligne { white-space: nowrap; }
+:is(.contenu-chapitre, .contenu-detail) .grille .actions-ligne .bouton-icone { opacity: .45; }
+:is(.contenu-chapitre, .contenu-detail) .grille tr:hover .actions-ligne .bouton-icone, .grille .actions-ligne .bouton-icone:focus-visible { opacity: 1; }
+.grille-articles td { vertical-align: middle; }
+.grille-articles td:nth-child(3) { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

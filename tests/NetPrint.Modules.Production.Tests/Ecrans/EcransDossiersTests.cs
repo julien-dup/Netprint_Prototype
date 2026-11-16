@@ -267,7 +267,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
         var ecran = OuvrirFiche(96334, "A");
 
-        Assert.Equal(["← Dossiers de fabrication", "🖨 Éditions ▾", "📄 Copier", "🔁 Renouveler"],
+        Assert.Equal(["← Dossiers de fabrication", "✔ Enregistrer tout", "🖨 Éditions ▾", "📄 Copier", "🔁 Renouveler"],
             ecran.FindAll("fieldset.barre-outils:not(.barre-chapitre) > button, fieldset.barre-outils:not(.barre-chapitre) > .menu > button")
                 .Select(b => b.TextContent.Trim()));
         Clic(Bouton(ecran, "Éditions ▾"));
@@ -367,6 +367,35 @@ public sealed class EcransDossiersTests : ContexteEcran
         var ecran = FicheAvecArticleModifie();
 
         ecran.WaitForAssertion(() => Assert.Equal("Articles ●", ecran.Find("nav.onglets button.avec-modification").TextContent));
+    }
+
+    [Fact]
+    public async Task Enregistrer_tout_enregistre_les_onglets_modifies()
+    {
+        var ecran = FicheAvecArticleModifie();
+        ecran.WaitForAssertion(() => Assert.False(Bouton(ecran, "Enregistrer tout").HasAttribute("disabled")));
+        Assert.Contains("Articles", Bouton(ecran, "Enregistrer tout").GetAttribute("title"));
+        Clic(Bouton(ecran, "En-tête"));
+
+        Clic(Bouton(ecran, "Enregistrer tout"));
+
+        await articles.Received(1).EnregistrerAsync(96334, "A", Arg.Is<IReadOnlyList<LigneArticle>>(l => l[0].QuantiteLancee == 6000), Arg.Any<string>(),
+            Arg.Any<CancellationToken>());
+        await saisieEntete.DidNotReceiveWithAnyArgs().ModifierAsync(default!, default);
+    }
+
+    [Fact]
+    public void Enregistrer_tout_refuse_ouvre_l_onglet_en_cause()
+    {
+        var ecran = FicheAvecArticleModifie();
+        articles.EnregistrerAsync(default, default!, default!, default!, default).ThrowsAsyncForAnyArgs(
+            new SaisieArticlesInvalideException([new ErreurArticle(0, "QuantiteLancee", "Quantité trop grande.")]));
+        Clic(Bouton(ecran, "En-tête"));
+
+        Clic(Bouton(ecran, "Enregistrer tout"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Articles ●", ecran.Find("nav.onglets button.actif").TextContent));
+        Assert.Contains(Notifications.Liste, n => n.Genre == "erreur" && n.Message.Contains("« Articles » n'a pas été enregistré"));
     }
 
     [Fact]

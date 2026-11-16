@@ -26,6 +26,10 @@
     @if (fiche is { } fe)
     {
         <span class="espace"></span>
+        @* Revue du 16/11 : un seul bouton pour enregistrer les modifications de tous les onglets *@
+        <button class="bouton-principal" disabled="@(!AModifications || enregistrementGlobal)"
+                title="@(AModifications ? $"Enregistrer les onglets modifiés : {OngletsModifies}" : "Aucune modification à enregistrer")"
+                @onclick="EnregistrerToutAsync">✔ Enregistrer tout</button>
         @if (peutEditer && (fe.Entete.Type == TypeDossier.Of || fe.Chapitres.Any(c => c.Code == ChapitresDossier.Repartition)))
         {
             <div class="menu">
@@ -389,6 +393,33 @@
 
     private bool Modifie(string code) => suivis.TryGetValue(code, out var s) && s.Modifie;
     private bool AModifications => suivis.Values.Any(s => s.Modifie);
+    private string OngletsModifies => string.Join(", ", chapitres.Where(c => Modifie(c.Code)).Select(c => c.Libelle));
+    private bool enregistrementGlobal;
+
+    // « Enregistrer tout » : chaque onglet modifié est enregistré à son tour (une transaction par chapitre, comme son propre
+    // bouton) ; au premier refus, son onglet est ouvert avec ses erreurs et les suivants ne sont pas enregistrés
+    private async Task EnregistrerToutAsync()
+    {
+        if (enregistrementGlobal || fiche is not { } f) return;
+        enregistrementGlobal = true;
+        var enregistres = 0;
+        try
+        {
+            foreach (var c in chapitres.Where(c => Modifie(c.Code)).ToList())
+            {
+                if (!await suivis[c.Code].EnregistrerAsync())
+                {
+                    ChoisirOnglet(c.Code);
+                    Notifications.Erreur($"« {c.Libelle} » n'a pas été enregistré : corrigez-le puis recommencez"
+                        + (enregistres > 0 ? $" ({enregistres} onglet(s) déjà enregistré(s))." : "."));
+                    return;
+                }
+                enregistres++;
+            }
+            if (enregistres > 1) Notifications.Succes($"{enregistres} onglets enregistrés.");
+        }
+        finally { enregistrementGlobal = false; }
+    }
 
     // Quitter la fiche (autre dossier, liste, autre écran) avec une saisie non enregistrée : confirmation ; un changement
     // d'onglet du même dossier garde la saisie en place
