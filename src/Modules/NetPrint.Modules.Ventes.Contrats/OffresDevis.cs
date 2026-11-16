@@ -13,6 +13,10 @@ public interface IOffresDevis
     // Aperçu PDF ; langue : « fr », « en », ou vide = la première disponible (français d'abord).
     // null si l'offre n'existe pas ou si le devis n'est pas accessible.
     Task<FichierDocument?> ApercuAsync(int numero, int version, string? langue, bool avecLogo, CancellationToken ct = default);
+
+    // Offre générée depuis les modèles (lot O2), sans l'enregistrer : PDF (avec ou sans fond de page) ou .docx.
+    // Langue vide = celle du client. null si le devis n'est pas accessible ; InvalidOperationException sans modèle.
+    Task<FichierDocument?> GenererAsync(int numero, int version, string? langue, bool avecLogo, bool enDocx, CancellationToken ct = default);
 }
 
 // Langue : « fr » ou « en » ; Origine : C convertie depuis Offre.exe, G générée, P copiée, D déposée après retouche
