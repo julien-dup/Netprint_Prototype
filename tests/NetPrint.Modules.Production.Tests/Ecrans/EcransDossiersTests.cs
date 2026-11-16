@@ -21,6 +21,7 @@ public sealed class EcransDossiersTests : ContexteEcran
     // Écrans des chapitres montrés dans les onglets de la fiche (revue d'ergonomie du 16/11)
     private readonly ISaisieEnteteDossier saisieEntete = Substitute.For<ISaisieEnteteDossier>();
     private readonly IArticlesAFabriquer articles = Substitute.For<IArticlesAFabriquer>();
+    private readonly IVerrouDossier verrous = Substitute.For<IVerrouDossier>();
 
     public EcransDossiersTests()
     {
@@ -30,7 +31,15 @@ public sealed class EcransDossiersTests : ContexteEcran
         Services.AddSingleton(vierge);
         Services.AddSingleton(saisieEntete);
         Services.AddSingleton(articles);
+        Services.AddSingleton(verrous);
+        // Verrou PRTLCK du dossier : pris par défaut
+        verrous.PrendreAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(c => new VerrouPris(8, (int)c[0], (string)c[1], "NP11", null, new object()));
         Services.AddScoped<EtatListeDossiers>();
+        Services.AddSingleton<MemoireListesDossiers>();
+        var session = Substitute.For<NetPrint.Socle.Session.IUtilisateurCourant>();
+        session.LireAsync().Returns(new NetPrint.Socle.Session.UtilisateurConnecte("NP11", 11, "SMIC", 411000));
+        Services.AddSingleton(session);
         consultation.RepresentantImposeAsync(Arg.Any<CancellationToken>()).Returns((int?)null);
     }
 
@@ -186,6 +195,25 @@ public sealed class EcransDossiersTests : ContexteEcran
         Assert.Single(ecran.FindAll("tbody tr[title]"));
     }
 
+    // Revue du 16/11 : la dernière liste de l'utilisateur revient même si la session de l'écran a été recréée
+    [Fact]
+    public void Liste_reprise_apres_une_nouvelle_session_de_l_ecran()
+    {
+        var memoire = Services.GetRequiredService<MemoireListesDossiers>();
+        var precedente = new EtatListeDossiers
+        {
+            Criteres = new CriteresDossiers { Du = new DateOnly(2026, 11, 1) },
+            Resultat = new ResultatRecherche<DossierResume>([Resume()], false),
+        };
+        memoire.Associer(MemoireListesDossiers.Cle(11, "np11"), precedente);
+
+        var ecran = Render<ListeDossiers>();
+
+        ecran.WaitForAssertion(() => Assert.Single(ecran.FindAll("tbody tr[title]")));
+        Assert.Equal("2026-11-01", ecran.FindAll("form.panneau-criteres input[type=date]")[0].GetAttribute("value"));
+        Assert.NotSame(precedente.Criteres, Etat.Criteres);
+    }
+
     // ---------- Fiche ----------
 
     [Fact]
@@ -296,6 +324,48 @@ public sealed class EcransDossiersTests : ContexteEcran
         var ecran = OuvrirFiche(96334, "A");
 
         Assert.Equal(affiche, ecran.FindAll("nav.onglets button").Any(b => b.TextContent == "Plan de livraison"));
+    }
+
+    // Revue du 16/11 : verrou PRTLCK du dossier, comme DOS510 ; détenu ailleurs (5250) → consultation
+    [Fact]
+    public async Task Verrou_pris_a_l_ouverture_et_rendu_en_quittant()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        var ecran = OuvrirFiche(96334, "A");
+
+        await verrous.Received(1).PrendreAsync(96334, "A", Arg.Any<CancellationToken>());
+        Assert.Empty(ecran.FindAll(".alerte-verrou"));
+        await ecran.Instance.DisposeAsync();
+        await verrous.Received(1).RendreAsync(Arg.Is<VerrouPris>(v => v.Numero == 96334 && v.Detenu));
+    }
+
+    [Fact]
+    public async Task Dossier_verrouille_ailleurs_en_consultation()
+    {
+        verrous.PrendreAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(c => new VerrouPris(8, (int)c[0], (string)c[1], "NP11", "DUPONT", new object()));
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        saisieEntete.LireContexteAsync(Arg.Any<CancellationToken>()).Returns(new ContexteSaisieDossier(true, false, false, [], [], [], []));
+        saisieEntete.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new EnteteDossierSaisie
+        {
+            Numero = 96334, Cle = "A", Type = TypeDossier.Of, Designation1 = "Étiquettes", Quantite = 12_000,
+        });
+        var ecran = OuvrirFiche(96334, "A");
+
+        ecran.WaitForAssertion(() => Assert.Contains("DUPONT", ecran.Find(".alerte-verrou").TextContent));
+        ecran.WaitForAssertion(() => Assert.True(ecran.Find("fieldset.formulaire-entete").HasAttribute("disabled")));
+        Assert.True(Bouton(ecran, "Enregistrer tout").HasAttribute("disabled"));
+        await ecran.Instance.DisposeAsync();
+        await verrous.DidNotReceiveWithAnyArgs().RendreAsync(default!);
+    }
+
+    [Fact]
+    public async Task Dossier_solde_sans_verrou()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche(TypeDossier.CommandeSimple, solde: true));
+        OuvrirFiche(96334, "A");
+
+        await verrous.DidNotReceiveWithAnyArgs().PrendreAsync(default, default!, default);
     }
 
     [Fact]

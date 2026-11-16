@@ -31,7 +31,8 @@
 
 /* ---------- Saisie de l'en-tête (lot P2a), comme l'en-tête des commandes ---------- */
 .saisie-dossier { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-.formulaire-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; align-items: start; border: 0; padding: 0; margin: 0; min-width: 0; }
+/* Revue du 16/11 : cadres d'une même rangée à la même hauteur */
+.formulaire-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; align-items: stretch; border: 0; padding: 0; margin: 0; min-width: 0; }
 .formulaire-entete .carte { gap: 10px; background: var(--surface); min-width: 0; }
 .formulaire-entete .ligne-champs { flex-wrap: wrap; row-gap: 10px; align-items: flex-end; }
 .formulaire-entete .ligne-champs:has(> .champ + .champ) { column-gap: 16px; }

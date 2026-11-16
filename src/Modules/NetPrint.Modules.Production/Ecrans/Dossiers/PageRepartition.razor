@@ -182,6 +182,8 @@
     [Parameter] public string Cle { get; set; } = "";
     // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
     [Parameter] public bool Integre { get; set; }
+    // Dossier verrouillé ailleurs (PRTLCK : 5250, autre poste) : chapitre en consultation (revue du 16/11)
+    [CascadingParameter(Name = "DossierVerrouille")] public bool Verrouille { get; set; }
     public bool AModifications => lu is { Modifiable: true } && RepartitionDossierService.Empreinte(RepartitionDossierService.Normaliser(saisie)) != RepartitionDossierService.Empreinte(RepartitionDossierService.Normaliser(lu.Saisie));
     // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
     [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
@@ -208,7 +210,7 @@
         lectureImpossible = false;
         try
         {
-            lu = await Repartition.LireAsync(Numero, Cle);
+            lu = await Repartition.LireAsync(Numero, Cle); if (Verrouille && lu is not null) lu = lu with { Modifiable = false };
             saisie = lu?.Saisie.Copier() ?? new();
             etudeSaisie = lu?.Saisie.Etude ?? lu?.EtudeDevis;
             erreurs = [];

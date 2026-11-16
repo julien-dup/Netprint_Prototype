@@ -56,6 +56,8 @@
     [Parameter] public string Cle { get; set; } = "";
     // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
     [Parameter] public bool Integre { get; set; }
+    // Dossier verrouillé ailleurs (PRTLCK : 5250, autre poste) : chapitre en consultation (revue du 16/11)
+    [CascadingParameter(Name = "DossierVerrouille")] public bool Verrouille { get; set; }
     public bool AModifications => lu is { Modifiable: true } && t is not null && TexteTechniqueDossierService.Empreinte(TexteTechniqueDossierService.Normaliser(t)) != lu.Empreinte;
     // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
     [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
@@ -81,7 +83,7 @@
         lectureImpossible = false;
         try
         {
-            lu = await Textes.LireAsync(Numero, Cle);
+            lu = await Textes.LireAsync(Numero, Cle); if (Verrouille && lu is not null) lu = lu with { Modifiable = false };
             t = lu?.Texte.Copier();
         }
         catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du texte technique impossible : {ex.Message}"); }
