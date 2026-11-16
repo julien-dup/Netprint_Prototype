@@ -55,7 +55,7 @@ internal sealed partial class EditionBlDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, b, societe, profil, ct);
 
         EnteteEditionBl entete;
@@ -240,7 +240,7 @@ internal sealed partial class EditionBlDb2(IConfiguration config)
     public async Task MarquerEditeAsync(int societe, int numeroBl, DateOnly jour, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"UPDATE {Bib}.EXP009 SET HEDBL = 'N', HDEDBA = ?, HDEDBM = ?, HDEDBJ = ? WHERE RSOC = ? AND HNOBL = ?";
         foreach (var v in new object[] { jour.Year, jour.Month, jour.Day, societe, numeroBl }) cmd.Parameters.Valeur(v);

@@ -67,7 +67,7 @@ internal sealed class VueCommercialeClientDb2(IConfiguration config)
             while (await rd.ReadAsync(ct))
             {
                 var cle = (rd.Entier(0), rd.Entier(1));
-                mois[cle] = (mois.GetValueOrDefault(cle).Facture, Math.Round(rd.Nombre(2), 2));
+                mois[cle] = (mois.GetValueOrDefault(cle).Facture, Math.Round(rd.Nombre(2), 2, MidpointRounding.AwayFromZero));
             }
         return [.. mois.Where(x => x.Key.Item2 is >= 1 and <= 12).OrderBy(x => x.Key)
             .Select(x => new CaMensuel(x.Key.Item1, x.Key.Item2, x.Value.Facture, x.Value.Commande))];
@@ -90,7 +90,7 @@ internal sealed class VueCommercialeClientDb2(IConfiguration config)
             ORDER BY A.CCDATA DESC, A.CCDATM DESC, A.CCDATJ DESC, A.RDOSS DESC FETCH FIRST {n} ROWS ONLY
             """, ct, societe, general, client))
             while (await rd.ReadAsync(ct))
-                commandes.Add(new(rd.Entier(0), rd.Texte(1), BaseDb2.Date(rd.Entier(2), rd.Entier(3), rd.Entier(4)), Math.Round(rd.Nombre(5), 2),
+                commandes.Add(new(rd.Entier(0), rd.Texte(1), BaseDb2.Date(rd.Entier(2), rd.Entier(3), rd.Entier(4)), Math.Round(rd.Nombre(5), 2, MidpointRounding.AwayFromZero),
                     rd.Texte(6), rd.Texte(7) != ""));
         await using (var rd = await Lire(cnx, $"""
             SELECT HNOBL, HDEXAA, HDEXMM, HDEXJJ, HVILLE FROM {b}.EXP009
@@ -150,7 +150,7 @@ internal sealed class VueCommercialeClientDb2(IConfiguration config)
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 

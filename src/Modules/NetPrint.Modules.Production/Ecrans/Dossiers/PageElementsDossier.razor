@@ -1,0 +1,347 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/elements"
+@* =====================================================================
+   Éléments d'un dossier de fabrication — reprise de DOS520 (écran DOS52001), lot P3a : liste des éléments, saisie de l'élément
+   choisi (papier, sorte, grammage, coloris, formats, machine, poses, couleurs, gâches), ajout et suppression ; tout est
+   enregistré ensemble (F9 de DOS520), puis les tours, mètres et quantités de papier sont recalculés. Dossier soldé : lecture.
+   ===================================================================== *@
+@inject IElementsDossier Elements
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>Éléments du dossier @Numero · NetPrint</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lus is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button disabled="@(elements.Count >= ElementsMaximum || imposition)" title="Ajouter un élément (au plus @ElementsMaximum)" @onclick="Ajouter">➕ Ajouter un élément</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" disabled="@(enregistrement || imposition)" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail saisie-dossier">
+    @if (chargement)
+    {
+        <p class="compteur"><span class="chargement">Chargement…</span></p>
+    }
+    else if (lus is null)
+    {
+        <div class="carte carte-message"><p>Le dossier @Numero n'existe pas ou ne vous est pas accessible.</p></div>
+    }
+    else
+    {
+        <p class="compteur">
+            <strong>@($"{lus.Numero:00000}/{lus.Cle}")</strong> <span>@lus.Designation · @lus.Quantite.ToString("N0") ex.</span>
+            @if (lus.Solde) { <span class="avertissement"> Dossier soldé : les éléments ne se modifient plus.</span> }
+            else if (!lus.Modifiable) { <span class="avertissement"> Vous n'êtes pas autorisé à modifier les dossiers de fabrication.</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> @erreurs.Count zone@(erreurs.Count > 1 ? "s" : "") à corriger.</span> }
+        </p>
+        <div class="zone-grille">
+            <table class="grille grille-elements">
+                <thead>
+                    <tr>
+                        <th class="nombre">N°</th><th>Désignation</th><th>Sorte</th><th class="nombre">Gram.</th><th class="nombre">Papier</th>
+                        <th>Format papier</th><th>Machine</th><th class="nombre">Poses</th><th class="nombre">Coul. R/V</th>
+                        <th class="nombre">Tours</th><th class="nombre">Quantité papier</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (elements.Count == 0) { <tr class="ligne-vide"><td colspan="11">Aucun élément.</td></tr> }
+                    @for (var i = 0; i < elements.Count; i++)
+                    {
+                        var index = i;
+                        var el = elements[i];
+                        <tr class="@(index == choisi ? "selection" : "") @(erreurs.Any(x => x.Index == index) ? "en-erreur" : "")" @onclick="() => choisi = index">
+                            <td class="nombre">@(el.Ligne > 0 ? el.Ligne.ToString() : "nouveau")</td>
+                            <td>@el.Designation</td>
+                            <td>@($"{el.Sorte} {el.SousSorte}".Trim())</td>
+                            <td class="nombre">@el.Grammage</td>
+                            <td class="nombre">@(el.Papier == ElementsDossierService.PapierNonCode ? "non codé" : el.Papier?.ToString())</td>
+                            <td>@(el.LargeurPapier is > 0 ? $"{el.LargeurPapier} × {el.HauteurPapier}" : "")</td>
+                            <td>@el.Machine</td>
+                            <td class="nombre">@el.Poses</td>
+                            <td class="nombre">@($"{el.CouleursRecto ?? 0}/{el.CouleursVerso ?? 0}")</td>
+                            <td class="nombre">@(el.Ligne > 0 ? el.Tours.ToString("N0") : "")</td>
+                            <td class="nombre">@(el.Ligne > 0 ? $"{el.QuantitePapier:N3} {el.Unite}" : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (choisi is { } c && c < elements.Count)
+        {
+            var e = elements[c];
+            <fieldset class="formulaire-entete formulaire-element" disabled="@(!lus.Modifiable || enregistrement || imposition)">
+                <div class="carte">
+                    <h3>@e.Libelle</h3>
+                    <div class="ligne-champs">
+                        <label class="champ large"><span>Désignation</span><input maxlength="25" @bind="e.Designation" /></label>
+                        @if (lus.Modifiable) { <button type="button" class="bouton-lien" @onclick="() => SupprimerAsync(c)">🗑 Supprimer l'élément</button> }
+                    </div>
+                    <h4>Papier</h4>
+                    <div class="ligne-champs">
+                        <div class="champ @Classe(c, nameof(e.Papier))"><span>Papier</span>
+                            <div class="ligne-champs"><input type="number" class="num6" title="Papier (999999 : non codé)" @bind="e.Papier" />
+                                <BoutonRecherche Liste="ListeChoix.Papier" OnChoix="l => ChoisirPapier(e, l)" /></div>@Message(c, nameof(e.Papier))</div>
+                        <div class="champ @Classe(c, nameof(e.Sorte))"><span>Sorte</span>
+                            <div class="ligne-champs"><input class="code" maxlength="6" title="Sorte" @bind="e.Sorte" />
+                                <BoutonRecherche Liste="ListeChoix.Sorte" OnChoix="l => e.Sorte = l.Code" /></div>@Message(c, nameof(e.Sorte))</div>
+                        <div class="champ @Classe(c, nameof(e.SousSorte))"><span>Sous-sorte</span>
+                            <div class="ligne-champs"><input class="code" maxlength="3" title="Sous-sorte" @bind="e.SousSorte" />
+                                <BoutonRecherche Liste="ListeChoix.SousSorte" Parent="@e.Sorte" OnChoix="l => e.SousSorte = l.Code" /></div>@Message(c, nameof(e.SousSorte))</div>
+                        <label class="champ @Classe(c, nameof(e.Grammage))"><span>Grammage</span><input type="number" class="num4" title="Grammage" @bind="e.Grammage" />@Message(c, nameof(e.Grammage))</label>
+                        <div class="champ @Classe(c, nameof(e.Coloris))"><span>Coloris</span>
+                            <div class="ligne-champs"><input class="code" maxlength="3" title="Coloris" @bind="e.Coloris" />
+                                <BoutonRecherche Liste="ListeChoix.Coloris" OnChoix="l => e.Coloris = l.Code" /></div>@Message(c, nameof(e.Coloris))</div>
+                        <label class="champ"><span>Provenance</span><input class="code" maxlength="1" title="Provenance" @bind="e.Provenance" /></label>
+                        <label class="champ"><span>Fournisseur</span><input type="number" class="num4" title="Fournisseur" @bind="e.Fournisseur" /></label>
+                    </div>
+                    <h4>Formats (mm)</h4>
+                    <div class="ligne-champs">
+                        <label class="champ"><span>Fini</span><span class="ligne-champs"><input type="number" step="0.01" class="num6" title="Largeur finie" @bind="e.LargeurFini" />
+                            <input type="number" step="0.01" class="num6" title="Hauteur finie" @bind="e.HauteurFini" />
+                            <input type="number" step="0.01" class="num6" title="3e côté fini (étuis)" @bind="e.Cote3Fini" /></span></label>
+                        <label class="champ"><span>Ouvert</span><span class="ligne-champs"><input type="number" step="0.01" class="num6" title="Largeur ouverte" @bind="e.LargeurOuvert" />
+                            <input type="number" step="0.01" class="num6" title="Hauteur ouverte" @bind="e.HauteurOuvert" /></span></label>
+                        <label class="champ"><span>Tirage</span><span class="ligne-champs"><input type="number" class="num4" title="Largeur de tirage" @bind="e.LargeurTirage" />
+                            <input type="number" class="num4" title="Hauteur de tirage" @bind="e.HauteurTirage" /></span></label>
+                        <div class="champ @Classe(c, nameof(e.LargeurPapier))"><span>Papier (laize × hauteur)</span><span class="ligne-champs"><input type="number" class="num4" title="Laize du papier" @bind="e.LargeurPapier" />
+                            <input type="number" class="num4" title="Hauteur du papier (vide : bobine)" @bind="e.HauteurPapier" /></span>@Message(c, nameof(e.LargeurPapier))</div>
+                        <label class="champ @Classe(c, nameof(e.FondPerdu))"><span>Fond perdu</span><span class="ligne-champs">
+                            <input class="code" maxlength="1" title="Fond perdu (O / N)" @bind="e.FondPerdu" />
+                            <input type="number" step="0.1" class="num4" title="Taille du fond perdu (vide : celle du type de produit)" @bind="e.TailleFondPerdu" /></span>@Message(c, nameof(e.FondPerdu))</label>
+                        <label class="champ @Classe(c, nameof(e.Depassant))"><span>Dépassant</span><span class="ligne-champs">
+                            <input class="code" maxlength="1" title="Dépassant / grecquage (D / G)" @bind="e.Depassant" />
+                            <input type="number" step="0.1" class="num4" title="Taille du dépassant" @bind="e.TailleDepassant" /></span>@Message(c, nameof(e.Depassant))</label>
+                        <label class="champ @Classe(c, nameof(e.NbFeuilles))"><span>Feuilles au format</span><input type="number" class="num2" title="Feuilles au format de tirage dans le papier" @bind="e.NbFeuilles" />@Message(c, nameof(e.NbFeuilles))</label>
+                    </div>
+                    <h4>Impression</h4>
+                    <div class="ligne-champs">
+                        <div class="champ @Classe(c, nameof(e.Machine))"><span>Machine</span>
+                            <div class="ligne-champs"><input class="code" maxlength="3" title="Machine (*** : sans impression)" @bind="e.Machine" />
+                                <BoutonRecherche Liste="ListeChoix.MachineTirage" OnChoix="l => e.Machine = l.Code" /></div>@Message(c, nameof(e.Machine))</div>
+                        <label class="champ @Classe(c, nameof(e.Poses))"><span>Poses</span><input type="number" class="num4" title="Poses" @bind="e.Poses" />@Message(c, nameof(e.Poses))</label>
+                        <label class="champ"><span>Idem</span><input type="number" class="num2" title="Éléments identiques" @bind="e.Idem" /></label>
+                        <label class="champ"><span>Pages</span><input type="number" class="num4" title="Pages" @bind="e.Pages" /></label>
+                        <label class="champ"><span>Pli</span><input class="code" maxlength="6" title="Type de pli" @bind="e.Pli" /></label>
+                        <label class="champ @Classe(c, nameof(e.CouleursRecto))"><span>Couleurs recto</span><input type="number" class="num2" title="Couleurs recto" @bind="e.CouleursRecto" />@Message(c, nameof(e.CouleursRecto))</label>
+                        <label class="champ @Classe(c, nameof(e.CouleursVerso))"><span>Couleurs verso</span><input type="number" class="num2" title="Couleurs verso" @bind="e.CouleursVerso" />@Message(c, nameof(e.CouleursVerso))</label>
+                        <label class="champ"><span>Couleurs basculées</span><input type="number" class="num2" title="Couleurs basculées" @bind="e.CouleursBascule" /></label>
+                        <label class="champ"><span>Plaques</span><input type="number" class="num2" title="Plaques" @bind="e.Plaques" /></label>
+                        <label class="champ"><span>Plaques / couleurs diff.</span><span class="ligne-champs">
+                            <input type="number" class="num2" title="Plaques différentes" @bind="e.PlaquesDifferentes" />
+                            <input type="number" class="num2" title="Couleurs différentes" @bind="e.CouleursDifferentes" /></span></label>
+                    </div>
+                    <h4>Imposition</h4>
+                    <div class="ligne-champs">
+                        <label class="champ"><span>Poses (largeur × hauteur)</span><span class="ligne-champs">
+                            <input type="number" class="num2" title="Poses en largeur" @bind="e.PosesLargeur" />
+                            <input type="number" class="num2" title="Poses en hauteur" @bind="e.PosesHauteur" /></span></label>
+                        <label class="champ"><span>Sens</span><input class="code" maxlength="1" title="Sens des poses (L / H)" @bind="e.SensPoses" /></label>
+                        <label class="champ @Classe(c, nameof(e.TypeBascule))"><span>Bascule</span><input class="code" maxlength="1" title="Type de bascule (1 / 2)" @bind="e.TypeBascule" />@Message(c, nameof(e.TypeBascule))</label>
+                        <label class="champ"><span>Bord / pince / fin de pression</span><span class="ligne-champs">
+                            <input type="number" class="num2" title="Bord de feuille" @bind="e.BordFeuille" />
+                            <input type="number" class="num2" title="Prise de pince" @bind="e.PrisePince" />
+                            <input type="number" class="num2" title="Fin de pression" @bind="e.FinPression" /></span></label>
+                        @if (lus.Modifiable)
+                        {
+                            <button type="button" disabled="@imposition" title="Format de tirage, format ouvert, poses et papier le plus adéquat calculés par le moteur du devis (SPIMPF)"
+                                    @onclick="() => ImposerAsync(c)">📐 Calculer l'imposition</button>
+                        }
+                    </div>
+                    <div class="@Classe(c, "Imposition")">@Message(c, "Imposition")</div>
+                    <h4>Outils et couleurs d'impression</h4>
+                    <div class="ligne-champs">
+                        <label class="champ @Classe(c, nameof(e.Outil))"><span>@(lus.ControleOutil == "2" ? "Forme de découpe" : "Outil")</span><input type="number" class="num6" title="@(lus.ControleOutil == "2" ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")" @bind="e.Outil" />
+                            @if (e.Outil is > 0 and < 999_999 && (lus.ControleOutil == "2" || e.Outil <= 99_999))
+                            {
+                                <button type="button" class="bouton-icone" title="@(lus.ControleOutil == "2" ? "Voir la forme de découpe et son PDF" : "Voir l'outil, son schéma et son PDF")"
+                                        @onclick="() => VoirOutil(e.Outil!.Value)">👁</button>
+                            }@Message(c, nameof(e.Outil))</label>
+                        @* Forme de découpe : un élément n'a qu'une forme ; zones montrées s'il reste une valeur à effacer ou à corriger *@
+                        @if (ElementsDossierService.OutilsSupplementairesPermis(lus.ControleOutil, e.Outil) || e.OutilSupplementaire1 is not (null or 0)
+                             || e.OutilSupplementaire2 is not (null or 0))
+                        {
+                            <label class="champ @Classe(c, nameof(e.OutilSupplementaire1))"><span>Outil supp. 1</span><input type="number" class="num6" title="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />@Message(c, nameof(e.OutilSupplementaire1))</label>
+                            <label class="champ @Classe(c, nameof(e.OutilSupplementaire2))"><span>Outil supp. 2</span><input type="number" class="num6" title="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />@Message(c, nameof(e.OutilSupplementaire2))</label>
+                        }
+                    </div>
+                    <div class="ligne-champs">
+                        <label class="champ large"><span>Libellé des couleurs recto</span><span class="ligne-champs">
+                            <input maxlength="40" title="Couleurs recto (ligne 1)" @bind="e.CouleursRecto1" />
+                            <input maxlength="40" title="Couleurs recto (ligne 2)" @bind="e.CouleursRecto2" /></span></label>
+                        <label class="champ"><span>Libellé des couleurs verso</span><span class="ligne-champs">
+                            <input maxlength="20" title="Couleurs verso (ligne 1)" @bind="e.CouleursVerso1" />
+                            <input maxlength="20" title="Couleurs verso (ligne 2)" @bind="e.CouleursVerso2" /></span></label>
+                    </div>
+                    <h4>Quantités et gâche</h4>
+                    <div class="ligne-champs">
+                        <label class="champ @Classe(c, nameof(e.QuantiteElement))"><span>Quantité de l'élément</span><input type="number" class="num8" title="Quantité de l'élément (vide : celle du dossier)" placeholder="du dossier" @bind="e.QuantiteElement" />@Message(c, nameof(e.QuantiteElement))</label>
+                        <label class="champ @Classe(c, nameof(e.GacheVariable))"><span>Gâche %</span><input type="number" class="num4" title="Gâche variable (vide : celle du dossier)" @bind="e.GacheVariable" />@Message(c, nameof(e.GacheVariable))</label>
+                        <label class="champ @Classe(c, nameof(e.GacheFixe))"><span>Gâche fixe (tours)</span><input type="number" class="num6" title="Gâche fixe" @bind="e.GacheFixe" />@Message(c, nameof(e.GacheFixe))</label>
+                        @if (e.Ligne > 0)
+                        {
+                            <span class="discret">Calculé : @e.Tours.ToString("N0") tours, @e.Metres.ToString("N0") m, @e.QuantitePapier.ToString("N3") @e.Unite</span>
+                        }
+                    </div>
+                    @if (e.Poids is { } p)
+                    {
+                        <details class="poids-element">
+                            <summary>⚖ Poids et métrage (au dernier enregistrement) : @p.Total.Poids.ToString("N1") kg</summary>
+                            <table class="grille">
+                                <thead><tr><th></th><th class="nombre">Tours</th><th class="nombre">Poids (kg)</th><th class="nombre">Mètres</th><th class="nombre">m²</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (libelle, l) in new[] { ("Utile", p.Utile), ("Gâche fixe", p.GacheFixe), ("Gâche variable", p.GacheVariable), ("Total", p.Total) })
+                                    {
+                                        <tr><td>@libelle</td><td class="nombre">@l.Tours.ToString("N0")</td><td class="nombre">@l.Poids.ToString("N1")</td>
+                                            <td class="nombre">@l.Metres.ToString("N0")</td><td class="nombre">@l.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                    @if (p.TotalTolere is { } t)
+                                    {
+                                        <tr><td>Total avec la tolérance (@p.Tolerance.ToString("0.##") %)</td><td class="nombre">@t.Tours.ToString("N0")</td>
+                                            <td class="nombre">@t.Poids.ToString("N1")</td><td class="nombre">@t.Metres.ToString("N0")</td><td class="nombre">@t.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <span class="discret">Poids d'une feuille : @((p.PoidsFeuille * 1000).ToString("N2")) g</span>
+                        </details>
+                    }
+                </div>
+            </fieldset>
+        }
+    }
+</div>
+
+@if (outilAffiche is { } oa)
+{
+    <FenetreOutil Numero="@oa.Numero" Forme="@oa.Forme" OnFermer="() => outilAffiche = null" />
+}
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private const int ElementsMaximum = ElementsDossierService.MaximumElements;
+    private ElementsDossierLus? lus;
+    private List<ElementSaisi> elements = [];
+    private int? choisi;
+    private IReadOnlyList<ErreurElement> erreurs = [];
+    private bool chargement = true, enregistrement, imposition;
+    private (int Numero, bool Forme)? outilAffiche;
+    private void VoirOutil(int numero) => outilAffiche = (numero, lus?.ControleOutil == "2");
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        try
+        {
+            lus = await Elements.LireAsync(Numero, Cle);
+            elements = lus?.Elements.Select(e => e.Copier()).ToList() ?? [];
+            choisi = elements.Count > 0 ? 0 : null;
+            erreurs = [];
+        }
+        catch (Exception ex) { Notifications.Erreur($"Lecture des éléments impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Ajouter()
+    {
+        // Valeurs par défaut de DOS520 (SPAVDF) : machine principale du dossier, idem et pages à 1
+        elements.Add(new ElementSaisi { Machine = lus?.MachinePrincipale ?? "", Idem = 1, Pages = 1 });
+        choisi = elements.Count - 1;
+    }
+
+    private async Task SupprimerAsync(int index)
+    {
+        if (!await Dialogues.ConfirmerAsync($"Supprimer {elements[index].Libelle.ToLowerInvariant()} ? Il disparaîtra à l'enregistrement.",
+                "Éléments du dossier", "Supprimer")) return;
+        elements.RemoveAt(index);
+        erreurs = [];
+        choisi = elements.Count == 0 ? null : Math.Min(index, elements.Count - 1);
+    }
+
+    // Papier choisi : sa sorte, sous-sorte, grammage, coloris et format repris (F8 / F4 de DOS520)
+    private static void ChoisirPapier(ElementSaisi e, LigneChoix l)
+    {
+        e.Papier = int.TryParse(l.Code, out var p) ? p : null;
+        string V(int i) => l.Valeurs.Count > i ? l.Valeurs[i].Trim() : "";
+        int? N(int i) => decimal.TryParse(V(i), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.GetCultureInfo("fr-FR"),
+            out var n) && n != 0 ? (int)Math.Truncate(n) : null;
+        (e.Sorte, e.SousSorte, e.Grammage, e.Coloris, e.LargeurPapier, e.HauteurPapier) = (V(1), V(2), N(4), V(5), N(6), N(7));
+    }
+
+    // DOS52006 : « Voulez-vous commander / réserver ? » ; la réservation s'ouvre dans l'écran des réservations du dossier (STO100
+    // natif), la commande fournisseur (STO140) n'est pas encore reprise : simple rappel
+    private async Task ProposerPapierAsync()
+    {
+        PapierATraiter? papier;
+        try { papier = await Elements.PapierATraiterAsync(Numero, Cle); }
+        catch (Exception ex) { Notifications.Erreur($"Papier à réserver non vérifié : {ex.Message}"); return; }
+        if (papier is null || papier.Rien) return;
+        if (papier.ACommander > 0)
+            Notifications.Info($"Papier à commander pour {papier.ACommander} élément(s) : la commande fournisseur n'est pas encore dans NetPrint SaaS.");
+        if (papier.AReserver > 0 && await Dialogues.ConfirmerAsync(
+                $"Le papier de {papier.AReserver} élément(s) est à réserver. Ouvrir les réservations de stock du dossier ?", "Papier du dossier", "Réserver"))
+            Navigation.NavigateTo(UrlsProduction.ReservationsDossier(Numero, Cle));
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lus is null) return;
+        if (enregistrement) return;   // garde contre le double clic
+        enregistrement = true;
+        erreurs = [];
+        try
+        {
+            await Elements.EnregistrerAsync(Numero, Cle, elements, lus.Empreinte);
+            Notifications.Succes("Éléments enregistrés ; tours et quantités de papier recalculés.");
+            await ChargerAsync();
+            await ProposerPapierAsync();
+        }
+        catch (SaisieElementsInvalideException ex)
+        {
+            erreurs = ex.Erreurs;
+            choisi = ex.Erreurs[0].Index;
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Éléments du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    // Imposition de l'élément choisi, sans enregistrer : zones calculées reportées, refus affiché sous l'imposition
+    private async Task ImposerAsync(int index)
+    {
+        if (imposition) return;   // garde contre le double clic
+        imposition = true;
+        try
+        {
+            var r = await Elements.ImposerAsync(Numero, Cle, elements[index]);
+            elements[index] = r.Element;
+            erreurs = [.. erreurs.Where(x => x.Index != index || x.Zone != "Imposition"),
+                       .. r.Erreur is { } m ? [new ErreurElement(index, "Imposition", m)] : Array.Empty<ErreurElement>()];
+            if (r.Erreur is null) Notifications.Succes("Imposition calculée ; elle sera enregistrée avec les éléments.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Éléments du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Imposition impossible : {ex.Message}"); }
+        finally { imposition = false; }
+    }
+
+    private void Retour() => Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+
+    private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(int index, string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(x => x.Index == index && x.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

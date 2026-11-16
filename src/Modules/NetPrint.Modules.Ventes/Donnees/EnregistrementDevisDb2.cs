@@ -73,7 +73,7 @@ internal sealed record EcritureLigneComplete(
     public string Ap { get; init; } = "";             // DDAP : I = impression, P = rubrique
     public int RubriqueLigne { get; init; }           // DDRULI
     public int Sequence { get; init; }
-    public string Commentaire { get; init; } = "";
+    public string? Commentaire { get; init; }   // DDCOMF ; null = celui de la ligne d'origine
     public string TypeReponses { get; init; } = "";   // DDTREP
     public string Libelle { get; init; } = "";        // DDLBRF
     public string Atelier { get; init; } = "";        // DDATEL
@@ -94,7 +94,10 @@ internal sealed record ReecritureLignes(int Element, IReadOnlyList<EcritureLigne
 internal sealed record EcritureLigne(
     int Element, int Ligne, decimal Nombre, decimal Temps, decimal Cadence, decimal Quantite, decimal Diviseur,
     decimal[]? Reponses, decimal? TauxMachine, decimal? TauxMainOeuvre,
-    decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur);
+    decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur)
+{
+    public string? Commentaire { get; init; }   // DDCOMF, null = inchangé (recette du 13/11)
+}
 
 // Livraison D50001 (lots S3b-1) : port recalculé, adresse et critères saisis ; Rrn = n° d'enregistrement relatif dans le
 // devis source, 0 = livraison ajoutée par la saisie
@@ -505,6 +508,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 colonnes.AddRange(["DDRES1 = ?", "DDRES2 = ?", "DDRES3 = ?", "DDRES4 = ?", "DDRES5 = ?"]);
                 valeurs.AddRange([r[0], r[1], r[2], r[3], r[4]]);
             }
+            if (l.Commentaire is { } commentaire)
+            {
+                colonnes.Add("DDCOMF = ?");
+                valeurs.Add(Zone(commentaire, 10));
+            }
             if (l.Resultat is not null)
             {
                 colonnes.AddRange(["DDBASE = ?", "DDRSQT = ?", "DDRSMP = ?", "DDVALO = ?"]);
@@ -792,6 +800,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 if (l.GacheProgressive is { } gp) v["DDPGAV"] = gp;
             }
             v["DDLIG"] = l.Ligne;
+            if (l.Commentaire is { } commentaire) v["DDCOMF"] = Zone(commentaire, 10);   // recette du 13/11 : commentaire saisi (null : inchangé)
             if (l.Rubrique != rubriquePrecedente && l.Rubrique > 0)
             {
                 rubriquePrecedente = l.Rubrique;
@@ -869,7 +878,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 

@@ -11,3 +11,6 @@ public static class LimitesRecherche
 
 // Règle métier non respectée : le message est affiché tel quel à l'utilisateur
 public sealed class RegleMetierException(string message) : Exception(message);
+
+// Droit refusé (PRT000P1) : distinct d'une règle métier pour répondre 403 et non 404
+public sealed class AccesRefuseException(string message) : Exception(message);

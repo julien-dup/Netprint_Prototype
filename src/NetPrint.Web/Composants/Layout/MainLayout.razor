@@ -128,7 +128,19 @@
             }
         </nav>
         <div class="ecran-principal">
-            @Body
+            @* Une exception au rendu ou dans un gestionnaire d'écran reste dans cet écran : le circuit, le menu et le bandeau
+               continuent de répondre. L'incident est écrit dans les journaux par ErrorBoundary. *@
+            <ErrorBoundary @ref="limiteErreur">
+                <ChildContent>@Body</ChildContent>
+                <ErrorContent>
+                    <div class="erreur-ecran" role="alert">
+                        <h1>Cet écran a rencontré une erreur</h1>
+                        <p>L'incident est enregistré dans les journaux du serveur. Votre session reste ouverte :
+                            vous pouvez réessayer ou ouvrir un autre écran. Les saisies non enregistrées de cet écran sont perdues.</p>
+                        <button class="bouton-principal" @onclick="() => limiteErreur?.Recover()">Réessayer</button>
+                    </div>
+                </ErrorContent>
+            </ErrorBoundary>
         </div>
     </div>
 </div>
@@ -148,6 +160,7 @@
         "Clic sur un titre de colonne : filtrer la colonne";
 
     private UtilisateurConnecte utilisateur = UtilisateurConnecte.Anonyme;
+    private ErrorBoundary? limiteErreur;
     private DescriptionModule? moduleCourant;
     private IReadOnlyList<GroupeModules> groupesMenu = [];
     private bool menuOuvert;
@@ -169,6 +182,7 @@
         // Sur le fil du composant : TrouverModule met aussi à jour le bandeau des modules ouverts
         _ = InvokeAsync(() =>
         {
+            limiteErreur?.Recover();   // un écran en erreur ne doit pas masquer l'écran suivant
             TrouverModule();
             StateHasChanged();
         });

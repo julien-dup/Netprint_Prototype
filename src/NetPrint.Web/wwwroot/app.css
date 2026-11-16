@@ -108,6 +108,16 @@ button:disabled { opacity: .45; cursor: default; }
 .bouton-lien:hover:not(:disabled) { background: none; text-decoration: underline; }
 
 .erreur { color: var(--danger); margin: 4px 0; }
+
+/* Erreur d'un écran (ErrorBoundary du gabarit) et arrêt du circuit (bandeau affiché par blazor.web.js) */
+.erreur-ecran { margin: 32px auto; max-width: 560px; padding: 20px 24px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-clair); }
+.erreur-ecran h1 { margin: 0 0 8px; font-size: 18px; color: var(--danger); }
+.erreur-ecran p { margin: 0 0 14px; }
+#blazor-error-ui {
+  display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10000; padding: 10px 16px;
+  background: var(--danger); color: #fff; font-weight: 600; text-align: center;
+}
+#blazor-error-ui .reload { color: #fff; margin-left: 12px; text-decoration: underline; }
 .aide { margin: 0; color: var(--texte-2); font-size: 12.5px; }
 .nom-client { font-weight: 600; color: var(--texte); }
 kbd {
@@ -493,7 +503,7 @@ body.redimension, body.redimension * { cursor: col-resize !important; user-selec
 .fenetre.valeurs-defaut { width: 620px; }
 .fenetre.documents { width: 680px; }
 .fenetre.documents:focus { outline: none; }
-.fenetre.parametrage { width: 360px; }
+.fenetre.parametrage { width: min(420px, 96vw); }
 .fenetre.parametrage .formulaire { grid-template-columns: 130px 1fr; }
 /* Nouveau devis (écran 0) : plus large que les paramétrages (client sur deux zones, recherches) */
 .fenetre.parametrage.nouveau-devis { width: min(560px, 96vw); }
@@ -565,6 +575,7 @@ input.code { width: 90px; text-transform: uppercase; }
 .badge-offre { background: #e0edff; color: var(--accent-fonce); }
 .badge-commande { background: #dcfce7; color: var(--vert); }
 .badge-echec { background: var(--danger-clair); color: var(--danger); }
+.badge-provisoire { background: var(--orange-clair); color: var(--orange); }
 .code-devis { margin-right: 6px; font-variant-numeric: tabular-nums; }
 /* Couleur de ligne du WinDev : offre (bleu), passé en commande (vert), échec (rouge) */
 .grille tbody tr.devis-offre td { color: var(--accent-fonce); }
@@ -1080,11 +1091,19 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .selecteur-elements button.actif { background: var(--accent); color: #fff; border-color: var(--accent); }
 .selecteur-elements button.avec-modification { box-shadow: inset 0 -3px 0 var(--orange); }
 .grille-saisie { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-.grille-saisie fieldset { border: 1px solid var(--bord); border-radius: var(--rayon); padding: 6px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+.grille-saisie fieldset { border: 1px solid var(--bord); border-radius: var(--rayon); padding: 6px 10px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-x: auto; }
 .grille-saisie legend { font-weight: 600; padding: 0 4px; }
 .champ-saisie { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .champ-saisie span { color: var(--texte-2); }
-.champ-saisie input, .champ-saisie select { width: 110px; text-align: right; }
+.champ-saisie input, .champ-saisie select { width: 110px; flex: none; text-align: right; }
+/* Recette du 13/11 : listes et textes cadrés à gauche, listes et dates plus larges, textes à la longueur de la zone */
+.champ-saisie select { width: 190px; max-width: 62%; text-align: left; }
+.champ-saisie input[type=date] { width: 150px; max-width: 62%; }
+.champ-saisie input:not([type=number]):not([type=date]) { text-align: left; }
+.champ-saisie.champ-texte input { flex: 0 1 auto; width: calc(var(--longueur, 20) * 1ch + 24px); min-width: 110px; }
+/* Cadres « large » sur deux colonnes seulement si la grille en a la place (largeur de la grille, pas de l'écran) */
+.grille-saisie { container-type: inline-size; }
+@container (min-width: 540px) { .grille-saisie fieldset.large { grid-column: span 2; } .grille-saisie fieldset.large .champ-saisie select { width: 280px; } }
 .modifie input, .modifie select, td.modifie, .reponse-rubrique.modifie input { background: var(--jaune-clair); border-color: var(--orange); }
 .champ-saisie.modifie span::after { content: " ●"; color: var(--orange); }
 .resultats-element dl { display: grid; grid-template-columns: auto auto; gap: 2px 10px; margin: 0; font-size: 12.5px; }
@@ -1094,7 +1113,23 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .tableau-fabrication .titre-rubrique { margin-right: 10px; }
 .reponse-rubrique { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; font-weight: 400; }
 .reponse-rubrique input { width: 80px; text-align: right; }
+.reponse-rubrique input.reponse-matiere, .champ-saisie input.reponse-matiere { width: 240px; text-align: left; }
 .tableau-fabrication input.saisie-boite { width: 80px; text-align: right; }
+.tableau-fabrication input.commentaire-ligne { width: 13ch; }
+.champ-saisie.avec-recherche > span { flex: 1 1 auto; }
+.champ-saisie.avec-recherche > button { flex: none; padding: 2px 6px; }
+.liste-contacts { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+.liste-contacts button { border: 0; border-radius: 0; text-align: left; background: none; padding: 4px 8px; }
+.liste-contacts button:hover, .liste-contacts button:focus-visible { background: var(--accent-clair); }
+.fenetre.fenetre-etudes { width: min(760px, 96vw); }
+.fenetre-etudes .zone-defilement { max-height: 420px; }
+.cahier-des-charges { padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); flex-shrink: 0; }
+.cahier-des-charges summary { cursor: pointer; font-weight: 600; }
+.cahier-des-charges .titre-chapitre { margin: 8px 0 2px; padding: 2px 8px; background: var(--accent-clair); color: var(--accent-fonce); border-radius: var(--rayon); font-size: 13px; }
+.cahier-des-charges .lignes-chapitre { margin: 0; padding: 0 8px; font: 12.5px ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+.rappel-element { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 0 0 8px; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: var(--rayon); font-size: 12.5px; }
+.rappel-element dt { color: var(--texte-2); }
+.rappel-element dd { margin: 0 14px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tableau-fabrication td.boite-inutile { color: var(--texte-3); text-align: center; }
 .tableau-fabrication td.boite-reponse { color: var(--accent-fonce); font-style: italic; }
 .tableau-fabrication tr.ligne-inactive td { color: var(--texte-3); }
@@ -1126,7 +1161,8 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .barre-fabrication label.modifie input, .barre-fabrication button.modifie { background: var(--modifie, #fff3c4); }
 .saisie-texte-libre input.texte-ligne { width: 76ch; max-width: 100%; font-family: ui-monospace, Consolas, monospace; }
 .saisie-texte-libre td.actions-ligne { white-space: nowrap; }
-.saisie-frais-annexes input.article { width: 16ch; }
+.saisie-frais-annexes input.article { width: 20ch; text-transform: uppercase; }
+.saisie-frais-annexes .recherche-articles { margin-bottom: 12px; }
 .saisie-frais-annexes input.designation { width: 40ch; max-width: 100%; }
 .saisie-frais-annexes input.nombre { width: 11ch; text-align: right; }
 /* Lot S5i : destination de la copie (fenêtre Saisie), événements du dossier renouvelé */

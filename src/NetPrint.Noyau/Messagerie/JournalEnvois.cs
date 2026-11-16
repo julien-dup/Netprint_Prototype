@@ -57,7 +57,7 @@ internal sealed class JournalEnvoisDb2(IConfiguration config) : IJournalEnvois
     {
         if (envois.Count == 0) return;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         try
         {
             foreach (var e in envois)
@@ -118,7 +118,7 @@ internal sealed class JournalEnvoisDb2(IConfiguration config) : IJournalEnvois
     {
         var liste = new List<EnvoiJournalise>();
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         try
         {
             await using var cmd = cnx.CreateCommand();
@@ -146,7 +146,7 @@ internal sealed class JournalEnvoisDb2(IConfiguration config) : IJournalEnvois
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         try
         {
             await using var cmd = cnx.CreateCommand();

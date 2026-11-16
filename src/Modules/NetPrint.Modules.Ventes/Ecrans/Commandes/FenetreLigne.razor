@@ -434,6 +434,7 @@
     private async Task EnregistrerAsync()
     {
         if (l is null) return;
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         erreurs = [];
         try

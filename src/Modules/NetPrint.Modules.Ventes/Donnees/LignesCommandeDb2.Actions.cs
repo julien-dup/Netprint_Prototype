@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Odbc;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Production.Contrats;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Socle;
@@ -228,8 +229,9 @@ internal sealed partial class LignesCommandeDb2
 
     // Audit EVE200 (EVE400), hors transaction (table non journalisée) ; n° de ligne MAX + 1 comme EVE400, nouvel essai en cas
     // de collision avec un autre poste ; jamais d'exception
-    private static async Task AuditDossierAsync(OdbcConnection cnx, string b, int societe, string profil, CleCommande cle, string type)
+    private async Task AuditDossierAsync(OdbcConnection cnx, string b, int societe, string profil, CleCommande cle, string type)
     {
+        Exception? echec = null;
         for (var essai = 0; essai < 3; essai++)
         try
         {
@@ -240,9 +242,11 @@ internal sealed partial class LignesCommandeDb2
                 """, CancellationToken.None, societe, type, profil.ToUpperInvariant(), cle.Numero, cle.Cle);
             return;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // audit non bloquant
+            echec = ex;   // audit non bloquant
         }
+        journal?.LogWarning(echec, "Audit EVE200 non écrit : société {Societe}, commande {Numero}{Cle}, type {Type}, profil {Profil}",
+            societe, cle.Numero, cle.Cle, type, profil);
     }
 }

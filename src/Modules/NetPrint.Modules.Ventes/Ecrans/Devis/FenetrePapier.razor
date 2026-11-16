@@ -6,6 +6,7 @@
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
+@using NetPrint.Modules.Ventes.Services
 
 <div class="voile">
     <div class="fenetre complement large fenetre-papier" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
@@ -14,25 +15,28 @@
         <div class="corps-fenetre">
             <p class="aide">Papier actuel : @Actuel</p>
             <div class="filtres-papier">
-                <label class="champ-saisie">
+                @* Recette du 13/11 : saisie avec liste filtrée (des centaines de sortes chez certains clients) : code, ou mots du nom *@
+                <datalist id="sortes-papier">
+                    @foreach (var so in Sortes)
+                    {
+                        <option value="@Libelle(so.code, so.nom)"></option>
+                    }
+                </datalist>
+                <datalist id="sous-sortes-papier">
+                    @foreach (var ss in SousSortesDeLaSorte)
+                    {
+                        <option value="@Libelle(ss.code, ss.nom)"></option>
+                    }
+                </datalist>
+                <label class="champ-saisie choix-saisi" title="Tapez le code ou une partie du nom, puis choisissez dans la liste">
                     <span>Sorte</span>
-                    <select class="choix-large" value="@sorte" @onchange="ChangerSorteAsync">
-                        <option value="">—</option>
-                        @foreach (var so in Sortes)
-                        {
-                            <option value="@so.code">@so.code · @so.nom</option>
-                        }
-                    </select>
+                    <input class="choix-large" list="sortes-papier" value="@LibelleSorte" @key="(sorte, cleSaisie)"
+                           @onchange="ev => ChangerSorteAsync(ev.Value as string)" />
                 </label>
-                <label class="champ-saisie">
+                <label class="champ-saisie choix-saisi" title="Tapez le code ou une partie du nom, puis choisissez dans la liste">
                     <span>Sous-sorte</span>
-                    <select class="choix-large" value="@sousSorte" @onchange="ChangerSousSorteAsync">
-                        <option value="">—</option>
-                        @foreach (var ss in SousSortesDeLaSorte)
-                        {
-                            <option value="@ss.code">@ss.code · @ss.nom</option>
-                        }
-                    </select>
+                    <input class="choix-large" list="sous-sortes-papier" value="@LibelleSousSorte" @key="(sorte, sousSorte, cleSaisie)"
+                           @onchange="ev => ChangerSousSorteAsync(ev.Value as string)" />
                 </label>
                 <label class="champ-saisie" title="0 = tous les grammages">
                     <span>Grammage</span>
@@ -196,19 +200,41 @@
         }
     }
 
-    private async Task ChangerSorteAsync(ChangeEventArgs ev)
+    private async Task ChangerSorteAsync(string? saisie)
     {
-        sorte = ev.Value as string ?? string.Empty;
+        erreur = null;
+        if (Trouver(saisie, Sortes.Select(x => (x.code, x.nom)), "Sorte") is not { } code) return;
+        if (code == sorte) { cleSaisie++; return; }   // même sorte : rien ne change, libellé réaffiché
+        sorte = code;
         sousSorte = SousSortesDeLaSorte.Count() == 1 ? SousSortesDeLaSorte.First().code : string.Empty;
         AbandonnerLecture();
         if (sousSorte != "") await ChargerAsync();
     }
 
-    private async Task ChangerSousSorteAsync(ChangeEventArgs ev)
+    private async Task ChangerSousSorteAsync(string? saisie)
     {
-        sousSorte = ev.Value as string ?? string.Empty;
+        erreur = null;
+        if (Trouver(saisie, SousSortesDeLaSorte.Select(x => (x.code, x.nom)), "Sous-sorte") is not { } code) return;
+        if (code == sousSorte) { cleSaisie++; return; }
+        sousSorte = code;
         AbandonnerLecture();
-        if (sorte != "") await ChargerAsync();
+        if (sorte != "" && sousSorte != "") await ChargerAsync();
+    }
+
+    private int cleSaisie;   // relance l'affichage d'une saisie refusée (valeur précédente réaffichée)
+
+    private string LibelleSorte => sorte == "" ? "" : Libelle(sorte, Sortes.FirstOrDefault(x => x.code == sorte)?.nom);
+    private string LibelleSousSorte => sousSorte == "" ? "" : Libelle(sousSorte, SousSortesDeLaSorte.FirstOrDefault(x => x.code == sousSorte)?.nom);
+
+    private static string Libelle(string code, string? nom) => ResolutionSaisie.Libelle(code, nom);
+
+    // Saisie résolue en code (vide = aucune) ; null : refusée (message affiché, valeur précédente réaffichée)
+    private string? Trouver(string? saisie, IEnumerable<(string Code, string Nom)> valeurs, string quoi)
+    {
+        var (code, refus) = ResolutionSaisie.Resoudre(saisie, valeurs, quoi);
+        erreur = refus;
+        if (code is null) cleSaisie++;   // refusée : la zone réaffiche la valeur précédente
+        return code;
     }
 
     // Sorte ou sous-sorte changée : la lecture en cours (de l'ancienne) ne sera pas affichée
@@ -256,7 +282,7 @@
         string.Join(" ", new[] { p.Code == Element.CodePapier ? "selection" : "", p.Utilisable == "N" ? "ligne-inactive" : "" }.Where(x => x != ""));
 
     private static string TitreLigne(PapierCatalogue p) =>
-        p.Utilisable == "N" ? "Papier marqué non utilisable au devis (contrôle 1664 désactivé dans DEV100)" : "Choisir ce papier";
+        p.Utilisable == "N" ? "Papier marqué non utilisable au devis (choix accepté)" : "Choisir ce papier";
 
     private Task FermerAsync() => OnFermer.InvokeAsync();
 

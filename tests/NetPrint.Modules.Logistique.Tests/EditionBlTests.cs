@@ -203,7 +203,7 @@ public class EditionBlTests(ITestOutputHelper sortie)
     [Fact]
     public void Code_39_relu_par_un_lecteur()
     {
-        var svg = NetPrint.Modules.Logistique.Impressions.CodeBarres.Code39Svg("66426A");
+        var svg = NetPrint.Socle.Documents.CodeBarres.Code39Svg("66426A");
         // Barres du SVG → ligne de pixels → lecture Code 39
         var barres = System.Text.RegularExpressions.Regex.Matches(svg, "x=\"([0-9]+)\" y=\"0\" width=\"([0-9]+)\"")
             .Select(x => (int.Parse(x.Groups[1].Value), int.Parse(x.Groups[2].Value))).ToList();
@@ -262,7 +262,8 @@ public class EditionBlTests(ITestOutputHelper sortie)
             Task.FromResult<IdentiteSociete?>(null);
     }
 
-    private static EditionBlService Service() => new(new EditionBlDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur());
+    private static EditionBlService Service() => new(new EditionBlDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur(),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<EditionBlService>.Instance);
 
     private static async Task<(int Bl, string Edite, int Date)> BlDuClientAsync(int? numero = null)
     {

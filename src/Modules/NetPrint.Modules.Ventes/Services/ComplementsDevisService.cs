@@ -76,12 +76,12 @@ internal sealed class ComplementsDevisService(
         var lignes = codes.Concat(divers.OrderBy(d => d.Ordre))
             .Select(c =>
             {
-                var fixes = Math.Round(c.Fixes, 2);
-                var variables = Math.Round(c.Variables, 2);
-                return new LigneSousTotal(c.Libelle, fixes, variables, fixes + variables, Math.Round(c.MillePlus, 2));
+                var fixes = Math.Round(c.Fixes, 2, MidpointRounding.AwayFromZero);
+                var variables = Math.Round(c.Variables, 2, MidpointRounding.AwayFromZero);
+                return new LigneSousTotal(c.Libelle, fixes, variables, fixes + variables, Math.Round(c.MillePlus, 2, MidpointRounding.AwayFromZero));
             })
             .ToList();
-        if (support is { } s) lignes.Add(new LigneSousTotal("Support", null, null, Math.Round(s, 2), null));
+        if (support is { } s) lignes.Add(new LigneSousTotal("Support", null, null, Math.Round(s, 2, MidpointRounding.AwayFromZero), null));
 
         lignes.Add(new LigneSousTotal("Total",
             lignes.Sum(l => l.FraisFixes ?? 0), lignes.Sum(l => l.FraisVariables ?? 0),

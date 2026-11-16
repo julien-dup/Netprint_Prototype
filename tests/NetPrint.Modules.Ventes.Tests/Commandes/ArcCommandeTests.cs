@@ -1,4 +1,5 @@
 using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Noyau.Canevas;
 using NetPrint.Modules.Ventes.Services;
 
 namespace NetPrint.Modules.Ventes.Tests.Commandes;

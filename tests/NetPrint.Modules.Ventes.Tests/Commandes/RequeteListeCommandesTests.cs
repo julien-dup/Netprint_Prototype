@@ -138,9 +138,11 @@ public class RequeteListeCommandesTests
         {
             DateDu = new(2026, 1, 15), DateAu = new(2026, 2, 28), LivraisonDu = new(2026, 3, 1), LivraisonAu = new(2026, 3, 31),
         });
-        Assert.Contains("(a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ) >= ?", r.Sql);
+        // Date d'ouverture : borne sur l'année (servie par un index), puis comparaison exacte
+        Assert.Contains("(a.CCDATA >= ? AND a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ >= ?)", r.Sql);
+        Assert.Contains("(a.CCDATA <= ? AND a.CCDATA * 10000 + a.CCDATM * 100 + a.CCDATJ <= ?)", r.Sql);
         Assert.Contains("b.DNDLIV <= ?", r.Sql);
-        Assert.Equal([20260115, 20260228, 20260301, 20260331], r.Parametres.Skip(1).Cast<int>().ToArray());
+        Assert.Equal([2026, 20260115, 2026, 20260228, 20260301, 20260331], r.Parametres.Skip(1).Cast<int>().ToArray());
     }
 
     [Fact]

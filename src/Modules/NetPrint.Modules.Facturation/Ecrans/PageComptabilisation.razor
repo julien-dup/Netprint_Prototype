@@ -196,6 +196,7 @@
                 + (journal.NombreEcartees > 0 ? $" {journal.NombreEcartees} facture(s) déjà en comptabilité sont écartées." : "")
                 + (Acheteuses(lignes) is { Length: > 0 } a ? $" Les factures inter-sociétés seront préparées pour la société {a} (message à envoyer)." : ""),
                 journal.Regeneration ? "Regénération des écritures" : "Comptabilisation", verbe)) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

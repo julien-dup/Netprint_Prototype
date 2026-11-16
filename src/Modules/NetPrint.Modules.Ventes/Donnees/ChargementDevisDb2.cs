@@ -41,7 +41,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     {
         var anomalies = new List<string>();
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
 
         string? source = null;
         object?[] valeursSource = [];
@@ -177,7 +177,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public DonneesCreation LireCreation(int societe, DemandeCreation d)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         var b = Bib;
         TiersCreation? tiers = null;
         if (d.TypeCout != "T" && (d.Client != 0 || d.Prospect != 0))
@@ -219,6 +219,22 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             libelleSousCategorie, defauts, cheminInconnu);
     }
 
+    // Lot P3b (imposition d'un élément de dossier) : type de produit de la catégorie (AA0009) et tailles par défaut du fond
+    // perdu et du dépassant (AA0002 VDTFON / VDTDG) ; null si la catégorie est inconnue
+    public (string TypeProduit, decimal TailleFondPerdu, decimal TailleDepassant)? LireProduitImposition(int societe, string categorie)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Ouvrir();
+        string typeProduit;
+        using (var read = Lire(cnx, $"SELECT trim(TTYPDT) FROM {Bib}.AA0009 WHERE RSOC = ? AND RCAT = ? AND TTAG <> '*'", societe, Cle2(categorie)))
+        {
+            if (!read.Read()) return null;
+            typeProduit = read.GetString(0).Trim();
+        }
+        var defauts = LireDefautsTypeProduit(cnx, societe, typeProduit == "" ? " " : typeProduit, categorie);
+        return (typeProduit, defauts?.TailleFondPerdu ?? 0, defauts?.TailleDepassant ?? 0);
+    }
+
     private static string Cle2(string code) => code.Trim() == "" ? " " : code.Trim().ToUpperInvariant();
 
     // Initiales du profil utilisateur (AI00F, clé RPRF) : fabricant d'une copie si SOP13 = 2 ou 3 (lot S3b-2)
@@ -227,7 +243,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public (List<ContactClient> Contacts, DefautsEnteteClient Defauts, AdressesClient Adresses) LireTiers(int societe, CleDevis cle, Devis devis)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         var defauts = DefautsEnteteClient.Vide;
         if (cle.TypeCout != "T" && devis.ClientId != 0)
         {
@@ -251,7 +267,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         try
         {
             using var cnx = BaseDb2.Connexion(config);
-            cnx.Open();
+            cnx.Ouvrir();
             using var read = Lire(cnx, $"""
                 SELECT trim(a.FATE), trim(t.TELIB), a.FADATE, trim(a.FATXT1), trim(a.FATXT2)
                 FROM {Bib}.AB0019 a
@@ -274,7 +290,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public string? InitialesProfil(string profil)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"SELECT trim(ACINI) FROM {Bib}.AI00F WHERE RPRF = ?", profil.Trim().ToUpperInvariant());
         return read.Read() ? read.GetString(0) : null;
     }
@@ -284,7 +300,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public List<PapierCatalogue> LirePapiers(int societe, string sorte, string sousSorte)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"""
             SELECT RPAPIE, trim(FSORTE), trim(FSSORT), trim(FBCK), trim(FEUBOB), FGRAMM, trim(FCOLOR), FLAIZE, FHAUT,
                    FFRN1, trim(FUA1), FDA1, FPA1, trim(FCO1), FCON1, trim(FLI1), trim(FSSTOK), FEPAIS, trim(FUNEPAI), trim(FUTILD)
@@ -308,7 +324,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         var resultat = new Dictionary<int, PapierCatalogue>();
         if (codes.Count == 0) return resultat;
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         foreach (var lot in codes.Distinct().Chunk(100))
         {
             using var read = Lire(cnx, $"""
@@ -331,7 +347,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public ModeleDevis? LireModele(int societe, int numero)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         var b = Bib;
         ModeleDevis? m;
         using (var read = Lire(cnx, $"""
@@ -375,9 +391,47 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public EtudeDevis? LireEtude(int societe, int etude)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"SELECT ETDOSS, ETSOLD FROM {Bib}.ETU010E WHERE RSOC = ? AND RETUDE = ?", societe, etude);
         return read.Read() ? new EtudeDevis(read.GetInt32(0), read.GetString(1)) : null;
+    }
+
+    // Recette du 13/11 : libellés des ateliers (AA00081, table « AT ») pour le détail du prix de revient du récap
+    public Dictionary<string, string> LireAteliers(int societe)
+    {
+        var ateliers = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Ouvrir();
+        using var read = Lire(cnx, $"SELECT trim(RARG), trim(TLIB1) FROM {Bib}.AA00081 WHERE RSOC = ? AND RTABLE = 'AT' AND TTAG <> '*'", societe);
+        while (read.Read()) ateliers.TryAdd(read.GetString(0), read.GetString(1));
+        return ateliers;
+    }
+
+    // Recette du 13/11 : études du client ou du prospect (ETU010E), les plus récentes d'abord, 500 au plus
+    public List<EtudeTrouvee> LireEtudes(int societe, int general, int client, int prospect)
+    {
+        var liste = new List<EtudeTrouvee>();
+        if (client == 0 && prospect == 0) return liste;
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Ouvrir();
+        using var read = client != 0
+            ? Lire(cnx, $"""
+                SELECT RETUDE, ETDATC, trim(ETDES1), ETDOSS, ETSOLD FROM {Bib}.ETU010E
+                WHERE RSOC = ? AND RGEN = ? AND RCLI = ? ORDER BY RETUDE DESC FETCH FIRST 500 ROWS ONLY
+                """, societe, general, client)
+            : Lire(cnx, $"""
+                SELECT RETUDE, ETDATC, trim(ETDES1), ETDOSS, ETSOLD FROM {Bib}.ETU010E
+                WHERE RSOC = ? AND RPROSP = ? ORDER BY RETUDE DESC FETCH FIRST 500 ROWS ONLY
+                """, societe, prospect);
+        while (read.Read())
+        {
+            var date = read.GetInt32(1);
+            liste.Add(new EtudeTrouvee(read.GetInt32(0),
+                DateTime.TryParseExact(date.ToString("00000000", CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var d) ? d : null,
+                read.GetString(2), read.GetInt32(3), read.GetString(4).Trim() == "O"));
+        }
+        return liste;
     }
 
     // Interlocuteurs du client ou du prospect (PRT051L3 : CNTAG différent de '*', par n° d'ordre), lot S3b-2.
@@ -1017,7 +1071,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
     public CoefficientsPrix LireCoefficientsCategorie(int societe, string categorie)
     {
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         foreach (var cat in new[] { (categorie ?? "").Trim().ToUpperInvariant(), "**" }.Where(x => x != "").Distinct())
         {
             try
@@ -1044,12 +1098,44 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return marges;
     }
 
+    // Recette du 13/11 : cahier des charges du client (A550R) : chapitres CLICCE, titre CCCHAP, lignes CLICCD non vides
+    public List<ChapitreCahierDesCharges> LireCahierDesCharges(int societe, int general, int client)
+    {
+        // Une seule requête : chapitres et leurs lignes non vides (un chapitre sans ligne n'est pas affiché, comme A550R)
+        var chapitres = new List<(string Code, string Titre, List<string> Lignes)>();
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Ouvrir();
+        using var read = Lire(cnx, $"""
+            SELECT e.CCACOD, COALESCE(c.TCCLIB, ''),
+                   e.CCADEV, COALESCE(c.TCADEV, ''), e.CCADOS, COALESCE(c.TCADOS, ''), e.CCABL, COALESCE(c.TCABL, ''),
+                   e.CCAFAC, COALESCE(c.TCAFAC, ''), e.CCAAU4, COALESCE(c.TCAAU4, ''), d.CCLIB
+            FROM {Bib}.CLICCE e
+            LEFT JOIN {Bib}.CCCHAP c ON c.RSOC = e.RSOC AND c.TCCHAP = e.CCACOD
+            JOIN {Bib}.CLICCD d ON d.RSOC = e.RSOC AND d.RGEN = e.RGEN AND d.RCLI = e.RCLI AND d.CCACOD = e.CCACOD AND d.CCLIB <> ' '
+            WHERE e.RSOC = ? AND e.RGEN = ? AND e.RCLI = ?
+            ORDER BY e.CCACOD, d.CCNLIG
+            """, societe, general, client);
+        while (read.Read())
+        {
+            string I(int i) => CahierDesCharges.Indicateur(read.GetString(i), read.GetString(i + 1));
+            if (!CahierDesCharges.Affiche(I(2), I(4), I(6), I(8), I(10))) continue;
+            var code = read.GetString(0).Trim();
+            if (chapitres.Count == 0 || chapitres[^1].Code != code)
+            {
+                var titre = read.GetString(1).Trim();
+                chapitres.Add((code, titre == "" ? code : titre, []));
+            }
+            chapitres[^1].Lignes.Add(read.GetString(12).TrimEnd());
+        }
+        return [.. chapitres.Select(c => new ChapitreCahierDesCharges(c.Code, c.Titre, c.Lignes))];
+    }
+
     // Désignations des articles SPF010 (contrôle Spctl19 des frais annexes), lot S3c-3
     public Dictionary<string, string> LireArticles(int societe, IEnumerable<string> codes)
     {
         var resultat = new Dictionary<string, string>(StringComparer.Ordinal);
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         foreach (var article in codes.Distinct())
         {
             using var read = Lire(cnx, $"SELECT trim(ADES) FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? FETCH FIRST 1 ROW ONLY", societe, article);
@@ -1093,7 +1179,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             _ => "a.AARTIC, a.AINDIC",
         };
         using var cnx = BaseDb2.Connexion(config);
-        cnx.Open();
+        cnx.Ouvrir();
         using var read = Lire(cnx, $"""
             SELECT trim(a.AARTIC), trim(a.ADES), a.APRVT, trim(a.AINDIC), trim(a.AFAM), trim(a.ASFAM), a.AGEN, a.ACLI,
                    trim(COALESCE(c.CMODIR, '')), a.AMODEL, trim(a.ARFIMP), a.AREMPL

@@ -1,0 +1,137 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/donnees-fabrication"
+@* =====================================================================
+   Données de fabrication d'un dossier (DOS570, lot P4b) : emballage, foliotage, variables de la nature de dossier.
+   ===================================================================== *@
+@inject IDonneesFabrication Donnees
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Données de fabrication du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="espace"></span>
+        <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null || s is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Données de fabrication du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @(lu.Nature != "" ? $"Nature de dossier : {lu.Nature}" : "Pas de nature de dossier pour la catégorie : pas de variables")
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="formulaire-entete" disabled="@(!lu.Modifiable || enregistrement)">
+            <div class="carte">
+                <h3>Emballage</h3>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(s.PaquetagePar))"><span>Paquetage par</span>
+                        <input type="number" class="num8" title="Paquetage par" @bind="s.PaquetagePar" />@Message(nameof(s.PaquetagePar))</label>
+                    <label class="champ @Classe(nameof(s.CartonsPar))"><span>Emb. cartons par</span>
+                        <input type="number" class="num8" title="Emballage cartons par" @bind="s.CartonsPar" />@Message(nameof(s.CartonsPar))</label>
+                    <label class="champ-ligne"><input type="checkbox" @bind="s.SousKraft" /> Sous kraft</label>
+                    <label class="champ-ligne @Classe(nameof(s.Thermo))"><input type="checkbox" @bind="s.Thermo" /> Thermo @Message(nameof(s.Thermo))</label>
+                    <label class="champ-ligne"><input type="checkbox" @bind="s.Palette" /> Mise sur palette</label>
+                    <label class="champ @Classe(nameof(s.Autres))"><span>Autres</span>
+                        <input maxlength="20" title="Autre emballage" @bind="s.Autres" />@Message(nameof(s.Autres))</label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ @Classe(nameof(s.Foliotage))"><span>Foliotage à partir de</span>
+                        <input type="number" class="num8" title="Foliotage à partir de" @bind="s.Foliotage" />@Message(nameof(s.Foliotage))</label>
+                </div>
+                @if (lu.Variables.Count > 0)
+                {
+                    <h3>Variables de fabrication</h3>
+                    <div class="variables-fabrication">
+                        @foreach (var v in lu.Variables)
+                        {
+                            var rang = v.Rang;
+                            <label class="champ @Classe($"Variable{rang}")"><span>@v.Libelle@(v.Obligatoire ? " *" : "")</span>
+                                <input maxlength="25" title="@v.Libelle" value="@s.Variables[rang - 1]"
+                                       @onchange="e => s.Variables[rang - 1] = e.Value?.ToString() ?? string.Empty" />@Message($"Variable{rang}")</label>
+                        }
+                    </div>
+                }
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private DonneesFabricationLues? lu;
+    private DonneesFabricationSaisie? s;
+    private IReadOnlyDictionary<string, string> erreurs = new Dictionary<string, string>();
+    private bool lectureImpossible;
+    private bool chargement = true, enregistrement;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Donnees.LireAsync(Numero, Cle);
+            s = lu?.Saisie.Copier();
+            erreurs = new Dictionary<string, string>();
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des données de fabrication impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null || s is null) return;
+        if (enregistrement) return;   // garde contre le double clic
+        enregistrement = true;
+        erreurs = new Dictionary<string, string>();
+        try
+        {
+            await Donnees.EnregistrerAsync(Numero, Cle, s, lu.Empreinte);
+            Notifications.Succes("Données de fabrication enregistrées.");
+            await ChargerAsync();
+        }
+        catch (SaisieDonneesFabricationInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Données de fabrication"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && s is not null && DonneesFabricationService.Empreinte(DonneesFabricationService.Normaliser(s!)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private string Classe(string zone) => erreurs.ContainsKey(zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(string zone) => __builder =>
+    {
+        if (erreurs.TryGetValue(zone, out var m))
+        {
+            <span class="message-erreur">@m</span>
+        }
+    };
+}

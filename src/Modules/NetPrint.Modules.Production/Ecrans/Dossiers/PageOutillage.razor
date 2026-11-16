@@ -1,0 +1,189 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/outillage"
+@* =====================================================================
+   Outillage d'un dossier (DOSAFC, lot P7a) : par article stocké, box, réf. client, format, BAT découpe, 5 fers à dorer et
+   5 outils de gaufrage (historique de composition AFC020) ; e-mails d'envoi du BAG (ABCONTB).
+   ===================================================================== *@
+@inject IOutillageDossier Outillage
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Outillage du dossier @Numero/@Cle</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null || saisie is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Outillage du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @(lu.ParFicheComposition ? "Outillage porté par la fiche de composition" : "Outillage porté par l'article")
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
+            @if (saisie.Lignes.Count == 0)
+            {
+                <p class="discret">Aucun article géré en stock sur ce dossier.</p>
+            }
+            @for (var i = 0; i < saisie.Lignes.Count; i++)
+            {
+                var index = i;
+                var l = saisie.Lignes[index];
+                <div class="carte outillage-article">
+                    <div class="ligne-champs">
+                        <strong>@l.Article@(l.Indice == "" ? "" : $" ind. {l.Indice}")</strong>
+                        <span>@l.Designation</span>
+                        <span class="@(l.FicheExiste ? "discret" : "message-erreur")"
+                              title="@(l.FicheExiste ? "Fiche de composition de l'article" : "Fiche de composition absente")">
+                            Fiche @(l.Fiche == 0 ? "—" : l.Fiche)
+                        </span>
+                        @if (!l.Historique) { <span class="discret" title="Pas encore d'historique : valeurs proposées">(proposé)</span> }
+                        @if (lu.ParFicheComposition && l.Fiche > 0)
+                        {
+                            <button type="button" title="Fiche de composition de l'article (AFC010)"
+                                    @onclick="() => QuitterVers(UrlsProduction.FicheComposition(Numero, Cle, l.Article, l.Indice))">📋 Fiche</button>
+                        }
+                        @Message(index, "Fiche", 0)
+                    </div>
+                    <div class="ligne-champs">
+                        <label class="champ-ligne">Box <input class="@Classe(index, "Box", 0)" maxlength="15" title="N° de box de l'article @l.Article" @bind="l.Box" /></label>
+                        <label class="champ-ligne">Réf. client <input maxlength="15" title="Réf. client de l'article @l.Article" @bind="l.ReferenceClient" /></label>
+                        <label class="champ-ligne">Format
+                            <input type="number" step="0.01" class="num6 @Classe(index, "Format", 0)" title="Format, 1re cote" @bind="l.Format1" />
+                            × <input type="number" step="0.01" class="num6" title="Format, 2e cote" @bind="l.Format2" />
+                            × <input type="number" step="0.01" class="num6" title="Format, 3e cote" @bind="l.Format3" />
+                        </label>
+                        <label class="champ-ligne">BAT découpe le <input type="date" title="Date du BAT découpe de l'article @l.Article" @bind="l.DateBat" @bind:format="yyyy-MM-dd" /></label>
+                    </div>
+                    @Outils(index, "Fers", "Fers à dorer", l.Fers, ListeChoix.OutilDorure)
+                    @Outils(index, "Gaufrages", "Gaufrages", l.Gaufrages, ListeChoix.OutilGaufrage)
+                </div>
+            }
+            <div class="carte">
+                <h3>E-mails d'envoi du BAG</h3>
+                <div class="ligne-champs">
+                    <label class="champ-ligne">Contact du dossier <input readonly value="@lu.EmailContact" title="E-mail du contact du dossier" /></label>
+                </div>
+                <div class="ligne-champs">
+                    @for (var n = 0; n < SaisieOutillage.EmailsMax; n++)
+                    {
+                        var position = n;
+                        <span>
+                            <input type="email" class="@Classe(-1, "Email", position)" maxlength="50" title="E-mail @(position + 1) d'envoi du BAG"
+                                   value="@saisie.Emails[position]" @onchange="e => saisie.Emails[position] = e.Value?.ToString() ?? string.Empty" />
+                            @Message(-1, "Email", position)
+                        </span>
+                    }
+                </div>
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private OutillageLu? lu;
+    private SaisieOutillage? saisie;
+    private IReadOnlyList<ErreurOutillage> erreurs = [];
+    private bool lectureImpossible;
+    private bool chargement = true, occupe;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        erreurs = [];
+        try
+        {
+            lu = await Outillage.LireAsync(Numero, Cle);
+            saisie = lu?.Saisie.Copier();
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture de l'outillage impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null || saisie is null) return;
+        if (occupe) return;   // garde contre le double clic
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            await Outillage.EnregistrerAsync(Numero, Cle, saisie, lu.Empreinte);
+            Notifications.Succes("Outillage enregistré.");
+            await ChargerAsync();
+        }
+        catch (SaisieOutillageInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Outillage"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private Task Retour() => QuitterVers(UrlsProduction.Dossier(Numero, Cle));
+
+    private async Task QuitterVers(string adresse)
+    {
+        if (lu is { Modifiable: true } && saisie is not null
+            && OutillageDossierService.Empreinte(OutillageDossierService.Normaliser(saisie)) != OutillageDossierService.Empreinte(OutillageDossierService.Normaliser(lu.Saisie))
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Quitter l'outillage", "Abandonner"))
+            return;
+        Navigation.NavigateTo(adresse);
+    }
+
+    // Les 5 outils d'une sorte (fers ou gaufrages) : code, recherche, désignation connue à l'ouverture
+    private RenderFragment Outils(int index, string zone, string libelle, string[] outils, ListeChoix liste) => __builder =>
+    {
+        <div class="ligne-champs outils-ligne">
+            <span class="libelle-outils">@libelle</span>
+            @for (var n = 0; n < LigneOutillage.OutilsMax; n++)
+            {
+                var position = n;
+                <span class="outil">
+                    <input class="code15 @Classe(index, zone, position)" maxlength="15" title="@libelle @(position + 1)"
+                           value="@outils[position]" @onchange="e => outils[position] = e.Value?.ToString() ?? string.Empty" />
+                    @if (lu is { Modifiable: true }) { <BoutonRecherche Liste="liste" OnChoix="c => outils[position] = c.Code" /> }
+                    @if (lu is not null && lu.Outils.TryGetValue(outils[position].Trim().ToUpperInvariant(), out var designation))
+                    {
+                        <span class="discret designation-outil">@designation</span>
+                    }
+                    @Message(index, zone, position)
+                </span>
+            }
+        </div>
+    };
+
+    private string Classe(int ligne, string zone, int position) =>
+        erreurs.Any(e => e.Ligne == ligne && e.Zone == zone && e.Position == position) ? "en-erreur" : "";
+
+    private RenderFragment Message(int ligne, string zone, int position) => __builder =>
+    {
+        foreach (var m in erreurs.Where(e => e.Ligne == ligne && e.Zone == zone && e.Position == position))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

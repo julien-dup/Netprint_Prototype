@@ -90,6 +90,32 @@ nav:
           - Éditions du pré-BL: logistique/fiches/Editions-PreBL.md
           - EXP540: logistique/fiches/EXP540.md
           - Web services PHP: logistique/fiches/WebServicesPHP.md
+  - Production:
+      - Vue d'ensemble: production-analyse.md
+      - Fiches:
+          - DOS500 En-tête: production/fiches/DOS500.md
+          - DOS510 Dossier et chapitres: production/fiches/DOS510.md
+          - DOS520 Éléments: production/fiches/DOS520.md
+          - DOS530 Matières: production/fiches/DOS530.md
+          - DOS540 Sous-traitances: production/fiches/DOS540.md
+          - DOS550 Facturation: production/fiches/DOS550.md
+          - DOS560 Texte technique: production/fiches/DOS560.md
+          - DOS570 Données de fabrication: production/fiches/DOS570.md
+          - DOS591 Articles à fabriquer: production/fiches/DOS591.md
+          - DOS595 Bon à tirer: production/fiches/DOS595.md
+          - DOS596 Texte libre: production/fiches/DOS596.md
+          - DOSREP Répartition: production/fiches/DOSREP.md
+          - DOSMAQ Maquettes: production/fiches/DOSMAQ.md
+          - DOSAFC Outillage: production/fiches/DOSAFC.md
+          - EXP040 Plan de livraison: production/fiches/EXP040.md
+          - ARC100 ARC du dossier: production/fiches/ARC100.md
+          - Réservations de stock: production/fiches/ReservationStocks.md
+          - GammeDP2 (Direct Planning): production/fiches/GammeDP2.md
+          - HistoriqueDossiers (consultation WinDev): production/fiches/HistoriqueDossiers.md
+          - JDF100CLP Flux PAO: production/fiches/JDF100CLP.md
+          - Hors périmètre DOS590 Charge machine: production/fiches/DOS590.md
+          - Hors périmètre DOS597 Cortège: production/fiches/DOS597.md
+          - Hors périmètre DOSDIR (Direct Planning V1): production/fiches/DOSDIR.md
   - Facturation:
       - Vue d'ensemble: facturation/facturation-analyse.md
       - Fiches:

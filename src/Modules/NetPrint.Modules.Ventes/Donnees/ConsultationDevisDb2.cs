@@ -126,9 +126,8 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
                 Et(Element("e1.DDUNEPAI = ?"), c.UniteEpaisseur);
             }
 
-            const string dateDevis = "(a.DEDATA * 10000 + a.DEDATM * 100 + a.DEDATJ)";
-            if (c.DateDu is { } du) Et($"{dateDevis} >= ?", BaseDb2.AAAAMMJJ(du));
-            if (c.DateAu is { } au) Et($"{dateDevis} <= ?", BaseDb2.AAAAMMJJ(au));
+            if (c.DateDu is { } du) Et(BaseDb2.DateDepuis("a.DEDATA", "a.DEDATM", "a.DEDATJ"), BaseDb2.BorneDate(du));
+            if (c.DateAu is { } au) Et(BaseDb2.DateJusqua("a.DEDATA", "a.DEDATM", "a.DEDATJ"), BaseDb2.BorneDate(au));
             if (c.QuantiteDe is > 0) Et("a.DEQTED >= ?", c.QuantiteDe);
             if (c.QuantiteA is > 0) Et("a.DEQTED <= ?", c.QuantiteA);
             if (c.NbElementsExemplaire is > 0) Et("a.DENCAH = ?", c.NbElementsExemplaire);
@@ -367,7 +366,7 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 

@@ -2,15 +2,19 @@ using System.Text;
 using ZXing;
 using ZXing.OneD;
 
-namespace NetPrint.Modules.Logistique.Impressions;
+namespace NetPrint.Socle.Documents;
 
-// Codes-barres des éditions, dessinés en SVG (vectoriel, net à l'impression). Code 39 pour les n° de lot du BL (David,
-// 31/10/2026 ; le DDS d'EXP035P2 déclare du CODE128). Encodage par ZXing.Net. À déplacer dans le Socle quand une autre
-// édition en aura besoin (étiquettes, palettes).
-internal static class CodeBarres
+// Codes-barres des éditions, dessinés en SVG (vectoriel, net à l'impression). Code 39 : n° de lot du BL (David, 31/10/2026 ;
+// le DDS d'EXP035P2 déclare du CODE128), n° de dossier et articles des éditions d'OF (DOS514). Encodage par ZXing.Net.
+public static class CodeBarres
 {
+    private const string JeuCode39 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
+
     public static string Code39Svg(string valeur) =>
         Svg(new Code39Writer().encode(valeur.ToUpperInvariant(), BarcodeFormat.CODE_39, 0, 1));
+
+    // Valeur codable en Code 39 (codes article saisis librement : « _ », « * », accents… ne le sont pas)
+    public static bool EstCodable39(string valeur) => valeur != "" && valeur.ToUpperInvariant().All(JeuCode39.Contains);
 
     private static string Svg(ZXing.Common.BitMatrix matrice)
     {

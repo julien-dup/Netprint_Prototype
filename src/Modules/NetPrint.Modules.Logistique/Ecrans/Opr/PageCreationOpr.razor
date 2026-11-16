@@ -236,6 +236,7 @@
         var saisies = choisies.Select(l => new LigneSaisieOpr(l.Candidate.Dossier, l.Candidate.Cle, l.Candidate.LigneCommande,
             l.Date ?? DateOnly.FromDateTime(DateTime.Today), l.Quantite, l.Transporteur, l.Imperatif, l.Mecompte, l.ASolder, l.Prelevement, l.Acompte,
             l.Observation)).ToList();
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         try
         {

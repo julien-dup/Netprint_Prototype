@@ -73,4 +73,25 @@ public class ReglesArchitecture
 
     private static string Detail(TestResult r) =>
         r.IsSuccessful ? "" : "Types en infraction : " + string.Join(", ", r.FailingTypeNames ?? []);
+
+    // 4. Les connexions DB2 s'ouvrent par le point unique du Socle (cnx.OuvrirAsync / cnx.Ouvrir) : plafond de connexions
+    //    simultanées et requête exécutée hors du fil de l'écran. Une ouverture directe (OpenAsync, Open) y échappe.
+    [Fact]
+    public void Les_connexions_Db2_s_ouvrent_par_le_Socle()
+    {
+        var racine = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(racine, "NetPrint_Prototype.slnx")))
+            racine = Path.GetDirectoryName(racine) ?? throw new InvalidOperationException("Racine du dépôt introuvable.");
+        string[] exclus = ["/obj/", "/bin/", "/NetPrint.Reprise/", "/NetPrint.ConversionOffres/", "/NetPrint.Socle/Donnees/"];
+
+        var directes = Directory.EnumerateFiles(Path.Combine(racine, "src"), "*.cs", SearchOption.AllDirectories)
+            .Select(f => f.Replace(Path.DirectorySeparatorChar, '/'))
+            .Where(f => !exclus.Any(f.Contains))
+            .SelectMany(f => File.ReadLines(f).Select((ligne, i) => (f, i, ligne)))
+            .Where(x => x.ligne.Contains(".OpenAsync(") || x.ligne.Contains(".Open()"))
+            .Select(x => $"{x.f[(racine.Length + 1)..]}:{x.i + 1}")
+            .ToList();
+
+        Assert.True(directes.Count == 0, "Ouverture directe d'une connexion (utiliser cnx.OuvrirAsync) : " + string.Join(", ", directes));
+    }
 }

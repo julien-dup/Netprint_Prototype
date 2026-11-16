@@ -1,0 +1,91 @@
+@* =====================================================================
+   Copie ou renouvellement d'un dossier de fabrication (DOS500 options 03 et RN, lot P2d) : client (copie seulement) et quantité,
+   ceux du dossier par défaut. Le nouveau dossier s'ouvre ensuite sur son en-tête, à compléter (dates, devis…).
+   ===================================================================== *@
+@inject ICopieDossier Copie
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<div class="voile">
+    <form class="fenetre fenetre-copie-dossier" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">@(Renouvellement ? "🔁 Renouveler" : "📄 Copier") le dossier @Libelle</div>
+        <div class="corps-fenetre">
+            <p class="aide">
+                @if (Renouvellement)
+                {
+                    <span>Nouveau dossier pour le même client, avec le même modèle. Ce dossier sera marqué « renouvelé » et deviendra son dossier précédent.</span>
+                }
+                else
+                {
+                    <span>Nouveau dossier avec un nouveau n° de modèle, pour ce client ou un autre.</span>
+                }
+                Le détail technique est recopié ; vous compléterez ensuite l'en-tête (dates, devis…).
+            </p>
+            <fieldset class="sans-cadre" disabled="@enCours">
+                <div class="ligne-champs">
+                    <label class="champ"><span>Client</span>
+                        <input type="number" class="num6" title="Compte général" disabled="@Renouvellement" @bind="compteGeneral" /></label>
+                    <label class="champ"><span>&nbsp;</span>
+                        <input type="number" class="num6" title="Compte client" disabled="@Renouvellement" @bind="compteClient" /></label>
+                    <label class="champ"><span>Quantité</span>
+                        <input type="number" class="num8" title="Quantité" @bind="quantite" /></label>
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ"><span>@LibelleDate</span>
+                        <input type="date" title="@LibelleDate" @bind="date" @bind:format="yyyy-MM-dd" /></label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button type="button" disabled="@enCours" @onclick="Annuler">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@enCours">@(Renouvellement ? "Renouveler" : "Copier")</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EnteteDossier Source { get; set; } = default!;
+    [Parameter] public bool Renouvellement { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private int? compteGeneral, compteClient;
+    private long? quantite;
+    private DateOnly? date;
+
+    // Même zone (CCDTLA/M/J) : date de mise à disposition d'un OF, de livraison d'une fabrication simple ; exigée avant la création
+    private string LibelleDate => Source.Type == TypeDossier.Of ? "Date de mise à disposition" : "Date de livraison";
+    private bool enCours;
+
+    private string Libelle => new NumeroOf(Source.Numero, Source.Cle).Libelle;
+
+    protected override void OnInitialized() =>
+        (compteGeneral, compteClient, quantite) = (Source.CompteGeneral, Source.CompteClient, Source.Quantite);
+
+    private async Task Annuler()
+    {
+        if (!enCours) await OnFermer.InvokeAsync();
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (compteGeneral is not > 0 || compteClient is not > 0 || quantite is not > 0 || date is null)
+        {
+            await Dialogues.AlerterAsync($"Indiquez le client, la quantité et la {LibelleDate.ToLowerInvariant()}.", Renouvellement ? "Renouvellement" : "Copie");
+            return;
+        }
+        if (enCours) return;   // garde contre le double clic
+        enCours = true;
+        try
+        {
+            var cree = await Copie.CopierAsync(new NumeroOf(Source.Numero, Source.Cle), new ParametresCopie(Renouvellement,
+                compteGeneral, compteClient, quantite, date));
+            Notifications.Succes($"Dossier {cree.Libelle} créé. Complétez son en-tête.");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(cree.Numero, cree.Cle));
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, Renouvellement ? "Renouvellement" : "Copie"); }
+        catch (Exception ex) { Notifications.Erreur($"{(Renouvellement ? "Renouvellement" : "Copie")} impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+}

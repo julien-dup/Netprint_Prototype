@@ -15,41 +15,11 @@
          @onclick:stopPropagation="true" @onkeydown="Clavier">
         <div class="titre-fenetre">💶 Frais annexes</div>
         <div class="corps-fenetre">
-            <p class="aide">Article (code SPF010 : sa désignation est reprise si la vôtre est vide) ou désignation libre ; quantité et prix unitaire obligatoires. Les frais annexes ne changent pas le prix du devis ; ils sont communs à toutes les hypothèses de la version.</p>
-            <table class="grille">
-                <thead>
-                    <tr><th>Article</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">PU</th><th class="nombre">% marge</th><th class="nombre">PV</th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var ligneFrais in lignes)
-                    {
-                        var lf = ligneFrais;
-                        <tr>
-                            <td class="cellule-article">
-                                <input class="article" maxlength="15" value="@lf.Article" @onchange="ev => lf.Article = Texte(ev.Value)"
-                                       @onkeydown="ev => ToucheArticle(ev, lf)" />
-                                <button class="bouton-icone" title="Rechercher un article (F4)" @onclick="() => OuvrirRecherche(lf)">🔍</button>
-                            </td>
-                            <td><input class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = Entier(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" step="0.01" value="@Saisie(lf.Marge)" @onchange="ev => lf.Marge = Nombre(ev.Value)" /></td>
-                            <td class="nombre">@FraisAnnexesDevis.PrixVente(lf.Quantite, lf.PrixUnitaire, lf.Marge).ToString("N2")</td>
-                        </tr>
-                    }
-                </tbody>
-                <tfoot>
-                    <tr><th colspan="5">Total</th><th class="nombre">@lignes.Sum(x => FraisAnnexesDevis.PrixVente(x.Quantite, x.PrixUnitaire, x.Marge)).ToString("N2")</th></tr>
-                </tfoot>
-            </table>
-            @if (erreur is not null)
-            {
-                <p class="erreur" role="alert">⚠ @erreur</p>
-            }
+            <p class="aide">Code article (sa désignation est reprise dès la saisie du code) ou désignation libre ; quantité et prix unitaire obligatoires. Les frais annexes ne changent pas le prix du devis ; ils sont communs à toutes les hypothèses de la version.</p>
             @if (ligneRecherche is not null)
             {
                 <fieldset class="recherche-articles">
-                    <legend>Recherche d'un article (SPF010, non stocké)</legend>
+                    <legend>Recherche d'un article (articles non stockés)</legend>
                     <form class="criteres-article" @onsubmit="RechercherAsync">
                         <div class="champ">
                             <span>Famille / sous-fam.</span>
@@ -58,7 +28,7 @@
                                 <input class="code2" maxlength="2" @bind="rSousFamille" aria-label="Sous-famille" />
                             </div>
                         </div>
-                        <label class="champ"><span>Article (commence par)</span><input class="article" maxlength="15" @bind="rArticle" /></label>
+                        <label class="champ"><span>Article (commence par)</span><input class="article" maxlength="15" value="@rArticle" @onchange="ev => rArticle = Texte(ev.Value).ToUpperInvariant()" /></label>
                         <div class="champ">
                             <span>Client</span>
                             <div class="ligne-champs">
@@ -130,6 +100,40 @@
                     }
                 </fieldset>
             }
+            <table class="grille grille-frais">
+                <thead>
+                    <tr><th>Article</th><th>Désignation</th><th class="nombre">Quantité</th><th class="nombre">PU</th><th class="nombre">% marge</th><th class="nombre">PV</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var ligneFrais in lignes)
+                    {
+                        var lf = ligneFrais;
+                        <tr>
+                            <td class="cellule-article">
+                                <input class="article" maxlength="15" value="@lf.Article" @onchange="ev => SaisirArticleAsync(lf, ev.Value)"
+                                       @onkeydown="ev => ToucheArticle(ev, lf)" />
+                                <button class="bouton-icone" title="Rechercher un article (F4)" @onclick="() => OuvrirRecherche(lf)">🔍</button>
+                            </td>
+                            <td><input class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
+                            <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = Entier(ev.Value)" /></td>
+                            <td><input type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
+                            <td><input type="number" class="nombre" step="0.01" value="@Saisie(lf.Marge)" @onchange="ev => lf.Marge = Nombre(ev.Value)" /></td>
+                            <td class="nombre">@FraisAnnexesDevis.PrixVente(lf.Quantite, lf.PrixUnitaire, lf.Marge).ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><th colspan="5">Total</th><th class="nombre">@lignes.Sum(x => FraisAnnexesDevis.PrixVente(x.Quantite, x.PrixUnitaire, x.Marge)).ToString("N2")</th></tr>
+                </tfoot>
+            </table>
+            @foreach (var (ligneInconnue, messageArticle) in erreursArticle)
+            {
+                <p class="erreur erreur-article" role="alert">⚠ Ligne @(lignes.IndexOf(ligneInconnue) + 1) : @messageArticle</p>
+            }
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
         </div>
         <div class="pied-fenetre">
             <span class="espace"></span>
@@ -146,6 +150,8 @@
     [Parameter] public EventCallback OnFermer { get; set; }
     // Recherche F4 des articles (lot S3c-5) : null = pas de recherche
     [Parameter] public Func<CriteresArticleFrais, Task<List<ArticleFrais>>>? RechercherArticles { get; set; }
+    // Recette du 13/11 : désignation de l'article lue à la saisie du code (null : code inconnu) ; null = pas de lecture
+    [Parameter] public Func<string, Task<string?>>? LireDesignation { get; set; }
     // Client du devis, proposé par le bouton « Client du devis » de la recherche (0 pour un prospect), lot S5e
     [Parameter] public int ClientGeneral { get; set; }
     [Parameter] public int ClientCompte { get; set; }
@@ -163,6 +169,7 @@
     private List<LigneFrais> lignes = [];
     private string? erreur;
     private bool validation;
+    private readonly Dictionary<LigneFrais, string> erreursArticle = [];   // code saisi inconnu ou illisible, par ligne
 
     protected override void OnInitialized()
     {
@@ -180,6 +187,7 @@
 
     private async Task ValiderAsync()
     {
+        if (validation) return;   // garde contre le double clic
         validation = true;
         try
         {
@@ -260,10 +268,34 @@
         finally { recherche = false; }
     }
 
+    // Recette du 13/11 : code saisi en majuscules ; désignation de l'article reprise tout de suite si la ligne n'en a pas
+    // (même lecture que la validation) ; code inconnu signalé sur sa ligne, sans bloquer la saisie
+    private async Task SaisirArticleAsync(LigneFrais lf, object? valeur)
+    {
+        lf.Article = Texte(valeur).Trim().ToUpperInvariant();
+        erreursArticle.Remove(lf);
+        if (lf.Article == "" || LireDesignation is null) return;
+        var code = lf.Article;
+        string? message = null;
+        try
+        {
+            var designation = await LireDesignation(code);
+            if (lf.Article != code) return;   // code changé pendant la lecture
+            if (designation is null) message = $"article {code} inconnu.";
+            else if (string.IsNullOrWhiteSpace(lf.Designation)) lf.Designation = designation;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            message = $"lecture de l'article {code} impossible : {ex.Message}";
+        }
+        if (message is not null && lf.Article == code) erreursArticle[lf] = message;
+    }
+
     private void ChoisirArticle(ArticleFrais a)
     {
         if (ligneRecherche is null) return;
         ligneRecherche.Article = a.Code;
+        erreursArticle.Remove(ligneRecherche);
         ligneRecherche.Designation = a.Designation;
         FermerRecherche();
     }

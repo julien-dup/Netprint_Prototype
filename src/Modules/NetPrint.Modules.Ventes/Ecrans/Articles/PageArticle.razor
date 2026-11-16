@@ -191,6 +191,7 @@
     // Changement de statut puis relecture de la fiche
     private async Task StatutAsync(Func<Task> changement, string succes)
     {
+        if (action) return;   // garde contre le double clic
         action = true;
         try
         {

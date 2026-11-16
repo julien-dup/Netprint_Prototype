@@ -1,0 +1,169 @@
+@* =====================================================================
+   Outil ou forme de découpe d'un élément (lot P3d) : fiche, schéma de l'outil (repris de POutil.exe de GestionOutils) et PDF
+   (outil, forme, étude de la forme) servis par l'application depuis le répertoire paramétré.
+   ===================================================================== *@
+@using System.Globalization
+@inject IOutilsElement Outils
+
+<div class="voile" @onclick="() => OnFermer.InvokeAsync()">
+    <div class="fenetre fenetre-outil" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="titre-fenetre">@(Forme ? "✂ Forme de découpe" : "🛠 Outil") n° @Numero</div>
+        <div class="corps-fenetre">
+            @if (chargement)
+            {
+                <p class="chargement">Lecture…</p>
+            }
+            else if (erreur is not null)
+            {
+                <p class="message-erreur">@erreur</p>
+            }
+            else if (outil is { } o)
+            {
+                <dl class="entete-outil">
+                    <dt>Type</dt><dd>@o.LibelleType</dd>
+                    <dt>Forme</dt><dd>@o.LibelleForme @(o.Geometrie != "" ? $"(géométrie {o.Geometrie})" : "")</dd>
+                    <dt>Format</dt><dd>@Mm(o.Laize) × @Mm(o.Avance) mm, @(o.PosesLaize * o.PosesDeveloppement) pose(s)</dd>
+                    @if (o.Classement != "") { <dt>N° classement</dt><dd>@o.Classement</dd> }
+                    @if (o.Client != "") { <dt>Client</dt><dd>@o.Client</dd> }
+                    @if (o.Fabricant != 0) { <dt>Fabricant</dt><dd>@o.Fabricant</dd> }
+                    @if (o.Reception is { } r) { <dt>Réception</dt><dd>@r.ToString("dd/MM/yyyy")</dd> }
+                    @if (o.Machine != "") { <dt>Machine</dt><dd>@o.Machine</dd> }
+                    @if (o.Papier != "") { <dt>Papier</dt><dd>@o.Papier</dd> }
+                </dl>
+                <div class="schema-outil">
+                    @if (SchemaOutil.Construire(o) is { } s)
+                    {
+                        <svg viewBox="@s.ViewBox" role="img" aria-label="Schéma de l'outil @Numero">
+                            <defs>
+                                <marker id="fleche" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path d="M 0 0 L 10 5 L 0 10 z" class="fleche" />
+                                </marker>
+                            </defs>
+                            <line class="bande-pointillee" x1="0" y1="0" x2="@V(s.LaizeUtile)" y2="0" />
+                            <line class="bande-pointillee" x1="0" y1="@V(s.Developpe)" x2="@V(s.LaizeUtile)" y2="@V(s.Developpe)" />
+                            <line class="bande" x1="0" y1="@V(-s.Unite)" x2="0" y2="@V(s.Developpe + s.Unite)" />
+                            <line class="bande" x1="@V(s.LaizeUtile)" y1="@V(-s.Unite)" x2="@V(s.LaizeUtile)" y2="@V(s.Developpe + s.Unite)" />
+                            @foreach (var p in s.Poses)
+                            {
+                                @switch (s.Forme)
+                                {
+                                    case SchemaOutil.FormePose.Ellipse:
+                                        <ellipse class="pose" cx="@V(p.X + p.Largeur / 2)" cy="@V(p.Y + p.Hauteur / 2)" rx="@V(p.Largeur / 2)" ry="@V(p.Hauteur / 2)" />
+                                        break;
+                                    case SchemaOutil.FormePose.Triangle:
+                                        <polygon class="pose" points="@($"{V(p.X + p.Largeur / 2)},{V(p.Y)} {V(p.X)},{V(p.Y + p.Hauteur)} {V(p.X + p.Largeur)},{V(p.Y + p.Hauteur)}")" />
+                                        break;
+                                    default:
+                                        <rect class="pose" x="@V(p.X)" y="@V(p.Y)" width="@V(p.Largeur)" height="@V(p.Hauteur)" rx="@V(s.Rayon)" ry="@V(s.Rayon)" />
+                                        @if (s.Forme == SchemaOutil.FormePose.Silhouette)
+                                        {
+                                            @Texte("silhouette", p.X + p.Largeur / 2, p.Y + p.Hauteur / 2, Math.Min(p.Largeur, p.Hauteur) / 2, "S")
+                                        }
+                                        break;
+                                }
+                            }
+                            @foreach (var c in s.Cotes)
+                            {
+                                <line class="cote" x1="@V(c.X1)" y1="@V(c.Y1)" x2="@V(c.X2)" y2="@V(c.Y2)" marker-start="url(#fleche)" marker-end="url(#fleche)" />
+                                @Texte("lettre-cote", c.XTexte, c.YTexte, s.Unite * 0.9m, c.Lettre)
+                            }
+                            <line class="defilement" x1="@V(s.Defilement.X)" y1="@V(s.Defilement.Y2)" x2="@V(s.Defilement.X)" y2="@V(s.Defilement.Y1)" marker-end="url(#fleche)" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <p class="discret">Pas de schéma : format de l'étiquette non renseigné ou plus de @SchemaOutil.PosesMaximum poses.</p>
+                    }
+                    <dl class="legende-outil">
+                        <dt>Laize étiq. (A)</dt><dd>@Mm(o.Laize) mm</dd>
+                        <dt>Avance étiq. (B)</dt><dd>@Mm(o.Avance) mm</dd>
+                        <dt>Centre à centre (C)</dt><dd>@Mm(o.CentreACentre) mm</dd>
+                        <dt>Pas (D)</dt><dd>@Mm(o.Pas) mm</dd>
+                        <dt>Laize utile (E)</dt><dd>@o.LaizeUtile mm</dd>
+                        <dt>Développé (F)</dt><dd>@Mm(o.Developpe) mm</dd>
+                        @if (o.Rayon != 0 && o.Forme is "C" or "R") { <dt>Rayon (G)</dt><dd>@Mm(o.Rayon) mm</dd> }
+                        @if (o.Coin != "") { <dt>Coin</dt><dd>@o.Coin</dd> }
+                        @foreach (var (n, f) in new[] { (1, o.Forme1), (2, o.Forme2) })
+                        {
+                            if (f is null) continue;
+                            <dt>Laize forme @n</dt><dd>@Mm(f.Laize)</dd>
+                            <dt>Hauteur forme @n</dt><dd>@Mm(f.Hauteur)</dd>
+                            @if (f.Geometrie != "") { <dt>Forme géométrique @n</dt><dd>@f.Geometrie</dd> }
+                        }
+                        @if (o.Forme1 is not null) { <dt>Écart F1-F2</dt><dd>@Mm(o.EcartFormes)</dd> }
+                        @foreach (var (n, f) in new[] { (1, o.Forme1), (2, o.Forme2) })
+                        {
+                            if (f is null) continue;
+                            <dt>Rayon @n</dt><dd>@Mm(f.Rayon)</dd>
+                        }
+                        <dt>Poses</dt><dd>@o.PosesLaize en laize × @o.PosesDeveloppement en développement</dd>
+                    </dl>
+                </div>
+                @if (o.Observations != "") { <p class="discret">@o.Observations</p> }
+            }
+            else if (forme is { } f)
+            {
+                <p><strong>@f.Reference</strong> @f.Designation</p>
+                <p>@Mm(f.Largeur) × @Mm(f.Hauteur) mm · @f.Poses poses @(f.PosesX > 0 ? $"({f.PosesX} × {f.PosesY})" : "")
+                    @(f.Machine != "" ? $"· découpe sur {f.Machine}" : "")</p>
+                @if (f.Observations != "") { <p class="discret">@f.Observations</p> }
+            }
+        </div>
+        <div class="pied-fenetre">
+            @if (outil is { } po)
+            {
+                <BoutonPdf Present="@(po.Pdf != "")" Parametre="@po.PdfParametre" Libelle="PDF de l'outil" Adresse="@UrlsProduction.PdfOutil(Numero)" />
+            }
+            @if (forme is { } pf)
+            {
+                <BoutonPdf Present="@(pf.Pdf != "")" Parametre="@pf.PdfParametre" Libelle="PDF de la forme" Adresse="@UrlsProduction.PdfForme(Numero)" />
+                <BoutonPdf Present="@(pf.PdfEtude != "")" Parametre="@pf.EtudeParametre" Libelle="PDF d'étude" Adresse="@UrlsProduction.PdfEtudeForme(Numero)" />
+            }
+            <span class="espace"></span>
+            <button type="button" @onclick="() => OnFermer.InvokeAsync()">Fermer</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public bool Forme { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private FicheOutil? outil;
+    private FicheForme? forme;
+    private string? erreur;
+    private bool chargement = true;
+
+    private (int, bool)? charge;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (charge == (Numero, Forme)) return;   // le parent se réaffiche : rien à relire
+        charge = (Numero, Forme);
+        (outil, forme, erreur, chargement) = (null, null, null, true);
+        try
+        {
+            if (Forme) forme = await Outils.FormeAsync(Numero);
+            else outil = await Outils.OutilAsync(Numero);
+            if (outil is null && forme is null) erreur = Forme ? "Forme de découpe inconnue." : "Outil inconnu.";
+        }
+        catch (Exception ex) { erreur = $"Lecture impossible : {ex.Message}"; }
+        finally { chargement = false; }
+    }
+
+    // Texte SVG (la balise est réservée par Razor dans un bloc de code)
+    private static RenderFragment Texte(string classe, decimal x, decimal y, decimal taille, string contenu) => b =>
+    {
+        b.OpenElement(0, "text");
+        b.AddAttribute(1, "class", classe);
+        b.AddAttribute(2, "x", V(x));
+        b.AddAttribute(3, "y", V(y));
+        b.AddAttribute(4, "font-size", V(taille));
+        b.AddContent(5, contenu);
+        b.CloseElement();
+    };
+
+    private static string V(decimal v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Mm(decimal v) => v.ToString("0.###", CultureInfo.GetCultureInfo("fr-FR"));
+}

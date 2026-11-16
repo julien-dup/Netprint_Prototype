@@ -69,7 +69,7 @@ internal sealed class MessagerieSmtp(IConfiguration config) : IMessagerie
     {
         var bib = BaseDb2.Bibliotheque(config);
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"SELECT PSMTPS, PSMTPP, PSMTPU, PSMTPM, PTLS, PEXPEN FROM {bib}.FAC010 WHERE RSOC = ?";
         cmd.Parameters.Valeur(societe);

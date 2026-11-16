@@ -1,0 +1,192 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/matieres"
+@* =====================================================================
+   Matières d'un dossier (DOS530, lot P4c) : matières (C000F ou non codées) avec fournisseur et quantité, lignes de texte ;
+   une ligne réservée en stock ne se supprime pas et garde sa matière et sa quantité.
+   ===================================================================== *@
+@inject IMatieresDossier Matieres
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Matières du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils" disabled="@enregistrement">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button disabled="@(lignes.Count >= Maximum)" @onclick="() => Ajouter(false)">➕ Ajouter une matière</button>
+        <button disabled="@(lignes.Count >= Maximum)" @onclick="() => Ajouter(true)">➕ Ajouter un texte</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Matières du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @lignes.Count ligne(s)
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || enregistrement)">
+            <table class="grille grille-matieres">
+                <thead>
+                    <tr><th class="nombre">N°</th><th>Matière (999999 : non codée)</th><th>Libellé</th><th>Fournisseur</th><th class="nombre">Quantité</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < lignes.Count; i++)
+                    {
+                        var index = i;
+                        var l = lignes[index];
+                        <tr class="@(l.Reservee ? "reservee" : "")">
+                            <td class="nombre discret">@(l.Ligne > 0 ? l.Ligne : "neuve")</td>
+                            @if (l.Texte)
+                            {
+                                <td colspan="4" class="@Classe(index, nameof(l.Commentaire))">
+                                    <input class="large" maxlength="60" title="Texte" @bind="l.Commentaire" />@Message(index, nameof(l.Commentaire))</td>
+                            }
+                            else
+                            {
+                                <td class="@Classe(index, nameof(l.Matiere))">
+                                    <div class="ligne-champs"><input type="number" class="num6" title="Matière" disabled="@l.Reservee" @bind="l.Matiere" @bind:after="() => MatieChangee(l)" />
+                                        @if (!l.Reservee) { <BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="c => ChoisirMatiere(l, c)" /> }</div>
+                                    @Message(index, nameof(l.Matiere))</td>
+                                <td class="@Classe(index, nameof(l.Libelle))">
+                                    @if (l.Matiere == NonCodee)
+                                    {
+                                        <input maxlength="30" title="Libellé de la matière non codée" @bind="l.Libelle" />@Message(index, nameof(l.Libelle))
+                                    }
+                                    else { <span>@l.Libelle</span> }
+                                </td>
+                                <td class="@Classe(index, nameof(l.Fournisseur))">
+                                    <div class="ligne-champs"><input type="number" class="num4" title="Fournisseur" @bind="l.Fournisseur" />
+                                        <BoutonRecherche Liste="ListeChoix.Fournisseur" OnChoix="c => ChoisirFournisseur(l, c)" />
+                                        <span class="discret">@l.NomFournisseur</span></div>@Message(index, nameof(l.Fournisseur))</td>
+                                <td class="nombre @Classe(index, nameof(l.Quantite))">
+                                    <input type="number" step="0.001" class="num8" title="Quantité" disabled="@l.Reservee" @bind="l.Quantite" />
+                                    <span class="discret">@l.Unite</span>@Message(index, nameof(l.Quantite))</td>
+                            }
+                            <td class="actions-ligne">
+                                @if (l.Reservee)
+                                {
+                                    <span class="discret" title="Réservée en stock : ni supprimée, ni changée de matière ou de quantité">🔒 réservée</span>
+                                }
+                                else if (lu.Modifiable)
+                                {
+                                    <button type="button" class="bouton-icone" title="Supprimer la ligne" @onclick="() => Supprimer(index)">✕</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </fieldset>
+        @if (lignes.Count == 0) { <p class="discret">Aucune matière.</p> }
+        @foreach (var e in erreurs.Where(x => x.Zone == ""))
+        {
+            <p class="message-erreur">@e.Message</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private const int NonCodee = MatieresDossierService.NonCodee;
+    private const int Maximum = MatieresDossierService.MaximumLignes;
+    private MatieresDossierLues? lu;
+    private List<LigneMatiereDossier> lignes = [];
+    private IReadOnlyList<ErreurMatiere> erreurs = [];
+    private bool lectureImpossible;
+    private bool chargement = true, enregistrement;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Matieres.LireAsync(Numero, Cle);
+            lignes = lu?.Lignes.Select(l => l.Copier()).ToList() ?? [];
+            erreurs = [];
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des matières impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private void Ajouter(bool texte) => lignes.Add(new LigneMatiereDossier { Texte = texte });
+
+    private void Supprimer(int index)
+    {
+        lignes.RemoveAt(index);
+        erreurs = [];
+    }
+
+    private static void ChoisirMatiere(LigneMatiereDossier l, LigneChoix c)
+    {
+        l.Matiere = int.TryParse(c.Code, out var m) ? m : null;
+        l.Libelle = c.Valeurs.Count > 1 ? c.Valeurs[1].Trim() : "";
+        l.Unite = "";   // unité relue à l'enregistrement
+    }
+
+    // Code saisi à la main : libellé et unité de l'ancienne matière effacés (relus à l'enregistrement)
+    private static void MatieChangee(LigneMatiereDossier l) => (l.Libelle, l.Unite) = ("", "");
+
+    private static void ChoisirFournisseur(LigneMatiereDossier l, LigneChoix c)
+    {
+        l.Fournisseur = int.TryParse(c.Code, out var f) ? f : null;
+        l.NomFournisseur = c.Valeurs.Count > 2 ? c.Valeurs[2].Trim() : "";
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        if (enregistrement) return;   // garde contre le double clic
+        enregistrement = true;
+        erreurs = [];
+        try
+        {
+            await Matieres.EnregistrerAsync(Numero, Cle, lignes, lu.Empreinte);
+            Notifications.Succes("Matières enregistrées.");
+            await ChargerAsync();
+        }
+        catch (SaisieMatieresInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Matières du dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && lignes is not null && MatieresDossierService.Empreinte(lignes.Select(MatieresDossierService.Normaliser)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(int index, string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(x => x.Index == index && x.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

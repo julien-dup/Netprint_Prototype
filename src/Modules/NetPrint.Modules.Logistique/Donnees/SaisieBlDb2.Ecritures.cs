@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Odbc;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Logistique.Contrats;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
@@ -174,7 +175,7 @@ internal sealed partial class SaisieBlDb2
     }
 
     private Task LeverVerrouAsync(OdbcConnection cnx, string fichier, string cle, string profil) =>
-        VerrousApplicatifs.LeverAsync(cnx, Bib, fichier, cle, profil);
+        VerrousApplicatifs.LeverAsync(cnx, Bib, fichier, cle, profil, journal);
 
     // ---------- Stock : contrôle de la variation totale du BL par lot / emplacement, dans la transaction (§ 8.1) ----------
     // Les positions article (AK00F, journalisée, clé unique) sont d'abord verrouillées, dans un ordre fixe : deux BL qui prennent
@@ -352,7 +353,7 @@ internal sealed partial class SaisieBlDb2
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, ct, societe, numero, element, no, l.Article, Tronquer(l.Designation, 40), l.Quantite, l.Indice, l.Colis, l.LigneCommande,
                 l.Article == "" ? "" : l.Etat, l.CodeLigne, Tronquer(l.Designation2, 40), Tronquer(l.Designation3, 40), l.EmballagePar,
-                l.TypeEmballage, l.ColisIncomplet, l.Mecompte, Math.Round(l.PoidsUc, 2));
+                l.TypeEmballage, l.ColisIncomplet, l.Mecompte, Math.Round(l.PoidsUc, 2, MidpointRounding.AwayFromZero));
 
             if (!l.GereEnStock) continue;
             // EXP016 : un enregistrement par lot / emplacement (clé unique)
@@ -460,15 +461,18 @@ internal sealed partial class SaisieBlDb2
         {
             await Executer(cnx, null, "CALL QSYS2.QCMDEXC(?)", CancellationToken.None, commande);
         }
-        catch (OdbcException)
+        catch (OdbcException ex)
         {
-            // positions recalculées au prochain passage des programmes de stock
+            // positions recalculées au prochain passage des programmes de stock ; l'échec est signalé dans les journaux
+            journal?.LogWarning(ex, "Recalcul du stock (STOREVNAV) non fait : société {Societe}, type {TypeStock}, dépôt {Depot}, article {Article} {Indice}",
+                societe, typeStock, depot, article, indice);
         }
     }
 
     // Audit EVE200 (EVE400, type de donnée « BL ») : CR création, AE ajout de dossier, MO modification, SU suppression
     private async Task AuditAsync(OdbcConnection cnx, int societe, string profil, int numero, string type)
     {
+        OdbcException? echec = null;
         for (var essai = 0; essai < 3; essai++)
             try
             {
@@ -479,10 +483,11 @@ internal sealed partial class SaisieBlDb2
                     """, CancellationToken.None, societe, type, profil, numero);
                 return;
             }
-            catch (OdbcException)
+            catch (OdbcException ex)
             {
-                // audit non bloquant
+                echec = ex;   // audit non bloquant
             }
+        journal?.LogWarning(echec, "Audit EVE200 non écrit : société {Societe}, BL {Numero}, type {Type}, profil {Profil}", societe, numero, type, profil);
     }
 
     private async Task<int> Executer(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs)

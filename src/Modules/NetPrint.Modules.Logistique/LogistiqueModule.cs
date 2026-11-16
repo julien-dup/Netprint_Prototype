@@ -95,7 +95,9 @@ public static class LogistiqueModule
         {
             try
             {
-                return DocumentsPdf.Reponse(http, await edition.EditerAsync(numero, apercu == 1, ct));
+                // Remarque de David (13/11) : l'impression joint le certificat et la liste de colisage demandés par la fiche client ;
+                // l'aperçu ne montre que le BL
+                return DocumentsPdf.Reponse(http, apercu == 1 ? await edition.EditerAsync(numero, true, ct) : await edition.ImprimerAsync(numero, false, ct));
             }
             catch (RegleMetierException ex)
             {

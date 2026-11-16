@@ -236,12 +236,31 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
         return (cible, IssueEnregistrement.Enregistre);
     }
 
+    // Recette du 13/11 : n° provisoire affiché pendant la saisie d'un nouveau devis : le n° que la création prendrait
+    // maintenant (TNUM + 1 de AA00082, n° déjà présents dans D5000F sautés), lu SANS le réserver : un autre poste peut le prendre.
+    public async Task<int?> NumeroProvisoireAsync(int societe, string typeCout, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        // Une seule requête : premier n° libre parmi TNUM + 1 … TNUM + EssaisNumero (même plage que NumeroSuivantAsync)
+        var n = await ScalaireAsync(cnx, null, $"""
+            WITH N (X, FIN) AS (
+                SELECT TNUM + 1, TNUM + {EssaisNumero} FROM {Bib}.AA00082 WHERE RSOC = ? AND RTABLE = ? AND RARG = ' '
+                UNION ALL SELECT X + 1, FIN FROM N WHERE X < FIN)
+            SELECT MIN(X) FROM N
+            WHERE NOT EXISTS (SELECT 1 FROM {Bib}.D5000F D WHERE D.RSOC = ? AND D.RCOUT = ? AND D.RDEV = N.X)
+            """, societe, TableNumerotation(typeCout), societe, typeCout);
+        return n is null or DBNull ? null : Convert.ToInt32(n);
+    }
+
+    private const int EssaisNumero = 50;
+    private static string TableNumerotation(string typeCout) => typeCout == "T" ? "DT" : "ND";
+
     // n° suivant de AA00082 (comme getnum « D » : TNUM + 1), réservé par mise à jour conditionnelle (pas de transaction
     // nécessaire) ; un n° déjà présent dans D5000F est sauté.
     private async Task<int> NumeroSuivantAsync(OdbcConnection cnx, int societe, string typeCout, CancellationToken ct)
     {
-        var table = typeCout == "T" ? "DT" : "ND";
-        for (var essai = 0; essai < 50; essai++)
+        var table = TableNumerotation(typeCout);
+        for (var essai = 0; essai < EssaisNumero; essai++)
         {
             var actuel = await ScalaireAsync(cnx, null,
                 $"SELECT TNUM FROM {Bib}.AA00082 WHERE RSOC = ? AND RTABLE = ? AND RARG = ' '", societe, table)
@@ -523,7 +542,7 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 

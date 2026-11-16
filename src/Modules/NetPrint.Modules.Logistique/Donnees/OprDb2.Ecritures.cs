@@ -15,7 +15,7 @@ internal sealed partial class OprDb2
         VerrousApplicatifs.PoserAsync(cnx, Bib, "OPR", CleVerrou(societe, numero), profil, $"L'OPR {numero} est en cours de modification par", ct);
 
     private Task LeverVerrouAsync(OdbcConnection cnx, int societe, int numero, string profil) =>
-        VerrousApplicatifs.LeverAsync(cnx, Bib, "OPR", CleVerrou(societe, numero), profil);
+        VerrousApplicatifs.LeverAsync(cnx, Bib, "OPR", CleVerrou(societe, numero), profil, journal);
 
     // Exécute une écriture sous verrou de l'OPR (s'il existe déjà) et en une transaction
     private async Task<T> EcrireAsync<T>(int societe, string profil, int numeroVerrouille, Func<OdbcConnection, OdbcTransaction, Task<T>> ecriture,

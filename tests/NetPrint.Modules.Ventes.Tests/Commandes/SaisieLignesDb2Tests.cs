@@ -713,14 +713,16 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         new NetPrint.Modules.Production.Donnees.ReferencesProductionDb2(BaseDeTest.Configuration), new Utilisateur(),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<NetPrint.Modules.Production.Services.InitialisationProductionService>.Instance);
 
-    // Article commandable du client d'essai ; avecStock : géré en stock, avec des lots en stock (de préférence)
+    // Article commandable du client d'essai ; avecStock : géré en stock, avec des lots en stock (de préférence).
+    // 111484 et 111485 sont écartés : ModificationArticleTests les clôture, et cette classe tourne en même temps qu'elle
+    // (une ligne de commande réserve l'article, ce qui interdit sa clôture).
     private static async Task<(string Article, string Indice)?> ArticleDuClientAsync(OdbcConnection cnx, bool avecStock = false)
     {
         await using var cmd = cnx.CreateCommand();
         cmd.CommandText = $"""
             SELECT a.AARTIC, a.AINDIC FROM NP11F.SPF010 a
             WHERE a.RSOC = ? AND a.ATYPEA = '2' AND a.ATYFAC = '1' AND a.AGEN = ? AND a.ACLI = ? AND a.AREMPL NOT IN ('C', 'O')
-              AND a.AOPT4 <> 'O' AND a.AUNITE <> ' ' AND a.AARTIC NOT LIKE '999%'
+              AND a.AOPT4 <> 'O' AND a.AUNITE <> ' ' AND a.AARTIC NOT LIKE '999%' AND a.AARTIC NOT IN ('111484', '111485')
               AND NOT EXISTS (SELECT 1 FROM NP11F.SPFNOM n WHERE n.RSOC = a.RSOC AND n.AARTIC = a.AARTIC AND n.AINDIC = a.AINDIC)
               AND EXISTS (SELECT 1 FROM NP11F.AA00083 u WHERE u.RSOC = a.RSOC AND u.RTABLE = 'UV' AND u.RARG = a.AUNITE)
             {(avecStock ? "AND a.ASTK = 'O'" : "")}
@@ -770,5 +772,17 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         if (adtcde.Length > 0)
             await Executer("UPDATE NP11F.SPF010 SET ADTCDE = ? WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
                 adtcde[0], BaseDeTest.Societe, article.Article, article.Indice == "" ? " " : article.Indice);
+        // Les lignes viennent d'être supprimées par SQL, sans passer par le service : le réservé de l'article est recalculé,
+        // sinon il garde la quantité des lignes d'essai
+        var positions = new List<(string Type, int Depot)>();
+        await using (var cmd = cnx.CreateCommand())
+        {
+            cmd.CommandText = "SELECT PRTSTO, PRDEP FROM NP11F.AK00F WHERE RSOC = ? AND PRREF = ? AND PRIND = ?";
+            foreach (var v in new object[] { BaseDeTest.Societe, article.Article, article.Indice == "" ? " " : article.Indice }) cmd.Parameters.AddWithValue("p", v);
+            await using var rd = await cmd.ExecuteReaderAsync();
+            while (await rd.ReadAsync()) positions.Add((Convert.ToString(rd.GetValue(0))!.Trim(), Convert.ToInt32(rd.GetValue(1))));
+        }
+        foreach (var (type, depot) in positions)
+            await Lignes.RecalculerStockAsync(BaseDeTest.Societe, type, depot, article.Article, article.Indice, default);
     }
 }

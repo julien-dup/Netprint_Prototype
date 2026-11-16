@@ -83,3 +83,7 @@ tr.client-bloque td { background: #fdecec; }
 .lignes-opr input[type=date] { width: 8.5em; }
 .lignes-opr .observation-opr { width: 11em; }
 tr.ligne-bloquante td { background: #fff4e5; }
+/* Remarque de David (13/11) : envoi des BL d'un client sur une période (EnvoideBL) */
+.fenetre.fenetre-choix-envoi-bl { width: min(820px, 96vw); }
+.fenetre-choix-envoi-bl .criteres-envoi-bl { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 10px; }
+.fenetre-choix-envoi-bl .zone-defilement { max-height: 380px; }

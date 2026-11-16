@@ -1,0 +1,108 @@
+@* =====================================================================
+   Nouveau dossier sans source (DOS500 création, origine à blanc ; lot P2f) : commande simple ou OF, client, catégorie,
+   désignation, quantité, date (exigée), enseigne si la société en gère. Le dossier s'ouvre ensuite sur son en-tête ; ses
+   éléments se saisissent dans l'écran des éléments.
+   ===================================================================== *@
+@inject ICreationDossierVierge Creation
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<div class="voile">
+    <form class="fenetre fenetre-creation-devis" role="dialog" aria-modal="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">➕ Nouveau dossier sans source</div>
+        <div class="corps-fenetre">
+            <p class="aide">Le dossier est créé vide : l'en-tête se complète ensuite, puis les éléments (papier, formats, machine).</p>
+            <fieldset class="sans-cadre" disabled="@enCours">
+                <div class="ligne-champs">
+                    <label class="champ"><span>Type</span>
+                        <select title="Type de dossier" @bind="type">
+                            <option value="@TypeDossier.Of">OF (fabrication pour stock)</option>
+                            <option value="@TypeDossier.CommandeSimple">Commande simple</option>
+                        </select></label>
+                    @if (Contexte.Enseignes is { } enseignes)
+                    {
+                        <label class="champ"><span>Enseigne</span>
+                            <select title="Enseigne" @bind="enseigne">
+                                <option value=""></option>
+                                @foreach (var ens in enseignes) { <option value="@ens.Code">@ens.Code · @ens.Nom</option> }
+                            </select></label>
+                    }
+                </div>
+                <div class="ligne-champs">
+                    <label class="champ"><span>Client</span>
+                        <span class="ligne-champs">
+                            <input type="number" class="num6" title="Compte général du client" @bind="compteGeneral" @bind:after="() => nomClient = string.Empty" />
+                            <input type="number" class="num8" title="Compte client" @bind="compteClient" @bind:after="() => nomClient = string.Empty" />
+                            <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
+                            <span class="discret">@nomClient</span>
+                        </span></label>
+                    <label class="champ"><span>Catégorie</span>
+                        <span class="ligne-champs">
+                            <input class="code3" maxlength="2" title="Catégorie" @bind="categorie" />
+                            <BoutonRecherche Liste="ListeChoix.Categorie" OnChoix="c => categorie = c.Code.Trim()" />
+                        </span></label>
+                </div>
+                <label class="champ"><span>Désignation</span>
+                    <input maxlength="40" title="Désignation, ligne 1" @bind="designation1" />
+                    <input maxlength="40" title="Désignation, ligne 2" @bind="designation2" /></label>
+                <div class="ligne-champs">
+                    <label class="champ"><span>Quantité</span>
+                        <input type="number" class="num8" title="Quantité" @bind="quantite" /></label>
+                    <label class="champ"><span>@(type == TypeDossier.Of ? "Date de mise à disposition" : "Date de livraison")</span>
+                        <input type="date" title="Date" @bind="date" @bind:format="yyyy-MM-dd" /></label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button type="button" disabled="@enCours" @onclick="Annuler">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@enCours">Créer le dossier</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ContexteCreationDevis Contexte { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private TypeDossier type = TypeDossier.Of;
+    private int? compteGeneral, compteClient;
+    private string nomClient = "", categorie = "", designation1 = "", designation2 = "", enseigne = "";
+    private long? quantite;
+    private DateOnly? date;
+    private bool enCours;
+
+    private void ChoisirClient(LigneChoix c)
+    {
+        if (c.Codes.Count < 2) return;
+        (compteGeneral, compteClient) = (int.TryParse(c.Codes[0], out var g) ? g : null, int.TryParse(c.Codes[1], out var x) ? x : null);
+        nomClient = c.Valeurs.Count > 3 ? c.Valeurs[3].Trim() : "";
+    }
+
+    private async Task Annuler()
+    {
+        if (!enCours) await OnFermer.InvokeAsync();
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (compteGeneral is null || compteClient is null || quantite is null || date is null)
+        {
+            await Dialogues.AlerterAsync("Indiquez le client, la quantité et la date.", "Nouveau dossier");
+            return;
+        }
+        if (enCours) return;   // garde contre le double clic
+        enCours = true;
+        try
+        {
+            var cree = await Creation.CreerAsync(new CreationVierge(type, compteGeneral.Value, compteClient.Value, categorie, designation1, designation2,
+                quantite.Value, date.Value, enseigne));
+            Notifications.Succes($"Dossier {cree.Libelle} créé : complétez son en-tête puis ses éléments.");
+            Navigation.NavigateTo(UrlsProduction.EnteteDossier(cree.Numero, cree.Cle));
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Nouveau dossier"); }
+        catch (Exception ex) { Notifications.Erreur($"Création impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+}

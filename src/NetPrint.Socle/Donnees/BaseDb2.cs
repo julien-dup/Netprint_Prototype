@@ -65,18 +65,55 @@ public static partial class BaseDb2
     // Date au format AAAAMMJJ, pour comparer avec (ANNEE * 10000 + MOIS * 100 + JOUR) dans le SQL
     public static int AAAAMMJJ(DateOnly d) => d.Year * 10000 + d.Month * 100 + d.Day;
 
+    // Filtres sur une date éclatée en trois zones. La comparaison calculée (ANNEE * 10000 + MOIS * 100 + JOUR) ne peut pas
+    // s'appuyer sur un index : seule, elle fait lire toute la table. On lui ajoute la même borne sur l'année seule, qui ne
+    // change pas le résultat et que les index commençant par société puis année servent (FAC080L3, EXP010L2, AB001L28,
+    // D5000L5…). Deux paramètres par borne : l'année, puis la date AAAAMMJJ (BorneDate, BornesDate).
+    public static string DateDepuis(string annee, string mois, string jour) =>
+        $"({annee} >= ? AND {annee} * 10000 + {mois} * 100 + {jour} >= ?)";
+
+    public static string DateJusqua(string annee, string mois, string jour) =>
+        $"({annee} <= ? AND {annee} * 10000 + {mois} * 100 + {jour} <= ?)";
+
+    public static string DateEntre(string annee, string mois, string jour) =>
+        $"({annee} BETWEEN ? AND ? AND {annee} * 10000 + {mois} * 100 + {jour} BETWEEN ? AND ?)";
+
+    // Paramètres de DateDepuis et de DateJusqua
+    public static object?[] BorneDate(DateOnly d) => [d.Year, AAAAMMJJ(d)];
+
+    // Paramètres de DateEntre ; une borne absente laisse ce côté ouvert
+    public static object?[] BornesDate(DateOnly? du, DateOnly? au) =>
+        [du?.Year ?? 0, au?.Year ?? 9999, du is { } d ? AAAAMMJJ(d) : 0, au is { } a ? AAAAMMJJ(a) : 99999999];
+
     // Vérifie le profil / mot de passe auprès de l'IBM i par une connexion ODBC d'essai.
     // Lève OdbcException si le profil ou le mot de passe est refusé (SQLSTATE 28xxx) ou si l'IBM i est injoignable.
     public static async Task VerifierProfilAsync(IConfiguration config, string profil, string motDePasse, CancellationToken ct = default)
     {
-        var cs = new OdbcConnectionStringBuilder(config.GetConnectionString(NomChaine)
-            ?? throw new InvalidOperationException($"Chaîne de connexion « {NomChaine} » absente."));
-        foreach (var cle in new[] { "UID", "PWD", "User ID", "Password", "UserID" })
-            cs.Remove(cle);
-        cs["UID"] = profil;
-        cs["PWD"] = motDePasse;
-        await using var essai = new OdbcConnection(cs.ConnectionString);
+        var chaine = config.GetConnectionString(NomChaine)
+            ?? throw new InvalidOperationException($"Chaîne de connexion « {NomChaine} » absente.");
+        await using var essai = new OdbcConnection(ChaineAvecProfil(chaine, profil, motDePasse));
         await essai.OpenAsync(ct);
+    }
+
+    // Chaîne de connexion configurée, avec un autre profil et son mot de passe. Lue par OdbcConnectionStringBuilder (accolades,
+    // doublons), mais réécrite paire par paire avec les règles ODBC et les mots-clés en majuscules : le builder les écrit en
+    // minuscules (« system »), que le pilote IBM i Access ne reconnaît pas (« Missing system name needed for connection »).
+    public static string ChaineAvecProfil(string chaine, string profil, string motDePasse)
+    {
+        var lue = new OdbcConnectionStringBuilder(chaine);
+        string[] identifiants = ["UID", "PWD", "USER ID", "PASSWORD", "USERID"];
+        var resultat = new System.Text.StringBuilder();
+        foreach (string cle in lue.Keys)
+        {
+            var valeur = Convert.ToString(lue[cle]);
+            if (string.IsNullOrEmpty(valeur) || identifiants.Contains(cle.ToUpperInvariant())) continue;
+            var nom = cle.Equals("Driver", StringComparison.OrdinalIgnoreCase) ? "Driver"
+                : cle.Equals("Dsn", StringComparison.OrdinalIgnoreCase) ? "DSN" : cle.ToUpperInvariant();
+            System.Data.Common.DbConnectionStringBuilder.AppendKeyValuePair(resultat, nom, valeur, useOdbcRules: true);
+        }
+        System.Data.Common.DbConnectionStringBuilder.AppendKeyValuePair(resultat, "UID", profil, useOdbcRules: true);
+        System.Data.Common.DbConnectionStringBuilder.AppendKeyValuePair(resultat, "PWD", motDePasse, useOdbcRules: true);
+        return resultat.ToString();
     }
 
     [GeneratedRegex("^[A-Z#$@][A-Z0-9_#$@]{0,9}$")]

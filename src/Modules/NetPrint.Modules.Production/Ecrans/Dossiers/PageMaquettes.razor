@@ -1,0 +1,131 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/maquettes"
+@* =====================================================================
+   Maquettes envoyées au client pour un dossier (DOSMAQ, lot P7c) : envoi, retour, relance, observation.
+   ===================================================================== *@
+@inject IMaquettesDossier Service
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Maquettes du dossier @Numero/@Cle</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <button @onclick="() => maquettes.Add(new Maquette())" title="Nouvelle maquette">➕ Ajouter une maquette</button>
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Maquettes du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @if (!lu.MaquettePrevue) { <span>L'en-tête du dossier ne prévoit pas de maquette : lecture seule.</span> }
+            else if (lu.Solde) { <span>Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span>Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
+            <div class="carte">
+                <table class="grille grille-bag">
+                    <thead><tr><th>N°</th><th>Envoi</th><th>Retour</th><th>Relance</th><th>Jours</th><th>Observation</th><th></th></tr></thead>
+                    <tbody>
+                        @if (maquettes.Count == 0)
+                        {
+                            <tr><td colspan="7" class="discret">Aucune maquette.</td></tr>
+                        }
+                        @for (var i = 0; i < maquettes.Count; i++)
+                        {
+                            var index = i;
+                            var m = maquettes[index];
+                            var close = m.Ligne > 0 && lu.Maquettes.Any(x => x.Ligne == m.Ligne && x.Retournee);
+                            <tr class="@(close ? "soldee" : "")">
+                                <td class="nombre discret">@(m.Ligne > 0 ? m.Ligne : "neuve")</td>
+                                <td class="@Classe(index, "Envoi")"><input type="date" disabled="@close" title="Envoi de la maquette @(index + 1)" @bind="m.Envoi" @bind:format="yyyy-MM-dd" /></td>
+                                <td class="@Classe(index, "Retour")"><input type="date" disabled="@close" title="Retour de la maquette @(index + 1)" @bind="m.Retour" @bind:format="yyyy-MM-dd" /></td>
+                                <td class="@Classe(index, "Relance")"><input type="date" disabled="@close" title="Relance de la maquette @(index + 1)" @bind="m.Relance" @bind:format="yyyy-MM-dd" /></td>
+                                <td><input type="number" class="num2" disabled="@close" title="Jours de relance de la maquette @(index + 1)" @bind="m.JoursRelance" /></td>
+                                <td><input class="obs-bag" maxlength="30" disabled="@close" title="Observation de la maquette @(index + 1)" @bind="m.Observation" /></td>
+                                <td>@if (lu.Modifiable && !close) { <button class="bouton-icone" title="Retirer la maquette @(index + 1)" @onclick="() => { maquettes.RemoveAt(index); erreurs = []; }">✖</button> }</td>
+                            </tr>
+                            @if (erreurs.Any(e => e.Ligne == index))
+                            {
+                                <tr><td></td><td colspan="6">@foreach (var e in erreurs.Where(e => e.Ligne == index)) { <span class="message-erreur">@e.Message </span> }</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+                @foreach (var e in erreurs.Where(e => e.Ligne == -1)) { <p class="message-erreur">@e.Message</p> }
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private MaquettesLues? lu;
+    private List<Maquette> maquettes = [];
+    private IReadOnlyList<ErreurMaquette> erreurs = [];
+    private bool lectureImpossible;
+    private bool chargement = true, occupe;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        erreurs = [];
+        try
+        {
+            lu = await Service.LireAsync(Numero, Cle);
+            maquettes = lu is null ? [] : [.. lu.Maquettes.Select(m => m.Copier())];
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture des maquettes impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        if (occupe) return;   // garde contre le double clic
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            await Service.EnregistrerAsync(Numero, Cle, maquettes, lu.Empreinte);
+            Notifications.Succes("Maquettes enregistrées.");
+            await ChargerAsync();
+        }
+        catch (SaisieMaquettesInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Maquettes"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && MaquettesDossierService.Empreinte(MaquettesDossierService.Normaliser(maquettes)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private string Classe(int ligne, string zone) => erreurs.Any(e => e.Ligne == ligne && e.Zone == zone) ? "en-erreur" : "";
+}

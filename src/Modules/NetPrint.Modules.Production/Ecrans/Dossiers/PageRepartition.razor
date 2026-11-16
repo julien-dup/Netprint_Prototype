@@ -1,0 +1,341 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/repartition"
+@* =====================================================================
+   Répartition des articles par planche d'un dossier (DOSREP, lot P6c) : poses, code planche, forme et process de chaque
+   planche ; poses de chaque article ; exemplaires, feuilles et poses vides calculés ; étude d'imposition rattachée.
+   Les planches affichées vont jusqu'à la dernière utilisée + 1 (5 au moins, 15 au plus).
+   ===================================================================== *@
+@inject IRepartitionDossier Repartition
+@inject IEditionsDossier Editions
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Répartition du dossier @Numero/@Cle</PageTitle>
+<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+<fieldset class="barre-outils" disabled="@occupe">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (peutEditer)
+    {
+        <a class="bouton" href="@UrlsProduction.EditionRepartition(Numero, Cle)" target="_blank" rel="noopener" title="Édition de la répartition enregistrée (DOSREPP)">🖨 Éditer</a>
+    }
+    @if (lu is { Modifiable: true })
+    {
+        <span class="separateur-vertical"></span>
+        <label class="champ-ligne">Étude d'imposition
+            <input type="number" class="num6" title="N° de l'étude à rattacher (0 : détacher)" @bind="etudeSaisie" />
+        </label>
+        <button disabled="@(etudeSaisie is null)" @onclick="ChargerEtudeAsync">📐 Charger l'étude</button>
+        @if (lu.ImportDisponible && saisie.Etude is null)
+        {
+            <button title="Répartition préparée pour ce dossier (TABREPE), à reprendre puis enregistrer" @onclick="ChargerImportAsync">📥 Répartition préparée</button>
+        }
+        @if (lu.EtudeDevis is { } ed && saisie.Etude != ed)
+        {
+            <span class="discret">étude du devis : @ed</span>
+        }
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else if (saisie.Lignes.Count == 0)
+    {
+        <h2>Répartition du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="discret">Aucun article géré en stock avec une quantité lancée : rien à répartir.</p>
+    }
+    else
+    {
+        var totaux = RepartitionDossierService.Calculer(saisie);
+        var nb = PlanchesAffichees();
+        var figee = !lu.Modifiable || saisie.Etude is not null;
+        <h2>Répartition du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        <p class="compteur">
+            @saisie.Lignes.Count article(s) · @totaux.TotalExemplaires.ToString("N0") exemplaire(s)
+            @if (saisie.Etude is { } e) { <span> · Étude @e rattachée : poses et formes reprises de l'étude</span> }
+            @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
+            else if (!lu.Modifiable) { <span> · Lecture seule (droit de modification des dossiers)</span> }
+            @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
+        </p>
+        <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
+            <div class="defilement-horizontal">
+                <table class="grille grille-repartition">
+                    <thead>
+                        <tr><th>Planche</th>@for (var n = 0; n < nb; n++) { <th class="nombre">@(n + 1)</th> }</tr>
+                    </thead>
+                    <tbody class="entete-planches">
+                        <tr>
+                            <th>Poses</th>
+                            @for (var n = 0; n < nb; n++)
+                            {
+                                var p = saisie.Planches[n];
+                                var i = n;
+                                <td class="@Classe(-1, i, "Poses")"><input type="number" class="num4" title="Poses de la planche @(i + 1)" disabled="@figee" @bind="p.Poses" />@Message(-1, i, "Poses")</td>
+                            }
+                        </tr>
+                        <tr>
+                            <th>Code planche</th>
+                            @for (var n = 0; n < nb; n++)
+                            {
+                                var p = saisie.Planches[n];
+                                var i = n;
+                                <td class="@Classe(-1, i, "Code")"><input class="code3" maxlength="3" title="Code de la planche @(i + 1)" disabled="@figee" @bind="p.Code" />@Message(-1, i, "Code")</td>
+                            }
+                        </tr>
+                        <tr>
+                            <th>Forme</th>
+                            @for (var n = 0; n < nb; n++)
+                            {
+                                var p = saisie.Planches[n];
+                                var i = n;
+                                <td class="@Classe(-1, i, "Forme")">
+                                    <div class="ligne-champs">
+                                        <input type="number" class="num6" title="Forme de découpe de la planche @(i + 1) (999999 : sans forme)" disabled="@figee" @bind="p.Forme" />
+                                        @if (!figee) { <BoutonRecherche Liste="ListeChoix.FormeDecoupe" OnChoix="c => p.Forme = Entier(c.Code)" /> }
+                                    </div>@Message(-1, i, "Forme")</td>
+                            }
+                        </tr>
+                        @if (lu.Parametres.AvecProcess)
+                        {
+                            <tr>
+                                <th>Process</th>
+                                @for (var n = 0; n < nb; n++)
+                                {
+                                    var p = saisie.Planches[n];
+                                    var i = n;
+                                    <td class="@Classe(-1, i, "Process")">
+                                        <div class="ligne-champs">
+                                            <input type="number" class="num4" title="Process de la planche @(i + 1)" disabled="@(!lu.Modifiable)" @bind="p.Process" />
+                                            @if (lu.Modifiable) { <BoutonRecherche Liste="ListeChoix.Process" OnChoix="c => p.Process = Entier(c.Code)" /> }
+                                        </div>@Message(-1, i, "Process")</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                    <tbody class="lignes-articles">
+                        @for (var x = 0; x < saisie.Lignes.Count; x++)
+                        {
+                            var l = saisie.Lignes[x];
+                            var ix = x;
+                            <tr>
+                                <th class="article-repartition">
+                                    <span class="code-article">@l.Article@(l.Indice != "" ? $" {l.Indice}" : "")</span>
+                                    <span class="discret">@l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "") · @l.Quantite.ToString("N0") ex.</span>
+                                    @if (lu.Parametres.MatiereEditable)
+                                    {
+                                        var matiereFigee = !lu.Modifiable || l.ReservationFigee;
+                                        <span class="ligne-champs">
+                                            <label class="champ-ligne @Classe(ix, -1, "Matiere")">Matière UC
+                                                <input type="number" class="num6" title="Matière UC de @l.Article" disabled="@matiereFigee" @bind="l.MatiereUc" @bind:after="() => l.LibelleMatiere = string.Empty" /></label>
+                                            @if (!matiereFigee) { <BoutonRecherche Liste="ListeChoix.Matiere" OnChoix="c => ChoisirMatiere(l, c)" /> }
+                                            <label class="champ-ligne @Classe(ix, -1, "Emballage")">par
+                                                <input type="number" class="num6" title="Emballage par de @l.Article" disabled="@matiereFigee" @bind="l.EmballagePar" /></label>
+                                            <span class="discret">@l.LibelleMatiere @(l.ReservationFigee ? "· réservation entamée" : "")</span>
+                                        </span>
+                                        @Message(ix, -1, "Matiere")@Message(ix, -1, "Emballage")
+                                    }
+                                </th>
+                                @for (var n = 0; n < nb; n++)
+                                {
+                                    var i = n;
+                                    <td class="@Classe(ix, i, "Poses")"><input type="number" class="num4" title="Poses de @l.Article sur la planche @(i + 1)" disabled="@figee"
+                                                                              @bind="l.Poses[i]" />@Message(ix, i, "Poses")</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr><th>Poses des articles</th>@for (var n = 0; n < nb; n++) { <td class="nombre">@Vide0(totaux.PosesArticles[n])</td> }</tr>
+                        @if (saisie.Etude is not null)
+                        {
+                            <tr class="poses-vides"><th>Poses vides</th>@for (var n = 0; n < nb; n++) { <td class="nombre">@Vide0(totaux.Vides[n])</td> }</tr>
+                        }
+                        <tr><th>Exemplaires</th>@for (var n = 0; n < nb; n++) { <td class="nombre">@Vide0(totaux.Exemplaires[n])</td> }</tr>
+                        <tr><th>Feuilles</th>@for (var n = 0; n < nb; n++) { <td class="nombre">@Vide0(totaux.Feuilles[n])</td> }</tr>
+                    </tfoot>
+                </table>
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    private bool peutEditer;
+
+    // Droit « Édition » : sans lui, le lien « Éditer » n'apparaît pas
+    protected override async Task OnInitializedAsync()
+    {
+        try { peutEditer = await Editions.PeutEditerAsync(); }
+        catch (Exception) { peutEditer = false; }
+    }
+
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private RepartitionLue? lu;
+    private SaisieRepartition saisie = new();
+    private IReadOnlyList<ErreurRepartition> erreurs = [];
+    private int? etudeSaisie;
+    private bool chargement = true, occupe, lectureImpossible;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Repartition.LireAsync(Numero, Cle);
+            saisie = lu?.Saisie.Copier() ?? new();
+            etudeSaisie = lu?.Saisie.Etude ?? lu?.EtudeDevis;
+            erreurs = [];
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture de la répartition impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    // Jusqu'à la dernière planche utilisée + 1, 5 au moins
+    private int PlanchesAffichees()
+    {
+        var derniere = -1;
+        for (var n = 0; n < RepartitionDossierService.Planches; n++)
+        {
+            var p = saisie.Planches[n];
+            if (p.Poses is > 0 || p.Code.Trim() != "" || p.Forme is > 0 || p.Process is > 0 || saisie.Lignes.Any(l => l.Poses[n] is > 0)
+                || erreurs.Any(e => e.Planche == n))
+                derniere = n;
+        }
+        return Math.Clamp(derniere + 2, 5, RepartitionDossierService.Planches);
+    }
+
+    private static void ChoisirMatiere(LigneRepartition l, LigneChoix c)
+    {
+        l.MatiereUc = int.TryParse(c.Code, out var m) ? m : 0;
+        l.LibelleMatiere = c.Valeurs.Count > 1 ? c.Valeurs[1].Trim() : "";
+    }
+
+    // Répartition préparée (TABREPE) : remplace la saisie, à enregistrer ensuite (la table est vidée à l'enregistrement)
+    private async Task ChargerImportAsync()
+    {
+        if (lu is null || !await Dialogues.ConfirmerAsync("La répartition préparée remplace l'écran (poses, codes planche, formes, matières) : vos modifications non enregistrées seront perdues. Continuer ?",
+                "Répartition préparée", "Continuer"))
+            return;
+        occupe = true;
+        try
+        {
+            saisie = await Repartition.ChargerImportAsync(Numero, Cle);
+            erreurs = [];
+            Notifications.Info("Répartition préparée chargée : enregistrez pour la garder.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Répartition préparée"); }
+        catch (Exception ex) { Notifications.Erreur($"Chargement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task ChargerEtudeAsync()
+    {
+        if (lu is null || etudeSaisie is not { } etude) return;
+        var dejaSaisi = saisie.Planches.Any(p => p.Poses is > 0 || p.Code.Trim() != "" || p.Forme is > 0) || saisie.Lignes.Any(l => l.Poses.Any(p => p is > 0));
+        if (dejaSaisi && etude != (saisie.Etude ?? 0)
+            && !await Dialogues.ConfirmerAsync(etude == 0
+                    ? "Détacher l'étude remet à zéro les poses, les codes planche et les formes (les process sont gardés). Continuer ?"
+                    : $"Les poses, codes planche et formes seront remplacés par ceux de l'étude {etude}. Continuer ?",
+                "Étude d'imposition", "Continuer"))
+            return;
+        var forcer = false;
+        if (lu.EtudeExportee && lu.Saisie.Etude is { } actuelle && actuelle != etude)
+        {
+            if (!await Dialogues.ConfirmerAsync($"L'étude {actuelle} est exportée. La remplacer quand même ?", "Étude d'imposition", "Remplacer"))
+                return;
+            forcer = true;
+        }
+        occupe = true;
+        try
+        {
+            var r = await Repartition.ChargerEtudeAsync(Numero, Cle, etude, forcer);
+            Appliquer(r);
+            saisie.RemplacerEtudeExportee |= forcer;
+            erreurs = [];
+            Notifications.Info(r.Etude == 0 ? "Étude détachée : enregistrez pour la libérer." : $"Étude {r.Etude} chargée : enregistrez pour la rattacher.");
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Étude d'imposition"); }
+        catch (Exception ex) { Notifications.Erreur($"Chargement de l'étude impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    // Étude chargée (SPCHGETU) ou détachée (SPRAB) : les process restent
+    private void Appliquer(EtudeChargee r)
+    {
+        saisie.Etude = r.Etude == 0 ? null : r.Etude;
+        for (var n = 0; n < RepartitionDossierService.Planches; n++)
+        {
+            var p = saisie.Planches[n];
+            var e = r.Etude == 0 ? null : r.Planches[n];
+            p.Poses = e?.Poses;
+            p.Code = e?.Code ?? "";
+            p.Forme = e?.Forme;
+        }
+        foreach (var l in saisie.Lignes)
+        {
+            var poses = r.Poses.GetValueOrDefault(RepartitionDossierService.CleArticle(l.Article, l.Indice));
+            for (var n = 0; n < RepartitionDossierService.Planches; n++) l.Poses[n] = poses is null || poses[n] == 0 ? null : poses[n];
+        }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null) return;
+        var supprimes = RepartitionDossierService.ProcessRetires(lu.Saisie, saisie).Where(lu.ProcessAvecTexte.Contains).ToList();
+        if (supprimes.Count > 0
+            && !await Dialogues.ConfirmerAsync($"Le texte du process {string.Join(", ", supprimes)} pour ce dossier va être supprimé. Continuer ?",
+                "Répartition", "Enregistrer"))
+            return;
+        if (occupe) return;   // garde contre le double clic
+        occupe = true;
+        erreurs = [];
+        try
+        {
+            await Repartition.EnregistrerAsync(Numero, Cle, saisie, lu.Empreinte);
+            Notifications.Succes("Répartition enregistrée.");
+            await ChargerAsync();
+        }
+        catch (SaisieRepartitionInvalideException ex) { erreurs = ex.Erreurs; }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Répartition"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { occupe = false; }
+    }
+
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && RepartitionDossierService.Empreinte(RepartitionDossierService.Normaliser(saisie))
+                != RepartitionDossierService.Empreinte(RepartitionDossierService.Normaliser(lu.Saisie))
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+
+    private static int? Entier(string code) => int.TryParse(code.Trim(), out var v) ? v : null;
+
+    private static string Vide0(long v) => v == 0 ? "" : v.ToString("N0");
+
+    private string Classe(int ligne, int planche, string zone) =>
+        erreurs.Any(e => e.Ligne == ligne && e.Planche == planche && e.Zone == zone) ? "en-erreur" : "";
+
+    private RenderFragment Message(int ligne, int planche, string zone) => __builder =>
+    {
+        foreach (var m in erreurs.Where(e => e.Ligne == ligne && e.Planche == planche && e.Zone == zone))
+        {
+            <span class="message-erreur">@m.Message</span>
+        }
+    };
+}

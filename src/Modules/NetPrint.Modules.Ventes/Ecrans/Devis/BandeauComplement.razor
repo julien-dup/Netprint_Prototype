@@ -3,6 +3,10 @@
     <div>
         <span class="libelle-info">Devis</span>
         <b>@(Libelle ?? Entete.Cle.Libelle)</b>
+        @if (Provisoire)
+        {
+            <span class="badge badge-provisoire" title="Numéro probable, non réservé : le numéro définitif est attribué à l'enregistrement (un autre poste peut prendre celui-ci entre-temps)">provisoire</span>
+        }
         @if (Entete.Cle.TypeCout == "T")
         {
             <span class="badge badge-offre">Devis type</span>
@@ -20,4 +24,5 @@
     [Parameter, EditorRequired] public EnteteComplement Entete { get; set; } = default!;
     [Parameter] public string? Libelle { get; set; }      // à la place de « n°/version/hypothèse »
     [Parameter] public string? Remarque { get; set; }
+    [Parameter] public bool Provisoire { get; set; }      // devis pas encore créé : mention « provisoire » en couleur
 }

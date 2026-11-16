@@ -32,7 +32,7 @@ internal sealed partial class ComptabilisationDb2(IConfiguration config)
         SelectionComptabilisation selection, int maxi, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         if (await SocieteAsync(cnx, societe, ct) is not { } s) return null;
         var (factures, tronque) = await FacturesAsync(cnx, societe, s, selection, maxi, ct);
         return (s, factures, tronque);
@@ -148,8 +148,8 @@ internal sealed partial class ComptabilisationDb2(IConfiguration config)
     {
         var sql = "f.RSOC = ? AND f.FDEDT = 'O' AND f.FDEDIT <> 'S' AND f.FDCOMP " + (c.Comptabilisees ? "= 'O'" : "<> 'O'");
         var v = new List<object?> { societe };
-        if (c.Du is { } du) { sql += " AND f.FDANNE * 10000 + f.FDMOIS * 100 + f.FDJOUR >= ?"; v.Add(BaseDb2.AAAAMMJJ(du)); }
-        if (c.Au is { } au) { sql += " AND f.FDANNE * 10000 + f.FDMOIS * 100 + f.FDJOUR <= ?"; v.Add(BaseDb2.AAAAMMJJ(au)); }
+        if (c.Du is { } du) { sql += " AND " + BaseDb2.DateDepuis("f.FDANNE", "f.FDMOIS", "f.FDJOUR"); v.AddRange(BaseDb2.BorneDate(du)); }
+        if (c.Au is { } au) { sql += " AND " + BaseDb2.DateJusqua("f.FDANNE", "f.FDMOIS", "f.FDJOUR"); v.AddRange(BaseDb2.BorneDate(au)); }
         if (c.NumeroDu is { } nd) { sql += " AND f.RNFAC >= ?"; v.Add(nd); }
         if (c.NumeroAu is { } na) { sql += " AND f.RNFAC <= ?"; v.Add(na); }
         if (!string.IsNullOrWhiteSpace(c.Profil)) { sql += " AND f.FDPROF = ?"; v.Add(c.Profil.Trim().ToUpperInvariant()); }

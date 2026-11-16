@@ -31,7 +31,8 @@ public static class Precalculs
     public static int Rang(ElementDevis e) => e.Id switch { 31 => 16, 32 => 17, _ => e.Id };
 
     // *IN13 = '1' : produit « plat » (TTYPDT 4, 5, 6)
-    public static bool EstPlat(Devis? devis) => devis?.Categorie?.produit?.Trim() is "4" or "5" or "6";
+    public static bool EstPlat(Devis? devis) => EstPlat(devis?.Categorie?.produit);
+    public static bool EstPlat(string? typeProduit) => typeProduit?.Trim() is "4" or "5" or "6";
 
     // Calcule le précalcul « code » ; null si le code est inconnu de PRECALC.
     public static decimal? Calculer(string code, ElementDevis e, RubriqueChoisie? rub, decimal perteBobine)

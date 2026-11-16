@@ -20,7 +20,7 @@ internal sealed class ConsultationFacturesDb2(IConfiguration config)
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
     {
         var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         return cnx;
     }
 
@@ -117,8 +117,8 @@ internal sealed class ConsultationFacturesDb2(IConfiguration config)
         }
         if (representant is { } r) Et("a.FDREP = ?", r);
         else if (c.Representant is > 0) Et("a.FDREP = ?", c.Representant);
-        if (c.Du is { } du) Et("a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR >= ?", BaseDb2.AAAAMMJJ(du));
-        if (c.Au is { } au) Et("a.FDANNE * 10000 + a.FDMOIS * 100 + a.FDJOUR <= ?", BaseDb2.AAAAMMJJ(au));
+        if (c.Du is { } du) Et(BaseDb2.DateDepuis("a.FDANNE", "a.FDMOIS", "a.FDJOUR"), BaseDb2.BorneDate(du));
+        if (c.Au is { } au) Et(BaseDb2.DateJusqua("a.FDANNE", "a.FDMOIS", "a.FDJOUR"), BaseDb2.BorneDate(au));
         if (c.EcheanceDu is { } ed) Et("a.FDECHA * 10000 + a.FDECHM * 100 + a.FDECHJ >= ?", BaseDb2.AAAAMMJJ(ed));
         if (c.EcheanceAu is { } ea) Et("a.FDECHA * 10000 + a.FDECHM * 100 + a.FDECHJ <= ?", BaseDb2.AAAAMMJJ(ea));
         // Montant HT signé (un avoir de 100 vaut -100), contrairement au WinDev qui ignorait le signe

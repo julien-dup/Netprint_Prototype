@@ -24,7 +24,7 @@ internal sealed partial class LancementCommandeDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
 
         EnTete entete;
         await using (var rd = await Lire(cnx, $"""

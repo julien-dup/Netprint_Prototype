@@ -6,6 +6,7 @@
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
+@using NetPrint.Modules.Ventes.Services
 
 <div class="voile">
     <div class="fenetre complement large fenetre-rubriques" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
@@ -68,6 +69,20 @@
                                         }
                                     </select>
                                 }
+                                else if (!string.IsNullOrWhiteSpace(q.codeRecherche) && MatieresDeRecherche is not null)
+                                {
+                                    @* Recette du 13/11 : réponse « (F4) » : code matière du code de recherche, choisi dans la liste *@
+                                    var idListe = $"matieres-{rub.Id}-{i}";
+                                    var matieres = MatieresDeRecherche(q.codeRecherche);
+                                    <datalist id="@idListe">
+                                        @foreach (var m in matieres)
+                                        {
+                                            <option value="@ReponseMatiere.Libelle(m.Code, m.Nom)"></option>
+                                        }
+                                    </datalist>
+                                    <input class="choix-large reponse-matiere" list="@idListe" value="@ReponseMatiere.Afficher(a.Reponses[i], matieres)"
+                                           placeholder="Code ou nom (@matieres.Count matière(s))" @key="(a, i, cleReponses)" @onchange="ev => SaisirMatiere(a, i, ev.Value, matieres)" />
+                                }
                                 else
                                 {
                                     <input type="number" step="any" value="@Texte(a.Reponses[i])" @onchange="ev => a.Reponses[i] = Decimal(ev.Value)" />
@@ -108,6 +123,8 @@
     // Application (codes cochés, rubriques ajoutées et leurs réponses) : null si appliqué (la fenêtre se ferme), sinon le message
     [Parameter, EditorRequired] public Func<IReadOnlyCollection<int>, IReadOnlyList<RubriqueAjoutee>, string?> OnValider { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
+    // Matières actives d'un code de recherche (réponses « (F4) ») ; null = saisie du code seulement
+    [Parameter] public Func<string?, IReadOnlyList<(int Code, string Nom)>>? MatieresDeRecherche { get; set; }
 
     private sealed class Ajout(Rubrique rubrique)
     {
@@ -181,6 +198,22 @@
     {
         questionnaire = false;
         erreur = null;
+    }
+
+    // Réponse « (F4) » : saisie inconnue ou ambiguë refusée, réponse précédente gardée (réaffichée)
+    private int cleReponses;
+    private string? dernierRefus;
+    private void SaisirMatiere(Ajout a, int i, object? saisie, IReadOnlyList<(int Code, string Nom)> matieres)
+    {
+        var (valeur, refus) = ReponseMatiere.Lire(saisie, matieres);
+        if (valeur is { } v)
+        {
+            a.Reponses[i] = v;
+            if (erreur == dernierRefus) erreur = null;   // seul le refus de saisie précédent disparaît
+            return;
+        }
+        cleReponses++;   // refusée : la zone réaffiche la réponse précédente
+        erreur = dernierRefus = refus;
     }
 
     private static string ClasseQuestion(string? erreurQuestion) => erreurQuestion is null ? "champ-saisie" : "champ-saisie en-erreur";

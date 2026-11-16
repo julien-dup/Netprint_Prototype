@@ -1,0 +1,102 @@
+@page "/production/dossiers/{Numero:int}/{Cle}/texte-technique"
+@* =====================================================================
+   Texte technique d'un dossier (DOS560, lot P4d) : 8 lignes de 40 caractères et où l'imprimer (ARC, BL, facture).
+   ===================================================================== *@
+@inject ITexteTechniqueDossier Textes
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Texte technique du dossier @Numero/@Cle</PageTitle>
+
+<fieldset class="barre-outils" disabled="@enregistrement">
+    <button @onclick="Retour">← Retour au dossier</button>
+    @if (lu is { Modifiable: true })
+    {
+        <span class="espace"></span>
+        <button class="bouton-principal" @onclick="EnregistrerAsync">✔ Enregistrer</button>
+    }
+</fieldset>
+
+<div class="contenu contenu-detail">
+    @if (chargement)
+    {
+        <p class="chargement">Lecture…</p>
+    }
+    else if (lu is null || t is null)
+    {
+        <p class="message-erreur">@(lectureImpossible ? "Lecture impossible : réessayez." : "Dossier introuvable ou non accessible.")</p>
+    }
+    else
+    {
+        <h2>Texte technique du dossier @Numero/@Cle <span class="discret">@lu.Designation</span></h2>
+        @if (lu.Solde) { <p class="compteur">Dossier soldé : lecture seule</p> }
+        else if (!lu.Modifiable) { <p class="compteur">Lecture seule (droit de modification des dossiers)</p> }
+        <fieldset class="formulaire-entete" disabled="@(!lu.Modifiable || enregistrement)">
+            <div class="carte texte-technique">
+                @for (var i = 0; i < TexteTechnique.Lignes; i++)
+                {
+                    var index = i;
+                    <input maxlength="@TexteTechnique.Largeur" title="Ligne @(index + 1)" value="@t.Texte[index]"
+                           @onchange="e => t.Texte[index] = e.Value?.ToString() ?? string.Empty" />
+                }
+                <div class="ligne-champs">
+                    <span>À imprimer sur :</span>
+                    <label class="champ-ligne"><input type="checkbox" @bind="t.SurArc" /> l'ARC</label>
+                    <label class="champ-ligne"><input type="checkbox" @bind="t.SurBl" /> le BL</label>
+                    <label class="champ-ligne"><input type="checkbox" @bind="t.SurFacture" /> la facture</label>
+                </div>
+            </div>
+        </fieldset>
+    }
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public string Cle { get; set; } = "";
+
+    private TexteTechniqueLu? lu;
+    private TexteTechnique? t;
+    private bool lectureImpossible;
+    private bool chargement = true, enregistrement;
+
+    protected override async Task OnParametersSetAsync() => await ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        chargement = true;
+        lectureImpossible = false;
+        try
+        {
+            lu = await Textes.LireAsync(Numero, Cle);
+            t = lu?.Texte.Copier();
+        }
+        catch (Exception ex) { lu = null; lectureImpossible = true; Notifications.Erreur($"Lecture du texte technique impossible : {ex.Message}"); }
+        finally { chargement = false; }
+    }
+
+    private async Task EnregistrerAsync()
+    {
+        if (lu is null || t is null) return;
+        if (enregistrement) return;   // garde contre le double clic
+        enregistrement = true;
+        try
+        {
+            await Textes.EnregistrerAsync(Numero, Cle, t, lu.Empreinte);
+            Notifications.Succes("Texte technique enregistré.");
+            await ChargerAsync();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Texte technique"); }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enregistrement = false; }
+    }
+
+    // Retour au dossier : confirmation s'il reste des modifications non enregistrées
+    private async Task Retour()
+    {
+        if (lu is { Modifiable: true } && t is not null && TexteTechniqueDossierService.Empreinte(TexteTechniqueDossierService.Normaliser(t)) != lu.Empreinte
+            && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
+            return;
+        Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
+    }
+}

@@ -192,7 +192,7 @@ internal sealed partial class SaisieBlDb2
         finally
         {
             foreach (var d in poses) await LeverVerrouAsync(cnx, "DOSSIER", d, profil);
-            await VerrousApplicatifs.LeverAsync(cnx, Bib, "OPR", OprDb2.CleVerrou(societe, source.Numero), profil);
+            await VerrousApplicatifs.LeverAsync(cnx, Bib, "OPR", OprDb2.CleVerrou(societe, source.Numero), profil, journal);
         }
 
         foreach (var (typeStock, depot, article, indice) in recalculs.Distinct())

@@ -195,6 +195,7 @@
             .Select(x => new QuantiteRetournee(x.Key.Element, x.Key.Ligne, x.Key.Lot, x.Key.Emplacement, x.Key.Sscc, x.Value)).ToList();
         if (!await Dialogues.ConfirmerAsync($"Enregistrer le retour de {Total:#,##0} sur le BL {NumeroBl} ?\nLa marchandise rentre en stock.",
                 "Retour de marchandises", "Enregistrer")) return;
+        if (occupe) return;   // garde contre le double clic
         occupe = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
         try

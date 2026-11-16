@@ -1,5 +1,6 @@
 using System.Text;
 using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Noyau.Canevas;
 using NetPrint.Socle.Documents;
 
 namespace NetPrint.Modules.Ventes.Services;
@@ -20,49 +21,12 @@ internal static partial class ArcCommande
     [System.Text.RegularExpressions.GeneratedRegex("[$£]CRS(?!F)")]
     private static partial System.Text.RegularExpressions.Regex AdresseClient();
 
-    // ------------------------------------------------------------------
-    // Canevas : « $CODE » (ou « £CODE ») remplacé par sa valeur ; le code lu fait 4 caractères (un code de 3 lettres
-    // absorbe le caractère qui suit, comme ARC105P) ; un code inconnu est supprimé. « § » reprend l'écriture à sa
-    // colonne dans le canevas (réalignement après une valeur longue). 74 colonnes au plus.
-    // ------------------------------------------------------------------
-    internal const int LargeurCanevas = 74;
-
-    internal static string Decoder(string ligne, IReadOnlyDictionary<string, string> variables)
-    {
-        var sortie = new StringBuilder();
-        for (var i = 0; i < ligne.Length; i++)
-        {
-            var c = ligne[i];
-            if (c is '$' or '£' && i + 1 < ligne.Length)
-            {
-                var code = ligne.Substring(i + 1, Math.Min(4, ligne.Length - i - 1));
-                if (variables.TryGetValue(code.Trim(), out var valeur)) sortie.Append(valeur);
-                i += code.Length;
-                continue;
-            }
-            if (c == '§')
-            {
-                if (sortie.Length > i) sortie.Length = i;
-                else sortie.Append(' ', i - sortie.Length);
-                continue;
-            }
-            sortie.Append(c);
-        }
-        var texte = sortie.ToString().TrimEnd();
-        return texte.Length > LargeurCanevas ? texte[..LargeurCanevas] : texte;
-    }
+    // Canevas (décodage, recherche élargie) : Noyau (CanevasTexte), partagé avec le texte libre des dossiers de fabrication
+    internal static string Decoder(string ligne, IReadOnlyDictionary<string, string> variables) => CanevasTexte.Decoder(ligne, variables);
 
     // Lignes d'un chapitre décodées ; blancs de début et de fin retirés, suites de lignes vides réduites à une
-    internal static List<LigneTexte> Chapitre(IEnumerable<LigneCanevas> canevas, string chapitre, IReadOnlyDictionary<string, string> variables)
-    {
-        var lignes = canevas.Where(l => l.Chapitre == chapitre).OrderBy(l => l.Numero)
-            .Select(l => new LigneTexte(Decoder(l.Texte, variables), l.Gras)).ToList();
-        var resultat = new List<LigneTexte>();
-        foreach (var l in lignes)
-            if (l.Texte != "" || resultat.Count > 0 && resultat[^1].Texte != "") resultat.Add(l);
-        while (resultat.Count > 0 && resultat[^1].Texte == "") resultat.RemoveAt(resultat.Count - 1);
-        return resultat;
-    }
+    internal static List<LigneTexte> Chapitre(IEnumerable<LigneCanevas> canevas, string chapitre, IReadOnlyDictionary<string, string> variables) =>
+        [.. CanevasTexte.Chapitre(canevas, chapitre, variables).Select(l => new LigneTexte(l.Texte, l.Gras))];
 
     // Variables connues d'ARC105P pour une commande de négoce ou de produit fini (les zones de fabrication restent vides)
     internal static Dictionary<string, string> Variables(EnteteArc e, Libelles l, DateOnly aujourdhui)
@@ -202,21 +166,9 @@ internal static partial class ArcCommande
         return (brut, net);
     }
 
-    // Canevas d'un chapitre : recherche élargie d'ARC105P (type, catégorie, sous-catégorie → … → tout à blanc), dans la
-    // langue du client puis en français
+    // Canevas d'un chapitre : recherche élargie d'ARC105P, dans la langue du client puis en français (Noyau)
     internal static List<LigneCanevas> Canevas(IReadOnlyList<LigneCanevas> tous, string typeProduit, string categorie, string sousCategorie,
-        string langue, string chapitre)
-    {
-        (string, string, string)[] cles =
-            [(typeProduit, categorie, sousCategorie), (typeProduit, categorie, ""), (typeProduit, "", ""), ("", categorie, ""), ("", "", "")];
-        foreach (var lang in langue == "" ? [""] : new[] { langue, "" })
-            foreach (var (t, c, s) in cles)
-            {
-                var lignes = tous.Where(x => x.Chapitre == chapitre && x.Langue == lang && x.TypeProduit == t && x.Categorie == c && x.SousCategorie == s).ToList();
-                if (lignes.Count > 0) return lignes;
-            }
-        return [];
-    }
+        string langue, string chapitre) => CanevasTexte.Rechercher(tous, typeProduit, categorie, sousCategorie, langue, chapitre);
 
     // ------------------------------------------------------------------
     // Message d'envoi : objet d'ARC105CLP (« Accusé de réception de votre commande <réf.> du <date> ») pour une commande,
@@ -302,9 +254,6 @@ internal sealed record LigneArc(
     bool Gratuite, bool ParConditionnement, int Emballage, string TypeEmballage, DateOnly? DateLivraison, AdresseArc? AdresseLivraison,
     string NumeroAppel, DateOnly? DateAppel, IReadOnlyList<string> Textes, IReadOnlyList<string> MentionsNorme, string ReferenceClient,
     string Marche, string ClientFactureLigne);
-
-internal sealed record LigneCanevas(string TypeProduit, string Categorie, string SousCategorie, string Chapitre, string Langue, int Numero,
-    string Texte, bool Gras);
 
 internal sealed record DonneesArc(
     EnteteArc Entete, IReadOnlyList<LigneArc> Lignes, IReadOnlyList<LigneCanevas> Canevas, IReadOnlyList<string> TexteComplementaire,

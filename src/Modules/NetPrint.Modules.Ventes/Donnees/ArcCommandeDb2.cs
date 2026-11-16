@@ -3,6 +3,7 @@ using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Noyau.Canevas;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Ventes.Donnees;
@@ -21,7 +22,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
 
         // ---------- En-tête et client donneur d'ordre ----------
         EnteteArc e;
@@ -193,15 +194,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
         }).ToList();
 
         // ---------- Canevas (chapitres 1, 2 et 5), texte complémentaire, paramètres, traductions ----------
-        var canevas = new List<LigneCanevas>();
-        await using (var rd = await Lire(cnx, $"""
-            SELECT RTYPD, RCAT, RSCAT, RCHAP, ARLANG, ARNLIG, ARTXT, ARDB FROM {b}.ARC015F
-            WHERE RSOC = ? AND RCHAP IN ('1', '2', '5', 'A') AND ARLANG IN (' ', ?)
-            ORDER BY RCHAP, ARNLIG
-            """, ct, societe, langue == "" ? " " : langue))
-            while (await rd.ReadAsync(ct))
-                canevas.Add(new LigneCanevas(rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Entier(5),
-                    rd.IsDBNull(6) ? "" : Convert.ToString(rd.GetValue(6))!.TrimEnd(), rd.Texte(7) == "O"));
+        var canevas = await CanevasTexteDb2.LireAsync(cnx, null, b, societe, ["1", "2", "5", "A"], langue, ct);
 
         var complement = new List<string>();
         await using (var rd = await Lire(cnx, $"""
@@ -241,7 +234,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         await using var rd = await Lire(cnx, $"""
             SELECT COALESCE(d.PLGARC, 'O'), a.RGEN, a.RCLI, COALESCE(c.CNOM, '')
             FROM {b}.AB001 a
@@ -260,7 +253,7 @@ internal sealed class ArcCommandeDb2(IConfiguration config)
         if (cles.Count == 0) return resultat;
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
-        await cnx.OpenAsync(ct);
+        await cnx.OuvrirAsync(ct);
         var conditions = string.Join(" OR ", cles.Select(_ => "(a.RDOSS = ? AND a.CCDCLE = ?)"));
         object?[] valeurs = [societe, .. cles.SelectMany(c => new object?[] { c.Numero, c.Cle }), .. representant is null ? [] : new object?[] { representant }];
         await using var rd = await Lire(cnx, $"""

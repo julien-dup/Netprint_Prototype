@@ -13,7 +13,8 @@
 
 <div class="voile" @onclick="Fermer">
     <div class="fenetre fenetre-envoi" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
-        <div class="titre-fenetre">✉ @(PreBls is null ? $"Envoi du BL {Numero}" : PreBls.Count == 1 ? $"Envoi du pré-BL {PreBls[0]}" : $"Envoi de {PreBls.Count} pré-BL") · @Client</div>
+        <div class="titre-fenetre">✉ @(PreBls is not null ? (PreBls.Count == 1 ? $"Envoi du pré-BL {PreBls[0]}" : $"Envoi de {PreBls.Count} pré-BL")
+                                        : Bls is { Count: > 1 } ? $"Envoi de {Bls.Count} BL" : $"Envoi du BL {NumeroBl}") · @Client</div>
         <div class="corps-fenetre">
             @if (options is null)
             {
@@ -45,8 +46,8 @@
                         <span>À : <b>@Destinataires[0]</b>@if (Destinataires.Count > 1) {<span> · copie : @string.Join(", ", Destinataires.Skip(1))</span>}</span>
                     }
                     « Préparer » ouvre le message dans Outlook, à relire et envoyer ; « Envoyer » le fait partir tout de suite par le
-                    serveur de la société@(options.Expediteur != "" ? $" (expéditeur {options.Expediteur})" : "")@(PreBls is null ? " et marque le BL édité" : "").
-                    @if (PreBls is { Count: > 1 }) {<span> Un seul message, avec les @PreBls.Count bons de livraison en pièces jointes.</span>}
+                    serveur de la société@(options.Expediteur != "" ? $" (expéditeur {options.Expediteur})" : "")@(PreBls is not null ? "" : Bls is { Count: > 1 } ? " et marque les BL édités" : " et marque le BL édité").
+                    @if ((PreBls ?? Bls) is { Count: > 1 } groupe) {<span> Un seul message, avec les @groupe.Count bons de livraison en pièces jointes.</span>}
                 </p>
                 @if (options.Redirection is { } test)
                 {
@@ -62,6 +63,7 @@
                                 <tr>
                                     <td>@h.Date.ToString("dd/MM/yyyy HH:mm")</td>
                                     @if (PreBls is not null) {<td>pré-BL @h.Document</td>}
+                                    else if (Bls is { Count: > 1 }) {<td>BL @h.Document</td>}
                                     <td>@h.Profil</td>
                                     <td>@Canal(h.Canal)</td>
                                     <td class="@(h.Statut == StatutsEnvoi.Echec ? "message-erreur" : "")" title="@h.Erreur">@Statut(h.Statut)</td>
@@ -73,7 +75,7 @@
                                     <td>
                                         @if (h.AvecPdf && PreBls is null)
                                         {
-                                            <a href="@($"api/logistique/bl/{Numero}/envois/{h.Id}/pdf")" target="_blank" rel="noopener" title="PDF tel qu'il a été envoyé">📄</a>
+                                            <a href="@($"api/logistique/bl/{(h.Document != 0 ? h.Document : NumeroBl)}/envois/{h.Id}/pdf")" target="_blank" rel="noopener" title="PDF tel qu'il a été envoyé">📄</a>
                                         }
                                     </td>
                                 </tr>
@@ -100,6 +102,11 @@
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public IReadOnlyList<int>? PreBls { get; set; }
+    // Remarque de David (13/11) : envoi groupé de BL d'un même client (EnvoideBL) ; sinon le BL Numero
+    [Parameter] public IReadOnlyList<int>? Bls { get; set; }
+
+    private IReadOnlyList<int> NumerosBl => Bls is { Count: > 0 } ? Bls : [Numero];
+    private int NumeroBl => NumerosBl[0];
     [Parameter] public string Client { get; set; } = "";
     [Parameter] public EventCallback OnFermer { get; set; }
 
@@ -112,7 +119,7 @@
     {
         try
         {
-            options = PreBls is null ? await Envoi.OptionsAsync(Numero) : await EnvoiPreBl.OptionsAsync(PreBls);
+            options = PreBls is null ? await Envoi.OptionsAsync(NumerosBl) : await EnvoiPreBl.OptionsAsync(PreBls);
             coches.UnionWith(options.Contacts.Where(c => c.Propose).Select(c => c.Email));
         }
         catch (Exception ex)
@@ -129,15 +136,18 @@
     private async Task EnvoyerAsync()
     {
         var d = Destinataires;
-        var quoi = PreBls is null ? $"le BL {Numero}" : PreBls.Count == 1 ? $"le pré-BL {PreBls[0]}" : $"les {PreBls.Count} pré-BL";
+        var quoi = PreBls is not null ? (PreBls.Count == 1 ? $"le pré-BL {PreBls[0]}" : $"les {PreBls.Count} pré-BL")
+            : NumerosBl.Count == 1 ? $"le BL {NumeroBl}" : $"les {NumerosBl.Count} BL";
+        var pluriel = (PreBls ?? NumerosBl).Count > 1;
         var question = $"Envoyer {quoi} à {d[0]}" + (d.Count > 1 ? $" (copie : {string.Join(", ", d.Skip(1))})" : "") + " ?";
+        if (enCours) return;   // garde contre le double clic
         enCours = true;   // dès la question : un double clic n'ouvre pas deux confirmations
         try
         {
             if (!await Dialogues.ConfirmerAsync(question, "Envoi par e-mail", "Envoyer")) return;
-            if (PreBls is null) await Envoi.EnvoyerAsync(Numero, d.Take(1).ToList(), d.Skip(1).ToList());
+            if (PreBls is null) await Envoi.EnvoyerAsync(NumerosBl, d.Take(1).ToList(), d.Skip(1).ToList());
             else await EnvoiPreBl.EnvoyerAsync(PreBls, d.Take(1).ToList(), d.Skip(1).ToList());
-            Notifications.Succes(options?.Redirection is { } test ? $"Message de test envoyé à {test}." : $"{char.ToUpper(quoi[0])}{quoi[1..]} envoyé{(PreBls is { Count: > 1 } ? "s" : "")} à {d[0]}.");
+            Notifications.Succes(options?.Redirection is { } test ? $"Message de test envoyé à {test}." : $"{char.ToUpper(quoi[0])}{quoi[1..]} envoyé{(pluriel ? "s" : "")} à {d[0]}.");
             await OnFermer.InvokeAsync();
         }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
@@ -148,11 +158,12 @@
     // Brouillon produit ici (erreurs affichées dans l'application), puis téléchargé : le navigateur l'ouvre dans Outlook
     private async Task PreparerAsync()
     {
+        if (enCours) return;   // garde contre le double clic
         enCours = true;
         try
         {
             var d = Destinataires;
-            var eml = PreBls is null ? await Envoi.PreparerMessageAsync(Numero, d.Take(1).ToList(), d.Skip(1).ToList())
+            var eml = PreBls is null ? await Envoi.PreparerMessageAsync(NumerosBl, d.Take(1).ToList(), d.Skip(1).ToList())
                 : await EnvoiPreBl.PreparerMessageAsync(PreBls, d.Take(1).ToList(), d.Skip(1).ToList());
             await JS.TelechargerAsync(eml.Nom, NetPrint.Socle.Documents.MessageBrouillon.TypeEml, eml.Contenu);
             Notifications.Succes("Message préparé : ouvrez-le dans Outlook pour le relire et l'envoyer.");
