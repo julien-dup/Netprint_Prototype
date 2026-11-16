@@ -95,7 +95,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
         var libelles = page.FindAll("label.champ-saisie span").Select(x => Espaces(x.TextContent.Trim())).ToList();
         Assert.Equal(affichees, libelles.Contains("Pages"));
         Assert.Equal(affichees, libelles.Contains("Type de pli"));
-        Assert.Equal(affichees, libelles.Contains("Fini : 3e côté"));
+        // Revue d'ergonomie du 16/11 : format fini sur une ligne, le 3e côté en troisième zone
+        Assert.Equal(affichees, page.FindAll("input[aria-label='Fini : 3e côté']").Count == 1);
         Assert.Equal(affichees, libelles.Contains("Éléments identiques"));
     }
 
