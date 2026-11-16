@@ -11,10 +11,10 @@
 @inject Notifications Notifications
 @inject Dialogues Dialogues
 
-<PageTitle>ARC du dossier @Numero/@Cle</PageTitle>
+@if (!Integre) { <PageTitle>ARC du dossier @Numero/@Cle</PageTitle> }
 
-<fieldset class="barre-outils">
-    <button @onclick="Retour">← Retour au dossier</button>
+<fieldset class="barre-outils @(Integre ? "barre-chapitre" : "")">
+    @if (!Integre) { <button @onclick="Retour">← Retour au dossier</button> }
     @if (lu is { CommandeSimple: true })
     {
         @if (lu.Modifiable)
@@ -48,7 +48,7 @@
     }
 </fieldset>
 
-<div class="contenu contenu-detail texte-libre-dossier arc-dossier">
+<div class="@(Integre ? "contenu-chapitre" : "contenu contenu-detail") texte-libre-dossier arc-dossier">
     @if (chargement)
     {
         <p class="chargement">Lecture…</p>
@@ -165,6 +165,13 @@
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
+    // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
+    [Parameter] public bool Integre { get; set; }
+    public bool AModifications => lu is { Modifiable: true } && Modifie;
+    // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
+    [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
+    protected override void OnAfterRender(bool premierAffichage) => Suivi?.Signaler(AModifications);
+
 
     private const int Largeur = 74;
     private const int Maximum = ArcDossierTexte.MaximumLignes;
@@ -341,7 +348,7 @@
     // Retour au dossier : confirmation s'il reste des modifications non enregistrées
     private async Task Retour()
     {
-        if (lu is { Modifiable: true } && Modifie
+        if (AModifications
             && !await Dialogues.ConfirmerAsync("Vos modifications de l'ARC ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
             return;
         Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));

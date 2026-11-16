@@ -9,11 +9,11 @@
 @inject Notifications Notifications
 @inject Dialogues Dialogues
 
-<PageTitle>Articles à fabriquer du dossier @Numero/@Cle</PageTitle>
+@if (!Integre) { <PageTitle>Articles à fabriquer du dossier @Numero/@Cle</PageTitle> }
 
-<fieldset class="barre-outils" disabled="@occupe">
-    <button @onclick="Retour">← Retour au dossier</button>
-    @if (peutEditer)
+<fieldset class="barre-outils @(Integre ? "barre-chapitre" : "")" disabled="@occupe">
+    @if (!Integre) { <button @onclick="Retour">← Retour au dossier</button> }
+    @if (peutEditer && !Integre)
     {
         <a class="bouton" href="@UrlsProduction.EditionArticlesAFabriquer(Numero, Cle)" target="_blank" rel="noopener" title="Édition des articles à fabriquer enregistrés (DOS514)">🖨 Éditer</a>
     }
@@ -31,7 +31,7 @@
     }
 </fieldset>
 
-<div class="contenu contenu-detail">
+<div class="@(Integre ? "contenu-chapitre" : "contenu contenu-detail")">
     @if (chargement)
     {
         <p class="chargement">Lecture…</p>
@@ -42,7 +42,10 @@
     }
     else
     {
-        <h2>Articles à fabriquer de l'OF @Numero/@Cle <span class="discret">@lu.Designation · @lu.QuantiteDossier.ToString("N0") ex.</span></h2>
+        @if (!Integre)
+        {
+            <h2>Articles à fabriquer de l'OF @Numero/@Cle <span class="discret">@lu.Designation · @lu.QuantiteDossier.ToString("N0") ex.</span></h2>
+        }
         <p class="compteur">
             @lignes.Count ligne(s)
             @if (lu.Solde) { <span> · Dossier soldé : lecture seule</span> }
@@ -138,6 +141,13 @@
 
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
+    // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
+    [Parameter] public bool Integre { get; set; }
+    public bool AModifications => lu is { Modifiable: true } && ArticlesAFabriquerService.Empreinte(lignes.Select(ArticlesAFabriquerService.Normaliser)) != lu.Empreinte;
+    // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
+    [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
+    protected override void OnAfterRender(bool premierAffichage) => Suivi?.Signaler(AModifications);
+
 
     private ArticlesAFabriquerLus? lu;
     private List<LigneArticle> lignes = [];
@@ -220,7 +230,7 @@
 
     private async Task Retour()
     {
-        if (lu is { Modifiable: true } && ArticlesAFabriquerService.Empreinte(lignes.Select(ArticlesAFabriquerService.Normaliser)) != lu.Empreinte
+        if (AModifications
             && !await Dialogues.ConfirmerAsync("Vos modifications ne sont pas enregistrées : les abandonner ?", "Retour au dossier", "Abandonner"))
             return;
         Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));

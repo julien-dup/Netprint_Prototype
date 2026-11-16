@@ -193,7 +193,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
 
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
         await ouverture.Received(1).OuvrirAsync(96334, "A", new DevisSource(5120, 2, 3), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
         Assert.Contains(Notifications.Liste, n => n.Genre == "succes" && n.Message.StartsWith("OF 96334/A ouvert.", StringComparison.Ordinal));
     }
@@ -242,7 +242,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
         Changer(ecran.Find(".fenetre-ouverture-of input[title='Date de mise à disposition']"), "2026-12-18");
         Soumettre(ecran.Find("form.fenetre-ouverture-of"));
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
         await ouverture.Received(1).OuvrirAsync(96334, "A", new DevisSource(5120, 2, 3), new DateOnly(2026, 12, 18), Arg.Any<CancellationToken>());
     }
 
@@ -258,7 +258,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
         Changer(Zone(ecran, "Clé du dossier précédent"), "B");
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
         await ouverture.Received(1).OuvrirAsync(96334, "A", new DossierPrecedentSource(90000, "B"), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
@@ -271,7 +271,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
 
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
         await ouverture.Received(1).OuvrirAsync(96334, "A", new ModeleSource(812), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
@@ -286,7 +286,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
         Assert.Equal("812", Zone(ecran, "N° de fiche produit").GetAttribute("value"));
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
         await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812, new DevisSource(5120, 0, 1)), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 
@@ -300,7 +300,7 @@ public sealed class EcranOfsAOuvrirTests : ContexteEcran
         Changer(Source(ecran), "Fiche");
         await Ouvrir(ecran);
 
-        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A/entete", Adresse));
+        ecran.WaitForAssertion(() => Assert.Equal("production/dossiers/96334/A?chapitre=DOS500", Adresse));
         await ouverture.Received(1).OuvrirAsync(96334, "A", new FicheProduitSource(812), new DateOnly(2026, 12, 1), Arg.Any<CancellationToken>());
     }
 

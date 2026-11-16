@@ -9,11 +9,11 @@
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
-<PageTitle>En-tête du dossier @Numero · NetPrint</PageTitle>
-<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+@if (!Integre) { <PageTitle>En-tête du dossier @Numero · NetPrint</PageTitle> }
+@if (!Integre) { <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent> }
 
-<fieldset class="barre-outils">
-    <button @onclick="Retour">← Retour au dossier</button>
+<fieldset class="barre-outils @(Integre ? "barre-chapitre" : "")">
+    @if (!Integre) { <button @onclick="Retour">← Retour au dossier</button> }
     @if (entete is { Type: TypeDossier.CommandeSimple })
     {
         <span class="separateur-vertical"></span>
@@ -26,7 +26,7 @@
     }
 </fieldset>
 
-<div class="contenu contenu-detail saisie-dossier">
+<div class="@(Integre ? "contenu-chapitre" : "contenu contenu-detail") saisie-dossier">
     @if (chargement)
     {
         <p class="compteur"><span class="chargement">Chargement…</span></p>
@@ -38,11 +38,15 @@
     else
     {
         var e = entete;
-        <section class="entete-dossier">
+        @* Dans la fiche, le n°, le client et la désignation sont déjà en haut : seules les zones protégées restent rappelées *@
+        <section class="@(Integre ? "rappel-entete" : "entete-dossier")">
             <div class="titre-panneau">
-                <span class="sur-titre">@AffichageDossiers.LibelleType(e.Type)</span>
-                <span class="code-titre">@($"{e.Numero:00000}/{e.Cle}")</span>
-                <span class="secondaire">@e.CompteGeneral @e.CompteClient @e.NomClient</span>
+                @if (!Integre)
+                {
+                    <span class="sur-titre">@AffichageDossiers.LibelleType(e.Type)</span>
+                    <span class="code-titre">@($"{e.Numero:00000}/{e.Cle}")</span>
+                    <span class="secondaire">@e.CompteGeneral @e.CompteClient @e.NomClient</span>
+                }
                 @if (e.Enseigne != "") { <span class="badge badge-simple">Enseigne @e.Enseigne</span> }
                 <span class="secondaire">catégorie @e.Categorie @e.SousCategorie · dossier du @Date(e.DateDossier)@(e.Modele > 0 ? $" · modèle {e.Modele}" : "")</span>
             </div>
@@ -304,6 +308,17 @@
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
+    // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
+    [Parameter] public bool Integre { get; set; }
+    public bool AModifications => entete is not null && contexte is { Modifier: true } && !entete.Solde && Instantane(entete) != instantane;
+    private string instantane = "";
+    private static string Instantane(object? saisie) => System.Text.Json.JsonSerializer.Serialize(saisie);
+    // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
+    [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
+    protected override void OnAfterRender(bool premierAffichage) => Suivi?.Signaler(AModifications);
+
+    // Dans la fiche : prévenue après l'enregistrement (résumé du dossier relu)
+    [Parameter] public EventCallback OnEnregistre { get; set; }
 
     private EnteteDossierSaisie? entete;
     private ContexteSaisieDossier? contexte;
@@ -317,6 +332,7 @@
         {
             contexte = await Saisie.LireContexteAsync();
             entete = await Saisie.LireAsync(Numero, Cle);
+            instantane = Instantane(entete);
         }
         catch (Exception ex)
         {
@@ -339,7 +355,10 @@
             var infos = await Saisie.ModifierAsync(entete);
             Notifications.Succes($"En-tête du dossier {entete.Numero:00000}/{entete.Cle} enregistré.");
             foreach (var i in infos) Notifications.Info(i);
-            Retour();
+            if (!Integre) { Retour(); return; }
+            entete = await Saisie.LireAsync(Numero, Cle);
+            instantane = Instantane(entete);
+            await OnEnregistre.InvokeAsync();
         }
         catch (SaisieDossierInvalideException ex) { erreurs = ex.Erreurs; }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "En-tête du dossier"); }
