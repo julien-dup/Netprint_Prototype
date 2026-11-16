@@ -95,27 +95,31 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
         var libelles = page.FindAll("label.champ-saisie span").Select(x => Espaces(x.TextContent.Trim())).ToList();
         Assert.Equal(affichees, libelles.Contains("Pages"));
         Assert.Equal(affichees, libelles.Contains("Type de pli"));
-        Assert.Equal(affichees, libelles.Contains("Fini : 3e côté"));
+        // Revue d'ergonomie du 16/11 : format fini sur une ligne, le 3e côté en troisième zone
+        Assert.Equal(affichees, page.FindAll("input[aria-label='Fini : 3e côté']").Count == 1);
         Assert.Equal(affichees, libelles.Contains("Éléments identiques"));
     }
 
-    // Recette du 13/11 : interlocuteur choisi dans les contacts du client
+    // Recette du 13/11 : interlocuteur choisi dans les contacts du client ; revue du 16/11 : par la même fenêtre de choix (⋯ / F4)
+    // que l'en-tête d'un dossier
     [Fact]
-    public void Entete_interlocuteur_choisi_dans_les_contacts()
+    public async Task Entete_interlocuteur_choisi_dans_les_contacts()
     {
         saisie.Ouvrir = (c, m, _) => session = EcranSaisieDevisTests.Session(c, m, elements: 2,
             contacts: [new ContactClient(1, "Mme DURAND", false), new ContactClient(2, "M. MARTIN", true)]);
         var page = Page();
+        var fenetres = Services.GetRequiredService<NetPrint.Web.Commun.FenetresChoix>();
 
-        Clic(Champ(page, "Interlocuteur").QuerySelector("button")!);
-        var options = page.FindAll(".liste-contacts button");
-        Assert.Equal(2, options.Count);
-        Assert.Contains("★", options[1].TextContent);
-        Clic(options[1]);
+        var bouton = Champ(page, "Interlocuteur").QuerySelector("button.bouton-liste")!;
+        Assert.Equal("⋯", bouton.TextContent.Trim());
+        Clic(bouton);
+        page.WaitForAssertion(() => Assert.Equal(NetPrint.Noyau.ListesDeChoix.ListeChoix.Contact, fenetres.Courante?.Liste));
+        await page.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(
+            new NetPrint.Noyau.ListesDeChoix.LigneChoix(["M. MARTIN"], ["M. MARTIN", "", ""])));
 
-        Assert.Equal("M. MARTIN", session!.Devis.ContactNom);
-        Assert.Empty(page.FindAll(".liste-contacts"));
+        page.WaitForAssertion(() => Assert.Equal("M. MARTIN", session!.Devis.ContactNom));
         Assert.Contains("modifie", Champ(page, "Interlocuteur").ClassName);
+        Assert.DoesNotContain("🔍", page.Markup);
     }
 
     // Recette du 13/11 : n° d'étude choisi dans les études du client (filtre par mots de la désignation)
@@ -240,8 +244,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
             : new(h.Quantite, null, "9 hypothèses au plus");
         var page = Page();
 
-        Changer(page.FindAll("label.champ-saisie").First(l => l.TextContent.Trim().StartsWith("Quantité 1")).QuerySelector("input")!, "5000");
-        Changer(page.FindAll("label.champ-saisie").First(l => l.TextContent.Trim().StartsWith("Quantité 2")).QuerySelector("input")!, "10000");
+        Changer(page.Find(".grille-hypotheses input[aria-label='Quantité 1']"), "5000");
+        Changer(page.Find(".grille-hypotheses input[aria-label='Quantité 2']"), "10000");
         Clic(page.Find("fieldset.barre-outils button.bouton-principal"));
 
         page.WaitForAssertion(() => Assert.Contains("Puis 2 hypothèse(s) automatique(s) : quantités 5 000, 10 000.", Espaces(Dialogues.Courante?.Message)));

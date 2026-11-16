@@ -230,26 +230,23 @@
                     @Champ("Plaques différentes", e.PlaquesDifferentes, oe.PlaquesDifferentes, v => e.PlaquesDifferentes = (int)v)
                     @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v)
                 </fieldset>
-                <fieldset>
+                <fieldset class="large">
                     <legend>@LegendeFormats</legend>
                     @if (e.formatFini is not null)
                     {
-                        @Champ($"{LibelleFini} : largeur", e.formatFini.Largeur, oe.LargeurFini, v => e.formatFini.Largeur = v)
-                        @Champ($"{LibelleFini} : hauteur", e.formatFini.Hauteur, oe.HauteurFini, v => e.formatFini.Hauteur = v)
-                        @if (tpe?.Affiche3emeCote == true)
-                        {
-                            @Champ($"{LibelleFini} : 3e côté", e.formatFini.Cote3, oe.Cote3Fini, v => e.formatFini.Cote3 = v)
-                        }
+                        @ChampFormat(LibelleFini, [e.formatFini.Largeur, e.formatFini.Hauteur, .. tpe?.Affiche3emeCote == true ? [e.formatFini.Cote3] : Array.Empty<decimal>()],
+                            [oe.LargeurFini, oe.HauteurFini, oe.Cote3Fini], [v => e.formatFini.Largeur = v, v => e.formatFini.Hauteur = v, v => e.formatFini.Cote3 = v],
+                            () => s.ElementChange())
                     }
                     @if (e.formatTirage is not null)
                     {
-                        @Champ("Tirage : largeur", e.formatTirage.Largeur, oe.LargeurTirage, v => e.formatTirage.Largeur = v, "0 = format de tirage calculé par l'imposition")
-                        @Champ("Tirage : hauteur", e.formatTirage.Hauteur, oe.HauteurTirage, v => e.formatTirage.Hauteur = v)
+                        @ChampFormat("Tirage", [e.formatTirage.Largeur, e.formatTirage.Hauteur], [oe.LargeurTirage, oe.HauteurTirage],
+                            [v => e.formatTirage.Largeur = v, v => e.formatTirage.Hauteur = v], () => s.ElementChange(), "0 × 0 = format de tirage calculé par l'imposition")
                     }
                     @if (e.formatOuvert is not null)
                     {
-                        @Champ("Ouvert : largeur", e.formatOuvert.Largeur, oe.Imposition.LargeurOuvert, v => e.formatOuvert.Largeur = v, "Format ouvert (produit plat) ; format fini sinon")
-                        @Champ("Ouvert : hauteur", e.formatOuvert.Hauteur, oe.Imposition.HauteurOuvert, v => e.formatOuvert.Hauteur = v)
+                        @ChampFormat("Ouvert", [e.formatOuvert.Largeur, e.formatOuvert.Hauteur], [oe.Imposition.LargeurOuvert, oe.Imposition.HauteurOuvert],
+                            [v => e.formatOuvert.Largeur = v, v => e.formatOuvert.Hauteur = v], () => s.ElementChange(), "Format ouvert (produit plat) ; format fini sinon")
                     }
                     @if (s.FormatOuvertCalcule(e) is { } ouvertParPli)
                     {
@@ -460,26 +457,14 @@
                     <label class="champ-saisie avec-recherche @(en.Etude != oen.Etude ? "modifie" : "")" title="@TitreEtude">
                         <span>N° d'étude</span>
                         <input type="number" min="0" step="1" value="@en.Etude" @key="cleEtude" @onchange="ev => ChangerEtudeAsync(Entier(ev.Value))" />
-                        <button type="button" class="bouton-icone" title="Rechercher une étude du client" @onclick="() => fenetreEtudes = true">🔍</button>
+                        <button type="button" class="bouton-liste" title="Rechercher une étude du client (F4)" @onclick="() => fenetreEtudes = true">⋯</button>
                     </label>
                 </fieldset>
                 <fieldset class="large">
                     <legend>Client</legend>
+                    @* Revue du 16/11 : recherche de l'interlocuteur par la même fenêtre que l'en-tête d'un dossier (contacts du client, F4) *@
                     @TexteEntete("Interlocuteur", en.Contact, oen.Contact, 39, v => s.Devis.ContactNom = v, "contacts-client",
-                        s.Contacts.Count == 0 ? null : () => listeContacts = !listeContacts)
-                    @if (listeContacts && s.Contacts.Count > 0)
-                    {
-                        @* Recette du 13/11 : recherche dans les contacts du client *@
-                        <div class="liste-contacts" role="listbox" aria-label="Contacts du client">
-                            @foreach (var contact in s.Contacts)
-                            {
-                                var ct = contact;
-                                <button type="button" role="option" @onclick="() => ChoisirContact(ct.Nom)">
-                                    @ct.Nom @(ct.OffreParDefaut ? " ★ envoi d'offre par défaut" : "")
-                                </button>
-                            }
-                        </div>
-                    }
+                        s.CompteClientDevis.Client > 0 ? RechercheContact : null)
                     @ChoixEntete("Adresse d'offre de prix", en.AdresseOffre.ToString(), oen.AdresseOffre.ToString(), AdressesOffre, AffecterAdresseOffre)
                     @if (s.TypeCoutCible != "T")
                     {
@@ -503,26 +488,22 @@
                     </dl>
                     <p class="aide">Choisis à la création du devis, non modifiables ensuite.</p>
                 </fieldset>
-                <fieldset>
-                    <legend>@Libelle(tp?.libelleFormatFini, "Format fini")</legend>
-                    @NombreEntete("Largeur", en.LargeurFini, oen.LargeurFini, v => s.Devis.formatFini.Largeur = v)
-                    @NombreEntete("Hauteur", en.HauteurFini, oen.HauteurFini, v => s.Devis.formatFini.Hauteur = v)
-                    @if (tp?.Affiche3emeCote == true)
-                    {
-                        @NombreEntete("3e côté", en.Cote3, oen.Cote3, v => s.Devis.formatFini.Cote3 = v)
-                    }
+                <fieldset class="large">
+                    @* Revue du 16/11 : libellé du format fini repris du type de produit (AA0002.TPLBFF), format sur une ligne ; formats et
+                       composition dans le même cadre *@
+                    <legend>Format et composition</legend>
+                    @ChampFormat(Libelle(tp?.libelleFormatFini, "Format fini"),
+                        [en.LargeurFini, en.HauteurFini, .. tp?.Affiche3emeCote == true ? [en.Cote3] : Array.Empty<decimal>()], [oen.LargeurFini, oen.HauteurFini, oen.Cote3],
+                        [v => s.Devis.formatFini.Largeur = v, v => s.Devis.formatFini.Hauteur = v, v => s.Devis.formatFini.Cote3 = v], () => s.EnteteChange())
                     @if (tp?.AfficheCodeHauteur == true)
                     {
                         @ChoixEntete("Hauteur exprimée en", en.CodeHauteur, oen.CodeHauteur, CodesHauteur, v => s.Devis.CodeHauteur = v)
                     }
                     @if (tp?.AfficheFormatOuvert == true)
                     {
-                        @NombreEntete("Format ouvert : largeur", en.LargeurOuvert, oen.LargeurOuvert, v => s.Devis.formatOuvert.Largeur = v)
-                        @NombreEntete("Format ouvert : hauteur", en.HauteurOuvert, oen.HauteurOuvert, v => s.Devis.formatOuvert.Hauteur = v)
+                        @ChampFormat("Format ouvert", [en.LargeurOuvert, en.HauteurOuvert], [oen.LargeurOuvert, oen.HauteurOuvert],
+                            [v => s.Devis.formatOuvert.Largeur = v, v => s.Devis.formatOuvert.Hauteur = v], () => s.EnteteChange())
                     }
-                </fieldset>
-                <fieldset>
-                    <legend>Composition et fabrication</legend>
                     @if (tp?.AfficheNombreCahier == true)
                     {
                         @NombreEntete(Libelle(tp.libelleElements, "Nombre de cahiers"), en.Cahiers, oen.Cahiers, v => s.Devis.NombreCahiers = (int)v)
@@ -572,23 +553,41 @@
                 </ul>
             }
             <div class="grille-saisie">
-                <fieldset>
+                <fieldset class="large hypotheses-auto">
                     <legend>Hypothèses automatiques</legend>
                     <p class="aide">Créées après l'enregistrement, à partir de l'hypothèse enregistrée : une par quantité (n° = dernière hypothèse + 1, 9 au plus), PV remis à ressaisir.</p>
-                    @for (var ih = 0; ih < RecapDevis.NombreHypothesesAuto; ih++)
-                    {
-                        var rangHypothese = ih;
-                        <label class="champ-saisie @(s.QuantitesHypotheses[rangHypothese] > 0 ? "modifie" : "")">
-                            <span>Quantité @(rangHypothese + 1)</span>
-                            <input type="number" min="0" step="1" value="@ValeurHypothese(s.QuantitesHypotheses[rangHypothese])"
-                                   @onchange="ev => SaisirHypothese(s.QuantitesHypotheses, rangHypothese, ev.Value)" />
-                        </label>
-                        <label class="champ-saisie" title="% de gâche variable de l'en-tête pour cette quantité, si différent (et si le devis en a une)">
-                            <span>% de gâche @(rangHypothese + 1)</span>
-                            <input type="number" min="0" max="999" step="1" value="@ValeurHypothese(s.GachesHypotheses[rangHypothese])"
-                                   @onchange="ev => SaisirHypothese(s.GachesHypotheses, rangHypothese, ev.Value)" />
-                        </label>
-                    }
+                    @* Revue du 16/11 : tableau horizontal (une colonne par hypothèse) au lieu de 18 zones les unes sous les autres *@
+                    <div class="defilement-horizontal">
+                        <table class="grille-hypotheses">
+                            <thead>
+                                <tr><th></th>@for (var ih = 0; ih < RecapDevis.NombreHypothesesAuto; ih++) { <th>@(ih + 1)</th> }</tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <th scope="row">Quantité</th>
+                                    @for (var ih = 0; ih < RecapDevis.NombreHypothesesAuto; ih++)
+                                    {
+                                        var rangHypothese = ih;
+                                        <td class="@(s.QuantitesHypotheses[rangHypothese] > 0 ? "modifie" : "")">
+                                            <input type="number" min="0" step="1" aria-label="Quantité @(rangHypothese + 1)" value="@ValeurHypothese(s.QuantitesHypotheses[rangHypothese])"
+                                                   @onchange="ev => SaisirHypothese(s.QuantitesHypotheses, rangHypothese, ev.Value)" />
+                                        </td>
+                                    }
+                                </tr>
+                                <tr title="% de gâche variable de l'en-tête pour cette quantité, si différent (et si le devis en a une)">
+                                    <th scope="row">% de gâche</th>
+                                    @for (var ih = 0; ih < RecapDevis.NombreHypothesesAuto; ih++)
+                                    {
+                                        var rangHypothese = ih;
+                                        <td>
+                                            <input type="number" min="0" max="999" step="1" aria-label="% de gâche @(rangHypothese + 1)" value="@ValeurHypothese(s.GachesHypotheses[rangHypothese])"
+                                                   @onchange="ev => SaisirHypothese(s.GachesHypotheses, rangHypothese, ev.Value)" />
+                                        </td>
+                                    }
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                     <label class="interrupteur" title="Cadences des lignes d'impression recalculées pour chaque quantité (gâche fixe gardée) ; sinon cadences de l'hypothèse enregistrée">
                         <input type="checkbox" checked="@s.RecalculCadencesHypotheses" @onchange="ev => s.RecalculCadencesHypotheses = ev.Value is true" /> Avec recalcul des cadences
                     </label>
@@ -1062,7 +1061,6 @@
             cahier = null;
             erreurCahier = null;
             ateliers = null;
-            listeContacts = false;
             fenetreEtudes = false;
             saisieFabrication = false;
             s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande);
@@ -1534,27 +1532,28 @@
     }
 
     private RenderFragment TexteEntete(string libelle, string valeur, string origine, int max, Action<string> affecter, string? liste = null,
-        Action? rechercher = null) => __builder =>
+        RenderFragment? rechercher = null) => __builder =>
     {
         var modifie = valeur != origine;
         <label class="champ-saisie champ-texte @(rechercher is null ? "" : "avec-recherche") @(modifie ? "modifie" : "")" style="--longueur: @max" title="@TitreTexte(modifie, origine, libelle)">
             <span>@libelle</span>
             <input maxlength="@max" list="@liste" value="@valeur" @onchange="ev => SaisirTexte(affecter, ev.Value)" />
-            @if (rechercher is not null)
-            {
-                <button type="button" class="bouton-icone" title="Choisir dans les contacts du client" @onclick="rechercher">🔍</button>
-            }
+            @rechercher
         </label>
     };
 
     // Recette du 13/11 : recherches de l'en-tête (contacts du client, études)
-    private bool listeContacts;
     private bool fenetreEtudes;
+
+    private RenderFragment RechercheContact => __builder =>
+    {
+        <BoutonRecherche Liste="ListeChoix.Contact" Parent="@($"{s!.CompteClientDevis.General} {s.CompteClientDevis.Client}")" Titre="Contacts du client"
+                         OnChoix="l => ChoisirContact(l.Code)" />
+    };
 
     private void ChoisirContact(string nom)
     {
         s!.Devis.ContactNom = nom.Length > 39 ? nom[..39] : nom;
-        listeContacts = false;
         s.EnteteChange();
     }
 
@@ -1564,6 +1563,28 @@
     {
         affecter((valeur as string ?? string.Empty).Trim());
         s!.EnteteChange();
+    }
+
+    // Revue d'ergonomie du 16/11 (David) : un format se lit et se saisit sur une ligne, largeur × hauteur (× 3e côté) ;
+    // valeurs : 2 ou 3 zones (le 3e côté seulement si le type de produit l'affiche), comparées une à une à l'origine
+    private RenderFragment ChampFormat(string libelle, decimal[] valeurs, decimal[] origines, Action<decimal>[] affecter, Action changement,
+        string? aide = null) => __builder =>
+    {
+        var modifie = Enumerable.Range(0, valeurs.Length).Any(i => valeurs[i] != origines[i]);
+        var titre = modifie ? "Valeur d'origine : " + string.Join(" × ", origines.Take(valeurs.Length).Select(o => o.ToString("0.###"))) : aide;
+        <div class="champ-saisie @(modifie ? "modifie" : "")" title="@titre">
+            <span>@libelle</span>
+            <SaisieFormat T="decimal?" Libelle="@libelle" AvecCote3="@(valeurs.Length > 2)"
+                          Largeur="valeurs[0]" LargeurChanged="v => SaisirFormat(affecter[0], v, changement)"
+                          Hauteur="valeurs[1]" HauteurChanged="v => SaisirFormat(affecter[1], v, changement)"
+                          Cote3="@(valeurs.Length > 2 ? valeurs[2] : null)" Cote3Changed="v => SaisirFormat(affecter[2], v, changement)" />
+        </div>
+    };
+
+    private static void SaisirFormat(Action<decimal> affecter, decimal? valeur, Action changement)
+    {
+        affecter(valeur ?? 0);
+        changement();
     }
 
     private RenderFragment NombreEntete(string libelle, decimal valeur, decimal origine, Action<decimal> affecter, string? aide = null) => __builder =>
