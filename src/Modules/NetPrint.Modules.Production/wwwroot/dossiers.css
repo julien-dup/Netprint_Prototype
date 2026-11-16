@@ -178,3 +178,5 @@ fieldset.barre-outils.barre-chapitre {
 .panneau-chapitre input.num4 { width: 72px; }
 .panneau-chapitre input.num8 { width: 104px; }
 .grille-articles input.code { width: 52px; }
+/* Clé d'un dossier (1 caractère) à côté de son n° (revue du 16/11) */
+input.code-cle { width: 40px; flex: none; text-align: center; text-transform: uppercase; }

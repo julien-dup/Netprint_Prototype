@@ -285,6 +285,19 @@ public sealed class EcransDossiersTests : ContexteEcran
         Assert.True(ecran.FindComponent<PageArticlesAFabriquer>().Instance.Integre);
     }
 
+    // Revue du 16/11 : pas de plan de livraison pour un OF
+    [Theory]
+    [InlineData(TypeDossier.Of, false)]
+    [InlineData(TypeDossier.CommandeSimple, true)]
+    public void Plan_de_livraison_pour_une_commande_simple_seulement(TypeDossier type, bool affiche)
+    {
+        var f = Fiche(type);
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(f with { Chapitres = [.. f.Chapitres, new ChapitreDossier("EXP040", "Plan de livraison")] });
+        var ecran = OuvrirFiche(96334, "A");
+
+        Assert.Equal(affiche, ecran.FindAll("nav.onglets button").Any(b => b.TextContent == "Plan de livraison"));
+    }
+
     [Fact]
     public void Dossier_solde_affiche_le_badge()
     {

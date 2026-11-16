@@ -145,10 +145,20 @@ public sealed class SaisieEnteteDossierTests
     public void Conditions_de_reglement()
     {
         var s = Valide();
+        s.Type = TypeDossier.CommandeSimple;
         (s.Echeance, s.ModeReglement, s.Le, s.Arrete, s.Releve, s.TypeFacturation) = (35, "", 32, -1, "X", "3");
         Assert.Equal(["Echeance", "ModeReglement", "Le", "Arrete", "Releve", "TypeFacturation"], Zones(s));
         s.Echeance = 30;
         Assert.Contains("ModeReglement", Zones(s));
+    }
+
+    // Revue du 16/11 : un OF ne se facture pas, ses conditions de règlement ne sont ni affichées ni contrôlées
+    [Fact]
+    public void Conditions_de_reglement_ignorees_pour_un_OF()
+    {
+        var s = Valide();
+        (s.Echeance, s.ModeReglement, s.Le, s.Arrete, s.Releve, s.TypeFacturation) = (35, "", 32, -1, "X", "3");
+        Assert.Empty(Zones(s));
     }
 
     [Theory]

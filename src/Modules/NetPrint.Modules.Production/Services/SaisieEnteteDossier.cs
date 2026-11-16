@@ -355,14 +355,18 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
         if (s.ExemplaireOuPli is not ("" or "0" or "E" or "P")) Erreur(nameof(s.ExemplaireOuPli), "E (exemplaires) ou P (plis).");
         else if (s.ExemplaireOuPli is "E" or "P" && s.NombreExemplaires is not > 0) Erreur(nameof(s.NombreExemplaires), "Indiquez le nombre.");
 
-        // Conditions (R25)
-        if (s.ModeReglement != "" && !r.ModeReglementExiste) Erreur(nameof(s.ModeReglement), "Mode de règlement inconnu.");
-        if (s.Echeance is { } ech && !Echeances.Contains(ech)) Erreur(nameof(s.Echeance), "Échéance : 0, 20, 30, 45, 60, 90, 120, 150 ou 180 jours.");
-        if (s.Echeance is > 0 && s.ModeReglement == "") Erreur(nameof(s.ModeReglement), "Une échéance demande un mode de règlement.");
-        if (s.Le is < 0 or > 31) Erreur(nameof(s.Le), "Jour entre 0 et 31.");
-        if (s.Arrete is < 0 or > 31) Erreur(nameof(s.Arrete), "Jour entre 0 et 31.");
-        if (s.Releve != "" && !Releves.Contains(s.Releve, StringComparison.Ordinal)) Erreur(nameof(s.Releve), "Relevé : R, N, H, D, Q ou M.");
-        if (s.TypeFacturation is not ("" or "1" or "2")) Erreur(nameof(s.TypeFacturation), "Facturation totale (1) ou par livraison (2).");
+        // Conditions (R25), fabrication simple seulement : un OF ne se facture pas, ses conditions de règlement et son type de
+        // facturation ne sont ni affichés ni contrôlés (gardés tels quels, David 16/11)
+        if (s.Type != TypeDossier.Of)
+        {
+            if (s.ModeReglement != "" && !r.ModeReglementExiste) Erreur(nameof(s.ModeReglement), "Mode de règlement inconnu.");
+            if (s.Echeance is { } ech && !Echeances.Contains(ech)) Erreur(nameof(s.Echeance), "Échéance : 0, 20, 30, 45, 60, 90, 120, 150 ou 180 jours.");
+            if (s.Echeance is > 0 && s.ModeReglement == "") Erreur(nameof(s.ModeReglement), "Une échéance demande un mode de règlement.");
+            if (s.Le is < 0 or > 31) Erreur(nameof(s.Le), "Jour entre 0 et 31.");
+            if (s.Arrete is < 0 or > 31) Erreur(nameof(s.Arrete), "Jour entre 0 et 31.");
+            if (s.Releve != "" && !Releves.Contains(s.Releve, StringComparison.Ordinal)) Erreur(nameof(s.Releve), "Relevé : R, N, H, D, Q ou M.");
+            if (s.TypeFacturation is not ("" or "1" or "2")) Erreur(nameof(s.TypeFacturation), "Facturation totale (1) ou par livraison (2).");
+        }
 
         // Livraison (R26), fabrication simple seulement : pas de livraison pour un OF (production stockée, David 14/11), ses zones
         // de livraison ne sont ni affichées ni contrôlées (gardées telles quelles)

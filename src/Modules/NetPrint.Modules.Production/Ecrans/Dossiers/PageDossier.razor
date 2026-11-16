@@ -320,10 +320,11 @@
         finally { if (g == generation) chargement = false; }
     }
 
-    // Chapitres de la société (DOS005), puis l'ARC (fabrications simples, ARC100) et les réservations de stock
+    // Chapitres de la société (DOS005, sans le plan de livraison pour un OF), puis l'ARC (fabrications simples, ARC100) et les réservations de stock
     private static List<ChapitreDossier> Chapitres(FicheDossier f)
     {
-        var liste = f.Chapitres.ToList();
+        // Plan de livraison (EXP040) : fabrications simples seulement, pas d'OF (David, 14/11 et 16/11)
+        var liste = f.Chapitres.Where(c => !(f.Entete.Type == TypeDossier.Of && c.Code == "EXP040")).ToList();
         if (f.Entete.Type == TypeDossier.CommandeSimple && !liste.Any(c => c.Code == ChapitresDossier.Arc))
             liste.Add(new ChapitreDossier(ChapitresDossier.Arc, "ARC"));
         liste.Add(new ChapitreDossier(ChapitresDossier.Reservations, "Réservations de stock"));
