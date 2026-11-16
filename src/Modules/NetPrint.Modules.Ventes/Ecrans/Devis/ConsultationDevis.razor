@@ -388,6 +388,8 @@
         <li class="inactif" title="Prochaine étape">📄 Saisie de l'offre</li>
         <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, true)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre (PDF)</a></li>
         <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, false)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre sans logo</a></li>
+        <li class="li-lien"><a href="@AdresseOffreGeneree(menu.Ligne.Cle, false)" target="_blank" rel="noopener" @onclick="() => menu = null" title="Offre générée depuis les modèles, sans l'enregistrer">⚙ Offre générée depuis les modèles (PDF)</a></li>
+        <li class="li-lien"><a href="@AdresseOffreGeneree(menu.Ligne.Cle, true)" target="_blank" rel="noopener" @onclick="() => menu = null" title="Offre générée depuis les modèles, sans l'enregistrer">⚙ Offre générée depuis les modèles (Word)</a></li>
         <li @onclick='() => ComplementDepuisMenu("echec")'>✖ Saisie de l'échec</li>
         <li @onclick='() => ComplementDepuisMenu("documents")'>📎 Documents</li>
         <li @onclick='() => ComplementDepuisMenu("tags")'>🏷 Tags</li>
@@ -645,6 +647,10 @@ else if (complement is not null)
     // Aperçu PDF de l'offre de la version (Offre.exe : imprimer avec ou sans logo), ouvert dans un nouvel onglet
     private static string AdresseOffre(CleDevis c, bool logo) =>
         $"api/ventes/devis/{c.Numero}/{c.Version}/offre?logo={(logo ? "true" : "false")}";
+
+    // Offre générée depuis les modèles (lot O2), sans enregistrement : PDF dans un nouvel onglet, ou .docx téléchargé
+    private static string AdresseOffreGeneree(CleDevis c, bool docx) =>
+        $"api/ventes/devis/{c.Numero}/{c.Version}/offre/generee{(docx ? "?format=docx" : "")}";
 
     // Récapitulatif PDF : produit à la demande par l'application (DEV100P2 repris), ouvert dans un nouvel onglet
     private static string AdresseRecapitulatif(CleDevis c) =>

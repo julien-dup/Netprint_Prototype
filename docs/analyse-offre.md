@@ -166,3 +166,42 @@ Outil `src/NetPrint.ConversionOffres` (Word par COM, README dans le projet). Ré
   conversion à la fois.
 - Paquet ajouté : DocumentFormat.OpenXml 3.3.0.
 - Non repris dans O1 : marges et retrait à gauche d'Offre.ini (propres à chaque poste) : la page est celle du .docx.
+- **Validé par Julien le 13/11** : aperçu du 95875/0 identique à Offre.exe (poste, Word). **Validé sur la VM de recette
+  le 16/11** (LibreOffice), après deux corrections :
+  - LibreOffice est cherché dans `Program Files\LibreOffice\program\soffice.exe` quand `Documents:LibreOffice` est vide ;
+  - le pilote IBM i Access de la VM lève `OverflowException` (OdbcDataReader.GetSqlType, longueur SQLLEN hors des
+    32 bits) sur **toute colonne binaire**, BLOB comme VARBINARY : les fichiers .docx sont lus par morceaux en
+    hexadécimal (`HEX(CAST(SUBSTR(col, pos, 16000) AS VARBINARY(16000)))`, `OffresDb2.LireFichierAsync`).
+  - Les routes d'offre affichent toute erreur en clair, avec le début de la pile (`VentesModule.ErreurOffre`).
+
+## 9. Lot O2 : génération depuis les modèles (16/11, compilé / testé : à faire par Julien)
+
+Décisions de Julien (16/11) : générer + aperçu **sans rien écrire dans OFR200** (l'enregistrement vient avec la saisie,
+O3) ; unité « le tout » : prix total = PV ; coefficients de pli comme Offre.exe (AA0001F en liasse, AA0001 en brochure).
+
+- `GET /api/ventes/devis/{n}/{v}/offre/generee?langue=fr|en&logo=true|false&format=pdf|docx` ; menu de la liste
+  « ⚙ Offre générée depuis les modèles (PDF) » et « … (Word) ». Langue absente : celle du client (AA0003.CDOP10).
+- `Donnees/OffresDb2.Generation.cs` : les requêtes d'Offre.exe, paramétrées (en-tête, client / prospect / adresse,
+  civilité, textes techniques, éléments, couleurs, libellés OFR020F, plis, prix, frais, modèles OFR210 avec repli).
+- `Services/OffreRegles.cs` : valeurs des mots-clés (DecodeEntete, PresentationLiasse / Brochure, DecodePrix, DecodeFrais).
+- `Services/OffreGeneration.cs` : assemblage des 4 chapitres (signets `Chapitre_…`), balises recollées, blocs
+  `<DETAIL>`, `<DETAILPRIX>` (horizontal : une ligne par hypothèse ; vertical : une colonne), `<DETAILFRAIS>`,
+  `<US>…<\US>`, mots-clés. Tests `OffreGenerationTests` (27 cas, sans base ni Word).
+
+Écarts voulus par rapport à Offre.exe :
+
+| Sujet | Offre.exe | Prototype |
+|---|---|---|
+| Devis à plusieurs types de coût | aucune sélection (lignes C et T mélangées, éléments en double en liasse) | un seul type de coût, C d'abord ; hypothèse 1 d'abord pour l'en-tête |
+| Prix total, unité « le tout » (TNUM = 999999999) | divisé par TNUM sauf code `LT` | non divisé (comme `LT`), pour `<$EPXQ>`, `<$EPMU>`, `<$EB1U>` |
+| `<$ELUS>` (libellé du prix à l'unité suivante) | « Le Mille » si TNUM = 999999999 | **gardé** : c'est le libellé du mille en plus, pas de l'unité de vente |
+| Civilité `<$CCIV>` | vide quand le contact du devis est trouvé tel quel (variables non associées) | rendue dans les deux cas |
+| `<$DOUG>` | calculé mais jamais remplacé | remplacé |
+| Couleurs `<$DLCR>` / `<$DLCV>` | décalage d'un élément quand un élément n'a pas de ligne D60003 ; espaces en trop en brochure | une valeur par élément, libellés séparés par un espace |
+| Format ouvert en brochure | lu sur la ligne suivant le groupe | lu sur la première ligne du groupe |
+| Mot-clé de prix hors du bloc | 1re occurrence = 1re hypothèse, les autres = devis | valeur du devis, à défaut de la 1re hypothèse |
+| Valeur sur plusieurs lignes (`<$CHFA>`, `<$ENOR>`) | nouveaux paragraphes | retours à la ligne dans le même paragraphe |
+| Présentation verticale | une ligne sans mot-clé est recopiée | elle est laissée telle quelle |
+
+À contrôler par Julien : comparer sur 3 devis de la société 8 l'offre générée et celle d'Offre.exe (« Réinitialiser »).
+Non couvert : présentation verticale non essayée sur un vrai modèle (les 18 modèles de la société 8 sont en H).

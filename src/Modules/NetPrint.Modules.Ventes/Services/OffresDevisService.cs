@@ -47,6 +47,24 @@ internal sealed class OffresDevisService(
         return new FichierDocument(OffresDocx.NomPdf(devis.MotDirecteur, numero, version), pdf);
     }
 
+    // Lot O2 : offre générée depuis les modèles (OFR210) comme à la création dans Offre.exe, sans écriture dans OFR200
+    public async Task<FichierDocument?> GenererAsync(int numero, int version, string? langue, bool avecLogo, bool enDocx, CancellationToken ct = default)
+    {
+        var (societe, devis) = await DevisAsync(numero, version, ct);
+        if (devis is null) return null;
+        var brute = (langue ?? "").Trim().ToLowerInvariant() switch { "fr" => " ", "en" => "1", _ => (string?)null };
+        var lues = await donnees.LireGenerationAsync(societe, numero, version, brute, ct);
+        if (lues is null) return null;
+
+        var docx = OffreGeneration.Generer(
+            lues.Chapitres.ToDictionary(c => c.Key, c => c.Value.Docx),
+            OffreRegles.Contenu(lues, DateOnly.FromDateTime(DateTime.Today)));
+        var nom = OffresDocx.NomPdf(devis.MotDirecteur, numero, version);
+        if (enDocx) return new FichierDocument(Path.ChangeExtension(nom, ".docx"), docx);
+        var logo = avecLogo ? OffresDocx.Logo(DossierLogos(), societe, devis.Enseigne) : null;
+        return new FichierDocument(nom, await convertisseur.DocxVersPdfAsync(OffresDocx.PourImpression(docx, logo), ct));
+    }
+
     // Devis de la société de la session, restriction représentant comprise (comme la consultation)
     private async Task<(int Societe, OffreDevisBrut? Devis)> DevisAsync(int numero, int version, CancellationToken ct)
     {

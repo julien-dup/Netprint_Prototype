@@ -9,7 +9,7 @@ namespace NetPrint.Modules.Ventes.Donnees;
 // Le devis (D5000F) donne le représentant (restriction), l'enseigne de l'hypothèse 1 (fond de page de l'offre,
 // comme Offre.exe) et le tiers, dont le mot directeur nomme le PDF.
 // =====================================================================
-internal sealed class OffresDb2(IConfiguration config)
+internal sealed partial class OffresDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -43,13 +43,41 @@ internal sealed class OffresDb2(IConfiguration config)
         return offres;
     }
 
+    // Lecture du .docx sans colonne binaire : avec le pilote IBM i Access de la VM de recette, toute colonne BLOB ou
+    // VARBINARY lève OverflowException (OdbcDataReader.GetSqlType : longueur de colonne SQLLEN hors des 32 bits). On lit
+    // donc la longueur, puis des morceaux en hexadécimal (colonne de caractères : 16 000 octets = 32 000 caractères).
+    private const int MorceauDocx = 16000;
+
     public async Task<byte[]?> LireDocxAsync(int societe, int numero, int version, string langue, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
-        await using var cmd = Commande(cnx, $"""
-            SELECT OFFICH FROM {Bib}.OFR200 WHERE RSOC = ? AND RDEV = ? AND RVERS = ? AND OFLANG = ?
-            """, societe, numero, version, langue);
-        return await cmd.ExecuteScalarAsync(ct) as byte[];
+        return await LireFichierAsync(cnx, "OFR200", "OFFICH", "RSOC = ? AND RDEV = ? AND RVERS = ? AND OFLANG = ?", ct,
+            societe, numero, version, langue);
+    }
+
+    // Fichier d'une colonne BLOB, lu par morceaux en hexadécimal (voir MorceauDocx) ; null si la ligne n'existe pas
+    private async Task<byte[]?> LireFichierAsync(OdbcConnection cnx, string table, string colonne, string cle,
+        CancellationToken ct, params object?[] valeurs)
+    {
+        await using var cmdTaille = Commande(cnx, $"SELECT LENGTH({colonne}) FROM {Bib}.{table} WHERE {cle}", valeurs);
+        var brute = await cmdTaille.ExecuteScalarAsync(ct);
+        if (brute is null or DBNull) return null;
+        var taille = Convert.ToInt32(brute);
+        var contenu = new byte[taille];
+        for (var position = 0; position < taille;)
+        {
+            var longueur = Math.Min(MorceauDocx, taille - position);
+            await using var cmd = Commande(cnx, $"""
+                SELECT HEX(CAST(SUBSTR({colonne}, {position + 1}, {longueur}) AS VARBINARY({MorceauDocx})))
+                FROM {Bib}.{table} WHERE {cle}
+                """, valeurs);
+            if (await cmd.ExecuteScalarAsync(ct) is not string hexa || hexa.Trim().Length != longueur * 2)
+                throw new InvalidOperationException($"Lecture du fichier {table}.{colonne} incomplète (position {position}, {longueur} octets attendus).");
+            var morceau = Convert.FromHexString(hexa.Trim());
+            morceau.CopyTo(contenu, position);
+            position += longueur;
+        }
+        return contenu;
     }
 
     private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)

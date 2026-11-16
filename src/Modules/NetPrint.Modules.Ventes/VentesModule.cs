@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
@@ -188,11 +189,32 @@ public static class VentesModule
                         new ContentDispositionHeaderValue("inline") { FileNameStar = pdf.Nom }.ToString();
                     return Results.File(pdf.Contenu, "application/pdf");
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or System.Data.Odbc.OdbcException
-                                              or System.Runtime.InteropServices.COMException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    return Results.Text($"Aperçu de l'offre impossible : {ex.Message}", "text/plain; charset=utf-8",
-                        statusCode: StatusCodes.Status502BadGateway);
+                    return ErreurOffre(http, ex, "Aperçu de l'offre", numero, version);
+                }
+            });
+
+        // Offre générée depuis les modèles, sans enregistrement (lot O2) :
+        // GET /api/ventes/devis/95875/0/offre/generee?langue=fr&logo=true&format=pdf|docx (langue facultative : celle du client)
+        api.MapGet("/devis/{numero:int}/{version:int}/offre/generee",
+            async (int numero, int version, string? langue, bool? logo, string? format, HttpContext http, IOffresDevis offres, CancellationToken ct) =>
+            {
+                try
+                {
+                    var enDocx = string.Equals(format, "docx", StringComparison.OrdinalIgnoreCase);
+                    if (await offres.GenererAsync(numero, version, langue, logo ?? true, enDocx, ct) is not { } fichier)
+                        return Results.Text("Devis introuvable ou non accessible.",
+                            "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+                    http.Response.Headers.ContentDisposition =
+                        new ContentDispositionHeaderValue(enDocx ? "attachment" : "inline") { FileNameStar = fichier.Nom }.ToString();
+                    return Results.File(fichier.Contenu, enDocx
+                        ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        : "application/pdf");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return ErreurOffre(http, ex, "Génération de l'offre", numero, version);
                 }
             });
 
@@ -331,4 +353,16 @@ public static class VentesModule
     }
 
     private static readonly FileExtensionContentTypeProvider TypesFichiers = new();
+
+    // Toute erreur d'une édition d'offre (lecture DB2, .docx, logo, conversion PDF) est affichée en clair et journalisée :
+    // le document s'ouvre dans un onglet à part, la page d'erreur générique ne dirait rien
+    private static IResult ErreurOffre(HttpContext http, Exception ex, string action, int numero, int version)
+    {
+        http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("NetPrint.Offre")
+            .LogError(ex, "{Action} {Numero}/{Version} impossible", action, numero, version);
+        return Results.Text($"{action} impossible : {ex.GetType().Name} : {ex.Message}"
+                            + (ex.InnerException is { } ie ? $" ({ie.GetType().Name} : {ie.Message})" : "")
+                            + "\n\n" + string.Join("\n", (ex.StackTrace ?? "").Split('\n').Take(12)),   // où l'erreur s'est produite
+            "text/plain; charset=utf-8", statusCode: StatusCodes.Status502BadGateway);
+    }
 }
