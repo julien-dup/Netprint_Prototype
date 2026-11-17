@@ -47,8 +47,8 @@ public sealed class LigneSaisie
     public bool PrixLibre { get; init; }
     public string Origine { get; init; } = "";
     public object? Conserve { get; init; }        // zones FAC100 non gérées d'une ligne existante, réécrites telles quelles   // complément de la commande ou élément en plus du BL : supprimé, il reste à facturer
-    public string Article { get; init; } = "";
-    public string Indice { get; init; } = "";
+    public string Article { get; set; } = "";      // saisi (avec recherche) sur une ligne ajoutée, celui du BL sinon
+    public string Indice { get; set; } = "";
     public decimal TauxCommission { get; init; }
     public string LigneBl { get; init; } = "N";
     public int LigneCommande { get; init; }

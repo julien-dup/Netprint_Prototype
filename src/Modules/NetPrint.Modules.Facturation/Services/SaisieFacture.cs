@@ -94,6 +94,9 @@ internal static class SaisieFacture
         string.Join("§", f.Elements.Select(e => $"{e.Numero}:{string.Join(",", e.Bls)}:" + string.Join("|", e.Lignes.Select(l =>
             $"{l.CodeLigne}/{l.Designation.Length}:{l.Designation}/{l.Quantite}/{l.Unite}/{l.Pu}/{l.Remise}/{l.Montant}/{l.Article}/{l.Bl}.{l.ElementBl}.{l.LigneDuBl}")))));
 
+    // Article non codé (FAC150 : E$ART = *ALL'9') : admis sans fiche article
+    public static bool ArticleNonCode(string article) => article.Trim() is { Length: > 0 } a && a.All(c => c == '9');
+
     // Lignes de BL (revue du 17/11) : article, quantité et unité ceux du BL ; rend l'erreur, ou null
     public static string? ControlerLignesBl(IEnumerable<LigneSaisie> saisies, IEnumerable<LignePrevue> origine)
     {
