@@ -1,0 +1,22 @@
+@using NetPrint.Noyau.Unites
+@* Liste déroulante d'une unité de vente (AA00083 « UV »), commune à tous les modules (règles : ListeUnitesVente du Noyau) :
+   codes de 2 caractères affichés « code · libellé », la valeur liée reste le code ; une valeur enregistrée absente de la
+   liste reste proposée (« code ? »). Les autres attributs (id, class, aria-label, data-colonne…) passent au <select>.
+   Usage : <ChoixUniteVente Unites="@unites" @bind-Valeur="ligne.Unite" @bind-Valeur:after="Recalculer" /> *@
+<select value="@Valeur" @onchange="ChangerAsync" disabled="@Desactive" @attributes="Attributs">
+    @foreach (var o in ListeUnitesVente.Options(Unites, Valeur, AvecVide))
+    {
+        <option value="@o.Code">@o.Texte</option>
+    }
+</select>
+
+@code {
+    [Parameter] public IEnumerable<(string Code, string Libelle)> Unites { get; set; } = [];
+    [Parameter] public string? Valeur { get; set; }
+    [Parameter] public EventCallback<string> ValeurChanged { get; set; }
+    [Parameter] public bool AvecVide { get; set; } = true;
+    [Parameter] public bool Desactive { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributs { get; set; }
+
+    private Task ChangerAsync(ChangeEventArgs e) => ValeurChanged.InvokeAsync(e.Value as string ?? "");
+}

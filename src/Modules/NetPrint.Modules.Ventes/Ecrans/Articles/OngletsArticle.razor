@@ -77,10 +77,7 @@
                 <div class="zones">
                     <label>Prix de vente</label><span class="ligne">@Nombre(m.PrixVente, v => m.PrixVente = v, "0.01", colonne: "SPF010.APVENT")</span>
                     <label for="uv">Unité de vente</label>
-                    <select id="uv" @bind="m.Unite">
-                        @if (!listes.UnitesVente.Contains(m.Unite)) { <option value="@m.Unite">@m.Unite</option> }
-                        @foreach (var u in listes.UnitesVente) { <option value="@u">@u</option> }
-                    </select>
+                    <ChoixUniteVente id="uv" Unites="@listes.UnitesVente.Select(u => (u.Code, u.Libelle))" AvecVide="false" @bind-Valeur="m.Unite" />
                     <label>Prix de revient</label><span class="ligne">@Nombre(m.PrixRevient, v => m.PrixRevient = v, "0.01", colonne: "SPF010.APRVT")</span>
                     <label for="dpr">Date prix de revient</label><input id="dpr" type="date" @bind="m.DatePrixRevient" />
                     <label for="tranches">Tranches dans les tarifs</label>

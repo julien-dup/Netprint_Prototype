@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Odbc;
+using NetPrint.Noyau.Unites;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Noyau.Articles;
@@ -291,14 +292,10 @@ internal sealed partial class ArticlesDb2
 
     public async Task<ListesSaisieArticle> ListesSaisieAsync(int societe, CancellationToken ct)
     {
-        var unites = new List<string>();
         var douane = new List<CodeLibelleArticle>();
         await using var cnx = await OuvrirAsync(ct);
-        await using (var cmd = Commande(cnx,
-            $"SELECT RARG FROM {Bib}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND RARG <> '.' AND RARG <> '..' " +
-            "AND TNUM <> 999999999 ORDER BY RARG", [societe]))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            while (await rd.ReadAsync(ct)) unites.Add(rd.Texte(0));
+        // Liste commune des unités (2 caractères, libellé), sans « Le tout » comme FEN_SaisieArticle
+        var unites = (await UnitesVenteDb2.LireAsync(cnx, null, Bib, societe, ct)).Where(u => u.Diviseur != ListeUnitesVente.LeTout).ToList();
         await using (var cmd = Commande(cnx, $"SELECT * FROM {Bib}.DDVLLSP WHERE CNDTYP = 'VAL' AND INTVAL <> ''", []))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct))

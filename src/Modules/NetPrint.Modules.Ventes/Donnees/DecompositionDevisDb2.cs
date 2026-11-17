@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Noyau.Unites;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Ventes.Donnees;
@@ -79,13 +80,10 @@ internal sealed class DecompositionDevisDb2(IConfiguration config, Enregistremen
                 for (var i = 0; i < 5; i++) fg[i] = rd.Nombre(1 + i);
             }
 
-        // 3. Unités de vente
-        var unites = new List<UniteVente>();
-        await using (var cmd = Commande(cnx, null, $"""
-            SELECT RARG, TLIB1, TNUM FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' ORDER BY RARG
-            """, societe))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            while (await rd.ReadAsync(ct)) unites.Add(new UniteVente(rd.Texte(0), rd.Texte(1), rd.Entier(2)));
+        // 3. Unités de vente proposées : liste commune du Noyau (arguments de 2 caractères) ; le service y ajoute l'unité du
+        //    devis si elle n'y est pas
+        var unites = (await UnitesVenteDb2.LireAsync(cnx, null, b, societe, ct))
+            .Select(u => new UniteVente(u.Code, u.Libelle, (int)Math.Min(u.Diviseur, int.MaxValue))).ToList();
 
         // 4. Légende du devis (ligne 0 = titre du chapitre)
         var legende = new List<(string Chapitre, int Ligne, string Texte)>();

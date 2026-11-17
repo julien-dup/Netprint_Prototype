@@ -857,6 +857,11 @@ internal sealed class SessionSaisieDevis
     // ---------- Récap et prix remis (lot S3b-3) ----------
     public EtatRecap OrigineRecap => origineRecap;
     public IReadOnlyList<Moteur.Modele.UniteVente> UnitesVente => referentiel.UnitesVente;
+    // Unités proposées dans la liste de l'écran : arguments de 2 caractères (liste commune du Noyau) ; le référentiel complet
+    // reste celui du calcul (diviseur de l'unité du devis)
+    public IReadOnlyList<NetPrint.Noyau.Unites.UniteDeVente> UnitesVenteProposees =>
+        NetPrint.Noyau.Unites.ListeUnitesVente.Filtrer(referentiel.UnitesVente.Select(u =>
+            new NetPrint.Noyau.Unites.UniteDeVente((u.Id ?? "").ToUpperInvariant(), u.Designation ?? "", (long)u.DiviseurQuantite)));
     public decimal DiviseurUniteVente => Devis.uniteVente?.DiviseurQuantite ?? 0;
     public decimal PvRemisTotal => RecapDevis.PvRemisTotal(Devis.PVRemisEnUV, Devis.Quantite, DiviseurUniteVente);
     public decimal CoefficientVente => RecapDevis.Coefficient(PvRemisTotal, Resultat.Pied?.PrixRevient ?? 0);

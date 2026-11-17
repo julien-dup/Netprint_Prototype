@@ -4,6 +4,7 @@ using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Production.Services;
+using NetPrint.Noyau.Unites;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Production.Donnees;
@@ -43,11 +44,8 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
             ToleranceObligatoire: tolerance, SousTraitanceSaisissable: sousTraitance,
             ModesReglement: await Codes($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'RG' AND TTAG <> '*' ORDER BY RARG"),
             CodesVente: await Codes($"SELECT RLIGNE, LLIB FROM {b}.FAC020 WHERE RSOC = ? AND LTYPE = 'V' ORDER BY RLIGNE"),
-            // Unités : arguments de 2 caractères (les autres sont les libellés anglais), un seul par argument
-            Unites: await Codes($"""
-                SELECT RARG, MAX(TLIB1) FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND LENGTH(RTRIM(RARG)) = 2
-                GROUP BY RARG ORDER BY RARG
-                """),
+            // Unités : liste commune du Noyau (arguments de 2 caractères, les autres sont les libellés anglais ; un par argument)
+            Unites: [.. (await UnitesVenteDb2.LireAsync(cnx, null, b, societe, ct)).Select(u => new CodeLibelleDossier(u.Code, u.Libelle))],
             TypesProduction: await Codes($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'TP' AND TTAG <> '*' ORDER BY RARG"));
     }
 

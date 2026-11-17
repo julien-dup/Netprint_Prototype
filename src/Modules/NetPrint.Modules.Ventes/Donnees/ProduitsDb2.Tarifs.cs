@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Odbc;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Noyau.Unites;
 using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Ventes.Donnees;
@@ -49,24 +50,15 @@ internal sealed partial class ProduitsDb2
         [.. tranches.OrderBy(t => t.Minimum).ThenBy(t => t.Maximum).ThenBy(t => t.PrixVente).ThenBy(t => t.PrixRevient)
             .ThenBy(t => t.Unite, StringComparer.Ordinal).ThenBy(t => t.Devis).ThenBy(t => t.Version).ThenBy(t => t.Hypothese)];
 
-    // Unités de vente AA00083 'UV' utilisables dans MOD090D.CUNITE (CHAR(2)) ; libellé de la 1ʳᵉ langue
+    // Unités de vente utilisables dans MOD090D.CUNITE (CHAR(2)) : liste commune du Noyau (AA00083 'UV', 2 caractères)
     public async Task<IReadOnlyList<(string Code, string Libelle)>> UnitesTarifAsync(int societe, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
         return await UnitesTarifAsync(cnx, societe, ct);
     }
 
-    private async Task<IReadOnlyList<(string Code, string Libelle)>> UnitesTarifAsync(OdbcConnection cnx, int societe, CancellationToken ct)
-    {
-        await using var cmd = Commande(cnx, $"""
-            SELECT RARG, MIN(TLIB1) FROM {Bib}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND RARG NOT IN ('.', '..')
-            AND LENGTH(RTRIM(RARG)) <= 2 GROUP BY RARG
-            """, [societe]);
-        await using var rd = await cmd.ExecuteReaderAsync(ct);
-        var unites = new List<(string, string)>();
-        while (await rd.ReadAsync(ct)) unites.Add((rd.Texte(0), rd.Texte(1)));
-        return [.. unites.Where(u => u.Item1 != "").OrderBy(u => u.Item1, StringComparer.Ordinal)];
-    }
+    private async Task<IReadOnlyList<(string Code, string Libelle)>> UnitesTarifAsync(OdbcConnection cnx, int societe, CancellationToken ct) =>
+        [.. (await UnitesVenteDb2.LireAsync(cnx, null, Bib, societe, ct)).Select(u => (u.Code, u.Libelle))];
 
     // Client (en création et en copie), unités et devis des tranches nouvelles ou changées ; premier message d'erreur, ou null
     public async Task<string?> ControlerReferencesTarifAsync(int societe, CleTarifProduit cle, bool controlerClient,
