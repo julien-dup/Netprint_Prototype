@@ -371,6 +371,7 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
         var page = Page("Fabrication");
 
         Assert.Equal(2, BoutonsElements(page).Count);
+        Assert.True(Bouton(page, "❓ Réponses…").HasAttribute("disabled"));   // aucune rubrique à questions
         Clic(Bouton(page, "🧩 Rubriques…"));
 
         Assert.Contains("Rubriques · 1 · Couverture", page.Find(".fenetre-rubriques .titre-fenetre").TextContent);
