@@ -1,0 +1,164 @@
+@page "/ventes/offres/envoi"
+@* =====================================================================
+   Envoi groupé des offres de prix (reprise du projet WinDev Envoioffres, lot O4) : les offres d'un client ou d'un
+   prospect sur une période de date de devis, cochées, dans un seul message. Les devis passés en commande sont exclus
+   (le filtre était resté en commentaire dans Envoioffres). Les PDF ne sont produits que pour les offres cochées, au
+   moment de l'envoi, au lieu de régénérer tous les PDF à l'ouverture.
+   ===================================================================== *@
+@inject IEnvoiOffres Envoi
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+
+<PageTitle>Envoi des offres · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='() => Navigation.NavigateTo("ventes/devis")' title="Retour à la liste des devis">← Liste des devis</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-envoi-offres">
+        <h3>Envoi des offres de prix</h3>
+
+        <section class="carte">
+            <div class="ligne-champs">
+                <label class="champ-ligne">Client <input type="number" min="0" @bind="compteGeneral" /></label>
+                <label class="champ-ligne">N° <input type="number" min="0" @bind="compteClient" /></label>
+                <label class="champ-ligne">ou prospect <input type="number" min="0" @bind="prospect" /></label>
+                <label class="champ-ligne">Devis du <input type="date" @bind="du" /></label>
+                <label class="champ-ligne">au <input type="date" @bind="au" /></label>
+                <button class="bouton-principal" disabled="@enCours" @onclick="RechercherAsync">🔎 Rechercher</button>
+            </div>
+            <p class="aide">La période porte sur la date du devis, comme Envoioffres. Les devis passés en commande ne sont pas proposés.</p>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </section>
+
+        @if (recherchees is not null)
+        {
+            <section class="carte">
+                @if (recherchees.Count == 0)
+                {
+                    <p class="aide">Aucune offre pour ce tiers sur cette période.</p>
+                }
+                else
+                {
+                    <div class="ligne-champs">
+                        <strong>@recherchees.Count offre@(recherchees.Count > 1 ? "s" : "") · @coches.Count cochée@(coches.Count > 1 ? "s" : "")</strong>
+                        <button disabled="@enCours" @onclick="ToutCocher">Tout cocher</button>
+                        <button disabled="@enCours" @onclick="() => coches.Clear()">Tout décocher</button>
+                        <button class="bouton-principal" disabled="@(enCours || coches.Count == 0)" @onclick="() => envoi = true">✉ Envoyer les offres cochées</button>
+                    </div>
+                    <table class="grille">
+                        <thead>
+                            <tr><th></th><th>Devis</th><th>Date</th><th>Langue</th><th>Désignation</th><th>Tiers</th><th></th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var offre in recherchees)
+                            {
+                                var cle = new CleOffre(offre.Numero, offre.Version);
+                                <tr @key="cle">
+                                    <td><input type="checkbox" checked="@coches.Contains(cle)" @onchange="e => Basculer(cle, e)" /></td>
+                                    <td>@($"{offre.Numero:00000}/{offre.Version}")</td>
+                                    <td>@(offre.DateDevis?.ToString("dd/MM/yyyy") ?? "")</td>
+                                    <td>@(offre.Langue == "en" ? "Anglais" : "Français")</td>
+                                    <td>@offre.Designation</td>
+                                    <td>@offre.Tiers</td>
+                                    <td><a href="@($"api/ventes/devis/{offre.Numero}/{offre.Version}/offre?logo=true")" target="_blank" rel="noopener" title="Aperçu PDF">👁</a></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+        }
+    </div>
+</div>
+
+@if (envoi)
+{
+    <FenetreEnvoiOffre Offres="coches.OrderBy(c => c.Numero).ThenBy(c => c.Version).ToList()" OnFermer="FermerEnvoi" />
+}
+
+@code {
+    // Ouverte depuis le menu d'un devis : son tiers est repris, puis la recherche part toute seule
+    [SupplyParameterFromQuery(Name = "devis")] public int? DevisDemande { get; set; }
+    [SupplyParameterFromQuery(Name = "v")] public int? VersionDemandee { get; set; }
+
+    private int compteGeneral;
+    private int compteClient;
+    private int prospect;
+    private DateOnly? du = DateOnly.FromDateTime(DateTime.Today.AddMonths(-3));
+    private DateOnly? au = DateOnly.FromDateTime(DateTime.Today);
+    private IReadOnlyList<OffreAEnvoyer>? recherchees;
+    private readonly HashSet<CleOffre> coches = [];
+    private bool enCours;
+    private bool envoi;
+    private string? erreur;
+
+    // Appelée avec un tiers (menu de la liste des devis) : la recherche part toute seule
+    private int devisLu;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (DevisDemande is not { } numero || numero == devisLu) return;   // ouverte sans devis, ou tiers déjà repris
+        devisLu = numero;
+        try
+        {
+            if (await Envoi.TiersDuDevisAsync(numero, VersionDemandee ?? 0) is not { } tiers)
+            {
+                erreur = $"Le devis {numero:00000}/{VersionDemandee ?? 0} n'existe pas.";
+                return;
+            }
+            (compteGeneral, compteClient, prospect) = (tiers.CompteGeneral, tiers.CompteClient, tiers.Prospect);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture du devis impossible : {ex.Message}");
+            return;
+        }
+        await RechercherAsync();
+    }
+
+    private async Task RechercherAsync()
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            recherchees = await Envoi.RechercherAsync(new CriteresEnvoiOffres(compteGeneral, compteClient, prospect, du, au));
+            coches.Clear();
+            foreach (var offre in recherchees) coches.Add(new CleOffre(offre.Numero, offre.Version));
+        }
+        catch (RegleMetierException ex)
+        {
+            erreur = ex.Message;
+            recherchees = null;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Recherche des offres impossible : {ex.Message}");
+            recherchees = null;
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    private void ToutCocher()
+    {
+        if (recherchees is null) return;
+        foreach (var offre in recherchees) coches.Add(new CleOffre(offre.Numero, offre.Version));
+    }
+
+    private void Basculer(CleOffre cle, ChangeEventArgs e)
+    {
+        if (e.Value is true) coches.Add(cle);
+        else coches.Remove(cle);
+    }
+
+    private void FermerEnvoi() => envoi = false;
+}

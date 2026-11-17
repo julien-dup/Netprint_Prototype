@@ -25,6 +25,7 @@ public static class TypesEnvoi
 {
     public const string Arc = "ARC";
     public const string Bl = "BL";
+    public const string Offre = "OFR";   // offre de prix d'un devis (RDOSS = n° de devis, ENDCLE = version)
 }
 
 public static class CanauxEnvoi

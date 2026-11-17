@@ -396,6 +396,15 @@
             <li class="inactif" title="Ce devis n'a pas encore d'offre">👁 Aperçu de l'offre (PDF)</li>
             <li class="inactif" title="Ce devis n'a pas encore d'offre">👁 Aperçu de l'offre sans logo</li>
         }
+        @if (menu.Ligne.AvecOffre)
+        {
+            <li @onclick="EnvoyerOffreDepuisMenu">✉ Envoyer l'offre…</li>
+        }
+        else
+        {
+            <li class="inactif" title="Ce devis n'a pas encore d'offre">✉ Envoyer l'offre…</li>
+        }
+        <li @onclick="EnvoiGroupeDepuisMenu" title="Toutes les offres de ce client ou de ce prospect sur une période (Envoioffres)">✉ Envoyer les offres du tiers…</li>
         <li @onclick='() => ComplementDepuisMenu("echec")'>✖ Saisie de l'échec</li>
         <li @onclick='() => ComplementDepuisMenu("documents")'>📎 Documents</li>
         <li @onclick='() => ComplementDepuisMenu("tags")'>🏷 Tags</li>
@@ -440,6 +449,11 @@ else if (complement is not null)
 {
     <FenetreComplement Type="@complement.Type" Cle="complement.Cle" OnFermer="() => complement = null" />
 }
+@if (envoiOffres is { Count: > 0 } aEnvoyer)
+{
+    <FenetreEnvoiOffre Offres="aEnvoyer" OnFermer="() => envoiOffres = null" />
+}
+
 @if (valeursDefaut)
 {
     <FenetreValeursDefaut OnFermer="FermerValeursDefaut" />
@@ -503,6 +517,7 @@ else if (complement is not null)
     private List<LigneListeDevis> lignesAffichees = [];
     private bool chargement;
     private MenuLigne? menu;
+    private IReadOnlyList<CleOffre>? envoiOffres;
     private ElementReference elementMenu;
     private MenuLigne? menuAffiche;
     private bool menuColonnes;
@@ -665,6 +680,24 @@ else if (complement is not null)
     // Aperçu PDF de l'offre de la version (Offre.exe : imprimer avec ou sans logo), ouvert dans un nouvel onglet
     private static string AdresseOffre(CleDevis c, bool logo) =>
         $"api/ventes/devis/{c.Numero}/{c.Version}/offre?logo={(logo ? "true" : "false")}";
+
+    // Envoi de l'offre du devis (lot O4) : fenêtre d'envoi, comme pour un BL
+    private void EnvoyerOffreDepuisMenu()
+    {
+        if (menu?.Ligne.Cle is not { } cle) return;
+        menu = null;
+        Etat.Selection = cle;
+        envoiOffres = [new CleOffre(cle.Numero, cle.Version)];
+    }
+
+    // Envoi groupé des offres du tiers du devis (Envoioffres) : la page s'ouvre sur son client ou son prospect
+    private void EnvoiGroupeDepuisMenu()
+    {
+        var cleTiers = menu?.Ligne.Cle;
+        menu = null;
+        if (cleTiers is null) return;
+        Navigation.NavigateTo($"ventes/offres/envoi?devis={cleTiers.Numero}&v={cleTiers.Version}");
+    }
 
     // Page de l'offre de la version (lot O3) : création si le devis n'en a pas, sinon ouverture dans Word
     private void OffreDepuisMenu()
