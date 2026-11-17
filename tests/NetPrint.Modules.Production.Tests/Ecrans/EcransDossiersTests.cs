@@ -326,6 +326,19 @@ public sealed class EcransDossiersTests : ContexteEcran
         Assert.Equal(affiche, ecran.FindAll("nav.onglets button").Any(b => b.TextContent == "Plan de livraison"));
     }
 
+    // Revue du 17/11 : onglet « Bon à tirer » pour une commande simple seulement ; le BAG d'un OF passe par les articles à fabriquer
+    [Theory]
+    [InlineData(TypeDossier.Of, false)]
+    [InlineData(TypeDossier.CommandeSimple, true)]
+    public void Bon_a_tirer_pour_une_commande_simple_seulement(TypeDossier type, bool affiche)
+    {
+        var f = Fiche(type);
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(f with { Chapitres = [.. f.Chapitres, new ChapitreDossier("DOS595", "Bon à tirer")] });
+        var ecran = OuvrirFiche(96334, "A");
+
+        Assert.Equal(affiche, ecran.FindAll("nav.onglets button").Any(b => b.TextContent == "Bon à tirer"));
+    }
+
     // Revue du 16/11 : verrou PRTLCK du dossier, comme DOS510 ; détenu ailleurs (5250) → consultation
     [Fact]
     public async Task Verrou_pris_a_l_ouverture_et_rendu_en_quittant()
