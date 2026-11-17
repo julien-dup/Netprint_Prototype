@@ -132,10 +132,10 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
         };
         var sql = type.Nature == "P"
             ? $"""
-              SELECT DIGITS(e.F3PAP), CASE WHEN f.FSUS <> e.F3US THEN e.F3QTE * (100 + a.CCTOLP) / 100 ELSE e.F3QTE END, e.F3LIG, f.FSUS,
+              SELECT DIGITS(e.F3PAP), CASE WHEN f.FSUS = e.F3US THEN e.F3QTE * (100 + a.CCTOLP) / 100 ELSE e.F3QTE END, e.F3LIG, f.FSUS,
                      TRIM(f.FSORTE) || ' ' || TRIM(f.FSSORT) || ' ' || TRIM(CHAR(f.FGRAMM)) || ' g ' ||
                      CASE WHEN f.FEUBOB = 'F' THEN TRIM(CHAR(f.FLAIZE)) || ' × ' || TRIM(CHAR(f.FHAUT)) ELSE 'laize ' || TRIM(CHAR(f.FLAIZE)) END,
-                     CASE WHEN f.FTSTO IN (' ', ?) THEN 0 ELSE 1 END
+                     CASE WHEN f.FTSTO IN (' ', ?) THEN 0 ELSE 1 END, CASE WHEN f.FSUS <> e.F3US THEN 1 ELSE 0 END, e.F3US
               FROM {b}.AB003 e
               JOIN {b}.AB001 a ON a.RSOC = e.RSOC AND a.RDOSS = e.RDOSS AND a.CCDCLE = e.F3DCLE
               JOIN {b}.B7000F f ON f.RSOC = e.RSOC AND f.RPAPIE = e.F3PAP AND f.FTAG <> '*'
@@ -144,7 +144,7 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
               ORDER BY e.F3LIG
               """
             : $"""
-              SELECT DIGITS(m.F2MAT), m.F2QTE, m.F2LIG, c.GUS, TRIM(c.GNOM), CASE WHEN c.GTSTO IN (' ', ?) THEN 0 ELSE 1 END
+              SELECT DIGITS(m.F2MAT), m.F2QTE, m.F2LIG, c.GUS, TRIM(c.GNOM), CASE WHEN c.GTSTO IN (' ', ?) THEN 0 ELSE 1 END, 0, ' '
               FROM {b}.AB002 m JOIN {b}.C000F c ON c.RSOC = m.RSOC AND c.RMATIE = m.F2MAT AND c.GTAG <> '*'
               WHERE m.RSOC = ? AND m.RDOSS = ? AND m.F2DCLE = ? AND m.F2WRES = 'O' AND m.F2LTXT <> 'O' AND c.GSTK = 'O' AND m.F2TSTO IN (' ', ?)
               ORDER BY m.F2LIG
@@ -159,7 +159,12 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
                     Reference = rd.Texte(0), Quantite = Math.Round(rd.Nombre(1), 3, MidpointRounding.AwayFromZero), LigneDossier = rd.Entier(2),
                     Unite = rd.Texte(3), Designation = rd.Texte(4),
                     // Signalé dès le chargement, comme le WinDev (refusé à l'enregistrement)
-                    Alerte = rd.Entier(5) == 1 ? (type.Nature == "P" ? "Papier d'un autre type de stock." : "Matière d'un autre type de stock.") : "",
+                    Alerte = string.Join(" ", new[]
+                    {
+                        rd.Entier(5) == 1 ? (type.Nature == "P" ? "Papier d'un autre type de stock." : "Matière d'un autre type de stock.") : "",
+                        // Quantité de l'élément pas convertie dans l'unité de stock du papier (David, 17/11 : prévenir)
+                        rd.Entier(6) == 1 ? $"Quantité de l'élément en {rd.Texte(7)} non convertie en {rd.Texte(3)} : vérifiez-la." : "",
+                    }.Where(a => a != "")),
                 });
         return saisie;
     }
