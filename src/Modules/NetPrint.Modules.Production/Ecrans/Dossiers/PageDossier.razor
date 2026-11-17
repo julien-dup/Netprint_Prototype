@@ -54,6 +54,13 @@
                 }
             </div>
         }
+        @* DOS510 F17 : rechargement depuis le devis (lot R1) ; pas pendant une saisie non enregistrée ni sans le verrou *@
+        @if (fe.Entete.Devis > 0 && !fe.Entete.Solde)
+        {
+            <button disabled="@(Verrouille || AModifications)"
+                    title="@(AModifications ? "Enregistrez d'abord les onglets modifiés" : $"Remplacer des chapitres du dossier par ceux du devis {fe.Entete.Devis} (DOS510 F17)")"
+                    @onclick="() => rechargement = true">↻ Recharger le devis</button>
+        }
         @if (peutCopier)
         {
             <button title="Nouveau dossier avec l'en-tête et le détail technique de celui-ci (DOS500 option 3)" @onclick="() => copie = false">📄 Copier</button>
@@ -62,6 +69,11 @@
         }
     }
 </fieldset>
+
+@if (rechargement && fiche is { } fr)
+{
+    <FenetreRechargementDevis Dossier="@fr.Entete" OnFermer="() => rechargement = false" OnRecharge="RelireApresRechargementAsync" />
+}
 
 @if (copie is { } renouveler && fiche is { } fc)
 {
@@ -258,6 +270,15 @@
     private FicheDossier? fiche;
     private IReadOnlyList<ChapitreDossier> chapitres = [];
     private bool? copie;                    // fenêtre ouverte : false copie, true renouvellement
+    private bool rechargement;              // fenêtre de rechargement depuis le devis ouverte
+
+    // Après un rechargement : le dossier et ses onglets sont relus (même onglet)
+    private async Task RelireApresRechargementAsync()
+    {
+        rechargement = false;
+        charge = null;
+        await OnParametersSetAsync();
+    }
     private bool peutCopier;
     private bool peutEditer;
     private bool menuEditions;

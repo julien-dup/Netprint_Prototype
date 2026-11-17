@@ -22,6 +22,7 @@ public sealed class EcransDossiersTests : ContexteEcran
     private readonly ISaisieEnteteDossier saisieEntete = Substitute.For<ISaisieEnteteDossier>();
     private readonly IArticlesAFabriquer articles = Substitute.For<IArticlesAFabriquer>();
     private readonly IVerrouDossier verrous = Substitute.For<IVerrouDossier>();
+    private readonly IRechargementDevis rechargement = Substitute.For<IRechargementDevis>();
 
     public EcransDossiersTests()
     {
@@ -32,6 +33,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         Services.AddSingleton(saisieEntete);
         Services.AddSingleton(articles);
         Services.AddSingleton(verrous);
+        Services.AddSingleton(rechargement);
         // Verrou PRTLCK du dossier : pris par défaut
         verrous.PrendreAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(c => new VerrouPris(8, (int)c[0], (string)c[1], "NP11", null, new object()));
@@ -295,7 +297,7 @@ public sealed class EcransDossiersTests : ContexteEcran
         consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
         var ecran = OuvrirFiche(96334, "A");
 
-        Assert.Equal(["← Dossiers de fabrication", "✔ Enregistrer tout", "🖨 Éditions ▾", "📄 Copier", "🔁 Renouveler"],
+        Assert.Equal(["← Dossiers de fabrication", "✔ Enregistrer tout", "🖨 Éditions ▾", "↻ Recharger le devis", "📄 Copier", "🔁 Renouveler"],
             ecran.FindAll("fieldset.barre-outils:not(.barre-chapitre) > button, fieldset.barre-outils:not(.barre-chapitre) > .menu > button")
                 .Select(b => b.TextContent.Trim()));
         Clic(Bouton(ecran, "Éditions ▾"));
@@ -337,6 +339,45 @@ public sealed class EcransDossiersTests : ContexteEcran
         var ecran = OuvrirFiche(96334, "A");
 
         Assert.Equal(affiche, ecran.FindAll("nav.onglets button").Any(b => b.TextContent == "Bon à tirer"));
+    }
+
+    // Revue du 17/11 : rechargement depuis le devis (DOS510 F17, lot R1) ; « Tout » décoché par un choix de détail, confirmation,
+    // dossier relu ensuite
+    [Fact]
+    public async Task Rechargement_du_devis_choisi_confirme_puis_dossier_relu()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        rechargement.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new RechargementPossible(5120, 2, 3, "Étiquettes parfum", null));
+        rechargement.RechargerAsync(96334, "A", Arg.Any<ChoixRechargement>(), Arg.Any<CancellationToken>())
+            .Returns(new ResultatRechargement(["taux de gâche"], []));
+        var ecran = OuvrirFiche(96334, "A");
+
+        Clic(Bouton(ecran, "Recharger le devis"));
+        ecran.WaitForAssertion(() => Assert.Contains("5120/2/3", ecran.Find(".fenetre-rechargement-devis").TextContent));
+        Assert.True(ecran.Find("input[title='Tout']").HasAttribute("checked"));
+        Changer(ecran.Find("input[title='Le taux de gâche']"), true);
+        Assert.False(ecran.Find("input[title='Tout']").HasAttribute("checked"));
+        Soumettre(ecran.Find("form.fenetre-rechargement-devis"));
+        ecran.WaitForAssertion(() => Assert.Contains("la gâche", Dialogues.Courante?.Message));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+
+        ecran.WaitForAssertion(() => Assert.Empty(ecran.FindAll(".fenetre-rechargement-devis")));
+        await rechargement.Received(1).RechargerAsync(96334, "A", Arg.Is<ChoixRechargement>(c => !c.Tout && c.Gache && !c.QuantitePrix && !c.TexteTechnique),
+            Arg.Any<CancellationToken>());
+        await consultation.Received(2).LireAsync(96334, "A", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Rechargement_refuse_affiche_la_raison()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        rechargement.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new RechargementPossible(5120, 2, 3, "", "Le devis 5120/2/3 n'existe plus."));
+        var ecran = OuvrirFiche(96334, "A");
+
+        Clic(Bouton(ecran, "Recharger le devis"));
+
+        ecran.WaitForAssertion(() => Assert.Contains("n'existe plus", ecran.Find(".fenetre-rechargement-devis .message-erreur").TextContent));
+        Assert.True(Bouton(ecran, "Recharger").HasAttribute("disabled"));
     }
 
     // Revue du 16/11 : verrou PRTLCK du dossier, comme DOS510 ; détenu ailleurs (5250) → consultation
