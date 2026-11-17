@@ -323,7 +323,10 @@
         {
             var e = element;
             <div class="barre-fabrication">
-                <button @onclick="() => fenetreRubriques = e" title="Ajouter ou retirer des rubriques">🧩 Rubriques…</button>
+                <button @onclick="() => OuvrirRubriques(e, false)" title="Ajouter ou retirer des rubriques">🧩 Rubriques…</button>
+                @* Revue du 17/11 : toutes les réponses des rubriques de l'élément sur un même écran (valeurs possibles, recherches) *@
+                <button @onclick="() => OuvrirRubriques(e, true)" disabled="@(!AvecQuestions(e))"
+                        title="Revoir et modifier les réponses aux questions des rubriques">❓ Réponses…</button>
                 @if (e.Id >= 31)
                 {
                     <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (50 lignes)">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
@@ -892,6 +895,8 @@
         @if (fenetreRubriques is not null)
         {
             <FenetreRubriques Titre="@NomElement(fenetreRubriques)" Cases="s.CasesRubriques(fenetreRubriques)" MatieresDeRecherche="s.MatieresDeRecherche"
+                              Choisies="RubriquesDevis.Choisies(fenetreRubriques).ToList()" ReponseOrigine="s.ReponseOrigine"
+                              OnValiderReponses="s.SaisirReponses" SurReponses="fenetreSurReponses"
                               ControlerChoix="ControlerChoixRubriques" ControlerReponse="ControlerReponse" OnValider="AppliquerRubriques"
                               OnFermer="() => fenetreRubriques = null" />
         }
@@ -1262,6 +1267,16 @@
     }
 
     // ---------- Rubriques (lot S3c-2) ----------
+    private bool fenetreSurReponses;
+
+    private void OuvrirRubriques(ElementDevis e, bool surReponses)
+    {
+        fenetreSurReponses = surReponses;
+        fenetreRubriques = e;
+    }
+
+    private static bool AvecQuestions(ElementDevis e) => RubriquesDevis.Choisies(e).Any(r => Questions(r).Any());
+
     private string? ControlerChoixRubriques(IReadOnlyCollection<int> choisies) =>
         fenetreRubriques is null ? null : s!.ControlerChoixRubriques(fenetreRubriques, choisies);
 

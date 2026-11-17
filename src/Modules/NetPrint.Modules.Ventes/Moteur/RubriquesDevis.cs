@@ -312,3 +312,6 @@ public sealed record CaseRubrique(int Code, string Libelle, bool Choisie, bool P
 
 // Rubrique ajoutée et ses réponses (questionnaire DEV10007)
 public sealed record RubriqueAjoutee(int Code, decimal[] Reponses);
+
+// Nouvelles réponses d'une rubrique déjà choisie (questionnaire de la fenêtre des rubriques, revue du 17/11)
+public sealed record ReponsesRubrique(RubriqueChoisie Rubrique, decimal[] Reponses);

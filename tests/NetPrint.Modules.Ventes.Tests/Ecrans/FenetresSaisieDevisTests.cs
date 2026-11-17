@@ -355,6 +355,63 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         Assert.Equal("5", f.Find("fieldset.questionnaire-rubrique input").GetAttribute("value"));
     }
 
+    // Revue du 17/11 : toutes les réponses des rubriques de l'élément sur un même écran (rubriques déjà choisies comprises)
+    private IRenderedComponent<FenetreRubriques> FenetreReponses(RubriqueChoisie pliage, bool surReponses,
+        Func<IReadOnlyList<ReponsesRubrique>, string?> validerReponses, Action? fermer = null) =>
+        Render<FenetreRubriques>(p => p
+            .Add(x => x.Titre, "1 · Couverture")
+            .Add(x => x.Cases, [Cases[0], Cases[1] with { Choisie = true }, Cases[2]])
+            .Add(x => x.Choisies, [new RubriqueChoisie { rubrique = Cases[0].Rubrique!, Reponses = new decimal[5] }, pliage])
+            .Add(x => x.ReponseOrigine, (_, i) => i == 0 ? 2 : 0)
+            .Add(x => x.ControlerChoix, _ => null).Add(x => x.ControlerReponse, Bornes)
+            .Add(x => x.OnValider, (_, _) => null).Add(x => x.OnValiderReponses, validerReponses)
+            .Add(x => x.SurReponses, surReponses).Add(x => x.OnFermer, () => fermer?.Invoke()));
+
+    [Fact]
+    public void Rubriques_reponses_des_rubriques_choisies_modifiables()
+    {
+        var pliage = new RubriqueChoisie { rubrique = Cases[1].Rubrique!, Reponses = [3, 0, 0, 0, 0] };
+        IReadOnlyList<ReponsesRubrique>? modifiees = null;
+        var fermee = false;
+        var f = FenetreReponses(pliage, surReponses: true, r => { modifiees = r; return null; }, () => fermee = true);
+
+        // Ouverture directe sur le questionnaire : seule la rubrique qui a des questions, réponse actuelle (≠ origine : signalée)
+        var questionnaire = Assert.Single(f.FindAll("fieldset.questionnaire-rubrique"));
+        Assert.Contains("620 Pliage", questionnaire.QuerySelector("legend")!.TextContent);
+        Assert.Equal("3", questionnaire.QuerySelector("input")!.GetAttribute("value"));
+        Assert.Contains("modifie", questionnaire.QuerySelector("label")!.ClassName);
+        Assert.Contains("réponse d'origine : 2", questionnaire.QuerySelector("label")!.GetAttribute("title"));
+
+        Changer(f.Find("fieldset.questionnaire-rubrique input"), "9");
+        Clic(Bouton(f, "Valider"));
+        Assert.Equal("⚠ Rubrique 620 : Réponse hors bornes (1 à 6)", f.Find("p.erreur[role=alert]").TextContent.Trim());
+        Assert.Null(modifiees);
+
+        Changer(f.Find("fieldset.questionnaire-rubrique input"), "5");
+        Clic(Bouton(f, "Valider"));
+        var m = Assert.Single(modifiees!);
+        Assert.Same(pliage, m.Rubrique);
+        Assert.Equal(5m, m.Reponses[0]);
+        Assert.Equal(3m, pliage.Reponses[0]);   // la page applique (contrôle et nouveau calcul)
+        Assert.True(fermee);
+    }
+
+    [Fact]
+    public void Rubriques_bouton_reponses_depuis_le_tableau()
+    {
+        var pliage = new RubriqueChoisie { rubrique = Cases[1].Rubrique!, Reponses = [3, 0, 0, 0, 0] };
+        var appelee = false;
+        var f = FenetreReponses(pliage, surReponses: false, _ => { appelee = true; return null; });
+
+        Assert.Empty(f.FindAll("fieldset.questionnaire-rubrique"));
+        Assert.Equal("Valider", f.Find("button.bouton-principal").TextContent.Trim());
+        Clic(Bouton(f, "Réponses →"));
+        Assert.Single(f.FindAll("fieldset.questionnaire-rubrique"));
+
+        Clic(Bouton(f, "Valider"));   // rien de modifié : réponses non réappliquées
+        Assert.False(appelee);
+    }
+
     [Fact]
     public void Rubriques_choix_refuse_par_le_controle()
     {
