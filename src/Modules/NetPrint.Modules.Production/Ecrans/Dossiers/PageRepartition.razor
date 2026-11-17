@@ -2,7 +2,10 @@
 @* =====================================================================
    Répartition des articles par planche d'un dossier (DOSREP, lot P6c) : poses, code planche, forme et process de chaque
    planche ; poses de chaque article ; exemplaires, feuilles et poses vides calculés ; étude d'imposition rattachée.
-   Les planches affichées vont jusqu'à la dernière utilisée + 1 (5 au moins, 15 au plus).
+   Les planches affichées vont jusqu'à la dernière utilisée + 1 (5 au moins, 15 au plus) ; « ＋ Planche » en ajoute une
+   vide (revue du 17/11 : l'AS400 donne les 15 colonnes par blocs de 5, F17-F19).
+   Revue du 17/11 (« illisible ») : grille dans sa zone de défilement (en-têtes de planche et colonne des articles fixes),
+   colonnes de planche étroites et quadrillées, zones de saisie visibles.
    ===================================================================== *@
 @inject IRepartitionDossier Repartition
 @inject IEditionsDossier Editions
@@ -67,10 +70,19 @@
             @if (erreurs.Count > 0) { <span class="message-erreur"> · @erreurs.Count zone(s) à corriger</span> }
         </p>
         <fieldset class="sans-cadre" disabled="@(!lu.Modifiable || occupe)">
-            <div class="defilement-horizontal">
+            <div class="zone-repartition">
                 <table class="grille grille-repartition">
                     <thead>
-                        <tr><th>Planche</th>@for (var n = 0; n < nb; n++) { <th class="nombre">@(n + 1)</th> }</tr>
+                        <tr>
+                            <th>Planche</th>@for (var n = 0; n < nb; n++) { <th class="col-planche">@(n + 1)</th> }
+                            @if (!figee && nb < RepartitionDossierService.Planches)
+                            {
+                                <th class="col-ajout">
+                                    <button type="button" class="bouton-ajout-planche" @onclick="() => planchesEnPlus++"
+                                            title="Ajouter une colonne de planche (@RepartitionDossierService.Planches au plus)">＋ Planche</button>
+                                </th>
+                            }
+                        </tr>
                     </thead>
                     <tbody class="entete-planches">
                         <tr>
@@ -129,7 +141,8 @@
                             <tr>
                                 <th class="article-repartition">
                                     <span class="code-article">@l.Article@(l.Indice != "" ? $" {l.Indice}" : "")</span>
-                                    <span class="discret">@l.Designation @(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "") · @l.Quantite.ToString("N0") ex.</span>
+                                    @{ var detailArticle = $"{l.Designation} {(l.ReferenceImprimee != "" ? $"({l.ReferenceImprimee})" : "")} · {l.Quantite:N0} ex."; }
+                                    <span class="discret" title="@detailArticle">@detailArticle</span>
                                     @if (lu.Parametres.MatiereEditable)
                                     {
                                         var matiereFigee = !lu.Modifiable || l.ReservationFigee;
@@ -208,6 +221,7 @@
     {
         chargement = true;
         lectureImpossible = false;
+        planchesEnPlus = 0;
         try
         {
             lu = await Repartition.LireAsync(Numero, Cle); if (Verrouille && lu is not null) lu = lu with { Modifiable = false };
@@ -230,8 +244,11 @@
                 || erreurs.Any(e => e.Planche == n))
                 derniere = n;
         }
-        return Math.Clamp(derniere + 2, 5, RepartitionDossierService.Planches);
+        return Math.Clamp(Math.Max(derniere + 2, 5) + planchesEnPlus, 5, RepartitionDossierService.Planches);
     }
+
+    // Colonnes vides ajoutées par « ＋ Planche » (remises à zéro à la lecture)
+    private int planchesEnPlus;
 
     private static void ChoisirMatiere(LigneRepartition l, LigneChoix c)
     {
