@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Ecrans.Devis;
 using NetPrint.Modules.Ventes.Moteur;
@@ -276,6 +277,34 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         Clic(f.Find("button.bouton-principal"));
 
         Assert.Equal(612m, Assert.Single(ajoutees!).Reponses[0]);
+    }
+
+    // Revue du 17/11 : la liste de suggestions ne montrait que la réponse choisie ; « ⋯ » (F4) ouvre la liste entière des
+    // matières du code de recherche
+    [Fact]
+    public async Task Rubriques_reponse_F4_choisie_par_la_fenetre_de_choix()
+    {
+        var typeFilm = new QuestionDefinition { Libelle = "TYPE DE FILM (F4)", reponseObligatoire = true, BorneMini = 0, BorneMaxi = 999999, codeRecherche = "FILM " };
+        var dorure = Rubrique(1109, "FILM DORURE", typeFilm);
+        IReadOnlyList<RubriqueAjoutee>? ajoutees = null;
+        var f = Render<FenetreRubriques>(p => p
+            .Add(x => x.Titre, "1 · Couverture").Add(x => x.Cases, [new CaseRubrique(1109, "FILM DORURE", Choisie: false, ParDefaut: false, HorsTableau: false, dorure)])
+            .Add(x => x.ControlerChoix, _ => null).Add(x => x.ControlerReponse, (_, _, _) => null)
+            .Add(x => x.MatieresDeRecherche, _ => [(611, "OR BRILLANT"), (612, "ARGENT MAT")])
+            .Add(x => x.OnValider, (_, a) => { ajoutees = a; return null; }));
+        var fenetres = Services.GetRequiredService<NetPrint.Web.Commun.FenetresChoix>();
+
+        Changer(Case(f, 1109), true);
+        Clic(f.Find("button.bouton-principal"));
+        Clic(f.Find("fieldset.questionnaire-rubrique button.bouton-liste"));
+        f.WaitForAssertion(() => Assert.Equal(NetPrint.Noyau.ListesDeChoix.ListeChoix.MatiereRecherche, fenetres.Courante?.Liste));
+        Assert.Equal("FILM", fenetres.Courante!.Parent);
+        await f.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(
+            new NetPrint.Noyau.ListesDeChoix.LigneChoix(["611"], ["611", "OR BRILLANT", "", ""])));
+
+        f.WaitForAssertion(() => Assert.Equal("611 · OR BRILLANT", f.Find("input.reponse-matiere").GetAttribute("value")));
+        Clic(f.Find("button.bouton-principal"));
+        Assert.Equal(611m, Assert.Single(ajoutees!).Reponses[0]);
     }
 
     [Theory]

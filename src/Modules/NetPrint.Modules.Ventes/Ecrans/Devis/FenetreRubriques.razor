@@ -66,7 +66,7 @@
                             if (q is null || string.IsNullOrWhiteSpace(q.Libelle)) continue;
                             var erreurQuestion = ControlerReponse(rub, i, a.Reponses[i]);
                             var origineReponse = a.Existante is not null && ReponseOrigine is not null ? ReponseOrigine(a.Existante, i) : a.Reponses[i];
-                            <label class="@ClasseQuestion(erreurQuestion, a.Reponses[i] != origineReponse)"
+                            <label class="@ClasseQuestion(erreurQuestion, a.Reponses[i] != origineReponse) @(string.IsNullOrWhiteSpace(q.codeRecherche) ? "" : "avec-recherche")"
                                    title="@(BulleQuestion(q) + (a.Reponses[i] != origineReponse ? $" · réponse d'origine : {origineReponse:0.##}" : ""))">
                                 <span>@q.Libelle.Trim() @(q.reponseObligatoire ? "*" : "")</span>
                                 @if (q.ValeursPossibles.Count > 0 && string.IsNullOrWhiteSpace(q.codeRecherche))
@@ -95,6 +95,9 @@
                                     </datalist>
                                     <input class="choix-large reponse-matiere" list="@idListe" value="@ReponseMatiere.Afficher(a.Reponses[i], matieres)"
                                            placeholder="Code ou nom (@matieres.Count matière(s))" @key="(a, i, cleReponses)" @onchange="ev => SaisirMatiere(a, i, ev.Value, matieres)" />
+                                    @* Revue du 17/11 : liste entière des matières du code de recherche (⋯ / F4) *@
+                                    <BoutonRecherche Liste="ListeChoix.MatiereRecherche" Parent="@q.codeRecherche.Trim()" Titre="Matières du code de recherche"
+                                                     OnChoix="l => SaisirMatiere(a, i, l.Code, matieres)" />
                                 }
                                 else
                                 {
