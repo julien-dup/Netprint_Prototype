@@ -21,6 +21,7 @@ public enum ListeChoix
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
     CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe, OutilDorure, OutilGaufrage, Devis, Contact,
+    MatiereRecherche,
 }
 
 public interface IListesDeChoix
@@ -196,6 +197,12 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             [new("Matière", true), new("Libellé"), new("Famille"), new("Sous-famille")],
             true, b => new($"SELECT RMATIE, GNOM, GFAMIL, GSSFAM FROM {b}.C000F WHERE RSOC = ? AND GTAG <> '*'"),
             ["GNOM", "GDES2"], "RMATIE", "GNOM"),
+        // Réponse « (F4) » d'une rubrique de devis (revue du 17/11) : matières d'un code de recherche (parent = C000F.GCRECD),
+        // liste entière (la liste de suggestions de la zone ne montrait que la réponse déjà choisie)
+        [ListeChoix.MatiereRecherche] = new("Choix d'une matière",
+            [new("Matière", true), new("Libellé"), new("Famille"), new("Sous-famille")],
+            false, b => new($"SELECT RMATIE, GNOM, GFAMIL, GSSFAM FROM {b}.C000F WHERE RSOC = ? AND GTAG <> '*'"),
+            ["GNOM", "GDES2"], "RMATIE", "RMATIE", ZoneParent: "GCRECD"),
         [ListeChoix.Fournisseur] = new("Choix d'un fournisseur",
             [new("N°", true), new("Mot directeur"), new("Raison sociale"), new("Ville")],
             true, b => new($"SELECT RFOURN, PMOT, PRS, PVILLE FROM {b}.B500F WHERE RSOC = ? AND PTAG <> '*'"),

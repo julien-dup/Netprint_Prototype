@@ -414,6 +414,8 @@
                                                     </datalist>
                                                     <input class="reponse-matiere" list="@idListe" value="@ReponseMatiere.Afficher(rubc.Reponses[i], matieres)"
                                                            @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponseMatiere(rubc, i, ev.Value, matieres)" />
+                                                    <BoutonRecherche Liste="ListeChoix.MatiereRecherche" Parent="@codeRecherche.Trim()" Titre="Matières du code de recherche"
+                                                                     OnChoix="l => SaisirReponseMatiere(rubc, i, l.Code, matieres)" />
                                                 }
                                             </label>
                                         }
