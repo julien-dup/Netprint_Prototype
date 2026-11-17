@@ -189,6 +189,44 @@ internal sealed class RechargementDevisDb2(IConfiguration config)
             }
         }
 
+        // Matières : refus si une ligne est réservée ou si une commande de matière vise le dossier
+        if (choix.Matieres)
+        {
+            await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+                SELECT F2LIG, F2RES FROM {b}.AB002 WHERE RSOC = ? AND RDOSS = ? AND F2DCLE = ? AND F2RES <> 0 ORDER BY F2LIG
+                """, ct, societe, numero, cle))
+                if (await rd.ReadAsync(ct))
+                    throw new RegleMetierException($"La matière de la ligne {rd.Entier(0)} est réservée (réservation {rd.Entier(1)}) : supprimez la réservation avant de recharger les matières.");
+            await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+                SELECT l.CDCDE FROM {b}.A1002 l JOIN {b}.AG00F t ON t.RSOC = l.RSOC AND t.TSTSTO = l.CDTSTO AND t.TSPOUM = 'M'
+                WHERE l.RSOC = ? AND l.CDDOS = ? AND l.CDDCLE = ? ORDER BY l.CDCDE FETCH FIRST 1 ROW ONLY
+                """, ct, societe, numero, cle))
+                if (await rd.ReadAsync(ct))
+                    throw new RegleMetierException($"Des matières sont commandées pour ce dossier (commande {rd.Entier(0)}) : annulez la commande avant de recharger les matières.");
+            await Executer($"DELETE FROM {b}.AB002 WHERE RSOC = ? AND RDOSS = ? AND F2DCLE = ?", societe, numero, cle);
+            await RecopieDevisDb2.RecopierMatieresAsync(cnx, tx, b, societe, numero, cle, new RecopieDevisDb2.Devis(d.Devis, d.Version, d.Hypothese),
+                d.TypeCout, ct);
+            await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "MA",
+                verrou.Date, maintenant.AddSeconds(3), ct);
+            recharges.Add("matières");
+        }
+
+        // Sous-traitances : refus si une commande de sous-traitance vise le dossier
+        if (choix.SousTraitances)
+        {
+            await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+                SELECT CDCDE FROM {b}.CSTRD WHERE RSOC = ? AND CDDOS = ? AND CDDCLE = ? ORDER BY CDCDE FETCH FIRST 1 ROW ONLY
+                """, ct, societe, numero, cle))
+                if (await rd.ReadAsync(ct))
+                    throw new RegleMetierException($"Une sous-traitance est commandée pour ce dossier (commande {rd.Entier(0)}) : annulez la commande avant de recharger les sous-traitances.");
+            await Executer($"DELETE FROM {b}.AB006 WHERE RSOC = ? AND RDOSS = ? AND F6DCLE = ?", societe, numero, cle);
+            await RecopieDevisDb2.RecopierSousTraitancesAsync(cnx, tx, b, societe, numero, cle, new RecopieDevisDb2.Devis(d.Devis, d.Version, d.Hypothese),
+                d.TypeCout, ct);
+            await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "ST",
+                verrou.Date, maintenant.AddSeconds(4), ct);
+            recharges.Add("sous-traitances");
+        }
+
         // Devis client : passé en commande (le RPG le refaisait à chaque rechargement)
         if (d.TypeCout == "C" && recharges.Count > 0)
             await Executer($"UPDATE {b}.D5000F SET DETAG = '*' WHERE {FiltreDevis}", CleDevis(societe, d));

@@ -9,8 +9,8 @@ namespace NetPrint.Modules.Production.Services;
 // =====================================================================
 // Rechargement d'un dossier depuis son devis (DOS510 F17, fenêtre DOS51006 « Que voulez-vous recharger ? », revue du 17/11) :
 // les chapitres choisis sont remplacés par ceux du devis du dossier (AB001.CCDEV / CCVERS / CCHYP, type de coût CCARC, C par
-// défaut). Lot R1 : quantité et prix, taux de gâche, texte technique ; lot R2 : éléments et coloris ; lots suivants : matières et
-// sous-traitances (R3), plan de livraison (R4).
+// défaut). Lot R1 : quantité et prix, taux de gâche, texte technique ; lot R2 : éléments et coloris ; lot R3 : matières et
+// sous-traitances ; lot suivant : plan de livraison (R4).
 //   - Quantité et prix (SPCHDV) : quantité, prix et prix d'achat (unitaires et au mille), unité, format fini et code de la
 //     hauteur ; OF (type 2) : prix et unité à zéro, comme le RPG ; journal NEG100E « M » si la quantité, le prix ou l'unité
 //     changent ; alerte « Le format fini a changé : vérifiez l'imposition. » ; « carton par » (AB007.F7CART) repris de
@@ -24,6 +24,11 @@ namespace NetPrint.Modules.Production.Services;
 //     commandé (David, 17/11 : on refuse ; le RPG laissait la réservation ou la commande viser un élément disparu).
 //   - Coloris (avec les éléments seulement, comme DOS51006) : AB0031 remplacés par ceux du devis (si DOS005.PDMODC = '1').
 //     Éléments sans coloris : les coloris des éléments qui n'existent plus sont retirés (le RPG les laissait).
+//   - Matières (R3) : AB002 remplacées par les matières du devis (recopie de la création : regroupées par référence, matière
+//     codée reprise si C000F.GREDOS = 'O') ; refusé si une ligne est réservée en stock (F2RES) ou si une commande de matière
+//     (A1002, type de stock matière) vise le dossier.
+//   - Sous-traitances (R3) : AB006 remplacées par celles du devis ; refusé si une commande de sous-traitance (CSTRD) vise le
+//     dossier. Historique DOS040 : MA, ST.
 //   - Historique DOS040 (dossier d'avant le jour) : EN (en-tête), TT (texte technique), PA (éléments recalculés).
 //   - Devis client (type de coût C) : marqué passé en commande (DETAG = '*'), comme le RPG.
 // Écarts au RPG (anomalies) : droit de modification exigé, dossier soldé refusé, une seule transaction ; AB007 n'est plus
@@ -50,16 +55,22 @@ public sealed class ChoixRechargement
     public bool TexteTechnique { get; set; }
     public bool Elements { get; set; }
     public bool Coloris { get; set; }
+    public bool Matieres { get; set; }
+    public bool SousTraitances { get; set; }
 
     // Chapitres effectivement rechargés (Tout : tous ceux que ces lots savent recharger)
     public ChoixRechargement Effectif() => Tout
-        ? new ChoixRechargement { Tout = false, QuantitePrix = true, Gache = true, TexteTechnique = true, Elements = true, Coloris = true }
+        ? new ChoixRechargement
+        {
+            Tout = false, QuantitePrix = true, Gache = true, TexteTechnique = true, Elements = true, Coloris = true, Matieres = true, SousTraitances = true,
+        }
         : new ChoixRechargement
         {
             Tout = false, QuantitePrix = QuantitePrix, Gache = Gache, TexteTechnique = TexteTechnique, Elements = Elements, Coloris = Coloris,
+            Matieres = Matieres, SousTraitances = SousTraitances,
         };
 
-    public bool Detail => QuantitePrix || Gache || TexteTechnique || Elements || Coloris;
+    public bool Detail => QuantitePrix || Gache || TexteTechnique || Elements || Coloris || Matieres || SousTraitances;
     public bool Aucun => !Tout && !Detail;
 }
 

@@ -23,7 +23,7 @@ public class RechargementDevisTests
     public void Tout_recharge_les_chapitres_du_lot()
     {
         var e = new ChoixRechargement().Effectif();
-        Assert.True(e is { Tout: false, QuantitePrix: true, Gache: true, TexteTechnique: true, Elements: true, Coloris: true });
+        Assert.True(e is { Tout: false, QuantitePrix: true, Gache: true, TexteTechnique: true, Elements: true, Coloris: true, Matieres: true, SousTraitances: true });
     }
 
     // DOS51006 : les coloris se rechargent avec les éléments
@@ -72,6 +72,9 @@ public sealed class RechargementDevisDb2Tests
             WHERE a.RSOC = 11 AND a.CCTAGS = ' ' AND a.CCTYPC IN ('1', '2') AND a.CCDEV > 0 AND a.CCARC IN (' ', 'C')
               AND EXISTS (SELECT 1 FROM {b}.AB003 e WHERE e.RSOC = a.RSOC AND e.RDOSS = a.RDOSS AND e.F3DCLE = a.CCDCLE)
               AND NOT EXISTS (SELECT 1 FROM {b}.AB003 e WHERE e.RSOC = a.RSOC AND e.RDOSS = a.RDOSS AND e.F3DCLE = a.CCDCLE AND (e.F3RES <> 0 OR e.F3CDE <> 0))
+              AND NOT EXISTS (SELECT 1 FROM {b}.AB002 m WHERE m.RSOC = a.RSOC AND m.RDOSS = a.RDOSS AND m.F2DCLE = a.CCDCLE AND m.F2RES <> 0)
+              AND NOT EXISTS (SELECT 1 FROM {b}.A1002 l WHERE l.RSOC = a.RSOC AND l.CDDOS = a.RDOSS AND l.CDDCLE = a.CCDCLE)
+              AND NOT EXISTS (SELECT 1 FROM {b}.CSTRD l WHERE l.RSOC = a.RSOC AND l.CDDOS = a.RDOSS AND l.CDDCLE = a.CCDCLE)
               AND EXISTS (SELECT 1 FROM {b}.D60001 x WHERE x.RSOC = d.RSOC AND x.RCOUT = d.RCOUT AND x.RDEV = d.RDEV AND x.RVERS = d.RVERS AND x.RHYPO = d.RHYPO)
             ORDER BY a.RDOSS DESC FETCH FIRST 1 ROW ONLY
             """);
@@ -91,6 +94,8 @@ public sealed class RechargementDevisDb2Tests
                 """, numero, cle);
             Assert.Equal(0, Convert.ToInt32(ecart));
             Assert.Contains("éléments et coloris", r.Recharges);
+            Assert.Contains("matières", r.Recharges);
+            Assert.Contains("sous-traitances", r.Recharges);
             var elements = await Valeur(tx, $"""
                 SELECT (SELECT COUNT(*) FROM {b}.AB003 WHERE RSOC = 11 AND RDOSS = ? AND F3DCLE = ?)
                      - (SELECT COUNT(*) FROM {b}.D60001 x JOIN {b}.AB001 a ON a.RSOC = x.RSOC AND a.CCDEV = x.RDEV AND a.CCVERS = x.RVERS AND a.CCHYP = x.RHYPO
