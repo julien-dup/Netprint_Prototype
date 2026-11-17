@@ -21,7 +21,7 @@ public enum ListeChoix
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
     CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe, OutilDorure, OutilGaufrage, Devis, Contact,
-    MatiereRecherche,
+    MatiereRecherche, EtudeImposition,
 }
 
 public interface IListesDeChoix
@@ -163,6 +163,19 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         [ListeChoix.FormeDecoupe] = new("Choix d'une forme de découpe", [new("Forme", true), new("Réf. usuelle"), new("Désignation"), new("Poses", true)],
             true, b => new($"SELECT FDFORME, FDREFUS, FDDES, FDPOSES FROM {b}.FDD010 WHERE RSOC = ? AND FDDATD = 0"),
             ["FDREFUS", "FDDES"], "FDFORME", "FDFORME"),
+        // Répartition d'un dossier (DOSREP F4 sur l'étude, ETU010R ; revue du 17/11) : études d'imposition non soldées, les plus
+        // récentes d'abord ; la colonne Dossier montre celles déjà rattachées (refusées à l'enregistrement si c'est un autre dossier)
+        [ListeChoix.EtudeImposition] = new("Choix d'une étude d'imposition",
+            [new("Étude", true), new("Date"), new("Désignation"), new("Client"), new("Dossier")],
+            false, b => new($"""
+                SELECT a.RETUDE,
+                       CASE WHEN a.ETDATC > 0 THEN SUBSTR(DIGITS(a.ETDATC), 7, 2) || '/' || SUBSTR(DIGITS(a.ETDATC), 5, 2) || '/' || SUBSTR(DIGITS(a.ETDATC), 1, 4) ELSE '' END,
+                       a.ETDES1, COALESCE(b.CMODIR, ''),
+                       CASE WHEN a.ETDOSS > 0 THEN DIGITS(a.ETDOSS) || '/' || a.ETDCLE ELSE '' END
+                FROM {b}.ETU010E a LEFT OUTER JOIN {b}.AA0003 b ON a.RSOC = b.RSOC AND a.RGEN = b.RGEN AND a.RCLI = b.RCLI
+                WHERE a.RSOC = ? AND a.ETSOLD <> 'O'
+                """),
+            ["a.ETDES1", "b.CMODIR"], "a.RETUDE", "a.RETUDE DESC"),
         // Outillage d'un dossier (DOSAFC, POU050R) : outils FOU010 destinés à la dorure (D) ou au gaufrage (G, R, E, A)
         [ListeChoix.OutilDorure] = new("Choix d'un fer à dorer", [new("Outil"), new("Désignation"), new("Dest.")], true,
             b => new($"SELECT DGOUT, DGDES, DGDEST FROM {b}.FOU010 WHERE RSOC = ? AND DGDEST = 'D'"),

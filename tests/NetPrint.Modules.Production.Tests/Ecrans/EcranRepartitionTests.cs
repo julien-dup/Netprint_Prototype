@@ -101,6 +101,23 @@ public sealed class EcranRepartitionTests : ContexteEcran
             && s.Planches[0].Process == 26 && s.Planches[1].Poses == null && s.Lignes[0].Poses[0] == 3), "emp", Arg.Any<CancellationToken>());
     }
 
+    // Revue du 17/11 : recherche (⋯ / F4) de l'étude d'imposition, comme le F4 d'ETU010R
+    [Fact]
+    public async Task Etude_choisie_dans_la_liste()
+    {
+        Dossier();
+        var ecran = Ouvrir();
+        var fenetres = Services.GetRequiredService<NetPrint.Web.Commun.FenetresChoix>();
+
+        Clic(ecran.FindAll(".barre-outils .bouton-liste").Single());
+        ecran.WaitForAssertion(() => Assert.Equal(NetPrint.Noyau.ListesDeChoix.ListeChoix.EtudeImposition, fenetres.Courante?.Liste));
+        await ecran.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(
+            new NetPrint.Noyau.ListesDeChoix.LigneChoix(["1698"], ["1698", "28/10/2026", "COUVERCLES 1 KG", "", ""])));
+
+        ecran.WaitForAssertion(() => Assert.Equal("1698", ecran.Find("input[title^=\"N° de l\"]").GetAttribute("value")));
+        Assert.False(Bouton(ecran, "Charger l'étude").HasAttribute("disabled"));
+    }
+
     [Fact]
     public async Task Texte_du_process_retire_confirme()
     {
