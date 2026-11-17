@@ -25,9 +25,12 @@
     @if (lu is { Modifiable: true })
     {
         <span class="separateur-vertical"></span>
-        <label class="champ-ligne">Étude d'imposition
-            <input type="number" class="num6" title="N° de l'étude à rattacher (0 : détacher)" @bind="etudeSaisie" />
-        </label>
+        <span class="ligne-champs">
+            <label class="champ-ligne">Étude d'imposition
+                <input type="number" class="num6" title="N° de l'étude à rattacher (0 : détacher)" @bind="etudeSaisie" />
+            </label>
+            <BoutonRecherche Liste="ListeChoix.EtudeImposition" Titre="Études d'imposition non soldées" OnChoix="c => etudeSaisie = Entier(c.Code)" />
+        </span>
         <button disabled="@(etudeSaisie is null)" @onclick="ChargerEtudeAsync">📐 Charger l'étude</button>
         @if (lu.ImportDisponible && saisie.Etude is null)
         {

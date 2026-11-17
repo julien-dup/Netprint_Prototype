@@ -123,15 +123,17 @@
 .grille-repartition td, .grille-repartition th { white-space: nowrap; }
 .grille-repartition :is(tbody, tfoot) th { position: sticky; top: auto; left: 0; z-index: 1; height: auto; min-height: 36px; overflow: visible; background: var(--surface); border-right: 1px solid var(--bord); border-bottom: 1px solid #eef1f5; font-weight: 600; font-size: 12px; color: var(--texte-2); }
 .grille-repartition thead th:first-child { left: 0; z-index: 4; border-right: 1px solid var(--bord); }
-.grille-repartition th.col-planche { width: 96px; min-width: 96px; text-align: center; border-left: 1px solid var(--bord); }
-.grille-repartition td { width: 96px; min-width: 96px; text-align: center; border-left: 1px solid #e6eaf0; }
+/* Revue du 17/11 (en-tête « pas aligné ») : dans chaque colonne, toutes les zones ont la même largeur et commencent au même
+   endroit ; le « ⋯ » (forme, process) occupe une place réservée à droite, vide sur les autres lignes. Le n° de planche et
+   les totaux sont alignés sur la zone de saisie. */
+.grille-repartition th.col-planche { width: 110px; min-width: 110px; padding: 0 38px 0 8px; text-align: center; border-left: 1px solid var(--bord); }
+.grille-repartition td { width: 110px; min-width: 110px; padding: 3px 8px; text-align: left; border-left: 1px solid #e6eaf0; }
+.grille-repartition td.nombre { text-align: right; padding-right: 46px; }
 .grille-repartition th.col-ajout { border-left: 1px solid var(--bord); }
 .bouton-ajout-planche { padding: 2px 8px; font-size: 12px; }
-:is(.contenu-chapitre, .contenu-detail) table.grille.grille-repartition td :is(input:not([type=checkbox]), select) { border-color: #cfd6e0; background: var(--surface); text-align: center; }
-.grille-repartition input.num4 { width: 56px; }
-.grille-repartition input.num6 { width: 64px; }
-.grille-repartition .code3 { width: 3.5em; }
-.grille-repartition .ligne-champs { justify-content: center; gap: 2px; flex-wrap: nowrap; }
+:is(.contenu-chapitre, .contenu-detail) table.grille.grille-repartition td :is(input:not([type=checkbox]), select) { width: 64px; border-color: #cfd6e0; background: var(--surface); text-align: right; }
+.grille-repartition .ligne-champs { justify-content: flex-start; gap: 2px; flex-wrap: nowrap; }
+:is(.contenu-chapitre, .contenu-detail) .grille-repartition td .bouton-liste { width: 28px; min-height: 30px; padding: 0; }
 /* Lignes de l'en-tête des planches (poses, code, forme, process) : fond gris, séparées des articles */
 .grille-repartition .entete-planches tr, .grille-repartition .entete-planches tr:nth-child(even) { background: #f6f8fb; }
 .grille-repartition .entete-planches th { background: #f6f8fb; }
