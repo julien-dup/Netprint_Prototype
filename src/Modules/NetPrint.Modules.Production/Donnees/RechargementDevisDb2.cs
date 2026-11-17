@@ -131,13 +131,38 @@ internal sealed class RechargementDevisDb2(IConfiguration config)
             await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "EN",
                 verrou.Date, maintenant, ct);
 
-        // Éléments recalculés pour la nouvelle quantité ou la nouvelle gâche (le RPG ne le faisait pas)
+        // Éléments, outils, plaques (et coloris) remplacés par ceux du devis ; refus si un papier est déjà réservé ou commandé
+        if (choix.Elements)
+        {
+            await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+                SELECT F3LIG, F3RES, F3CDE FROM {b}.AB003 WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND (F3RES <> 0 OR F3CDE <> 0) ORDER BY F3LIG
+                """, ct, societe, numero, cle))
+                if (await rd.ReadAsync(ct))
+                    throw new RegleMetierException(rd.Entier(1) != 0
+                        ? $"Le papier de l'élément {rd.Entier(0)} est réservé (réservation {rd.Entier(1)}) : supprimez la réservation avant de recharger les éléments."
+                        : $"Le papier de l'élément {rd.Entier(0)} est commandé (commande {rd.Entier(2)}) : annulez la commande avant de recharger les éléments.");
+            foreach (var table in choix.Coloris ? new[] { "AB003", "AB003B", "AB003C", "AB0031" } : ["AB003", "AB003B", "AB003C"])
+                await Executer($"DELETE FROM {b}.{table} WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ?", societe, numero, cle);
+            await RecopieDevisDb2.RecopierElementsAsync(cnx, tx, b, societe, numero, cle, new RecopieDevisDb2.Devis(d.Devis, d.Version, d.Hypothese),
+                d.TypeCout, choix.Coloris, ct);
+            // Sans les coloris : ceux des éléments qui n'existent plus sont retirés
+            if (!choix.Coloris)
+                await Executer($"""
+                    DELETE FROM {b}.AB0031 c WHERE c.RSOC = ? AND c.RDOSS = ? AND c.F3DCLE = ?
+                      AND NOT EXISTS (SELECT 1 FROM {b}.AB003 e WHERE e.RSOC = c.RSOC AND e.RDOSS = c.RDOSS AND e.F3DCLE = c.F3DCLE AND e.F3LIG = c.F3LIG)
+                    """, societe, numero, cle);
+            recalcul = true;
+            recharges.Add(choix.Coloris ? "éléments et coloris" : "éléments");
+        }
+
+        // Éléments recalculés pour la quantité et la gâche du dossier (rechargés : SPRECE ; quantité ou gâche changée : le RPG ne le
+        // faisait pas)
         if (recalcul)
         {
             await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
             await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "PA",
                 verrou.Date, maintenant.AddSeconds(1), ct);
-            infos.Add("Les éléments ont été recalculés pour la nouvelle quantité ou la nouvelle gâche.");
+            if (!choix.Elements) infos.Add("Les éléments ont été recalculés pour la nouvelle quantité ou la nouvelle gâche.");
         }
 
         if (choix.TexteTechnique)

@@ -23,7 +23,15 @@ public class RechargementDevisTests
     public void Tout_recharge_les_chapitres_du_lot()
     {
         var e = new ChoixRechargement().Effectif();
-        Assert.True(e is { Tout: false, QuantitePrix: true, Gache: true, TexteTechnique: true });
+        Assert.True(e is { Tout: false, QuantitePrix: true, Gache: true, TexteTechnique: true, Elements: true, Coloris: true });
+    }
+
+    // DOS51006 : les coloris se rechargent avec les éléments
+    [Fact]
+    public void Coloris_sans_elements_refuses()
+    {
+        var ex = Assert.Throws<RegleMetierException>(() => RechargementDevisService.Controler(new ChoixRechargement { Tout = false, Coloris = true }));
+        Assert.Contains("avec les éléments", ex.Message);
     }
 
     [Fact]
@@ -63,6 +71,8 @@ public sealed class RechargementDevisDb2Tests
             JOIN {b}.D5000F d ON d.RSOC = a.RSOC AND d.RCOUT = 'C' AND d.RDEV = a.CCDEV AND d.RVERS = a.CCVERS AND d.RHYPO = a.CCHYP
             WHERE a.RSOC = 11 AND a.CCTAGS = ' ' AND a.CCTYPC IN ('1', '2') AND a.CCDEV > 0 AND a.CCARC IN (' ', 'C')
               AND EXISTS (SELECT 1 FROM {b}.AB003 e WHERE e.RSOC = a.RSOC AND e.RDOSS = a.RDOSS AND e.F3DCLE = a.CCDCLE)
+              AND NOT EXISTS (SELECT 1 FROM {b}.AB003 e WHERE e.RSOC = a.RSOC AND e.RDOSS = a.RDOSS AND e.F3DCLE = a.CCDCLE AND (e.F3RES <> 0 OR e.F3CDE <> 0))
+              AND EXISTS (SELECT 1 FROM {b}.D60001 x WHERE x.RSOC = d.RSOC AND x.RCOUT = d.RCOUT AND x.RDEV = d.RDEV AND x.RVERS = d.RVERS AND x.RHYPO = d.RHYPO)
             ORDER BY a.RDOSS DESC FETCH FIRST 1 ROW ONLY
             """);
         var texte = Convert.ToString(trouve)!;
@@ -80,6 +90,13 @@ public sealed class RechargementDevisDb2Tests
                 WHERE a.RSOC = 11 AND a.RDOSS = ? AND a.CCDCLE = ? AND (a.CCQTEC <> d.DEQTED OR a.CCGACT <> d.DETXGA OR a.CCLRFF <> d.DELRFF)
                 """, numero, cle);
             Assert.Equal(0, Convert.ToInt32(ecart));
+            Assert.Contains("éléments et coloris", r.Recharges);
+            var elements = await Valeur(tx, $"""
+                SELECT (SELECT COUNT(*) FROM {b}.AB003 WHERE RSOC = 11 AND RDOSS = ? AND F3DCLE = ?)
+                     - (SELECT COUNT(*) FROM {b}.D60001 x JOIN {b}.AB001 a ON a.RSOC = x.RSOC AND a.CCDEV = x.RDEV AND a.CCVERS = x.RVERS AND a.CCHYP = x.RHYPO
+                        WHERE x.RSOC = 11 AND x.RCOUT = 'C' AND a.RDOSS = ? AND a.CCDCLE = ?) FROM SYSIBM.SYSDUMMY1
+                """, numero, cle, numero, cle);
+            Assert.Equal(0, Convert.ToInt32(elements));
         }
         finally { await tx.RollbackAsync(); }
     }
