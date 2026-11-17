@@ -23,7 +23,7 @@ public class RechargementDevisTests
     public void Tout_recharge_les_chapitres_du_lot()
     {
         var e = new ChoixRechargement().Effectif();
-        Assert.True(e is { Tout: false, QuantitePrix: true, Gache: true, TexteTechnique: true, Elements: true, Coloris: true, Matieres: true, SousTraitances: true });
+        Assert.True(e is { Tout: false, QuantitePrix: true, Gache: true, TexteTechnique: true, Elements: true, Coloris: true, Matieres: true, SousTraitances: true, PlanLivraison: true });
     }
 
     // DOS51006 : les coloris se rechargent avec les éléments
@@ -85,7 +85,7 @@ public sealed class RechargementDevisDb2Tests
         try
         {
             var r = await NetPrint.Modules.Production.Donnees.RechargementDevisDb2.RechargerDansAsync(cnx, tx, b, 11, "NP11", numero, cle,
-                new ChoixRechargement().Effectif(), null, DateTime.Now, default);
+                new ChoixRechargement().Effectif(), null, DateTime.Now, default, choixTout: true);
             Assert.Contains("quantité et prix", r.Recharges);
             Assert.Contains("taux de gâche", r.Recharges);
             var ecart = await Valeur(tx, $"""
@@ -102,6 +102,49 @@ public sealed class RechargementDevisDb2Tests
                         WHERE x.RSOC = 11 AND x.RCOUT = 'C' AND a.RDOSS = ? AND a.CCDCLE = ?) FROM SYSIBM.SYSDUMMY1
                 """, numero, cle, numero, cle);
             Assert.Equal(0, Convert.ToInt32(elements));
+        }
+        finally { await tx.RollbackAsync(); }
+    }
+}
+
+// Lot R4 : plan de livraison d'une fabrication simple à livrer, sans BL, rechargé depuis le devis (transaction annulée)
+[Collection(BaseDeTest.EcrituresNp11f)]
+public sealed class RechargementPlanLivraisonDb2Tests
+{
+    [FactDb2Ecriture]
+    public async Task Plan_de_livraison_recharge_transaction_annulee()
+    {
+        var b = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(BaseDeTest.Configuration);
+        await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(BaseDeTest.Configuration);
+        await cnx.OpenAsync();
+        async Task<object?> Valeur(System.Data.Odbc.OdbcTransaction? tx, string sql, params object?[] valeurs)
+        {
+            await using var cmd = NetPrint.Modules.Production.Donnees.Db2Production.Commande(cnx, tx, sql, valeurs);
+            return await cmd.ExecuteScalarAsync();
+        }
+        var trouve = Convert.ToString(await Valeur(null, $"""
+            SELECT DIGITS(a.RSOC) || DIGITS(a.RDOSS) || a.CCDCLE FROM {b}.AB001 a
+            WHERE a.CCTYPC = '1' AND a.CCECAL = 'A' AND a.CCTAGS = ' ' AND a.CCDEV > 0 AND a.CCARC IN (' ', 'C')
+              AND EXISTS (SELECT 1 FROM {b}.D50001 x WHERE x.RSOC = a.RSOC AND x.RCOUT = 'C' AND x.RDEV = a.CCDEV AND x.RVERS = a.CCVERS AND x.RHYPO = a.CCHYP)
+              AND NOT EXISTS (SELECT 1 FROM {b}.EXP010 h WHERE h.RSOC = a.RSOC AND h.HNODOS = a.RDOSS AND h.HCLEF = a.CCDCLE)
+              AND NOT EXISTS (SELECT 1 FROM {b}.EXP020 p WHERE p.RSOC = a.RSOC AND p.RDOSS = a.RDOSS AND p.F4DCLE = a.CCDCLE AND p.PDQDLI <> 0)
+            ORDER BY a.RDOSS DESC FETCH FIRST 1 ROW ONLY
+            """));
+        Assert.False(string.IsNullOrEmpty(trouve), "Aucune fabrication simple à livrer avec un devis dans NP11F.");
+        var (societe, numero, cle) = (int.Parse(trouve![..4]), int.Parse(trouve[4..9]), trouve[9..].Trim());
+
+        await using var tx = (System.Data.Odbc.OdbcTransaction)await cnx.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        try
+        {
+            var r = await NetPrint.Modules.Production.Donnees.RechargementDevisDb2.RechargerDansAsync(cnx, tx, b, societe, "NP11", numero, cle,
+                new ChoixRechargement { Tout = false, PlanLivraison = true }, null, DateTime.Now, default);
+            Assert.Equal(["plan de livraison"], r.Recharges);
+            var ecart = await Valeur(tx, $"""
+                SELECT (SELECT COUNT(*) FROM {b}.EXP020 WHERE RSOC = ? AND RDOSS = ? AND F4DCLE = ?)
+                     - (SELECT COUNT(*) FROM {b}.D50001 x JOIN {b}.AB001 a ON a.RSOC = x.RSOC AND a.CCDEV = x.RDEV AND a.CCVERS = x.RVERS AND a.CCHYP = x.RHYPO
+                        WHERE x.RCOUT = 'C' AND a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?) FROM SYSIBM.SYSDUMMY1
+                """, societe, numero, cle, societe, numero, cle);
+            Assert.Equal(0, Convert.ToInt32(ecart));
         }
         finally { await tx.RollbackAsync(); }
     }

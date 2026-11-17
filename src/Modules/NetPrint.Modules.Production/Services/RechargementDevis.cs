@@ -10,7 +10,7 @@ namespace NetPrint.Modules.Production.Services;
 // Rechargement d'un dossier depuis son devis (DOS510 F17, fenêtre DOS51006 « Que voulez-vous recharger ? », revue du 17/11) :
 // les chapitres choisis sont remplacés par ceux du devis du dossier (AB001.CCDEV / CCVERS / CCHYP, type de coût CCARC, C par
 // défaut). Lot R1 : quantité et prix, taux de gâche, texte technique ; lot R2 : éléments et coloris ; lot R3 : matières et
-// sous-traitances ; lot suivant : plan de livraison (R4).
+// sous-traitances ; lot R4 : plan de livraison.
 //   - Quantité et prix (SPCHDV) : quantité, prix et prix d'achat (unitaires et au mille), unité, format fini et code de la
 //     hauteur ; OF (type 2) : prix et unité à zéro, comme le RPG ; journal NEG100E « M » si la quantité, le prix ou l'unité
 //     changent ; alerte « Le format fini a changé : vérifiez l'imposition. » ; « carton par » (AB007.F7CART) repris de
@@ -29,6 +29,12 @@ namespace NetPrint.Modules.Production.Services;
 //     (A1002, type de stock matière) vise le dossier.
 //   - Sous-traitances (R3) : AB006 remplacées par celles du devis ; refusé si une commande de sous-traitance (CSTRD) vise le
 //     dossier. Historique DOS040 : MA, ST.
+//   - Plan de livraison (R4) : fabrication simple seulement (un OF n'est pas livré, David 14/11), livrée par l'imprimerie
+//     (CCECAL = A) ; EXP020 remplacé par les adresses du devis (D50001) : adresse codée (priorité sans adresse en clair) → n°
+//     d'adresse client seul, sinon adresse en clair ; observations, transporteur, barème, département, quantité à livrer ;
+//     date de livraison du dossier sur chaque ligne (le RPG n'en mettait pas). Refusé si une livraison a déjà eu lieu (quantité
+//     livrée sur une ligne, ou BL EXP010 du dossier : le RPG remettait les quantités livrées à zéro), ou si le dossier est en
+//     enlèvement client (le RPG vidait alors le plan).
 //   - Historique DOS040 (dossier d'avant le jour) : EN (en-tête), TT (texte technique), PA (éléments recalculés).
 //   - Devis client (type de coût C) : marqué passé en commande (DETAG = '*'), comme le RPG.
 // Écarts au RPG (anomalies) : droit de modification exigé, dossier soldé refusé, une seule transaction ; AB007 n'est plus
@@ -57,20 +63,22 @@ public sealed class ChoixRechargement
     public bool Coloris { get; set; }
     public bool Matieres { get; set; }
     public bool SousTraitances { get; set; }
+    public bool PlanLivraison { get; set; }
 
     // Chapitres effectivement rechargés (Tout : tous ceux que ces lots savent recharger)
     public ChoixRechargement Effectif() => Tout
         ? new ChoixRechargement
         {
             Tout = false, QuantitePrix = true, Gache = true, TexteTechnique = true, Elements = true, Coloris = true, Matieres = true, SousTraitances = true,
+            PlanLivraison = true,
         }
         : new ChoixRechargement
         {
             Tout = false, QuantitePrix = QuantitePrix, Gache = Gache, TexteTechnique = TexteTechnique, Elements = Elements, Coloris = Coloris,
-            Matieres = Matieres, SousTraitances = SousTraitances,
+            Matieres = Matieres, SousTraitances = SousTraitances, PlanLivraison = PlanLivraison,
         };
 
-    public bool Detail => QuantitePrix || Gache || TexteTechnique || Elements || Coloris || Matieres || SousTraitances;
+    public bool Detail => QuantitePrix || Gache || TexteTechnique || Elements || Coloris || Matieres || SousTraitances || PlanLivraison;
     public bool Aucun => !Tout && !Detail;
 }
 
@@ -97,7 +105,7 @@ internal sealed class RechargementDevisService(RechargementDevisDb2 donnees, Sai
         if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
             throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         Controler(choix);
-        return await donnees.RechargerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), choix.Effectif(),
+        return await donnees.RechargerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), choix,
             await tiers.RepresentantImposeAsync(ct), ct);
     }
 
