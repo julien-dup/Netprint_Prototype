@@ -43,8 +43,8 @@
                 <div class="champ">
                     <span>Client (vide : tarif général du produit)</span>
                     <div class="ligne-champs">
-                        <input type="number" class="num6" placeholder="Général" @bind="s.CompteGeneral" disabled="@s.Modification" />
-                        <input type="number" class="num6" placeholder="Auxiliaire" @bind="s.CompteClient" disabled="@s.Modification" />
+                        <input data-colonne="MOD090E.CGEN" type="number" class="num6" placeholder="Général" @bind="s.CompteGeneral" disabled="@s.Modification" />
+                        <input data-colonne="MOD090E.CCLI" type="number" class="num6" placeholder="Auxiliaire" @bind="s.CompteClient" disabled="@s.Modification" />
                         @if (!s.Modification) { <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" /> }
                     </div>
                 </div>
@@ -52,7 +52,7 @@
             </div>
             <div class="carte">
                 <h3>Options</h3>
-                <label class="champ"><span>Commentaire</span><input maxlength="40" @bind="s.Commentaire" /></label>
+                <label class="champ"><span>Commentaire</span><input data-colonne="MOD090E.CCOMM" maxlength="40" @bind="s.Commentaire" /></label>
                 <label class="case"><input type="checkbox" @bind="s.ProrataSurface" /> Prorata de surface</label>
             </div>
         </div>
@@ -68,10 +68,10 @@
                     @foreach (var t in s.Tranches)
                     {
                         <tr>
-                            <td class="nombre"><input type="number" min="1" class="num6" @bind="t.Minimum" /></td>
-                            <td class="nombre"><input type="number" min="1" class="num6" @bind="t.Maximum" /></td>
-                            <td class="nombre"><input type="number" min="0" step="0.01" class="num6" @bind="t.PrixVente" /></td>
-                            <td class="nombre"><input type="number" min="0" step="0.01" class="num6" @bind="t.PrixRevient" /></td>
+                            <td class="nombre"><input data-colonne="MOD090D.CQTMN" type="number" min="1" class="num6" @bind="t.Minimum" /></td>
+                            <td class="nombre"><input data-colonne="MOD090D.CQTMX" type="number" min="1" class="num6" @bind="t.Maximum" /></td>
+                            <td class="nombre"><input data-colonne="MOD090D.CPRXVT" type="number" min="0" step="0.01" class="num6" @bind="t.PrixVente" /></td>
+                            <td class="nombre"><input data-colonne="MOD090D.CPRXRV" type="number" min="0" step="0.01" class="num6" @bind="t.PrixRevient" /></td>
                             <td>
                                 <select @bind="t.Unite">
                                     <option value=""></option>
@@ -81,9 +81,9 @@
                             </td>
                             <td>
                                 <div class="ligne-champs">
-                                    <input type="number" class="num6" @bind="t.Devis" />
-                                    <input type="number" min="0" max="9" class="code" @bind="t.Version" />
-                                    <input type="number" min="0" max="9" class="code" @bind="t.Hypothese" />
+                                    <input data-colonne="MOD090D.CDEVIS" type="number" class="num6" @bind="t.Devis" />
+                                    <input data-colonne="MOD090D.CVERS" type="number" min="0" max="9" class="code" @bind="t.Version" />
+                                    <input data-colonne="MOD090D.CHYPO" type="number" min="0" max="9" class="code" @bind="t.Hypothese" />
                                 </div>
                             </td>
                             <td><button class="bouton-danger-discret" title="Retirer la tranche" @onclick="() => s.Tranches.Remove(t)">✕</button></td>

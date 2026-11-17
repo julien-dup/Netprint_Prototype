@@ -1211,3 +1211,31 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .hypotheses-auto .defilement-horizontal { overflow-x: auto; max-width: 100%; }
 .grille-saisie fieldset.hypotheses-auto { grid-column: 1 / -1; }
 .grille-hypotheses input { width: 92px; }
+
+/* ---------- Lot O5 : paramétrage des modèles d'offre et des textes types ---------- */
+.page-modeles h3 { margin: 0; }
+.page-modeles .carte { max-width: none; }
+.page-modeles .actions-modele { white-space: nowrap; }
+.page-modeles .actions-modele a, .page-modeles .actions-modele button { margin-right: 4px; }
+.page-modeles input[maxlength="1"] { width: 48px; }
+.page-modeles input[maxlength="2"] { width: 56px; }
+.page-modeles .champ-ligne.large input { width: 320px; }
+.page-modeles .champ-case { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--texte-2); font-size: 13px; }
+.page-modeles .zone-depot {
+  position: relative; display: flex; align-items: center; justify-content: center; min-height: 90px; padding: 14px;
+  text-align: center; cursor: pointer; border: 2px dashed var(--bord-fort); border-radius: var(--rayon); background: var(--surface-2);
+}
+.page-modeles .zone-depot:hover, .page-modeles .zone-depot.survol { border-color: var(--accent); background: var(--accent-clair); }
+.page-modeles .zone-depot input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* Journal des incidents : numéro sur l'écran rouge, écran /journal */
+.erreur-ecran .numero-incident { font-family: ui-monospace, Consolas, monospace; user-select: all; }
+.erreur-ecran .actions-erreur { display: flex; gap: 8px; }
+.page-journal .carte { max-width: none; }
+.page-journal h3.large { flex: 1; margin: 0; }
+.page-journal .champ-ligne.large input { width: 280px; }
+.page-journal .grille td { vertical-align: top; }
+.page-journal .fiche-incident {
+  margin: 0; padding: 10px 12px; max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--surface); border: 1px solid var(--bord); border-radius: 6px;
+}

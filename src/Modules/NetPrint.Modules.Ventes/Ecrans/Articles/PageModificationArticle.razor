@@ -41,8 +41,8 @@
         <section class="groupe entete-saisie">
             <div class="zones">
                 <label>Article</label><span class="valeur">@m.Article@(m.Indice != "" ? $" / {m.Indice}" : "")</span>
-                <label for="designation">Désignation</label><input id="designation" class="long" maxlength="40" @bind="m.Designation" />
-                <label for="refimp">Réf. imprimée</label><input id="refimp" class="moyen" maxlength="15" @bind="m.ReferenceImprimee" />
+                <label for="designation">Désignation</label><input data-colonne="SPF010.ADES" id="designation" class="long" maxlength="40" @bind="m.Designation" />
+                <label for="refimp">Réf. imprimée</label><input data-colonne="SPF010.ARFIMP" id="refimp" class="moyen" maxlength="15" @bind="m.ReferenceImprimee" />
             </div>
             <div class="zones">
                 <label>Client</label><span class="valeur">@(f?.Client.ToString() ?? "")</span>

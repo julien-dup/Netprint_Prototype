@@ -24,7 +24,7 @@
                 <p class="avertissement-saisie">🔒 Ce lot est bloqué par la qualité.</p>
             }
             <label class="champ @(erreurs.Count > 0 ? "en-erreur" : "")"><span>Quantité affectée à la commande</span>
-                <input type="number" class="num9" @bind="quantite" autofocus />
+                <input data-colonne="AB0020.LAQTEA" type="number" class="num9" @bind="quantite" autofocus />
             </label>
             @foreach (var e in erreurs)
             {

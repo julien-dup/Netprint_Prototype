@@ -549,7 +549,7 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
 
         Assert.Equal(["OuvrirCreation C 411100/376/0 DE/PL 20261111", "NumeroProvisoire"], saisie.Appels);
         Assert.Contains("Nouveau devis (n° définitif à l'enregistrement)", page.Find(".badge-saisie").TextContent);
-        Assert.NotNull(Bouton(page, "💾 Créer le devis"));
+        Assert.NotNull(Bouton(page, "💾 Valider le devis"));
         Assert.Equal("← Devis", page.Find("fieldset.barre-outils button").TextContent.Trim());
     }
 
@@ -596,8 +596,8 @@ public sealed class EcranSaisieDevisOngletsTests : ContexteEcran
         saisie.Enregistrer = s => { s.CleCreee = new CleDevis(15002, 0, 1, "C"); return null; };
         var page = Creation("type=C&cat=DE&date=20261111&gen=411100&cli=376");
 
-        Clic(Bouton(page, "💾 Créer le devis"));
-        page.WaitForAssertion(() => Assert.StartsWith("Créer le nouveau devis (n° attribué maintenant) ?", Dialogues.Courante?.Message));
+        Clic(Bouton(page, "💾 Valider le devis"));
+        page.WaitForAssertion(() => Assert.StartsWith("Valider le nouveau devis (n° attribué maintenant) ?", Dialogues.Courante?.Message));
         await Repondre(page, true);
 
         page.WaitForAssertion(() => Assert.Equal("ventes/devis/15002/0/1/C", Adresse));

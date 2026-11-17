@@ -2,6 +2,7 @@
    Valeurs par défaut de la consultation (ex-FEN_ValeursDefaut, enregistrées dans ConsultationDevis.Ini du poste) :
    filtres « Devis » et « Type devis » proposés à l'ouverture et après la gomme, présentation du détail.
    Elles sont maintenant mémorisées par utilisateur et par société, côté serveur.
+   Ouverte par le menu « Paramètres » de l'écran, qui mène aussi au paramétrage des modèles d'offre (lot O5).
    ===================================================================== *@
 @inject EtatConsultationDevis Etat
 @inject IPreferencesGrilles PreferencesGrilles
@@ -29,6 +30,7 @@
                     <option value="E">Par élément</option>
                 </select>
             </div>
+            <p class="aide">Ces trois valeurs sont les vôtres : elles sont reprises à chaque ouverture de l'écran.</p>
         </div>
         <div class="pied-fenetre">
             <button type="button" @onclick="() => OnFermer.InvokeAsync(false)">Annuler</button>

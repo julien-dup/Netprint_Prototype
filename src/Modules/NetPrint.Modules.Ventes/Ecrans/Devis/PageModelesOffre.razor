@@ -1,0 +1,391 @@
+@page "/ventes/offres/modeles"
+@* =====================================================================
+   Paramétrage des offres de prix (lot O5) : les modèles par chapitre (OFR210, ex-canevas de FEN_Canevas) et les
+   textes types (OFR220, ex-FEN_TexteType). Écran de paramétrage, atteint par le menu « ⚙ Paramètres » de l'écran Devis ; « ← Retour » y ramène.
+   Les documents se retouchent dans Word : télécharger, retoucher, redéposer — le même geste que pour une offre.
+   ===================================================================== *@
+@inject IParametrageOffres Parametrage
+@inject IJSRuntime JS
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<PageTitle>Modèles d'offre · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick="ChargerAsync" disabled="@enCours" title="Relire les modèles et les textes types">↻ Actualiser</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-modeles">
+        <h3>Modèles d'offre de prix</h3>
+        @if (erreur is not null)
+        {
+            <p class="erreur" role="alert">⚠ @erreur</p>
+        }
+        <p class="aide">Un modèle par chapitre (entête, corps, prix, pied), choisi au plus précis puis par repli :
+            sous-catégorie, puis catégorie, puis type de produit, puis le modèle à blanc. Les modèles portent les
+            mots-clés <code>&lt;$…&gt;</code> et les blocs répétés : retouchez-les dans Word sans y toucher.</p>
+
+        @if (modeles is null)
+        {
+            <p class="chargement">Chargement…</p>
+        }
+        else
+        {
+            <section class="carte">
+                <table class="grille">
+                    <thead>
+                        <tr>
+                            <th>Chapitre</th><th>Type</th><th>Catégorie</th><th>Sous-cat.</th><th>Langue</th>
+                            <th>Présentation</th><th>Modifié</th><th>Taille</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var modele in modeles)
+                        {
+                            <tr @key="modele.Cle">
+                                <td>@Chapitre(modele.Cle.Chapitre)</td>
+                                <td>@Valeur(modele.Cle.TypeProduit)</td>
+                                <td>@Valeur(modele.Cle.Categorie)</td>
+                                <td>@Valeur(modele.Cle.SousCategorie)</td>
+                                <td>@(modele.Cle.Langue == "en" ? "Anglais" : "Français")</td>
+                                <td>@Presentation(modele.Cle.Chapitre, modele.Presentation)</td>
+                                <td title="@($"{modele.Origine switch { "C" => "Converti depuis Offre.exe", _ => "Saisi dans l'application" }}, par {modele.ModifiePar}")">
+                                    @modele.ModifieLe.ToString("dd/MM/yyyy HH:mm")
+                                </td>
+                                <td>@(modele.Taille / 1024) Ko</td>
+                                <td class="actions-modele">
+                                    <a href="@Adresse(modele.Cle, "pdf")" target="_blank" rel="noopener" title="Aperçu PDF du modèle">👁</a>
+                                    <a href="@Adresse(modele.Cle, "docx")" title="Télécharger le .docx pour le retoucher dans Word">📝</a>
+                                    <button title="Déposer le document retouché" disabled="@enCours" @onclick="() => Remplacer(modele)">📥</button>
+                                    <button title="Copier vers l'autre langue" disabled="@enCours" @onclick="() => CopierAsync(modele)">🌐</button>
+                                    <button title="Supprimer ce modèle" disabled="@enCours" @onclick="() => SupprimerAsync(modele)">🗑</button>
+                                </td>
+                            </tr>
+                        }
+                        @if (modeles.Count == 0)
+                        {
+                            <tr><td colspan="9" class="aide">Aucun modèle pour cette société : la conversion n'a pas été faite, ou tout est à créer.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+
+            <section class="carte">
+                <strong>@(remplace is null ? "Ajouter un modèle" : $"Remplacer le document du modèle {Chapitre(remplace.Cle.Chapitre)} {Libelle(remplace.Cle)}")</strong>
+                @if (remplace is null)
+                {
+                    <div class="ligne-champs">
+                        <label class="champ-ligne">Chapitre
+                            <select @bind="chapitre">
+                                <option value="E">Entête</option>
+                                <option value="C">Corps</option>
+                                <option value="P">Prix</option>
+                                <option value="I">Pied</option>
+                            </select>
+                        </label>
+                        <label class="champ-ligne">Langue
+                            <select @bind="langue"><option value="fr">Français</option><option value="en">Anglais</option></select>
+                        </label>
+                        <label class="champ-ligne">Type de produit <input data-colonne="OFR210.OMTYPD" maxlength="1" @bind="typeProduit" /></label>
+                        <label class="champ-ligne">Catégorie <input data-colonne="OFR210.RCAT" maxlength="2" @bind="categorie" /></label>
+                        <label class="champ-ligne">Sous-catégorie <input data-colonne="OFR210.RSCAT" maxlength="2" @bind="sousCategorie" /></label>
+                        @if (chapitre == "C")
+                        {
+                            <label class="champ-ligne">Présentation
+                                <select @bind="presentation"><option value="B">Brochure</option><option value="L">Liasse</option></select>
+                            </label>
+                        }
+                        else if (chapitre == "P")
+                        {
+                            <label class="champ-ligne">Présentation
+                                <select @bind="presentation"><option value="H">Horizontale</option><option value="V">Verticale</option></select>
+                            </label>
+                        }
+                    </div>
+                    <p class="aide">Laissez vides le type de produit, la catégorie et la sous-catégorie pour un modèle valable partout.</p>
+                }
+                else
+                {
+                    <p class="aide">Le document déposé remplacera celui du modèle. <button @onclick="() => remplace = null">Annuler le remplacement</button></p>
+                }
+                <label class="zone-depot @(survol ? "survol" : "")" @ondragenter="() => survol = true"
+                       @ondragleave="() => survol = false" @ondrop="() => survol = false">
+                    <InputFile OnChange="DeposerModeleAsync" accept=".docx" disabled="@enCours" />
+                    <span class="texte-depot">
+                        <span>📥 Déposez ici le document Word du modèle, ou <u>cliquez pour le choisir</u></span>
+                        <span class="aide">Un fichier .docx, 16 Mo au plus.</span>
+                    </span>
+                </label>
+            </section>
+
+            <h3>Textes types</h3>
+            <p class="aide">Blocs de texte à reprendre dans une offre : les communs, visibles par tous, et les vôtres.
+                Téléchargez-les pour les coller dans le document ouvert dans Word.</p>
+            <section class="carte">
+                <table class="grille">
+                    <thead><tr><th>Désignation</th><th>Portée</th><th>Modifié</th><th>Taille</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var texte in textes)
+                        {
+                            <tr @key="texte.Id">
+                                <td>@texte.Designation</td>
+                                <td>@(texte.Personnel ? $"Personnel ({texte.Profil})" : "Commun")</td>
+                                <td>@texte.ModifieLe.ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>@(texte.Taille / 1024) Ko</td>
+                                <td class="actions-modele">
+                                    <a href="@($"api/ventes/offres/textes-types/{texte.Id}/fichier")" title="Télécharger le .docx">📝</a>
+                                    <button title="Remplacer le document ou la désignation" disabled="@enCours" @onclick="() => ModifierTexte(texte)">✏️</button>
+                                    <button title="Supprimer ce texte type" disabled="@enCours" @onclick="() => SupprimerTexteAsync(texte)">🗑</button>
+                                </td>
+                            </tr>
+                        }
+                        @if (textes.Count == 0)
+                        {
+                            <tr><td colspan="5" class="aide">Aucun texte type.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+
+            <section class="carte">
+                <strong>@(texteModifie is null ? "Ajouter un texte type" : $"Modifier « {texteModifie.Designation} »")</strong>
+                <div class="ligne-champs">
+                    <label class="champ-ligne large">Désignation <input data-colonne="OFR220.OTDESI" maxlength="100" @bind="designation" /></label>
+                    <label class="champ-case"><input type="checkbox" @bind="personnel" /> <span>Personnel (visible de vous seul)</span></label>
+                    @if (texteModifie is not null)
+                    {
+                        <button disabled="@enCours" @onclick="RenommerTexteAsync">💾 Enregistrer la désignation</button>
+                        <button disabled="@enCours" @onclick="() => texteModifie = null">Annuler</button>
+                    }
+                </div>
+                <label class="zone-depot @(survolTexte ? "survol" : "")" @ondragenter="() => survolTexte = true"
+                       @ondragleave="() => survolTexte = false" @ondrop="() => survolTexte = false">
+                    <InputFile OnChange="DeposerTexteAsync" accept=".docx" disabled="@enCours" />
+                    <span class="texte-depot">
+                        <span>📥 Déposez ici le document Word du texte type, ou <u>cliquez pour le choisir</u></span>
+                        <span class="aide">Le dépôt enregistre le texte type avec la désignation ci-dessus.</span>
+                    </span>
+                </label>
+            </section>
+        }
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<ModeleOffre>? modeles;
+    private IReadOnlyList<TexteType> textes = [];
+    private ModeleOffre? remplace;
+    private TexteType? texteModifie;
+    private bool enCours;
+    private bool survol;
+    private bool survolTexte;
+    private string? erreur;
+
+    // Saisie d'un nouveau modèle
+    private string chapitre = "C";
+    private string langue = "fr";
+    private string typeProduit = "";
+    private string categorie = "";
+    private string sousCategorie = "";
+    private string presentation = "B";
+
+    // Saisie d'un texte type
+    private string designation = "";
+    private bool personnel;
+
+    protected override Task OnInitializedAsync() => ChargerAsync();
+
+    private async Task ChargerAsync()
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            modeles = await Parametrage.ModelesAsync();
+            textes = await Parametrage.TextesTypesAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture du paramétrage impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    private static string Chapitre(string code) => code switch
+    {
+        "E" => "Entête", "C" => "Corps", "P" => "Prix", "I" => "Pied", _ => code,
+    };
+
+    private static string Valeur(string partie) => partie == "" ? "tous" : partie;
+
+    private static string Libelle(CleModeleOffre cle) =>
+        string.Join(" ", new[] { Valeur(cle.TypeProduit), Valeur(cle.Categorie), Valeur(cle.SousCategorie), cle.Langue });
+
+    private static string Presentation(string chapitreCode, string valeur) => (chapitreCode, valeur) switch
+    {
+        ("C", "B") => "Brochure", ("C", "L") => "Liasse", ("P", "H") => "Horizontale", ("P", "V") => "Verticale", _ => "",
+    };
+
+    private static string Adresse(CleModeleOffre cle, string format)
+    {
+        static string Partie(string valeur) => valeur == "" ? "_" : valeur;
+        return $"api/ventes/offres/modeles/{Partie(cle.TypeProduit)}/{Partie(cle.Categorie)}/{Partie(cle.SousCategorie)}"
+            + $"/{cle.Chapitre}/{cle.Langue}/fichier?format={format}";
+    }
+
+    private void Remplacer(ModeleOffre modele)
+    {
+        remplace = modele;
+        erreur = null;
+    }
+
+    private async Task DeposerModeleAsync(InputFileChangeEventArgs e)
+    {
+        survol = false;
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            var contenu = await LireAsync(e.File);
+            if (remplace is { } modele)
+            {
+                await Parametrage.EnregistrerModeleAsync(modele.Cle, modele.Presentation, contenu, creation: false);
+                Notifications.Succes($"Modèle {Chapitre(modele.Cle.Chapitre)} {Libelle(modele.Cle)} remplacé.");
+                remplace = null;
+            }
+            else
+            {
+                var cle = new CleModeleOffre(typeProduit, categorie, sousCategorie, chapitre, langue);
+                await Parametrage.EnregistrerModeleAsync(cle, presentation, contenu, creation: true);
+                Notifications.Succes($"Modèle {Chapitre(chapitre)} {Libelle(cle)} créé.");
+            }
+            await RelireAsync();
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Dépôt du modèle impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private async Task CopierAsync(ModeleOffre modele)
+    {
+        var cible = modele.Cle.Langue == "fr" ? "anglais" : "français";
+        if (!await Dialogues.ConfirmerAsync($"Copier le modèle {Chapitre(modele.Cle.Chapitre)} {Libelle(modele.Cle)} en {cible} ?"
+                + " S'il en existe déjà un, il sera remplacé.", "Modèles d'offre", "Copier")) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            await Parametrage.CopierModeleLangueAsync(modele.Cle, remplacer: true);
+            Notifications.Succes($"Modèle copié en {cible}.");
+            await RelireAsync();
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Copie impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private async Task SupprimerAsync(ModeleOffre modele)
+    {
+        if (!await Dialogues.ConfirmerAsync($"Supprimer le modèle {Chapitre(modele.Cle.Chapitre)} {Libelle(modele.Cle)} ?"
+                + " Les offres déjà créées ne changent pas.", "Modèles d'offre", "Supprimer")) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            await Parametrage.SupprimerModeleAsync(modele.Cle);
+            Notifications.Succes("Modèle supprimé.");
+            if (remplace?.Cle == modele.Cle) remplace = null;
+            await RelireAsync();
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private void ModifierTexte(TexteType texte)
+    {
+        texteModifie = texte;
+        designation = texte.Designation;
+        personnel = texte.Personnel;
+        erreur = null;
+    }
+
+    private async Task DeposerTexteAsync(InputFileChangeEventArgs e)
+    {
+        survolTexte = false;
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            var contenu = await LireAsync(e.File);
+            var nom = designation.Trim() == "" ? Path.GetFileNameWithoutExtension(e.File.Name) : designation;
+            await Parametrage.EnregistrerTexteTypeAsync(texteModifie?.Id ?? 0, nom, personnel, contenu);
+            Notifications.Succes(texteModifie is null ? $"Texte type « {nom} » créé." : $"Texte type « {nom} » remplacé.");
+            texteModifie = null;
+            designation = "";
+            await RelireAsync();
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Dépôt du texte type impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private async Task RenommerTexteAsync()
+    {
+        if (texteModifie is not { } texte) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            await Parametrage.EnregistrerTexteTypeAsync(texte.Id, designation, personnel, docx: null);
+            Notifications.Succes("Texte type enregistré.");
+            texteModifie = null;
+            designation = "";
+            await RelireAsync();
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    private async Task SupprimerTexteAsync(TexteType texte)
+    {
+        if (!await Dialogues.ConfirmerAsync($"Supprimer le texte type « {texte.Designation} » ?", "Textes types", "Supprimer")) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            await Parametrage.SupprimerTexteTypeAsync(texte.Id);
+            Notifications.Succes("Texte type supprimé.");
+            if (texteModifie?.Id == texte.Id) texteModifie = null;
+            await RelireAsync();
+        }
+        catch (RegleMetierException ex) { erreur = ex.Message; }
+        catch (Exception ex) { Notifications.Erreur($"Suppression impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+
+    // Relecture sans le garde-fou enCours : les actions le tiennent déjà
+    private async Task RelireAsync()
+    {
+        modeles = await Parametrage.ModelesAsync();
+        textes = await Parametrage.TextesTypesAsync();
+    }
+
+    private static async Task<byte[]> LireAsync(IBrowserFile fichier)
+    {
+        const long taille = 16 * 1024 * 1024;
+        if (fichier.Size > taille) throw new RegleMetierException("Le document dépasse 16 Mo.");
+        using var flux = new MemoryStream();
+        await using (var lecture = fichier.OpenReadStream(taille)) await lecture.CopyToAsync(flux);
+        return flux.ToArray();
+    }
+}

@@ -50,8 +50,8 @@
                 <div class="champ">
                     <span>Client de destination</span>
                     <div class="ligne-champs">
-                        <input type="number" class="num6" placeholder="Général" @bind="d.CompteGeneral" />
-                        <input type="number" class="num6" placeholder="Auxiliaire" @bind="d.CompteClient" />
+                        <input data-colonne="AB001.RGEN" type="number" class="num6" placeholder="Général" @bind="d.CompteGeneral" />
+                        <input data-colonne="AB001.RCLI" type="number" class="num6" placeholder="Auxiliaire" @bind="d.CompteClient" />
                         <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
                     </div>
                 </div>
@@ -69,15 +69,15 @@
             <div class="champ">
                 <span>Adresse de livraison (vide : siège du client)</span>
                 <div class="ligne-champs">
-                    <input type="number" class="num6" @bind="d.AdresseLivraison" />
+                    <input data-colonne="NEG100.DNLIGA" type="number" class="num6" @bind="d.AdresseLivraison" />
                     <BoutonRecherche Liste="ListeChoix.AdresseLivraison" Parent="@ClientCommande" OnChoix="l => d.AdresseLivraison = int.TryParse(l.Code, out var n) ? n : null" />
                 </div>
             </div>
-            <label class="champ"><span>Interlocuteur (si le client l'exige)</span><input maxlength="39" @bind="d.Interlocuteur" /></label>
+            <label class="champ"><span>Interlocuteur (si le client l'exige)</span><input data-colonne="AB001.CCNINT" maxlength="39" @bind="d.Interlocuteur" /></label>
             <div class="champ">
                 <span>Fabricant (vide : celui du client ou du profil)</span>
                 <div class="ligne-champs">
-                    <input class="code" maxlength="3" @bind="d.Fabricant" />
+                    <input data-colonne="AB001.CCINAT" class="code" maxlength="3" @bind="d.Fabricant" />
                     <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => d.Fabricant = l.Code" />
                 </div>
             </div>

@@ -77,8 +77,8 @@
                     {
                         <div class="ligne-champs">
                             <span>Client</span>
-                            <input type="number" class="num6" @bind="generalCopie" aria-label="Compte général" />
-                            <input type="number" class="num7" @bind="clientCopie" aria-label="Compte client" />
+                            <input data-colonne="D5000F.RGEN" type="number" class="num6" @bind="generalCopie" aria-label="Compte général" />
+                            <input data-colonne="D5000F.RCLI" type="number" class="num7" @bind="clientCopie" aria-label="Compte client" />
                             <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client" OnChoix="ChoisirClientCopie" />
                         </div>
                     }
@@ -86,7 +86,7 @@
                     {
                         <div class="ligne-champs">
                             <span>Prospect</span>
-                            <input type="number" class="num7" @bind="prospectCopie" aria-label="N° de prospect" />
+                            <input data-colonne="D5000F.RPROSP" type="number" class="num7" @bind="prospectCopie" aria-label="N° de prospect" />
                             <BoutonRecherche Liste="ListeChoix.Prospect" Titre="Rechercher le prospect" OnChoix="ChoisirProspectCopie" />
                         </div>
                     }

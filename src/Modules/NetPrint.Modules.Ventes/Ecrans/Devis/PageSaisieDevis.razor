@@ -24,6 +24,7 @@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
 @using NetPrint.Modules.Ventes.Services
+@using Microsoft.Extensions.Logging
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
@@ -61,7 +62,7 @@
         <span class="espace"></span>
         <button disabled="@(s.NombreModifications == 0)" @onclick="AnnulerAsync" title="Revenir aux valeurs du devis">↺ Annuler les modifications</button>
         <button class="bouton-principal" disabled="@(s.RaisonNonEnregistrable is not null || enregistrement)"
-                title="@(s.RaisonNonEnregistrable ?? (ModificationEnPlace ? "Enregistrer les modifications et les résultats du calcul dans le devis" : "Créer le devis avec les valeurs saisies"))"
+                title="@(s.RaisonNonEnregistrable ?? (ModificationEnPlace ? "Enregistrer les modifications et les résultats du calcul dans le devis" : s.Mode == ModeSaisie.Creation ? "Valider le devis : il est créé avec les valeurs saisies (n° attribué à ce moment)" : "Créer le devis avec les valeurs saisies"))"
                 @onclick="EnregistrerAsync">@(enregistrement ? "Enregistrement…" : LibelleEnregistrer)</button>
     }
 </fieldset>
@@ -119,7 +120,7 @@
         <div class="bandeau-prix" role="region" aria-label="Prix du devis">
             <label class="prix-quantite @(s.QuantiteModifiee ? "modifie" : "")" title="@(s.QuantiteModifiee ? $"Quantité d'origine : {s.QuantiteOrigine:N0}" : "Quantité du devis")">
                 <span>Quantité</span>
-                <input type="number" min="1" step="1" value="@s.Devis.Quantite" @onchange="ev => s.ModifierQuantite(Entier(ev.Value))" />
+                <input type="number" min="1" step="1" data-colonne="D5000F.DEQTED" value="@s.Devis.Quantite" @onchange="ev => s.ModifierQuantite(Entier(ev.Value))" />
             </label>
             @Prix("PRA", r.Pra, s.Enregistre.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
             @Prix("Frais généraux", r.Pied?.FraisGeneraux, s.Enregistre.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs")
@@ -154,7 +155,7 @@
                 var ee = element;
                 <div class="barre-fabrication">
                     <label class="@ClasseModifie(s.DesignationModifiee(ee))" title="@TitreDesignation(ee)">
-                        Désignation <input maxlength="25" value="@ee.Designation" @onchange="ev => SaisirDesignation(ee, ev.Value)" />
+                        Désignation <input maxlength="25" data-colonne="D60001.DDDESI" value="@ee.Designation" @onchange="ev => SaisirDesignation(ee, ev.Value)" />
                     </label>
                     <button @onclick="AjouterElement" title="Élément vierge (valeurs par défaut du type de produit), ajouté en fin de liste">＋ Ajouter un élément</button>
                     <button @onclick="CopierElement" title="Copie complète de l'élément, modifications comprises, ajoutée en fin de liste">⧉ Copier l'élément</button>
@@ -180,15 +181,15 @@
             <div class="grille-saisie">
                 <fieldset>
                     <legend>Quantités</legend>
-                    @Champ("Quantité de l'élément", e.Quantite, oe.Quantite, v => e.Quantite = (int)v, "0 = quantité du devis")
+                    @Champ("Quantité de l'élément", e.Quantite, oe.Quantite, v => e.Quantite = (int)v, "0 = quantité du devis", colonne: "D60001.DDQTEE")
                     @if (tpe?.AfficheElementsIdentiques != false)
                     {
-                        @Champ("Éléments identiques", e.ElementsIdentiques, oe.ElementsIdentiques, v => e.ElementsIdentiques = (int)v)
+                        @Champ("Éléments identiques", e.ElementsIdentiques, oe.ElementsIdentiques, v => e.ElementsIdentiques = (int)v, colonne: "D60001.DDIDEM")
                     }
-                    @Champ("Poses", e.Poses, oe.Poses, v => e.Poses = (int)v, "0 = poses calculées par l'imposition")
+                    @Champ("Poses", e.Poses, oe.Poses, v => e.Poses = (int)v, "0 = poses calculées par l'imposition", colonne: "D60001.DDPOSE")
                     @if (tpe?.AfficheNombrePages != false)
                     {
-                        @Champ("Pages", e.Pages, oe.Pages, v => e.Pages = (int)v)
+                        @Champ("Pages", e.Pages, oe.Pages, v => e.Pages = (int)v, colonne: "D60001.DDPAGE")
                     }
                 </fieldset>
                 <fieldset>
@@ -216,9 +217,9 @@
                     {
                         <p class="erreur-impression" role="alert">⚠ @erreurImpression</p>
                     }
-                    @Champ("Couleurs recto", e.CouleursRecto, oe.CouleursRecto, v => e.CouleursRecto = (int)v)
-                    @Champ("Couleurs verso", e.CouleursVerso, oe.CouleursVerso, v => e.CouleursVerso = (int)v)
-                    @Champ("Couleurs basculées", e.CouleursBascule, oe.CouleursBascule, v => e.CouleursBascule = (int)v)
+                    @Champ("Couleurs recto", e.CouleursRecto, oe.CouleursRecto, v => e.CouleursRecto = (int)v, colonne: "D60001.DDCRO")
+                    @Champ("Couleurs verso", e.CouleursVerso, oe.CouleursVerso, v => e.CouleursVerso = (int)v, colonne: "D60001.DDCVO")
+                    @Champ("Couleurs basculées", e.CouleursBascule, oe.CouleursBascule, v => e.CouleursBascule = (int)v, colonne: "D60001.DDCBAS")
                     <label class="champ-saisie @((e.VersoIdentique ?? "") != oe.VersoIdentique ? "modifie" : "")" title="Valeur d'origine : @(oe.VersoIdentique == "" ? "non renseigné" : oe.VersoIdentique)">
                         <span>Verso identique au recto</span>
                         <select value="@(e.VersoIdentique ?? "")" @onchange="ev => ChangerVersoIdentique(e, ev.Value as string)">
@@ -227,8 +228,8 @@
                             <option value="N">Non</option>
                         </select>
                     </label>
-                    @Champ("Plaques différentes", e.PlaquesDifferentes, oe.PlaquesDifferentes, v => e.PlaquesDifferentes = (int)v)
-                    @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v)
+                    @Champ("Plaques différentes", e.PlaquesDifferentes, oe.PlaquesDifferentes, v => e.PlaquesDifferentes = (int)v, colonne: "D60001.DDPQDF")
+                    @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v, colonne: "D60001.DDCLDF")
                 </fieldset>
                 <fieldset class="large">
                     <legend>@LegendeFormats</legend>
@@ -236,17 +237,19 @@
                     {
                         @ChampFormat(LibelleFini, [e.formatFini.Largeur, e.formatFini.Hauteur, .. tpe?.Affiche3emeCote == true ? [e.formatFini.Cote3] : Array.Empty<decimal>()],
                             [oe.LargeurFini, oe.HauteurFini, oe.Cote3Fini], [v => e.formatFini.Largeur = v, v => e.formatFini.Hauteur = v, v => e.formatFini.Cote3 = v],
-                            () => s.ElementChange())
+                            () => s.ElementChange(), colonnes: [ColonneFormat("D60001.DDLRFF"), ColonneFormat("D60001.DDHAFF"), ColonneFormat("D60001.DD3CFF")])
                     }
                     @if (e.formatTirage is not null)
                     {
                         @ChampFormat("Tirage", [e.formatTirage.Largeur, e.formatTirage.Hauteur], [oe.LargeurTirage, oe.HauteurTirage],
-                            [v => e.formatTirage.Largeur = v, v => e.formatTirage.Hauteur = v], () => s.ElementChange(), "0 × 0 = format de tirage calculé par l'imposition")
+                            [v => e.formatTirage.Largeur = v, v => e.formatTirage.Hauteur = v], () => s.ElementChange(), "0 × 0 = format de tirage calculé par l'imposition",
+                            [ColonneFormat("D60001.DDLRFT"), ColonneFormat("D60001.DDHAFT")])
                     }
                     @if (e.formatOuvert is not null)
                     {
                         @ChampFormat("Ouvert", [e.formatOuvert.Largeur, e.formatOuvert.Hauteur], [oe.Imposition.LargeurOuvert, oe.Imposition.HauteurOuvert],
-                            [v => e.formatOuvert.Largeur = v, v => e.formatOuvert.Hauteur = v], () => s.ElementChange(), "Format ouvert (produit plat) ; format fini sinon")
+                            [v => e.formatOuvert.Largeur = v, v => e.formatOuvert.Hauteur = v], () => s.ElementChange(), "Format ouvert (produit plat) ; format fini sinon",
+                            [ColonneFormat("D60001.DDLRFO"), ColonneFormat("D60001.DDHAFO")])
                     }
                     @if (s.FormatOuvertCalcule(e) is { } ouvertParPli)
                     {
@@ -260,22 +263,22 @@
                         @ChoixElement("Type de pli", e.TypePli, oe.Imposition.TypePli, OptionsPli, v => e.TypePli = v)
                     }
                     @ChoixElement("Fond perdu", e.FondPerdu, oe.Imposition.FondPerdu, FondPerduOuiNon, v => e.FondPerdu = v)
-                    @Champ("Taille du fond perdu", e.TailleFondPerdu, oe.Imposition.TailleFondPerdu, v => e.TailleFondPerdu = v, "Ajoutée deux fois au format ouvert si fond perdu ; doublée pour la double coupe du pli")
+                    @Champ("Taille du fond perdu", e.TailleFondPerdu, oe.Imposition.TailleFondPerdu, v => e.TailleFondPerdu = v, "Ajoutée deux fois au format ouvert si fond perdu ; doublée pour la double coupe du pli", colonne: "D60001.DDTFON")
                     @ChoixElement("Dépassant / grecquage", e.Depassant, oe.Imposition.Depassant, DepassantGrecquage, v => e.Depassant = v)
-                    @Champ("Taille dépassant / grecquage", e.TailleDepassant, oe.Imposition.TailleDepassant, v => e.TailleDepassant = v)
+                    @Champ("Taille dépassant / grecquage", e.TailleDepassant, oe.Imposition.TailleDepassant, v => e.TailleDepassant = v, colonne: "D60001.DDTDG")
                 </fieldset>
                 <fieldset>
                     <legend>Imposition</legend>
                     <p class="aide">@TexteImposition(e)</p>
-                    @Champ("Feuilles au format de tirage", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Refente : feuilles au format de tirage dans une feuille de papier")
-                    @Champ("Bord de feuille", e.BordFeuille, oe.Imposition.BordFeuille, v => e.BordFeuille = (int)v, "Les trois contraintes à 0 = celles de la machine")
-                    @Champ("Prise de pince", e.PrisePince, oe.Imposition.PrisePince, v => e.PrisePince = (int)v)
-                    @Champ("Fin de pression", e.FinPression, oe.Imposition.FinPression, v => e.FinPression = (int)v)
+                    @Champ("Feuilles au format de tirage", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Refente : feuilles au format de tirage dans une feuille de papier", colonne: "D60001.DDNBFT")
+                    @Champ("Bord de feuille", e.BordFeuille, oe.Imposition.BordFeuille, v => e.BordFeuille = (int)v, "Les trois contraintes à 0 = celles de la machine", colonne: "D60001.DDBOFL")
+                    @Champ("Prise de pince", e.PrisePince, oe.Imposition.PrisePince, v => e.PrisePince = (int)v, colonne: "D60001.DDPRPI")
+                    @Champ("Fin de pression", e.FinPression, oe.Imposition.FinPression, v => e.FinPression = (int)v, colonne: "D60001.DDFIPR")
                 </fieldset>
                 <fieldset>
                     <legend>Gâche</legend>
-                    @Champ("Gâche variable (%)", e.GacheVariable, oe.GacheVariable, v => e.GacheVariable = v, "0 = taux de gâche du devis")
-                    @Champ("Gâche fixe (tours)", e.ToursGacheFixe, oe.ToursGacheFixe, v => e.ToursGacheFixe = (int)v)
+                    @Champ("Gâche variable (%)", e.GacheVariable, oe.GacheVariable, v => e.GacheVariable = v, "0 = taux de gâche du devis", colonne: "D60001.DDGACV")
+                    @Champ("Gâche fixe (tours)", e.ToursGacheFixe, oe.ToursGacheFixe, v => e.ToursGacheFixe = (int)v, colonne: "D60001.DDNTRG")
                 </fieldset>
                 <fieldset>
                     <legend>Papier</legend>
@@ -289,10 +292,10 @@
                     </div>
                     @if (!papierActuel.SansPapier)
                     {
-                        @Champ("Prix d'achat", papierActuel.PrixAchat, papierOrigine.PrixAchat, v => s.AffecterPrixPapier(e, v, papierActuel.UniteAchat), "Prix d'achat du papier (repris de la fiche papier au choix du papier)")
+                        @Champ("Prix d'achat", papierActuel.PrixAchat, papierOrigine.PrixAchat, v => s.AffecterPrixPapier(e, v, papierActuel.UniteAchat), "Prix d'achat du papier (repris de la fiche papier au choix du papier)", colonne: "D60001.DDPA")
                         <label class="champ-saisie @ClasseModifie(papierActuel.UniteAchat != papierOrigine.UniteAchat)" title="Unité d'achat du papier (KG, T, MF…)">
                             <span>Unité d'achat</span>
-                            <input maxlength="2" value="@papierActuel.UniteAchat" @onchange="ev => ChangerUnitePapier(e, ev.Value as string)" />
+                            <input maxlength="2" data-colonne="D60001.DDUA" value="@papierActuel.UniteAchat" @onchange="ev => ChangerUnitePapier(e, ev.Value as string)" />
                         </label>
                     }
                 </fieldset>
@@ -398,7 +401,7 @@
                                                 <span>@question</span>
                                                 @if (string.IsNullOrWhiteSpace(codeRecherche))
                                                 {
-                                                    <input type="number" step="any" value="@rubc.Reponses[i].ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                    <input type="number" step="any" data-colonne="@ColonneReponse(i)" value="@rubc.Reponses[i].ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                                            @key="(rubc, i, cleReponses)" @onchange="ev => SaisirReponse(rubc, i, ev.Value)" />
                                                 }
                                                 else
@@ -451,9 +454,9 @@
             <div class="grille-saisie">
                 <fieldset class="large">
                     <legend>Devis</legend>
-                    @TexteEntete("Désignation", en.Designation1, oen.Designation1, 40, v => s.Devis.Designation = v)
-                    @TexteEntete("Désignation (suite)", en.Designation2, oen.Designation2, 40, v => s.Devis.Designation2 = v)
-                    @TexteEntete("Référence imprimé", en.RefImprime, oen.RefImprime, 15, v => s.Devis.refImprime = v)
+                    @TexteEntete("Désignation", en.Designation1, oen.Designation1, 40, v => s.Devis.Designation = v, colonne: "D5000F.DEDES1")
+                    @TexteEntete("Désignation (suite)", en.Designation2, oen.Designation2, 40, v => s.Devis.Designation2 = v, colonne: "D5000F.DEDES2")
+                    @TexteEntete("Référence imprimé", en.RefImprime, oen.RefImprime, 15, v => s.Devis.refImprime = v, colonne: "D5000F.DERFIM")
                     <label class="champ-saisie @(en.DateDemande != oen.DateDemande ? "modifie" : "")" title="@TitreTexte(en.DateDemande != oen.DateDemande, DateSaisie(oen.DateDemande), "Date de la demande de devis du client")">
                         <span>Date de la demande</span>
                         <input type="date" value="@DateSaisie(en.DateDemande)" @onchange="ev => ChangerDateDemande(ev.Value)" />
@@ -461,7 +464,7 @@
                     @ChoixEntete("Quantité juste", en.QuantiteJuste, oen.QuantiteJuste, OuiNon, AffecterQuantiteJuste)
                     <label class="champ-saisie avec-recherche @(en.Etude != oen.Etude ? "modifie" : "")" title="@TitreEtude">
                         <span>N° d'étude</span>
-                        <input type="number" min="0" step="1" value="@en.Etude" @key="cleEtude" @onchange="ev => ChangerEtudeAsync(Entier(ev.Value))" />
+                        <input type="number" min="0" step="1" data-colonne="D5000F.DEETUD" value="@en.Etude" @key="cleEtude" @onchange="ev => ChangerEtudeAsync(Entier(ev.Value))" />
                         <button type="button" class="bouton-liste" title="Rechercher une étude du client (F4)" @onclick="() => fenetreEtudes = true">⋯</button>
                     </label>
                 </fieldset>
@@ -469,12 +472,12 @@
                     <legend>Client</legend>
                     @* Revue du 16/11 : recherche de l'interlocuteur par la même fenêtre que l'en-tête d'un dossier (contacts du client, F4) *@
                     @TexteEntete("Interlocuteur", en.Contact, oen.Contact, 39, v => s.Devis.ContactNom = v, "contacts-client",
-                        s.CompteClientDevis.Client > 0 ? RechercheContact : null)
+                        s.CompteClientDevis.Client > 0 ? RechercheContact : null, colonne: "D5000F.DECONT")
                     @ChoixEntete("Adresse d'offre de prix", en.AdresseOffre.ToString(), oen.AdresseOffre.ToString(), AdressesOffre, AffecterAdresseOffre)
                     @if (s.TypeCoutCible != "T")
                     {
                         @ChoixEntete("Représentant", en.Representant.ToString(), oen.Representant.ToString(), Representants, AffecterRepresentant)
-                        @NombreEntete("Commission (%)", en.TauxCommission, oen.TauxCommission, v => s.Devis.TauxCommRep = v, AideCommission)
+                        @NombreEntete("Commission (%)", en.TauxCommission, oen.TauxCommission, v => s.Devis.TauxCommRep = v, AideCommission, colonne: "D5000F.DETXRP")
                     }
                     @ChoixEntete("Fabricant", en.Fabricant, oen.Fabricant, Fabricants, v => s.Devis.InitialeAgentTech = v)
                     @if (s.ReferentielEntete.Enseignes is not null)
@@ -499,7 +502,8 @@
                     <legend>Format et composition</legend>
                     @ChampFormat(Libelle(tp?.libelleFormatFini, "Format fini"),
                         [en.LargeurFini, en.HauteurFini, .. tp?.Affiche3emeCote == true ? [en.Cote3] : Array.Empty<decimal>()], [oen.LargeurFini, oen.HauteurFini, oen.Cote3],
-                        [v => s.Devis.formatFini.Largeur = v, v => s.Devis.formatFini.Hauteur = v, v => s.Devis.formatFini.Cote3 = v], () => s.EnteteChange())
+                        [v => s.Devis.formatFini.Largeur = v, v => s.Devis.formatFini.Hauteur = v, v => s.Devis.formatFini.Cote3 = v], () => s.EnteteChange(),
+                        colonnes: [ColonneFormat("D5000F.DELRFF"), ColonneFormat("D5000F.DEHAFF"), ColonneFormat("D5000F.DE3CFF")])
                     @if (tp?.AfficheCodeHauteur == true)
                     {
                         @ChoixEntete("Hauteur exprimée en", en.CodeHauteur, oen.CodeHauteur, CodesHauteur, v => s.Devis.CodeHauteur = v)
@@ -507,35 +511,36 @@
                     @if (tp?.AfficheFormatOuvert == true)
                     {
                         @ChampFormat("Format ouvert", [en.LargeurOuvert, en.HauteurOuvert], [oen.LargeurOuvert, oen.HauteurOuvert],
-                            [v => s.Devis.formatOuvert.Largeur = v, v => s.Devis.formatOuvert.Hauteur = v], () => s.EnteteChange())
+                            [v => s.Devis.formatOuvert.Largeur = v, v => s.Devis.formatOuvert.Hauteur = v], () => s.EnteteChange(),
+                            colonnes: [ColonneFormat("D5000F.DELRFA"), ColonneFormat("D5000F.DEHAFA")])
                     }
                     @if (tp?.AfficheNombreCahier == true)
                     {
-                        @NombreEntete(Libelle(tp.libelleElements, "Nombre de cahiers"), en.Cahiers, oen.Cahiers, v => s.Devis.NombreCahiers = (int)v)
+                        @NombreEntete(Libelle(tp.libelleElements, "Nombre de cahiers"), en.Cahiers, oen.Cahiers, v => s.Devis.NombreCahiers = (int)v, colonne: "D5000F.DENCAH")
                     }
                     @if (tp?.AfficheNombreCarbone == true)
                     {
-                        @NombreEntete("Carbones / feuillets", en.Carbones, oen.Carbones, v => s.Devis.NombreCarbones = (int)v)
+                        @NombreEntete("Carbones / feuillets", en.Carbones, oen.Carbones, v => s.Devis.NombreCarbones = (int)v, colonne: "D5000F.DENCAR")
                     }
                     @if (tp?.AfficheLiassesCarnet == true)
                     {
-                        @NombreEntete(Libelle(tp.libelleLiasses, "Liasses par carnet"), en.LiassesParCarnet, oen.LiassesParCarnet, v => s.Devis.LiasseParCarnet = (int)v)
+                        @NombreEntete(Libelle(tp.libelleLiasses, "Liasses par carnet"), en.LiassesParCarnet, oen.LiassesParCarnet, v => s.Devis.LiasseParCarnet = (int)v, colonne: "D5000F.DELIPC")
                     }
                     @if (tp?.AfficheExemplairePli == true)
                     {
                         @ChoixEntete("Exemplaire ou pli", en.TypePli, oen.TypePli, ExemplaireOuPli, v => s.Devis.TypePli = v)
-                        @NombreEntete("Exemplaires au pli", en.NbPli, oen.NbPli, v => s.Devis.NbPli = v)
+                        @NombreEntete("Exemplaires au pli", en.NbPli, oen.NbPli, v => s.Devis.NbPli = v, colonne: "D5000F.DEPLI")
                     }
                     @if (tp?.AfficheCaroll == true)
                     {
-                        @NombreEntete("Bande CAROLL gauche", en.CarollGauche, oen.CarollGauche, v => s.Devis.CarollGauche = (int)v)
+                        @NombreEntete("Bande CAROLL gauche", en.CarollGauche, oen.CarollGauche, v => s.Devis.CarollGauche = (int)v, colonne: "D5000F.DECAGL")
                         @ChoixEntete("CAROLL gauche (O/N)", en.CarollGaucheOn, oen.CarollGaucheOn, OuiNonBlanc, v => s.Devis.CarollGaucheDT = v)
-                        @NombreEntete("Bande CAROLL droite", en.CarollDroite, oen.CarollDroite, v => s.Devis.CarollDroite = (int)v)
+                        @NombreEntete("Bande CAROLL droite", en.CarollDroite, oen.CarollDroite, v => s.Devis.CarollDroite = (int)v, colonne: "D5000F.DECADL")
                         @ChoixEntete("CAROLL droite (O/N)", en.CarollDroiteOn, oen.CarollDroiteOn, OuiNonBlanc, v => s.Devis.CarollDroiteDT = v)
                     }
                     @if (tp?.AfficheGacheVariable == true)
                     {
-                        @NombreEntete("Gâche au tirage (%)", en.Gache, oen.Gache, v => s.Devis.GacheVariable = (int)v)
+                        @NombreEntete("Gâche au tirage (%)", en.Gache, oen.Gache, v => s.Devis.GacheVariable = (int)v, colonne: "D5000F.DETXGA")
                     }
                     @if (tp?.AfficheSensEnroulement == true)
                     {
@@ -574,7 +579,7 @@
                                     {
                                         var rangHypothese = ih;
                                         <td class="@(s.QuantitesHypotheses[rangHypothese] > 0 ? "modifie" : "")">
-                                            <input type="number" min="0" step="1" aria-label="Quantité @(rangHypothese + 1)" value="@ValeurHypothese(s.QuantitesHypotheses[rangHypothese])"
+                                            <input type="number" min="0" step="1" data-colonne="D5000F.DEQTED" aria-label="Quantité @(rangHypothese + 1)" value="@ValeurHypothese(s.QuantitesHypotheses[rangHypothese])"
                                                    @onchange="ev => SaisirHypothese(s.QuantitesHypotheses, rangHypothese, ev.Value)" />
                                         </td>
                                     }
@@ -585,7 +590,7 @@
                                     {
                                         var rangHypothese = ih;
                                         <td>
-                                            <input type="number" min="0" max="999" step="1" aria-label="% de gâche @(rangHypothese + 1)" value="@ValeurHypothese(s.GachesHypotheses[rangHypothese])"
+                                            <input type="number" min="0" max="999" step="1" data-colonne="D5000F.DETXGA" aria-label="% de gâche @(rangHypothese + 1)" value="@ValeurHypothese(s.GachesHypotheses[rangHypothese])"
                                                    @onchange="ev => SaisirHypothese(s.GachesHypotheses, rangHypothese, ev.Value)" />
                                         </td>
                                     }
@@ -720,14 +725,14 @@
                         <span>Prix remis le</span>
                         <input type="date" value="@DateSaisie(rc.DatePrix)" @onchange="ev => ChangerDatePrix(ev.Value)" />
                     </label>
-                    @NombreEntete($"PV remis par {LibelleUnite}", rc.PvRemis, orc.PvRemis, v => s.Devis.PVRemisEnUV = v, "PV remis par unité de vente")
+                    @NombreEntete($"PV remis par {LibelleUnite}", rc.PvRemis, orc.PvRemis, v => s.Devis.PVRemisEnUV = v, "PV remis par unité de vente", colonne: "D5000F.DEPVR")
                     <label class="champ-saisie" title="Saisie du total : le PV par unité de vente est recalculé (total × diviseur / quantité, arrondi au centime)">
                         <span>PV remis pour @s.Devis.Quantite.ToString("N0")</span>
                         <input type="number" min="0" step="any" value="@pvTotalRecap.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                @onchange="ev => s.SaisirPvRemisTotal(Decimal(ev.Value))" />
                     </label>
-                    @NombreEntete("PV remis mille plus", rc.PvRemisMillePlus, orc.PvRemisMillePlus, v => s.Devis.PVRemisMillePlus = v, "Saisi, ou reporté par les marges par poste")
-                    @TexteEntete("Observation prix", rc.Observation, orc.Observation, 40, v => s.Devis.ObservationPrix = v)
+                    @NombreEntete("PV remis mille plus", rc.PvRemisMillePlus, orc.PvRemisMillePlus, v => s.Devis.PVRemisMillePlus = v, "Saisi, ou reporté par les marges par poste", colonne: "D5000F.DEPVRM")
+                    @TexteEntete("Observation prix", rc.Observation, orc.Observation, 40, v => s.Devis.ObservationPrix = v, colonne: "D5000F.DEOBSP")
                 </fieldset>
             </div>
             @if (erreursRecap.Count > 0)
@@ -777,7 +782,7 @@
                         </label>
                         <label class="champ-saisie @(etat.Lieux != ol.Lieux ? "modifie" : "")" title="Valeur d'origine : @ol.Lieux">
                             <span>Nombre de lieux</span>
-                            <input type="number" min="0" step="1" value="@etat.Lieux" @onchange="ev => Entete(x => x.nombreLieuxLivraison = Entier(ev.Value))" />
+                            <input type="number" min="0" step="1" data-colonne="D5000F.DELIEU" value="@etat.Lieux" @onchange="ev => Entete(x => x.nombreLieuxLivraison = Entier(ev.Value))" />
                         </label>
                         <label class="champ-saisie @(etat.TypeAdresse != ol.TypeAdresse ? "modifie" : "")" title="Valeur d'origine : @ol.TypeAdresse">
                             <span>Adresse</span>
@@ -788,11 +793,11 @@
                         </label>
                         <label class="champ-saisie @(etat.Fractions != ol.Fractions ? "modifie" : "")" title="Valeur d'origine : @ol.Fractions">
                             <span>Nombre de fractions</span>
-                            <input type="number" min="0" step="1" value="@etat.Fractions" @onchange="ev => Entete(x => x.FractionLivraisons = Entier(ev.Value))" />
+                            <input type="number" min="0" step="1" data-colonne="D5000F.DEFRAC" value="@etat.Fractions" @onchange="ev => Entete(x => x.FractionLivraisons = Entier(ev.Value))" />
                         </label>
                         <label class="champ-saisie @(etat.Espacement != ol.Espacement ? "modifie" : "")" title="Valeur d'origine : @ol.Espacement">
                             <span>Espacement (mois)</span>
-                            <input type="number" min="0" step="1" value="@etat.Espacement" @onchange="ev => Entete(x => x.EspacementMois = Entier(ev.Value))" />
+                            <input type="number" min="0" step="1" data-colonne="D5000F.DEMOIS" value="@etat.Espacement" @onchange="ev => Entete(x => x.EspacementMois = Entier(ev.Value))" />
                         </label>
                         <label class="champ-saisie @(etat.Facturation != ol.Facturation ? "modifie" : "")" title="Valeur d'origine : @ol.Facturation">
                             <span>Facturation</span>
@@ -846,8 +851,8 @@
                                 var l = s.Livraisons[i];
                                 var calc = port is not null && i < port.Livraisons.Count ? port.Livraisons[i] : l.Port();
                                 <tr class="@(s.LivraisonModifiee(l) ? "ligne-modifiee" : "")" title="@(l.Rrn == 0 ? "Livraison ajoutée" : l.Priorite > 0 ? $"Adresse n° {l.Priorite} du client" : "Adresse saisie")">
-                                    <td><input class="saisie-boite" type="number" min="0" step="1" value="@l.Quantite" @onchange="ev => { l.Quantite = Decimal(ev.Value); s.LivraisonChange(); }" /></td>
-                                    <td><input class="saisie-court" list="zones-livraison" maxlength="2" value="@l.Departement" @onchange='ev => { l.Departement = (ev.Value as string ?? "").Trim(); s.LivraisonChange(); }' /></td>
+                                    <td><input class="saisie-boite" type="number" min="0" step="1" data-colonne="D50001.DEQTEL" value="@l.Quantite" @onchange="ev => { l.Quantite = Decimal(ev.Value); s.LivraisonChange(); }" /></td>
+                                    <td><input class="saisie-court" list="zones-livraison" maxlength="2" data-colonne="D50001.DEDEP" value="@l.Departement" @onchange='ev => { l.Departement = (ev.Value as string ?? "").Trim(); s.LivraisonChange(); }' /></td>
                                     <td>
                                         <select value="@l.Bareme" @onchange="ev => { l.Bareme = Entier(ev.Value); s.LivraisonChange(); }">
                                             <option value="0">—</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
@@ -862,14 +867,14 @@
                                             }
                                         </select>
                                     </td>
-                                    <td><input maxlength="34" value="@l.RaisonSociale" @onchange='ev => { l.RaisonSociale = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td><input maxlength="34" data-colonne="D50001.DERS" value="@l.RaisonSociale" @onchange='ev => { l.RaisonSociale = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
                                     <td>
-                                        <input maxlength="38" value="@l.Rue1" @onchange='ev => { l.Rue1 = ev.Value as string ?? ""; s.LivraisonChange(); }' />
-                                        <input maxlength="38" value="@l.Rue2" @onchange='ev => { l.Rue2 = ev.Value as string ?? ""; s.LivraisonChange(); }' />
+                                        <input maxlength="38" data-colonne="D50001.DERUE1" value="@l.Rue1" @onchange='ev => { l.Rue1 = ev.Value as string ?? ""; s.LivraisonChange(); }' />
+                                        <input maxlength="38" data-colonne="D50001.DERUE2" value="@l.Rue2" @onchange='ev => { l.Rue2 = ev.Value as string ?? ""; s.LivraisonChange(); }' />
                                     </td>
-                                    <td><input class="saisie-court" maxlength="10" value="@l.CodePostal" @onchange='ev => { l.CodePostal = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
-                                    <td><input maxlength="38" value="@l.Ville" @onchange='ev => { l.Ville = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
-                                    <td><input maxlength="40" value="@l.Observation1" @onchange='ev => { l.Observation1 = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td><input class="saisie-court" maxlength="10" data-colonne="D50001.DEPOST" value="@l.CodePostal" @onchange='ev => { l.CodePostal = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td><input maxlength="38" data-colonne="D50001.DEVILL" value="@l.Ville" @onchange='ev => { l.Ville = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
+                                    <td><input maxlength="40" data-colonne="D50001.DECOMM" value="@l.Observation1" @onchange='ev => { l.Observation1 = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
                                     <td class="nombre">@calc.PoidsALivrer.ToString("N0")</td>
                                     <td class="nombre">@calc.MontantPort.ToString("N2")</td>
                                     <td class="nombre">@calc.MontantPortMillePlus.ToString("N2")</td>
@@ -990,7 +995,7 @@
 
     private string LibelleEnregistrer => s?.Mode switch
     {
-        ModeSaisie.Creation => "💾 Créer le devis",
+        ModeSaisie.Creation => "💾 Valider le devis",
         ModeSaisie.NouvelleVersion => "💾 Créer la version",
         ModeSaisie.Hypothese => "💾 Créer l'hypothèse",
         ModeSaisie.Copie => "💾 Créer la copie",
@@ -1161,12 +1166,14 @@
     }
 
     // ---------- Champs ----------
-    private RenderFragment Champ(string libelle, decimal valeur, decimal origine, Action<decimal> affecter, string? aide = null) => __builder =>
+    // colonne : « TABLE.COLONNE » DB2 où la zone est écrite (saisie.js limite les chiffres à sa taille, colonnes.js)
+    private RenderFragment Champ(string libelle, decimal valeur, decimal origine, Action<decimal> affecter, string? aide = null,
+        string? colonne = null) => __builder =>
     {
         var modifie = valeur != origine;
         <label class="champ-saisie @(modifie ? "modifie" : "")" title="@(modifie ? $"Valeur d'origine : {origine:0.###}" : aide)">
             <span>@libelle</span>
-            <input type="number" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+            <input type="number" step="any" data-colonne="@colonne" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                    @onchange="ev => { affecter(Decimal(ev.Value)); s!.ElementChange(); }" />
         </label>
     };
@@ -1211,7 +1218,7 @@
             <td class="@(commentaireModifie ? "modifie" : "")" title="@(commentaireModifie ? $"Commentaire d'origine : {s.CommentaireOrigine(l)}" : null)">
                 @if (saisieFabrication)
                 {
-                    <input class="commentaire-ligne" maxlength="@SessionSaisieDevis.LongueurCommentaire" value="@SessionSaisieDevis.Commentaire(l)"
+                    <input class="commentaire-ligne" maxlength="@SessionSaisieDevis.LongueurCommentaire" data-colonne="D60002.DDCOMF" value="@SessionSaisieDevis.Commentaire(l)"
                            @onchange="ev => s.SaisirCommentaire(l, ev.Value as string ?? string.Empty)" />
                 }
                 else
@@ -1239,7 +1246,7 @@
             <td class="nombre @(modifie ? "modifie" : "")" title="@(modifie ? $"Valeur d'origine : {origine:0.###}{(s.BoiteSaisie(l, b) ? " (saisie)" : " (recalculée)")}" : null)">
                 @if (saisieFabrication)
                 {
-                    <input class="saisie-boite" type="number" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                    <input class="saisie-boite" type="number" step="any" data-colonne="@ColonneBoite(b)" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                            @onchange="ev => s.SaisirBoite(l, b, Decimal(ev.Value))" />
                 }
                 else
@@ -1249,6 +1256,30 @@
             </td>
         }
     };
+
+    // Colonnes D60002 des boîtes d'une ligne de fabrication et des réponses aux questions d'une rubrique
+    private static string? ColonneBoite(char b) => b switch
+    {
+        'N' => "D60002.DDNBR",
+        'T' => "D60002.DDTPS",
+        'C' => "D60002.DDCADH",
+        'Q' => "D60002.DDQTED",
+        'D' => "D60002.DDDIV",
+        _ => null,
+    };
+
+    private static string? ColonneReponse(int i) => i switch
+    {
+        0 => "D60002.DDRES1",
+        1 => "D60002.DDRES2",
+        2 => "D60002.DDRES3",
+        3 => "D60002.DDRES4",
+        4 => "D60002.DDRES5",
+        _ => null,
+    };
+
+    // Les trois côtés d'un format : même colonne citée par son nom (lisible par outils/tailles_colonnes.py)
+    private static string ColonneFormat(string colonne) => colonne;
 
     private static string TypeLigne(LigneFabrication l) => l switch
     {
@@ -1549,12 +1580,12 @@
     }
 
     private RenderFragment TexteEntete(string libelle, string valeur, string origine, int max, Action<string> affecter, string? liste = null,
-        RenderFragment? rechercher = null) => __builder =>
+        RenderFragment? rechercher = null, string? colonne = null) => __builder =>
     {
         var modifie = valeur != origine;
         <label class="champ-saisie champ-texte @(rechercher is null ? "" : "avec-recherche") @(modifie ? "modifie" : "")" style="--longueur: @max" title="@TitreTexte(modifie, origine, libelle)">
             <span>@libelle</span>
-            <input maxlength="@max" list="@liste" value="@valeur" @onchange="ev => SaisirTexte(affecter, ev.Value)" />
+            <input maxlength="@max" data-colonne="@colonne" list="@liste" value="@valeur" @onchange="ev => SaisirTexte(affecter, ev.Value)" />
             @rechercher
         </label>
     };
@@ -1584,8 +1615,9 @@
 
     // Revue d'ergonomie du 16/11 (David) : un format se lit et se saisit sur une ligne, largeur × hauteur (× 3e côté) ;
     // valeurs : 2 ou 3 zones (le 3e côté seulement si le type de produit l'affiche), comparées une à une à l'origine
+    // colonnes : largeur, hauteur (et 3e côté) dans D5000F ou D60001
     private RenderFragment ChampFormat(string libelle, decimal[] valeurs, decimal[] origines, Action<decimal>[] affecter, Action changement,
-        string? aide = null) => __builder =>
+        string? aide = null, string[]? colonnes = null) => __builder =>
     {
         var modifie = Enumerable.Range(0, valeurs.Length).Any(i => valeurs[i] != origines[i]);
         var titre = modifie ? "Valeur d'origine : " + string.Join(" × ", origines.Take(valeurs.Length).Select(o => o.ToString("0.###"))) : aide;
@@ -1594,7 +1626,9 @@
             <SaisieFormat T="decimal?" Libelle="@libelle" AvecCote3="@(valeurs.Length > 2)"
                           Largeur="valeurs[0]" LargeurChanged="v => SaisirFormat(affecter[0], v, changement)"
                           Hauteur="valeurs[1]" HauteurChanged="v => SaisirFormat(affecter[1], v, changement)"
-                          Cote3="@(valeurs.Length > 2 ? valeurs[2] : null)" Cote3Changed="v => SaisirFormat(affecter[2], v, changement)" />
+                          Cote3="@(valeurs.Length > 2 ? valeurs[2] : null)" Cote3Changed="v => SaisirFormat(affecter[2], v, changement)"
+                          ColonneLargeur="@colonnes?.ElementAtOrDefault(0)" ColonneHauteur="@colonnes?.ElementAtOrDefault(1)"
+                          ColonneCote3="@colonnes?.ElementAtOrDefault(2)" />
         </div>
     };
 
@@ -1604,12 +1638,13 @@
         changement();
     }
 
-    private RenderFragment NombreEntete(string libelle, decimal valeur, decimal origine, Action<decimal> affecter, string? aide = null) => __builder =>
+    private RenderFragment NombreEntete(string libelle, decimal valeur, decimal origine, Action<decimal> affecter, string? aide = null,
+        string? colonne = null) => __builder =>
     {
         var modifie = valeur != origine;
         <label class="champ-saisie @(modifie ? "modifie" : "")" title="@TitreTexte(modifie, origine.ToString("0.###"), aide ?? libelle)">
             <span>@libelle</span>
-            <input type="number" min="0" step="any" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+            <input type="number" min="0" step="any" data-colonne="@colonne" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                    @onchange="ev => SaisirNombre(affecter, ev.Value)" />
         </label>
     };
@@ -1741,7 +1776,7 @@
         var anomalies = s.Resultat.Anomalies.Count;
         var quoi = s.Mode switch
         {
-            ModeSaisie.Creation => "Créer le nouveau devis (n° attribué maintenant)",
+            ModeSaisie.Creation => "Valider le nouveau devis (n° attribué maintenant)",
             ModeSaisie.NouvelleVersion => $"Créer la version {s.VersionPrevue} du devis {Numero:00000}",
             ModeSaisie.Copie => $"Créer la copie du devis {Cle.Libelle} (nouveau n°, sans livraison)",
             ModeSaisie.Hypothese => $"Créer l'hypothèse {s.HypothesePrevue} de la version {Version} du devis {Numero:00000}",
@@ -1753,7 +1788,7 @@
         var message = $"{quoi} ? PRA {s.Resultat.Pra:N2} €, PV conseillé {s.Resultat.Pied?.PvConseilleUv:N2} € / {UniteVente}."
             + (anomalies > 0 ? $" Attention : {anomalies} anomalie(s) de calcul (voir en bas de page)." : "")
             + (auto.Count > 0 ? $" Puis {auto.Count} hypothèse(s) automatique(s) : quantités {string.Join(", ", auto.Select(x => x.Quantite.ToString("N0")))}." : "");
-        if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", ModificationEnPlace ? "Enregistrer" : "Créer")) return;
+        if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", ModificationEnPlace ? "Enregistrer" : s.Mode == ModeSaisie.Creation ? "Valider" : "Créer")) return;
         if (enregistrement) return;   // garde contre le double clic
         enregistrement = true;
         StateHasChanged();   // seul le 1er await (la confirmation) a provoqué un rendu : afficher l'état « en cours »
@@ -1778,6 +1813,9 @@
         }
         catch (Exception ex)
         {
+            // Journal des incidents : l'erreur est montrée en notification, mais elle doit aussi rester dans le journal
+            Journal.LogError(ex, "Enregistrement du devis {Devis} ({Mode}) : {Etat}", Cle.Libelle, s?.Mode,
+                s?.EstEnregistre == true ? "enregistré, la suite a échoué" : "rien n'a été écrit");
             Notifications.Erreur(s?.EstEnregistre == true
                 ? $"Le devis est enregistré, mais la suite a échoué : {ex.Message}"
                 : $"L'enregistrement a échoué, rien n'a été écrit : {ex.Message}");

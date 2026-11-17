@@ -512,6 +512,9 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             if (_modele is ModeleLigneRubriqueOperation)
             {
                 ModeleLigneRubriqueOperation modeleO = (ModeleLigneRubriqueOperation)_modele;
+                // Opération du paramétrage absente du référentiel (supprimée ou mal saisie dans la rubrique) : pas de
+                // ligne plutôt qu'une NullReferenceException ; l'anomalie est déjà notée par GetOperationMachine.
+                if (modeleO.operationMachine is null) return null;
                 LigneFabricationOperation ligne = new LigneFabricationOperation(_elem);
                 ligne.operationMachine = modeleO.operationMachine;
 

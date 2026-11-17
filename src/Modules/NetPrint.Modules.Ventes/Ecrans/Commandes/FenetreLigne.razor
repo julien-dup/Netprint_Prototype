@@ -54,8 +54,8 @@
                             <div class="champ @Classe(nameof(l.Article))">
                                 <span>Article · indice</span>
                                 <div class="ligne-champs">
-                                    <input class="court" maxlength="15" @bind="l.Article" @bind:after="CompleterAsync" autofocus="@(NumeroLigne == 0 && !Appel)" disabled="@Appel" />
-                                    <input class="indice" maxlength="2" title="Indice" aria-label="Indice" @bind="l.Indice" @bind:after="CompleterAsync" disabled="@Appel" />
+                                    <input data-colonne="NEG100.DNART" class="court" maxlength="15" @bind="l.Article" @bind:after="CompleterAsync" autofocus="@(NumeroLigne == 0 && !Appel)" disabled="@Appel" />
+                                    <input data-colonne="NEG100.DNIND" class="indice" maxlength="2" title="Indice" aria-label="Indice" @bind="l.Indice" @bind:after="CompleterAsync" disabled="@Appel" />
                                     <button type="button" class="bouton-liste" title="Rechercher un article (client, désignation, réf. imprimée, format) (F4)"
                                             disabled="@Appel" @onclick="() => rechercheArticle = true">⋯</button>
                                 </div>
@@ -73,7 +73,7 @@
                         @Message(nameof(l.Statut))
                         <label class="champ large">
                             <span>Désignation</span>
-                            <input maxlength="40" @bind="l.Designation" disabled="@Appel" />
+                            <input data-colonne="NEG100.DNDESA" maxlength="40" @bind="l.Designation" disabled="@Appel" />
                         </label>
                     </section>
 
@@ -82,7 +82,7 @@
                         <div class="ligne-champs">
                             <label class="champ @Classe(nameof(l.Quantite))">
                                 <span>Quantité</span>
-                                <input type="number" class="num7" @bind="l.Quantite" @bind:after="CompleterAsync" autofocus="@(NumeroLigne == 0 && Appel)" />
+                                <input data-colonne="NEG100.DNQTEC" type="number" class="num7" @bind="l.Quantite" @bind:after="CompleterAsync" autofocus="@(NumeroLigne == 0 && Appel)" />
                             </label>
                             @if (l.SaisieEnUc)
                             {
@@ -93,7 +93,7 @@
                             }
                             <label class="champ">
                                 <span>Maxi livrable</span>
-                                <input type="number" class="num7" @bind="l.MaxiLivrable" @bind:after="() => l.MaxiSaisi = l.MaxiLivrable is > 0" />
+                                <input data-colonne="NEG100.DNQMAX" type="number" class="num7" @bind="l.MaxiLivrable" @bind:after="() => l.MaxiSaisi = l.MaxiLivrable is > 0" />
                             </label>
                             @if (Appel)
                             {
@@ -106,7 +106,7 @@
                         <div class="ligne-champs">
                             <label class="champ @Classe(nameof(l.PrixBrut))">
                                 <span>Prix</span>
-                                <input type="number" step="0.01" class="num7" @bind="l.PrixBrut" @bind:after="PrixTapeAsync"
+                                <input data-colonne="NEG100.DNPUNR" type="number" step="0.01" class="num7" @bind="l.PrixBrut" @bind:after="PrixTapeAsync"
                                        disabled="@(l.Gratuite || l.PrixADefinir || Appel)" />
                             </label>
                             <label class="champ @Classe(nameof(l.Unite))">
@@ -125,15 +125,15 @@
                             </label>
                             <label class="champ @Classe(nameof(l.Remise))">
                                 <span>Remise %</span>
-                                <input type="number" class="num3" @bind="l.Remise" @bind:after="CompleterAsync" disabled="@Appel" />
+                                <input data-colonne="NEG100.DNTXRE" type="number" class="num3" @bind="l.Remise" @bind:after="CompleterAsync" disabled="@Appel" />
                             </label>
                             <label class="champ @Classe(nameof(l.PrixCession))">
                                 <span>Prix de cession</span>
-                                <input type="number" step="0.01" class="num7" @bind="l.PrixCession" disabled="@Appel" />
+                                <input data-colonne="NEG100.DNPXCE" type="number" step="0.01" class="num7" @bind="l.PrixCession" disabled="@Appel" />
                             </label>
                             <label class="champ">
                                 <span>Commission %</span>
-                                <input type="number" step="0.01" class="num6" @bind="l.TauxCommission" @bind:after="() => l.CommissionSaisie = l.TauxCommission is not null" disabled="@Appel" />
+                                <input data-colonne="NEG100.DNTXCO" type="number" step="0.01" class="num6" @bind="l.TauxCommission" @bind:after="() => l.CommissionSaisie = l.TauxCommission is not null" disabled="@Appel" />
                             </label>
                         </div>
                         @Message(nameof(l.PrixBrut))
@@ -191,7 +191,7 @@
                             <div class="champ">
                                 <span>N° d'adresse</span>
                                 <div class="ligne-champs">
-                                    <input type="number" class="num6" @bind="l.NumeroAdresse" @bind:after="AfficherAdresseAsync" />
+                                    <input data-colonne="NEG100.DNLIGA" type="number" class="num6" @bind="l.NumeroAdresse" @bind:after="AfficherAdresseAsync" />
                                     <BoutonRecherche Liste="ListeChoix.AdresseLivraison" Parent="@ClientArticles" Titre="Rechercher une adresse de livraison du client"
                                                      OnChoix="ChoisirAdresse" />
                                     @if (adresseChoisie != "")
@@ -204,16 +204,16 @@
                         else if (modeAdresse == ModeAdresse.Saisie)
                         {
                             <div class="ligne-champs">
-                                <label class="champ large"><span>Raison sociale</span><input maxlength="34" @bind="l.AdresseRaisonSociale" /></label>
+                                <label class="champ large"><span>Raison sociale</span><input data-colonne="NEG100.DNRS" maxlength="34" @bind="l.AdresseRaisonSociale" /></label>
                             </div>
                             <div class="ligne-champs">
-                                <label class="champ large"><span>Rue</span><input maxlength="38" @bind="l.AdresseRue1" /></label>
-                                <label class="champ large"><span>Complément</span><input maxlength="38" @bind="l.AdresseRue2" /></label>
+                                <label class="champ large"><span>Rue</span><input data-colonne="NEG100.DNRUE1" maxlength="38" @bind="l.AdresseRue1" /></label>
+                                <label class="champ large"><span>Complément</span><input data-colonne="NEG100.DNRUE2" maxlength="38" @bind="l.AdresseRue2" /></label>
                             </div>
                             <div class="ligne-champs">
-                                <label class="champ"><span>Code postal</span><input class="court" maxlength="10" @bind="l.AdresseCodePostal" /></label>
-                                <label class="champ large"><span>Ville</span><input maxlength="38" @bind="l.AdresseVille" /></label>
-                                <label class="champ"><span>Pays</span><input class="code" maxlength="3" @bind="l.AdressePays" /></label>
+                                <label class="champ"><span>Code postal</span><input data-colonne="NEG100.DNPOST" class="court" maxlength="10" @bind="l.AdresseCodePostal" /></label>
+                                <label class="champ large"><span>Ville</span><input data-colonne="NEG100.DNVILL" maxlength="38" @bind="l.AdresseVille" /></label>
+                                <label class="champ"><span>Pays</span><input data-colonne="NEG100.DNPAY" class="code" maxlength="3" @bind="l.AdressePays" /></label>
                             </div>
                         }
                         @Message(nameof(l.NumeroAdresse))
@@ -224,7 +224,7 @@
                         <div class="ligne-champs">
                             <label class="champ @Classe(nameof(l.NumeroAppel))">
                                 <span>N° d'appel</span>
-                                <input class="court" maxlength="15" @bind="l.NumeroAppel" />
+                                <input data-colonne="NEG100.DNAPPE" class="court" maxlength="15" @bind="l.NumeroAppel" />
                             </label>
                             <label class="champ">
                                 <span>Date d'appel</span>
@@ -233,9 +233,9 @@
                         </div>
                         @Message(nameof(l.NumeroAppel))
                         <label class="champ large"><span>Commentaires</span>
-                            <input maxlength="40" @bind="l.Commentaire1" />
-                            <input maxlength="40" @bind="l.Commentaire2" />
-                            <input maxlength="40" @bind="l.Commentaire3" />
+                            <input data-colonne="NEG100.DNCOMM" maxlength="40" @bind="l.Commentaire1" />
+                            <input data-colonne="NEG100.DNCOM2" maxlength="40" @bind="l.Commentaire2" />
+                            <input data-colonne="NEG100.DNCOM3" maxlength="40" @bind="l.Commentaire3" />
                         </label>
                         <label class="champ large"><span>Texte libre (19 lignes de 40 caractères)</span>
                             <textarea rows="5" @bind="l.Texte"></textarea>
@@ -243,15 +243,15 @@
                         <div class="ligne-champs">
                             <div class="champ @Classe(nameof(l.Norme))"><span>Norme</span>
                                 <div class="ligne-champs">
-                                    <input class="code" maxlength="4" @bind="l.Norme" />
+                                    <input data-colonne="NEG100.DNNORM" class="code" maxlength="4" @bind="l.Norme" />
                                     <BoutonRecherche Liste="ListeChoix.Norme" Titre="Rechercher une norme" OnChoix="c => l.Norme = c.Code" />
                                 </div>
                             </div>
                             <div class="champ @Classe(nameof(l.CompteClientFacture))">
                                 <span>Client facturé</span>
                                 <div class="ligne-champs">
-                                    <input type="number" class="num6" @bind="l.CompteGeneralFacture" />
-                                    <input type="number" class="num7" @bind="l.CompteClientFacture" />
+                                    <input data-colonne="NEG100.DNGENF" type="number" class="num6" @bind="l.CompteGeneralFacture" />
+                                    <input data-colonne="NEG100.DNCLIF" type="number" class="num7" @bind="l.CompteClientFacture" />
                                     <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher le client facturé" OnChoix="ChoisirClientFacture" />
                                 </div>
                             </div>

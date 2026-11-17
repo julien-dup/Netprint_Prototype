@@ -26,7 +26,7 @@
                             <td title="Poste @lm.Code.Trim()">@lm.Libelle</td>
                             <td class="nombre">@(lm.Quantite == 0 ? "" : lm.Quantite.ToString("N2"))</td>
                             <td class="nombre">@lm.PrQuantite.ToString("N2")</td>
-                            <td><input type="number" class="nombre" step="0.01" value="@Saisie(lm.Coef)" @onchange="ev => lm.Coef = Nombre(ev.Value)" /></td>
+                            <td><input data-colonne="D50003.DCCOF1" type="number" class="nombre" step="0.01" value="@Saisie(lm.Coef)" @onchange="ev => lm.Coef = Nombre(ev.Value)" /></td>
                             <td class="nombre">@lm.Valeur.ToString("N2")</td>
                             <td class="nombre">@lm.PrMillePlus.ToString("N2")</td>
                             <td class="nombre">@lm.ValeurMillePlus.ToString("N2")</td>

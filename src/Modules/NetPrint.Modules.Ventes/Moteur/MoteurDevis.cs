@@ -85,7 +85,7 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
                         if (ligneImpression?.regle is { } regleImpression && passages != 0 && modele.Nombre == 0
                             && Array.IndexOf(RegleCalcul.ReglesDeRoulage, regleImpression.Id) >= 0)
                             ligneImpression.Nombre = passages;
-                        elmt.LignesImpression.Add(ligneImpression);
+                        if (ligneImpression is not null) elmt.LignesImpression.Add(ligneImpression);
                     }
                     elmt.ImpressionAValoriser = true;
                 }
@@ -130,7 +130,7 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
                     {
                         rubc.lienMachineUtilise = lien[0];
                         foreach (var modele in lien[0].LignesDetail)
-                            rubc.LignesFabrication.Add(LigneFabricationFactory.CreateLigneFabrication(elmt, modele));
+                            if (LigneFabricationFactory.CreateLigneFabrication(elmt, modele) is { } l) rubc.LignesFabrication.Add(l);
                     }
                     else Anomalie($"Élément {elmt.Id} : aucun lien machine unique pour la rubrique {rubc.rubrique?.Id}");
                     rubc.DetailAConstituer = false;

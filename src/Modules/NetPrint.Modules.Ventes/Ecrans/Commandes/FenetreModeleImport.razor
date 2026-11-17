@@ -14,7 +14,7 @@
         <div class="titre-fenetre">⚙ @(Modele is null ? "Nouveau modèle d'import" : $"Modèle d'import « {Modele.Nom} »")@(Modele is { Id: 0 } ? " (repris d'un .ini)" : "")</div>
         <fieldset class="corps-fenetre" disabled="@enCours">
             <div class="ligne-champs">
-                <label class="champ large"><span>Nom</span><input @bind="nom" maxlength="60" autofocus /></label>
+                <label class="champ large"><span>Nom</span><input data-colonne="NEGIMPM.IMNOM" @bind="nom" maxlength="60" autofocus /></label>
                 <label class="champ"><span>Pour</span>
                     <select @bind="Portee">
                         <option value="commun">tous les clients</option>
@@ -48,16 +48,16 @@
                         <option value="R">la référence imprimée</option>
                     </select>
                 </label>
-                <label class="champ"><span>Ligne des titres</span><input class="num4" type="number" min="0" @bind="ligneTitres" /></label>
-                <label class="champ"><span>1re ligne de données</span><input class="num4" type="number" min="1" @bind="premiereLigne" /></label>
+                <label class="champ"><span>Ligne des titres</span><input data-colonne="NEGIMPM.IMLTIT" class="num4" type="number" min="0" @bind="ligneTitres" /></label>
+                <label class="champ"><span>1re ligne de données</span><input data-colonne="NEGIMPM.IMLDEB" class="num4" type="number" min="1" @bind="premiereLigne" /></label>
             </div>
             @if (type == TypeImport.Planches)
             {
                 <div class="ligne-champs">
                     <label class="champ"><span>Planches de la colonne</span><input class="col-excel" @bind="plancheDe" /></label>
                     <label class="champ"><span>à la colonne</span><input class="col-excel" @bind="plancheA" /></label>
-                    <label class="champ"><span>Ligne du n° d'appel</span><input class="num4" type="number" min="1" @bind="plancheLigneAppel" /></label>
-                    <label class="champ"><span>Ligne de la quantité</span><input class="num4" type="number" min="1" @bind="plancheLigneQuantite" /></label>
+                    <label class="champ"><span>Ligne du n° d'appel</span><input data-colonne="NEGIMPM.IMPLAP" class="num4" type="number" min="1" @bind="plancheLigneAppel" /></label>
+                    <label class="champ"><span>Ligne de la quantité</span><input data-colonne="NEGIMPM.IMPLQT" class="num4" type="number" min="1" @bind="plancheLigneQuantite" /></label>
                 </div>
                 <p class="aide">Chaque colonne de planche devient un appel de livraison : quantité = poses de l'article × quantité de la planche ;
                     chaque pose donne une sous-référence.</p>

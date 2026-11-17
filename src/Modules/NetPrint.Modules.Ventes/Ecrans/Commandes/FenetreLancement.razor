@@ -34,8 +34,8 @@
                     <section>
                         <h3>Dossier de fabrication</h3>
                         <label class="champ large @Classe(nameof(DemandeOf.Designation1))"><span>Désignation</span>
-                            <input maxlength="40" @bind="f.Designation1" />
-                            <input maxlength="40" @bind="f.Designation2" />
+                            <input data-colonne="AB001.CCDES1" maxlength="40" @bind="f.Designation1" />
+                            <input data-colonne="AB001.CCDES2" maxlength="40" @bind="f.Designation2" />
                         </label>
                         @Message(nameof(DemandeOf.Designation1))
                         <div class="ligne-champs">
@@ -50,9 +50,9 @@
                         @Message(nameof(DemandeOf.SousCategorie))
                         @Message(nameof(DemandeOf.DateMiseADisposition))
                         <div class="ligne-champs">
-                            <label class="champ"><span>Quantité lancée</span><input type="number" class="num9" @bind="f.QuantiteLancee" /></label>
-                            <label class="champ @Classe(nameof(DemandeOf.Prix))"><span>Prix de vente</span><input type="number" step="0.0001" class="num9" @bind="f.Prix" /></label>
-                            <label class="champ @Classe(nameof(DemandeOf.Unite))"><span>Unité</span><input class="code" maxlength="2" @bind="f.Unite" /></label>
+                            <label class="champ"><span>Quantité lancée</span><input data-colonne="AB001.CCQTEC" type="number" class="num9" @bind="f.QuantiteLancee" /></label>
+                            <label class="champ @Classe(nameof(DemandeOf.Prix))"><span>Prix de vente</span><input data-colonne="AB001.CCPXVE" type="number" step="0.0001" class="num9" @bind="f.Prix" /></label>
+                            <label class="champ @Classe(nameof(DemandeOf.Unite))"><span>Unité</span><input data-colonne="AB001.CCUNIT" class="code" maxlength="2" @bind="f.Unite" /></label>
                         </div>
                         @Message(nameof(DemandeOf.Unite))
                         <p class="aide">@(Of is null ? "Quantité lancée vide : total à fabriquer." : "Quantité lancée vide : inchangée.")</p>
@@ -87,10 +87,10 @@
                                 <td class="nombre">@Entier(article?.Commande ?? 0)</td>
                                 <td class="nombre">@Entier(article?.ResteAAffecter ?? 0)</td>
                                 <td class="nombre @Classe(Zone(i, nameof(BesoinArticle.AFabriquer)))">
-                                    <input type="number" class="num9" @bind="a.AFabriquer" />@Message(Zone(i, nameof(BesoinArticle.AFabriquer)))
+                                    <input data-colonne="AB0020.LAQTEC" type="number" class="num9" @bind="a.AFabriquer" />@Message(Zone(i, nameof(BesoinArticle.AFabriquer)))
                                 </td>
                                 <td class="nombre @Classe(Zone(i, nameof(BesoinArticle.AAffecter)))">
-                                    <input type="number" class="num9" @bind="a.AAffecter" />@Message(Zone(i, nameof(BesoinArticle.AAffecter)))
+                                    <input data-colonne="AB0020.LAQTEA" type="number" class="num9" @bind="a.AAffecter" />@Message(Zone(i, nameof(BesoinArticle.AAffecter)))
                                     @Message(Zone(i, nameof(BesoinArticle.Article)))
                                 </td>
                             </tr>

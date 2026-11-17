@@ -862,6 +862,34 @@ internal sealed class SessionSaisieDevis
     public decimal CoefficientVente => RecapDevis.Coefficient(PvRemisTotal, Resultat.Pied?.PrixRevient ?? 0);
     public IReadOnlyList<string> ErreursRecap => RecapDevis.Controler(EtatRecap.De(Devis), referentiel.UnitesVente);
 
+    // Montants du pied écrits dans D5000F en NUMERIC(9,2) (DEPRA, DEPR, DEPVM, DEPVC, DEMFG…) : 9 999 999,99 au plus ;
+    // poids papier DEPOIP en NUMERIC(8,2). Au-delà, DB2 refuse l'écriture (SQLSTATE 22003, « valeur numérique non comprise
+    // dans la plage admise ») : on le dit avant, en clair, et le bouton reste grisé.
+    private const decimal MontantMaxPied = 9_999_999.99m;
+    private const decimal PoidsMaxPied = 999_999.99m;
+
+    public IEnumerable<string> ErreursMontants
+    {
+        get
+        {
+            if (Resultat.Pied is not { } p) yield break;
+            (string Nom, decimal Montant)[] montants =
+            [
+                ("PRA", Resultat.Pra), ("Prix de revient", p.PrixRevient), ("Frais généraux", p.FraisGeneraux),
+                ("Frais commerciaux", p.FraisCommerciaux), ("Escompte", p.Escompte), ("Ristourne", p.Ristourne),
+                ("Majoration de règlement", p.MajorationReglement), ("Frais financiers", p.FraisFinanciers),
+                ("Frais de stockage", p.FraisStockage), ("Frais administratifs", p.FraisAdministratifs),
+                ("Frais de manutention", p.FraisManutention), ("PV mini", p.PvMiniUv), ("PV conseillé", p.PvConseilleUv),
+            ];
+            foreach (var (nom, montant) in montants)
+                if (Math.Abs(montant) > MontantMaxPied)
+                    yield return $"{nom} de {montant:N2} € : NetPrint ne peut pas enregistrer plus de 9 999 999,99 € par devis "
+                                 + "(zone de 9 chiffres de l'AS400). Réduisez la quantité ou découpez le devis.";
+            if (Math.Abs(Resultat.PoidsPapier) > PoidsMaxPied)
+                yield return $"Poids papier de {Resultat.PoidsPapier:N2} kg : NetPrint ne peut pas enregistrer plus de 999 999,99 kg par devis.";
+        }
+    }
+
     // Unité de vente (le nouveau calcul est demandé par la page : PV mini et conseillé par unité)
     public void AffecterUnite(string code) =>
         (EtatRecap.De(Devis) with { Unite = code.Trim().ToUpperInvariant() }).Appliquer(Devis, referentiel.UnitesVente);
@@ -924,6 +952,7 @@ internal sealed class SessionSaisieDevis
         : ErreursRecap.FirstOrDefault() is { } erreurRecap ? $"Récap : {erreurRecap}"
         : ErreursHypotheses.FirstOrDefault() is { } erreurHypothese ? $"Hypothèses automatiques : {erreurHypothese}"
         : ErreursElements.FirstOrDefault() is { } erreurElement ? $"Éléments : {erreurElement}"
+        : ErreursMontants.FirstOrDefault() is { } erreurMontant ? $"Montants : {erreurMontant}"
         : Resultat.Pied is not { MethodePortee: true } ? "Méthode de calcul non encore portée : enregistrement impossible"
         : Mode == ModeSaisie.Modifier && NombreModifications == 0 && !TauxActuels && HypothesesAuto.Count == 0 ? "Aucune modification à enregistrer"
         : null;

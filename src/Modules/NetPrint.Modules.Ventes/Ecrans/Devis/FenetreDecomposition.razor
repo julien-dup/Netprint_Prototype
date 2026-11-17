@@ -30,7 +30,7 @@
                 <div class="barre-decomposition">
                     <label class="champ-ligne">
                         <span>Prix de vente remis</span>
-                        <input type="number" step="0.01" min="0" class="saisie-prix-remis"
+                        <input data-colonne="D5000F.DEPVR" type="number" step="0.01" min="0" class="saisie-prix-remis"
                                @bind="prix" @bind:event="oninput" @bind:after="Recalculer" />
                     </label>
                     <label class="champ-ligne">
