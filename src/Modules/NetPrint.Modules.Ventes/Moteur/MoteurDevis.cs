@@ -363,9 +363,9 @@ public sealed class MoteurDevis(ReferentielDevis referentiel, decimal perteBobin
         if (ligne is LigneFabricationMatiere m && m.ReponseMatiere > 0)
         {
             int codeMat = (int)rubc.Reponses[m.ReponseMatiere - 1];
-            // Matière supprimée d'une ligne enregistrée (GetMatiereDesLignes), même code : gardée avec le prix et le
-            // coefficient de la ligne, comme DEV100 qui ne la trouve plus
-            if (m.matiere is not { Supprimee: true } supprimee || supprimee.Id != codeMat)
+            // Revue du 17/11 : matière remplacée seulement quand la réponse change ; même code (ligne enregistrée, matière
+            // supprimée comprise) : gardée avec le prix et le coefficient de la ligne (DDPXFP, DDCOEF)
+            if (m.matiere?.Id != codeMat)
             {
                 m.matiere = referentiel.GetMatiere(codeMat);
                 if (m.matiere != null)

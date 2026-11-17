@@ -67,6 +67,22 @@ public static class RubriquesDevis
         return deux.Count == 1 ? deux[0] : null;
     }
 
+    // Revue du 17/11 : une ligne matière enregistrée (D60002) ne garde que son code matière, pas la réponse qui le donne
+    // (« Rn » de la ligne modèle C50011) : sans ce lien, changer la réponse ne changeait plus la matière. Ligne modèle
+    // retrouvée par la règle et la matière (= réponse enregistrée de la question).
+    public static void RetrouverReponsesMatiere(RubriqueChoisie rubc)
+    {
+        if (rubc.lienMachineUtilise is not { } lien) return;
+        var modeles = lien.LignesDetail.OfType<ModeleLigneRubriqueMatiere>().Where(x => x.ReponseMatiere is >= 1 and <= 5).ToList();
+        foreach (var m in rubc.LignesFabrication.OfType<LigneFabricationMatiere>().Where(x => x.ReponseMatiere == 0 && x.matiere is not null))
+        {
+            var modele = modeles.FirstOrDefault(x => x.regle == m.regle && (int)rubc.Reponses[x.ReponseMatiere - 1] == m.matiere!.Id);
+            if (modele is null) continue;
+            m.ReponseMatiere = modele.ReponseMatiere;
+            modeles.Remove(modele);
+        }
+    }
+
     // Cases du tableau (SPTARA) ; les rubriques choisies absentes du tableau sont ajoutées à la fin (HorsTableau)
     public static List<CaseRubrique> Cases(Devis d, ElementDevis e, ReferentielDevis r)
     {
