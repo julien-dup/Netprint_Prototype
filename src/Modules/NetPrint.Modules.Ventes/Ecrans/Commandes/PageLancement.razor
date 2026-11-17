@@ -51,6 +51,12 @@
             }
         </div>
 
+        @* Revue du 17/11 : tableau dans sa propre zone de défilement (en-tête fixe), un bloc par article, fond blanc *@
+        <p class="legende-lancement">
+            <span class="repere-commande"></span> sert cette commande
+            <span class="repere-possible"></span> autre OF ou stock qui pourrait la servir
+        </p>
+        <div class="zone-lancement">
         <table class="grille grille-fiche grille-lancement">
             <thead>
                 <tr>
@@ -60,10 +66,10 @@
                     <th class="nombre">Disponible</th><th class="nombre">Livré</th><th>BAG</th><th></th>
                 </tr>
             </thead>
-            <tbody>
                 @foreach (var a in lancement.Articles)
                 {
                     var reference = new ReferenceArticle(a.Article, a.Indice);
+                    <tbody class="bloc-article">
                     <tr class="ligne-article">
                         <td class="col-case">
                             @if (lancement.PeutModifier)
@@ -151,15 +157,16 @@
                     }
                     @if (a.Sources.Count == 0)
                     {
-                        <tr class="ligne-vide"><td></td><td class="decale" colspan="11">Aucun OF ni stock pour cet article.</td></tr>
+                        <tr class="source-aucune"><td></td><td class="decale" colspan="11">Aucun OF ni stock pour cet article.</td></tr>
                     }
+                    </tbody>
                 }
                 @if (lancement.Articles.Count == 0)
                 {
-                    <tr class="ligne-vide"><td colspan="12">Cette commande n'a pas de ligne article.</td></tr>
+                    <tbody><tr class="ligne-vide"><td colspan="12">Cette commande n'a pas de ligne article.</td></tr></tbody>
                 }
-            </tbody>
         </table>
+        </div>
     }
 </div>
 
