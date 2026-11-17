@@ -205,3 +205,81 @@ O3) ; unité « le tout » : prix total = PV ; coefficients de pli comme Offre.e
 
 À contrôler par Julien : comparer sur 3 devis de la société 8 l'offre générée et celle d'Offre.exe (« Réinitialiser »).
 Non couvert : présentation verticale non essayée sur un vrai modèle (les 18 modèles de la société 8 sont en H).
+
+## 10. Lot O3a : première version de la saisie (16/11) — remplacée, voir le § 11
+
+Première livraison : page par langue, création, copie « corps ou globalité », régénération, puis (O3b) un éditeur de
+texte ligne par ligne et (O3c) la mise en forme par ligne. **Tout cela est supprimé** après l'essai de Julien : la
+retouche reste dans Word. Ce qui en est gardé : `CreerAsync`, `OffresDb2.EnregistrerAsync` (OFR200 : INSERT, ou UPDATE
+qui garde la création ; empreinte SHA-256 ; origine G générée, P copiée, D déposée) et `OffreGeneration.RemplacerChapitre`
+(copie du corps, repéré par le signet `Chapitre_Corps` posé par la conversion O0 comme par la génération).
+
+## 11. Lot O3 (suite) : le document s'ouvre dans Word, le client le redépose (16/11)
+
+Décision de Julien et David (16/11), après l'essai de la retouche dans la page : **on en reste au .docx et à Word**.
+L'éditeur de texte dans la page et la mise en forme ligne par ligne (O3b / O3c) sont **supprimés** : l'utilisateur final
+est le client, et il faisait ses retouches directement dans le document ; on garde ce geste.
+
+Le menu de la liste des devis n'a plus « Saisie de l'offre » mais une entrée dont le libellé suit l'état du devis :
+
+| Entrée | Quand | Ce qui se passe |
+|---|---|---|
+| **Créer l'offre** | le devis n'a pas d'offre | **une seule question** : copier l'offre d'un autre devis (son numéro et sa version), ou « Créer sans copier ». L'offre est enregistrée aussitôt et on revient à la liste : le menu du devis propose alors « Modifier l'offre » |
+| **Modifier l'offre** | le devis a déjà une offre | son .docx s'ouvre dans Word (adresse `…/offre?ouvrir=true`), et la page attend le document retouché dans la zone de dépôt. « Annuler » revient à la liste sans rien changer |
+
+Le badge « Offre » de la liste des devis ne comptait que la table `OFFRE` (celle d'Offre.exe) : les offres faites dans
+l'application étaient invisibles, et le menu proposait « Créer l'offre » sur un devis qui en avait déjà une. Le comptage
+porte maintenant sur **`OFFRE` et `OFR200`** (une offre convertie est dans les deux, seul « plus de zéro » compte) —
+donc `OFR200` doit exister dans la bibliothèque, ce que fait le script `db/db2/20261113-1500_OFR_offres_docx.sql`.
+La page de l'offre remet aussi d'équerre la ligne du devis dans la liste gardée en session.
+
+Le téléchargement n'est déclenché que par « Modifier l'offre » (le drapeau `ouvrir` de l'adresse) : arriver sur la page
+autrement n'envoie jamais de fichier. Après une création, la ligne du devis est marquée dans la liste gardée en session
+(`EtatConsultationDevis.Lignes`), pour que son menu propose aussitôt « Modifier l'offre » sans relancer la recherche.
+
+- La langue est celle du client (AA0003.CDOP10), sans choix à faire.
+- La copie reprend **le corps seul** (l'entête, le prix et le pied viennent des modèles et des valeurs de ce devis-ci) :
+  Offre.exe demandait « corps ou globalité », ce choix est retiré pour ne poser qu'une question.
+- **L'offre est enregistrée dès sa création** (origine `G` créée, `P` copiée) : le devis porte aussitôt le badge
+  « Offre », l'aperçu PDF marche, et le dépôt a une empreinte à comparer.
+- Le .docx est **fabriqué en arrière-plan** (en mémoire, sur le serveur) puis rangé dans OFR200.OFFICH : à la création,
+  **rien n'apparaît chez le client** — aucun téléchargement, aucun fichier, aucune fenêtre. Le document n'arrive sur son
+  poste que lorsqu'il choisit « Modifier l'offre ».
+- **Dépôt** : glisser-déposer du .docx n'importe où sur la carte de dépôt (ou clic pour choisir le fichier). Contrôles : fichier au format .docx
+  (en-tête zip), 16 Mo au plus (taille de la colonne OFR200.OFFICH), et **empreinte** : si l'offre a changé depuis son
+  ouverture, le dépôt est refusé (« rouvrez le fichier avant de le déposer »). Origine `D` après dépôt.
+- **Écran de modification sans aucun choix** : le document part dans Word, la page attend son retour, « Annuler »
+  revient à la liste. Après le dépôt, retour à la liste. « Reprendre un chapitre dans les modèles » et « Refaire toute
+  l'offre » (le « Réinitialiser » d'Offre.exe) existent dans le service (`RechargerChapitreAsync`, `CreerAsync` avec
+  remplacement) mais ne sont plus montrés : à remettre dans un écran de paramétrage si le besoin revient.
+- `GET /api/ventes/devis/{n}/{v}/offre/fichier` sert le .docx enregistré ; l'aperçu PDF reste sur `…/offre`.
+- **Menu du devis, après les essais sur la VM (17/11)** : les deux entrées « Offre générée depuis les modèles »
+  (PDF et Word) sont retirées — elles faisaient doublon avec « Créer l'offre » ; la route `…/offre/generee` reste
+  pour comparer à Offre.exe. « Aperçu de l'offre » est **grisé tant que le devis n'a pas d'offre**, et, sans langue
+  demandée, l'aperçu prend maintenant **la langue du client** (anglais pour DIOR) au lieu du français d'abord.
+- `IOffresDevis` : `LireSaisieAsync` (l'offre de la langue du client et son empreinte), `CreerAsync`, `FichierAsync`,
+  `DeposerAsync`, `RechargerChapitreAsync`. Supprimés : lecture et écriture du texte, textes types (OFR220 reste pour O5).
+
+**Essayé et validé par Julien le 17/11** (poste, société 8) : création depuis les modèles, copie d'un autre devis,
+ouverture dans Word, retouche, dépôt, enregistrement en base. L'écriture du .docx dans OFR200 passe donc bien par le
+pilote IBM i Access (paramètre binaire), ce qui restait le point incertain. **Pas encore essayé sur la VM de recette.**
+
+Corrections faites pendant les essais : adresse `?ouvrir=true` (Blazor refusait `1` et cassait l'écran) ; téléchargement
+par lien au lieu de `window.open(…, "_self")`, qui annulait l'appel JavaScript en quittant la page ; `preventDefault`
+retiré de la zone de dépôt, qui empêchait le navigateur de remettre le fichier déposé dans le champ.
+
+Non fait : ouvrir le document **depuis** Word et l'y réenregistrer sans dépôt (protocole `ms-word:` + WebDAV). C'est la
+seule façon d'éviter le geste du dépôt ; à reprendre si le dépôt gêne le client. Rien n'est à installer sur les postes.
+
+## 12. Ce qu'il reste à faire
+
+| | Sujet | Détail |
+|---|---|---|
+| 1 | **Essais sur la VM de recette** | créer, modifier, déposer, aperçu PDF (LibreOffice). Seule la lecture y est validée ; l'écriture du .docx n'y a jamais tourné |
+| 2 | **Commit et demande de fusion** | rien n'est commité depuis `0fa5de6` : O3 entier, le menu contextuel qui reste dans l'écran, le badge « Offre » (OFFRE + OFR200) |
+| 3 | **Lot O4 : envoi** | unitaire depuis l'offre et groupé par tiers (contacts PRT051F `CNOFFRE` / `CNOFFRED`, pièce jointe société AA000Y.PGPDFO, journal ENV100 « OFR »), reprise d'ApercuNew et d'Envoioffres |
+| 4 | **Lot O5 : paramétrage** | modèles par chapitre / langue / présentation avec aperçu (FEN_Canevas), textes types communs et personnels (OFR220, déjà alimentée par la conversion O0) ; c'est là que « recharger un chapitre » et « refaire toute l'offre » trouveront leur place |
+| 5 | **Bascule d'une société** | lancer `NetPrint.ConversionOffres` sur les autres sociétés, décider quand Offre.exe est retiré, et prévoir le cas d'une bibliothèque sans OFR200 (la liste des devis en dépend maintenant) |
+| 6 | **Suppression d'une offre** | absente d'Offre.exe, pas faite ; à décider |
+| 7 | **Points en suspens** | `<$ELUS>` laissé à « Le Mille » pour une unité « le tout » ; présentation verticale des prix jamais essayée (les 18 modèles de la société 8 sont en horizontal) ; marges et retrait d'Offre.ini non repris |
+| 8 | **Hors offre** | le test `ComptabilisationSageBaseTests.Fichier_des_factures_de_la_societe_55` échoue (lecture réelle NP11F) ; `AttenduStockTests` : 2 écarts de 100 sur les références 032215 et 032239 |

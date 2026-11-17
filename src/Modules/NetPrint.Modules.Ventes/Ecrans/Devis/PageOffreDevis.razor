@@ -1,0 +1,266 @@
+@page "/ventes/devis/{Numero:int}/{Version:int}/offre"
+@* =====================================================================
+   Offre de prix d'une version de devis — reprise de FEN_Offre (WinDev Offre.exe), lot O3.
+   Deux entrées depuis le devis, selon qu'il a déjà une offre ou non :
+     - « Créer l'offre » : la copie de l'offre d'un autre devis est proposée (FEN_CopierOffre) ; sinon l'offre est
+       créée depuis les modèles de la catégorie du devis (CANOFFRE, aujourd'hui OFR210) et enregistrée. Rien d'autre
+       n'est demandé au client ;
+     - « Modifier l'offre » : le .docx s'ouvre dans Word, et la page attend le document retouché, glissé dans la zone
+       de dépôt. Le client peut aussi annuler : rien n'est alors changé.
+   Le dépôt est refusé si l'offre a changé depuis son ouverture (empreinte), ce qui remplace le verrou PRTLCK.
+   ===================================================================== *@
+@inject IOffresDevis Offres
+@inject NavigationManager Navigation
+@inject EtatConsultationDevis Etat
+@inject Notifications Notifications
+@inject IJSRuntime JS
+
+<PageTitle>Offre @Libelle · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick="Retour" title="Retour à la liste des devis">← Liste des devis</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-offre">
+        @if (chargement)
+        {
+            <p class="chargement">Chargement…</p>
+        }
+        else if (saisie is null)
+        {
+            <p>Le devis @Libelle n'existe pas ou ne vous est pas accessible.</p>
+        }
+        else
+        {
+            <h3>Offre de prix du devis @Libelle · @saisie.Tiers</h3>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+
+            @if (saisie.Offre is { } offre)
+            {
+                @* Modification : aucun choix à faire. Le document est parti dans Word, la page attend son retour.
+                   Zone de dépôt faite comme celle des documents d'un devis : un libellé qui contient le champ fichier,
+                   sans preventDefault (il empêcherait le navigateur de remettre le fichier déposé dans le champ). *@
+                <label class="carte zone-depot @(survol ? "survol" : "")"
+                       @ondragenter="() => survol = true" @ondragleave="() => survol = false" @ondrop="() => survol = false">
+                    <InputFile OnChange="DeposerAsync" accept=".docx" disabled="@enCours" />
+                    <span class="texte-depot">
+                        <strong>@(OuvertureDemandee ? "Offre en " + LibelleLangue(saisie.Langue) : "Ce devis a déjà une offre en " + LibelleLangue(saisie.Langue)) · @EtatDe(offre)</strong>
+                        @if (enCours)
+                        {
+                            <span class="chargement">Enregistrement du document…</span>
+                        }
+                        else
+                        {
+                            <span>📥 @(OuvertureDemandee ? "Le document s'est ouvert dans Word." : "Ouvrez le document.")
+                                Retouchez-le, enregistrez-le, puis <u>déposez-le ici</u> (ou cliquez pour le choisir).</span>
+                            <span class="aide">Il remplace l'offre du devis @Libelle. Sans dépôt, rien n'est changé.</span>
+                        }
+                    </span>
+                </label>
+                <div class="ligne-champs">
+                    <button disabled="@enCours" @onclick="OuvrirDansWordAsync" title="Si le document ne s'est pas ouvert">📝 Rouvrir le document</button>
+                    <button disabled="@enCours" @onclick="Retour" title="Revenir à la liste sans rien changer">✕ Annuler</button>
+                </div>
+            }
+            else
+            {
+                <section class="carte">
+                    <strong>Créer l'offre du devis @Libelle en @LibelleLangue(saisie.Langue)</strong>
+                    <p class="aide">Copier l'offre d'un autre devis ? Sinon elle est créée depuis les modèles de la
+                        catégorie du devis. Dans les deux cas elle est enregistrée aussitôt.</p>
+                    <div class="ligne-champs">
+                        <label class="champ-ligne">Devis <input type="number" min="1" max="99999" @bind="copieNumero" /></label>
+                        <label class="champ-ligne">Version <input type="number" min="0" max="9" @bind="copieVersion" /></label>
+                        <button disabled="@(enCours || copieNumero is null)" @onclick="CopierAsync">📄 Copier cette offre</button>
+                        <button class="primaire" disabled="@enCours" @onclick="CreerAsync">📄 Créer sans copier</button>
+                        <button disabled="@enCours" @onclick="Retour" title="Revenir à la liste sans rien créer">✕ Annuler</button>
+                    </div>
+                </section>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Numero { get; set; }
+    [Parameter] public int Version { get; set; }
+
+    // « Modifier l'offre » demande l'ouverture du document (?ouvrir=true) ; sans ce drapeau rien n'est téléchargé.
+    // Paramètre de type chaîne : Blazor refuse une valeur qu'il ne sait pas convertir en booléen (« 1 » casse l'écran).
+    [SupplyParameterFromQuery(Name = "ouvrir")] public string? Ouvrir { get; set; }
+
+    private bool OuvertureDemandee => Ouvrir is "true" or "1" or "oui";
+
+    // Un document Word déposé : 16 Mo, comme la colonne OFR200.OFFICH
+    private const long TailleMaximale = 16 * 1024 * 1024;
+
+    private SaisieOffre? saisie;
+    private bool chargement = true;
+    private bool enCours;
+    private bool survol;
+    private bool ouvertureFaite;
+    private string? erreur;
+    private int? copieNumero;
+    private int copieVersion;
+
+    private string Libelle => $"{Numero:00000}/{Version}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        chargement = true;
+        erreur = null;
+        ouvertureFaite = false;
+        await ChargerAsync();
+        chargement = false;
+    }
+
+    // « Modifier l'offre » : le document s'ouvre sans rien demander (une seule fois par venue sur la page)
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (chargement || ouvertureFaite || !OuvertureDemandee || saisie?.Offre is null) return;
+        ouvertureFaite = true;
+        await OuvrirDansWordAsync();
+    }
+
+    private async Task ChargerAsync()
+    {
+        try
+        {
+            saisie = await Offres.LireSaisieAsync(Numero, Version);
+            if (saisie is not null) MarquerOffreDansListe(saisie.Offre is not null);
+        }
+        catch (Exception ex)
+        {
+            saisie = null;
+            Notifications.Erreur($"Lecture de l'offre impossible : {ex.Message}");
+        }
+    }
+
+    private void Retour() => Navigation.NavigateTo("ventes/devis");
+
+    // La liste des devis est gardée en l'état pendant la session : sa ligne peut dater d'avant la création d'une
+    // offre (par exemple faite dans une autre session). On la remet d'équerre pour que son badge et son menu
+    // (« Créer » ou « Modifier l'offre ») disent la vérité, sans relancer la recherche.
+    private void MarquerOffreDansListe(bool avecOffre)
+    {
+        if (Etat.Lignes is not { } lignes) return;
+        for (var i = 0; i < lignes.Count; i++)
+            if (lignes[i].Cle.Numero == Numero && lignes[i].Cle.Version == Version && lignes[i].AvecOffre != avecOffre)
+                lignes[i] = lignes[i] with { AvecOffre = avecOffre };
+    }
+
+    private static string LibelleLangue(string langue) => langue == "en" ? "anglais" : "français";
+
+    private static string EtatDe(OffreDevis offre) =>
+        Origine(offre.Origine) + $", modifiée le {offre.ModifieeLe:dd/MM/yyyy} à {offre.ModifieeLe:HH:mm}"
+        + (offre.ModifieePar == "" ? "" : $" par {offre.ModifieePar}");
+
+    private static string Origine(string origine) => origine switch
+    {
+        "C" => "Convertie depuis Offre.exe",
+        "G" => "Créée depuis les modèles",
+        "P" => "Copiée d'un autre devis",
+        "D" => "Retouchée dans Word",
+        _ => "Offre enregistrée",
+    };
+
+    // Le document part en téléchargement (sans quitter la page) : Windows l'ouvre dans Word
+    private async Task OuvrirDansWordAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("netprintTelechargerUrl", $"api/ventes/devis/{Numero}/{Version}/offre/fichier");
+        }
+        catch (JSException ex)
+        {
+            Notifications.Erreur($"Ouverture du document impossible : {ex.Message}");
+        }
+        catch (Exception ex) when (ex is TaskCanceledException or OperationCanceledException)
+        {
+            // page quittée pendant l'appel : rien à signaler
+        }
+    }
+
+    private Task CreerAsync() => ProduireAsync(null, "Offre créée depuis les modèles.");
+
+    private Task CopierAsync()
+    {
+        if (copieNumero is not { } numeroCopie) return Task.CompletedTask;
+        // Seul le corps est repris : l'entête, le prix et le pied viennent des modèles et des valeurs de CE devis
+        return ProduireAsync(new CopieOffre(numeroCopie, copieVersion, Globalite: false),
+            $"Offre copiée du devis {numeroCopie:00000}/{copieVersion}.");
+    }
+
+    // Création ou copie : le document est fabriqué sur le serveur et rangé en base, sans que rien n'apparaisse chez
+    // le client ; on revient à la liste, où le menu du devis propose désormais « Modifier l'offre ».
+    private async Task ProduireAsync(CopieOffre? copie, string succes)
+    {
+        if (enCours || saisie is null) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            await Offres.CreerAsync(Numero, Version, saisie.Langue, copie, remplacer: true);
+            Notifications.Succes(succes);
+            ouvertureFaite = true;
+            MarquerOffreDansListe(avecOffre: true);
+            Retour();
+            return;
+        }
+        catch (RegleMetierException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Création de l'offre impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    // Dépôt du document retouché dans Word (glisser-déposer ou choix du fichier)
+    private async Task DeposerAsync(InputFileChangeEventArgs e)
+    {
+        survol = false;
+        if (enCours || saisie is null) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            var fichier = e.File;
+            if (fichier.Size > TailleMaximale)
+            {
+                erreur = $"Le document dépasse {TailleMaximale / (1024 * 1024)} Mo.";
+                return;
+            }
+            using var flux = new MemoryStream();
+            await using (var lecture = fichier.OpenReadStream(TailleMaximale))
+            {
+                await lecture.CopyToAsync(flux);
+            }
+            await Offres.DeposerAsync(Numero, Version, saisie.Empreinte, flux.ToArray());
+            Notifications.Succes($"Offre du devis {Libelle} enregistrée depuis « {fichier.Name} ».");
+            Retour();   // le document est en base : retour à la liste, il n'y a plus rien à faire ici
+            return;
+        }
+        catch (RegleMetierException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Dépôt du document impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+}

@@ -16,6 +16,17 @@
         setTimeout(() => URL.revokeObjectURL(url), 10000);
     };
 
+    // Téléchargement d'une adresse servie par le serveur (document d'une offre) : le navigateur l'enregistre et
+    // Windows l'ouvre dans son application, sans quitter la page en cours
+    window.netprintTelechargerUrl = (url) => {
+        const lien = document.createElement('a');
+        lien.href = url;
+        lien.download = '';
+        document.body.appendChild(lien);
+        lien.click();
+        lien.remove();
+    };
+
     // Double-clic dans une zone date : date du jour.
     // On prévient Blazor par les événements « input » et « change » (@bind et saisie au fil de l'eau).
     document.addEventListener('dblclick', (e) => {
@@ -85,6 +96,26 @@
         e.preventDefault();
         bouton.click();
     });
+
+    // Menu contextuel ouvert au point du clic : ramené dans la fenêtre quand il dépasse d'un côté.
+    // Il remonte s'il dépasse en bas, redescend s'il dépasse en haut, se décale s'il dépasse à droite ou à
+    // gauche ; jamais d'ascenseur. Appelé après l'affichage du menu, qui porte ses coordonnées de clic dans son style.
+    window.netprintMenuDansFenetre = (menu) => {
+        if (!menu) return;
+        const marge = 8;
+        const boite = menu.getBoundingClientRect();
+        let gauche = parseFloat(menu.style.left);
+        let haut = parseFloat(menu.style.top);
+        if (!Number.isFinite(gauche)) gauche = boite.left;
+        if (!Number.isFinite(haut)) haut = boite.top;
+        // Dépassement en bas puis en haut : un menu plus haut que la fenêtre se cale en haut
+        if (haut + boite.height > window.innerHeight - marge) haut = window.innerHeight - boite.height - marge;
+        if (haut < marge) haut = marge;
+        if (gauche + boite.width > window.innerWidth - marge) gauche = window.innerWidth - boite.width - marge;
+        if (gauche < marge) gauche = marge;
+        menu.style.left = gauche + 'px';
+        menu.style.top = haut + 'px';
+    };
 
     // Zones numériques : ni flèches (masquées par app.css), ni molette, ni touches haut / bas pour changer la valeur
     const estNombre = (el) => el instanceof HTMLInputElement && el.type === 'number';

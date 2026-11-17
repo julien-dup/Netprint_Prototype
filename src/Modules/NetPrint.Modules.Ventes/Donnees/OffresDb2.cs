@@ -18,7 +18,7 @@ internal sealed partial class OffresDb2(IConfiguration config)
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
         await using var cmd = Commande(cnx, $"""
-            SELECT d.DEREPR, d.DEOPT4, COALESCE(c.CMODIR, p.DMODIR, '')
+            SELECT d.DEREPR, d.DEOPT4, COALESCE(c.CMODIR, p.DMODIR, ''), COALESCE(c.CDOP10, '')
             FROM {b}.D5000F d
             LEFT OUTER JOIN {b}.AA0003 c ON c.RSOC = d.RSOC AND c.RGEN = d.RGEN AND c.RCLI = d.RCLI AND d.RCLI <> 0
             LEFT OUTER JOIN {b}.AX00F p ON p.RSOC = d.RSOC AND p.RPROSP = d.RPROSP AND d.RPROSP <> 0
@@ -27,7 +27,7 @@ internal sealed partial class OffresDb2(IConfiguration config)
             FETCH FIRST 1 ROW ONLY
             """, societe, numero, version);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
-        return await rd.ReadAsync(ct) ? new OffreDevisBrut(rd.Entier(0), rd.Texte(1), rd.Texte(2)) : null;
+        return await rd.ReadAsync(ct) ? new OffreDevisBrut(rd.Entier(0), rd.Texte(1), rd.Texte(2), rd.Texte(3)) : null;
     }
 
     public async Task<List<OffreBrute>> ListerAsync(int societe, int numero, int version, CancellationToken ct)
@@ -53,6 +53,36 @@ internal sealed partial class OffresDb2(IConfiguration config)
         await using var cnx = await OuvrirAsync(ct);
         return await LireFichierAsync(cnx, "OFR200", "OFFICH", "RSOC = ? AND RDEV = ? AND RVERS = ? AND OFLANG = ?", ct,
             societe, numero, version, langue);
+    }
+
+    // Offre créée ou remplacée (lot O3). Une offre remplacée garde sa date et son profil de création.
+    public async Task EnregistrerAsync(int societe, int numero, int version, string langue, byte[] docx, string empreinte,
+        string origine, string profil, CancellationToken ct)
+    {
+        const string cle = "RSOC = ? AND RDEV = ? AND RVERS = ? AND OFLANG = ?";
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmdExiste = Commande(cnx, $"SELECT COUNT(*) FROM {Bib}.OFR200 WHERE {cle}", societe, numero, version, langue);
+        var existe = Convert.ToInt32(await cmdExiste.ExecuteScalarAsync(ct)) > 0;
+        await using var cmd = cnx.CreateCommand();
+        if (existe)
+        {
+            cmd.CommandText = $"""
+                UPDATE {Bib}.OFR200 SET OFFICH = ?, OFEMPR = ?, OFORIG = ?, OFDMOD = CURRENT TIMESTAMP, OFPMOD = ? WHERE {cle}
+                """;
+            cmd.Parameters.Binaire(docx);
+            foreach (var v in new object[] { empreinte, origine, profil, societe, numero, version, langue }) cmd.Parameters.Valeur(v);
+        }
+        else
+        {
+            cmd.CommandText = $"""
+                INSERT INTO {Bib}.OFR200 (RSOC, RDEV, RVERS, OFLANG, OFFICH, OFEMPR, OFORIG, OFPCRE, OFPMOD)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+            foreach (var v in new object[] { societe, numero, version, langue }) cmd.Parameters.Valeur(v);
+            cmd.Parameters.Binaire(docx);
+            foreach (var v in new object[] { empreinte, origine, profil, profil }) cmd.Parameters.Valeur(v);
+        }
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     // Fichier d'une colonne BLOB, lu par morceaux en hexadécimal (voir MorceauDocx) ; null si la ligne n'existe pas
@@ -96,7 +126,8 @@ internal sealed partial class OffresDb2(IConfiguration config)
     }
 }
 
-internal sealed record OffreDevisBrut(int Representant, string Enseigne, string MotDirecteur);
+// Langue : AA0003.CDOP10 du client (blanc français, 1 anglais) ; blanc pour un prospect
+internal sealed record OffreDevisBrut(int Representant, string Enseigne, string MotDirecteur, string Langue);
 
 // Langue brute : ' ' français, '1' anglais (OFR200.OFLANG, ex-OFFRE.TOLANG)
 internal sealed record OffreBrute(string Langue, string Origine, DateTime ModifieeLe, string ModifieePar);

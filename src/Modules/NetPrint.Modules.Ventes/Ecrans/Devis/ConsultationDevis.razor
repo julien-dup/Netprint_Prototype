@@ -375,7 +375,7 @@
 @if (menu is not null)
 {
     <div class="fond-menu" @onclick="() => menu = null" @oncontextmenu="() => menu = null" @oncontextmenu:preventDefault="true"></div>
-    <ul class="menu-contextuel" style="left:@(menu.X)px; top:@(menu.Y)px">
+    <ul class="menu-contextuel" style="left:@(menu.X)px; top:@(menu.Y)px" @ref="elementMenu">
         <li @onclick="OuvrirDepuisMenu">🔎 Détail du devis</li>
         <li class="separateur"></li>
         <li @onclick="SaisieDepuisMenu">✏️ Saisie (modifier, version, copier, renouveler)…</li>
@@ -385,11 +385,17 @@
         <li @onclick='() => ComplementDepuisMenu("texte")'>📝 Texte libre</li>
         <li class="li-lien"><a href="@AdresseRecapitulatif(menu.Ligne.Cle)" target="_blank" rel="noopener" @onclick="() => menu = null">🖨 Récapitulatif du devis (PDF)</a></li>
         <li class="separateur"></li>
-        <li class="inactif" title="Prochaine étape">📄 Saisie de l'offre</li>
-        <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, true)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre (PDF)</a></li>
-        <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, false)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre sans logo</a></li>
-        <li class="li-lien"><a href="@AdresseOffreGeneree(menu.Ligne.Cle, false)" target="_blank" rel="noopener" @onclick="() => menu = null" title="Offre générée depuis les modèles, sans l'enregistrer">⚙ Offre générée depuis les modèles (PDF)</a></li>
-        <li class="li-lien"><a href="@AdresseOffreGeneree(menu.Ligne.Cle, true)" target="_blank" rel="noopener" @onclick="() => menu = null" title="Offre générée depuis les modèles, sans l'enregistrer">⚙ Offre générée depuis les modèles (Word)</a></li>
+        <li @onclick="OffreDepuisMenu">📄 @(menu.Ligne.AvecOffre ? "Modifier l'offre" : "Créer l'offre")</li>
+        @if (menu.Ligne.AvecOffre)
+        {
+            <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, true)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre (PDF)</a></li>
+            <li class="li-lien"><a href="@AdresseOffre(menu.Ligne.Cle, false)" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu de l'offre sans logo</a></li>
+        }
+        else
+        {
+            <li class="inactif" title="Ce devis n'a pas encore d'offre">👁 Aperçu de l'offre (PDF)</li>
+            <li class="inactif" title="Ce devis n'a pas encore d'offre">👁 Aperçu de l'offre sans logo</li>
+        }
         <li @onclick='() => ComplementDepuisMenu("echec")'>✖ Saisie de l'échec</li>
         <li @onclick='() => ComplementDepuisMenu("documents")'>📎 Documents</li>
         <li @onclick='() => ComplementDepuisMenu("tags")'>🏷 Tags</li>
@@ -497,6 +503,8 @@ else if (complement is not null)
     private List<LigneListeDevis> lignesAffichees = [];
     private bool chargement;
     private MenuLigne? menu;
+    private ElementReference elementMenu;
+    private MenuLigne? menuAffiche;
     private bool menuColonnes;
 
     // Fenêtre de complément ouverte (texte libre, sous-totaux, coefficients) et fenêtre des valeurs par défaut
@@ -570,6 +578,16 @@ else if (complement is not null)
 
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
     {
+        // Menu contextuel ouvert au point du clic : ramené dans la fenêtre s'il dépasse en bas ou à droite
+        if (!ReferenceEquals(menu, menuAffiche))
+        {
+            menuAffiche = menu;
+            if (menu is not null)
+            {
+                try { await JS.InvokeVoidAsync("netprintMenuDansFenetre", elementMenu); }
+                catch (JSException) { /* menu laissé au point du clic */ }
+            }
+        }
         if (!premierAffichage) return;
         grille = new GrilleJs(JS) { LargeurChangee = ChangerLargeurAsync };
         try
@@ -648,9 +666,17 @@ else if (complement is not null)
     private static string AdresseOffre(CleDevis c, bool logo) =>
         $"api/ventes/devis/{c.Numero}/{c.Version}/offre?logo={(logo ? "true" : "false")}";
 
-    // Offre générée depuis les modèles (lot O2), sans enregistrement : PDF dans un nouvel onglet, ou .docx téléchargé
-    private static string AdresseOffreGeneree(CleDevis c, bool docx) =>
-        $"api/ventes/devis/{c.Numero}/{c.Version}/offre/generee{(docx ? "?format=docx" : "")}";
+    // Page de l'offre de la version (lot O3) : création si le devis n'en a pas, sinon ouverture dans Word
+    private void OffreDepuisMenu()
+    {
+        var cleOffre = menu?.Ligne.Cle;
+        var avecOffre = menu?.Ligne.AvecOffre ?? false;
+        menu = null;
+        if (cleOffre is null) return;
+        Etat.Selection = cleOffre;
+        // « Modifier l'offre » ouvre le document dans Word ; « Créer l'offre » ne télécharge rien
+        Navigation.NavigateTo($"ventes/devis/{cleOffre.Numero}/{cleOffre.Version}/offre{(avecOffre ? "?ouvrir=true" : "")}");
+    }
 
     // Récapitulatif PDF : produit à la demande par l'application (DEV100P2 repris), ouvert dans un nouvel onglet
     private static string AdresseRecapitulatif(CleDevis c) =>

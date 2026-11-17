@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Socle;
 using NetPrint.Socle.Documents;
 using NetPrint.Socle.Session;
 
@@ -35,8 +36,10 @@ internal sealed class OffresDevisService(
         var (societe, devis) = await DevisAsync(numero, version, ct);
         if (devis is null) return null;
         var offres = await donnees.ListerAsync(societe, numero, version, ct);
+        // Sans langue demandée : celle du client (AA0003.CDOP10, « 1 » anglais), à défaut la première offre trouvée
         var choisie = string.IsNullOrWhiteSpace(langue)
-            ? offres.OrderBy(o => o.Langue == "1" ? 1 : 0).FirstOrDefault()
+            ? offres.FirstOrDefault(o => OffresDocx.Langue(o.Langue) == OffresDocx.Langue(devis.Langue))
+              ?? offres.OrderBy(o => o.Langue.Trim() == "1" ? 1 : 0).FirstOrDefault()
             : offres.FirstOrDefault(o => OffresDocx.Langue(o.Langue) == langue.Trim().ToLowerInvariant());
         if (choisie is null) return null;
         var docx = await donnees.LireDocxAsync(societe, numero, version, choisie.Langue, ct);
@@ -65,6 +68,136 @@ internal sealed class OffresDevisService(
         return new FichierDocument(nom, await convertisseur.DocxVersPdfAsync(OffresDocx.PourImpression(docx, logo), ct));
     }
 
+    // ---------- Lot O3 : saisie de l'offre (FEN_Offre : BTN_Chargement, CreationOffre, FEN_CopierOffre, BTN_Valider) ----------
+    public async Task<SaisieOffre?> LireSaisieAsync(int numero, int version, CancellationToken ct = default)
+    {
+        var (societe, devis) = await DevisAsync(numero, version, ct);
+        if (devis is null) return null;
+        var langue = OffresDocx.Langue(devis.Langue);
+        var offre = (await ListerAsync(numero, version, ct)).FirstOrDefault(o => o.Langue == langue);
+        var docx = offre is null ? null : await donnees.LireDocxAsync(societe, numero, version, Brute(langue), ct);
+        return new SaisieOffre(numero, version, devis.MotDirecteur, langue, offre,
+            docx is null ? "" : OffresDocx.Empreinte(docx));
+    }
+
+    public async Task CreerAsync(int numero, int version, string langue, CopieOffre? copie, bool remplacer, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (societe, devis) = await DevisAsync(numero, version, ct);
+        if (devis is null) throw new RegleMetierException($"Le devis {numero:00000}/{version} n'existe pas ou ne vous est pas accessible.");
+        var brute = Brute(langue);
+        var existantes = await donnees.ListerAsync(societe, numero, version, ct);
+        if (!remplacer && existantes.Any(o => OffresDocx.Langue(o.Langue) == OffresDocx.Langue(brute)))
+            throw new RegleMetierException("Une offre existe déjà dans cette langue pour cette version du devis.");
+
+        // Offre à copier : celle de l'autre devis dans la même langue, à défaut la première (Offre.exe ne filtre pas la langue)
+        byte[]? source = null;
+        if (copie is not null)
+        {
+            var libelle = $"{copie.Numero:00000}/{copie.Version}";
+            if (copie.Numero == numero && copie.Version == version)
+                throw new RegleMetierException("La copie se fait depuis un autre devis ou une autre version.");
+            if ((await DevisAsync(copie.Numero, copie.Version, ct)).Devis is null)
+                throw new RegleMetierException($"Le devis à copier {libelle} n'existe pas ou ne vous est pas accessible.");
+            var offres = await donnees.ListerAsync(societe, copie.Numero, copie.Version, ct);
+            var choisie = offres.FirstOrDefault(o => OffresDocx.Langue(o.Langue) == OffresDocx.Langue(brute)) ?? offres.FirstOrDefault();
+            if (choisie is null) throw new RegleMetierException($"Le devis {libelle} n'a pas d'offre à copier.");
+            source = await donnees.LireDocxAsync(societe, copie.Numero, copie.Version, choisie.Langue, ct)
+                ?? throw new RegleMetierException($"L'offre du devis {libelle} est illisible.");
+        }
+
+        byte[] docx;
+        if (copie is { Globalite: true }) docx = source!;
+        else
+        {
+            var lues = await donnees.LireGenerationAsync(societe, numero, version, brute, ct)
+                ?? throw new RegleMetierException($"Le devis {numero:00000}/{version} est introuvable.");
+            try
+            {
+                docx = OffreGeneration.Generer(
+                    lues.Chapitres.ToDictionary(c => c.Key, c => c.Value.Docx),
+                    OffreRegles.Contenu(lues, DateOnly.FromDateTime(DateTime.Today)));
+                if (source is not null) docx = OffreGeneration.RemplacerChapitre(docx, source, "Chapitre_Corps");
+            }
+            catch (InvalidOperationException ex)   // aucun modèle, chapitre « corps » introuvable dans l'offre à copier
+            {
+                throw new RegleMetierException(ex.Message);
+            }
+        }
+        await donnees.EnregistrerAsync(societe, numero, version, brute, docx, OffresDocx.Empreinte(docx),
+            copie is null ? "G" : "P", u.Profil, ct);
+    }
+
+    // ---------- Lot O3d : le fichier s'ouvre dans Word, le client le redépose ----------
+    public async Task<FichierDocument?> FichierAsync(int numero, int version, CancellationToken ct = default)
+    {
+        var (societe, devis) = await DevisAsync(numero, version, ct);
+        if (devis is null) return null;
+        var docx = await donnees.LireDocxAsync(societe, numero, version, Brute(OffresDocx.Langue(devis.Langue)), ct);
+        return docx is null ? null
+            : new FichierDocument(Path.ChangeExtension(OffresDocx.NomPdf(devis.MotDirecteur, numero, version), ".docx"), docx);
+    }
+
+    public async Task DeposerAsync(int numero, int version, string empreinte, byte[] docx, CancellationToken ct = default)
+    {
+        if (!EstDocx(docx)) throw new RegleMetierException("Ce fichier n'est pas un document Word (.docx).");
+        var (societe, _, brute, profil) = await PourRetoucheAsync(numero, version, empreinte, ct);
+        await EcrireAsync(societe, numero, version, brute, docx, profil, ct);
+    }
+
+    // Rechargement d'un chapitre depuis les modèles (RechargementEntete / Corps / Prix / Pied d'Offre.exe) :
+    // l'offre est régénérée, et seul le chapitre demandé remplace celui de l'offre enregistrée.
+    public async Task<string> RechargerChapitreAsync(int numero, int version, string langue, string chapitre,
+        string empreinte, CancellationToken ct = default)
+    {
+        var (societe, docx, brute, profil) = await PourRetoucheAsync(numero, version, empreinte, ct);
+        var signet = OffreGeneration.Chapitres.Where(c => c.Code == chapitre).Select(c => c.Signet).FirstOrDefault()
+            ?? throw new RegleMetierException($"Chapitre inconnu : {chapitre}.");
+        var lues = await donnees.LireGenerationAsync(societe, numero, version, brute, ct)
+            ?? throw new RegleMetierException($"Le devis {numero:00000}/{version} est introuvable.");
+        try
+        {
+            var generee = OffreGeneration.Generer(
+                lues.Chapitres.ToDictionary(c => c.Key, c => c.Value.Docx),
+                OffreRegles.Contenu(lues, DateOnly.FromDateTime(DateTime.Today)));
+            return await EcrireAsync(societe, numero, version, brute,
+                OffreGeneration.RemplacerChapitre(docx, generee, signet), profil, ct);
+        }
+        catch (InvalidOperationException ex)   // aucun modèle, ou chapitre absent de l'offre (offre convertie retouchée)
+        {
+            throw new RegleMetierException(ex.Message);
+        }
+    }
+
+    // Un .docx est un fichier zip : « PK » en tête. Contrôle minimal, avant d'écrire en base le fichier déposé.
+    private static bool EstDocx(byte[] fichier) => fichier.Length > 4 && fichier[0] == 'P' && fichier[1] == 'K';
+
+    // Offre à modifier : devis accessible, offre présente, et pas modifiée depuis son ouverture (contrôle optimiste,
+    // qui remplace le verrou PRTLCK d'Offre.exe)
+    private async Task<(int Societe, byte[] Docx, string Brute, string Profil)> PourRetoucheAsync(
+        int numero, int version, string empreinte, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (societe, devis) = await DevisAsync(numero, version, ct);
+        if (devis is null) throw new RegleMetierException($"Le devis {numero:00000}/{version} n'existe pas ou ne vous est pas accessible.");
+        var brute = Brute(OffresDocx.Langue(devis.Langue));
+        var docx = await donnees.LireDocxAsync(societe, numero, version, brute, ct)
+            ?? throw new RegleMetierException("Cette offre n'existe plus.");
+        if (OffresDocx.Empreinte(docx) != empreinte.Trim())
+            throw new RegleMetierException("L'offre a été modifiée depuis son ouverture : rouvrez le fichier avant de le déposer.");
+        return (societe, docx, brute, u.Profil);
+    }
+
+    private async Task<string> EcrireAsync(int societe, int numero, int version, string brute, byte[] docx,
+        string profil, CancellationToken ct)
+    {
+        var empreinte = OffresDocx.Empreinte(docx);
+        await donnees.EnregistrerAsync(societe, numero, version, brute, docx, empreinte, "D", profil, ct);
+        return empreinte;
+    }
+
+    private static string Brute(string langue) => langue.Trim().ToLowerInvariant() == "en" ? "1" : " ";
+
     // Devis de la société de la session, restriction représentant comprise (comme la consultation)
     private async Task<(int Societe, OffreDevisBrut? Devis)> DevisAsync(int numero, int version, CancellationToken ct)
     {
@@ -86,6 +219,9 @@ internal static class OffresDocx
     public const string RepereSautDePage = "------------ saut de page -------------";
 
     public static string Langue(string brute) => brute.Trim() == "1" ? "en" : "fr";
+
+    // Empreinte du .docx enregistré (OFR200.OFEMPR) : un dépôt fait sur une version dépassée sera refusé
+    public static string Empreinte(byte[] docx) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(docx));
 
     // R14 : LogoOfr, puis LogoOfr<soc><enseigne> et Logo<soc><enseigne> (avec enseigne) ou LogoOfr<soc> et Logo<soc>
     // (sans enseigne), société sur 4 chiffres ; tous en .jpg, puis tous en .bmp. Pas de repli d'une enseigne vers la
