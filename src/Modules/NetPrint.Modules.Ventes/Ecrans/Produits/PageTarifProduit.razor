@@ -73,11 +73,7 @@
                             <td class="nombre"><input data-colonne="MOD090D.CPRXVT" type="number" min="0" step="0.01" class="num6" @bind="t.PrixVente" /></td>
                             <td class="nombre"><input data-colonne="MOD090D.CPRXRV" type="number" min="0" step="0.01" class="num6" @bind="t.PrixRevient" /></td>
                             <td>
-                                <select @bind="t.Unite">
-                                    <option value=""></option>
-                                    @foreach (var (unite, libelle) in s.Unites) { <option value="@unite">@($"{unite} · {libelle}")</option> }
-                                    @if (t.Unite != "" && s.Unites.All(u => u.Code != t.Unite)) { <option value="@t.Unite">@t.Unite (inconnue)</option> }
-                                </select>
+                                <ChoixUniteVente data-colonne="MOD090D.CUNITE" Unites="@s.Unites" @bind-Valeur="t.Unite" />
                             </td>
                             <td>
                                 <div class="ligne-champs">

@@ -1,6 +1,7 @@
 using System.Data.Odbc;
 using NetPrint.Modules.Logistique.Contrats;
 using NetPrint.Modules.Logistique.Services;
+using NetPrint.Noyau.Unites;
 
 namespace NetPrint.Modules.Logistique.Donnees;
 
@@ -16,15 +17,9 @@ internal sealed partial class SaisieBlDb2
         var codes = new List<CodeLigneFacture>();
         await using (var rd = await Lire(cnx, "SELECT RLIGNE, LTYPE, LLIB FROM {b}.FAC020 WHERE RSOC = ? ORDER BY RLIGNE", ct, societe))
             while (await rd.ReadAsync(ct)) codes.Add(new CodeLigneFacture(rd.Texte(0), rd.Texte(1), rd.Texte(2)));
-        // Unités : arguments de 2 caractères (les autres sont les libellés anglais), comme la saisie des commandes
-        var unites = new List<UniteVente>();
-        await using (var rd = await Lire(cnx, """
-            SELECT RARG, MAX(TLIB1) FROM {b}.AA00083
-            WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND LENGTH(RTRIM(RARG)) = 2
-            GROUP BY RARG ORDER BY RARG
-            """, ct, societe))
-            while (await rd.ReadAsync(ct)) unites.Add(new UniteVente(rd.Texte(0), rd.Texte(1)));
-        return new ReferentielsEnPlus(codes, unites);
+        // Unités : liste commune du Noyau (arguments de 2 caractères, les autres sont les libellés anglais)
+        var unites = await UnitesVenteDb2.LireAsync(cnx, null, Bib, societe, ct);
+        return new ReferentielsEnPlus(codes, [.. unites.Select(u => new UniteVente(u.Code, u.Libelle))]);
     }
 
     public async Task<Dictionary<(string Article, string Indice), ArticleEnPlus>> ArticlesEnPlusAsync(int societe,

@@ -188,7 +188,7 @@
                         <label class="champ"><span>Prix</span><input type="number" step="0.01" class="num8" @bind="e.Prix" /></label>
                         <label class="champ @Classe(nameof(e.Unite))">
                             <span>Unité</span>
-                            <select @bind="e.Unite"><option value=""></option>@foreach (var u in contexte.Unites) { <option value="@u.Code">@u.Code · @u.Libelle</option> }</select>
+                            <ChoixUniteVente Unites="@contexte.Unites.Select(u => (u.Code, u.Libelle))" @bind-Valeur="e.Unite" />
                             @Message(nameof(e.Unite))
                         </label>
                     </div>

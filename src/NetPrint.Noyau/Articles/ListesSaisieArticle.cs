@@ -1,9 +1,11 @@
+using NetPrint.Noyau.Unites;
+
 namespace NetPrint.Noyau.Articles;
 
-// Listes de la saisie d'un article (FEN_SaisieArticle) : unités de vente (AA00083 « UV », sans « le tout » ni « . » « .. »),
-// codes douaniers (DDVLLSP, liste 116 « HS CODE »), listes fixes du WinDev (unité de conditionnement, expression des
-// tranches de quantité, plan de palettisation, unité du format, gestion par unité)
-public sealed record ListesSaisieArticle(IReadOnlyList<string> UnitesVente, IReadOnlyList<CodeLibelleArticle> CodesDouaniers)
+// Listes de la saisie d'un article (FEN_SaisieArticle) : unités de vente (liste commune AA00083 « UV » : codes de 2 caractères
+// avec libellé, sans « le tout »), codes douaniers (DDVLLSP, liste 116 « HS CODE »), listes fixes du WinDev (unité de
+// conditionnement, expression des tranches de quantité, plan de palettisation, unité du format, gestion par unité)
+public sealed record ListesSaisieArticle(IReadOnlyList<UniteDeVente> UnitesVente, IReadOnlyList<CodeLibelleArticle> CodesDouaniers)
 {
     public static readonly IReadOnlyList<CodeLibelleArticle> UnitesConditionnement =
     [

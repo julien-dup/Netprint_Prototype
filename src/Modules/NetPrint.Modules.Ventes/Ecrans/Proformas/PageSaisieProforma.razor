@@ -169,11 +169,7 @@
                                        title="@(l.SourcePrix == "" ? "" : $"Prix proposé : {l.SourcePrix}")" />
                             </td>
                             <td>
-                                <select @bind="l.Unite">
-                                    <option value=""></option>
-                                    @foreach (var u in s.Unites) { <option value="@u.Code">@($"{u.Code} · {u.Libelle}")</option> }
-                                    @if (l.Unite != "" && s.Unites.All(u => u.Code != l.Unite)) { <option value="@l.Unite">@($"{l.Unite} (inconnue)")</option> }
-                                </select>
+                                <ChoixUniteVente Unites="@s.Unites.Select(u => (u.Code, u.Libelle))" @bind-Valeur="l.Unite" />
                             </td>
                             <td><input type="checkbox" @bind="l.Gratuite" @bind:after="() => ChangerGratuiteAsync(l)" /></td>
                             <td class="nombre">@ReglesProforma.Montant(l, s.Unites).ToString("N2")</td>
