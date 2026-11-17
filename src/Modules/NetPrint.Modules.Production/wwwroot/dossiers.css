@@ -114,12 +114,35 @@
 .pastille-bag.vert { background: var(--vert); }
 /* Répartition des articles par planche (DOSREP) */
 .defilement-horizontal { overflow-x: auto; max-width: 100%; }
+/* Revue du 17/11 (« illisible », colonne de planche coupée) : la grille défile dans sa zone (plus coupée par le
+   max-width / overflow des grilles de chapitre), ligne des n° de planche et colonne des articles fixes, colonnes de
+   planche étroites et quadrillées, zones de saisie toujours visibles (pas de zone transparente : c'est une matrice). */
+.zone-repartition { overflow: auto; max-height: calc(100vh - 230px); min-height: 200px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) table.grille.grille-repartition { width: max-content; max-width: none; overflow: visible; border: 0; border-radius: 0; }
 .grille-repartition th { text-align: left; white-space: nowrap; }
-.grille-repartition td { white-space: nowrap; }
+.grille-repartition td, .grille-repartition th { white-space: nowrap; }
+.grille-repartition :is(tbody, tfoot) th { position: sticky; top: auto; left: 0; z-index: 1; height: auto; min-height: 36px; overflow: visible; background: var(--surface); border-right: 1px solid var(--bord); border-bottom: 1px solid #eef1f5; font-weight: 600; font-size: 12px; color: var(--texte-2); }
+.grille-repartition thead th:first-child { left: 0; z-index: 4; border-right: 1px solid var(--bord); }
+.grille-repartition th.col-planche { width: 96px; min-width: 96px; text-align: center; border-left: 1px solid var(--bord); }
+.grille-repartition td { width: 96px; min-width: 96px; text-align: center; border-left: 1px solid #e6eaf0; }
+.grille-repartition th.col-ajout { border-left: 1px solid var(--bord); }
+.bouton-ajout-planche { padding: 2px 8px; font-size: 12px; }
+:is(.contenu-chapitre, .contenu-detail) table.grille.grille-repartition td :is(input:not([type=checkbox]), select) { border-color: #cfd6e0; background: var(--surface); text-align: center; }
+.grille-repartition input.num4 { width: 56px; }
+.grille-repartition input.num6 { width: 64px; }
 .grille-repartition .code3 { width: 3.5em; }
-.grille-repartition .entete-planches tr:last-child td, .grille-repartition .entete-planches tr:last-child th { border-bottom: 2px solid var(--bordure, #ccc); }
-.grille-repartition .article-repartition { display: flex; flex-direction: column; font-weight: normal; }
-.grille-repartition tfoot th, .grille-repartition tfoot td { font-weight: 600; }
+.grille-repartition .ligne-champs { justify-content: center; gap: 2px; flex-wrap: nowrap; }
+/* Lignes de l'en-tête des planches (poses, code, forme, process) : fond gris, séparées des articles */
+.grille-repartition .entete-planches tr, .grille-repartition .entete-planches tr:nth-child(even) { background: #f6f8fb; }
+.grille-repartition .entete-planches th { background: #f6f8fb; }
+.grille-repartition .entete-planches tr:last-child td, .grille-repartition .entete-planches tr:last-child th { border-bottom: 2px solid #c9d1dc; }
+/* Articles : code en gras, désignation sur une ligne (entière dans la bulle) */
+.grille-repartition .article-repartition { display: flex; flex-direction: column; gap: 2px; width: 380px; max-width: 380px; padding: 4px 8px; font-weight: normal; color: var(--texte); font-size: 13px; }
+.grille-repartition .article-repartition .code-article { font-weight: 600; }
+.grille-repartition .article-repartition > .discret { overflow: hidden; text-overflow: ellipsis; }
+.grille-repartition .lignes-articles td input:not(:placeholder-shown) { font-weight: 600; }
+.grille-repartition tfoot th, .grille-repartition tfoot td { font-weight: 600; background: #f6f8fb; }
+.grille-repartition tfoot tr:first-child :is(th, td) { border-top: 2px solid #c9d1dc; }
 .grille-repartition .poses-vides td { color: var(--danger); }
 
 /* Outillage d'un dossier (DOSAFC, lot P7a) */

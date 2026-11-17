@@ -43,12 +43,28 @@ public sealed class EcranRepartitionTests : ContexteEcran
         Dossier();
         var ecran = Ouvrir();
 
-        Assert.Equal(1 + 5, ecran.FindAll(".grille-repartition thead th").Count);         // 5 planches au moins
+        Assert.Equal(5, ecran.FindAll(".grille-repartition thead th.col-planche").Count);   // 5 planches au moins
         Assert.Equal(2, ecran.FindAll(".grille-repartition .lignes-articles tr").Count);
         var exemplaires = ecran.FindAll(".grille-repartition tfoot tr").Single(t => t.TextContent.Contains("Exemplaires"));
         Assert.Contains("7 500", Texte(exemplaires));        // 9 000 × 2/3 + 3 000 × 1/2
         Assert.Contains("étude du devis : 1701", Texte(ecran.Find(".barre-outils")));
         Assert.Equal("api/production/dossiers/24722/X/repartition/pdf", ecran.Find("a[title^='Édition de la répartition']").GetAttribute("href"));
+    }
+
+    // Revue du 17/11 : « on ne peut pas ajouter de colonne » (l'AS400 donne les 15 planches par blocs de 5) : « ＋ Planche »
+    [Fact]
+    public void Ajout_d_une_colonne_de_planche_jusqu_a_15()
+    {
+        Dossier();
+        var ecran = Ouvrir();
+
+        ecran.Find(".bouton-ajout-planche").Click();
+        Assert.Equal(6, ecran.FindAll(".grille-repartition thead th.col-planche").Count);
+        Assert.Equal(6, ecran.FindAll(".grille-repartition .lignes-articles tr:first-child td").Count);
+
+        for (var i = 0; i < 20 && ecran.FindAll(".bouton-ajout-planche").Count > 0; i++) ecran.Find(".bouton-ajout-planche").Click();
+        Assert.Equal(15, ecran.FindAll(".grille-repartition thead th.col-planche").Count);
+        Assert.Empty(ecran.FindAll(".bouton-ajout-planche"));
     }
 
     // Sans le droit « Édition », pas de lien vers le PDF
