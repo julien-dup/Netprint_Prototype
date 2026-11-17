@@ -113,8 +113,22 @@ public sealed class JournalIncidents(ReglagesJournal reglages) : BackgroundServi
         {
             // Arrêt de l'application (recyclage du pool IIS) : on écrit ce qui reste ci-dessous
         }
-        while (_file.Reader.TryRead(out var reste)) lot.Add(reste);
-        if (lot.Count > 0) Ecrire(lot);
+        Vider();
+    }
+
+    // Arrêt : depuis .NET 10, ExecuteAsync tourne entièrement en tâche de fond et peut ne jamais démarrer si l'arrêt arrive
+    // tout de suite (cas des tests). On écrit donc ici ce qui reste dans la file, après l'arrêt du fil d'écriture.
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        Vider();
+    }
+
+    private void Vider()
+    {
+        var reste = new List<Incident>();
+        while (_file.Reader.TryRead(out var i)) reste.Add(i);
+        if (reste.Count > 0) Ecrire(reste);
     }
 
     // Incidents du plus récent au plus ancien, sur 92 jours au plus et 10 000 incidents au plus (garde-fou de la charte)
@@ -151,7 +165,15 @@ public sealed class JournalIncidents(ReglagesJournal reglages) : BackgroundServi
         return lus.FirstOrDefault(i => i.Numero == numero);
     }
 
+    // Un seul écrivain à la fois : le fil d'écriture, ou StopAsync après lui
+    private readonly Lock _verrouEcriture = new();
+
     private void Ecrire(List<Incident> lot)
+    {
+        lock (_verrouEcriture) EcrireSousVerrou(lot);
+    }
+
+    private void EcrireSousVerrou(List<Incident> lot)
     {
         try
         {
