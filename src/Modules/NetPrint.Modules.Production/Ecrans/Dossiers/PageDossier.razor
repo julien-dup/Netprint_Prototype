@@ -122,7 +122,7 @@
         </section>
 
         <nav class="onglets onglets-chapitres" aria-label="Chapitres du dossier">
-            @foreach (var c in chapitres)
+            @foreach (var c in chapitres.Where(c => OngletVisible(c.Code)))
             {
                 <button type="button" class="@(c.Code == onglet ? "actif" : "") @(Modifie(c.Code) ? "avec-modification" : "")" @onclick="() => ChoisirOnglet(c.Code)">@c.Libelle@if (Modifie(c.Code))
                     {
@@ -368,9 +368,17 @@
         Navigation.NavigateTo(UrlsProduction.Chapitre(f.Entete.Numero, f.Entete.Cle, code), replace: true);
     }
 
+    // Bon à tirer (DOS595) : onglet des fabrications simples seulement (revue du 17/11). Le BAG d'un OF se saisit par article,
+    // depuis les articles à fabriquer : l'onglet n'apparaît que pendant qu'il est ouvert pour un article.
+    private bool OngletVisible(string code) =>
+        code != ChapitresDossier.Bag || fiche?.Entete.Type != TypeDossier.Of || onglet == ChapitresDossier.Bag;
+
     private void OuvrirOnglet(string? code)
     {
         if (fiche is not { } f) return;
+        // BAG d'un OF sans article (ancien lien) : les articles à fabriquer, d'où il se saisit
+        if (code == ChapitresDossier.Bag && f.Entete.Type == TypeDossier.Of && string.IsNullOrWhiteSpace(Article))
+            code = ChapitresDossier.ArticlesAFabriquer;
         onglet = chapitres.Any(c => c.Code == code) ? code! : ChapitresDossier.Entete;
         if (!visites.Contains(onglet)) visites.Add(onglet);
         if (!AEcran(onglet, f.Entete)) _ = LireChapitreAsync(onglet);
