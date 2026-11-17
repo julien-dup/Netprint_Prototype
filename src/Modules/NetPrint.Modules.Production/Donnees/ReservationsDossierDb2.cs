@@ -122,32 +122,44 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
             if (!await rd.ReadAsync(ct)) return null;
             livraison = BaseDb2.DateAAAAMMJJ(rd.Entier(0));
         }
-        var saisie = new ReservationSaisie { TypeStock = type.Code, Nature = type.Nature, Depot = p.DepotPrincipal, DateUtilisation = livraison };
+        // Date d'utilisation proposée : la livraison, ou aujourd'hui si elle est passée (revue du 17/11 : une date passée était
+        // ensuite refusée à l'enregistrement)
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        var saisie = new ReservationSaisie
+        {
+            TypeStock = type.Code, Nature = type.Nature, Depot = p.DepotPrincipal,
+            DateUtilisation = livraison is { } l && l >= aujourdhui ? l : aujourdhui,
+        };
         var sql = type.Nature == "P"
             ? $"""
               SELECT DIGITS(e.F3PAP), CASE WHEN f.FSUS <> e.F3US THEN e.F3QTE * (100 + a.CCTOLP) / 100 ELSE e.F3QTE END, e.F3LIG, f.FSUS,
                      TRIM(f.FSORTE) || ' ' || TRIM(f.FSSORT) || ' ' || TRIM(CHAR(f.FGRAMM)) || ' g ' ||
-                     CASE WHEN f.FEUBOB = 'F' THEN TRIM(CHAR(f.FLAIZE)) || ' × ' || TRIM(CHAR(f.FHAUT)) ELSE 'laize ' || TRIM(CHAR(f.FLAIZE)) END
+                     CASE WHEN f.FEUBOB = 'F' THEN TRIM(CHAR(f.FLAIZE)) || ' × ' || TRIM(CHAR(f.FHAUT)) ELSE 'laize ' || TRIM(CHAR(f.FLAIZE)) END,
+                     CASE WHEN f.FTSTO IN (' ', ?) THEN 0 ELSE 1 END
               FROM {b}.AB003 e
               JOIN {b}.AB001 a ON a.RSOC = e.RSOC AND a.RDOSS = e.RDOSS AND a.CCDCLE = e.F3DCLE
-              JOIN {b}.B7000F f ON f.RSOC = e.RSOC AND f.RPAPIE = e.F3PAP
+              JOIN {b}.B7000F f ON f.RSOC = e.RSOC AND f.RPAPIE = e.F3PAP AND f.FTAG <> '*'
               WHERE e.RSOC = ? AND e.RDOSS = ? AND e.F3DCLE = ? AND e.F3WRES = 'O' AND e.F3PAP NOT IN (0, 999999) AND e.F3FOUB = ?
                 AND e.F3TSTO IN (' ', ?)
               ORDER BY e.F3LIG
               """
             : $"""
-              SELECT DIGITS(m.F2MAT), m.F2QTE, m.F2LIG, c.GUS, TRIM(c.GNOM)
-              FROM {b}.AB002 m JOIN {b}.C000F c ON c.RSOC = m.RSOC AND c.RMATIE = m.F2MAT
+              SELECT DIGITS(m.F2MAT), m.F2QTE, m.F2LIG, c.GUS, TRIM(c.GNOM), CASE WHEN c.GTSTO IN (' ', ?) THEN 0 ELSE 1 END
+              FROM {b}.AB002 m JOIN {b}.C000F c ON c.RSOC = m.RSOC AND c.RMATIE = m.F2MAT AND c.GTAG <> '*'
               WHERE m.RSOC = ? AND m.RDOSS = ? AND m.F2DCLE = ? AND m.F2WRES = 'O' AND m.F2LTXT <> 'O' AND c.GSTK = 'O' AND m.F2TSTO IN (' ', ?)
               ORDER BY m.F2LIG
               """;
-        object?[] valeurs = type.Nature == "P" ? [societe, numero, cle, p.FeuilleOuBobine.GetValueOrDefault(type.Code, ""), type.Code] : [societe, numero, cle, type.Code];
+        object?[] valeurs = type.Nature == "P"
+            ? [type.Code, societe, numero, cle, p.FeuilleOuBobine.GetValueOrDefault(type.Code, ""), type.Code]
+            : [type.Code, societe, numero, cle, type.Code];
         await using (var rd = await Db2Production.Lire(cnx, null, sql, ct, valeurs))
             while (await rd.ReadAsync(ct))
                 saisie.Lignes.Add(new LigneReservation
                 {
                     Reference = rd.Texte(0), Quantite = Math.Round(rd.Nombre(1), 3, MidpointRounding.AwayFromZero), LigneDossier = rd.Entier(2),
                     Unite = rd.Texte(3), Designation = rd.Texte(4),
+                    // Signalé dès le chargement, comme le WinDev (refusé à l'enregistrement)
+                    Alerte = rd.Entier(5) == 1 ? (type.Nature == "P" ? "Papier d'un autre type de stock." : "Matière d'un autre type de stock.") : "",
                 });
         return saisie;
     }
@@ -176,9 +188,9 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
                     ? $"""
                       SELECT CASE WHEN FTSTO IN (' ', ?) AND FEUBOB = ? THEN 1 ELSE 0 END, FSUS,
                              TRIM(FSORTE) || ' ' || TRIM(FSSORT) || ' ' || TRIM(CHAR(FGRAMM)) || ' g'
-                      FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ?
+                      FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ? AND FTAG <> '*'
                       """
-                    : $"SELECT CASE WHEN GTSTO IN (' ', ?) THEN 1 ELSE 0 END, GUS, TRIM(GNOM) FROM {b}.C000F WHERE RSOC = ? AND RMATIE = ?";
+                    : $"SELECT CASE WHEN GTSTO IN (' ', ?) THEN 1 ELSE 0 END, GUS, TRIM(GNOM) FROM {b}.C000F WHERE RSOC = ? AND RMATIE = ? AND GTAG <> '*'";
                 object?[] v = s.Nature == "P" ? [s.TypeStock, foub, societe, code] : [s.TypeStock, societe, code];
                 await using (var rd = await Db2Production.Lire(cnx, null, sql, ct, v))
                     if (await rd.ReadAsync(ct)) r = new ReferenceReservation(true, rd.Entier(0) == 1, rd.Texte(2), rd.Texte(1));
@@ -201,10 +213,10 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
     internal static async Task<ResultatReservation> EnregistrerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero,
         string cle, ReservationSaisie s, Func<Reservation, string> empreinteDe, DateTime maintenant, CancellationToken ct, int? representant = null)
     {
-        async Task Executer(string sql, params object?[] valeurs)
+        async Task<int> Executer(string sql, params object?[] valeurs)
         {
             await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
-            await cmd.ExecuteNonQueryAsync(ct);
+            return await cmd.ExecuteNonQueryAsync(ct);
         }
         var dossier = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant, "ses réservations ne peuvent plus être modifiées", ct);
         var parametres = await ParametresAsync(cnx, tx, b, societe, ct);
@@ -291,12 +303,14 @@ internal sealed class ReservationsDossierDb2(IConfiguration config)
                     ["RDUS"] = c.Unite, ["RDFAM"] = c.Famille, ["RDSFAM"] = c.SousFamille, ["RDSORT"] = c.Sorte, ["RDSSOR"] = c.SousSorte, ["RDFB"] = c.FeuilleOuBobine,
                     ["RDBCK"] = c.Bck, ["RDGRAM"] = c.Grammage, ["RDCOLO"] = c.Coloris, ["RDLARG"] = c.Largeur, ["RDHAUT"] = c.Hauteur,
                 }, ct);
-                // Ligne du dossier réservée
-                if (l.LigneDossier > 0)
-                    await Executer(type.Nature == "P"
-                        ? $"UPDATE {b}.AB003 SET F3RES = ?, F3WRES = 'N', F3AARE = ?, F3MMRE = ?, F3JJRE = ? WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ?"
-                        : $"UPDATE {b}.AB002 SET F2RES = ?, F2WRES = 'N', F2AARE = ?, F2MMRE = ?, F2JJRE = ? WHERE RSOC = ? AND RDOSS = ? AND F2DCLE = ? AND F2LIG = ?",
-                        reservation, utilisation.Year, utilisation.Month, utilisation.Day, societe, numero, cle, l.LigneDossier);
+                // Ligne du dossier réservée, si elle est encore à réserver (revue du 17/11 : deux réservations préparées en même temps
+                // réservaient deux fois la même ligne ; le verrou du dossier pris plus haut rend ce contrôle sûr)
+                if (l.LigneDossier > 0
+                    && await Executer(type.Nature == "P"
+                        ? $"UPDATE {b}.AB003 SET F3RES = ?, F3WRES = 'N', F3AARE = ?, F3MMRE = ?, F3JJRE = ? WHERE RSOC = ? AND RDOSS = ? AND F3DCLE = ? AND F3LIG = ? AND F3RES = 0 AND F3WRES = 'O'"
+                        : $"UPDATE {b}.AB002 SET F2RES = ?, F2WRES = 'N', F2AARE = ?, F2MMRE = ?, F2JJRE = ? WHERE RSOC = ? AND RDOSS = ? AND F2DCLE = ? AND F2LIG = ? AND F2RES = 0 AND F2WRES = 'O'",
+                        reservation, utilisation.Year, utilisation.Month, utilisation.Day, societe, numero, cle, l.LigneDossier) == 0)
+                    throw new RegleMetierException($"La ligne {l.LigneDossier} du dossier est déjà réservée (autre réservation enregistrée entre-temps) : rechargez.");
             }
         }
         // En-tête soldé si toutes les lignes le sont

@@ -72,6 +72,7 @@ public sealed class LigneReservation
     public string Unite { get; set; } = "";
     public decimal Sortie { get; set; }
     public decimal? Disponible { get; set; }          // PRQENT − PRQRES de la position (dépôt de la ligne ou de la réservation)
+    public string Alerte { get; set; } = "";          // au chargement depuis le dossier : référence d'un autre type de stock
 
     public decimal Reste => Math.Max(0, (Quantite ?? 0) - Sortie);
 

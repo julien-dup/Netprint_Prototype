@@ -82,7 +82,7 @@
                                             <BoutonRecherche Liste="@(saisie.Nature == "P" ? ListeChoix.Papier : ListeChoix.Matiere)" OnChoix="c => Choisir(l, c)" />
                                         }
                                     </div>@Message(index, "Reference")</td>
-                                <td>@l.Designation</td>
+                                <td>@l.Designation@if (l.Alerte != "") { <div class="alerte-ligne">⚠ @l.Alerte</div> }</td>
                                 <td class="nombre @Classe(index, "Quantite")">
                                     <input type="number" step="0.001" class="num8" title="Quantité réservée" disabled="@l.Soldee" @bind="l.Quantite" />
                                     <span class="discret">@l.Unite</span>@Message(index, "Quantite")</td>
@@ -224,6 +224,7 @@
         l.Reference = c.Code;
         l.Designation = string.Join(" ", c.Valeurs.Skip(1).Take(3).Where(v => v.Trim() != "").Select(v => v.Trim()));
         l.Unite = "";
+        l.Alerte = "";
     }
 
     private async Task EnregistrerAsync()

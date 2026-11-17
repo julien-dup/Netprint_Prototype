@@ -105,6 +105,7 @@
 .saisie-reservation input[title='Observation'] { width: 24ch; }
 /* Revue du 17/11 : « Ajouter une ligne » aligné sur les zones (pas sur leurs libellés) */
 .saisie-reservation > .ligne-champs { align-items: flex-end; gap: 6px 16px; }
+.saisie-reservation .alerte-ligne { color: var(--danger); font-size: 12px; }
 
 /* Articles à fabriquer (DOS591, lot P6b) */
 .grille-articles td { vertical-align: top; }
