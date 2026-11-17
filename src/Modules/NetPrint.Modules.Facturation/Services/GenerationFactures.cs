@@ -1,3 +1,4 @@
+using NetPrint.Modules.Facturation.Contrats;
 using NetPrint.Socle;
 
 namespace NetPrint.Modules.Facturation.Services;
@@ -65,8 +66,9 @@ internal sealed record ElementBlAFacturer(
     DateOnly? Expedition = null, string Enseigne = "");
 
 // Paramètres de la société : types de ligne FAC020 (code → type, libellé) et diviseurs des unités de vente (AA0008 « UV »)
+// UnitesVente : liste de choix (codes de 2 caractères non supprimés, avec leur libellé ; revue du 17/11)
 internal sealed record ParametresGeneration(IReadOnlyDictionary<string, (string Type, string Libelle)> TypesLigne,
-    IReadOnlyDictionary<string, decimal> Diviseurs)
+    IReadOnlyDictionary<string, decimal> Diviseurs, IReadOnlyList<CodeLibelle>? UnitesVente = null)
 {
     public const decimal LeTout = 999999999m;
 

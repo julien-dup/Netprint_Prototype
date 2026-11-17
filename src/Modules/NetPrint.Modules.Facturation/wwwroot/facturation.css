@@ -49,6 +49,9 @@
 .grille-saisie-lignes select { max-width: 190px; }
 .grille-saisie-lignes input.designation { width: 100%; min-width: 260px; }
 .grille-saisie-lignes input.code2 { width: 64px; }
+/* Revue du 17/11 : code article des lignes, unité de vente avec son libellé */
+.grille-saisie-lignes td.code-article-ligne { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--texte-2); }
+.grille-saisie-lignes select.unite-ligne { width: 150px; }
 .grille-saisie-lignes tr.ligne-texte input.designation { font-style: italic; }
 .boutons-lignes { display: flex; gap: 8px; }
 .resultat-saisie .boutons-criteres { display: flex; gap: 8px; }
