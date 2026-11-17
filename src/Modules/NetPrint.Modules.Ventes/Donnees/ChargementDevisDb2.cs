@@ -912,6 +912,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
             }
             element.EtapesProcess.Add(etape);
         }
+        foreach (var choisie in RubriquesDevis.Choisies(element)) RubriquesDevis.RetrouverReponsesMatiere(choisie);
     }
 
     // Port du devis : somme des montants de port des lignes de livraison (D50001.DEMTP1 = V(29) de DEV100), lot S2c
