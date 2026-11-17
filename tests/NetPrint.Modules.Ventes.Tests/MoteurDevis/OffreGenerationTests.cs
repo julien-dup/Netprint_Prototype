@@ -93,6 +93,38 @@ public class OffreGenerationTests
         Assert.Equal(new[] { "", "", "Quantité :\t3 000\t10 000", "Prix :\t165,00 €\t58,10 €", "" }, Paragraphes(docx));
     }
 
+    [Fact]
+    public void Copie_du_corps_d_une_offre_convertie_par_Word()
+    {
+        // Offre convertie : le signet d'un chapitre est dans son premier paragraphe, sa fin dans le chapitre suivant
+        byte[] source;
+        using (var flux = new MemoryStream())
+        {
+            using (var doc = WordprocessingDocument.Create(flux, WordprocessingDocumentType.Document))
+            {
+                Paragraph P(string texte, params OpenXmlElement[] reperes) =>
+                    new(reperes.Append(new Run(new Text(texte))));
+                var principal = doc.AddMainDocumentPart();
+                principal.Document = new Document(new Body(
+                    P("entête source", new BookmarkStart { Id = "0", Name = "Chapitre_Entete" }),
+                    P("corps source 1", new BookmarkStart { Id = "1", Name = "Chapitre_Corps" }, new BookmarkEnd { Id = "0" }),
+                    P("corps source 2"),
+                    P("prix source", new BookmarkStart { Id = "2", Name = "Chapitre_Prix" }, new BookmarkEnd { Id = "1" }),
+                    new BookmarkEnd { Id = "2" }));
+                principal.Document.Save();
+            }
+            source = flux.ToArray();
+        }
+        var offre = OffreGeneration.Generer(new Dictionary<string, byte[]>
+        {
+            ["E"] = Modele(["entête"]), ["C"] = Modele(["corps"], ["suite"]), ["P"] = Modele(["prix"]), ["I"] = Modele(["pied"]),
+        }, Contenu());
+        var copie = OffreGeneration.RemplacerChapitre(offre, source, "Chapitre_Corps");
+        Assert.Equal(new[] { "entête", "corps source 1", "corps source 2", "prix", "pied" }, Paragraphes(copie));
+        Assert.Equal(new[] { "Chapitre_Entete", "Chapitre_Corps", "Chapitre_Prix", "Chapitre_Pied" }, Signets(copie));
+        Assert.Throws<InvalidOperationException>(() => OffreGeneration.RemplacerChapitre(offre, source, "Chapitre_Pied"));
+    }
+
     // ---------- Règles ----------
 
     [Theory]

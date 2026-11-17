@@ -91,6 +91,67 @@ internal static class OffreGeneration
         return flux.ToArray();
     }
 
+    // ---------- Copie « Corps » : le chapitre d'une autre offre remplace celui de l'offre générée ----------
+    public static byte[] RemplacerChapitre(byte[] offre, byte[] source, string signet)
+    {
+        List<OpenXmlElement> elements;
+        using (var fluxSource = new MemoryStream(source))
+        using (var docSource = WordprocessingDocument.Open(fluxSource, false))
+        {
+            var corpsSource = docSource.MainDocumentPart?.Document.Body ?? throw new InvalidOperationException("L'offre à copier est vide.");
+            elements = ElementsDuChapitre(corpsSource, signet)?.Select(e => e.CloneNode(true)).ToList()
+                ?? throw new InvalidOperationException("Le corps de l'offre à copier n'est pas repéré (signet absent) : copier la globalité.");
+        }
+        // Les signets, ruptures de section et identifiants de l'autre offre ne suivent pas
+        foreach (var e in elements.SelectMany(x => new[] { x }.Concat(x.Descendants())).ToList())
+        {
+            if (e is BookmarkStart or BookmarkEnd or SectionProperties) e.Remove();
+            else if (e is Paragraph p)
+            {
+                p.ParagraphId = null;
+                p.TextId = null;
+            }
+        }
+
+        using var flux = new MemoryStream();
+        flux.Write(offre);
+        using (var doc = WordprocessingDocument.Open(flux, true))
+        {
+            var corps = doc.MainDocumentPart!.Document.Body!;
+            var debut = corps.Elements<BookmarkStart>().FirstOrDefault(b => b.Name?.Value == signet)
+                ?? throw new InvalidOperationException("Offre générée sans repère de chapitre.");
+            var numero = debut.Id?.Value;
+            foreach (var e in debut.ElementsAfter().TakeWhile(x => !(x is BookmarkEnd f && f.Id?.Value == numero)).ToList()) e.Remove();
+            OpenXmlElement point = debut;
+            foreach (var e in elements)
+            {
+                point.InsertAfterSelf(e);
+                point = e;
+            }
+            doc.MainDocumentPart.Document.Save();
+        }
+        return flux.ToArray();
+    }
+
+    // Éléments d'un chapitre : du paragraphe qui porte son signet (ou qui le suit) jusqu'au début du chapitre suivant.
+    // Vaut pour les offres converties par Word (signet dans le premier paragraphe) comme pour les offres générées
+    // (signet entre les paragraphes). null si le signet est absent.
+    internal static List<OpenXmlElement>? ElementsDuChapitre(OpenXmlCompositeElement corps, string signet)
+    {
+        var enfants = corps.ChildElements.ToList();
+        var debut = enfants.FindIndex(e => Signet(e) == signet);
+        if (debut < 0) return null;
+        var elements = new List<OpenXmlElement>();
+        if (enfants[debut] is not BookmarkStart) elements.Add(enfants[debut]);
+        for (var i = debut + 1; i < enfants.Count && Signet(enfants[i]) is null; i++)
+            if (enfants[i] is not (SectionProperties or BookmarkStart or BookmarkEnd)) elements.Add(enfants[i]);
+        return elements;
+    }
+
+    private static string? Signet(OpenXmlElement e) =>
+        (e is BookmarkStart seul ? new[] { seul } : e.Descendants<BookmarkStart>())
+            .Select(b => b.Name?.Value).FirstOrDefault(n => n is not null && n.StartsWith("Chapitre_", StringComparison.Ordinal));
+
     // ---------- 2 à 4. Blocs répétés puis mots-clés ----------
     internal static void Remplir(OpenXmlCompositeElement corps, ContenuOffre contenu)
     {

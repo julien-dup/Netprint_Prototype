@@ -8,7 +8,9 @@
 @inject EtatListeFactures Etat
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
-@inject Notifications Notifications
+@inject Notifications Notifications
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 <PageTitle>Factures · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Facturation/facturation.css" /></HeadContent>
@@ -132,7 +134,7 @@
 {
     var m = menu;
     <div class="fond-menu" @onclick="() => menu = null" @oncontextmenu="() => menu = null" @oncontextmenu:preventDefault="true"></div>
-    <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px">
+    <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px" @ref="elementMenu">
         <li @onclick="() => { menu = null; Ouvrir(m.Ligne); }">🔎 Ouvrir la facture</li>
         <li class="li-lien"><a href="@AdressePdf(m.Ligne)" target="_blank" rel="noopener" @onclick="() => menu = null">🖨 Imprimer la facture</a></li>
     </ul>
@@ -144,6 +146,18 @@
     // ---------- Impression depuis la liste (remarque de David du 13/11), même PDF que la fiche de la facture ----------
     private sealed record MenuLigne(int X, int Y, FactureListe Ligne);
     private MenuLigne? menu;
+    private ElementReference elementMenu;
+    private MenuLigne? menuAffiche;
+
+    // Menu contextuel ouvert au point du clic : ramené dans la fenêtre s'il dépasse en bas ou à droite
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (ReferenceEquals(menu, menuAffiche)) return;
+        menuAffiche = menu;
+        if (menu is null) return;
+        try { await JS.InvokeVoidAsync("netprintMenuDansFenetre", elementMenu); }
+        catch (JSException) { /* menu laissé au point du clic */ }
+    }
 
     private static string AdressePdf(FactureListe f) => $"api/facturation/factures/{f.Numero}/{f.Date:yyyyMMdd}/pdf";
 

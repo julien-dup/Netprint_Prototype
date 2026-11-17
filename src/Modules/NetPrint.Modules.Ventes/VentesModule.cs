@@ -196,6 +196,27 @@ public static class VentesModule
                 }
             });
 
+        // Document .docx de l'offre enregistrée, à ouvrir dans Word (lot O3) :
+        // GET /api/ventes/devis/95875/0/offre/fichier
+        api.MapGet("/devis/{numero:int}/{version:int}/offre/fichier",
+            async (int numero, int version, HttpContext http, IOffresDevis offres, CancellationToken ct) =>
+            {
+                try
+                {
+                    if (await offres.FichierAsync(numero, version, ct) is not { } fichier)
+                        return Results.Text("Ce devis n'a pas d'offre (ou devis non accessible).",
+                            "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+                    http.Response.Headers.ContentDisposition =
+                        new ContentDispositionHeaderValue("attachment") { FileNameStar = fichier.Nom }.ToString();
+                    return Results.File(fichier.Contenu,
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return ErreurOffre(http, ex, "Ouverture de l'offre", numero, version);
+                }
+            });
+
         // Offre générée depuis les modèles, sans enregistrement (lot O2) :
         // GET /api/ventes/devis/95875/0/offre/generee?langue=fr&logo=true&format=pdf|docx (langue facultative : celle du client)
         api.MapGet("/devis/{numero:int}/{version:int}/offre/generee",

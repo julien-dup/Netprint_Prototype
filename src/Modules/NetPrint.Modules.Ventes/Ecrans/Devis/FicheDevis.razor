@@ -33,6 +33,8 @@
     <button disabled="@(detail is null)" title="Saisie de l'échec du devis" @onclick='() => OuvrirComplement("echec")'>✖ Échec</button>
     <button disabled="@(detail is null)" title="Documents du devis" @onclick='() => OuvrirComplement("documents")'>📎 Documents</button>
     <button disabled="@(detail is null)" title="Tags du devis" @onclick='() => OuvrirComplement("tags")'>🏷 Tags</button>
+    <a class="bouton-ancre" href="@($"ventes/devis/{Cle.Numero}/{Cle.Version}/offre")"
+       title="Offre de prix de la version : création depuis les modèles ou copie d'un autre devis, retouche dans Word">📄 Offre de prix</a>
     <a class="bouton-ancre" href="@($"api/ventes/devis/{Cle.Numero}/{Cle.Version}/offre?logo=true")"
        target="_blank" rel="noopener" title="Aperçu PDF de l'offre de prix de la version (s'ouvre dans un nouvel onglet)">👁 Offre</a>
     <a class="bouton-ancre" href="@($"api/ventes/devis/{Cle.Numero}/{Cle.Version}/{Cle.Hypothese}/{Cle.TypeCout}/recapitulatif")"

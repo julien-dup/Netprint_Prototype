@@ -63,7 +63,7 @@
                 {
                     <div class="fond-menu" @onclick="() => menuOuvert = false"></div>
                     <ul class="menu-contextuel menu-deroulant a-droite">
-                        <li @onclick='() => Aller("")'><IconeTrait Nom="house" /> Accueil</li>
+                 @*        <li @onclick='() => Aller("")'><IconeTrait Nom="house" /> Accueil</li>
                         @foreach (var groupe in groupesMenu)
                         {
                             <li class="titre-groupe">@groupe.Domaine</li>
@@ -72,7 +72,7 @@
                                 <li class="dans-groupe" @onclick="() => Aller(m.Url)"><IconeTrait Nom="@m.Icone" /> @m.Nom</li>
                             }
                         }
-                        <li class="separateur"></li>
+                        <li class="separateur"></li> *@
                         <li @onclick="OuvrirParametres"><IconeTrait Nom="settings" /> Paramètres (société, comptes)</li>
                         <li class="li-formulaire">
                             <form method="post" action="compte/deconnexion">
@@ -172,6 +172,7 @@
     protected override async Task OnInitializedAsync()
     {
         utilisateur = await UtilisateurCourant.LireAsync();
+		var modulesFiltres = Modules.Where(m => m.Domaine != "Logistique" && m.Code != "CODE_MODULE_A_EXCLURE");
         groupesMenu = DomainesModule.Regrouper(Modules);
         Navigation.LocationChanged += Changement;
         TrouverModule();

@@ -42,7 +42,10 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
                    a.DEINAT, a.DECONT, a.DEPROF, a.DEPVM, a.DEPVC, a.DEPVR, a.DEDTPA, a.DEDTPM, a.DEDTPJ, a.DECAT, a.DESCAT,
                    a.DEMODP, d.RDOSS, d.CCDCLE, a.DEDOSP, a.DECLEP, a.DEETUD, x.F6DATEE, x.F6MOTIF, a.DETAG, y.INOM, z.ACNOM,
                    aa.TLIB1, ab.TLIB1,
-                   (SELECT COUNT(*) FROM {b}.OFFRE o WHERE o.RSOC = a.RSOC AND o.RDEV = a.RDEV AND o.RVERS = a.RVERS),
+                   -- Badge « Offre » : les offres d'Offre.exe (OFFRE, RTF) et celles de l'application (OFR200, DOCX),
+                   -- le temps que les sociétés basculent. Une offre convertie est dans les deux : seul « > 0 » compte.
+                   (SELECT COUNT(*) FROM {b}.OFFRE o WHERE o.RSOC = a.RSOC AND o.RDEV = a.RDEV AND o.RVERS = a.RVERS)
+                   + (SELECT COUNT(*) FROM {b}.OFR200 o2 WHERE o2.RSOC = a.RSOC AND o2.RDEV = a.RDEV AND o2.RVERS = a.RVERS),
                    a.DEUNIT, a.RCOUT,
                    (SELECT COUNT(*) FROM {b}.D50008 g WHERE g.RSOC = a.RSOC AND g.RDEV = a.RDEV),
                    a.DEOBSP, e.TNUM, a.DERFIM, a.DEDDEM

@@ -9,7 +9,9 @@
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
-@inject IEditionBl Edition
+@inject IEditionBl Edition
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 <PageTitle>Bons de livraison · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Logistique/logistique.css" /></HeadContent>
@@ -167,7 +169,7 @@
 {
     var m = menu;
     <div class="fond-menu" @onclick="() => menu = null" @oncontextmenu="() => menu = null" @oncontextmenu:preventDefault="true"></div>
-    <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px">
+    <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px" @ref="elementMenu">
         <li @onclick="() => { menu = null; Ouvrir(m.Ligne); }">🔎 Ouvrir le BL</li>
         <li class="li-lien"><a href="@AdressePdf(m.Ligne.NumeroBl)" target="_blank" rel="noopener"
                                @onclick="() => { menu = null; return MarquerEditeAsync(m.Ligne.NumeroBl); }">🖨 Imprimer le BL</a></li>
@@ -188,6 +190,18 @@
         if (Etat.Resultat is not null) await RechercherAsync();
     }
     private MenuLigne? menu;
+    private ElementReference elementMenu;
+    private MenuLigne? menuAffiche;
+
+    // Menu contextuel ouvert au point du clic : ramené dans la fenêtre s'il dépasse en bas ou à droite
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (ReferenceEquals(menu, menuAffiche)) return;
+        menuAffiche = menu;
+        if (menu is null) return;
+        try { await JS.InvokeVoidAsync("netprintMenuDansFenetre", elementMenu); }
+        catch (JSException) { /* menu laissé au point du clic */ }
+    }
 
     private static string AdressePdf(int numeroBl) => $"api/logistique/bl/{numeroBl}/pdf";
 
