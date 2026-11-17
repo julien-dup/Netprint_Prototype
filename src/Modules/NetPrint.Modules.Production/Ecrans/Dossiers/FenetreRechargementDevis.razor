@@ -30,7 +30,14 @@
                     <label class="champ-ligne"><input type="checkbox" title="La quantité et le prix" @bind="choix.QuantitePrix" @bind:after="Detailler" /> La quantité et le prix (et le format fini)</label>
                     <label class="champ-ligne"><input type="checkbox" title="Le taux de gâche" @bind="choix.Gache" @bind:after="Detailler" /> Le taux de gâche</label>
                     <label class="champ-ligne"><input type="checkbox" title="Le texte technique" @bind="choix.TexteTechnique" @bind:after="Detailler" /> Le texte technique</label>
-                    <p class="discret">Éléments, coloris, matières, sous-traitances et plan de livraison : à venir.</p>
+                    <label class="champ-ligne"><input type="checkbox" title="Les éléments" @bind="choix.Elements" @bind:after="Detailler" /> Les éléments (outils et plaques)</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les coloris d'impression" @bind="choix.Coloris" @bind:after="ColorisChoisis" /> Les coloris d'impression (avec les éléments)</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les matières" @bind="choix.Matieres" @bind:after="Detailler" /> Les matières</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les sous-traitances" @bind="choix.SousTraitances" @bind:after="Detailler" /> Les sous-traitances</label>
+                    @if (Dossier.Type == TypeDossier.CommandeSimple)
+                    {
+                        <label class="champ-ligne"><input type="checkbox" title="Le plan de livraison" @bind="choix.PlanLivraison" @bind:after="Detailler" /> Le plan de livraison</label>
+                    }
                 </fieldset>
             }
         </div>
@@ -65,12 +72,21 @@
     private void ChoisirTout(bool tout)
     {
         choix.Tout = tout;
-        if (tout) (choix.QuantitePrix, choix.Gache, choix.TexteTechnique) = (false, false, false);
+        if (tout)
+            (choix.QuantitePrix, choix.Gache, choix.TexteTechnique, choix.Elements, choix.Coloris, choix.Matieres, choix.SousTraitances, choix.PlanLivraison) =
+                (false, false, false, false, false, false, false, false);
     }
 
     private void Detailler()
     {
-        if (choix.QuantitePrix || choix.Gache || choix.TexteTechnique) choix.Tout = false;
+        if (choix.Detail) choix.Tout = false;
+        if (!choix.Elements) choix.Coloris = false;   // les coloris se rechargent avec les éléments (DOS51006)
+    }
+
+    private void ColorisChoisis()
+    {
+        if (choix.Coloris) choix.Elements = true;
+        Detailler();
     }
 
     private async Task Annuler()
@@ -81,9 +97,13 @@
     private async Task ValiderAsync()
     {
         if (enCours || choix.Aucun || possible is not { Refus: null } p) return;
-        var quoi = choix.Tout ? "la quantité, le prix, la gâche et le texte technique"
-            : string.Join(", ", new[] { (choix.QuantitePrix, "la quantité et le prix"), (choix.Gache, "la gâche"), (choix.TexteTechnique, "le texte technique") }
-                .Where(c => c.Item1).Select(c => c.Item2));
+        var quoi = choix.Tout ? "tous les chapitres"
+            : string.Join(", ", new[]
+                {
+                    (choix.QuantitePrix, "la quantité et le prix"), (choix.Gache, "la gâche"), (choix.TexteTechnique, "le texte technique"),
+                    (choix.Elements, "les éléments"), (choix.Coloris, "les coloris"), (choix.Matieres, "les matières"),
+                    (choix.SousTraitances, "les sous-traitances"), (choix.PlanLivraison, "le plan de livraison"),
+                }.Where(c => c.Item1).Select(c => c.Item2));
         if (!await Dialogues.ConfirmerAsync($"Remplacer {quoi} du dossier {Libelle} par ceux du devis {p.Devis}/{p.Version}/{p.Hypothese} ?",
                 "Rechargement depuis le devis", "Recharger"))
             return;

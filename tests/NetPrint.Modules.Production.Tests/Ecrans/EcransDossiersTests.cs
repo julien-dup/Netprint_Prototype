@@ -367,6 +367,22 @@ public sealed class EcransDossiersTests : ContexteEcran
         await consultation.Received(2).LireAsync(96334, "A", Arg.Any<CancellationToken>());
     }
 
+    // Lot R2 : les coloris se rechargent avec les éléments (DOS51006)
+    [Fact]
+    public void Coloris_cochent_les_elements()
+    {
+        consultation.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(Fiche());
+        rechargement.LireAsync(96334, "A", Arg.Any<CancellationToken>()).Returns(new RechargementPossible(5120, 2, 3, "", null));
+        var ecran = OuvrirFiche(96334, "A");
+        Clic(Bouton(ecran, "Recharger le devis"));
+        ecran.WaitForAssertion(() => ecran.Find("input[title=\"Les coloris d'impression\"]"));
+
+        Changer(ecran.Find("input[title=\"Les coloris d'impression\"]"), true);
+        Assert.True(ecran.Find("input[title='Les éléments']").HasAttribute("checked"));
+        Changer(ecran.Find("input[title='Les éléments']"), false);
+        Assert.False(ecran.Find("input[title=\"Les coloris d'impression\"]").HasAttribute("checked"));
+    }
+
     [Fact]
     public void Rechargement_refuse_affiche_la_raison()
     {
