@@ -1195,3 +1195,19 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 }
 .page-offre .zone-depot:hover, .page-offre .zone-depot.survol { border-color: var(--accent); background: var(--accent-clair); }
 .page-offre .zone-depot input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+/* Format sur une ligne : largeur × hauteur (× 3e côté), revue d'ergonomie du 16/11 */
+.saisie-format { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.saisie-format input, .champ-saisie .saisie-format input { width: 72px; text-align: right; }
+.saisie-format .fois { color: var(--texte-3); }
+/* Hypothèses automatiques du devis (revue du 16/11) : une colonne par hypothèse, deux lignes (quantité, % de gâche) */
+.grille-hypotheses { border-collapse: collapse; }
+.grille-hypotheses th { font-weight: 600; color: var(--texte-2); padding: 2px 6px; text-align: center; white-space: nowrap; }
+.grille-hypotheses th[scope=row] { text-align: left; }
+.grille-hypotheses td { padding: 2px 3px; }
+.grille-hypotheses input { width: 84px; text-align: right; }
+.grille-hypotheses td.modifie input { background: var(--jaune-clair); border-color: var(--orange); }
+.saisie-format input, .champ-saisie .saisie-format input { width: 76px; }
+.champ-saisie:has(> .saisie-format) { flex-wrap: wrap; }
+.hypotheses-auto .defilement-horizontal { overflow-x: auto; max-width: 100%; }
+.grille-saisie fieldset.hypotheses-auto { grid-column: 1 / -1; }
+.grille-hypotheses input { width: 92px; }

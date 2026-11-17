@@ -57,6 +57,114 @@ public sealed class EcranEnteteDossierTests : ContexteEcran
         Assert.Empty(ecran.FindAll(".avertissement-saisie"));
     }
 
+    // Revue du 16/11 : pas de conditions de règlement sur un OF
+    [Theory]
+    [InlineData(TypeDossier.Of, false)]
+    [InlineData(TypeDossier.CommandeSimple, true)]
+    public void Conditions_de_reglement_pour_une_commande_simple_seulement(TypeDossier type, bool affichees)
+    {
+        var ecran = Afficher(Entete(type));
+
+        var titres = ecran.FindAll(".carte h3").Select(h => h.TextContent).ToList();
+        Assert.Equal(affichees, titres.Contains("Conditions"));
+        Assert.Equal(!affichees, titres.Contains("Options"));
+        Assert.Equal(affichees, ecran.FindAll(".champ span").Any(x => x.TextContent == "Règlement"));
+        Assert.Equal(affichees, ecran.FindAll(".champ span").Any(x => x.TextContent == "Facturation"));
+    }
+
+    [Fact]
+    public async Task Devis_choisi_dans_les_devis_du_client()
+    {
+        var ecran = Afficher(Entete());
+        var fenetres = Services.GetRequiredService<NetPrint.Web.Commun.FenetresChoix>();
+
+        Clic(ecran.FindAll(".bouton-liste").Single(b => b.GetAttribute("title")!.StartsWith("Devis du client")));
+        ecran.WaitForAssertion(() => Assert.Equal(NetPrint.Noyau.ListesDeChoix.ListeChoix.Devis, fenetres.Courante?.Liste));
+        Assert.Equal("411100 376", fenetres.Courante!.Parent);
+        await ecran.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(
+            new NetPrint.Noyau.ListesDeChoix.LigneChoix(["45951", "0", "1"], ["45951", "0", "1", "COUV REF", "5000", "03/11/2026", ""])));
+
+        ecran.WaitForAssertion(() => Assert.Equal("45951", ecran.Find("input.num6[type=number]").GetAttribute("value")));
+        Assert.Equal("0", ecran.Find("input[title='Version']").GetAttribute("value"));
+        Assert.Equal("1", ecran.Find("input[title='Hypothèse']").GetAttribute("value"));
+    }
+
+    // Revue du 16/11 : recherche (⋯ / F4) sur les zones codées ; coche « Édition des étiquettes » retirée (pas utilisée)
+    [Fact]
+    public void Recherches_sur_les_zones_codees()
+    {
+        var ecran = Afficher(Entete());
+
+        var titres = ecran.FindAll(".bouton-liste").Select(b => b.GetAttribute("title")!.Replace(" (F4)", "")).ToList();
+        Assert.Equal(["Devis du client", "Dossier précédent", "Dossier mère", "Contacts du client", "Machine principale", "Machine secondaire",
+            "Norme", "Code stat. 1", "Code stat. 2", "Code stat. 3"], titres.Where(t => t is "Devis du client" or "Dossier précédent" or "Dossier mère"
+                or "Contacts du client" or "Machine principale" or "Machine secondaire" or "Norme" or "Code stat. 1" or "Code stat. 2" or "Code stat. 3"));
+        Assert.DoesNotContain("Édition des étiquettes", ecran.Markup);
+    }
+
+    [Theory]
+    [InlineData("Dossier précédent", "Dossier", null)]
+    [InlineData("Contacts du client", "Contact", "411100 376")]
+    [InlineData("Code stat. 2", "CodeStatistique", "A2")]
+    public async Task Recherche_ouvre_la_bonne_liste(string titre, string liste, string? parent)
+    {
+        var ecran = Afficher(Entete());
+        var fenetres = Services.GetRequiredService<NetPrint.Web.Commun.FenetresChoix>();
+
+        Clic(ecran.FindAll(".bouton-liste").Single(b => b.GetAttribute("title") == $"{titre} (F4)"));
+
+        ecran.WaitForAssertion(() => Assert.Equal(liste, fenetres.Courante?.Liste.ToString()));
+        Assert.Equal(parent, fenetres.Courante!.Parent);
+        await ecran.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(null));
+    }
+
+    [Fact]
+    public async Task Dossier_precedent_choisi_avec_sa_cle()
+    {
+        var ecran = Afficher(Entete());
+        var fenetres = Services.GetRequiredService<NetPrint.Web.Commun.FenetresChoix>();
+
+        Clic(ecran.FindAll(".bouton-liste").Single(b => b.GetAttribute("title") == "Dossier précédent (F4)"));
+        ecran.WaitForAssertion(() => Assert.NotNull(fenetres.Courante));
+        await ecran.InvokeAsync(() => fenetres.Courante!.Reponse.SetResult(
+            new NetPrint.Noyau.ListesDeChoix.LigneChoix(["24637"], ["24637", "V", "COUV REF", "AUBADE", "03/10/2026", ""])));
+
+        ecran.WaitForAssertion(() => Assert.Equal("V", ecran.FindAll("input.code-cle")[0].GetAttribute("value")));
+        Assert.Equal("24637", ecran.FindAll("input.code-cle")[0].PreviousElementSibling!.GetAttribute("value"));
+    }
+
+    // Revue du 16/11 : libellés du type de produit (AA0002 de la société 11), nombre d'éléments, formats sur une ligne
+    [Fact]
+    public void Libelles_du_type_de_produit_et_nombre_d_elements()
+    {
+        var e = Entete();
+        e.TypeProduit = new TypeProduitDossier("FORMAT FINI", "NBRE DE FORME IMPRIMANTES", "NBRE DE LIASSES", false, false, false, false);
+        (e.LargeurFini, e.HauteurFini, e.NbElements) = (70m, 140m, 2);
+        var ecran = Afficher(e);
+
+        var libelles = ecran.FindAll(".champ > span:first-child").Select(x => x.TextContent).ToList();
+        Assert.Contains("Format fini", libelles);
+        Assert.Contains("Nbre de forme imprimantes", libelles);
+        Assert.DoesNotContain("Format ouvert", libelles);          // TPOPT1 1er car. = N
+        Assert.DoesNotContain("Nbre de liasses", libelles);        // ONNLC = N
+        Assert.Equal(2, ecran.FindAll("input[aria-label^='Format fini']").Count);   // pas de 3e côté
+        Assert.Equal("2", ecran.Find("input[title='Nbre de forme imprimantes']").GetAttribute("value"));
+    }
+
+    // Revue du 16/11 : pas de client facturé, de code vente ni d'adresse d'envoi de l'ARC sur un OF
+    [Theory]
+    [InlineData(TypeDossier.Of, false)]
+    [InlineData(TypeDossier.CommandeSimple, true)]
+    public void Facturation_et_ARC_pour_une_commande_simple_seulement(TypeDossier type, bool affiches)
+    {
+        var ecran = Afficher(Entete(type));
+
+        var libelles = ecran.FindAll(".champ > span:first-child").Select(x => x.TextContent).ToList();
+        Assert.Equal(affiches, libelles.Contains("Client facturé"));
+        Assert.Equal(affiches, libelles.Contains("Code vente"));
+        Assert.Equal(affiches, libelles.Contains("Adresse d'envoi ARC"));
+    }
+
     [Fact]
     public void Dossier_introuvable_le_dit()
     {
@@ -89,7 +197,7 @@ public sealed class EcranEnteteDossierTests : ContexteEcran
             new(nameof(EnteteDossierSaisie.Quantite), "La quantité est obligatoire."),
             new(nameof(EnteteDossierSaisie.ModeReglement), "Mode de règlement inconnu."),
         ]));
-        var ecran = Afficher(Entete());
+        var ecran = Afficher(Entete(TypeDossier.CommandeSimple));   // conditions de règlement : commande simple seulement
 
         Clic(Bouton(ecran, "Enregistrer"));
 

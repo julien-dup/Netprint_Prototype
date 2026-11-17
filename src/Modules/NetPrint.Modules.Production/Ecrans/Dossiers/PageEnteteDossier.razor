@@ -9,11 +9,11 @@
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
-<PageTitle>En-tête du dossier @Numero · NetPrint</PageTitle>
-<HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+@if (!Integre) { <PageTitle>En-tête du dossier @Numero · NetPrint</PageTitle> }
+@if (!Integre) { <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent> }
 
-<fieldset class="barre-outils">
-    <button @onclick="Retour">← Retour au dossier</button>
+<fieldset class="barre-outils @(Integre ? "barre-chapitre" : "")">
+    @if (!Integre) { <button @onclick="Retour">← Retour au dossier</button> }
     @if (entete is { Type: TypeDossier.CommandeSimple })
     {
         <span class="separateur-vertical"></span>
@@ -26,7 +26,7 @@
     }
 </fieldset>
 
-<div class="contenu contenu-detail saisie-dossier">
+<div class="@(Integre ? "contenu-chapitre" : "contenu contenu-detail") saisie-dossier">
     @if (chargement)
     {
         <p class="compteur"><span class="chargement">Chargement…</span></p>
@@ -38,11 +38,15 @@
     else
     {
         var e = entete;
-        <section class="entete-dossier">
+        @* Dans la fiche, le n°, le client et la désignation sont déjà en haut : seules les zones protégées restent rappelées *@
+        <section class="@(Integre ? "rappel-entete" : "entete-dossier")">
             <div class="titre-panneau">
-                <span class="sur-titre">@AffichageDossiers.LibelleType(e.Type)</span>
-                <span class="code-titre">@($"{e.Numero:00000}/{e.Cle}")</span>
-                <span class="secondaire">@e.CompteGeneral @e.CompteClient @e.NomClient</span>
+                @if (!Integre)
+                {
+                    <span class="sur-titre">@AffichageDossiers.LibelleType(e.Type)</span>
+                    <span class="code-titre">@($"{e.Numero:00000}/{e.Cle}")</span>
+                    <span class="secondaire">@e.CompteGeneral @e.CompteClient @e.NomClient</span>
+                }
                 @if (e.Enseigne != "") { <span class="badge badge-simple">Enseigne @e.Enseigne</span> }
                 <span class="secondaire">catégorie @e.Categorie @e.SousCategorie · dossier du @Date(e.DateDossier)@(e.Modele > 0 ? $" · modèle {e.Modele}" : "")</span>
             </div>
@@ -72,6 +76,8 @@
                         <input type="number" class="num6" @bind="e.Devis" />
                         <input type="number" class="num2" title="Version" @bind="e.VersionDevis" />
                         <input type="number" class="num2" title="Hypothèse" @bind="e.HypotheseDevis" />
+                        <BoutonRecherche Liste="ListeChoix.Devis" Parent="@($"{e.CompteGeneral} {e.CompteClient}")" Titre="Devis du client"
+                                         OnChoix="l => ChoisirDevis(e, l)" />
                     </div>
                     @Message(nameof(e.Devis))
                     @if (erreurs.Any(x => x.Zone == nameof(e.ForcerDevisCommande)) || e.ForcerDevisCommande)
@@ -83,12 +89,14 @@
                 <div class="ligne-champs">
                     <div class="champ @Classe(nameof(e.DossierPrecedent))">
                         <span>Dossier précédent</span>
-                        <div class="ligne-champs"><input type="number" class="num6" @bind="e.DossierPrecedent" /><input class="code-cle" maxlength="1" @bind="e.CleDossierPrecedent" /></div>
+                        <div class="ligne-champs"><input type="number" class="num6" @bind="e.DossierPrecedent" /><input class="code-cle" maxlength="1" title="Clé" @bind="e.CleDossierPrecedent" />
+                            <BoutonRecherche Liste="ListeChoix.Dossier" Titre="Dossier précédent" OnChoix="l => (e.DossierPrecedent, e.CleDossierPrecedent) = DossierChoisi(l)" /></div>
                         @Message(nameof(e.DossierPrecedent))
                     </div>
                     <div class="champ @Classe(nameof(e.DossierMere))">
                         <span>Dossier mère</span>
-                        <div class="ligne-champs"><input type="number" class="num6" @bind="e.DossierMere" /><input class="code-cle" maxlength="1" @bind="e.CleDossierMere" /></div>
+                        <div class="ligne-champs"><input type="number" class="num6" @bind="e.DossierMere" /><input class="code-cle" maxlength="1" title="Clé" @bind="e.CleDossierMere" />
+                            <BoutonRecherche Liste="ListeChoix.Dossier" Titre="Dossier mère" OnChoix="l => (e.DossierMere, e.CleDossierMere) = DossierChoisi(l)" /></div>
                         @Message(nameof(e.DossierMere))
                     </div>
                 </div>
@@ -150,7 +158,12 @@
                     <label class="champ"><span>Réf. commande client</span><input maxlength="15" class="court" @bind="e.ReferenceCommande" /></label>
                     <label class="champ"><span>Du</span><input type="date" @bind="e.DateCommandeClient" @bind:format="yyyy-MM-dd" /></label>
                 </div>
-                <label class="champ large @Classe(nameof(e.Interlocuteur))"><span>Interlocuteur</span><input maxlength="39" @bind="e.Interlocuteur" />@Message(nameof(e.Interlocuteur))</label>
+                <div class="champ large @Classe(nameof(e.Interlocuteur))"><span>Interlocuteur</span>
+                    <div class="ligne-champs"><input class="large" maxlength="39" title="Interlocuteur" @bind="e.Interlocuteur" />
+                        <BoutonRecherche Liste="ListeChoix.Contact" Parent="@($"{e.CompteGeneral} {e.CompteClient}")" Titre="Contacts du client"
+                                         OnChoix="l => e.Interlocuteur = l.Code.Length > 39 ? l.Code[..39] : l.Code" /></div>@Message(nameof(e.Interlocuteur))</div>
+                @if (e.Type != TypeDossier.Of)
+                {
                 <div class="champ @Classe(nameof(e.CompteClientFacture))">
                     <span>Client facturé</span>
                     <div class="ligne-champs">
@@ -160,6 +173,7 @@
                     </div>
                     @Message(nameof(e.CompteClientFacture))
                 </div>
+                }
                 <div class="ligne-champs">
                     <div class="champ @Classe(nameof(e.Representant))">
                         <span>Représentant</span>
@@ -180,12 +194,15 @@
                     </div>
                 }
                 <div class="ligne-champs">
-                    <label class="champ @Classe(nameof(e.CodeVente))">
-                        <span>Code vente</span>
-                        <select @bind="e.CodeVente"><option value=""></option>@foreach (var c in contexte.CodesVente) { <option value="@c.Code">@c.Code · @c.Libelle</option> }</select>
-                        @Message(nameof(e.CodeVente))
-                    </label>
-                    <label class="champ @Classe(nameof(e.AdresseArc))"><span>Adresse d'envoi ARC</span><input type="number" class="num3" @bind="e.AdresseArc" />@Message(nameof(e.AdresseArc))</label>
+                    @if (e.Type != TypeDossier.Of)
+                    {
+                        <label class="champ @Classe(nameof(e.CodeVente))">
+                            <span>Code vente</span>
+                            <select @bind="e.CodeVente"><option value=""></option>@foreach (var c in contexte.CodesVente) { <option value="@c.Code">@c.Code · @c.Libelle</option> }</select>
+                            @Message(nameof(e.CodeVente))
+                        </label>
+                        <label class="champ @Classe(nameof(e.AdresseArc))"><span>Adresse d'envoi ARC</span><input type="number" class="num3" @bind="e.AdresseArc" />@Message(nameof(e.AdresseArc))</label>
+                    }
                     <label class="case"><input type="checkbox" @bind="e.Revendeur" /> Revendeur</label>
                 </div>
             </div>
@@ -205,9 +222,15 @@
                     </label>
                 </div>
                 <div class="ligne-champs">
-                    <label class="champ @Classe(nameof(e.MachinePrincipale))"><span>Machine principale</span><input class="code" maxlength="3" @bind="e.MachinePrincipale" />@Message(nameof(e.MachinePrincipale))</label>
-                    <label class="champ @Classe(nameof(e.MachineSecondaire))"><span>Machine secondaire</span><input class="code" maxlength="3" @bind="e.MachineSecondaire" />@Message(nameof(e.MachineSecondaire))</label>
-                    <label class="champ @Classe(nameof(e.Norme))"><span>Norme</span><input class="code" maxlength="4" @bind="e.Norme" />@Message(nameof(e.Norme))</label>
+                    <div class="champ @Classe(nameof(e.MachinePrincipale))"><span>Machine principale</span>
+                        <div class="ligne-champs"><input class="code" maxlength="3" title="Machine principale" @bind="e.MachinePrincipale" />
+                            <BoutonRecherche Liste="ListeChoix.MachineTirage" Titre="Machine principale" OnChoix="l => e.MachinePrincipale = l.Code" /></div>@Message(nameof(e.MachinePrincipale))</div>
+                    <div class="champ @Classe(nameof(e.MachineSecondaire))"><span>Machine secondaire</span>
+                        <div class="ligne-champs"><input class="code" maxlength="3" title="Machine secondaire" @bind="e.MachineSecondaire" />
+                            <BoutonRecherche Liste="ListeChoix.MachineTirage" Titre="Machine secondaire" OnChoix="l => e.MachineSecondaire = l.Code" /></div>@Message(nameof(e.MachineSecondaire))</div>
+                    <div class="champ @Classe(nameof(e.Norme))"><span>Norme</span>
+                        <div class="ligne-champs"><input class="code" maxlength="4" title="Norme" @bind="e.Norme" />
+                            <BoutonRecherche Liste="ListeChoix.Norme" Titre="Norme" OnChoix="l => e.Norme = l.Code" /></div>@Message(nameof(e.Norme))</div>
                 </div>
                 <div class="ligne-champs">
                     <label class="case"><input type="checkbox" @bind="e.Bat" /> BAT</label>
@@ -228,23 +251,41 @@
                     }
                 </div>
                 <div class="ligne-champs">
+                    @* Zones masquées par le type de produit comme dans DOS500 (valeurs gardées telles quelles) *@
+                    @{ var tp = e.TypeProduit; }
                     <div class="champ @Classe(nameof(e.LargeurFini))">
-                        <span>Format fini (L × H × 3ᵉ cote)</span>
-                        <div class="ligne-champs">
-                            <input type="number" step="0.01" class="num6" @bind="e.LargeurFini" />
-                            <input type="number" step="0.01" class="num6" @bind="e.HauteurFini" />
-                            <input type="number" step="0.01" class="num6" @bind="e.TroisiemeCote" />
-                        </div>
+                        <span>@Majuscule(tp.LibelleFormatFini)</span>
+                        <SaisieFormat T="decimal?" Libelle="@Majuscule(tp.LibelleFormatFini)" @bind-Largeur="e.LargeurFini" @bind-Hauteur="e.HauteurFini"
+                                      AvecCote3="@tp.Affiche3emeCote" @bind-Cote3="e.TroisiemeCote" />
                         @Message(nameof(e.LargeurFini))
                     </div>
-                    <div class="champ @Classe(nameof(e.LargeurOuvert))">
-                        <span>Format ouvert (L × H)</span>
-                        <div class="ligne-champs">
-                            <input type="number" step="0.01" class="num6" @bind="e.LargeurOuvert" />
-                            <input type="number" step="0.01" class="num6" @bind="e.HauteurOuvert" />
+                    @if (tp.AfficheFormatOuvert)
+                    {
+                        <div class="champ @Classe(nameof(e.LargeurOuvert))">
+                            <span>Format ouvert</span>
+                            <SaisieFormat T="decimal?" Libelle="Format ouvert" @bind-Largeur="e.LargeurOuvert" @bind-Hauteur="e.HauteurOuvert" />
+                            @Message(nameof(e.LargeurOuvert))
                         </div>
-                        @Message(nameof(e.LargeurOuvert))
+                    }
+                </div>
+                <div class="ligne-champs">
+                    <div class="champ @Classe(nameof(e.NbElements))">
+                        <span>@Majuscule(tp.LibelleElements)</span>
+                        <div class="ligne-champs">
+                            <input type="number" class="num3" title="@Majuscule(tp.LibelleElements)" @bind="e.NbElements" />
+                            @if (tp.AfficheElementsSupplementaires)
+                            {
+                                <span class="ou">+</span>
+                                <input type="number" class="num3" title="@($"{Majuscule(tp.LibelleElements)} (supplémentaires)")" @bind="e.NbElementsSupplementaires" />
+                            }
+                        </div>
+                        @Message(nameof(e.NbElements))
                     </div>
+                    @if (tp.AfficheLiasses)
+                    {
+                        <label class="champ @Classe(nameof(e.NbLiasses))"><span>@Majuscule(tp.LibelleLiasses)</span>
+                            <input type="number" class="num3" @bind="e.NbLiasses" />@Message(nameof(e.NbLiasses))</label>
+                    }
                 </div>
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.ExemplaireOuPli))">
@@ -262,7 +303,9 @@
             </div>
 
             <div class="carte">
-                <h3>Conditions</h3>
+                <h3>@(e.Type == TypeDossier.Of ? "Options" : "Conditions")</h3>
+                @if (e.Type != TypeDossier.Of)
+                {
                 <div class="ligne-champs">
                     <label class="champ @Classe(nameof(e.ModeReglement))">
                         <span>Règlement</span>
@@ -274,21 +317,30 @@
                     <label class="champ @Classe(nameof(e.Arrete))"><span>Arrêté au</span><input type="number" class="num2" @bind="e.Arrete" />@Message(nameof(e.Arrete))</label>
                     <label class="champ @Classe(nameof(e.Releve))"><span>Relevé</span><input class="code" maxlength="1" @bind="e.Releve" />@Message(nameof(e.Releve))</label>
                 </div>
+                }
                 <div class="ligne-champs">
-                    <label class="champ @Classe(nameof(e.TypeFacturation))">
-                        <span>Facturation</span>
-                        <select @bind="e.TypeFacturation">@if (e.TypeFacturation == "") { <option value="">Non précisée</option> }<option value="1">Totale</option><option value="2">Par livraison</option></select>
-                    </label>
+                    @if (e.Type != TypeDossier.Of)
+                    {
+                        <label class="champ @Classe(nameof(e.TypeFacturation))">
+                            <span>Facturation</span>
+                            <select @bind="e.TypeFacturation">@if (e.TypeFacturation == "") { <option value="">Non précisée</option> }<option value="1">Totale</option><option value="2">Par livraison</option></select>
+                        </label>
+                    }
                     <label class="case"><input type="checkbox" @bind="e.AvecDevis" /> Avec devis</label>
                     <label class="case"><input type="checkbox" @bind="e.EditionDossier" /> Édition du dossier</label>
-                    <label class="case"><input type="checkbox" @bind="e.EditionEtiquettes" /> Édition des étiquettes</label>
                     @if (contexte.SousTraitanceSaisissable) { <label class="case"><input type="checkbox" @bind="e.SousTraitee" /> Sous-traité</label> }
                     <label class="case"><input type="checkbox" @bind="e.UneReferenceParMontage" /> 1 réf. par montage</label>
                 </div>
                 <div class="ligne-champs">
-                    <label class="champ @Classe("CodeStat1")"><span>Code stat. 1</span><input class="code" maxlength="3" @bind="e.CodeStat1" />@Message("CodeStat1")</label>
-                    <label class="champ @Classe("CodeStat2")"><span>Code stat. 2</span><input class="code" maxlength="3" @bind="e.CodeStat2" />@Message("CodeStat2")</label>
-                    <label class="champ @Classe("CodeStat3")"><span>Code stat. 3</span><input class="code" maxlength="3" @bind="e.CodeStat3" />@Message("CodeStat3")</label>
+                    <div class="champ @Classe("CodeStat1")"><span>Code stat. 1</span>
+                        <div class="ligne-champs"><input class="code" maxlength="3" title="Code stat. 1" @bind="e.CodeStat1" />
+                            <BoutonRecherche Liste="ListeChoix.CodeStatistique" Parent="A1" Titre="Code stat. 1" OnChoix="l => e.CodeStat1 = l.Code" /></div>@Message("CodeStat1")</div>
+                    <div class="champ @Classe("CodeStat2")"><span>Code stat. 2</span>
+                        <div class="ligne-champs"><input class="code" maxlength="3" title="Code stat. 2" @bind="e.CodeStat2" />
+                            <BoutonRecherche Liste="ListeChoix.CodeStatistique" Parent="A2" Titre="Code stat. 2" OnChoix="l => e.CodeStat2 = l.Code" /></div>@Message("CodeStat2")</div>
+                    <div class="champ @Classe("CodeStat3")"><span>Code stat. 3</span>
+                        <div class="ligne-champs"><input class="code" maxlength="3" title="Code stat. 3" @bind="e.CodeStat3" />
+                            <BoutonRecherche Liste="ListeChoix.CodeStatistique" Parent="A3" Titre="Code stat. 3" OnChoix="l => e.CodeStat3 = l.Code" /></div>@Message("CodeStat3")</div>
                 </div>
             </div>
         </fieldset>
@@ -304,6 +356,25 @@
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public string Cle { get; set; } = "";
+    // Dans un onglet de la fiche du dossier : ni titre de page, ni retour, barre d'actions du chapitre
+    [Parameter] public bool Integre { get; set; }
+    // Dossier verrouillé ailleurs (PRTLCK : 5250, autre poste) : chapitre en consultation (revue du 16/11)
+    [CascadingParameter(Name = "DossierVerrouille")] public bool Verrouille { get; set; }
+    public bool AModifications => entete is not null && contexte is { Modifier: true } && !entete.Solde && Instantane(entete) != instantane;
+    private string instantane = "";
+    private static string Instantane(object? saisie) => System.Text.Json.JsonSerializer.Serialize(saisie);
+    // Fiche du dossier : modifications non enregistrées signalées à l'onglet (repère, confirmation avant de quitter la fiche)
+    [CascadingParameter] public SuiviChapitre? Suivi { get; set; }
+    protected override void OnAfterRender(bool premierAffichage)
+    {
+        if (Suivi is null) return;
+        // « Enregistrer tout » de la fiche : enregistrement de ce chapitre, puis son écran est réaffiché
+        Suivi.Inscrire(async () => { await EnregistrerAsync(); StateHasChanged(); }, () => AModifications);
+        Suivi.Signaler(AModifications);
+    }
+
+    // Dans la fiche : prévenue après l'enregistrement (résumé du dossier relu)
+    [Parameter] public EventCallback OnEnregistre { get; set; }
 
     private EnteteDossierSaisie? entete;
     private ContexteSaisieDossier? contexte;
@@ -315,8 +386,9 @@
         chargement = true;
         try
         {
-            contexte = await Saisie.LireContexteAsync();
+            contexte = await Saisie.LireContexteAsync(); if (Verrouille && contexte is not null) contexte = contexte with { Modifier = false };
             entete = await Saisie.LireAsync(Numero, Cle);
+            instantane = Instantane(entete);
         }
         catch (Exception ex)
         {
@@ -339,12 +411,33 @@
             var infos = await Saisie.ModifierAsync(entete);
             Notifications.Succes($"En-tête du dossier {entete.Numero:00000}/{entete.Cle} enregistré.");
             foreach (var i in infos) Notifications.Info(i);
-            Retour();
+            if (!Integre) { Retour(); return; }
+            entete = await Saisie.LireAsync(Numero, Cle);
+            instantane = Instantane(entete);
+            await OnEnregistre.InvokeAsync();
         }
         catch (SaisieDossierInvalideException ex) { erreurs = ex.Erreurs; }
         catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "En-tête du dossier"); }
         catch (Exception ex) { Notifications.Erreur($"Enregistrement impossible : {ex.Message}"); }
         finally { enregistrement = false; }
+    }
+
+    // Libellés du type de produit (AA0002) saisis en majuscules : « FORMAT FINI » → « Format fini »
+    private static string Majuscule(string libelle)
+    {
+        var t = libelle.Trim();
+        return t.Length == 0 || t != t.ToUpperInvariant() ? t : char.ToUpperInvariant(t[0]) + t[1..].ToLowerInvariant();
+    }
+
+    // Dossier choisi dans la liste des dossiers : n° (code) et clé (2e colonne)
+    private static (int?, string) DossierChoisi(LigneChoix l) =>
+        (int.TryParse(l.Code, out var n) ? n : null, l.Valeurs.Count > 1 ? l.Valeurs[1].Trim() : "");
+
+    // Devis choisi dans la liste des devis du client : n°, version, hypothèse
+    private static void ChoisirDevis(EnteteDossierSaisie e, LigneChoix l)
+    {
+        int? N(int i) => l.Codes.Count > i && int.TryParse(l.Codes[i], out var n) ? n : null;
+        (e.Devis, e.VersionDevis, e.HypotheseDevis) = (N(0), N(1), N(2));
     }
 
     private void ChoisirClientFacture(LigneChoix l)

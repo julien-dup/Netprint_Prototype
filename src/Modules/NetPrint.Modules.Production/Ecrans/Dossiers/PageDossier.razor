@@ -1,7 +1,10 @@
 @page "/production/dossiers/{Numero:int}/{Cle?}"
 @* =====================================================================
-   Fiche d'un dossier de fabrication, en lecture (lot P1) — reprise de DOS510 (un onglet par chapitre paramétré pour la
-   société dans DOS005, dans le même ordre) et de FEN_OF / FEN_CdesSimples de HistoriqueDossiers.
+   Fiche d'un dossier de fabrication (lot P1) — reprise de DOS510 (un onglet par chapitre paramétré pour la société dans
+   DOS005, dans le même ordre) et de FEN_OF / FEN_CdesSimples de HistoriqueDossiers.
+   Revue d'ergonomie du 16/11 (David) : chaque chapitre se consulte et se saisit dans son onglet (plus de boutons « Modifier… »
+   ni de consultation en double) ; la barre ne garde que le retour, les éditions, la copie et le renouvellement ; l'onglet
+   ouvert est dans l'adresse (?chapitre=…), les anciennes adresses des chapitres y mènent.
    Sans clé dans l'adresse (accès direct par n°) : la fiche s'ouvre si le n° n'a qu'un dossier de fabrication, sinon les
    dossiers de ce n° sont proposés ; une clé à blanc s'écrit « _ » (UrlsProduction.CleBlanche).
    ===================================================================== *@
@@ -10,74 +13,46 @@
 @inject IEditionsDossier Editions
 @inject NavigationManager Navigation
 @inject Notifications Notifications
+@inject Dialogues Dialogues
+@inject IVerrouDossier Verrous
+@implements IAsyncDisposable
 
 <PageTitle>Dossier @Numero@(string.IsNullOrEmpty(Cle) || Cle == UrlsProduction.CleBlanche ? "" : $"/{Cle}") · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Production/dossiers.css" /></HeadContent>
+
+@* Saisie non enregistrée dans un onglet : confirmation avant de quitter la fiche (lien, retour du navigateur, fermeture) *@
+<NavigationLock OnBeforeInternalNavigation="AvantNavigationAsync" ConfirmExternalNavigation="@AModifications" />
 
 <fieldset class="barre-outils">
     <button @onclick='() => Navigation.NavigateTo("production/dossiers")' title="Retour à la liste des dossiers de fabrication">← Dossiers de fabrication</button>
     @if (fiche is { } fe)
     {
-        <span class="separateur-vertical"></span>
-        <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : l'en-tête ne se modifie plus" : "Modifier l'en-tête du dossier (DOS500)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.EnteteDossier(fe.Entete.Numero, fe.Entete.Cle))'>✏️ Modifier l'en-tête</button>
-        <button disabled="@fe.Entete.Solde" title="@(fe.Entete.Solde ? "Dossier soldé : les éléments ne se modifient plus" : "Éléments du dossier : papier, formats, machine, poses, gâches (DOS520)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.ElementsDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧩 Modifier les éléments</button>
-        <button title="@(fe.Entete.Solde ? "Dossier soldé : le texte libre en lecture seule" : "Texte libre du dossier (DOS596)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.TexteLibreDossier(fe.Entete.Numero, fe.Entete.Cle))'>📝 Texte libre</button>
-        @if (fe.Entete.Type == TypeDossier.CommandeSimple)
+        <span class="espace"></span>
+        @* Revue du 16/11 : un seul bouton pour enregistrer les modifications de tous les onglets *@
+        <button class="bouton-principal" disabled="@(!AModifications || enregistrementGlobal || Verrouille)"
+                title="@(AModifications ? $"Enregistrer les onglets modifiés : {OngletsModifies}" : "Aucune modification à enregistrer")"
+                @onclick="EnregistrerToutAsync">✔ Enregistrer tout</button>
+        @if (peutEditer && (fe.Entete.Type == TypeDossier.Of || fe.Chapitres.Any(c => c.Code == ChapitresDossier.Repartition)))
         {
-            @* ARC100 : fabrications simples seulement ; affiché même sans le chapitre « Saisie ARC » dans DOS005 (absent de NP11F) *@
-            <button title="@(fe.Entete.Solde ? "Dossier soldé : l'ARC en lecture seule" : "Accusé de réception de commande : texte, prix, édition, envoi (ARC100)")"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.ArcDossier(fe.Entete.Numero, fe.Entete.Cle))'>📨 ARC</button>
-        }
-        <button title="@(fe.Entete.Solde ? "Dossier soldé : les données de fabrication en lecture seule" : "Emballage, foliotage, variables de fabrication (DOS570)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.DonneesFabricationDossier(fe.Entete.Numero, fe.Entete.Cle))'>📦 Données de fabrication</button>
-        <button title="@(fe.Entete.Solde ? "Dossier soldé : les matières en lecture seule" : "Matières du dossier (DOS530)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.MatieresDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧪 Matières</button>
-        <button title="@(fe.Entete.Solde ? "Dossier soldé : le texte technique en lecture seule" : "Texte technique et où l'imprimer (DOS560)")"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.TexteTechniqueDossier(fe.Entete.Numero, fe.Entete.Cle))'>🔧 Texte technique</button>
-        <button title="Réservations de stock du papier et des matières du dossier (ReservationsStocks)"
-                @onclick='() => Navigation.NavigateTo(UrlsProduction.ReservationsDossier(fe.Entete.Numero, fe.Entete.Cle))'>🗃 Réservations de stock</button>
-        @if (fe.Entete.Type == TypeDossier.Of)
-        {
-            <button title="Articles fabriqués par l'OF et commandes servies (DOS591)"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.ArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle))'>🏷 Articles à fabriquer</button>
-            @if (peutEditer)
-            {
-                <a class="bouton" href="@UrlsProduction.EditionArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
-                   title="Édition des articles à fabriquer (DOS514), commune à toutes les éditions d'OF">🖨 Éditer les articles</a>
-            }
-        }
-        @if (fe.Chapitres.Any(c => c.Code == "DOSREP"))
-        {
-            <button title="Répartition des articles sur les planches (DOSREP)"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.RepartitionDossier(fe.Entete.Numero, fe.Entete.Cle))'>🗂 Répartition</button>
-            @if (peutEditer)
-            {
-                <a class="bouton" href="@UrlsProduction.EditionRepartition(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
-                   title="Édition de la répartition des articles par planche (DOSREPP)">🖨 Éditer la répartition</a>
-            }
-        }
-        @if (fe.Entete.Type == TypeDossier.CommandeSimple && fe.Chapitres.Any(c => c.Code == "DOS595"))
-        {
-            <button title="BAG du dossier : cycles d'épreuve, interlocuteurs (DOS595 ; pour un OF, depuis les articles à fabriquer)"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.BagArticle(fe.Entete.Numero, fe.Entete.Cle, "", ""))'>✅ BAG</button>
-        }
-        @if (fe.Chapitres.Any(c => c.Code == "DOS540"))
-        {
-            <button title="@(fe.Entete.Solde ? "Dossier soldé : les sous-traitances en lecture seule" : "Sous-traitances du dossier : fournisseur, opération, quantité (DOS540)")"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.SousTraitancesDossier(fe.Entete.Numero, fe.Entete.Cle))'>🤝 Sous-traitances</button>
-        }
-        @if (fe.Chapitres.Any(c => c.Code == "DOSMAQ"))
-        {
-            <button title="Maquettes envoyées au client : envoi, retour, relance (DOSMAQ)"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.MaquettesDossier(fe.Entete.Numero, fe.Entete.Cle))'>🎨 Maquettes</button>
-        }
-        @if (fe.Chapitres.Any(c => c.Code == "DOSAFC"))
-        {
-            <button title="Outillage du dossier : box, format, fers à dorer, gaufrages, BAT découpe, e-mails du BAG (DOSAFC)"
-                    @onclick='() => Navigation.NavigateTo(UrlsProduction.OutillageDossier(fe.Entete.Numero, fe.Entete.Cle))'>🧰 Outillage</button>
+            <div class="menu">
+                <button type="button" class="@(menuEditions ? "ouvert" : "")" title="Éditions PDF du dossier" @onclick="() => menuEditions = !menuEditions">🖨 Éditions ▾</button>
+                @if (menuEditions)
+                {
+                    <div class="fond-menu" @onclick="() => menuEditions = false"></div>
+                    <ul class="menu-contextuel menu-deroulant a-droite" @onclick="() => menuEditions = false">
+                        @if (fe.Entete.Type == TypeDossier.Of)
+                        {
+                            <li class="li-lien"><a href="@UrlsProduction.EditionArticlesAFabriquer(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
+                                                   title="Édition des articles à fabriquer (DOS514), commune à toutes les éditions d'OF">Articles à fabriquer</a></li>
+                        }
+                        @if (fe.Chapitres.Any(c => c.Code == ChapitresDossier.Repartition))
+                        {
+                            <li class="li-lien"><a href="@UrlsProduction.EditionRepartition(fe.Entete.Numero, fe.Entete.Cle)" target="_blank" rel="noopener"
+                                                   title="Édition de la répartition des articles par planche (DOSREPP)">Répartition</a></li>
+                        }
+                    </ul>
+                }
+            </div>
         }
         @if (peutCopier)
         {
@@ -136,168 +111,138 @@
                 <span>@e.Quantite.ToString("N0") ex.</span>
                 @if (e.DateLivraison is { } dl) { <span>Livraison le @dl.ToString("dd/MM/yyyy")</span> }
                 @if (e.Fabricant != "") { <span>Fabricant @e.Fabricant</span> }
+                @if (e.Devis > 0) { <span>Devis <a href="@UrlsVentes.Devis(e.Devis, e.VersionDevis, e.HypotheseDevis, e.TypeCoutDevis)">@($"{e.Devis} / {e.VersionDevis} / {e.HypotheseDevis}")</a></span> }
+                @if (e.DossierPrecedent is { } p) { <span>Précédent <a href="@UrlsProduction.Dossier(p.Numero, p.Cle)">@($"{p.Numero:00000}/{p.Cle}")</a></span> }
+                @if (e.DossierMere is { } m) { <span>Dossier mère <a href="@UrlsProduction.Dossier(m.Numero, m.Cle)">@($"{m.Numero:00000}/{m.Cle}")</a></span> }
             </div>
+            @if (verrou is { Detenu: false } v)
+            {
+                <p class="alerte-verrou" role="status">🔒 Ce dossier est en cours de modification par <b>@v.Detenteur</b> (5250 ou autre poste) : consultation seulement.</p>
+            }
         </section>
 
-        <nav class="onglets" aria-label="Chapitres du dossier">
-            @foreach (var c in f.Chapitres)
+        <nav class="onglets onglets-chapitres" aria-label="Chapitres du dossier">
+            @foreach (var c in chapitres)
             {
-                <button type="button" class="@(c.Code == onglet ? "actif" : "")" @onclick="() => OuvrirOngletAsync(c.Code)">@c.Libelle</button>
+                <button type="button" class="@(c.Code == onglet ? "actif" : "") @(Modifie(c.Code) ? "avec-modification" : "")" @onclick="() => ChoisirOnglet(c.Code)">@c.Libelle@if (Modifie(c.Code))
+                    {
+                        <span class="repere-modification" title="Modifications non enregistrées"> ●</span>
+                    }</button>
             }
         </nav>
 
-        @switch (onglet)
+        @* Chapitres saisis dans leur onglet : un onglet ouvert reste en place (caché) pour garder les modifications en cours *@
+        <CascadingValue Name="DossierVerrouille" Value="Verrouille">
+        @foreach (var code in visites)
         {
-            case "DOS500":
-                <div class="cartes-entete">
-                    <div class="carte">
-                        <h3>Dossier</h3>
-                        @Info("Type", e.Type == TypeDossier.Of ? "OF (fabrication pour le stock ou des commandes)" : "Commande simple (fabrication pour le client)")
-                        @Info("Ouvert le", Date(e.DateOuverture))
-                        @Info("Créé par", e.Profil)
-                        @Info("Catégorie", Libelle(e.Categorie, e.LibelleCategorie))
-                        @Info("Sous-catégorie", Libelle(e.SousCategorie, e.LibelleSousCategorie))
-                        @Info("Type de production", e.TypeProduction)
-                        @if (e.DossierMere is { } m) { <div class="info"><span class="libelle-info">Dossier mère</span><a href="@UrlsProduction.Dossier(m.Numero, m.Cle)">@($"{m.Numero:00000}/{m.Cle}")</a></div> }
-                        @if (e.DossierPrecedent is { } p) { <div class="info"><span class="libelle-info">Dossier précédent</span><a href="@UrlsProduction.Dossier(p.Numero, p.Cle)">@($"{p.Numero:00000}/{p.Cle}")</a></div> }
-                        @if (e.Devis > 0) { <div class="info"><span class="libelle-info">Devis</span><a href="@UrlsVentes.Devis(e.Devis, e.VersionDevis, e.HypotheseDevis, e.TypeCoutDevis)">@($"{e.Devis} / {e.VersionDevis} / {e.HypotheseDevis}")</a></div> }
-                        @Info("Modèle", e.Modele > 0 ? e.Modele.ToString() : "")
-                    </div>
-                    <div class="carte">
-                        <h3>Client</h3>
-                        <div class="info"><span class="libelle-info">Client</span><a href="@($"ventes/clients/{e.CompteGeneral}/{e.CompteClient}")">@($"{e.CompteGeneral} {e.CompteClient} {e.NomClient}")</a></div>
-                        @if (e.CompteClientFacture > 0 && (e.CompteGeneralFacture != e.CompteGeneral || e.CompteClientFacture != e.CompteClient))
+            if (!AEcran(code, e)) continue;
+            <section class="panneau-chapitre" hidden="@(code != onglet)" @key="code">
+                <CascadingValue Value="Suivi(code)" IsFixed="true">
+                @switch (code)
+                {
+                    case ChapitresDossier.Entete:
+                        <PageEnteteDossier Numero="e.Numero" Cle="@CleAdresse" Integre="true" OnEnregistre="RelireResumeAsync" />
+                        break;
+                    case ChapitresDossier.Elements:
+                        <PageElementsDossier Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Matieres:
+                        <PageMatieres Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.SousTraitances:
+                        <PageSousTraitances Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.TexteTechnique:
+                        <PageTexteTechnique Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.DonneesFabrication:
+                        <PageDonneesFabrication Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.ArticlesAFabriquer:
+                        <PageArticlesAFabriquer Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Bag:
+                        @if (e.Type == TypeDossier.Of)
                         {
-                            <div class="info"><span class="libelle-info">Client facturé</span><a href="@($"ventes/clients/{e.CompteGeneralFacture}/{e.CompteClientFacture}")">@($"{e.CompteGeneralFacture} {e.CompteClientFacture} {e.NomClientFacture}")</a></div>
+                            <p class="compteur"><a href="@UrlsProduction.Chapitre(e.Numero, e.Cle, ChapitresDossier.ArticlesAFabriquer)">← Articles à fabriquer</a></p>
                         }
-                        @Info("Réf. commande client", e.ReferenceCommande)
-                        @Info("Commande reçue le", Date(e.DateEntreeCommande))
-                        @Info("Interlocuteur", e.Interlocuteur)
-                        @Info("Représentant", e.Representant > 0 ? $"{e.Representant} {e.NomRepresentant}".Trim() : "")
-                        @Info("Enseigne", e.Enseigne)
-                    </div>
-                    <div class="carte">
-                        <h3>Fabrication</h3>
-                        @Info("Quantité", e.Quantite.ToString("N0"))
-                        @Info("Tolérance", Tolerance(e))
-                        @Info("Délai", Date(e.DateLivraison))
-                        @Info("Fabricant", e.Fabricant)
-                        @Info("Réf. imprimé", e.ReferenceImprime)
-                        @Info("Machine principale", e.MachinePrincipale)
-                        @Info("Format fini", e.LargeurFini > 0 || e.HauteurFini > 0 ? $"{e.LargeurFini:0.##} × {e.HauteurFini:0.##}" : "")
-                        @Info("Norme", e.Norme)
-                        @Info("Bon à tirer", e.BonATirer ? "Oui" : "")
-                        @Info("BAT machine", e.BatMachine ? "Oui" : "")
-                    </div>
-                    @if (e.Type == TypeDossier.CommandeSimple)
-                    {
-                        <div class="carte">
-                            <h3>Suivi</h3>
-                            @Info("Fabriquée", e.QuantiteFabriquee.ToString("N0"))
-                            @Info("Livrée", e.QuantiteLivree.ToString("N0"))
-                            @Info("Facturée", e.QuantiteFacturee.ToString("N0"))
-                            @Info("Prix", e.Prix != 0 ? $"{e.Prix:N2} {e.Unite}".Trim() : "")
-                            @Info("Soldé le", Date(e.DateSolde))
-                        </div>
-                    }
+                        <PageBag Numero="e.Numero" Cle="@CleAdresse" Article="@ArticleBag" Indice="@IndiceBag" Integre="true" @key="(ArticleBag, IndiceBag)" />
+                        break;
+                    case ChapitresDossier.TexteLibre:
+                        <PageTexteLibre Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Repartition:
+                        <PageRepartition Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Maquettes:
+                        <PageMaquettes Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Outillage:
+                        <PageOutillage Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Arc:
+                        <PageArc Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                    case ChapitresDossier.Reservations:
+                        <PageReservations Numero="e.Numero" Cle="@CleAdresse" Integre="true" />
+                        break;
+                }
+                </CascadingValue>
+            </section>
+        }
+        </CascadingValue>
+
+        @* Chapitres sans saisie (compléments de facturation, BAG de tous les articles d'un OF…) : consultation *@
+        @if (!AEcran(onglet, e))
+        {
+            @if (echecs.TryGetValue(onglet, out var echec))
+            {
+                <div class="carte carte-message">
+                    <p>@echec</p>
+                    <button type="button" @onclick="() => LireChapitreAsync(onglet)">Réessayer</button>
                 </div>
-                break;
-
-            case "DOS591":
-                <section class="carte">
-                    <h3>Articles à fabriquer</h3>
-                    @if (f.Articles.Count == 0)
-                    {
-                        <p class="secondaire">Aucun article à fabriquer dans ce dossier.</p>
-                    }
-                    else
-                    {
-                        <div class="zone-grille">
-                            <table class="grille grille-annexe">
-                                <thead>
-                                    <tr>
-                                        <th>Ligne</th><th>Article</th><th>Désignation</th><th>Réf. imprimé</th><th>Commande servie</th>
-                                        <th class="nombre">Lancée</th><th class="nombre">Fabriquée</th><th class="nombre">En cours</th><th class="nombre">Affectée</th>
-                                        <th>Mise à disposition</th><th>Soldé</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var a in f.Articles)
-                                    {
-                                        <tr class="@(a.Solde ? "dossier-solde" : "")">
-                                            <td>@a.Ligne</td>
-                                            <td>@a.Article@(a.Indice != "" ? $" {a.Indice}" : "")</td>
-                                            <td>@a.Designation</td>
-                                            <td>@a.ReferenceImprime</td>
-                                            <td>
-                                                @if (a.Commande is { } cde) { <a href="@UrlCommande(cde)">@($"{cde.Numero:00000}/{cde.Cle}")</a> }
-                                                else if (a.PourStock) { <span class="secondaire">Stock@(a.Depot > 0 ? $" (dépôt {a.Depot})" : "")</span> }
-                                            </td>
-                                            <td class="nombre">@a.QuantiteLancee.ToString("N0")</td>
-                                            <td class="nombre">@a.QuantiteFabriquee.ToString("#,0.###")</td>
-                                            <td class="nombre">@a.EnCours.ToString("#,0.###")</td>
-                                            <td class="nombre">@a.QuantiteAffectee.ToString("N0")</td>
-                                            <td>@Date(a.DateMiseADisposition)</td>
-                                            <td>@(a.Solde ? "Oui" : "")</td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </section>
-                break;
-
-            default:
-                @if (echecs.TryGetValue(onglet, out var echec))
+            }
+            else if (!contenus.TryGetValue(onglet, out var tableaux))
+            {
+                <p class="compteur"><span class="chargement">Chargement du chapitre…</span></p>
+            }
+            else if (tableaux.Count == 0)
+            {
+                <div class="carte carte-message">
+                    <p>Consultation du chapitre « @(chapitres.FirstOrDefault(c => c.Code == onglet)?.Libelle) » : à venir.</p>
+                </div>
+            }
+            else
+            {
+                @foreach (var t in tableaux)
                 {
-                    <div class="carte carte-message">
-                        <p>@echec</p>
-                        <button type="button" @onclick="() => OuvrirOngletAsync(onglet)">Réessayer</button>
-                    </div>
+                    <section class="carte">
+                        <h3>@t.Titre</h3>
+                        @if (t.Lignes.Count == 0)
+                        {
+                            <p class="secondaire">@t.Vide</p>
+                        }
+                        else if (t.Texte)
+                        {
+                            <pre class="texte-dossier">@string.Join(Environment.NewLine, t.Lignes.Select(l => l[0]))</pre>
+                        }
+                        else
+                        {
+                            <div class="zone-grille">
+                                <table class="grille grille-annexe">
+                                    <thead><tr>@foreach (var c in t.Colonnes) { <th class="@(c.Nombre ? "nombre" : "")">@c.Libelle</th> }</tr></thead>
+                                    <tbody>
+                                        @foreach (var l in t.Lignes)
+                                        {
+                                            <tr>@for (var i = 0; i < l.Count; i++) { <td class="@(t.Colonnes[i].Nombre ? "nombre" : "")">@l[i]</td> }</tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </section>
                 }
-                else if (!contenus.TryGetValue(onglet, out var tableaux))
-                {
-                    <p class="compteur"><span class="chargement">Chargement du chapitre…</span></p>
-                }
-                else if (tableaux.Count == 0)
-                {
-                    <div class="carte carte-message">
-                        <p>Consultation du chapitre « @(f.Chapitres.FirstOrDefault(c => c.Code == onglet)?.Libelle) » : à venir.</p>
-                    </div>
-                }
-                else
-                {
-                    @foreach (var t in tableaux)
-                    {
-                        <section class="carte">
-                            <h3>@t.Titre</h3>
-                            @if (t.Lignes.Count == 0)
-                            {
-                                <p class="secondaire">@t.Vide</p>
-                            }
-                            else if (t.Texte)
-                            {
-                                <pre class="texte-dossier">@string.Join(Environment.NewLine, t.Lignes.Select(l => l[0]))</pre>
-                            }
-                            else
-                            {
-                                <div class="zone-grille">
-                                    <table class="grille grille-annexe">
-                                        <thead><tr>@foreach (var c in t.Colonnes) { <th class="@(c.Nombre ? "nombre" : "")">@c.Libelle</th> }</tr></thead>
-                                        <tbody>
-                                            @foreach (var l in t.Lignes)
-                                            {
-                                                <tr>@for (var i = 0; i < l.Count; i++) { <td class="@(t.Colonnes[i].Nombre ? "nombre" : "")">@l[i]</td> }</tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
-                            }
-                        </section>
-                    }
-                }
-                break;
+            }
         }
     }
 </div>
@@ -305,20 +250,35 @@
 @code {
     [Parameter] public int Numero { get; set; }
     [Parameter] public string? Cle { get; set; }
+    // Onglet ouvert (code du chapitre) et article du BAG d'un OF : dans l'adresse, pour les liens entre chapitres
+    [SupplyParameterFromQuery(Name = "chapitre")] public string? Chapitre { get; set; }
+    [SupplyParameterFromQuery(Name = "article")] public string? Article { get; set; }
+    [SupplyParameterFromQuery(Name = "indice")] public string? Indice { get; set; }
 
     private FicheDossier? fiche;
+    private IReadOnlyList<ChapitreDossier> chapitres = [];
     private bool? copie;                    // fenêtre ouverte : false copie, true renouvellement
     private bool peutCopier;
     private bool peutEditer;
+    private bool menuEditions;
     private IReadOnlyList<DossierResume>? choix;
     private bool chargement = true, erreur;
-    private string onglet = "DOS500";
+    private string onglet = ChapitresDossier.Entete;
+    private (int Numero, string? Cle)? charge;   // dossier affiché : un changement d'onglet ne le relit pas
     private int generation;
-    // Contenu des chapitres déjà lus : un chapitre n'est lu qu'à la première ouverture de son onglet ; un échec n'est pas gardé
-    // (« Réessayer » ou nouveau clic relance la lecture) ; une lecture en cours n'est pas relancée
+    // Onglets déjà ouverts : leur écran reste en place pour garder la saisie en cours
+    private readonly List<string> visites = [];
+    // Modifications non enregistrées de chaque onglet ouvert (signalées par l'écran du chapitre)
+    private readonly Dictionary<string, SuiviChapitre> suivis = [];
+    // Contenu des chapitres consultés déjà lus : un chapitre n'est lu qu'à la première ouverture de son onglet ; un échec n'est
+    // pas gardé (« Réessayer » ou nouveau clic relance la lecture) ; une lecture en cours n'est pas relancée
     private readonly Dictionary<string, IReadOnlyList<TableauChapitre>> contenus = [];
     private readonly Dictionary<string, string> echecs = [];
     private readonly HashSet<string> enCours = [];
+
+    private string CleAdresse => fiche is { } f && f.Entete.Cle != "" ? f.Entete.Cle : UrlsProduction.CleBlanche;
+    private string ArticleBag => string.IsNullOrWhiteSpace(Article) ? UrlsProduction.CleBlanche : Article;
+    private string IndiceBag => string.IsNullOrWhiteSpace(Indice) ? UrlsProduction.CleBlanche : Indice;
 
     // Droits de créer des dossiers (copie, renouvellement) et d'éditer : sans eux, les boutons n'apparaissent pas
     protected override async Task OnInitializedAsync()
@@ -331,8 +291,16 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        // Même dossier, autre onglet (lien entre chapitres, clic sur un onglet) : rien n'est relu
+        if (fiche is not null && charge == (Numero, Cle))
+        {
+            OuvrirOnglet(Chapitre);
+            return;
+        }
         var g = ++generation;
-        (chargement, erreur, choix, onglet, copie) = (true, false, null, "DOS500", null);
+        (chargement, erreur, choix, copie, menuEditions) = (true, false, null, null, false);
+        visites.Clear();
+        suivis.Clear();
         contenus.Clear();
         echecs.Clear();
         enCours.Clear();
@@ -349,7 +317,13 @@
                 cle = dossiers[0].Cle;
             }
             var f = await Consultation.LireAsync(Numero, cle);
-            if (g == generation) fiche = f;
+            if (g != generation) return;
+            fiche = f;
+            charge = (Numero, Cle);
+            await RendreVerrouAsync();
+            if (f is not null && !f.Entete.Solde) await PrendreVerrouAsync(f.Entete, g);
+            chapitres = f is null ? [] : Chapitres(f);
+            if (f is not null) OuvrirOnglet(Chapitre);
         }
         catch (Exception ex)
         {
@@ -360,15 +334,56 @@
         finally { if (g == generation) chargement = false; }
     }
 
-    private async Task OuvrirOngletAsync(string code)
+    // Chapitres de la société (DOS005, sans le plan de livraison pour un OF), l'ARC (fabrications simples, ARC100) et les réservations de stock
+    private static List<ChapitreDossier> Chapitres(FicheDossier f)
     {
-        onglet = code;
-        if (code is "DOS500" or "DOS591" || contenus.ContainsKey(code) || fiche is not { } f || !enCours.Add(code)) return;
+        // Plan de livraison (EXP040) : fabrications simples seulement, pas d'OF (David, 14/11 et 16/11)
+        var liste = f.Chapitres.Where(c => !(f.Entete.Type == TypeDossier.Of && c.Code == "EXP040")).ToList();
+        if (f.Entete.Type == TypeDossier.CommandeSimple && !liste.Any(c => c.Code == ChapitresDossier.Arc))
+            liste.Add(new ChapitreDossier(ChapitresDossier.Arc, "ARC"));
+        // Réservations de stock juste après les éléments (leur papier) ou les matières (revue du 16/11 : l'onglet en fin de liste
+        // passait inaperçu)
+        var apres = liste.FindLastIndex(c => c.Code is ChapitresDossier.Elements or ChapitresDossier.Matieres);
+        liste.Insert(apres >= 0 ? apres + 1 : liste.Count, new ChapitreDossier(ChapitresDossier.Reservations, "Réservations de stock"));
+        return liste;
+    }
+
+    // Écran de saisie du chapitre dans son onglet ; sinon consultation. Le BAG d'un OF se saisit par article (depuis les articles
+    // à fabriquer) : sans article choisi, l'onglet montre les BAG de tous les articles
+    private bool AEcran(string code, EnteteDossier e) => code switch
+    {
+        ChapitresDossier.Entete or ChapitresDossier.Elements or ChapitresDossier.Matieres or ChapitresDossier.SousTraitances
+            or ChapitresDossier.TexteTechnique or ChapitresDossier.DonneesFabrication or ChapitresDossier.ArticlesAFabriquer
+            or ChapitresDossier.TexteLibre or ChapitresDossier.Repartition or ChapitresDossier.Maquettes or ChapitresDossier.Outillage
+            or ChapitresDossier.Arc or ChapitresDossier.Reservations => true,
+        ChapitresDossier.Bag => e.Type == TypeDossier.CommandeSimple || !string.IsNullOrWhiteSpace(Article),
+        _ => false,
+    };
+
+    // Clic sur un onglet : l'adresse suit (lien direct, retour arrière du navigateur) sans relire le dossier
+    private void ChoisirOnglet(string code)
+    {
+        if (fiche is not { } f) return;
+        OuvrirOnglet(code);
+        Navigation.NavigateTo(UrlsProduction.Chapitre(f.Entete.Numero, f.Entete.Cle, code), replace: true);
+    }
+
+    private void OuvrirOnglet(string? code)
+    {
+        if (fiche is not { } f) return;
+        onglet = chapitres.Any(c => c.Code == code) ? code! : ChapitresDossier.Entete;
+        if (!visites.Contains(onglet)) visites.Add(onglet);
+        if (!AEcran(onglet, f.Entete)) _ = LireChapitreAsync(onglet);
+    }
+
+    private async Task LireChapitreAsync(string code)
+    {
+        if (contenus.ContainsKey(code) || fiche is not { } f || !enCours.Add(code)) return;
         echecs.Remove(code);
         var g = generation;
         try
         {
-            var lus = await Consultation.LireChapitreAsync(f.Entete.Numero, f.Entete.Cle == "" ? UrlsProduction.CleBlanche : f.Entete.Cle, code);
+            var lus = await Consultation.LireChapitreAsync(f.Entete.Numero, CleAdresse, code);
             if (g != generation) return;
             // null : le dossier n'est plus accessible (supprimé, changé de type ou de représentant depuis l'ouverture de la fiche)
             if (lus is null) echecs[code] = "Ce dossier n'existe plus ou ne vous est plus accessible.";
@@ -382,22 +397,98 @@
         finally
         {
             if (g == generation) enCours.Remove(code);
+            StateHasChanged();
         }
     }
 
-    private static RenderFragment Info(string libelle, string valeur) => __builder =>
+    private SuiviChapitre Suivi(string code) =>
+        suivis.TryGetValue(code, out var s) ? s : suivis[code] = new SuiviChapitre(code, (_, _) => _ = InvokeAsync(StateHasChanged));
+
+    private bool Modifie(string code) => suivis.TryGetValue(code, out var s) && s.Modifie;
+    private bool AModifications => suivis.Values.Any(s => s.Modifie);
+    private string OngletsModifies => string.Join(", ", chapitres.Where(c => Modifie(c.Code)).Select(c => c.Libelle));
+    private bool enregistrementGlobal;
+
+    // « Enregistrer tout » : chaque onglet modifié est enregistré à son tour (une transaction par chapitre, comme son propre
+    // bouton) ; au premier refus, son onglet est ouvert avec ses erreurs et les suivants ne sont pas enregistrés
+    private async Task EnregistrerToutAsync()
     {
-        if (string.IsNullOrWhiteSpace(valeur)) return;
-        <div class="info"><span class="libelle-info">@libelle</span><span class="valeur-info">@valeur</span></div>
-    };
+        if (enregistrementGlobal || fiche is not { } f) return;
+        enregistrementGlobal = true;
+        var enregistres = 0;
+        try
+        {
+            foreach (var c in chapitres.Where(c => Modifie(c.Code)).ToList())
+            {
+                if (!await suivis[c.Code].EnregistrerAsync())
+                {
+                    ChoisirOnglet(c.Code);
+                    Notifications.Erreur($"« {c.Libelle} » n'a pas été enregistré : corrigez-le puis recommencez"
+                        + (enregistres > 0 ? $" ({enregistres} onglet(s) déjà enregistré(s))." : "."));
+                    return;
+                }
+                enregistres++;
+            }
+            if (enregistres > 1) Notifications.Succes($"{enregistres} onglets enregistrés.");
+        }
+        finally { enregistrementGlobal = false; }
+    }
 
-    private static string Libelle(string code, string libelle) => code == "" ? "" : libelle == "" ? code : $"{code} {libelle}";
+    // Quitter la fiche (autre dossier, liste, autre écran) avec une saisie non enregistrée : confirmation ; un changement
+    // d'onglet du même dossier garde la saisie en place
+    private async Task AvantNavigationAsync(LocationChangingContext contexte)
+    {
+        if (!AModifications || fiche is not { } f) return;
+        var cible = Navigation.ToBaseRelativePath(Navigation.ToAbsoluteUri(contexte.TargetLocation).ToString());
+        var dossier = UrlsProduction.Dossier(f.Entete.Numero, f.Entete.Cle);
+        if (cible == dossier || cible.StartsWith(dossier + "?", StringComparison.Ordinal)) return;
+        var onglets = string.Join(", ", chapitres.Where(c => Modifie(c.Code)).Select(c => c.Libelle));
+        if (!await Dialogues.ConfirmerAsync($"Des modifications ne sont pas enregistrées ({onglets}) : les abandonner ?", "Quitter le dossier", "Abandonner"))
+            contexte.PreventNavigation();
+    }
 
-    private static string Tolerance(EnteteDossier e) =>
-        e.QuantiteTolerance > 0 ? e.QuantiteTolerance.ToString("N0") + (e.PourcentageTolerance > 0 ? $" ({e.PourcentageTolerance:0.##} %)" : "")
-        : e.PourcentageTolerance > 0 ? $"{e.PourcentageTolerance:0.##} %" : "";
+    // ---------- Verrou PRTLCK du dossier (DOS510 SPMAJE / SPRABE, revue du 16/11) ----------
+    private VerrouPris? verrou;
+    private bool Verrouille => verrou is { Detenu: false };
 
-    private static string UrlCommande(CommandeOrigine c) => UrlsVentes.Commande(c.Numero, c.Cle);
+    private async Task PrendreVerrouAsync(EnteteDossier e, int g)
+    {
+        try
+        {
+            var v = await Verrous.PrendreAsync(e.Numero, e.Cle == "" ? UrlsProduction.CleBlanche : e.Cle);
+            if (g == generation) verrou = v;
+            else await Verrous.RendreAsync(v);      // autre dossier ouvert entre-temps
+        }
+        catch (Exception ex) { Notifications.Erreur($"Verrou du dossier non posé : {ex.Message}"); }
+    }
 
-    private static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
+    private async Task RendreVerrouAsync()
+    {
+        if (verrou is not { } v) return;
+        verrou = null;
+        if (!v.Detenu) return;
+        try { await Verrous.RendreAsync(v); }
+        catch (Exception ex) { Notifications.Erreur($"Verrou du dossier non levé : {ex.Message}"); }
+    }
+
+    // Fiche quittée (autre écran, onglet du navigateur fermé, fin du circuit) : verrou rendu
+    public async ValueTask DisposeAsync()
+    {
+        if (verrou is not { } v) return;
+        verrou = null;
+        if (!v.Detenu) return;
+        try { await Verrous.RendreAsync(v); }
+        catch { /* base indisponible : le verrou sera repris à la prochaine ouverture par le même profil */ }
+    }
+
+    // En-tête enregistré dans son onglet : le résumé en haut de la fiche est relu
+    private async Task RelireResumeAsync()
+    {
+        if (fiche is not { } f) return;
+        try
+        {
+            if (await Consultation.LireAsync(f.Entete.Numero, CleAdresse) is { } relue) fiche = relue;
+        }
+        catch (Exception ex) { Notifications.Erreur($"Relecture du dossier impossible : {ex.Message}"); }
+    }
 }

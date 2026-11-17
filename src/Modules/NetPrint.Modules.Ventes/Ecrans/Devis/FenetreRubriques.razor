@@ -3,6 +3,9 @@
    permises (AA000O, cases cochées = rubriques choisies), contrôle du choix (1649, 1711, 2501 / 2502, inter-rubriques
    557 / 911), puis questionnaire des rubriques ajoutées (réponses par défaut, bornes, obligatoire, valeurs possibles,
    code matière). La fenêtre ne connaît pas la session : la page fournit les contrôles et applique le choix.
+   Revue du 17/11 : le questionnaire reprend aussi les rubriques déjà choisies (toutes les réponses de l'élément sur un
+   même écran, avec les valeurs possibles et les recherches de matières) ; bouton « Réponses… » de la page = ouverture
+   directe sur le questionnaire.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Moteur
 @using NetPrint.Modules.Ventes.Moteur.Modele
@@ -41,12 +44,20 @@
             }
             else
             {
-                <p class="aide">Questionnaire des rubriques ajoutées (réponses par défaut proposées).</p>
-                @foreach (var a in ajoutees)
+                var liste = Questionnaire().ToList();
+                @if (liste.Count == 0)
+                {
+                    <p class="aide">Aucune question pour les rubriques choisies.</p>
+                }
+                else
+                {
+                    <p class="aide">Réponses des rubriques de l'élément ; réponses par défaut proposées pour les rubriques ajoutées.</p>
+                }
+                @foreach (var a in liste)
                 {
                     var rub = a.Rubrique;
-                    <fieldset class="questionnaire-rubrique">
-                        <legend>@rub.Id @((rub.Nom ?? "").Trim())</legend>
+                    <fieldset class="questionnaire-rubrique @(a.Existante is null ? "ajoutee" : "")">
+                        <legend>@rub.Id @((rub.Nom ?? "").Trim()) <span class="aide">@(a.Existante is null ? "· ajoutée" : $"· étape {a.Existante.etape?.Etape}")</span></legend>
                         @{ var questions = RubriquesDevis.Questions(rub); }
                         @for (var n = 0; n < 5; n++)
                         {
@@ -54,7 +65,9 @@
                             var q = questions[i];
                             if (q is null || string.IsNullOrWhiteSpace(q.Libelle)) continue;
                             var erreurQuestion = ControlerReponse(rub, i, a.Reponses[i]);
-                            <label class="@ClasseQuestion(erreurQuestion)" title="@BulleQuestion(q)">
+                            var origineReponse = a.Existante is not null && ReponseOrigine is not null ? ReponseOrigine(a.Existante, i) : a.Reponses[i];
+                            <label class="@ClasseQuestion(erreurQuestion, a.Reponses[i] != origineReponse)"
+                                   title="@(BulleQuestion(q) + (a.Reponses[i] != origineReponse ? $" · réponse d'origine : {origineReponse:0.##}" : ""))">
                                 <span>@q.Libelle.Trim() @(q.reponseObligatoire ? "*" : "")</span>
                                 @if (q.ValeursPossibles.Count > 0 && string.IsNullOrWhiteSpace(q.codeRecherche))
                                 {
@@ -108,7 +121,11 @@
             }
             <span class="espace"></span>
             <button @onclick="FermerAsync">Annuler</button>
-            <button class="bouton-principal" @onclick="SuivantAsync">@(BesoinQuestionnaire && !questionnaire ? "Suivant →" : "Valider")</button>
+            @if (!questionnaire && !BesoinQuestionnaire && AvecQuestions(Selectionnees()))
+            {
+                <button @onclick="() => SuivantAsync(true)" title="Revoir et modifier les réponses des rubriques choisies">Réponses →</button>
+            }
+            <button class="bouton-principal" @onclick="() => SuivantAsync(false)">@(BesoinQuestionnaire && !questionnaire ? "Suivant →" : "Valider")</button>
         </div>
     </div>
 </div>
@@ -125,12 +142,26 @@
     [Parameter] public EventCallback OnFermer { get; set; }
     // Matières actives d'un code de recherche (réponses « (F4) ») ; null = saisie du code seulement
     [Parameter] public Func<string?, IReadOnlyList<(int Code, string Nom)>>? MatieresDeRecherche { get; set; }
+    // Revue du 17/11 : rubriques déjà choisies de l'élément (réponses modifiables dans le questionnaire)
+    [Parameter] public IReadOnlyList<RubriqueChoisie> Choisies { get; set; } = [];
+    // Réponse d'origine d'une rubrique choisie (à l'ouverture du devis), pour signaler les réponses modifiées
+    [Parameter] public Func<RubriqueChoisie, int, decimal>? ReponseOrigine { get; set; }
+    // Application des réponses modifiées des rubriques déjà choisies : null si appliqué, sinon le message
+    [Parameter] public Func<IReadOnlyList<ReponsesRubrique>, string?>? OnValiderReponses { get; set; }
+    // Ouverture directe sur le questionnaire (bouton « Réponses… » de la page)
+    [Parameter] public bool SurReponses { get; set; }
 
-    private sealed class Ajout(Rubrique rubrique)
+    private sealed class Ajout
     {
-        public Rubrique Rubrique { get; } = rubrique;
-        public decimal[] Reponses { get; } = RubriquesDevis.ReponsesParDefaut(rubrique);
+        public Ajout(Rubrique rubrique) => (Rubrique, Reponses) = (rubrique, RubriquesDevis.ReponsesParDefaut(rubrique));
+        public Ajout(RubriqueChoisie existante) => (Rubrique, Reponses, Existante) = (existante.rubrique, (decimal[])existante.Reponses.Clone(), existante);
+        public Rubrique Rubrique { get; }
+        public decimal[] Reponses { get; }
+        public RubriqueChoisie? Existante { get; }
+        public bool Modifiee => Existante is not null && !Reponses.SequenceEqual(Existante.Reponses);
     }
+
+    private List<Ajout> existantes = [];
 
     private ElementReference fenetre;
     private readonly HashSet<int> selection = [];
@@ -143,7 +174,18 @@
     {
         origine = Cases.Where(c => c.Choisie).Select(c => c.Code).ToHashSet();
         selection.UnionWith(origine);
+        existantes = Choisies.Where(x => x.rubrique is not null).Select(x => new Ajout(x)).ToList();
+        questionnaire = SurReponses;
     }
+
+    // Questionnaire : rubriques choisies gardées (réponses actuelles) puis rubriques ajoutées, celles qui ont des questions
+    private IEnumerable<Ajout> Questionnaire() =>
+        existantes.Where(a => selection.Contains(a.Rubrique.Id)).Concat(ajoutees).Where(a => AvecQuestions([a]));
+
+    private IEnumerable<Ajout> Selectionnees() => existantes.Where(a => selection.Contains(a.Rubrique.Id)).Concat(Ajoutees());
+
+    private static bool AvecQuestions(IEnumerable<Ajout> liste) =>
+        liste.Any(a => RubriquesDevis.Questions(a.Rubrique).Any(q => !string.IsNullOrWhiteSpace(q?.Libelle)));
 
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
     {
@@ -162,7 +204,7 @@
         return liste;
     }
 
-    private bool BesoinQuestionnaire => Ajoutees().Any(a => RubriquesDevis.Questions(a.Rubrique).Any(q => !string.IsNullOrWhiteSpace(q?.Libelle)));
+    private bool BesoinQuestionnaire => AvecQuestions(Ajoutees());
 
     private void Cocher(int code, object? valeur)
     {
@@ -170,20 +212,21 @@
         erreur = null;
     }
 
-    private async Task SuivantAsync()
+    private async Task SuivantAsync(bool versReponses)
     {
         if (!questionnaire)
         {
             erreur = ControlerChoix(selection.ToList());
             if (erreur is not null) return;
             ajoutees = Ajoutees();
-            if (BesoinQuestionnaire)
+            if (BesoinQuestionnaire || versReponses)
             {
                 questionnaire = true;
                 return;
             }
         }
-        foreach (var a in ajoutees)
+        var gardees = existantes.Where(a => selection.Contains(a.Rubrique.Id)).ToList();
+        foreach (var a in gardees.Concat(ajoutees))
             for (var i = 0; i < 5; i++)
                 if (ControlerReponse(a.Rubrique, i, a.Reponses[i]) is { } e)
                 {
@@ -191,7 +234,14 @@
                     return;
                 }
         erreur = OnValider(selection.ToList(), ajoutees.Select(a => new RubriqueAjoutee(a.Rubrique.Id, (decimal[])a.Reponses.Clone())).ToList());
-        if (erreur is null) await FermerAsync();
+        if (erreur is not null) return;
+        var modifiees = gardees.Where(a => a.Modifiee).Select(a => new ReponsesRubrique(a.Existante!, (decimal[])a.Reponses.Clone())).ToList();
+        if (modifiees.Count > 0 && OnValiderReponses is not null)
+        {
+            erreur = OnValiderReponses(modifiees);
+            if (erreur is not null) return;
+        }
+        await FermerAsync();
     }
 
     private void RetourRubriques()
@@ -216,7 +266,8 @@
         erreur = dernierRefus = refus;
     }
 
-    private static string ClasseQuestion(string? erreurQuestion) => erreurQuestion is null ? "champ-saisie" : "champ-saisie en-erreur";
+    private static string ClasseQuestion(string? erreurQuestion, bool modifiee) =>
+        "champ-saisie" + (erreurQuestion is null ? "" : " en-erreur") + (modifiee ? " modifie" : "");
 
     private string ClasseCase(CaseRubrique c) =>
         string.Join(" ", new[] { "case-rubrique", c.HorsTableau ? "hors-tableau" : "", selection.Contains(c.Code) != origine.Contains(c.Code) ? "modifie" : "" }

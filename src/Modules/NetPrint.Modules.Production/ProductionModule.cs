@@ -78,7 +78,11 @@ public static class ProductionModule
         services.AddScoped<IConsultationDossiers, ConsultationDossiersService>();   // DOS500S, DOS510, HistoriqueDossiers (lot P1)
         services.AddScoped<IDossiersFabrication, DossiersFabricationService>();     // OF d'une commande (liens croisés)
         services.AddScoped<IRechercheModule, RechercheProduction>();                 // recherche unique : n° de dossier
-        services.AddScoped<Ecrans.Dossiers.EtatListeDossiers>();                     // critères et liste conservés pendant la session
+        services.AddScoped<VerrouPrtlckDossierDb2>();
+        services.AddSingleton<DossiersOuverts>();                                   // fiches qui détiennent un verrou PRTLCK
+        services.AddScoped<IVerrouDossier, VerrouDossierService>();                 // verrou du dossier (DOS510 SPMAJE, revue du 16/11)
+        services.AddScoped<Ecrans.Dossiers.EtatListeDossiers>();
+        services.AddSingleton<Ecrans.Dossiers.MemoireListesDossiers>();             // dernière liste de chaque utilisateur                     // critères et liste conservés pendant la session
         services.AddScoped<DemandesOfDb2>();
         services.AddScoped<ReferencesProductionDb2>();
         services.AddScoped<IInitialisationProduction, InitialisationProductionService>();   // demandes d'OF (NEG515, NEG510 F10)

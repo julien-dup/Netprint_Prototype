@@ -7,6 +7,8 @@
 @inject IConsultationDossiers Consultation
 @inject ICreationDepuisDevis CreationDevis
 @inject Ecrans.Dossiers.EtatListeDossiers Etat
+@inject Ecrans.Dossiers.MemoireListesDossiers Memoire
+@inject NetPrint.Socle.Session.IUtilisateurCourant Utilisateur
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
@@ -170,7 +172,8 @@
     [SupplyParameterFromQuery(Name = "cli")] public int? ClientAuxiliaire { get; set; }
 
     private CriteresDossiers C => Etat.Criteres;
-    private bool chargement, plusDeCriteres;
+    private bool chargement;
+    private bool plusDeCriteres { get => Etat.PlusDeCriteres; set => Etat.PlusDeCriteres = value; }
     private int? impose, numeroCherche;
     // Dernier client demandé par l'adresse : Blazor garde la page quand seule la chaîne de requête change (autre client)
     private (int?, int?) clientDemande;
@@ -195,6 +198,8 @@
     {
         try
         {
+            // Dernière liste de l'utilisateur, même si la session de l'écran a été recréée (revue du 16/11)
+            if (await Utilisateur.LireAsync() is { EstConnecte: true } u) Memoire.Associer(MemoireListesDossiers.Cle(u.Societe, u.Profil), Etat);
             impose = await Consultation.RepresentantImposeAsync();
             if (impose is { } rep) C.Representant = rep;
         }

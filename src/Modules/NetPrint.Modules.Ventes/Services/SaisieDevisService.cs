@@ -1154,6 +1154,19 @@ internal sealed class SessionSaisieDevis
         return null;
     }
 
+    // Revue du 17/11 : réponses de plusieurs rubriques saisies dans la fenêtre des rubriques : toutes contrôlées, un seul calcul
+    public string? SaisirReponses(IReadOnlyList<ReponsesRubrique> reponses)
+    {
+        foreach (var r in reponses)
+            for (var i = 0; i < 5; i++)
+                if (r.Rubrique.rubrique is not null && ControlerReponse(r.Rubrique.rubrique, i, r.Reponses[i]) is { } erreur)
+                    return $"Rubrique {r.Rubrique.rubrique.Id} : {erreur}";
+        foreach (var r in reponses)
+            Array.Copy(r.Reponses, r.Rubrique.Reponses, 5);
+        Recalculer();
+        return null;
+    }
+
     public void ChangerTaux(bool actuels)
     {
         TauxActuels = actuels;

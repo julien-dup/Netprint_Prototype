@@ -1,0 +1,43 @@
+@* Format saisi sur une ligne, comme les utilisateurs le lisent : largeur × hauteur (× 3e côté éventuel), en mm.
+   Revue d'ergonomie du 16/11 (David) : deux ou trois zones séparées sans « × » se lisent mal. Composant commun aux écrans
+   des devis et des dossiers de fabrication. T : int? ou decimal? (zones vides permises). *@
+@using System.Globalization
+@typeparam T
+
+<span class="saisie-format" title="@Titre">
+    <input type="number" step="@Pas" aria-label="@($"{Libelle} : largeur")" value="@Texte(Largeur)" @onchange="e => ChangerAsync(e, LargeurChanged)" />
+    <span class="fois" aria-hidden="true">×</span>
+    <input type="number" step="@Pas" aria-label="@($"{Libelle} : hauteur")" placeholder="@PlaceholderHauteur" value="@Texte(Hauteur)"
+           @onchange="e => ChangerAsync(e, HauteurChanged)" />
+    @if (AvecCote3)
+    {
+        <span class="fois" aria-hidden="true">×</span>
+        <input type="number" step="@Pas" aria-label="@($"{Libelle} : 3e côté")" value="@Texte(Cote3)" @onchange="e => ChangerAsync(e, Cote3Changed)" />
+    }
+</span>
+
+@code {
+    [Parameter] public T? Largeur { get; set; }
+    [Parameter] public EventCallback<T?> LargeurChanged { get; set; }
+    [Parameter] public T? Hauteur { get; set; }
+    [Parameter] public EventCallback<T?> HauteurChanged { get; set; }
+    [Parameter] public T? Cote3 { get; set; }
+    [Parameter] public EventCallback<T?> Cote3Changed { get; set; }
+    // 3e côté (étuis) : zone montrée seulement si le format en a un
+    [Parameter] public bool AvecCote3 { get; set; }
+    // Nom du format pour les lecteurs d'écran (« Format fini : largeur »…)
+    [Parameter] public string Libelle { get; set; } = "Format";
+    [Parameter] public string? Titre { get; set; }
+    [Parameter] public string Pas { get; set; } = "any";
+    [Parameter] public string? PlaceholderHauteur { get; set; }
+
+    // Zones numériques : valeur échangée avec le navigateur en culture invariante, comme @bind
+    private static string? Texte(T? v) => v is null ? null : BindConverter.FormatValue(v, CultureInfo.InvariantCulture)?.ToString();
+
+    private static async Task ChangerAsync(ChangeEventArgs e, EventCallback<T?> rappel)
+    {
+        var texte = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(texte)) { await rappel.InvokeAsync(default); return; }
+        if (BindConverter.TryConvertTo<T>(texte, CultureInfo.InvariantCulture, out var v)) await rappel.InvokeAsync(v);
+    }
+}

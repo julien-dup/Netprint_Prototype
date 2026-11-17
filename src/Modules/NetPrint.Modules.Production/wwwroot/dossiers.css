@@ -31,7 +31,8 @@
 
 /* ---------- Saisie de l'en-tête (lot P2a), comme l'en-tête des commandes ---------- */
 .saisie-dossier { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-.formulaire-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; align-items: start; border: 0; padding: 0; margin: 0; min-width: 0; }
+/* Revue du 16/11 : cadres d'une même rangée à la même hauteur */
+.formulaire-entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; align-items: stretch; border: 0; padding: 0; margin: 0; min-width: 0; }
 .formulaire-entete .carte { gap: 10px; background: var(--surface); min-width: 0; }
 .formulaire-entete .ligne-champs { flex-wrap: wrap; row-gap: 10px; align-items: flex-end; }
 .formulaire-entete .ligne-champs:has(> .champ + .champ) { column-gap: 16px; }
@@ -139,3 +140,72 @@ a.pastille-bag { text-decoration: none; }
 /* ARC d'un dossier (ARC100, lot P8a) */
 .arc-dossier .confirmation-prix, .arc-dossier .envoi-arc { margin: 0.75rem 0; }
 .arc-dossier .arc-genere button { margin-left: 0.5rem; }
+
+/* ---------- Revue d'ergonomie du 16/11 : chaque chapitre se saisit dans son onglet ---------- */
+.fiche-dossier .onglets-chapitres { flex: none; }
+.panneau-chapitre { display: flex; flex-direction: column; gap: 10px; }
+.panneau-chapitre[hidden] { display: none; }
+.contenu-chapitre { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* Barre d'actions du chapitre : reste visible quand la saisie défile */
+fieldset.barre-outils.barre-chapitre {
+  position: sticky; top: 0; z-index: 6; padding: 8px 10px; border: 1px solid var(--bord); border-radius: var(--rayon);
+  background: var(--surface); box-shadow: var(--ombre);
+}
+.barre-chapitre > .separateur-vertical:first-child { display: none; }
+.barre-chapitre:not(:has(button, a, input, select)) { display: none; }
+
+/* Éléments du dossier, présentés comme ceux du devis : choix de l'élément, puis cadres */
+.selecteur-elements button.en-erreur { box-shadow: inset 0 -3px 0 var(--danger); }
+.barre-element { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.barre-element label { display: inline-flex; align-items: center; gap: 6px; color: var(--texte-2); }
+.barre-element input { width: 26ch; }
+.elements-dossier .grille-saisie { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.elements-dossier .champ-saisie > .ligne-champs { flex: none; gap: 4px; }
+.elements-dossier .champ-saisie .ligne-champs input { width: 90px; }
+.elements-dossier .champ-saisie input.court { width: 52px; }
+.elements-dossier .champ-saisie.en-erreur input { border-color: var(--danger); background: var(--danger-clair); }
+.elements-dossier .champ-saisie.large-saisie input { width: 100%; flex: 1; }
+.elements-dossier .message-erreur { text-align: right; }
+.elements-dossier .resultats-element .poids-element table { font-size: 12px; }
+.elements-dossier fieldset.saisie-element { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.elements-dossier .resultats-element > button, .elements-dossier fieldset > button { align-self: flex-end; }
+.elements-dossier .champ-saisie { flex-wrap: wrap; }
+.elements-dossier .champ-saisie > .message-erreur { flex-basis: 100%; }
+.onglets button .repere-modification { color: var(--orange); font-weight: 700; }
+.rappel-entete { display: flex; flex-direction: column; gap: 6px; }
+.rappel-entete .titre-panneau { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Largeurs des zones numériques des chapitres (num2 / num4 / num8 sans largeur globale) */
+.panneau-chapitre input.num2 { width: 52px; }
+.panneau-chapitre input.num4 { width: 72px; }
+.panneau-chapitre input.num8 { width: 104px; }
+.grille-articles input.code { width: 52px; }
+/* Clé d'un dossier (1 caractère) à côté de son n° (revue du 16/11) */
+input.code-cle { width: 40px; flex: none; text-align: center; text-transform: uppercase; }
+
+/* ---------- Saisies en grille des chapitres (revue du 16/11 : « illisibles, très dures à utiliser ») ----------
+   Grille posée sur un fond blanc (plus de rayures bleu / blanc du fond de page), largeur au contenu (actions à côté des
+   zones), zones sans cadre comme un tableur : le cadre apparaît au survol de la ligne et à la saisie. */
+.contenu-chapitre > h2:not(.garder) { display: none; }
+:is(.contenu-chapitre, .contenu-detail) table.grille {
+  width: auto; max-width: 100%; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); overflow: hidden;
+}
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr { cursor: default; background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr:nth-child(even) { background: #f6f8fb; }
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr:hover { background: #eef3fd; }
+:is(.contenu-chapitre, .contenu-detail) .grille td { height: 34px; padding: 1px 4px; vertical-align: middle; max-width: none; overflow: visible; }
+:is(.contenu-chapitre, .contenu-detail) .grille td :is(input:not([type=checkbox]), select) {
+  min-height: 28px; padding: 2px 6px; border-color: transparent; background: transparent; box-shadow: none;
+}
+:is(.contenu-chapitre, .contenu-detail) .grille tbody tr:hover td :is(input:not([type=checkbox]), select) { border-color: var(--bord); background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) .grille td :is(input, select):focus { border-color: var(--accent); background: var(--surface); }
+:is(.contenu-chapitre, .contenu-detail) .grille td :is(input, select):disabled { color: var(--texte); }
+:is(.contenu-chapitre, .contenu-detail) .grille .en-erreur :is(input, select) { border-color: var(--danger); background: var(--danger-clair); }
+:is(.contenu-chapitre, .contenu-detail) .grille .actions-ligne { white-space: nowrap; }
+:is(.contenu-chapitre, .contenu-detail) .grille .actions-ligne .bouton-icone { opacity: .45; }
+:is(.contenu-chapitre, .contenu-detail) .grille tr:hover .actions-ligne .bouton-icone, .grille .actions-ligne .bouton-icone:focus-visible { opacity: 1; }
+.grille-articles td { vertical-align: middle; }
+.grille-articles td:nth-child(3) { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Cadre autour de la grille et boutons de recherche de chaque ligne : discrets */
+:is(.contenu-chapitre, .contenu-detail) fieldset.sans-cadre { border: 0; padding: 0; margin: 0; min-width: 0; }
+:is(.contenu-chapitre, .contenu-detail) .grille td .bouton-liste { opacity: .35; box-shadow: none; }
+:is(.contenu-chapitre, .contenu-detail) .grille tr:hover td .bouton-liste, .grille td .bouton-liste:focus-visible { opacity: 1; }

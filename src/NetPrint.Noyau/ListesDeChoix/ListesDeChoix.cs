@@ -20,7 +20,7 @@ public enum ListeChoix
     Client, Prospect, Profil, Categorie, SousCategorie, Fabricant, Representant, Norme, Dossier,
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
-    CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe, OutilDorure, OutilGaufrage,
+    CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe, OutilDorure, OutilGaufrage, Devis, Contact,
 }
 
 public interface IListesDeChoix
@@ -205,6 +205,28 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             false, b => new($"SELECT ROPE, HLIB, HPRFIX, HPRPRO, HQTEPR FROM {b}.AZ00F WHERE RSOC = ? AND HTAG <> '*'"),
             ["HLIB"], "ROPE", "ROPE", ZoneParent: "RFOURN", ParentNumerique: true),
         // Articles (FEN_RecArticle) : code, désignation ou référence imprimée ; remplacés ou clôturés (AREMPL C / O) en rouge
+        // En-tête d'un dossier de fabrication (revue du 16/11) : devis du client du dossier (parent « compte client »), les plus
+        // récents d'abord ; codes : devis, version, hypothèse
+        [ListeChoix.Devis] = new("Choix d'un devis",
+            [new("Devis", true), new("Version", true), new("Hyp.", true), new("Désignation"), new("Quantité", true), new("Date"), new("Dossier")],
+            false, b => new($"""
+                SELECT DISTINCT a.RDEV, a.RVERS, a.RHYPO, a.DEDES1, a.DEQTED,
+                       DIGITS(a.DEDATJ) || '/' || DIGITS(a.DEDATM) || '/' || DIGITS(a.DEDATA),
+                       COALESCE((SELECT MAX(DIGITS(d.RDOSS) || '/' || d.CCDCLE) FROM {b}.AB001 d
+                                 WHERE d.RSOC = a.RSOC AND d.CCDEV = a.RDEV AND d.CCVERS = a.RVERS AND d.CCHYP = a.RHYPO), '')
+                FROM {b}.D5000F a
+                WHERE a.RSOC = ? AND a.DETAG <> '*'
+                """),
+            ["a.DEDES1", "a.DEDES2"], "a.RDEV", "a.RDEV DESC, a.RVERS, a.RHYPO", NbCodes: 3),
+        // Interlocuteur d'un dossier (revue du 16/11) : contacts du client (PRT051F, parent « compte client »), comme le devis
+        [ListeChoix.Contact] = new("Choix d'un interlocuteur",
+            [new("Interlocuteur"), new("Téléphone"), new("E-mail")],
+            false, b => new($"""
+                SELECT TRIM(TRIM(a.CNCIV) || ' ' || TRIM(a.CNNOM)), a.CNTELP, a.CNEMAI
+                FROM {b}.PRT051F a
+                WHERE a.RSOC = ? AND COALESCE(a.CNTAG, ' ') <> '*'
+                """),
+            ["a.CNNOM", "a.CNEMAI"], null, "a.CNLIG"),
         [ListeChoix.Article] = new("Choix d'un article",
             [new("Article"), new("Indice"), new("Désignation"), new("Réf. imprimée"), new("Client")],
             true, b => new($"""
@@ -263,9 +285,14 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             cmd.Parameters.Valeur(d.ParentNumerique ? int.Parse(parent) : parent.Trim().ToUpperInvariant());
         }
         // Articles d'un client : compte général et compte client (« 411100 376 ») ; sans client, tous les articles
-        if ((liste == ListeChoix.Article || EstAdresse(liste)) && Client(parent) is var (compteGeneral, compteClient))
+        if ((liste is ListeChoix.Article or ListeChoix.Devis or ListeChoix.Contact || EstAdresse(liste)) && Client(parent) is var (compteGeneral, compteClient))
         {
-            sql.Append(liste == ListeChoix.Article ? " AND a.AGEN = ? AND a.ACLI = ?" : " AND RGEN = ? AND RCLI = ?");
+            sql.Append(liste switch
+            {
+                ListeChoix.Article => " AND a.AGEN = ? AND a.ACLI = ?",
+                ListeChoix.Devis or ListeChoix.Contact => " AND a.RGEN = ? AND a.RCLI = ?",
+                _ => " AND RGEN = ? AND RCLI = ?",
+            });
             cmd.Parameters.Valeur(compteGeneral);
             cmd.Parameters.Valeur(compteClient);
         }
