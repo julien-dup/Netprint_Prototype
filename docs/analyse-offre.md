@@ -277,9 +277,47 @@ seule façon d'éviter le geste du dépôt ; à reprendre si le dépôt gêne le
 |---|---|---|
 | 1 | **Essais sur la VM de recette** | créer, modifier, déposer, aperçu PDF (LibreOffice). Seule la lecture y est validée ; l'écriture du .docx n'y a jamais tourné |
 | 2 | **Commit et demande de fusion** | rien n'est commité depuis `0fa5de6` : O3 entier, le menu contextuel qui reste dans l'écran, le badge « Offre » (OFFRE + OFR200) |
-| 3 | **Lot O4 : envoi** | unitaire depuis l'offre et groupé par tiers (contacts PRT051F `CNOFFRE` / `CNOFFRED`, pièce jointe société AA000Y.PGPDFO, journal ENV100 « OFR »), reprise d'ApercuNew et d'Envoioffres |
+| 3 | **Lot O4 : envoi** (écrit le 17/11, § 13) | unitaire depuis l'offre et groupé par tiers (contacts PRT051F `CNOFFRE` / `CNOFFRED`, pièce jointe société AA000Y.PGPDFO, journal ENV100 « OFR »), reprise d'ApercuNew et d'Envoioffres |
 | 4 | **Lot O5 : paramétrage** | modèles par chapitre / langue / présentation avec aperçu (FEN_Canevas), textes types communs et personnels (OFR220, déjà alimentée par la conversion O0) ; c'est là que « recharger un chapitre » et « refaire toute l'offre » trouveront leur place |
 | 5 | **Bascule d'une société** | lancer `NetPrint.ConversionOffres` sur les autres sociétés, décider quand Offre.exe est retiré, et prévoir le cas d'une bibliothèque sans OFR200 (la liste des devis en dépend maintenant) |
 | 6 | **Suppression d'une offre** | absente d'Offre.exe, pas faite ; à décider |
 | 7 | **Points en suspens** | `<$ELUS>` laissé à « Le Mille » pour une unité « le tout » ; présentation verticale des prix jamais essayée (les 18 modèles de la société 8 sont en horizontal) ; marges et retrait d'Offre.ini non repris |
 | 8 | **Hors offre** | le test `ComptabilisationSageBaseTests.Fichier_des_factures_de_la_societe_55` échoue (lecture réelle NP11F) ; `AttenduStockTests` : 2 écarts de 100 sur les références 032215 et 032239 |
+
+## 13. Lot O4 : envoi des offres par e-mail (17/11, à compiler et essayer)
+
+Décisions de Julien (17/11) : envoi **unitaire et groupé** dans la même livraison ; même mécanique que les factures et
+les BL (brouillon Outlook ou envoi direct par le serveur de la société, journal ENV100) ; **devis passés en commande
+exclus** de l'envoi groupé. **Le message ne porte que les offres** : pas de pièce jointe de société (Julien, 17/11 —
+Offre.exe joignait AA000Y.PGPDFO, un fichier du poste, invisible depuis le serveur).
+
+- Menu de la liste des devis : « ✉ Envoyer l'offre… » (grisé sans offre) ouvre la fenêtre d'envoi ;
+  « ✉ Envoyer les offres du tiers… » ouvre la page d'envoi groupé sur le client ou le prospect du devis.
+- Page `/ventes/offres/envoi` (`PageEnvoiOffres.razor`) : client ou prospect, période de **date de devis**, liste des
+  offres cochables (devis, date, langue, désignation, aperçu), puis la même fenêtre d'envoi.
+- `IEnvoiOffres` (Contrats) : `OptionsAsync`, `PreparerMessageAsync`, `EnvoyerAsync`, `PdfEnvoyeAsync`,
+  `RechercherAsync`, `TiersDuDevisAsync` ; `EnvoiOffresService`, `EnvoiOffresDb2`,
+  `FenetreEnvoiOffre.razor`. Route `GET …/offre/envois/{id}/pdf` (PDF tel qu'il est parti).
+- **Destinataires** : contacts du tiers habilités aux offres (PRT051F.CNOFFRE), cochés d'office s'ils sont
+  destinataires par défaut (CNOFFRED) ; sans contact par défaut, tous sont proposés. Le premier choisi est le
+  destinataire, les autres passent en copie.
+- **PDF** : produit à la demande par l'aperçu du lot O1 (fond de page, langue du client), un par offre.
+- **Objet** : « Offre de prix 15452/0 » pour une offre ; « <nom réduit société> - Offres de prix <tiers> » pour un
+  groupe, comme Envoioffres.
+- **Journal ENV100** : type « OFR », RDOSS = n° de devis, ENDCLE = version, une ligne par offre avec son PDF, toutes
+  sous le même identifiant de message. Le journal ne fait jamais échouer un envoi déjà parti.
+- 50 offres au plus par message.
+
+Écarts voulus par rapport à Envoioffres :
+
+| Sujet | Envoioffres | Prototype |
+|---|---|---|
+| Devis passés en commande | filtre `detag = ' '` resté en commentaire | exclus de la recherche |
+| Destinataire | vide si la 1re adresse n'est pas cochée (anomalie 1) | le premier choisi, les autres en copie |
+| Contacts supprimés | pas filtrés au comptage (anomalie 2) | `CNTAG <> '*'` partout (lecture du Noyau) |
+| PDF | tous régénérés à l'ouverture, en bloquant (anomalie 6) | produits seulement pour les offres cochées, à l'envoi |
+| Pièce jointe société | lue mais pas jointe (anomalie 5) | abandonnée : seules les offres partent |
+| Doublons client | possibles (groupement par date de devis, anomalie 4) | `SELECT DISTINCT` par devis et version |
+
+Non fait : l'historique des envois n'est pas montré dans la liste des devis (il l'est dans la fenêtre d'envoi) ;
+pas de relance automatique ni de suivi d'ouverture.

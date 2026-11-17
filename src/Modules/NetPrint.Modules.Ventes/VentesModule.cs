@@ -38,7 +38,9 @@ public static class VentesModule
         services.AddScoped<ConsultationDevisDb2>();
         services.AddScoped<IComplementsDevis, ComplementsDevisService>();   // texte libre, sous-totaux, coefficients…
         services.AddScoped<ComplementsDevisDb2>();
-        services.AddScoped<IOffresDevis, OffresDevisService>();   // offres de prix au format DOCX (lot O1 : aperçu PDF)
+        services.AddScoped<IOffresDevis, OffresDevisService>();
+        services.AddScoped<EnvoiOffresDb2>();
+        services.AddScoped<IEnvoiOffres, EnvoiOffresService>();   // envoi d'une offre (ApercuNew) et envoi groupé (Envoioffres)   // offres de prix au format DOCX (lot O1 : aperçu PDF)
         services.AddScoped<OffresDb2>();
         services.TryAddSingleton<IConvertisseurPdf, ConvertisseurPdf>();   // .docx → PDF (Documents:ConvertisseurPdf : Word ou LibreOffice)
         services.AddScoped<RecapitulatifDevisService>();   // récapitulatif PDF du devis sans l'IBM i (DEV100P2 repris)
@@ -193,6 +195,23 @@ public static class VentesModule
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     return ErreurOffre(http, ex, "Aperçu de l'offre", numero, version);
+                }
+            });
+
+        // PDF d'une offre tel qu'il a été envoyé (journal ENV100, lot O4) :
+        // GET /api/ventes/devis/95875/0/offre/envois/42/pdf
+        api.MapGet("/devis/{numero:int}/{version:int}/offre/envois/{id:long}/pdf",
+            async (int numero, int version, long id, HttpContext http, IEnvoiOffres envois, CancellationToken ct) =>
+            {
+                try
+                {
+                    return await envois.PdfEnvoyeAsync(numero, version, id, ct) is { } pdf
+                        ? Fichier(http, new FichierDocument(pdf.Nom, pdf.Contenu))
+                        : Results.NotFound();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return ErreurOffre(http, ex, "Lecture du PDF envoyé", numero, version);
                 }
             });
 
