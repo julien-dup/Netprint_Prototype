@@ -266,7 +266,7 @@
                     <span class="espace"></span><b>@E(el.Ventes)</b>
                 </div>
                 <table class="grille grille-saisie-lignes">
-                    <thead><tr><th>Type</th><th>Désignation</th><th class="nombre">Quantité</th><th>Unité</th><th class="nombre">Prix / montant</th>
+                    <thead><tr><th>Type</th><th>Article</th><th>Désignation</th><th class="nombre">Quantité</th><th>Unité</th><th class="nombre">Prix / montant</th>
                         <th class="nombre">Remise %</th><th class="nombre">Montant</th><th></th></tr></thead>
                     <tbody>
                         @foreach (var l in el.Lignes)
@@ -279,6 +279,8 @@
                                         @foreach (var x in f.CodesLigne) {<option value="@x.Code">@x.Code · @x.Libelle</option>}
                                     </select>
                                 </td>
+                                @* Revue du 17/11 : code article visible ; ligne d'un BL : article, quantité et unité sont ceux du BL *@
+                                <td class="code-article-ligne" title="@(l.DuBl ? $"Ligne du BL {l.Bl}" : "")">@l.Article.Trim()@(l.Indice.Trim() != "" ? $" {l.Indice.Trim()}" : "")</td>
                                 <td><input class="designation" maxlength="40" @bind="l.Designation" /></td>
                                 @if (type is "T")
                                 {
@@ -293,8 +295,17 @@
                                 }
                                 else
                                 {
-                                    <td class="nombre"><input type="number" step="any" class="num7" @bind="l.Quantite" @bind:after="Recalculer" /></td>
-                                    <td><input class="code2" maxlength="2" list="unites-saisie" @bind="l.Unite" @bind:after="Recalculer" /></td>
+                                    <td class="nombre"><input type="number" step="any" class="num7" title="@(l.DuBl ? "Quantité du BL" : "Quantité")" disabled="@l.DuBl"
+                                                              @bind="l.Quantite" @bind:after="Recalculer" /></td>
+                                    <td>
+                                        @* Unités de vente (table UV) : codes de 2 caractères avec leur libellé ; une unité hors liste reste affichée *@
+                                        <select class="unite-ligne" title="@(l.DuBl ? "Unité du BL" : "Unité de vente")" disabled="@l.DuBl" @bind="l.Unite" @bind:after="Recalculer">
+                                            <option value="">—</option>
+                                            @if (l.Unite.Trim() != "" && f.UnitesVente.All(u => u.Code != l.Unite.Trim()))
+                                            {<option value="@l.Unite">@l.Unite ?</option>}
+                                            @foreach (var u in f.UnitesVente) {<option value="@u.Code">@u.Code · @u.Libelle</option>}
+                                        </select>
+                                    </td>
                                     <td class="nombre"><input type="number" step="any" class="num7" @bind="l.Pu" @bind:after="Recalculer" /></td>
                                     <td></td>
                                     <td class="nombre">@l.Montant.ToString("#,##0.00")</td>
@@ -310,7 +321,6 @@
                 </div>
             </section>
         }
-        <datalist id="unites-saisie">@foreach (var u in f.Unites.Keys.Order()) {<option value="@u"></option>}</datalist>
 
         <section class="carte pied-saisie">
             <p class="compteur">

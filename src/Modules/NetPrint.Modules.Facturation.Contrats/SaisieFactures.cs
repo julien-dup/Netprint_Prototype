@@ -55,6 +55,10 @@ public sealed class LigneSaisie
     public int Bl { get; init; }
     public int ElementBl { get; init; }
     public int LigneDuBl { get; init; }
+
+    // Ligne d'un BL (revue du 17/11) : seuls le code ligne, la désignation et le prix se modifient (article, quantité et unité
+    // sont ceux du BL)
+    public bool DuBl => Bl > 0;
 }
 
 // Élément de facture : une commande et ses BL ; Monnaie : celle de la commande, reportée sur les lignes (FAC100.FGMON)
@@ -105,7 +109,7 @@ public sealed class FactureSaisie
     public decimal Acompte { get; init; }
     public bool PeutEditerDefinitif { get; init; }
     public IReadOnlyList<ElementDeBl> Bls { get; init; } = [];
-    public string Empreinte { get; init; } = "";   // ce que la préparation a lu (BL, lignes, prix) : contrôlé à la création
+    public string Empreinte { get; init; } = "";   // ce que la préparation (ou l'ouverture en modification) a lu : contrôlé à l'enregistrement
     public List<ElementSaisie> Elements { get; init; } = [];
 
     // Listes de choix et unités de vente (code → diviseur, table UV) pour le calcul des montants
@@ -113,6 +117,7 @@ public sealed class FactureSaisie
     public IReadOnlyList<CodeLibelle> ModesReglement { get; init; } = [];
     public IReadOnlyList<CodeLibelle> Representants { get; init; } = [];
     public IReadOnlyDictionary<string, decimal> Unites { get; init; } = new Dictionary<string, decimal>();
+    public IReadOnlyList<CodeLibelle> UnitesVente { get; init; } = [];   // liste de choix : codes de 2 caractères, libellé
     public IReadOnlyList<CodeLibelle> Categories { get; init; } = [];
     public IReadOnlyList<CodeLibelle> SousCategories { get; init; } = [];   // code « catégorie/sous-catégorie »
 }

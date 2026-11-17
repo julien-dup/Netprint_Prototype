@@ -58,9 +58,15 @@ internal sealed partial class FacturationAutoDb2(IConfiguration config)
         await using (var rd = await Lire(cnx, null, "SELECT RLIGNE, LTYPE, LLIB FROM {b}.FAC020 WHERE RSOC = ?", ct, societe))
             while (await rd.ReadAsync(ct)) types[rd.Texte(0)] = (rd.Texte(1), rd.Texte(2));
         var diviseurs = new Dictionary<string, decimal>();
-        await using (var rd = await Lire(cnx, null, "SELECT RARG, TNUM FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV'", ct, societe))
-            while (await rd.ReadAsync(ct)) diviseurs.TryAdd(rd.Texte(0), rd.Nombre(1));
-        return new ParametresGeneration(types, diviseurs);
+        var unites = new List<CodeLibelle>();
+        await using (var rd = await Lire(cnx, null, "SELECT RARG, TNUM, TLIB1, TTAG FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' ORDER BY RARG", ct, societe))
+            while (await rd.ReadAsync(ct))
+            {
+                diviseurs.TryAdd(rd.Texte(0), rd.Nombre(1));
+                // Liste de choix : codes de 2 caractères (LM1… sont des variantes), non supprimés
+                if (rd.Texte(0).Length == 2 && rd.Texte(3) != "*") unites.Add(new CodeLibelle(rd.Texte(0), rd.Texte(2)));
+            }
+        return new ParametresGeneration(types, diviseurs, unites);
     }
 
     // ---------- Sélection (FAC400CLP) : éléments de BL complets ou de retour, facturables, pas encore facturés ----------

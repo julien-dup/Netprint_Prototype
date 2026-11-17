@@ -116,7 +116,8 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
                 Lignes = [.. e.Lignes.Select(l => SaisieFacture.VersLigne(l, p, l.Pu == 0 && (f.Edition == "O" || l.Article.Trim() != "")))],
             })],
             CodesLigne = SaisieFacture.CodesLigne(p),
-            Unites = p.Diviseurs, ModesReglement = modes, Representants = representants,
+            Unites = p.Diviseurs, UnitesVente = p.UnitesVente ?? [], ModesReglement = modes, Representants = representants,
+            Empreinte = SaisieFacture.EmpreinteEnregistree(f),
         };
     }
 
@@ -137,6 +138,10 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
                   ?? throw new RegleMetierException($"La facture {numero} du {origine:dd/MM/yyyy} n'existe plus.");
         if (lue.Elements.Select(e => e.Numero).Order().SequenceEqual(s.Elements.Select(e => e.Numero).Order()) is false)
             throw new RegleMetierException("Les éléments de la facture ont changé depuis son ouverture : rouvrez-la.");
+        if (s.Empreinte != "" && SaisieFacture.EmpreinteEnregistree(lue) != s.Empreinte)
+            throw new RegleMetierException($"La facture {numero} a été modifiée par un autre utilisateur depuis son ouverture : rouvrez-la pour voir ses modifications.");
+        if (SaisieFacture.ControlerLignesBl(s.Elements.SelectMany(e => e.Lignes), lue.Elements.SelectMany(e => e.Lignes)) is { } horsBl)
+            throw new RegleMetierException(horsBl);
         var contexte = await bls.ContexteAsync(u.Societe, lue.Enseigne, ct);
         // Nouvelle date seulement : une facture restée « à éditer » d'une période close se corrige encore
         if (date != origine && !contexte.PeriodeOuverte(date))
@@ -164,7 +169,8 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         var echeance = CalculFacture.Echeance(new ConditionsFacture(s.Avoir, date, escompte, s.Acompte, s.Le, s.NombreJours, s.Arrete, null));
         var aControler = controle.Anomalies.Count > 0;
         await bls.ModifierFactureAsync(u.Societe, new ModificationFacture(numero, origine, date, gf, cf, clientChange, conditions, echeance, s.Representant ?? 0, s.Reference.Trim(),
-            s.AlAttention.Trim(), SaisieFacture.CodeVente(elements.SelectMany(e => e.Lignes), p), aControler, elements), ct);
+            s.AlAttention.Trim(), SaisieFacture.CodeVente(elements.SelectMany(e => e.Lignes), p), aControler, elements,
+            s.Empreinte == "" ? null : s.Empreinte), ct);
         return await TerminerAsync(u, numero, date, aControler, editerDefinitif, ct);
     }
 

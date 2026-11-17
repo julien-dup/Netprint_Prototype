@@ -24,6 +24,51 @@ public class SaisieFactureTests
     private static FactureSaisie Saisie(FacturePrevue f) =>
         SaisieFacture.VersSaisie(f, [], "CLIENT", P, new DateOnly(2026, 11, 1), [new CodeLibelle("56", "Virement")], [new CodeLibelle("101", "Rep")], true);
 
+    // Revue du 17/11 : ligne d'un BL : seuls le code ligne, la désignation et le prix se modifient
+    private static readonly LignePrevue LigneDuBl = new(1, "V", 10, "Article", 2, 0, "EX", "ART", "", 20, 0, "O", "", 1, 29379, 1, 1);
+
+    private static LigneSaisie Saisie(LignePrevue l) => SaisieFacture.VersLigne(l, P, false);
+
+    [Fact]
+    public void Ligne_de_bl_designation_et_prix_modifiables()
+    {
+        var l = Saisie(LigneDuBl);
+        (l.CodeLigne, l.Designation, l.Pu) = ("W", "Autre désignation", 3);
+        Assert.True(l.DuBl);
+        Assert.Null(SaisieFacture.ControlerLignesBl([l], [LigneDuBl]));
+    }
+
+    [Theory]
+    [InlineData("quantite")]
+    [InlineData("unite")]
+    public void Ligne_de_bl_quantite_et_unite_refusees(string zone)
+    {
+        var l = Saisie(LigneDuBl);
+        if (zone == "quantite") l.Quantite = 12; else l.Unite = "MI";
+        Assert.Contains("ne se modifient pas", SaisieFacture.ControlerLignesBl([l], [LigneDuBl]));
+    }
+
+    [Fact]
+    public void Ligne_hors_bl_libre()
+    {
+        var l = Saisie(LigneDuBl with { Bl = 0, ElementBl = 0, LigneDuBl = 0 });
+        l.Quantite = 99;
+        Assert.False(l.DuBl);
+        Assert.Null(SaisieFacture.ControlerLignesBl([l], []));
+    }
+
+    // Revue du 17/11 : deux personnes sur la même facture : une modification enregistrée entre-temps change l'empreinte
+    [Fact]
+    public void Empreinte_de_la_facture_ouverte()
+    {
+        var f = new FactureEnregistree(false, "O", 411100, 20, "CLIENT", 0, 0, new ConditionsReglement("56", 30, 0, 0, 0), 101, "REF", "", 0, "",
+            [new ElementEnregistre(1, 100, "A", "Dossier", "", [29379], [LigneDuBl])]);
+        var autre = f with { Elements = [f.Elements[0] with { Lignes = [LigneDuBl with { Designation = "Corrigée" }] }] };
+        Assert.Equal(SaisieFacture.EmpreinteEnregistree(f), SaisieFacture.EmpreinteEnregistree(f with { }));
+        Assert.NotEqual(SaisieFacture.EmpreinteEnregistree(f), SaisieFacture.EmpreinteEnregistree(autre));
+        Assert.NotEqual(SaisieFacture.EmpreinteEnregistree(f), SaisieFacture.EmpreinteEnregistree(f with { Reference = "REF2" }));
+    }
+
     [Fact]
     public void Une_facture_un_element_par_commande_quel_que_soit_le_mode()
     {
@@ -730,5 +775,22 @@ public class SaisieFactureBaseTests(Xunit.Abstractions.ITestOutputHelper sortie)
         }
         var remis = await FacturationAutoBaseTests.ReleverAsync(cnx, societe, bl, date);
         Assert.Equal(avant.Select(x => (x.Table, x.Rrn, string.Join("|", x.Valeurs))), remis.Select(x => (x.Table, x.Rrn, string.Join("|", x.Valeurs))));
+    }
+}
+
+// Revue du 17/11 : lectures en base de la modification (lecture seule) : facture relue, empreinte stable, unités de vente
+public class ModificationFactureLectureTests
+{
+    [FactDb2]
+    public async Task Facture_relue_et_unites_de_vente()
+    {
+        var db = new FacturationAutoDb2(BaseDeTest.Configuration);
+        var f = await db.LireFactureAsync(29, 546, new DateOnly(2026, 10, 5), default);
+        Assert.NotNull(f);
+        Assert.NotEmpty(f.Elements);
+        Assert.Equal(SaisieFacture.EmpreinteEnregistree(f), SaisieFacture.EmpreinteEnregistree((await db.LireFactureAsync(29, 546, new DateOnly(2026, 10, 5), default))!));
+        var p = await db.ParametresAsync(29, default);
+        Assert.NotEmpty(p.UnitesVente!);
+        Assert.All(p.UnitesVente!, u => Assert.Equal(2, u.Code.Length));
     }
 }
