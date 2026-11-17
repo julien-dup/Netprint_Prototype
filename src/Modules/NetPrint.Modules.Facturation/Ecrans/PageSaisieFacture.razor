@@ -299,12 +299,8 @@
                                                               @bind="l.Quantite" @bind:after="Recalculer" /></td>
                                     <td>
                                         @* Unités de vente (table UV) : codes de 2 caractères avec leur libellé ; une unité hors liste reste affichée *@
-                                        <select class="unite-ligne" title="@(l.DuBl ? "Unité du BL" : "Unité de vente")" disabled="@l.DuBl" @bind="l.Unite" @bind:after="Recalculer">
-                                            <option value="">—</option>
-                                            @if (l.Unite.Trim() != "" && f.UnitesVente.All(u => u.Code != l.Unite.Trim()))
-                                            {<option value="@l.Unite">@l.Unite ?</option>}
-                                            @foreach (var u in f.UnitesVente) {<option value="@u.Code">@u.Code · @u.Libelle</option>}
-                                        </select>
+                                        <ChoixUniteVente class="unite-ligne" title="@(l.DuBl ? "Unité du BL" : "Unité de vente")" Desactive="@l.DuBl"
+                                                         Unites="@f.UnitesVente.Select(u => (u.Code, u.Libelle))" @bind-Valeur="l.Unite" @bind-Valeur:after="Recalculer" />
                                     </td>
                                     <td class="nombre"><input type="number" step="any" class="num7" @bind="l.Pu" @bind:after="Recalculer" /></td>
                                     <td></td>
