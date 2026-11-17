@@ -12,9 +12,10 @@ namespace NetPrint.Modules.Production.Services;
 // sociétés 9, 11 et 22, presque toutes faites depuis les éléments ou les matières du dossier).
 //   - Liste des réservations du dossier (AJ001 / AJ002), lignes avec réservé, sorti, reste et disponible (PRQENT − PRQRES).
 //   - Création (§ 9.4) : papier (types de stock P, lignes AB003 à réserver F3WRES = O, papier codé, feuille / bobine du type de
-//     stock, F3TSTO vide ou égal ; quantité proposée F3QTE × (100 + tolérance CCTOLP) / 100 si l'unité de stock du papier diffère
-//     de celle de la ligne, sinon F3QTE, comme le WinDev) ou matière (types M, lignes AB002 à réserver F2WRES = O, matière gérée
-//     en stock GSTK = O ; quantité F2QTE) ; dépôt (dépôt principal par défaut), date d'utilisation (date de livraison du dossier
+//     stock, F3TSTO vide ou égal ; quantité proposée F3QTE × (100 + tolérance CCTOLP) / 100 si elle est dans l'unité de stock du
+//     papier, sinon F3QTE signalée « non convertie ») ou matière (types M, lignes AB002 à réserver F2WRES = O, matière gérée
+//     en stock GSTK = O ; quantité F2QTE) ; revue du 17/11 : le WinDev appliquait la tolérance à l'inverse (seulement quand la
+//     conversion avait échoué), David préfère prévenir ; dépôt (dépôt principal par défaut), date d'utilisation (date de livraison du dossier
 //     par défaut). Les lignes du dossier réservées passent à F3WRES / F2WRES = N avec F3RES / F2RES et la date d'utilisation.
 //   - Modification (§ 9.7) : date d'utilisation, lignes (quantité au moins égale au sorti, dépôt, observation), ajout et
 //     suppression de ligne (pas si déjà sortie), solde ou réactivation d'une ligne ; en-tête soldé si toutes les lignes le sont.
@@ -72,6 +73,7 @@ public sealed class LigneReservation
     public string Unite { get; set; } = "";
     public decimal Sortie { get; set; }
     public decimal? Disponible { get; set; }          // PRQENT − PRQRES de la position (dépôt de la ligne ou de la réservation)
+    public string Alerte { get; set; } = "";          // au chargement depuis le dossier : référence d'un autre type de stock
 
     public decimal Reste => Math.Max(0, (Quantite ?? 0) - Sortie);
 
