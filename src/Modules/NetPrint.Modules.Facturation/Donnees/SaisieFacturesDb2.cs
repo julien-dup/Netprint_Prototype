@@ -97,6 +97,22 @@ internal sealed class SaisieFacturesDb2(IConfiguration config)
     }
 
     // Modes de règlement (table RG) et représentants (B000F) de la société, hors supprimés
+    // Articles saisis sur des lignes ajoutées (revue du 17/11) : désignation et remplacement (AREMPL) de chaque article + indice
+    // trouvé dans SPF010 ; absent du dictionnaire : article inconnu
+    public async Task<IReadOnlyDictionary<(string Article, string Indice), (string Designation, string Remplacement)>> ArticlesAsync(int societe,
+        IEnumerable<(string Article, string Indice)> articles, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        var trouves = new Dictionary<(string, string), (string, string)>();
+        foreach (var (article, indice) in articles.Distinct())
+        {
+            await using var rd = await Lire(cnx, "SELECT ADES, AREMPL FROM {b}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?", ct, societe, article,
+                indice == "" ? " " : indice);
+            if (await rd.ReadAsync(ct)) trouves[(article, indice)] = (rd.Texte(0), rd.Texte(1));
+        }
+        return trouves;
+    }
+
     public async Task<(List<CodeLibelle> Modes, List<CodeLibelle> Representants)> ListesAsync(int societe, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);

@@ -87,6 +87,24 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         }
     }
 
+    // Article saisi sur une ligne ajoutée (pas d'un BL), comme FAC150 : article du client ou de frais, existant dans SPF010 et pas
+    // remplacé (AREMPL = C) ; article fait de 9 = article non codé, admis ; désignation vide : celle de l'article (revue du 17/11)
+    private async Task ExigerArticlesAsync(int societe, FactureSaisie s, CancellationToken ct)
+    {
+        var lignes = s.Elements.SelectMany(e => e.Lignes).Where(l => !l.DuBl).ToList();
+        foreach (var l in lignes) (l.Article, l.Indice) = (l.Article.Trim().ToUpperInvariant(), l.Indice.Trim().ToUpperInvariant());
+        var codes = lignes.Where(l => l.Article != "" && !SaisieFacture.ArticleNonCode(l.Article)).ToList();
+        if (codes.Count == 0) return;
+        var trouves = await donnees.ArticlesAsync(societe, codes.Select(l => (l.Article, l.Indice)), ct);
+        foreach (var l in codes)
+        {
+            var libelle = l.Indice == "" ? l.Article : $"{l.Article} {l.Indice}";
+            if (!trouves.TryGetValue((l.Article, l.Indice), out var a)) throw new RegleMetierException($"L'article {libelle} n'existe pas.");
+            if (a.Remplacement == "C") throw new RegleMetierException($"L'article {libelle} est remplacé : il ne se facture plus.");
+            if (l.Designation.Trim() == "") l.Designation = a.Designation.Length > 40 ? a.Designation[..40] : a.Designation;
+        }
+    }
+
     public async Task<FactureSaisie> OuvrirAsync(int numero, DateOnly date, CancellationToken ct = default)
     {
         var u = await ExigerFactureAsync(numero, date, ActionFacture.Modification, ct);
@@ -142,6 +160,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
             throw new RegleMetierException($"La facture {numero} a été modifiée par un autre utilisateur depuis son ouverture : rouvrez-la pour voir ses modifications.");
         if (SaisieFacture.ControlerLignesBl(s.Elements.SelectMany(e => e.Lignes), lue.Elements.SelectMany(e => e.Lignes)) is { } horsBl)
             throw new RegleMetierException(horsBl);
+        await ExigerArticlesAsync(u.Societe, s, ct);
         var contexte = await bls.ContexteAsync(u.Societe, lue.Enseigne, ct);
         // Nouvelle date seulement : une facture restée « à éditer » d'une période close se corrige encore
         if (date != origine && !contexte.PeriodeOuverte(date))
@@ -338,6 +357,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         var controle = SaisieFacture.Recalculer(s);
         if (controle.Erreurs.Count > 0) throw new RegleMetierException(string.Join("\n", controle.Erreurs.Select(e => e.Message)));
         var (u, relue, p, _) = await RelireAjoutAsync(numero, date, s.Bls, ct);
+        await ExigerArticlesAsync(u.Societe, s, ct);
         if (editerDefinitif && !await PeutEditerAsync(u, ct))
             throw new RegleMetierException("Vous n'avez pas le droit d'éditer les factures en définitif (FAC200).");
         if (SaisieFacture.Empreinte(relue) != s.Empreinte)
@@ -383,6 +403,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         var controle = SaisieFacture.Recalculer(s);
         if (controle.Erreurs.Count > 0) throw new RegleMetierException(string.Join("\n", controle.Erreurs.Select(e => e.Message)));
         var date = s.Date!.Value;
+        await ExigerArticlesAsync(u.Societe, s, ct);
 
         var (relue, p, enseigne, _) = s.SansCommande ? await RelireClientAsync(u.Societe, s.CompteGeneral, s.CompteClient, s.Elements.Single(), s.Avoir, ct)
             : s.CommandeSansBl is { } commande ? await RelireCommandeAsync(u.Societe, commande.Numero, commande.Cle, ct)

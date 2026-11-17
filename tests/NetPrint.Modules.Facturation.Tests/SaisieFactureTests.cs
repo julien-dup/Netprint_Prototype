@@ -57,6 +57,14 @@ public class SaisieFactureTests
         Assert.Null(SaisieFacture.ControlerLignesBl([l], []));
     }
 
+    // Revue du 17/11 : article d'une ligne ajoutée : article fait de 9 = non codé (FAC150), admis sans fiche
+    [Theory]
+    [InlineData("999999", true)]
+    [InlineData("9", true)]
+    [InlineData("099999", false)]
+    [InlineData("", false)]
+    public void Article_non_code(string article, bool nonCode) => Assert.Equal(nonCode, SaisieFacture.ArticleNonCode(article));
+
     // Revue du 17/11 : deux personnes sur la même facture : une modification enregistrée entre-temps change l'empreinte
     [Fact]
     public void Empreinte_de_la_facture_ouverte()
@@ -789,6 +797,11 @@ public class ModificationFactureLectureTests
         Assert.NotNull(f);
         Assert.NotEmpty(f.Elements);
         Assert.Equal(SaisieFacture.EmpreinteEnregistree(f), SaisieFacture.EmpreinteEnregistree((await db.LireFactureAsync(29, 546, new DateOnly(2026, 10, 5), default))!));
+        var article = f.Elements.SelectMany(e => e.Lignes).First(l => l.Article.Trim() != "");
+        var trouves = await new SaisieFacturesDb2(BaseDeTest.Configuration).ArticlesAsync(29,
+            [(article.Article.Trim(), article.Indice.Trim()), ("ZZZZZZ", "")], default);
+        Assert.True(trouves.ContainsKey((article.Article.Trim(), article.Indice.Trim())));
+        Assert.False(trouves.ContainsKey(("ZZZZZZ", "")));
         var p = await db.ParametresAsync(29, default);
         Assert.NotEmpty(p.UnitesVente!);
         Assert.All(p.UnitesVente!, u => Assert.Equal(2, u.Code.Length));

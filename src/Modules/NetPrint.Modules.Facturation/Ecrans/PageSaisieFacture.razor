@@ -280,7 +280,22 @@
                                     </select>
                                 </td>
                                 @* Revue du 17/11 : code article visible ; ligne d'un BL : article, quantité et unité sont ceux du BL *@
-                                <td class="code-article-ligne" title="@(l.DuBl ? $"Ligne du BL {l.Bl}" : "")">@l.Article.Trim()@(l.Indice.Trim() != "" ? $" {l.Indice.Trim()}" : "")</td>
+                                @if (l.DuBl || type is "T" or "R")
+                                {
+                                    <td class="code-article-ligne" title="@(l.DuBl ? $"Ligne du BL {l.Bl}" : "")">@l.Article.Trim()@(l.Indice.Trim() != "" ? $" {l.Indice.Trim()}" : "")</td>
+                                }
+                                else
+                                {
+                                    @* Ligne ajoutée : article saisi, avec recherche (⋯ / F4) parmi tous les articles : ceux du client ou des articles de
+                                       frais (sans client) ; la colonne Client de la liste les distingue *@
+                                    <td>
+                                        <div class="ligne-champs">
+                                            <input class="article-ligne" maxlength="15" title="Article" @bind="l.Article" />
+                                            <input class="code2" maxlength="2" title="Indice de l'article" @bind="l.Indice" />
+                                            <BoutonRecherche Liste="ListeChoix.Article" Titre="Articles (du client ou de frais)" OnChoix="c => ChoisirArticle(l, c)" />
+                                        </div>
+                                    </td>
+                                }
                                 <td><input class="designation" maxlength="40" @bind="l.Designation" /></td>
                                 @if (type is "T")
                                 {
@@ -516,6 +531,13 @@
 
     private string TypeDe(string code) => facture?.CodesLigne.FirstOrDefault(c => c.Code == code)?.Type ?? "";
     private string Libelle(string code) => facture?.CodesLigne.FirstOrDefault(c => c.Code == code)?.Libelle ?? "";
+
+    // Article choisi dans la liste : code, indice ; désignation reprise si la ligne n'en a pas encore
+    private static void ChoisirArticle(LigneSaisie l, LigneChoix c)
+    {
+        (l.Article, l.Indice) = (c.Codes[0], c.Codes.Count > 1 ? c.Codes[1] : "");
+        if (l.Designation.Trim() == "" && c.Valeurs.Count > 2) l.Designation = c.Valeurs[2].Length > 40 ? c.Valeurs[2][..40] : c.Valeurs[2];
+    }
 
     private void Ajouter(ElementSaisie el, bool texte)
     {
