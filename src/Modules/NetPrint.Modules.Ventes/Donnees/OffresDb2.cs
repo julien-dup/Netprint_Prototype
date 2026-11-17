@@ -86,7 +86,7 @@ internal sealed partial class OffresDb2(IConfiguration config)
     }
 
     // Fichier d'une colonne BLOB, lu par morceaux en hexadécimal (voir MorceauDocx) ; null si la ligne n'existe pas
-    private async Task<byte[]?> LireFichierAsync(OdbcConnection cnx, string table, string colonne, string cle,
+    internal async Task<byte[]?> LireFichierAsync(OdbcConnection cnx, string table, string colonne, string cle,
         CancellationToken ct, params object?[] valeurs)
     {
         await using var cmdTaille = Commande(cnx, $"SELECT LENGTH({colonne}) FROM {Bib}.{table} WHERE {cle}", valeurs);

@@ -22,8 +22,8 @@
                 <div class="champ @Classe(nameof(ChangementClient.CompteClient)) @Classe(nameof(ChangementClient.CompteGeneral))">
                     <span>Client</span>
                     <div class="ligne-champs">
-                        <input type="number" class="num6" title="Compte général" @bind="c.CompteGeneral" @bind:after="Modifie" />
-                        <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="c.CompteClient" @bind:after="Modifie" autofocus />
+                        <input data-colonne="AB001.RGEN" type="number" class="num6" title="Compte général" @bind="c.CompteGeneral" @bind:after="Modifie" />
+                        <input data-colonne="AB001.RCLI" type="number" class="num7" title="Compte client (auxiliaire)" @bind="c.CompteClient" @bind:after="Modifie" autofocus />
                         <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
                     </div>
                 </div>

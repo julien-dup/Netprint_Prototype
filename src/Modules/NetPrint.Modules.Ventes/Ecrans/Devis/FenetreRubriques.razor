@@ -101,7 +101,8 @@
                                 }
                                 else
                                 {
-                                    <input type="number" step="any" value="@Texte(a.Reponses[i])" @onchange="ev => a.Reponses[i] = Decimal(ev.Value)" />
+                                    @* DDRES1 à DDRES5 : même taille, NUMERIC(10,2) *@
+                                    <input data-colonne="D60002.DDRES1" type="number" step="any" value="@Texte(a.Reponses[i])" @onchange="ev => a.Reponses[i] = Decimal(ev.Value)" />
                                 }
                             </label>
                             @if (erreurQuestion is not null)

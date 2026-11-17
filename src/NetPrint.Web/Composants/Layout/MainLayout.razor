@@ -6,6 +6,9 @@
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject ModulesOuverts ModulesOuverts
+@inject NetPrint.Socle.Incidents.FilActions Fil
+@inject NetPrint.Socle.Incidents.ReglagesJournal ReglagesJournal
+@inject Microsoft.JSInterop.IJSRuntime JS
 
 <div class="ecran">
     <header class="barre-appli">
@@ -74,6 +77,10 @@
                         }
                         <li class="separateur"></li> *@
                         <li @onclick="OuvrirParametres"><IconeTrait Nom="settings" /> Paramètres (société, comptes)</li>
+                        @if (ReglagesJournal.Autorise(utilisateur.Profil))
+                        {
+                            <li @onclick='() => Aller("journal")'><IconeTrait Nom="triangle-alert" /> Journal des incidents</li>
+                        }
                         <li class="li-formulaire">
                             <form method="post" action="compte/deconnexion">
                                 <AntiforgeryToken />
@@ -129,18 +136,26 @@
         </nav>
         <div class="ecran-principal">
             @* Une exception au rendu ou dans un gestionnaire d'écran reste dans cet écran : le circuit, le menu et le bandeau
-               continuent de répondre. L'incident est écrit dans les journaux par ErrorBoundary. *@
-            <ErrorBoundary @ref="limiteErreur">
+               continuent de répondre. L'incident est écrit dans le journal des incidents par LimiteErreurNetPrint,
+               avec son numéro (affiché ici) et le contexte de la session. *@
+            <LimiteErreurNetPrint @ref="limiteErreur">
                 <ChildContent>@Body</ChildContent>
                 <ErrorContent>
                     <div class="erreur-ecran" role="alert">
                         <h1>Cet écran a rencontré une erreur</h1>
-                        <p>L'incident est enregistré dans les journaux du serveur. Votre session reste ouverte :
-                            vous pouvez réessayer ou ouvrir un autre écran. Les saisies non enregistrées de cet écran sont perdues.</p>
-                        <button class="bouton-principal" @onclick="() => limiteErreur?.Recover()">Réessayer</button>
+                        <p>L'incident est enregistré sous le numéro <strong class="numero-incident">@limiteErreur?.Numero</strong> :
+                            communiquez ce numéro au support, ou copiez le rapport complet et collez-le dans votre message.</p>
+                        <p>Votre session reste ouverte : vous pouvez réessayer ou ouvrir un autre écran.
+                            Les saisies non enregistrées de cet écran sont perdues.</p>
+                        <div class="actions-erreur">
+                            <button class="bouton-principal" @onclick="Reessayer">Réessayer</button>
+                            <button @onclick="CopierRapportAsync" title="Numéro, écran, dernières actions et détail technique de l'erreur">
+                                @(rapportCopie ? "✓ Rapport copié" : "📋 Copier le rapport")
+                            </button>
+                        </div>
                     </div>
                 </ErrorContent>
-            </ErrorBoundary>
+            </LimiteErreurNetPrint>
         </div>
     </div>
 </div>
@@ -160,7 +175,8 @@
         "Clic sur un titre de colonne : filtrer la colonne";
 
     private UtilisateurConnecte utilisateur = UtilisateurConnecte.Anonyme;
-    private ErrorBoundary? limiteErreur;
+    private LimiteErreurNetPrint? limiteErreur;
+    private bool rapportCopie;
     private DescriptionModule? moduleCourant;
     private IReadOnlyList<GroupeModules> groupesMenu = [];
     private bool menuOuvert;
@@ -175,6 +191,7 @@
 		var modulesFiltres = Modules.Where(m => m.Domaine != "Logistique" && m.Code != "CODE_MODULE_A_EXCLURE");
         groupesMenu = DomainesModule.Regrouper(Modules);
         Navigation.LocationChanged += Changement;
+        Fil.Noter("ouvre /" + Navigation.ToBaseRelativePath(Navigation.Uri));
         TrouverModule();
     }
 
@@ -184,6 +201,8 @@
         _ = InvokeAsync(() =>
         {
             limiteErreur?.Recover();   // un écran en erreur ne doit pas masquer l'écran suivant
+            rapportCopie = false;
+            Fil.Noter("ouvre /" + Navigation.ToBaseRelativePath(e.Location));
             TrouverModule();
             StateHasChanged();
         });
@@ -199,6 +218,7 @@
         moduleCourant = Modules.Where(m => Prefixe(chemin, "/" + m.Url.Trim('/'))).MaxBy(m => m.Url.Length)
             ?? Modules.FirstOrDefault(m => Prefixe(chemin, "/" + m.Url.Trim('/').Split('/')[0]));
         if (moduleCourant is not null) ModulesOuverts.Ouvrir(moduleCourant, Navigation.ToBaseRelativePath(Navigation.Uri));
+        Fil.Ecran = moduleCourant?.Nom ?? "";
     }
 
     private bool SurAccueil => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Length == 0;
@@ -264,6 +284,28 @@
         suggestionActive = -1;
         suggestionsVisibles = false;
         Aller(module.Url);
+    }
+
+    private void Reessayer()
+    {
+        rapportCopie = false;
+        limiteErreur?.Recover();
+    }
+
+    // Rapport complet (fiche + JSON) dans le presse-papiers ; tant qu'il n'est pas rassemblé, le numéro seul
+    private async Task CopierRapportAsync()
+    {
+        var texte = limiteErreur?.Dernier is { } incident
+            ? NetPrint.Socle.Incidents.FormatIncident.PourClaude(incident)
+            : $"Incident NetPrint {limiteErreur?.Numero}";
+        try
+        {
+            rapportCopie = await JS.InvokeAsync<bool>("netprintCopier", texte);
+        }
+        catch (Microsoft.JSInterop.JSException)
+        {
+            rapportCopie = false;
+        }
     }
 
     private Task AfficherAide() => Dialogues.AlerterAsync(Aide, "Raccourcis clavier");

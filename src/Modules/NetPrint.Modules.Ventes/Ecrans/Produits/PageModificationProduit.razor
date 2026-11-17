@@ -39,26 +39,26 @@
                 <div class="champ">
                     <span>Client</span>
                     <div class="ligne-champs">
-                        <input type="number" class="num6" @bind="m.CompteGeneral" />
-                        <input type="number" class="num6" @bind="m.CompteClient" />
+                        <input data-colonne="MOD010.MGEN" type="number" class="num6" @bind="m.CompteGeneral" />
+                        <input data-colonne="MOD010.MCLI" type="number" class="num6" @bind="m.CompteClient" />
                         <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
                     </div>
                 </div>
                 <div class="champ">
                     <span>Catégorie / sous-catégorie</span>
                     <div class="ligne-champs">
-                        <input class="code" maxlength="2" @bind="m.Categorie" />
+                        <input data-colonne="MOD010.MCAT" class="code" maxlength="2" @bind="m.Categorie" />
                         <BoutonRecherche Liste="ListeChoix.Categorie" OnChoix="l => m.Categorie = l.Code" />
-                        <input class="code" maxlength="2" @bind="m.SousCategorie" />
+                        <input data-colonne="MOD010.MSCAT" class="code" maxlength="2" @bind="m.SousCategorie" />
                         <BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@m.Categorie" OnChoix="l => m.SousCategorie = l.Code" />
                     </div>
                 </div>
-                <label class="champ"><span>Désignation 1</span><input maxlength="40" @bind="m.Designation1" /></label>
-                <label class="champ"><span>Désignation 2</span><input maxlength="40" @bind="m.Designation2" /></label>
+                <label class="champ"><span>Désignation 1</span><input data-colonne="MOD010.MDES1" maxlength="40" @bind="m.Designation1" /></label>
+                <label class="champ"><span>Désignation 2</span><input data-colonne="MOD010.MDES2" maxlength="40" @bind="m.Designation2" /></label>
                 <div class="champ">
                     <span>Fabricant</span>
                     <div class="ligne-champs">
-                        <input class="code" maxlength="3" @bind="m.Fabricant" />
+                        <input data-colonne="MOD010.MINIT" class="code" maxlength="3" @bind="m.Fabricant" />
                         <BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix="l => m.Fabricant = l.Code" />
                     </div>
                 </div>
@@ -67,36 +67,36 @@
                 <h3>Formats</h3>
                 <label class="champ"><span>Fini : largeur × hauteur × 3ᵉ côté</span>
                     <div class="ligne-champs">
-                        <input type="number" step="0.01" class="num6" @bind="m.LargeurFini" />
-                        <input type="number" step="0.01" class="num6" @bind="m.HauteurFini" />
-                        <input type="number" step="0.01" class="num6" @bind="m.TroisiemeCote" />
+                        <input data-colonne="MOD010.MLRFF" type="number" step="0.01" class="num6" @bind="m.LargeurFini" />
+                        <input data-colonne="MOD010.MHAFF" type="number" step="0.01" class="num6" @bind="m.HauteurFini" />
+                        <input data-colonne="MOD010.M3CFF" type="number" step="0.01" class="num6" @bind="m.TroisiemeCote" />
                     </div>
                 </label>
                 <label class="champ"><span>À plat : largeur × hauteur</span>
                     <div class="ligne-champs">
-                        <input type="number" step="0.01" class="num6" @bind="m.LargeurOuvert" />
-                        <input type="number" step="0.01" class="num6" @bind="m.HauteurOuvert" />
+                        <input data-colonne="MOD010.MLRFA" type="number" step="0.01" class="num6" @bind="m.LargeurOuvert" />
+                        <input data-colonne="MOD010.MHAFA" type="number" step="0.01" class="num6" @bind="m.HauteurOuvert" />
                     </div>
                 </label>
                 <label class="champ"><span>Unité</span>
                     <select @bind="m.Unite"><option value="M">Millimètres</option><option value="P">Pouces</option></select>
                 </label>
-                <label class="champ"><span>Cahiers / feuillets</span><input type="number" min="0" class="num6" @bind="m.CahiersFeuillets" /></label>
-                <label class="champ"><span>Exemplaires par liasse</span><input type="number" min="0" class="num6" @bind="m.ExemplairesLiasse" /></label>
-                <label class="champ"><span>Sens d'enroulement (1 à 8, blanc : au choix)</span><input class="code" maxlength="1" @bind="m.SensEnroulement" /></label>
+                <label class="champ"><span>Cahiers / feuillets</span><input data-colonne="MOD010.MNCAH" type="number" min="0" class="num6" @bind="m.CahiersFeuillets" /></label>
+                <label class="champ"><span>Exemplaires par liasse</span><input data-colonne="MOD010.MNEXL" type="number" min="0" class="num6" @bind="m.ExemplairesLiasse" /></label>
+                <label class="champ"><span>Sens d'enroulement (1 à 8, blanc : au choix)</span><input data-colonne="MOD010.MSENS" class="code" maxlength="1" @bind="m.SensEnroulement" /></label>
             </div>
             <div class="carte">
                 <h3>Spécification client</h3>
-                <label class="champ"><span>N° de fiche</span><input maxlength="20" @bind="m.FicheSpecification" /></label>
+                <label class="champ"><span>N° de fiche</span><input data-colonne="MOD010.MNSPEC" maxlength="20" @bind="m.FicheSpecification" /></label>
                 <label class="champ"><span>Envoyée le</span><input type="date" @bind="m.SpecificationEnvoyee" /></label>
                 <label class="champ"><span>Validée le</span><input type="date" @bind="m.SpecificationValidee" /></label>
-                <label class="champ"><span>Commentaire</span><input maxlength="20" @bind="m.CommentaireSpecification" /></label>
-                <label class="champ"><span>Modèle d'étiquette</span><input maxlength="25" @bind="m.ModeleEtiquette" /></label>
+                <label class="champ"><span>Commentaire</span><input data-colonne="MOD010.MCSPEC" maxlength="20" @bind="m.CommentaireSpecification" /></label>
+                <label class="champ"><span>Modèle d'étiquette</span><input data-colonne="MOD010.MMODLE" maxlength="25" @bind="m.ModeleEtiquette" /></label>
                 <label class="champ"><span>Devis d'origine : n°, version, hypothèse</span>
                     <div class="ligne-champs">
-                        <input type="number" class="num6" @bind="m.Devis" />
-                        <input type="number" min="0" max="9" class="code" @bind="m.Version" />
-                        <input type="number" min="0" max="9" class="code" @bind="m.Hypothese" />
+                        <input data-colonne="MOD010.MDEV" type="number" class="num6" @bind="m.Devis" />
+                        <input data-colonne="MOD010.MVERS" type="number" min="0" max="9" class="code" @bind="m.Version" />
+                        <input data-colonne="MOD010.MHYP" type="number" min="0" max="9" class="code" @bind="m.Hypothese" />
                     </div>
                 </label>
             </div>

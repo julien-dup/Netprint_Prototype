@@ -33,15 +33,15 @@
             <div class="champ">
                 <span>Client</span>
                 <div class="ligne-champs">
-                    <input type="number" class="num6" placeholder="Général" @bind="general" @bind:after="() => prospect = null" />
-                    <input type="number" class="num6" placeholder="Auxiliaire" @bind="client" @bind:after="() => prospect = null" />
+                    <input data-colonne="PRO200.RGEN" type="number" class="num6" placeholder="Général" @bind="general" @bind:after="() => prospect = null" />
+                    <input data-colonne="PRO200.RCLI" type="number" class="num6" placeholder="Auxiliaire" @bind="client" @bind:after="() => prospect = null" />
                     <BoutonRecherche Liste="ListeChoix.Client" OnChoix="ChoisirClient" />
                 </div>
             </div>
             <div class="champ">
                 <span>ou prospect</span>
                 <div class="ligne-champs">
-                    <input type="number" class="num6" @bind="prospect" @bind:after="() => (general, client) = (null, null)" />
+                    <input data-colonne="PRO200.RPROSP" type="number" class="num6" @bind="prospect" @bind:after="() => (general, client) = (null, null)" />
                     <BoutonRecherche Liste="ListeChoix.Prospect" OnChoix="ChoisirProspect" />
                 </div>
             </div>
@@ -67,7 +67,7 @@
             <div class="carte">
                 <h3>Proforma</h3>
                 <label class="champ"><span>Date</span><input type="date" @bind="s.Date" @bind:after="ChangerDateAsync" /></label>
-                <label class="champ"><span>Réf. de commande</span><input maxlength="15" @bind="s.ReferenceCommande" /></label>
+                <label class="champ"><span>Réf. de commande</span><input data-colonne="PRO200.CCREFC" maxlength="15" @bind="s.ReferenceCommande" /></label>
                 <label class="champ"><span>Date de commande</span><input type="date" @bind="s.DateCommande" /></label>
                 <label class="champ"><span>Code ligne de vente (TVA)</span>
                     <select @bind="s.CodeLigneVente" @bind:after="LireTauxAsync">
@@ -87,28 +87,28 @@
                 </label>
                 <label class="champ"><span>Délai (jours) / le</span>
                     <div class="ligne-champs">
-                        <input type="number" min="0" max="999" class="num6" @bind="s.DelaiReglement" />
-                        <input type="number" min="0" max="99" class="code" @bind="s.JourReglement" />
+                        <input data-colonne="PRO200.CCECH" type="number" min="0" max="999" class="num6" @bind="s.DelaiReglement" />
+                        <input data-colonne="PRO200.CCLE" type="number" min="0" max="99" class="code" @bind="s.JourReglement" />
                     </div>
                 </label>
-                <label class="champ"><span>Mention de règlement</span><input class="code" maxlength="1" @bind="s.MentionReglement" /></label>
+                <label class="champ"><span>Mention de règlement</span><input data-colonne="PRO200.PRMENTIONR" class="code" maxlength="1" @bind="s.MentionReglement" /></label>
                 <div class="champ">
                     <span>Transporteur</span>
                     <div class="ligne-champs">
-                        <input type="number" class="num6" @bind="s.Transporteur" />
+                        <input data-colonne="PRO200.HTRAN" type="number" class="num6" @bind="s.Transporteur" />
                         <BoutonRecherche Liste="ListeChoix.Transporteur" OnChoix="l => s.Transporteur = int.TryParse(l.Code, out var t) ? t : null" />
                     </div>
                 </div>
                 <label class="champ"><span>Type de port (incoterm) / observation</span>
                     <div class="ligne-champs">
-                        <input class="code" maxlength="3" list="types-port" @bind="s.TypePort" title="@EditionProformasService.LibelleTypePort(s.TypePort)" />
+                        <input data-colonne="PRO200.HTYPP" class="code" maxlength="3" list="types-port" @bind="s.TypePort" title="@EditionProformasService.LibelleTypePort(s.TypePort)" />
                         <datalist id="types-port">
                             @foreach (var (port, libelle) in EditionProformasService.TypesPort)
                             {
                                 <option value="@port">@libelle</option>
                             }
                         </datalist>
-                        <input maxlength="30" @bind="s.ObservationIncoterm" />
+                        <input data-colonne="PRO200.HOBSIN" maxlength="30" @bind="s.ObservationIncoterm" />
                     </div>
                 </label>
             </div>
@@ -125,19 +125,19 @@
                 }
                 <label class="champ"><span>Forme juridique / raison sociale</span>
                     <div class="ligne-champs">
-                        <input class="code" maxlength="4" @bind="s.Adresse.FormeJuridique" />
-                        <input maxlength="34" @bind="s.Adresse.RaisonSociale" />
+                        <input data-colonne="PRO200.FDFJ" class="code" maxlength="4" @bind="s.Adresse.FormeJuridique" />
+                        <input data-colonne="PRO200.FDNOM" maxlength="34" @bind="s.Adresse.RaisonSociale" />
                     </div>
                 </label>
-                <label class="champ"><span>Rue</span><input maxlength="38" @bind="s.Adresse.Rue1" /></label>
-                <input maxlength="38" @bind="s.Adresse.Rue2" />
-                <input maxlength="38" @bind="s.Adresse.Rue3" />
-                <input maxlength="38" @bind="s.Adresse.Rue4" />
+                <label class="champ"><span>Rue</span><input data-colonne="PRO200.FDRUE1" maxlength="38" @bind="s.Adresse.Rue1" /></label>
+                <input data-colonne="PRO200.FDRUE2" maxlength="38" @bind="s.Adresse.Rue2" />
+                <input data-colonne="PRO200.FDRUE3" maxlength="38" @bind="s.Adresse.Rue3" />
+                <input data-colonne="PRO200.FDRUE4" maxlength="38" @bind="s.Adresse.Rue4" />
                 <label class="champ"><span>Code postal / ville / pays</span>
                     <div class="ligne-champs">
-                        <input class="num6" maxlength="10" @bind="s.Adresse.CodePostal" />
-                        <input maxlength="38" @bind="s.Adresse.Ville" />
-                        <input class="code" maxlength="3" @bind="s.Adresse.Pays" />
+                        <input data-colonne="PRO200.FDPOST" class="num6" maxlength="10" @bind="s.Adresse.CodePostal" />
+                        <input data-colonne="PRO200.FDVILL" maxlength="38" @bind="s.Adresse.Ville" />
+                        <input data-colonne="PRO200.FDPAYS" class="code" maxlength="3" @bind="s.Adresse.Pays" />
                     </div>
                 </label>
             </div>
@@ -156,16 +156,16 @@
                         <tr>
                             <td>
                                 <div class="ligne-champs">
-                                    <input class="article" maxlength="15" @bind="l.Article" @bind:after="() => CompleterAsync(l)" />
-                                    <input class="code" maxlength="2" @bind="l.Indice" @bind:after="() => CompleterAsync(l)" />
+                                    <input data-colonne="PRO200D.DNART" class="article" maxlength="15" @bind="l.Article" @bind:after="() => CompleterAsync(l)" />
+                                    <input data-colonne="PRO200D.DNIND" class="code" maxlength="2" @bind="l.Indice" @bind:after="() => CompleterAsync(l)" />
                                     <BoutonRecherche Liste="ListeChoix.Article" Parent="@(s.Tiers.EstProspect ? null : $"{s.Tiers.CompteGeneral} {s.Tiers.CompteClient}")"
                                                      OnChoix="c => ChoisirArticleAsync(l, c)" />
                                 </div>
                             </td>
-                            <td><input class="designation" maxlength="40" @bind="l.Designation" /></td>
-                            <td class="nombre"><input type="number" min="1" class="num6" @bind="l.Quantite" @bind:after="() => CompleterAsync(l)" /></td>
+                            <td><input data-colonne="PRO200D.DNDESA" class="designation" maxlength="40" @bind="l.Designation" /></td>
+                            <td class="nombre"><input data-colonne="PRO200D.DNQTEC" type="number" min="1" class="num6" @bind="l.Quantite" @bind:after="() => CompleterAsync(l)" /></td>
                             <td class="nombre">
-                                <input type="number" min="0" step="0.01" class="num6" @bind="l.PrixUnitaire" @bind:after="() => l.PrixSaisi = true" disabled="@l.Gratuite"
+                                <input data-colonne="PRO200D.DNPUS" type="number" min="0" step="0.01" class="num6" @bind="l.PrixUnitaire" @bind:after="() => l.PrixSaisi = true" disabled="@l.Gratuite"
                                        title="@(l.SourcePrix == "" ? "" : $"Prix proposé : {l.SourcePrix}")" />
                             </td>
                             <td>

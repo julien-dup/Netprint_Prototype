@@ -125,4 +125,88 @@
     document.addEventListener('keydown', (e) => {
         if (estNombre(e.target) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) e.preventDefault();
     });
+
+    // Journal des incidents : les 15 dernières actions (clic sur un bouton, un lien, une entrée de menu, une case ;
+    // double-clic sur une ligne ; touches Entrée, Échap, F1-F12), gardées ici et relues par le serveur seulement quand
+    // un écran plante (LimiteErreurNetPrint). Jamais le contenu des zones saisies.
+    const actions = [];
+    const noter = (texte) => {
+        actions.push({ t: Date.now(), x: texte });
+        if (actions.length > 15) actions.shift();
+    };
+    const libelle = (el) => (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || '')
+        .replace(/\s+/g, ' ').trim().slice(0, 80);
+    const nomZone = (el) => {
+        const etiquette = el.closest('label');
+        return (etiquette && libelle(etiquette)) || el.getAttribute('aria-label') || el.getAttribute('placeholder')
+            || el.getAttribute('name') || el.id || el.tagName.toLowerCase();
+    };
+    document.addEventListener('click', (e) => {
+        const el = e.target instanceof Element
+            ? e.target.closest('button, a, summary, [role=menuitem], [role=option], li, input[type=checkbox], input[type=radio]')
+            : null;
+        if (!el) return;
+        if (el instanceof HTMLInputElement) noter((el.checked ? 'coche' : 'décoche') + ' « ' + nomZone(el) + ' »');
+        else noter('clique « ' + (libelle(el) || el.tagName.toLowerCase()) + ' »');
+    }, true);
+    document.addEventListener('dblclick', (e) => {
+        if (e.target instanceof Element && e.target.closest('tr')) noter('double-clic sur une ligne de la liste');
+    }, true);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === 'Escape' || /^F([1-9]|1[0-2])$/.test(e.key)) {
+            const ou = e.target instanceof HTMLElement && e.target.matches('input, select, textarea') ? ' dans « ' + nomZone(e.target) + ' »' : '';
+            noter('touche ' + (e.key === 'Enter' ? 'Entrée' : e.key === 'Escape' ? 'Échap' : e.key) + ou);
+        }
+    }, true);
+    window.netprintActions = () => actions.slice();
+
+    // Taille des zones : une zone qui porte data-colonne="TABLE.COLONNE" n'accepte pas plus que sa colonne DB2
+    // (colonnes.js, généré par outils/tailles_colonnes.py depuis la cartographie) : nombre de caractères pour un texte ;
+    // pour un nombre, chiffres avant et après la virgule (NUMERIC(9,2) : 7 et 2). À la frappe comme au collage :
+    // une saisie trop longue est refusée (la zone garde sa valeur précédente). Les services contrôlent aussi.
+    const tailleZone = (el) => el instanceof HTMLElement && el.dataset && el.dataset.colonne
+        ? (window.netprintColonnes || {})[el.dataset.colonne] : undefined;
+    const estNumerique = (el, t) => t.length === 2 || (el instanceof HTMLInputElement && el.type === 'number');
+    const nombreAdmis = (texte, t) => {
+        const v = String(texte).trim().replace(/^[-+]/, '').replace(',', '.');
+        if (v === '') return true;
+        const [entiers, decimales = ''] = v.split('.');
+        const precision = t[0], echelle = t.length === 2 ? t[1] : 0;
+        return entiers.replace(/^0+(?=\d)/, '').length <= precision - echelle && decimales.length <= echelle;
+    };
+    document.addEventListener('focusin', (e) => {
+        const el = e.target, t = tailleZone(el);
+        if (!t) return;
+        if (estNumerique(el, t)) el.dataset.valeurAdmise = el.value;
+        else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.maxLength = t[0];
+    }, true);
+    // Sur window, en capture : avant les gestionnaires de Blazor (@bind:event="oninput" ne voit jamais la valeur refusée)
+    window.addEventListener('input', (e) => {
+        const el = e.target, t = tailleZone(el);
+        if (!t || !estNumerique(el, t)) return;
+        if (nombreAdmis(el.value, t)) {
+            el.dataset.valeurAdmise = el.value;
+            return;
+        }
+        el.value = el.dataset.valeurAdmise ?? '';
+        e.stopImmediatePropagation();
+    }, true);
+
+    // Copie d'un texte dans le presse-papiers (rapport d'incident) ; repli pour les navigateurs qui refusent l'API
+    window.netprintCopier = async (texte) => {
+        try {
+            await navigator.clipboard.writeText(texte);
+            return true;
+        } catch {
+            const zone = document.createElement('textarea');
+            zone.value = texte;
+            zone.style.position = 'fixed';
+            zone.style.opacity = '0';
+            document.body.appendChild(zone);
+            zone.select();
+            const copie = document.execCommand('copy');
+            zone.remove();
+            return copie;
+        }
+    };
 })();

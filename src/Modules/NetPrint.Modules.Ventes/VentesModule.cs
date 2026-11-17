@@ -40,6 +40,8 @@ public static class VentesModule
         services.AddScoped<ComplementsDevisDb2>();
         services.AddScoped<IOffresDevis, OffresDevisService>();
         services.AddScoped<EnvoiOffresDb2>();
+        services.AddScoped<ParametrageOffresDb2>();
+        services.AddScoped<IParametrageOffres, ParametrageOffresService>();   // modèles d'offre et textes types (lot O5)
         services.AddScoped<IEnvoiOffres, EnvoiOffresService>();   // envoi d'une offre (ApercuNew) et envoi groupé (Envoioffres)   // offres de prix au format DOCX (lot O1 : aperçu PDF)
         services.AddScoped<OffresDb2>();
         services.TryAddSingleton<IConvertisseurPdf, ConvertisseurPdf>();   // .docx → PDF (Documents:ConvertisseurPdf : Word ou LibreOffice)
@@ -48,6 +50,7 @@ public static class VentesModule
         services.AddScoped<DecompositionDevisDb2>();
         services.AddSingleton<ReferentielDevisDb2>();   // moteur de devis : chargement du référentiel de calcul (S1b)
         services.AddSingleton<ReferentielsDevis>();     // cache des référentiels, un par société
+        services.AddSingleton<NetPrint.Socle.Incidents.ISourceAnomalies, AnomaliesReferentielDevis>();   // jointes aux incidents de la société
         services.AddSingleton<ChargementDevisDb2>();    // chargement complet d'un devis dans le modèle du moteur (S1c)
         services.AddScoped<ControleCalculDevis>();      // recalcul à blanc et comparaison avec DEV100 (S2a, écran S2d) : scoped (session, droits)
         services.AddSingleton<EnregistrementDevisDb2>(); // enregistrement de la saisie : verrou PRTLCK, empreinte, UPDATE ciblé (S4a)
@@ -195,6 +198,48 @@ public static class VentesModule
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     return ErreurOffre(http, ex, "Aperçu de l'offre", numero, version);
+                }
+            });
+
+        // Paramétrage des offres (lot O5) : document d'un modèle (.docx ou aperçu PDF) et d'un texte type.
+        // GET /api/ventes/offres/modeles/6/01/_/C/fr/fichier?format=docx|pdf  (« _ » = partie à blanc)
+        api.MapGet("/offres/modeles/{type}/{categorie}/{sousCategorie}/{chapitre}/{langue}/fichier",
+            async (string type, string categorie, string sousCategorie, string chapitre, string langue, string? format,
+                   HttpContext http, IParametrageOffres parametrage, CancellationToken ct) =>
+            {
+                static string Partie(string valeur) => valeur == "_" ? "" : valeur;
+                var cle = new CleModeleOffre(Partie(type), Partie(categorie), Partie(sousCategorie), chapitre, langue);
+                try
+                {
+                    var pdf = string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase);
+                    var fichier = pdf ? await parametrage.ApercuModeleAsync(cle, ct) : await parametrage.FichierModeleAsync(cle, ct);
+                    return fichier is null ? Results.NotFound() : Fichier(http, fichier);
+                }
+                catch (RegleMetierException ex)
+                {
+                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return ErreurOffre(http, ex, "Lecture du modèle d'offre", 0, 0);
+                }
+            });
+
+        // GET /api/ventes/offres/textes-types/12/fichier
+        api.MapGet("/offres/textes-types/{id:int}/fichier",
+            async (int id, HttpContext http, IParametrageOffres parametrage, CancellationToken ct) =>
+            {
+                try
+                {
+                    return await parametrage.FichierTexteTypeAsync(id, ct) is { } fichier ? Fichier(http, fichier) : Results.NotFound();
+                }
+                catch (RegleMetierException ex)
+                {
+                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return ErreurOffre(http, ex, "Lecture du texte type", 0, 0);
                 }
             });
 

@@ -68,7 +68,7 @@
                         @if (adresse == AdresseImport.Numero)
                         {
                             <label class="champ"><span>N°</span>
-                                <input class="num4" type="number" min="1" value="@numeroAdresse" @onchange="e => Changer(() => numeroAdresse = Numero(e.Value))" />
+                                <input data-colonne="NEG100.DNLIGA" class="num4" type="number" min="1" value="@numeroAdresse" @onchange="e => Changer(() => numeroAdresse = Numero(e.Value))" />
                             </label>
                         }
                         <label class="champ"><span>Devis (n°/version/hypothèse)</span>

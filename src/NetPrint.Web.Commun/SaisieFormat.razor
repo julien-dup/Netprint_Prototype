@@ -5,14 +5,14 @@
 @typeparam T
 
 <span class="saisie-format" title="@Titre">
-    <input type="number" step="@Pas" aria-label="@($"{Libelle} : largeur")" value="@Texte(Largeur)" @onchange="e => ChangerAsync(e, LargeurChanged)" />
+    <input type="number" step="@Pas" aria-label="@($"{Libelle} : largeur")" data-colonne="@ColonneLargeur" value="@Texte(Largeur)" @onchange="e => ChangerAsync(e, LargeurChanged)" />
     <span class="fois" aria-hidden="true">×</span>
-    <input type="number" step="@Pas" aria-label="@($"{Libelle} : hauteur")" placeholder="@PlaceholderHauteur" value="@Texte(Hauteur)"
+    <input type="number" step="@Pas" aria-label="@($"{Libelle} : hauteur")" data-colonne="@ColonneHauteur" placeholder="@PlaceholderHauteur" value="@Texte(Hauteur)"
            @onchange="e => ChangerAsync(e, HauteurChanged)" />
     @if (AvecCote3)
     {
         <span class="fois" aria-hidden="true">×</span>
-        <input type="number" step="@Pas" aria-label="@($"{Libelle} : 3e côté")" value="@Texte(Cote3)" @onchange="e => ChangerAsync(e, Cote3Changed)" />
+        <input type="number" step="@Pas" aria-label="@($"{Libelle} : 3e côté")" data-colonne="@ColonneCote3" value="@Texte(Cote3)" @onchange="e => ChangerAsync(e, Cote3Changed)" />
     }
 </span>
 
@@ -30,6 +30,10 @@
     [Parameter] public string? Titre { get; set; }
     [Parameter] public string Pas { get; set; } = "any";
     [Parameter] public string? PlaceholderHauteur { get; set; }
+    // Colonnes DB2 des trois zones (« D5000F.DELRFF ») : saisie.js limite les chiffres à leur taille (colonnes.js)
+    [Parameter] public string? ColonneLargeur { get; set; }
+    [Parameter] public string? ColonneHauteur { get; set; }
+    [Parameter] public string? ColonneCote3 { get; set; }
 
     // Zones numériques : valeur échangée avec le navigateur en culture invariante, comme @bind
     private static string? Texte(T? v) => v is null ? null : BindConverter.FormatValue(v, CultureInfo.InvariantCulture)?.ToString();

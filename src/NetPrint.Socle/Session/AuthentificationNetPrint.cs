@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using NetPrint.Socle.Incidents;
 
 namespace NetPrint.Socle.Session;
 
@@ -40,6 +42,14 @@ public static class AuthentificationNetPrint
         builder.Services.AddSingleton<Travaux.FileTravaux>();
         builder.Services.AddSingleton<Travaux.IFileTravaux>(sp => sp.GetRequiredService<Travaux.FileTravaux>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Travaux.FileTravaux>());
+
+        // Journal des incidents (Incidents/JournalIncidents.cs) : fichiers du jour dans Journal:Dossier, écrits par un
+        // seul fil ; toute erreur ILogger y entre (FournisseurJournalIncidents), les écrans y ajoutent leur contexte
+        builder.Services.AddSingleton(ReglagesJournal.Lire(builder.Configuration, builder.Environment));
+        builder.Services.AddSingleton<JournalIncidents>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<JournalIncidents>());
+        builder.Services.AddScoped<FilActions>();
+        builder.Services.AddSingleton<ILoggerProvider, FournisseurJournalIncidents>();
 
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();

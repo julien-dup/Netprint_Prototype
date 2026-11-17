@@ -66,6 +66,7 @@ Contrôle : le dossier contient `NetPrint.Web.dll`, `web.config`, `appsettings.j
 5. **Droits d'écriture** :
    - créer le dossier `App_Data` dans le dossier du site et donner **Modifier** à `IIS AppPool\NetPrintPortail`. Les préférences d'affichage des grilles y sont enregistrées (`App_Data\preferences`).
    - Le droit **Modifier** sur `C:\SAAS\ClesSession` existe déjà pour ce pool.
+   - créer `C:\SAAS\Journal` et donner **Modifier** au même pool : journal des incidents (`Journal:Dossier` de appsettings.Production.json), fichiers gardés 90 jours.
 6. **Démarrer** le pool `NetPrintPortail`.
 
 ## 5. Recette
@@ -85,5 +86,7 @@ Contrôle : le dossier contient `NetPrint.Web.dll`, `web.config`, `appsettings.j
 | GestionOutils redemande la connexion | clés différentes | même dossier `C:\SAAS\ClesSession` des deux côtés (appsettings.Production.json de NetPrint, appsettings.json de GestionOutils) |
 | Bandeau « reconnexion » qui revient sans cesse | WebSocket absent | installer le protocole WebSocket (§ 2.3) |
 | Préférences de grille non enregistrées | droits sur `App_Data` | § 4.5 |
+| Un écran plante (cadre rouge « Cet écran a rencontré une erreur ») | erreur du programme | noter le n° **INC-…** affiché (ou « Copier le rapport »), puis menu utilisateur → **Journal des incidents**, ou les fichiers du jour `C:\SAAS\Journal\incidents-AAAA-MM-JJ.txt` (lisible) / `.jsonl` (détail) |
+| « écriture dans C:\SAAS\Journal impossible » en tête du Journal des incidents | dossier absent ou droits du pool | créer `C:\SAAS\Journal` et donner le droit **Modifier** au pool `IIS AppPool\NetPrintPortail`, comme pour `C:\SAAS\ClesSession` ; en attendant, les erreurs restent dans l'Observateur d'événements (Application, source « .NET Runtime ») |
 
 **Retour arrière** : arrêter le pool, remettre le contenu du zip du Portail, puis redémarrer le pool.

@@ -51,8 +51,22 @@
         <button disabled title="Récapitulatif PDF du devis sélectionné">🖨 Récapitulatif</button>
     }
     <span class="espace"></span>
-    <button title="Filtres « Devis » et « Type devis » proposés à l'ouverture, présentation du détail"
-            @onclick="() => valeursDefaut = true">⚙ Valeurs par défaut</button>
+    <div class="menu">
+        <button type="button" class="@(menuParametres ? "ouvert" : "")" title="Valeurs par défaut et paramétrage du module"
+                @onclick="() => menuParametres = !menuParametres">⚙ Paramètres</button>
+        @if (menuParametres)
+        {
+            <div class="fond-menu" @onclick="() => menuParametres = false"></div>
+            <ul class="menu-contextuel menu-deroulant a-droite">
+                <li @onclick="OuvrirValeursDefaut" title="Filtres « Devis » et « Type devis » proposés à l'ouverture, présentation du détail">
+                    ⚙ Valeurs par défaut
+                </li>
+                <li @onclick="OuvrirModelesOffre" title="Documents Word qui servent à créer une offre, et textes types">
+                    📄 Modèles d'offre de prix
+                </li>
+            </ul>
+        }
+    </div>
 </fieldset>
 
 <form class="panneau-criteres" @onsubmit="RechercherAsync">
@@ -526,6 +540,7 @@ else if (complement is not null)
     private sealed record Complement(string Type, CleDevis Cle);
     private Complement? complement;
     private bool valeursDefaut;
+    private bool menuParametres;
 
     // Affichage de la grille : colonnes visibles (dans l'ordre WinDev) et largeur totale, recalculées à chaque réglage
     private Colonne[] colonnesVisibles = Colonnes;
@@ -784,6 +799,19 @@ else if (complement is not null)
     }
 
     // Après « Valider », les filtres de la recherche prennent les nouvelles valeurs (comme le WinDev)
+    private void OuvrirValeursDefaut()
+    {
+        menuParametres = false;
+        valeursDefaut = true;
+    }
+
+    // Paramétrage du module (lot O5) : modèles d'offre par chapitre et textes types
+    private void OuvrirModelesOffre()
+    {
+        menuParametres = false;
+        Navigation.NavigateTo("ventes/offres/modeles");
+    }
+
     private void FermerValeursDefaut(bool valide)
     {
         valeursDefaut = false;

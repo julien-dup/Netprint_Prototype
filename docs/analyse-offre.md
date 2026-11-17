@@ -275,16 +275,16 @@ seule façon d'éviter le geste du dépôt ; à reprendre si le dépôt gêne le
 
 | | Sujet | Détail |
 |---|---|---|
-| 1 | **Essais sur la VM de recette** | créer, modifier, déposer, aperçu PDF (LibreOffice). Seule la lecture y est validée ; l'écriture du .docx n'y a jamais tourné |
-| 2 | **Commit et demande de fusion** | rien n'est commité depuis `0fa5de6` : O3 entier, le menu contextuel qui reste dans l'écran, le badge « Offre » (OFFRE + OFR200) |
-| 3 | **Lot O4 : envoi** (écrit le 17/11, § 13) | unitaire depuis l'offre et groupé par tiers (contacts PRT051F `CNOFFRE` / `CNOFFRED`, pièce jointe société AA000Y.PGPDFO, journal ENV100 « OFR »), reprise d'ApercuNew et d'Envoioffres |
-| 4 | **Lot O5 : paramétrage** | modèles par chapitre / langue / présentation avec aperçu (FEN_Canevas), textes types communs et personnels (OFR220, déjà alimentée par la conversion O0) ; c'est là que « recharger un chapitre » et « refaire toute l'offre » trouveront leur place |
+| 1 | **Essais sur la VM de recette** | O3 et O4 : créer, modifier, déposer, aperçu PDF (LibreOffice), envoi unitaire et groupé. Un essai global de création d'offre était en cours le 17/11 |
+| 2 | **Compiler le lot O5** | rien de O5 n'est passé par `dotnet build` / `dotnet test` ; tout est non commité sur la branche `ventes/offre-o5` |
+| 3 | **Essayer le lot O5 sur le poste** | la page `/ventes/offres/modeles` (menu « ⚙ Paramètres » de l'écran Devis) : aperçu, dépôt, copie entre langues, suppression, textes types |
+| 4 | **« Recharger un chapitre » et « refaire toute l'offre »** | `RechargerChapitreAsync` existe sans bouton ; sa place reste à trouver (depuis la page de l'offre, une fois les modèles paramétrables) |
 | 5 | **Bascule d'une société** | lancer `NetPrint.ConversionOffres` sur les autres sociétés, décider quand Offre.exe est retiré, et prévoir le cas d'une bibliothèque sans OFR200 (la liste des devis en dépend maintenant) |
 | 6 | **Suppression d'une offre** | absente d'Offre.exe, pas faite ; à décider |
 | 7 | **Points en suspens** | `<$ELUS>` laissé à « Le Mille » pour une unité « le tout » ; présentation verticale des prix jamais essayée (les 18 modèles de la société 8 sont en horizontal) ; marges et retrait d'Offre.ini non repris |
 | 8 | **Hors offre** | le test `ComptabilisationSageBaseTests.Fichier_des_factures_de_la_societe_55` échoue (lecture réelle NP11F) ; `AttenduStockTests` : 2 écarts de 100 sur les références 032215 et 032239 |
 
-## 13. Lot O4 : envoi des offres par e-mail (17/11, à compiler et essayer)
+## 13. Lot O4 : envoi des offres par e-mail (17/11, compilé, essayé, fusionné)
 
 Décisions de Julien (17/11) : envoi **unitaire et groupé** dans la même livraison ; même mécanique que les factures et
 les BL (brouillon Outlook ou envoi direct par le serveur de la société, journal ENV100) ; **devis passés en commande
@@ -321,3 +321,36 @@ Offre.exe joignait AA000Y.PGPDFO, un fichier du poste, invisible depuis le serve
 
 Non fait : l'historique des envois n'est pas montré dans la liste des devis (il l'est dans la fenêtre d'envoi) ;
 pas de relance automatique ni de suivi d'ouverture.
+
+## 14. Lot O5 : paramétrage des modèles et des textes types (17/11, écrit, **pas encore compilé**)
+
+Décisions de Julien (17/11) : écran **dans les Paramètres** (c'est un paramétrage, pas le parcours du commercial) ;
+textes types **repris** ; sur les modèles, **retouche, création, suppression et copie entre langues**, comme FEN_Canevas.
+
+- Page `/ventes/offres/modeles` (`PageModelesOffre.razor`), atteinte depuis l'écran Devis : le bouton
+  « ⚙ Valeurs par défaut » devient **« ⚙ Paramètres »** et ouvre un menu déroulant à deux entrées — « ⚙ Valeurs par
+  défaut » (la fenêtre d'avant, inchangée) et « 📄 Modèles d'offre de prix » (la page) — sur le patron du bouton
+  « ▦ Colonnes » du même écran (Julien, 17/11 : la page Paramètres du menu utilisateur est peu visible, et une
+  rubrique « Paramétrage » dans la fenêtre faisait doublon avec le mot « Paramètres » du bouton).
+  La page a deux parties : les modèles (OFR210), les textes types (OFR220).
+- **Modèles** : la liste montre chapitre, type de produit, catégorie, sous-catégorie, langue, présentation, date et
+  taille. Par modèle : aperçu PDF (le document tel quel, balises comprises, comme FEN_Apercu), téléchargement du
+  .docx, dépôt du document retouché, copie vers l'autre langue (après confirmation, remplace celui qui s'y trouve),
+  suppression (après confirmation ; les offres déjà créées ne changent pas).
+- **Création** : chapitre, langue, type de produit, catégorie, sous-catégorie, présentation si c'est le corps
+  (brochure / liasse) ou le prix (horizontale / verticale), puis le .docx déposé. Parties laissées vides = modèle
+  valable partout, c'est le repli de la génération.
+- **Textes types** : liste des communs et de ceux du profil connecté, avec téléchargement, remplacement du document,
+  changement de désignation ou de portée (commun / personnel) et suppression. Un texte personnel n'est lisible que
+  par son profil.
+- `IParametrageOffres` (Contrats), `ParametrageOffresService`, `ParametrageOffresDb2`. Routes :
+  `GET …/offres/modeles/{type}/{cat}/{scat}/{chapitre}/{langue}/fichier?format=docx|pdf` (« _ » pour une partie à
+  blanc) et `GET …/offres/textes-types/{id}/fichier`.
+- Contrôles : chapitre E / C / P / I, langue fr / en, sous-catégorie seulement avec sa catégorie, présentation
+  cohérente avec le chapitre, fichier .docx (en-tête zip) de 16 Mo au plus. Tests `ParametrageOffresTests`.
+- `OffresDb2.LireFichierAsync` devient `internal` : les modèles et les textes types se lisent par le même chemin
+  (hexadécimal par morceaux), seul qui marche avec le pilote de la VM.
+
+Non fait : l'arbre par chapitre de FEN_Canevas (une simple liste triée suffit à 18 modèles) ; les listes de choix des
+types de produit, catégories et sous-catégories (saisie libre, contrôlée sur la longueur) ; l'essai d'un modèle sur un
+devis réel (la route `…/offre/generee` le fait déjà pour l'offre entière).

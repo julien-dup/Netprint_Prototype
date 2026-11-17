@@ -1,0 +1,252 @@
+@page "/journal"
+@* =====================================================================
+   Journal des incidents (menu utilisateur) : les erreurs des écrans, des requêtes et des travaux de fond, regroupées
+   quand c'est la même erreur au même endroit. Une ligne ouvre la série ; un incident s'affiche en fiche lisible, avec
+   « Copier pour Claude » (fiche + détail JSON, à coller tel quel pour le débogage).
+   Journal:Profils vide : chacun ne voit que les incidents de sa société ; profils listés : toutes les sociétés.
+   Rien n'est lu à l'ouverture (charte), sauf avec ?numero=INC-… (lien direct vers un incident).
+   ===================================================================== *@
+@using NetPrint.Socle.Incidents
+@inject JournalIncidents Journal
+@inject ReglagesJournal Reglages
+@inject IUtilisateurCourant UtilisateurCourant
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Journal des incidents · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-journal">
+        <h2>Journal des incidents</h2>
+        <p class="aide">
+            Une ligne par erreur : la même erreur au même endroit est regroupée, avec le nombre de fois.
+            @if (toutesSocietes)
+            {
+                <span>Toutes les sociétés.</span>
+            }
+            else
+            {
+                <span>Incidents de la société @utilisateur.Societe seulement.</span>
+            }
+            Fichiers : <code>@Reglages.Dossier</code> (fiches lisibles <code>.txt</code>, détail <code>.jsonl</code>),
+            gardés @Reglages.ConservationJours jours.
+        </p>
+        @if (Journal.DerniereErreurEcriture is { } echec)
+        {
+            <p class="erreur" role="alert">⚠ @echec</p>
+        }
+
+        <section class="carte">
+            <div class="ligne-champs">
+                <label class="champ-ligne">Du <input type="date" @bind="du" /></label>
+                <label class="champ-ligne">au <input type="date" @bind="au" /></label>
+                @if (toutesSocietes)
+                {
+                    <label class="champ-ligne">Société <input type="number" min="0" @bind="societe" /></label>
+                }
+                <label class="champ-ligne">Module ou écran <input @bind="module" /></label>
+                <label class="champ-ligne large">N° ou texte <input @bind="texte" @onkeydown="ToucheAsync" placeholder="INC-…, message, utilisateur, adresse" /></label>
+                <button class="bouton-principal" disabled="@enCours" @onclick="RechercherAsync">🔎 Rechercher</button>
+            </div>
+            <p class="aide">92 jours au plus par recherche, 10 000 incidents au plus (les plus récents).</p>
+        </section>
+
+        @if (groupes is not null)
+        {
+            <section class="carte">
+                <h3>@(groupes.Sum(g => g.Incidents.Count)) incident(s), @groupes.Count erreur(s) différente(s)</h3>
+                <table class="grille">
+                    <thead>
+                        <tr>
+                            <th>Dernière fois</th>
+                            <th class="nombre">Fois</th>
+                            <th>Module</th>
+                            <th>Erreur</th>
+                            <th>Lieu</th>
+                            <th>Sociétés</th>
+                            <th>Utilisateurs</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (groupes.Count == 0)
+                        {
+                            <tr class="ligne-vide"><td colspan="7">Aucun incident sur cette période.</td></tr>
+                        }
+                        @foreach (var g in groupes)
+                        {
+                            var d = g.Incidents[0];
+                            <tr class="@(g == groupeChoisi ? "selection" : "")" @onclick="() => Choisir(g)">
+                                <td>@d.Le.ToString("dd/MM/yyyy HH:mm:ss")</td>
+                                <td class="nombre">@g.Incidents.Count</td>
+                                <td>@Joindre(d.Module, d.Ecran)</td>
+                                <td>@d.TypeErreur : @(Court(d.MessageErreur.Length > 0 ? d.MessageErreur : d.Message, 140))</td>
+                                <td>@d.Lieu</td>
+                                <td>@(string.Join(", ", g.Incidents.Select(i => i.Societe).Where(s => s > 0).Distinct().Order()))</td>
+                                <td>@(string.Join(", ", g.Incidents.Select(i => i.Utilisateur).Where(u => u.Length > 0).Distinct().Order()))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        }
+
+        @if (groupeChoisi is not null && incidentChoisi is not null)
+        {
+            <section class="carte">
+                <div class="ligne-champs">
+                    <h3 class="large">Incident @incidentChoisi.Numero</h3>
+                    <button @onclick="() => CopierAsync(true)" title="Fiche et détail JSON, à coller dans la conversation avec Claude">
+                        @(copie == "claude" ? "✓ Copié" : "📋 Copier pour Claude")
+                    </button>
+                    <button @onclick="() => CopierAsync(false)" title="La fiche lisible seule, pile d'appels comprise">
+                        @(copie == "fiche" ? "✓ Copiée" : "📋 Copier la fiche")
+                    </button>
+                </div>
+                @if (groupeChoisi.Incidents.Count > 1)
+                {
+                    <div class="ligne-champs">
+                        <label class="champ-ligne large">Occurrence
+                            <select value="@incidentChoisi.Numero" @onchange="ChoisirOccurrence">
+                                @foreach (var i in groupeChoisi.Incidents)
+                                {
+                                    <option value="@i.Numero">@i.Le.ToString("dd/MM HH:mm:ss") · @i.Numero · société @i.Societe · @(i.Utilisateur + (i.Abrege ? " · abrégé" : ""))</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                }
+                <pre class="fiche-incident">@FormatIncident.Fiche(incidentChoisi)</pre>
+            </section>
+        }
+        else if (numeroIntrouvable is not null)
+        {
+            <p class="aide">Incident @numeroIntrouvable introuvable (pas encore écrit, autre société, ou plus ancien que @Reglages.ConservationJours jours).</p>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "numero")] public string? NumeroUrl { get; set; }
+
+    private sealed record Groupe(string Empreinte, List<Incident> Incidents);
+
+    private UtilisateurConnecte utilisateur = UtilisateurConnecte.Anonyme;
+    private bool toutesSocietes;
+    private DateOnly du = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly au = DateOnly.FromDateTime(DateTime.Today);
+    private int? societe;
+    private string module = "";
+    private string texte = "";
+    private bool enCours;
+    private List<Groupe>? groupes;
+    private Groupe? groupeChoisi;
+    private Incident? incidentChoisi;
+    private string? numeroIntrouvable;
+    private string copie = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        utilisateur = await UtilisateurCourant.LireAsync();
+        toutesSocietes = Reglages.Profils.Count > 0 && Reglages.Autorise(utilisateur.Profil);
+
+        // Lien direct vers un incident : la date est dans le numéro (INC-AAAAMMJJ-…)
+        if (!string.IsNullOrWhiteSpace(NumeroUrl) && NumeroUrl.Trim().Length >= 12
+            && DateOnly.TryParseExact(NumeroUrl.Trim()[4..12], "yyyyMMdd", out var jour))
+        {
+            du = au = jour;
+            texte = NumeroUrl.Trim();
+            await RechercherAsync();
+        }
+    }
+
+    private async Task ToucheAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await RechercherAsync();
+    }
+
+    private async Task RechercherAsync()
+    {
+        enCours = true;
+        groupeChoisi = null;
+        incidentChoisi = null;
+        numeroIntrouvable = null;
+        copie = "";
+        try
+        {
+            IEnumerable<Incident> q = await Journal.LireAsync(du, au);
+            // La société vient de la session : sans droit « toutes sociétés », seulement la sienne
+            if (!toutesSocietes) q = q.Where(i => i.Societe == utilisateur.Societe);
+            else if (societe is > 0) q = q.Where(i => i.Societe == societe);
+            if (!string.IsNullOrWhiteSpace(module))
+                q = q.Where(i => Contient(i.Module, module) || Contient(i.Ecran, module));
+            var t = texte.Trim();
+            if (t.Length > 0)
+                q = q.Where(i => Contient(i.Numero, t) || Contient(i.TypeErreur, t) || Contient(i.MessageErreur, t)
+                                 || Contient(i.Message, t) || Contient(i.Lieu, t) || Contient(i.Utilisateur, t) || Contient(i.Adresse, t));
+
+            groupes = q.GroupBy(i => i.Empreinte)
+                .Select(g => new Groupe(g.Key, [.. g.OrderByDescending(i => i.Le)]))
+                .OrderByDescending(g => g.Incidents[0].Le)
+                .ToList();
+
+            // Recherche d'un numéro : l'incident s'ouvre directement
+            if (t.StartsWith("INC-", StringComparison.OrdinalIgnoreCase))
+            {
+                var trouve = groupes.SelectMany(g => g.Incidents.Select(i => (g, i)))
+                    .FirstOrDefault(x => x.i.Numero.Equals(t, StringComparison.OrdinalIgnoreCase));
+                if (trouve.i is not null)
+                {
+                    groupeChoisi = trouve.g;
+                    incidentChoisi = trouve.i;
+                }
+                else numeroIntrouvable = t;
+            }
+            else if (groupes.Count == 1) Choisir(groupes[0]);
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    // Une série : on montre la plus récente occurrence complète (les répétitions en rafale sont abrégées)
+    private void Choisir(Groupe g)
+    {
+        groupeChoisi = g;
+        incidentChoisi = g.Incidents.FirstOrDefault(i => !i.Abrege) ?? g.Incidents[0];
+        copie = "";
+    }
+
+    private void ChoisirOccurrence(ChangeEventArgs e)
+    {
+        incidentChoisi = groupeChoisi?.Incidents.FirstOrDefault(i => i.Numero == e.Value as string) ?? incidentChoisi;
+        copie = "";
+    }
+
+    private async Task CopierAsync(bool pourClaude)
+    {
+        if (incidentChoisi is null || groupeChoisi is null) return;
+        var contenu = pourClaude
+            ? FormatIncident.PourClaude(incidentChoisi, groupeChoisi.Incidents.Count)
+            : FormatIncident.Fiche(incidentChoisi);
+        try
+        {
+            copie = await JS.InvokeAsync<bool>("netprintCopier", contenu) ? (pourClaude ? "claude" : "fiche") : "";
+        }
+        catch (Microsoft.JSInterop.JSException)
+        {
+            copie = "";
+        }
+    }
+
+    private static bool Contient(string valeur, string cherche) =>
+        valeur.Contains(cherche, StringComparison.OrdinalIgnoreCase);
+
+    private static string Joindre(string a, string b) =>
+        a.Length == 0 ? b : b.Length == 0 || b == a ? a : $"{a} › {b}";
+
+    private static string Court(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+}

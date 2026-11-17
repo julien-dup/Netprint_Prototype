@@ -31,5 +31,9 @@ internal sealed class ReferentielsDevis(ReferentielDevisDb2 donnees)
 
     public void Oublier(int societe) => _cache.TryRemove(societe, out _);
 
+    // Référentiel déjà chargé avec succès, sans déclencher de chargement (journal des incidents : anomalies de la société)
+    public ReferentielDevis? SiCharge(int societe) =>
+        _cache.TryGetValue(societe, out var e) && e.Chargement.IsCompletedSuccessfully ? e.Chargement.Result : null;
+
     private Entree Nouvelle(int societe) => new(Task.Run(() => donnees.Charger(societe)), DateTime.UtcNow);
 }

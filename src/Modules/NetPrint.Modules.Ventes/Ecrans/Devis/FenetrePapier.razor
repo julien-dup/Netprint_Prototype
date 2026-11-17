@@ -101,23 +101,23 @@
                         <legend>Papier</legend>
                         <p class="aide">Sorte et sous-sorte choisies ci-dessus.</p>
                         <label class="champ-saisie"><span>Grammage</span>
-                            <input type="number" min="0" step="1" value="@ncGrammage" @onchange="ev => ncGrammage = Entier(ev.Value)" /></label>
+                            <input data-colonne="D60001.DDGRAM" type="number" min="0" step="1" value="@ncGrammage" @onchange="ev => ncGrammage = Entier(ev.Value)" /></label>
                         <label class="champ-saisie"><span>Coloris</span>
-                            <input maxlength="3" value="@ncColoris" @onchange="ev => ncColoris = ev.Value as string ?? string.Empty" /></label>
+                            <input data-colonne="D60001.DDCOUL" maxlength="3" value="@ncColoris" @onchange="ev => ncColoris = ev.Value as string ?? string.Empty" /></label>
                     </fieldset>
                     <fieldset>
                         <legend>Format (mm)</legend>
                         <label class="champ-saisie" title="0 = papier le plus adéquat recherché par l'imposition (feuille)"><span>Laize</span>
-                            <input type="number" min="0" step="any" value="@ncLaize" @onchange="ev => ncLaize = Decimal(ev.Value)" /></label>
+                            <input data-colonne="D60001.DDLRFP" type="number" min="0" step="any" value="@ncLaize" @onchange="ev => ncLaize = Decimal(ev.Value)" /></label>
                         <label class="champ-saisie" title="0 = bobine"><span>Hauteur</span>
-                            <input type="number" min="0" step="any" value="@ncHauteur" @onchange="ev => ncHauteur = Decimal(ev.Value)" /></label>
+                            <input data-colonne="D60001.DDHAFP" type="number" min="0" step="any" value="@ncHauteur" @onchange="ev => ncHauteur = Decimal(ev.Value)" /></label>
                     </fieldset>
                     <fieldset>
                         <legend>Prix</legend>
                         <label class="champ-saisie"><span>Prix d'achat</span>
-                            <input type="number" min="0" step="any" value="@ncPrix" @onchange="ev => ncPrix = Decimal(ev.Value)" /></label>
+                            <input data-colonne="D60001.DDPA" type="number" min="0" step="any" value="@ncPrix" @onchange="ev => ncPrix = Decimal(ev.Value)" /></label>
                         <label class="champ-saisie"><span>Unité d'achat</span>
-                            <input maxlength="2" value="@ncUnite" @onchange="ev => ncUnite = ev.Value as string ?? string.Empty" /></label>
+                            <input data-colonne="D60001.DDUA" maxlength="2" value="@ncUnite" @onchange="ev => ncUnite = ev.Value as string ?? string.Empty" /></label>
                     </fieldset>
                 </div>
                 <button @onclick="ValiderNonCodeAsync">Prendre ce papier non codé</button>

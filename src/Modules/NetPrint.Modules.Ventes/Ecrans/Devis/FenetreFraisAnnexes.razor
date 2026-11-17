@@ -110,14 +110,14 @@
                         var lf = ligneFrais;
                         <tr>
                             <td class="cellule-article">
-                                <input class="article" maxlength="15" value="@lf.Article" @onchange="ev => SaisirArticleAsync(lf, ev.Value)"
+                                <input data-colonne="D50005.F15ART" class="article" maxlength="15" value="@lf.Article" @onchange="ev => SaisirArticleAsync(lf, ev.Value)"
                                        @onkeydown="ev => ToucheArticle(ev, lf)" />
                                 <button class="bouton-icone" title="Rechercher un article (F4)" @onclick="() => OuvrirRecherche(lf)">🔍</button>
                             </td>
-                            <td><input class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = Entier(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
-                            <td><input type="number" class="nombre" step="0.01" value="@Saisie(lf.Marge)" @onchange="ev => lf.Marge = Nombre(ev.Value)" /></td>
+                            <td><input data-colonne="D50005.F15DES" class="designation" maxlength="40" value="@lf.Designation" @onchange="ev => lf.Designation = Texte(ev.Value)" /></td>
+                            <td><input data-colonne="D50005.F15QTE" type="number" class="nombre" min="0" step="1" value="@lf.Quantite" @onchange="ev => lf.Quantite = Entier(ev.Value)" /></td>
+                            <td><input data-colonne="D50005.F15PRU" type="number" class="nombre" min="0" step="0.01" value="@Saisie(lf.PrixUnitaire)" @onchange="ev => lf.PrixUnitaire = Nombre(ev.Value)" /></td>
+                            <td><input data-colonne="D50005.F15PMA" type="number" class="nombre" step="0.01" value="@Saisie(lf.Marge)" @onchange="ev => lf.Marge = Nombre(ev.Value)" /></td>
                             <td class="nombre">@FraisAnnexesDevis.PrixVente(lf.Quantite, lf.PrixUnitaire, lf.Marge).ToString("N2")</td>
                         </tr>
                     }
