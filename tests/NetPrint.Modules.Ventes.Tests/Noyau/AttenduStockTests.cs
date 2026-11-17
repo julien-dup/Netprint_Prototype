@@ -41,14 +41,21 @@ public sealed class AttenduStockTests(ITestOutputHelper sortie)
             var (quantite, valeur) = await AttenduStock.CalculerAsync(cnx, null, b, societe, p, default);
             var (stockee, valeurStockee) = (rd.Nombre(0), rd.Nombre(1));
             if (quantite == stockee && (valeur is null || valeur == valeurStockee)) continue;
-            // Position périmée : toutes les lignes d'OF de l'article sont soldées (le solde du dossier, DOS700, ne relance pas STOCK04)
-            await using var ouvertes = cnx.CreateCommand();
-            ouvertes.CommandText = $"SELECT COUNT(*) FROM {b}.AB0020 WHERE RSOC = ? AND LAART = ? AND LAIND = ? AND LASOLD <> 'O'";
-            foreach (var v in new object[] { societe, p.Reference, p.Indice }) ouvertes.Parameters.Valeur(v);
-            if (quantite == 0 && Convert.ToInt32(await ouvertes.ExecuteScalarAsync()) == 0) { perimees++; continue; }
+            // Position périmée : le solde d'un dossier (DOS700) ne relance pas STOCK04 ; AK00F garde alors le reste (lancé − fabriqué)
+            // des lignes soldées depuis le dernier recalcul. Écart = ce reste : position périmée, pas une erreur de calcul
+            // (17/11 : OF 24193 de la société 11 soldé avec 100 non fabriqués, AK00F 101 pour 1 calculé).
+            await using var soldees = cnx.CreateCommand();
+            soldees.CommandText = $"""
+                SELECT COALESCE(SUM(l.LAQTEC - l.LAQTEF), 0) FROM {b}.AB0020 l
+                WHERE l.RSOC = ? AND l.LAART = ? AND l.LAIND = ? AND l.LASOLD = 'O' AND l.LAQTEC >= l.LAQTEF
+                  AND EXISTS (SELECT 1 FROM {b}.AB001 d WHERE d.RSOC = l.RSOC AND d.RDOSS = l.RDOSS AND d.CCDCLE = l.LADCLE)
+                """;
+            foreach (var v in new object[] { societe, p.Reference, p.Indice }) soldees.Parameters.Valeur(v);
+            var resteSolde = Convert.ToDecimal(await soldees.ExecuteScalarAsync());
+            if (stockee > quantite && stockee <= quantite + resteSolde && (valeur is null || valeur == valeurStockee)) { perimees++; continue; }
             ecarts.Add($"{societe} {p} : AK00F {stockee} / {valeurStockee}, calculé {quantite} / {valeur}");
         }
-        sortie.WriteLine($"{articles.Count} articles, {comparees} positions comparées, {perimees} périmées (lignes toutes soldées), {ecarts.Count} écarts");
+        sortie.WriteLine($"{articles.Count} articles, {comparees} positions comparées, {perimees} périmées (lignes soldées sans recalcul STOCK04), {ecarts.Count} écarts");
         foreach (var e in ecarts.Take(20)) sortie.WriteLine(e);
         Assert.True(comparees > 50);
         Assert.Empty(ecarts);
