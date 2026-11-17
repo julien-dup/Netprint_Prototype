@@ -34,7 +34,10 @@
                     <label class="champ-ligne"><input type="checkbox" title="Les coloris d'impression" @bind="choix.Coloris" @bind:after="ColorisChoisis" /> Les coloris d'impression (avec les éléments)</label>
                     <label class="champ-ligne"><input type="checkbox" title="Les matières" @bind="choix.Matieres" @bind:after="Detailler" /> Les matières</label>
                     <label class="champ-ligne"><input type="checkbox" title="Les sous-traitances" @bind="choix.SousTraitances" @bind:after="Detailler" /> Les sous-traitances</label>
-                    <p class="discret">Plan de livraison : à venir.</p>
+                    @if (Dossier.Type == TypeDossier.CommandeSimple)
+                    {
+                        <label class="champ-ligne"><input type="checkbox" title="Le plan de livraison" @bind="choix.PlanLivraison" @bind:after="Detailler" /> Le plan de livraison</label>
+                    }
                 </fieldset>
             }
         </div>
@@ -70,8 +73,8 @@
     {
         choix.Tout = tout;
         if (tout)
-            (choix.QuantitePrix, choix.Gache, choix.TexteTechnique, choix.Elements, choix.Coloris, choix.Matieres, choix.SousTraitances) =
-                (false, false, false, false, false, false, false);
+            (choix.QuantitePrix, choix.Gache, choix.TexteTechnique, choix.Elements, choix.Coloris, choix.Matieres, choix.SousTraitances, choix.PlanLivraison) =
+                (false, false, false, false, false, false, false, false);
     }
 
     private void Detailler()
@@ -94,12 +97,12 @@
     private async Task ValiderAsync()
     {
         if (enCours || choix.Aucun || possible is not { Refus: null } p) return;
-        var quoi = choix.Tout ? "la quantité, le prix, la gâche, le texte technique, les éléments, les coloris, les matières et les sous-traitances"
+        var quoi = choix.Tout ? "tous les chapitres"
             : string.Join(", ", new[]
                 {
                     (choix.QuantitePrix, "la quantité et le prix"), (choix.Gache, "la gâche"), (choix.TexteTechnique, "le texte technique"),
                     (choix.Elements, "les éléments"), (choix.Coloris, "les coloris"), (choix.Matieres, "les matières"),
-                    (choix.SousTraitances, "les sous-traitances"),
+                    (choix.SousTraitances, "les sous-traitances"), (choix.PlanLivraison, "le plan de livraison"),
                 }.Where(c => c.Item1).Select(c => c.Item2));
         if (!await Dialogues.ConfirmerAsync($"Remplacer {quoi} du dossier {Libelle} par ceux du devis {p.Devis}/{p.Version}/{p.Hypothese} ?",
                 "Rechargement depuis le devis", "Recharger"))
