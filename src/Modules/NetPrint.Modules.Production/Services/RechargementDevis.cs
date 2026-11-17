@@ -1,0 +1,103 @@
+using NetPrint.Modules.Production.Contrats;
+using NetPrint.Modules.Production.Donnees;
+using NetPrint.Noyau.Tiers;
+using NetPrint.Socle;
+using NetPrint.Socle.Session;
+
+namespace NetPrint.Modules.Production.Services;
+
+// =====================================================================
+// Rechargement d'un dossier depuis son devis (DOS510 F17, fenêtre DOS51006 « Que voulez-vous recharger ? », revue du 17/11) :
+// les chapitres choisis sont remplacés par ceux du devis du dossier (AB001.CCDEV / CCVERS / CCHYP, type de coût CCARC, C par
+// défaut). Lot R1 : quantité et prix, taux de gâche, texte technique ; lots suivants : éléments et coloris (R2), matières et
+// sous-traitances (R3), plan de livraison (R4).
+//   - Quantité et prix (SPCHDV) : quantité, prix et prix d'achat (unitaires et au mille), unité, format fini et code de la
+//     hauteur ; OF (type 2) : prix et unité à zéro, comme le RPG ; journal NEG100E « M » si la quantité, le prix ou l'unité
+//     changent ; alerte « Le format fini a changé : vérifiez l'imposition. » ; « carton par » (AB007.F7CART) repris de
+//     l'emballage du devis s'il est renseigné.
+//   - Taux de gâche : CCGACT ← DETXGA.
+//   - Quantité ou gâche changée : éléments recalculés (tours, mètres, quantité de papier, DOS500 SPRECE).
+//   - Texte technique : lignes 1 à 6 du dossier ← lignes du devis (D50002), lignes 7 et 8 gardées ; rien si le texte du devis
+//     est vide.
+//   - Historique DOS040 (dossier d'avant le jour) : EN (en-tête), TT (texte technique), PA (éléments recalculés).
+//   - Devis client (type de coût C) : marqué passé en commande (DETAG = '*'), comme le RPG.
+// Écarts au RPG (anomalies) : droit de modification exigé, dossier soldé refusé, une seule transaction ; AB007 n'est plus
+// effacé (le RPG perdait les données de fabrication à chaque rechargement) ; éléments recalculés après un changement de
+// quantité ou de gâche (le RPG ne le faisait pas) ; les choix ne sont pas perdus après une erreur.
+// =====================================================================
+public interface IRechargementDevis
+{
+    // Devis du dossier et droit de recharger ; null si le dossier n'existe pas ou n'est pas accessible
+    Task<RechargementPossible?> LireAsync(int numero, string cle, CancellationToken ct = default);
+
+    // RegleMetierException : droit, dossier soldé, devis absent, choix invalide
+    Task<ResultatRechargement> RechargerAsync(int numero, string cle, ChoixRechargement choix, CancellationToken ct = default);
+}
+
+// Refus : null si le rechargement est possible, sinon la raison (pas de devis, devis introuvable, droit, dossier soldé)
+public sealed record RechargementPossible(int Devis, int Version, int Hypothese, string Designation, string? Refus);
+
+public sealed class ChoixRechargement
+{
+    public bool Tout { get; set; } = true;
+    public bool QuantitePrix { get; set; }
+    public bool Gache { get; set; }
+    public bool TexteTechnique { get; set; }
+
+    // Chapitres effectivement rechargés (Tout : tous ceux que ce lot sait recharger)
+    public ChoixRechargement Effectif() => Tout
+        ? new ChoixRechargement { Tout = false, QuantitePrix = true, Gache = true, TexteTechnique = true }
+        : new ChoixRechargement { Tout = false, QuantitePrix = QuantitePrix, Gache = Gache, TexteTechnique = TexteTechnique };
+
+    public bool Aucun => !Tout && !QuantitePrix && !Gache && !TexteTechnique;
+}
+
+// Chapitres rechargés (libellés) et informations à afficher (format fini changé, texte du devis vide…)
+public sealed record ResultatRechargement(IReadOnlyList<string> Recharges, IReadOnlyList<string> Informations);
+
+internal sealed class RechargementDevisService(RechargementDevisDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+    : IRechargementDevis
+{
+    public async Task<RechargementPossible?> LireAsync(int numero, string cle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
+        if (lu is null) return null;
+        var refus = lu.Refus;
+        if (refus is null && !await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
+            refus = "Vous n'êtes pas autorisé à modifier les dossiers de fabrication.";
+        return lu with { Refus = refus };
+    }
+
+    public async Task<ResultatRechargement> RechargerAsync(int numero, string cle, ChoixRechargement choix, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
+            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        Controler(choix);
+        return await donnees.RechargerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), choix.Effectif(),
+            await tiers.RepresentantImposeAsync(ct), ct);
+    }
+
+    // Contrôles de la fenêtre DOS51006 : « Tout » exclut les autres choix, au moins un choix
+    internal static void Controler(ChoixRechargement c)
+    {
+        if (c.Tout && (c.QuantitePrix || c.Gache || c.TexteTechnique))
+            throw new RegleMetierException("« Tout » ne se combine pas avec un autre choix.");
+        if (c.Aucun) throw new RegleMetierException("Choisissez ce qu'il faut recharger.");
+    }
+
+    // Journal NEG100E : quantité, prix ou unité changés
+    internal static bool JournalNecessaire(EtatQuantitePrix avant, EtatQuantitePrix apres) =>
+        avant.Quantite != apres.Quantite || avant.Prix != apres.Prix || avant.PrixAchat != apres.PrixAchat || avant.Unite != apres.Unite;
+
+    // Nouvelle quantité et nouveaux prix d'après le devis ; OF (type 2) : prix et unité à zéro (RPG)
+    internal static EtatQuantitePrix DepuisDevis(DevisRecharge d, bool of) => of
+        ? new EtatQuantitePrix(d.Quantite, 0, 0, 0, 0, "")
+        : new EtatQuantitePrix(d.Quantite, d.Prix, d.PrixAchat, d.PrixMille, d.PrixAchatMille, d.Unite);
+}
+
+internal sealed record EtatQuantitePrix(long Quantite, decimal Prix, decimal PrixAchat, decimal PrixMille, decimal PrixAchatMille, string Unite);
+
+internal sealed record DevisRecharge(long Quantite, decimal Prix, decimal PrixAchat, decimal PrixMille, decimal PrixAchatMille, string Unite,
+    decimal Gache, decimal Largeur, decimal Hauteur, decimal Troisieme, string CodeHauteur, decimal Emballage);

@@ -1,0 +1,177 @@
+using System.Data.Odbc;
+using Microsoft.Extensions.Configuration;
+using NetPrint.Modules.Production.Services;
+using NetPrint.Socle;
+using NetPrint.Socle.Donnees;
+
+namespace NetPrint.Modules.Production.Donnees;
+
+// Rechargement d'un dossier depuis son devis (DOS510 F17 SPCHDV, voir RechargementDevis) : AB001, D5000F, D50002 → AB0011,
+// AB007, NEG100E, DOS040, éléments AB003 recalculés ; une transaction
+internal sealed class RechargementDevisDb2(IConfiguration config)
+{
+    private string Bib => BaseDb2.Bibliotheque(config);
+
+    private sealed record DossierLu(string Type, string TypeCout, int Devis, int Version, int Hypothese, EtatQuantitePrix Etat,
+        decimal PrixCession, int Representant, decimal Gache, decimal Largeur, decimal Hauteur, decimal Troisieme, string CodeHauteur);
+
+    private const string ColonnesDossier = """
+        a.CCTYPC, a.CCARC, a.CCDEV, a.CCVERS, a.CCHYP, a.CCQTEC, a.CCPXVE, a.CCPAVE, a.CCPXQS, a.CCPAQS, a.CCUNIT, a.CCPXCE, a.CCREP,
+        a.CCGACT, a.CCLRFF, a.CCHAFF, a.CC3CFF, a.CCODHT
+        """;
+
+    private static DossierLu Dossier(System.Data.Common.DbDataReader rd) => new(rd.Texte(0), rd.Texte(1) == "" ? "C" : rd.Texte(1),
+        rd.Entier(2), rd.Entier(3), rd.Entier(4),
+        new EtatQuantitePrix((long)rd.Nombre(5), rd.Nombre(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9), rd.Texte(10)),
+        rd.Nombre(11), rd.Entier(12), rd.Nombre(13), rd.Nombre(14), rd.Nombre(15), rd.Nombre(16), rd.Texte(17));
+
+    private const string FiltreDevis = "RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? AND RHYPO = ?";
+    private static object?[] CleDevis(int societe, DossierLu d) => [societe, d.TypeCout, d.Devis, d.Version, d.Hypothese];
+
+    public async Task<RechargementPossible?> LireAsync(int societe, int numero, string cle, int? representant, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync(ct);
+        object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
+        DossierLu d;
+        bool solde;
+        await using (var rd = await Db2Production.Lire(cnx, null, $"""
+            SELECT {ColonnesDossier}, a.CCTAGS FROM {b}.AB001 a WHERE {ChapitresDossierDb2.FiltreAcces("a", representant)}
+            """, ct, acces))
+        {
+            if (!await rd.ReadAsync(ct)) return null;
+            (d, solde) = (Dossier(rd), rd.Texte(18) != "");
+        }
+        if (d.Devis == 0) return new RechargementPossible(0, 0, 0, "", "Ce dossier n'a pas de devis.");
+        string? designation = null;
+        await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT DEDES1 FROM {b}.D5000F WHERE {FiltreDevis}", ct, CleDevis(societe, d)))
+            if (await rd.ReadAsync(ct)) designation = rd.Texte(0);
+        var refus = designation is null ? $"Le devis {Libelle(d)} n'existe plus."
+            : solde ? "Le dossier est soldé : il ne se recharge plus."
+            : null;
+        return new RechargementPossible(d.Devis, d.Version, d.Hypothese, designation ?? "", refus);
+    }
+
+    public async Task<ResultatRechargement> RechargerAsync(int societe, string profil, int numero, string cle, ChoixRechargement choix,
+        int? representant, CancellationToken ct)
+    {
+        ResultatRechargement? resultat = null;
+        await Db2Production.EnTransactionAsync(config, async (cnx, tx) =>
+            resultat = await RechargerDansAsync(cnx, tx, Bib, societe, profil, numero, cle, choix, representant, DateTime.Now, ct), ct);
+        return resultat!;
+    }
+
+    internal static async Task<ResultatRechargement> RechargerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil,
+        int numero, string cle, ChoixRechargement choix, int? representant, DateTime maintenant, CancellationToken ct)
+    {
+        async Task<int> Executer(string sql, params object?[] valeurs)
+        {
+            await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
+            return await cmd.ExecuteNonQueryAsync(ct);
+        }
+        var verrou = await VerrouDossierDb2.VerrouillerAsync(cnx, tx, b, societe, numero, cle, representant, "il ne se recharge plus depuis son devis", ct);
+        DossierLu d;
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT {ColonnesDossier} FROM {b}.AB001 a WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?",
+                         ct, societe, numero, cle))
+        {
+            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus.");
+            d = Dossier(rd);
+        }
+        if (d.Devis == 0) throw new RegleMetierException("Ce dossier n'a pas de devis.");
+        DevisRecharge devis;
+        await using (var rd = await Db2Production.Lire(cnx, tx, $"""
+            SELECT DEQTED, DEPVR, DEAVR, DEPVRM, DEAVRM, DEUNIT, DETXGA, DELRFF, DEHAFF, DE3CFF, DECODH, DEEMBP FROM {b}.D5000F WHERE {FiltreDevis}
+            """, ct, CleDevis(societe, d)))
+        {
+            if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Le devis {Libelle(d)} n'existe plus.");
+            devis = new DevisRecharge((long)rd.Nombre(0), rd.Nombre(1), rd.Nombre(2), rd.Nombre(3), rd.Nombre(4), rd.Texte(5), rd.Nombre(6),
+                rd.Nombre(7), rd.Nombre(8), rd.Nombre(9), rd.Texte(10), rd.Nombre(11));
+        }
+
+        var recharges = new List<string>();
+        var infos = new List<string>();
+        var heure = maintenant.Hour * 10000 + maintenant.Minute * 100 + maintenant.Second;
+        var recalcul = false;
+
+        if (choix.QuantitePrix)
+        {
+            if (devis.Quantite > 99_999_999) throw new RegleMetierException($"La quantité du devis ({devis.Quantite:N0}) dépasse la quantité d'un dossier.");
+            var apres = RechargementDevisService.DepuisDevis(devis, d.Type == "2");
+            if (RechargementDevisService.JournalNecessaire(d.Etat, apres))
+                await Executer($"""
+                    INSERT INTO {b}.NEG100E (RSOC, RDOSS, DNDCLE, DNNLIG, ANCART, ANCND, ANCQTE, ANCPUS, ANCUV, ANCPXC, DNART, DNIND, DNQTEC,
+                        DNPUS, DNUV, DNPXCE, DEDTMO, DEDTHE, DETYMO, DETRAI, DEPROF, ANCREP, DNREP, ANCTYC, DNTYPC)
+                    VALUES (?, ?, ?, 0, ' ', ' ', ?, ?, ?, ?, ' ', ' ', ?, ?, ?, ?, ?, ?, 'M', 'N', ?, ?, ?, ?, ?)
+                    """, societe, numero, cle, d.Etat.Quantite, d.Etat.Prix, Blanc(d.Etat.Unite), d.PrixCession, apres.Quantite, apres.Prix,
+                    Blanc(apres.Unite), d.PrixCession, BaseDb2.AAAAMMJJ(DateOnly.FromDateTime(maintenant)), heure, profil.ToUpperInvariant(),
+                    d.Representant, d.Representant, Blanc(d.Type), Blanc(d.Type));
+            if (d.Largeur != devis.Largeur || d.Hauteur != devis.Hauteur || d.Troisieme != devis.Troisieme || d.CodeHauteur != devis.CodeHauteur)
+                infos.Add("Le format fini a changé : vérifiez l'imposition.");
+            await Executer($"""
+                UPDATE {b}.AB001 SET CCQTEC = ?, CCPXVE = ?, CCPAVE = ?, CCPXQS = ?, CCPAQS = ?, CCUNIT = ?, CCLRFF = ?, CCHAFF = ?, CC3CFF = ?, CCODHT = ?
+                WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?
+                """, apres.Quantite, apres.Prix, apres.PrixAchat, apres.PrixMille, apres.PrixAchatMille, Blanc(apres.Unite), devis.Largeur,
+                devis.Hauteur, devis.Troisieme, Blanc(devis.CodeHauteur), societe, numero, cle);
+            // Emballage du devis (« carton par » des données de fabrication), s'il est renseigné ; le reste de AB007 est gardé
+            if (devis.Emballage > 0)
+                await Executer($"UPDATE {b}.AB007 SET F7CART = ? WHERE RSOC = ? AND RDOSS = ? AND F7DCLE = ?", devis.Emballage, societe, numero, cle);
+            recalcul |= apres.Quantite != d.Etat.Quantite;
+            recharges.Add("quantité et prix");
+        }
+
+        if (choix.Gache)
+        {
+            await Executer($"UPDATE {b}.AB001 SET CCGACT = ? WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", devis.Gache, societe, numero, cle);
+            recalcul |= devis.Gache != d.Gache;
+            recharges.Add("taux de gâche");
+        }
+
+        if (choix.QuantitePrix || choix.Gache)
+            await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "EN",
+                verrou.Date, maintenant, ct);
+
+        // Éléments recalculés pour la nouvelle quantité ou la nouvelle gâche (le RPG ne le faisait pas)
+        if (recalcul)
+        {
+            await RecalculElementsDb2.RecalculerAsync(cnx, tx, b, societe, numero, cle, ct);
+            await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "PA",
+                verrou.Date, maintenant.AddSeconds(1), ct);
+            infos.Add("Les éléments ont été recalculés pour la nouvelle quantité ou la nouvelle gâche.");
+        }
+
+        if (choix.TexteTechnique)
+        {
+            string[]? textes = null;
+            await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT DETXT1, DETXT2, DETXT3, DETXT4, DETXT5, DETXT6 FROM {b}.D50002 WHERE {FiltreDevis}",
+                             ct, CleDevis(societe, d)))
+                if (await rd.ReadAsync(ct)) textes = [.. Enumerable.Range(0, 6).Select(i => rd.Texte(i))];
+            if (textes is null || textes.All(t => t == ""))
+                infos.Add("Le devis n'a pas de texte technique : celui du dossier est gardé.");
+            else
+            {
+                object?[] valeurs = [.. textes.Select(t => (object?)Blanc(t))];
+                if (await Executer($"""
+                        UPDATE {b}.AB0011 SET CCTXT1 = ?, CCTXT2 = ?, CCTXT3 = ?, CCTXT4 = ?, CCTXT5 = ?, CCTXT6 = ? WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?
+                        """, [.. valeurs, societe, numero, cle]) == 0)
+                    await Executer($"""
+                        INSERT INTO {b}.AB0011 (RSOC, RDOSS, CCDCLE, CCTXT1, CCTXT2, CCTXT3, CCTXT4, CCTXT5, CCTXT6, CCTXT7, CCTXT8, CCIARC, CCIBL, CCIFAC)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ' ', ' ', 'N', 'N', 'N')
+                        """, [societe, numero, cle, .. valeurs]);
+                await HistoriqueDossierDb2.AjouterAsync(cnx, tx, b, societe, numero, cle, verrou.CompteGeneral, verrou.CompteClient, profil, "TT",
+                    verrou.Date, maintenant.AddSeconds(2), ct);
+                recharges.Add("texte technique");
+            }
+        }
+
+        // Devis client : passé en commande (le RPG le refaisait à chaque rechargement)
+        if (d.TypeCout == "C" && recharges.Count > 0)
+            await Executer($"UPDATE {b}.D5000F SET DETAG = '*' WHERE {FiltreDevis}", CleDevis(societe, d));
+
+        return new ResultatRechargement(recharges, infos);
+    }
+
+    private static string Libelle(DossierLu d) => $"{d.Devis}/{d.Version}/{d.Hypothese}";
+
+    private static string Blanc(string v) => v == "" ? " " : v;
+}

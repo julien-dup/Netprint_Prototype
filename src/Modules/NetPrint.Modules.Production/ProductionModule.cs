@@ -36,6 +36,8 @@ public static class ProductionModule
         services.AddScoped<IOuvertureOf, OuvertureOfService>();                    // DOS500 origine L (lots P2b, P2c)
         services.AddScoped<CopieDossierDb2>();
         services.AddScoped<ICopieDossier, CopieDossierService>();                  // DOS500 options 03 et RN (lot P2d)
+        services.AddScoped<RechargementDevisDb2>();
+        services.AddScoped<IRechargementDevis, RechargementDevisService>();        // DOS510 F17, rechargement depuis le devis (lot R1)
         services.AddScoped<CreationDepuisDevisDb2>();
         services.AddScoped<ICreationDepuisDevis, CreationDepuisDevisService>();    // DOS500 création, origine D (lot P2e)
         services.AddScoped<ElementsDossierDb2>();
