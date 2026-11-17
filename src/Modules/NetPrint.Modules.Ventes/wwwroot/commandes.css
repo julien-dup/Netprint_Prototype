@@ -178,12 +178,32 @@ input.indice { width: 44px; text-transform: uppercase; }
 /* Texte complémentaire : chasse fixe, largeur de 40 caractères */
 .texte-fixe { font-family: 'Courier New', monospace; width: 42ch; resize: vertical; }
 
-/* ---------- Lancement en fabrication ---------- */
-.grille-lancement .ligne-article td { background: #f6f8fb; border-top: 2px solid #d5dbe3; }
+/* ---------- Lancement en fabrication ----------
+   Revue du 17/11 (« illisible, ne défile pas ») : la page ne défile pas (body overflow hidden), le tableau a donc sa zone
+   de défilement, en-tête fixe ; fond blanc (plus de rayures du fond de page bleu) ; un bloc par article (ligne d'article
+   grisée, OF et stocks dessous), repère à gauche des sources qui servent la commande ; lignes et boutons compacts. */
+.legende-lancement { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--texte-2); flex: none; }
+.legende-lancement .repere-possible { margin-left: 14px; }
+.repere-commande, .repere-possible { display: inline-block; width: 4px; height: 14px; border-radius: 2px; }
+.repere-commande { background: var(--accent); }
+.repere-possible { background: #c9d1dc; }
+.zone-lancement { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.grille-lancement { width: 100%; }
+.grille-lancement th { z-index: 3; }
+.grille-lancement tbody tr, .grille-lancement tbody tr:nth-child(even), .grille-lancement tbody tr:hover { background: var(--surface); cursor: default; }
+.grille-lancement td { height: 30px; max-width: none; border-bottom: 1px solid #f0f2f6; }
+.grille-lancement .bloc-article:hover tr:not(.ligne-article) { background: #f7f9fd; }
+.grille-lancement tr.ligne-article td { background: #eef2f8; border-top: 1px solid #d5dbe3; border-bottom: 1px solid #dfe4eb; height: 34px; }
+.grille-lancement .bloc-article:first-of-type tr.ligne-article td { border-top: 0; }
 .grille-lancement td.decale { padding-left: 28px; }
-.grille-lancement .source-possible td { color: #6b7280; }
+.grille-lancement .source-commande td.decale { box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.grille-lancement .source-possible td { color: var(--texte-3, #8a94a6); }
+.grille-lancement .source-possible td.decale { box-shadow: inset 3px 0 0 #c9d1dc; }
+.grille-lancement .source-aucune td { color: var(--texte-3, #8a94a6); font-style: italic; }
 .grille-lancement .col-case { width: 26px; text-align: center; }
-.grille-lancement .actions-source { white-space: nowrap; text-align: right; }
+.grille-lancement .actions-source { white-space: nowrap; text-align: right; width: 1%; }
+.grille-lancement .bouton-ligne { padding: 1px 8px; min-height: 0; height: 24px; line-height: 20px; font-size: 12px; }
+.grille-lancement .badge { font-size: 11px; }
 .bouton-ligne { padding: 2px 8px; font-size: 12.5px; margin-left: 4px; }
 
 /* Fenêtres de lancement et d'affectation */
