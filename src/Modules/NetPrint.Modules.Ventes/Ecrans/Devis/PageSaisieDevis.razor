@@ -144,7 +144,7 @@
         @if (onglet is "elements" or "fabrication")
         {
             <div class="selecteur-elements">
-                @foreach (var e in s.Elements.Where(x => onglet == "fabrication" || x.Id < 31))
+                @foreach (var e in ElementsSelecteur)
                 {
                     <button class="@(e == element ? "actif" : "") @(Modifie(e) ? "avec-modification" : "")" @onclick="() => element = e">
                         @NomElement(e)
@@ -231,6 +231,20 @@
                     </label>
                     @Champ("Plaques différentes", e.PlaquesDifferentes, oe.PlaquesDifferentes, v => e.PlaquesDifferentes = (int)v, colonne: "D60001.DDPQDF")
                     @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v, colonne: "D60001.DDCLDF")
+                    @* Recette du 18/11 (Dennis) : « Coupé en » (E9NBFT de DEV100) : feuilles au format de tirage dans une feuille de
+                       papier ; calculé par l'imposition s'il vaut 0, forçable ; toujours calculé (non saisissable) si le type de
+                       produit calcule l'imposition (oCalcImpo, *IN16) *@
+                    @if (CoupeEnCalcule)
+                    {
+                        <label class="champ-saisie" title="Calculé par l'imposition (type de produit avec calcul de l'imposition)">
+                            <span>Coupé en</span>
+                            <span class="valeur-calculee">@e.NbFeuilles</span>
+                        </label>
+                    }
+                    else
+                    {
+                        @Champ("Coupé en", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Feuilles au format de tirage dans une feuille de papier (refente) ; 0 = calculé par l'imposition", colonne: "D60001.DDNBFT")
+                    }
                 </fieldset>
                 <fieldset class="large">
                     <legend>@LegendeFormats</legend>
@@ -271,7 +285,6 @@
                 <fieldset>
                     <legend>Imposition</legend>
                     <p class="aide">@TexteImposition(e)</p>
-                    @Champ("Feuilles au format de tirage", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Refente : feuilles au format de tirage dans une feuille de papier", colonne: "D60001.DDNBFT")
                     @Champ("Bord de feuille", e.BordFeuille, oe.Imposition.BordFeuille, v => e.BordFeuille = (int)v, "Les trois contraintes à 0 = celles de la machine", colonne: "D60001.DDBOFL")
                     @Champ("Prise de pince", e.PrisePince, oe.Imposition.PrisePince, v => e.PrisePince = (int)v, colonne: "D60001.DDPRPI")
                     @Champ("Fin de pression", e.FinPression, oe.Imposition.FinPression, v => e.FinPression = (int)v, colonne: "D60001.DDFIPR")
@@ -299,6 +312,21 @@
                     </label>
                     @if (!papierActuel.SansPapier)
                     {
+                        var provenanceActuelle = ImpositionDevis.Zones(e).Provenance;
+                        var provenanceOrigine = oe.Imposition.Provenance;
+                        <label class="champ-saisie @ClasseModifie(provenanceActuelle != provenanceOrigine)" title="@(provenanceActuelle != provenanceOrigine ? $"Valeur d'origine : {provenanceOrigine}" : "Provenance du papier : fournisseur, stock, fabrication spéciale ou fourni par le client (non valorisé)")">
+                            <span>Provenance</span>
+                            <select data-colonne="D60001.DDPROV" value="@provenanceActuelle" @onchange="ev => ChangerProvenance(e, ev.Value as string)">
+                                @if (Provenances.All(x => x.Code != provenanceActuelle))
+                                {
+                                    <option value="@provenanceActuelle">@(provenanceActuelle == "" ? "—" : $"{provenanceActuelle} (inconnue)")</option>
+                                }
+                                @foreach (var (codeProvenance, libelleProvenance) in Provenances)
+                                {
+                                    <option value="@codeProvenance">@codeProvenance · @libelleProvenance</option>
+                                }
+                            </select>
+                        </label>
                         @Champ("Prix d'achat", papierActuel.PrixAchat, papierOrigine.PrixAchat, v => s.AffecterPrixPapier(e, v, papierActuel.UniteAchat), "Prix d'achat du papier (repris de la fiche papier au choix du papier)", colonne: "D60001.DDPA")
                         <label class="champ-saisie @ClasseModifie(papierActuel.UniteAchat != papierOrigine.UniteAchat)" title="Unité d'achat du papier (KG, T, MF…)">
                             <span>Unité d'achat</span>
@@ -337,6 +365,10 @@
                 @* Revue du 17/11 : toutes les réponses des rubriques de l'élément sur un même écran (valeurs possibles, recherches) *@
                 <button @onclick="() => OuvrirRubriques(e, true)" disabled="@(!AvecQuestions(e))"
                         title="Revoir et modifier les réponses aux questions des rubriques">❓ Réponses…</button>
+                @* Recettes du 17 et du 18/11 (Dennis) : ligne d'opération, de matière ou de sous-traitance ajoutée à la main
+                   (option 5 / F6 de DEV100, DEV105 ; écran « Ajouter » de NETPRINT A) *@
+                <button class="@ClasseModifie(s.LignesModifiees(e) > 0)" @onclick="() => OuvrirLigne(e)"
+                        title="Ajouter une ligne d'opération, de matière ou de sous-traitance">＋ Ajouter une ligne…</button>
                 @if (e.Id >= 31)
                 {
                     <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (50 lignes)">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
@@ -348,6 +380,10 @@
                 @if (s.RubriquesModifiees(e) > 0)
                 {
                     <span class="aide">@s.RubriquesModifiees(e) rubrique(s) ajoutée(s) ou retirée(s) : lignes de l'élément réécrites à l'enregistrement</span>
+                }
+                @if (s.LignesModifiees(e) > 0)
+                {
+                    <span class="aide">@s.LignesModifiees(e) ligne(s) ajoutée(s) ou supprimée(s) : lignes de l'élément réécrites à l'enregistrement</span>
                 }
             </div>
             @if (e.Id < 31)
@@ -930,6 +966,17 @@
                               ControlerChoix="ControlerChoixRubriques" ControlerReponse="ControlerReponse" OnValider="AppliquerRubriques"
                               OnFermer="() => fenetreRubriques = null" />
         }
+        @if (fenetreLigne is not null)
+        {
+            var elementLigne = fenetreLigne;
+            <FenetreLigneFabrication Titre="@NomElement(elementLigne)" OperationsMachines="s.OperationsMachines" Matieres="matieresActives"
+                                     Fournisseurs="s.FournisseursSousTraitance" OperationsSousTraitance="s.OperationsSousTraitance"
+                                     Regles="ReglesDuType" ValeursProposees="(regleLf, sectionLf, operationLf) => s.ValeursProposees(elementLigne, regleLf, sectionLf, operationLf)"
+                                     OnValiderOperation="saisieOp => s.AjouterOperation(elementLigne, saisieOp)"
+                                     OnValiderMatiere="saisieMa => s.AjouterMatiere(elementLigne, saisieMa)"
+                                     OnValiderSousTraitance="saisieSt => s.AjouterSousTraitance(elementLigne, saisieSt)"
+                                     OnFermer="() => fenetreLigne = null" />
+        }
         @if (fenetreTexte)
         {
             <FenetreTexteLibre Titre="@TitreFenetreTexte" Lignes="LignesFenetreTexte" Maximum="MaximumFenetreTexte"
@@ -1090,6 +1137,8 @@
     private ElementDevis? fenetrePapier;   // élément dont on choisit le papier (lot S3c-1)
     private int cleMachine;                // relance l'affichage de la machine après un refus
     private ElementDevis? fenetreRubriques; // élément dont on choisit les rubriques (lot S3c-2)
+    private ElementDevis? fenetreLigne;   // élément qui reçoit une ligne ajoutée à la main (opération, matière, sous-traitance)
+    private IReadOnlyList<Matiere> matieresActives = [];   // liste des matières de la fenêtre d'ajout (lue une fois)
     private int cleReponses;               // relance l'affichage des réponses après un refus
     private int cleEtude;                  // relance l'affichage du n° d'étude après une lecture impossible
     private int lectureEtude;              // n° de la dernière saisie du n° d'étude
@@ -1244,8 +1293,15 @@
     private RenderFragment LigneFab(LigneFabrication l, RubriqueChoisie? rubc) => __builder =>
     {
         var res = s!.Resultat.Lignes.GetValueOrDefault(l);
-        <tr class="@(MoteurDevis.ReferenceManquante(l) && l is not LigneFabricationSousTraitance ? "ligne-inactive" : "")">
-            <td>@TypeLigne(l)</td>
+        <tr class="@ClasseLigneFab(l)">
+            <td>
+                @TypeLigne(l)
+                @if (saisieFabrication && s.LigneSupprimable(l))
+                {
+                    <button type="button" class="bouton-ligne" title="Supprimer la ligne (option 4 de DEV100)"
+                            @onclick="() => s.SupprimerLigne(l.Element, l)">✕</button>
+                }
+            </td>
             <td class="code">@Reference(l)</td>
             <td>@Designation(l)</td>
             <td class="code">@l.regle?.Id</td>
@@ -1323,6 +1379,41 @@
 
     // Les trois côtés d'un format : même colonne citée par son nom (lisible par outils/tailles_colonnes.py)
     private static string ColonneFormat(string colonne) => colonne;
+
+    // Ligne non calculable (référence absente du paramétrage) ; ligne de sous-traitance ajoutée à la main
+    private string ClasseLigneFab(LigneFabrication l) =>
+        MoteurDevis.ReferenceManquante(l) && l is not LigneFabricationSousTraitance ? "ligne-inactive"
+        : s!.LigneAjoutee(l) ? "ligne-ajoutee" : "";
+
+    private void OuvrirLigne(ElementDevis e)
+    {
+        matieresActives = s!.MatieresActives;
+        fenetreLigne = e;
+    }
+
+    private IReadOnlyList<RegleCalcul> ReglesDuType(string type) => type switch
+    {
+        "O" => s!.ReglesOperation,
+        "M" => s!.ReglesMatiere,
+        _ => s!.ReglesSousTraitance,
+    };
+
+    // Recette du 18/11 (Dennis) : onglet Fabrication : pré-presse en premier, puis les éléments, puis le façonnage (P puis F de
+    // l'écran 4 de DEV100) ; onglet Éléments : éléments 1 à 30 seulement
+    private void ChangerProvenance(ElementDevis e, string? code)
+    {
+        s!.ChangerProvenance(e, code ?? "");
+    }
+
+    private bool CoupeEnCalcule => (s?.Devis.typeProduit?.MethodeImposition ?? "").Trim() == "1";
+
+    // Recette du 18/11 (Dennis) : provenance du papier (E9PROV de DEV100, DDPROV ; liste fixe, contrôle 566)
+    private static readonly (string Code, string Libelle)[] Provenances =
+        [("N", "Fournisseur"), ("S", "Stock"), ("F", "Fabrication spéciale"), ("C", "Fourni par le client")];
+
+    private IEnumerable<ElementDevis> ElementsSelecteur => s is null ? Enumerable.Empty<ElementDevis>()
+        : onglet == "fabrication" ? s.Elements.OrderBy(x => x.Id == 31 ? 0 : x.Id == 32 ? 2 : 1)
+        : s.Elements.Where(x => x.Id < 31);
 
     private static string TypeLigne(LigneFabrication l) => l switch
     {

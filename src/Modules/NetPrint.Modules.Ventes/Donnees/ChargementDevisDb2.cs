@@ -786,7 +786,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                    trim(substr(DDTREP, 4, 1)), trim(substr(DDTREP, 5, 1)), DDAP, DDSEQ,
                    CASE WHEN b.dpord IS NULL THEN 0 ELSE b.dpord END AS dpord,
                    CASE WHEN dpopep IS NULL THEN '9999' ELSE trim(dpopep) END AS dpopep,
-                   DDVALO, DDCOEF, COALESCE(DDMDIF, ' ')
+                   DDVALO, DDCOEF, COALESCE(DDMDIF, ' '), trim(DDLBRF)
             FROM {b}.d60002 a
             LEFT OUTER JOIN {b}.d60001p b ON a.rsoc = b.rsoc AND a.rdev = b.rdev AND a.rcout = b.rcout AND a.rvers = b.rvers
                  AND a.rhypo = b.rhypo AND a.relmt = b.relmt AND ddordp = dpord
@@ -894,13 +894,19 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                                     o.operationMachine = r.GetOperationMachine(read.GetString(2));
                                     break;
                                 case LigneFabricationMatiere m:
-                                    m.matiere = r.GetMatiereDesLignes(read.GetString(2).Trim());
+                                    // Recette du 18/11 : matière non codée (999999) : libellé de la ligne (DDLBRF), pas d'anomalie
+                                    m.matiere = read.GetString(2).Trim() == "999999" ? null : r.GetMatiereDesLignes(read.GetString(2).Trim());
+                                    if (m.matiere is null) m.Libelle = read.GetString(40);
                                     m.PrixAchat = read.GetDecimal(10);
                                     // CORRECTION (lot S2b) : coefficient enregistré dans la ligne (DDCOEF), comme le prix (DDPXFP)
                                     m.Coefficient = read.GetDecimal(38) > 0 ? read.GetDecimal(38) : m.matiere == null ? 1 : m.matiere.Coefficient;
                                     break;
                                 case LigneFabricationSousTraitance s:
-                                    s.operationSousTraitance = r.GetOperationSousTraitance(read.GetString(2));
+                                    // Lot sous-traitance : non codée (opération 999) : fournisseur + libellé de la ligne (DDLBRF)
+                                    s.operationSousTraitance = SousTraitanceDevis.EstNonCodee(read.GetString(2))
+                                        && int.TryParse(read.GetString(2)[..3], out var frnNonCodee)
+                                        ? SousTraitanceDevis.OperationNonCodee(r, frnNonCodee, read.GetString(40))
+                                        : r.GetOperationSousTraitance(read.GetString(2));
                                     s.PrixFixe = read.GetDecimal(10);
                                     s.PrixProp = read.GetDecimal(11);
                                     s.QuantiteProp = read.GetDecimal(12);

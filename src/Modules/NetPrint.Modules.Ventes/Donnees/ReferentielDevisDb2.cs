@@ -527,6 +527,16 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     private void ChargerOperationsSousTraitance(OdbcConnection cnx, ReferentielDevis r)
     {
         var b = Bib;
+        // Lot sous-traitance : fournisseurs actifs (B500F), y compris sans lien AZ00F (sous-traitance non codée 999)
+        var fournisseurs = new Dictionary<int, Fournisseur>();
+        using (var rf = Lire(cnx, $"SELECT RFOURN, trim(PMOT), trim(PRS), PTELEP, PEMAIL FROM {b}.b500f WHERE rsoc = ? AND ptag = ' ' ORDER BY RFOURN", r.Societe))
+            while (rf.Read())
+                fournisseurs[rf.GetInt32(0)] = new Fournisseur
+                {
+                    Id = rf.GetInt32(0), MotDirecteur = rf.GetString(1), RaisonSociale = rf.GetString(2),
+                    Telephone = rf.GetString(3), Email = rf.GetString(4),
+                };
+        r.FournisseursSousTraitance = [.. fournisseurs.Values];
         using var read = Lire(cnx, $"""
             SELECT A.RFOURN, trim(A.PMOT), trim(A.PRS), A.PTELEP, A.PEMAIL, B.ROPE, trim(B.HLIB),
                    B.HPRFIX, B.HPRPRO, B.HQTEPR, trim(c.olib), c.olib6, otypfr, HOPT01
@@ -543,7 +553,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         {
             if (read.GetInt32(0) != savFrn)
             {
-                frn = new Fournisseur
+                frn = fournisseurs.TryGetValue(read.GetInt32(0), out var connu) ? connu : new Fournisseur
                 {
                     Id = read.GetInt32(0), RaisonSociale = read.GetString(2), MotDirecteur = read.GetString(1),
                     Telephone = read.GetString(3), Email = read.GetString(4),

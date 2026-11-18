@@ -158,7 +158,7 @@ public static class ImpositionDevis
         PlaquesDifferentes = e.PlaquesDifferentes, CouleursDifferentes = e.CouleursDifferentes, NbFeuilles = e.NbFeuilles,
         FeuilleOuBobine = (e.FeuilleOuBobine ?? "").Trim(), Sorte = (e.Sorte ?? "").Trim(), SousSorte = (e.SousSorte ?? "").Trim(),
         Bck = (e.BlancCoulCarbone ?? "").Trim(), Grammage = e.support?.grammage ?? e.Grammage,
-        Coloris = (e.support?.coloris ?? e.Coloris ?? "").Trim(), Provenance = (e.support?.Provenance ?? e.Provenance ?? "").Trim(),
+        Coloris = (e.support?.coloris ?? e.Coloris ?? "").Trim(), Provenance = (string.IsNullOrWhiteSpace(e.support?.Provenance) ? e.Provenance ?? "" : e.support.Provenance).Trim(),
         FondPerdu = (e.FondPerdu ?? "").Trim(), TailleFondPerdu = e.TailleFondPerdu, TypePli = (e.TypePli ?? "").Trim(),
         Pages = e.Pages, Depassant = (e.Depassant ?? "").Trim(), TailleDepassant = e.TailleDepassant,
         BordFeuille = e.BordFeuille, PrisePince = e.PrisePince, FinPression = e.FinPression,
@@ -186,6 +186,9 @@ public static class ImpositionDevis
         e.TypeBascule = z.TypeBascule;
         e.SensPoses = z.Sens;
         e.NbFeuilles = z.NbFeuilles;
+        // Recette du 18/11 : provenance du papier (restaurée à l'abandon des modifications)
+        e.support.Provenance = z.Provenance;
+        e.Provenance = z.Provenance;
         e.BordFeuille = z.BordFeuille;
         e.PrisePince = z.PrisePince;
         e.FinPression = z.FinPression;
