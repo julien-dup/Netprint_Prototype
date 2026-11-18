@@ -1255,3 +1255,11 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .fenetre-ligne-fabrication .champ-saisie .valeur { min-height: 28px; display: flex; align-items: center; }
 .fenetre-ligne-fabrication .champ-saisie.boite-inutile span { color: var(--texte-3); }
 .champ-saisie .valeur-calculee { min-height: 28px; display: flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; color: var(--texte-2); }
+/* Recette du 18/11 : fenêtre « Devis utilisateur » */
+.fenetre-devis-utilisateur .zone-defilement { max-height: 50vh; }
+.fenetre-devis-utilisateur tbody tr { cursor: pointer; }
+.fenetre-devis-utilisateur tbody tr.selection td { background: var(--accent-clair); font-weight: 600; }
+.fenetre-devis-utilisateur tbody tr.utilisateur-connecte td.code::after { content: " (vous)"; color: var(--texte-2); font-weight: 400; }
+/* Recette du 18/11 : critères cachés renseignés ; profil choisi par « Devis utilisateur » */
+.bouton-lien.criteres-caches { color: var(--danger); font-weight: 600; }
+.boutons-criteres button.critere-actif { border-color: var(--accent); background: var(--accent-clair); }

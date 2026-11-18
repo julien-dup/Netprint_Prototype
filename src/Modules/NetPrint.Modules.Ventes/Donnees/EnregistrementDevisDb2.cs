@@ -83,6 +83,7 @@ internal sealed record EcritureLigneComplete(
     public decimal PrixProportionnel { get; init; }   // DDPXF
     public decimal QuantiteProportionnelle { get; init; }   // DDQP
     public decimal Coefficient { get; init; }         // DDCOEF
+    public bool PrixModifies { get; init; }           // recette du 18/11 : ligne gardée dont prix et libellé sont réécrits
     public int? SequenceGache { get; init; }          // DDNSEQ (impression : LINSEQ)
     public decimal? GacheProgressive { get; init; }   // DDPGAV (impression : LIPGAV)
 }
@@ -804,6 +805,14 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 if (l.GacheProgressive is { } gp) v["DDPGAV"] = gp;
             }
             v["DDLIG"] = l.Ligne;
+            if (l.Ancienne > 0 && l.PrixModifies)
+            {
+                // Recette du 18/11 : prix et libellé modifiés par double clic (matière / sous-traitance)
+                v["DDPXFP"] = l.PrixBase;
+                v["DDPXF"] = l.PrixProportionnel;
+                v["DDQP"] = l.QuantiteProportionnelle;
+                v["DDLBRF"] = Zone(l.Libelle, 30);
+            }
             if (l.Commentaire is { } commentaire) v["DDCOMF"] = Zone(commentaire, 10);   // recette du 13/11 : commentaire saisi (null : inchangé)
             if (l.Rubrique != rubriquePrecedente && l.Rubrique > 0)
             {

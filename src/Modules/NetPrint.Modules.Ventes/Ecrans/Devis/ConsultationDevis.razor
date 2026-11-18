@@ -134,13 +134,19 @@
     </label>
     <div class="boutons-criteres">
         <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
-        <button type="button" disabled="@chargement" title="Devis créés sous votre profil (critères remis à blanc)" @onclick="MesDevisAsync">👤 Mes devis</button>
+        @* Recette du 18/11 (Dennis) : « Devis utilisateur » : choix d'un utilisateur de la société (le connecté par défaut) *@
+        @* Recette du 18/11 : le critère « Profil » est porté par ce bouton (zone retirée de « Plus de critères ») *@
+        <button type="button" class="@(string.IsNullOrWhiteSpace(C.Profil) ? "" : "critere-actif")" disabled="@chargement"
+                title="@TitreDevisUtilisateur" @onclick="() => fenetreUtilisateur = true">👤 @LibelleDevisUtilisateur</button>
         <Explication Terme="devis.criteres" />
         <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
             <img src="gomme.png" alt="" /> Effacer
         </button>
-        <button type="button" class="bouton-lien" @onclick="() => Etat.PlusDeCriteres = !Etat.PlusDeCriteres">
-            @(Etat.PlusDeCriteres ? "▴ Moins de critères" : "▾ Plus de critères")
+        @* Recette du 18/11 : volet fermé avec au moins un critère renseigné : lien en rouge, suivi de « * » *@
+        <button type="button" class="bouton-lien @(CriteresCachesRenseignes ? "criteres-caches" : "")"
+                title="@(CriteresCachesRenseignes ? "Des critères sont renseignés dans ce volet" : null)"
+                @onclick="() => Etat.PlusDeCriteres = !Etat.PlusDeCriteres">
+            @(Etat.PlusDeCriteres ? "▴ Moins de critères" : CriteresCachesRenseignes ? "▾ Plus de critères *" : "▾ Plus de critères")
         </button>
     </div>
 
@@ -149,7 +155,6 @@
         <div class="groupe-criteres">
             <span class="titre-groupe">Commercial</span>
             <label class="champ"><span>Étude <Explication Terme="devis.etude" /></span><input type="number" class="num6" @bind="C.Etude" /></label>
-            <div class="champ"><span>Profil</span><div class="ligne-champs"><input class="code" maxlength="10" @bind="C.Profil" /><BoutonRecherche Liste="ListeChoix.Profil" OnChoix='l => C.Profil = l.Code' /></div></div>
             <div class="champ"><span>Sous-catégorie</span><div class="ligne-champs"><input class="code" maxlength="2" @bind="C.SousCategorie" /><BoutonRecherche Liste="ListeChoix.SousCategorie" Parent="@C.Categorie" OnChoix='l => C.SousCategorie = l.Code' /></div></div>
             <div class="champ"><span>Fabricant</span><div class="ligne-champs"><input class="code" maxlength="3" @bind="C.Fabricant" /><BoutonRecherche Liste="ListeChoix.Fabricant" OnChoix='l => C.Fabricant = l.Code' /></div></div>
             <div class="champ"><span>Norme</span><div class="ligne-champs"><input class="code" @bind="C.Norme" /><BoutonRecherche Liste="ListeChoix.Norme" OnChoix='l => C.Norme = l.Code' /></div></div>
@@ -473,6 +478,11 @@ else if (complement is not null)
 {
     <FenetreValeursDefaut OnFermer="FermerValeursDefaut" />
 }
+@if (fenetreUtilisateur)
+{
+    <FenetreDevisUtilisateur Profils="ProfilsUtilisateurs" ProfilConnecte="@(contexte?.ProfilConnecte ?? string.Empty)"
+                             OnValider="DevisUtilisateurAsync" OnFermer="() => fenetreUtilisateur = false" />
+}
 
 @code {
     // Colonnes de TABLE_Devis, dans l'ordre du WinDev ; largeur par défaut en pixels ;
@@ -662,13 +672,42 @@ else if (complement is not null)
         }
     }
 
-    // Recette du 18/11 (Dennis) : « Mes devis » : critères remis à blanc (comme la gomme), puis profil connecté (DEPROF)
-    private async Task MesDevisAsync()
+    // Recette du 18/11 (Dennis) : « Devis utilisateur » : fenêtre des utilisateurs de la société (AI00F, positionnée sur
+    // l'utilisateur connecté) ; à la validation : critères remis à blanc (comme la gomme), puis profil choisi (DEPROF)
+    private bool fenetreUtilisateur;
+
+    private string LibelleDevisUtilisateur => string.IsNullOrWhiteSpace(C.Profil) ? "Devis utilisateur…" : $"Devis utilisateur : {C.Profil.Trim()}";
+    private string TitreDevisUtilisateur => string.IsNullOrWhiteSpace(C.Profil)
+        ? "Choisir un utilisateur de la société et afficher ses devis (critères remis à blanc)"
+        : $"Critère profil : {C.Profil.Trim()} (Effacer pour le retirer) ; cliquer pour choisir un autre utilisateur";
+
+    // Recette du 18/11 : au moins un critère du volet « Plus de critères » renseigné (lien en rouge quand il est fermé)
+    private bool CriteresCachesRenseignes => !Etat.PlusDeCriteres && new object?[]
     {
-        var u = await UtilisateurCourant.LireAsync();
-        if (!u.EstConnecte) return;
+        C.Etude, C.SousCategorie, C.Fabricant, C.Norme, C.QuantiteDe, C.QuantiteA, C.NbElements, C.NbElementsExemplaire, C.Modele,
+        C.Dossier, C.DossierPrecedent, C.ReferenceImprime, C.MotifEchec, C.EchecDu, C.EchecAu,
+        C.FiniLargeur, C.FiniHauteur, C.FiniTroisiemeCote, C.OuvertLargeur, C.OuvertHauteur,
+        C.Papier, C.Sorte, C.SousSorte, C.Grammage, C.LargeurPapier, C.HauteurPapier, C.Coloris, C.Epaisseur, C.UniteEpaisseur,
+        C.MachineTirage, C.TirageLargeur, C.TirageHauteur, C.NbPoses, C.Outil, C.Section, C.Operation, C.Matiere,
+        C.FournisseurSousTraitance, C.OperationSousTraitance,
+    }.Any(Renseigne);
+
+    private static bool Renseigne(object? v) => v switch
+    {
+        null => false,
+        string s => !string.IsNullOrWhiteSpace(s),
+        int i => i != 0,
+        decimal d => d != 0,
+        _ => true,
+    };
+    private IReadOnlyList<ProfilUtilisateur> ProfilsUtilisateurs => contexte?.Profils ?? Array.Empty<ProfilUtilisateur>();
+
+    private async Task DevisUtilisateurAsync(string profil)
+    {
+        fenetreUtilisateur = false;
+        if (string.IsNullOrWhiteSpace(profil)) return;
         Effacer();
-        C.Profil = u.Profil;
+        C.Profil = profil.Trim();
         await RechercherAsync();
     }
 

@@ -141,15 +141,9 @@ public static class SousTraitanceDevis
         if (!PrixASaisir(lien, s.Operation)) (pxfp, pxf, qp) = (lien!.PrixFixe, lien.PrixProp, lien.QuantiteProp);
         else
         {
-            if (pxfp == 0 && pxf == 0 && s.Valeur1 == 0 && s.Valeur2 == 0) return (null, "Prix obligatoire : prix fixe, prix proportionnel ou valeurs pour deux quantités (1291)");
-            if ((pxf != 0) != (qp != 0)) return (null, "Prix proportionnel et quantité du prix à donner ensemble (1266)");
-            if ((s.Valeur1 != 0) != (s.Quantite1 != 0)) return (null, "Valeur 1 et quantité 1 à donner ensemble (1266)");
-            if ((s.Valeur2 != 0) != (s.Quantite2 != 0)) return (null, "Valeur 2 et quantité 2 à donner ensemble (1266)");
-            if (s.Valeur1 > 0 || s.Valeur2 > 0)
-            {
-                (pxfp, pxf, qp) = PrixDeuxQuantites(s.Valeur1, s.Quantite1, s.Valeur2, s.Quantite2, pxfp, pxf, qp);
-                if (pxfp <= 0 && pxf <= 0) return (null, "Prix calculé nul ou négatif (1259)");
-            }
+            var prix = PrixSaisis(pxfp, pxf, qp, s.Valeur1, s.Quantite1, s.Valeur2, s.Quantite2);
+            if (prix.Erreur is { } erreurPrix) return (null, erreurPrix);
+            (pxfp, pxf, qp) = (prix.Fixe, prix.Prop, prix.Qte);
         }
 
         var ligne = new LigneFabricationSousTraitance(e)
@@ -162,6 +156,22 @@ public static class SousTraitanceDevis
             Sequence = 0,
         };
         return (ligne, null);
+    }
+
+    // Prix saisis (non codée ou lien sans prix) : contrôles 1291, 1266 puis SPCAPX et 1259 ; prix retenus
+    internal static (string? Erreur, decimal Fixe, decimal Prop, decimal Qte) PrixSaisis(decimal pxfp, decimal pxf, decimal qp,
+        decimal v1, decimal q1, decimal v2, decimal q2)
+    {
+        if (pxfp == 0 && pxf == 0 && v1 == 0 && v2 == 0) return ("Prix obligatoire : prix fixe, prix proportionnel ou valeurs pour deux quantités (1291)", 0, 0, 0);
+        if ((pxf != 0) != (qp != 0)) return ("Prix proportionnel et quantité du prix à donner ensemble (1266)", 0, 0, 0);
+        if ((v1 != 0) != (q1 != 0)) return ("Valeur 1 et quantité 1 à donner ensemble (1266)", 0, 0, 0);
+        if ((v2 != 0) != (q2 != 0)) return ("Valeur 2 et quantité 2 à donner ensemble (1266)", 0, 0, 0);
+        if (v1 > 0 || v2 > 0)
+        {
+            (pxfp, pxf, qp) = PrixDeuxQuantites(v1, q1, v2, q2, pxfp, pxf, qp);
+            if (pxfp <= 0 && pxf <= 0) return ("Prix calculé nul ou négatif (1259)", 0, 0, 0);
+        }
+        return (null, pxfp, pxf, qp);
     }
 
     internal static string? Boite(bool utilisee, decimal valeur, string nom, int codeObligatoire) =>

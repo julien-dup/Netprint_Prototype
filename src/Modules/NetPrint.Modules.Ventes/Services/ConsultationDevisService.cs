@@ -20,7 +20,15 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
     public async Task<ContexteConsultationDevis> LireContexteAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return new(await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct));
+        var profil = (u.Profil ?? "").Trim().ToUpperInvariant();
+        var profils = (await donnees.ProfilsAsync(ct)).ToList();
+        // L'utilisateur connecté figure toujours dans la liste
+        if (profil != "" && profils.All(x => x.Profil != profil)) profils.Add(new ProfilUtilisateur(profil, ""));
+        return new(await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct))
+        {
+            Profils = [.. profils.OrderBy(x => x.Profil, StringComparer.Ordinal)],
+            ProfilConnecte = profil,
+        };
     }
 
     // ------------------------------------------------------------------
