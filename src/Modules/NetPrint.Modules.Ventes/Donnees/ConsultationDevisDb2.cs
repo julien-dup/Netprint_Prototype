@@ -30,6 +30,23 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
         return rd.Texte(1) == "O" ? rd.Entier(0) : null;
     }
 
+    // ---------- Recette du 18/11 : utilisateurs (« Devis utilisateur ») ----------
+    // AI00F : tous les profils (Julien, 18/11 : pas de lien avec la société), comme la liste de choix Profil
+    public async Task<IReadOnlyList<ProfilUtilisateur>> ProfilsAsync(CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = cnx.CreateCommand();
+        cmd.CommandText = $"SELECT trim(RPRF), trim(ACNOM) FROM {Bib}.AI00F ORDER BY RPRF";
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        var liste = new List<ProfilUtilisateur>();
+        while (await rd.ReadAsync(ct))
+        {
+            var p = rd.Texte(0).ToUpperInvariant();
+            if (p != "" && liste.All(x => x.Profil != p)) liste.Add(new ProfilUtilisateur(p, rd.Texte(1)));
+        }
+        return liste;
+    }
+
     // ---------- Liste (BTN_Chargement) ----------
     public async Task<ResultatRecherche<LigneListeBrute>> RechercherAsync(int societe, CriteresDevis c, CancellationToken ct)
     {

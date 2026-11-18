@@ -1,0 +1,102 @@
+@* =====================================================================
+   « Devis utilisateur » de la consultation des devis (recette de Dennis du 18/11) : zone « Profil » (saisie + liste de
+   choix Profil) et liste des utilisateurs (AI00F, tous les profils), positionnées sur l'utilisateur connecté ; à la validation
+   (bouton ou double clic), la page cherche les devis du profil choisi (DEPROF, critères remis à blanc).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Contrats
+@using NetPrint.Noyau.ListesDeChoix
+
+<div class="voile">
+    <div class="fenetre complement fenetre-devis-utilisateur" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">👤 Devis d'un utilisateur</div>
+        <div class="corps-fenetre">
+            @* Recette du 18/11 : même zone que le critère « Profil » retiré de « Plus de critères » (saisie + liste de choix) *@
+            <div class="champ-saisie">
+                <span>Profil</span>
+                <div class="ligne-champs">
+                    <input class="code" maxlength="10" value="@choisi" @onchange="ev => choisi = (ev.Value as string ?? string.Empty).Trim().ToUpperInvariant()" />
+                    <BoutonRecherche Liste="ListeChoix.Profil" OnChoix="ChoisirDansLaListe" />
+                </div>
+            </div>
+            <label class="champ-saisie">
+                <span>Filtrer la liste</span>
+                <input placeholder="Profil ou nom" value="@filtre" @oninput="ev => filtre = ev.Value as string ?? string.Empty" />
+            </label>
+            <div class="zone-defilement">
+                <table class="grille grille-complement">
+                    <thead><tr><th>Profil</th><th>Nom</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in Filtres)
+                        {
+                            var profil = p.Profil;
+                            <tr class="@(profil == choisi ? "selection" : "") @(profil == ProfilConnecte ? "utilisateur-connecte" : "")"
+                                title="@(profil == ProfilConnecte ? "Vous" : null)"
+                                @onclick="() => choisi = profil" @ondblclick="() => ValiderAsync(profil)">
+                                <td class="code">@profil</td>
+                                <td>@p.Nom</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (Profils.Count == 0)
+            {
+                <p class="aide">Aucun utilisateur trouvé pour la société.</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" disabled="@(choisi == "")" @onclick="() => ValiderAsync(choisi)">Afficher ses devis</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ProfilUtilisateur> Profils { get; set; } = [];
+    [Parameter] public string ProfilConnecte { get; set; } = "";
+    // Profil choisi : la page cherche ses devis (la fenêtre se ferme)
+    [Parameter, EditorRequired] public Func<string, Task> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private void ChoisirDansLaListe(LigneChoix l) => choisi = (l.Code ?? "").Trim().ToUpperInvariant();
+
+    private ElementReference fenetre;
+    private string filtre = "";
+    private string choisi = "";
+
+    protected override void OnInitialized() => choisi = ProfilConnecte;   // positionnée sur l'utilisateur connecté
+
+    private IEnumerable<ProfilUtilisateur> Filtres
+    {
+        get
+        {
+            var mots = filtre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return Profils.Where(p => mots.All(m => $"{p.Profil} {p.Nom}".Contains(m, StringComparison.OrdinalIgnoreCase)));
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task ValiderAsync(string profil)
+    {
+        if (string.IsNullOrWhiteSpace(profil)) return;
+        await OnFermer.InvokeAsync();
+        await OnValider(profil);
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+        else if (e.Key == "Enter") await ValiderAsync(choisi);
+    }
+}

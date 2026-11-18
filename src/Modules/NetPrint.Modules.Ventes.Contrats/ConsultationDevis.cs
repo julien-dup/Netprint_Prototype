@@ -19,7 +19,14 @@ public interface IConsultationDevis
     Task<DetailDevis?> LireDetailAsync(CleDevis cle, CancellationToken ct = default);
 }
 
-public sealed record ContexteConsultationDevis(int? RepresentantImpose);
+public sealed record ContexteConsultationDevis(int? RepresentantImpose)
+{
+    // Recette du 18/11 : « Devis utilisateur » : utilisateurs (AI00F, tous les profils) et profil connecté
+    public IReadOnlyList<ProfilUtilisateur> Profils { get; init; } = [];
+    public string ProfilConnecte { get; init; } = "";
+}
+
+public sealed record ProfilUtilisateur(string Profil, string Nom);
 
 // Clé d'un devis : n° + version + hypothèse de quantité + type de coût (RCOUT : T devis type, C devis client)
 public sealed record CleDevis(int Numero, int Version, int Hypothese, string TypeCout)

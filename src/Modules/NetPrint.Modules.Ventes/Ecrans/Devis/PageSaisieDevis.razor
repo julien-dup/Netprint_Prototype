@@ -413,7 +413,7 @@
                         <tr>
                             <th>Type</th><th>Référence</th><th>Désignation</th><th>Règle</th>
                             <th class="nombre">Nombre</th><th class="nombre" title="Temps unitaire (h)">Temps</th>
-                            <th class="nombre" title="Cadence">Cadence</th><th class="nombre" title="Quantité">Quantité</th>
+                            <th class="nombre" title="Cadence">Cadence</th><th class="nombre" title="Quantité ou coefficient selon la règle de calcul">Qté / coeff.</th>
                             <th class="nombre" title="Diviseur">Diviseur</th>
                             <th class="nombre">Base</th><th class="nombre">Résultat</th><th class="nombre">Valeur</th>
                             <th title="Commentaire de la ligne (10 caractères)">Commentaire</th>
@@ -977,6 +977,18 @@
                                      OnValiderSousTraitance="saisieSt => s.AjouterSousTraitance(elementLigne, saisieSt)"
                                      OnFermer="() => fenetreLigne = null" />
         }
+        @if (ligneAModifier is not null)
+        {
+            var ligneModifiee = ligneAModifier;
+            <FenetreLigneFabrication Titre="@NomElement(ligneModifiee.Element)" OperationsMachines="s.OperationsMachines" Matieres="matieresActives"
+                                     Fournisseurs="s.FournisseursSousTraitance" OperationsSousTraitance="s.OperationsSousTraitance"
+                                     Regles="ReglesDuType" ValeursProposees="(regleLm, sectionLm, operationLm) => s.ValeursProposees(ligneModifiee.Element, regleLm, sectionLm, operationLm)"
+                                     OnValiderOperation="saisieOpM => (string?)null" OnValiderMatiere="saisieMaM => (string?)null"
+                                     OnValiderSousTraitance="saisieStM => (string?)null"
+                                     Modification="SessionSaisieDevis.AModifier(ligneModifiee)"
+                                     OnModifier="modif => s.ModifierLigne(ligneModifiee, modif)"
+                                     OnFermer="() => ligneAModifier = null" />
+        }
         @if (fenetreTexte)
         {
             <FenetreTexteLibre Titre="@TitreFenetreTexte" Lignes="LignesFenetreTexte" Maximum="MaximumFenetreTexte"
@@ -1138,6 +1150,7 @@
     private int cleMachine;                // relance l'affichage de la machine après un refus
     private ElementDevis? fenetreRubriques; // élément dont on choisit les rubriques (lot S3c-2)
     private ElementDevis? fenetreLigne;   // élément qui reçoit une ligne ajoutée à la main (opération, matière, sous-traitance)
+    private LigneFabrication? ligneAModifier;   // ligne ouverte par double clic (recette du 18/11 : option 2 de DEV100)
     private IReadOnlyList<Matiere> matieresActives = [];   // liste des matières de la fenêtre d'ajout (lue une fois)
     private int cleReponses;               // relance l'affichage des réponses après un refus
     private int cleEtude;                  // relance l'affichage du n° d'étude après une lecture impossible
@@ -1293,7 +1306,8 @@
     private RenderFragment LigneFab(LigneFabrication l, RubriqueChoisie? rubc) => __builder =>
     {
         var res = s!.Resultat.Lignes.GetValueOrDefault(l);
-        <tr class="@ClasseLigneFab(l)">
+        <tr class="@ClasseLigneFab(l)" title="@(SessionSaisieDevis.LigneModifiable(l) ? "Double clic : modifier la ligne" : null)"
+            @ondblclick="() => OuvrirModification(l)">
             <td>
                 @TypeLigne(l)
                 @if (saisieFabrication && s.LigneSupprimable(l))
@@ -1317,7 +1331,7 @@
             <td class="@(commentaireModifie ? "modifie" : "")" title="@(commentaireModifie ? $"Commentaire d'origine : {s.CommentaireOrigine(l)}" : null)">
                 @if (saisieFabrication)
                 {
-                    <input class="commentaire-ligne" maxlength="@SessionSaisieDevis.LongueurCommentaire" data-colonne="D60002.DDCOMF" value="@SessionSaisieDevis.Commentaire(l)"
+                    <input class="commentaire-ligne" @ondblclick:stopPropagation="true" maxlength="@SessionSaisieDevis.LongueurCommentaire" data-colonne="D60002.DDCOMF" value="@SessionSaisieDevis.Commentaire(l)"
                            @onchange="ev => s.SaisirCommentaire(l, ev.Value as string ?? string.Empty)" />
                 }
                 else
@@ -1345,7 +1359,7 @@
             <td class="nombre @(modifie ? "modifie" : "")" title="@(modifie ? $"Valeur d'origine : {origine:0.###}{(s.BoiteSaisie(l, b) ? " (saisie)" : " (recalculée)")}" : null)">
                 @if (saisieFabrication)
                 {
-                    <input class="saisie-boite" type="number" step="any" data-colonne="@ColonneBoite(b)" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                    <input class="saisie-boite" type="number" step="any" @ondblclick:stopPropagation="true" data-colonne="@ColonneBoite(b)" value="@valeur.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                            @onchange="ev => s.SaisirBoite(l, b, Decimal(ev.Value))" />
                 }
                 else
@@ -1384,6 +1398,13 @@
     private string ClasseLigneFab(LigneFabrication l) =>
         MoteurDevis.ReferenceManquante(l) && l is not LigneFabricationSousTraitance ? "ligne-inactive"
         : s!.LigneAjoutee(l) ? "ligne-ajoutee" : "";
+
+    // Recette du 18/11 : double clic sur une ligne de fabrication (sauf impression) : fenêtre de modification
+    private void OuvrirModification(LigneFabrication l)
+    {
+        if (!SessionSaisieDevis.LigneModifiable(l)) return;
+        ligneAModifier = l;
+    }
 
     private void OuvrirLigne(ElementDevis e)
     {

@@ -1167,6 +1167,7 @@ internal sealed class SessionSaisieDevis
         + EtatRecap.De(Devis).Differences(origineRecap)
         + origineStructures.Keys.Sum(RubriquesModifiees)
         + lignesAjoutees.Count + lignesSupprimees.Count    // lignes ajoutées / supprimées à la main
+        + originePrix.Count(x => PrixEtLibelle(x.Key) != x.Value)   // prix / libellé modifiés par double clic
         + ModificationsElements
         + (CoefficientsModifies ? 1 : 0) + (MargesModifiees ? 1 : 0);    // lot S5d
 
@@ -1196,6 +1197,12 @@ internal sealed class SessionSaisieDevis
 
     public void SaisirBoite(LigneFabrication l, char b, decimal valeur)
     {
+        AffecterBoite(l, b, valeur);
+        Recalculer();
+    }
+
+    private void AffecterBoite(LigneFabrication l, char b, decimal valeur)
+    {
         switch (b)
         {
             case 'N': l.Nombre = valeur; break;
@@ -1207,7 +1214,6 @@ internal sealed class SessionSaisieDevis
         // Une boîte remise à sa valeur d'origine redevient « calculée »
         if (origineLignes.TryGetValue(l, out var o) && o.Boite(b) == valeur) boitesSaisies.Remove((l, b));
         else boitesSaisies.Add((l, b));
-        Recalculer();
     }
 
     // Réponse d'une rubrique : null si acceptée (nouveau calcul), sinon le message (contrôles du questionnaire DEV10007)
@@ -1275,6 +1281,8 @@ internal sealed class SessionSaisieDevis
         origineStructures.Clear();
         lignesAjoutees.Clear();
         lignesSupprimees.Clear();
+        foreach (var (l, p) in originePrix) RestaurerPrix(l, p);
+        originePrix.Clear();
         foreach (var (l, o) in origineLignes)
         {
             l.Nombre = o.Nombre; l.TempsUnitaire = o.Temps; l.Cadence = o.Cadence; l.Quantite = o.Quantite; l.Diviseur = o.Diviseur;
@@ -1607,6 +1615,56 @@ internal sealed class SessionSaisieDevis
 
     public bool LigneAjoutee(LigneFabrication l) => lignesAjoutees.Contains(l);
 
+    // ---------- Modification d'une ligne par double clic (recette du 18/11 après-midi : option 2 de DEV100) ----------
+    // Prix et libellé d'origine des lignes dont ils ont été modifiés (restaurés à l'abandon ; l'élément est noté dans
+    // origineStructures : ses lignes sont réécrites, avec ces colonnes, à l'enregistrement)
+    private readonly Dictionary<LigneFabrication, (decimal Fixe, decimal Prop, decimal Qte, string Libelle)> originePrix = [];
+
+    public static bool LigneModifiable(LigneFabrication l) => ModificationLigneDevis.Modifiable(l);
+    public static LigneAModifier AModifier(LigneFabrication l) => ModificationLigneDevis.AModifier(l);
+
+    // Contrôles de DEV105 puis boîtes, commentaire, libellé et prix appliqués : null si fait (nouveau calcul), sinon le message
+    public string? ModifierLigne(LigneFabrication l, ModificationLigne m)
+    {
+        if (!ModificationLigneDevis.Modifiable(l)) return "Ligne non modifiable";
+        var (erreurLigne, fixe, prop, qte) = ModificationLigneDevis.Controler(l, m);
+        if (erreurLigne is not null) return erreurLigne;
+        var avant = PrixEtLibelle(l);
+        if (ModificationLigneDevis.AppliquerPrix(l, m, fixe, prop, qte))
+        {
+            originePrix.TryAdd(l, avant);
+            if (!origineStructures.ContainsKey(l.Element)) origineStructures[l.Element] = StructureImpression.De(l.Element);
+        }
+        var boites = new[] { ('N', m.Nombre, l.ReponseNombre), ('T', m.Temps, l.ReponseTemps), ('C', m.Cadence, l.ReponseCadence),
+            ('Q', m.Quantite, l.ReponseQuantite), ('D', m.Diviseur, l.ReponseDiviseur) };
+        foreach (var (b, v, reponse) in boites)
+            if (reponse == 0 && EtatLigne.De(l).Boite(b) != v) AffecterBoite(l, b, v);
+        SaisirCommentaire(l, m.Commentaire);
+        Recalculer();
+        return null;
+    }
+
+    private static (decimal Fixe, decimal Prop, decimal Qte, string Libelle) PrixEtLibelle(LigneFabrication l) => l switch
+    {
+        LigneFabricationMatiere m => (m.PrixAchat, 0m, 0m, m.Libelle ?? ""),
+        LigneFabricationSousTraitance s => (s.PrixFixe, s.PrixProp, s.QuantiteProp, s.operationSousTraitance?.Nom ?? ""),
+        _ => (0m, 0m, 0m, ""),
+    };
+
+    private static void RestaurerPrix(LigneFabrication l, (decimal Fixe, decimal Prop, decimal Qte, string Libelle) p)
+    {
+        switch (l)
+        {
+            case LigneFabricationMatiere m:
+                m.PrixAchat = p.Fixe; m.Libelle = p.Libelle;
+                break;
+            case LigneFabricationSousTraitance s:
+                s.PrixFixe = p.Fixe; s.PrixProp = p.Prop; s.QuantiteProp = p.Qte;
+                if (s.operationSousTraitance is { Operation: SousTraitanceDevis.NonCodee } ope) ope.Nom = p.Libelle;
+                break;
+        }
+    }
+
     // Lignes ajoutées ou supprimées à la main dans l'élément depuis l'ouverture
     public int LignesModifiees(ElementDevis e) =>
         lignesAjoutees.Count(x => x.Element == e) + lignesSupprimees.Count(x => x.Element == e);
@@ -1674,6 +1732,7 @@ internal sealed class SessionSaisieDevis
                         _ => 0,
                     },
                     PrixProportionnel = l is LigneFabricationSousTraitance s2 ? s2.PrixProp : 0,
+                    PrixModifies = originePrix.ContainsKey(l),   // recette du 18/11 : prix / libellé modifiés par double clic
                     QuantiteProportionnelle = l is LigneFabricationSousTraitance s3 ? s3.QuantiteProp : 0,
                     Coefficient = l is LigneFabricationMatiere m2 ? m2.Coefficient : 1,
                     SequenceGache = ap == "I" ? ri?.SequenceGache : liens.GetValueOrDefault(l)?.SequenceGache,
@@ -1860,6 +1919,7 @@ internal sealed class SessionSaisieDevis
         origineStructures.Clear();
         lignesAjoutees.Clear();
         lignesSupprimees.Clear();
+        originePrix.Clear();
         boitesSaisies.Clear();
         NoterImpression();
     }
