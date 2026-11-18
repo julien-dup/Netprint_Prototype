@@ -327,6 +327,21 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         Assert.Equal("Valider", f.Find("button.bouton-principal").TextContent.Trim());
     }
 
+    // Recette du 18/11 (Dennis) : élément sans rubrique : les rubriques ★ (proposées par défaut) sont cochées d'office
+    [Fact]
+    public void Rubriques_proposees_par_defaut_cochees_sur_un_element_sans_rubrique()
+    {
+        var f = Render<FenetreRubriques>(p => p
+            .Add(x => x.Titre, "1 · Tirage")
+            .Add(x => x.Cases, [Cases[0] with { Choisie = false }, Cases[1], Cases[2] with { ParDefaut = true }])
+            .Add(x => x.ControlerChoix, _ => null).Add(x => x.ControlerReponse, Bornes)
+            .Add(x => x.OnValider, (_, _) => null));
+
+        Assert.True(Case(f, 510).HasAttribute("checked"));
+        Assert.False(Case(f, 620).HasAttribute("checked"));
+        Assert.True(Case(f, 630).HasAttribute("checked"));
+    }
+
     [Fact]
     public void Rubriques_retirer_une_rubrique_valide_sans_questionnaire()
     {
@@ -847,6 +862,23 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
 
         Assert.Equal(provisoire, b.FindAll(".badge-provisoire").Count == 1);
         Assert.Contains("C-ET ADH", b.Markup);
+    }
+
+    // Recette du 18/11 (Dennis) : catégorie et sous-catégorie à droite du bandeau de la saisie ; absentes ailleurs
+    [Fact]
+    public void Bandeau_categorie_et_sous_categorie()
+    {
+        var entete = new EnteteComplement(new CleDevis(45977, 0, 1, "C"), true, "411000 13251", "MENADIER", "TEST DENNIS", "1 REF");
+        var b = Render<BandeauComplement>(p => p.Add(x => x.Entete, entete)
+            .Add(x => x.Categorie, "08 EMBALLAGES").Add(x => x.SousCategorie, "04 boîte droite"));
+
+        Assert.Contains("avec-produit", b.Find(".bandeau-complement").ClassName);
+        var produit = b.Find(".bandeau-produit").TextContent;
+        Assert.Contains("08 EMBALLAGES", produit);
+        Assert.Contains("04 boîte droite", produit);
+
+        var sans = Render<BandeauComplement>(p => p.Add(x => x.Entete, entete));
+        Assert.Empty(sans.FindAll(".bandeau-produit"));
     }
 
     // Le message de la validation reste quand on lance une recherche (deux messages distincts)

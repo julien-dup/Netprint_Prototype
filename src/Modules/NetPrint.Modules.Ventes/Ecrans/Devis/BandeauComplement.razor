@@ -1,5 +1,6 @@
 @* Bandeau des fenêtres de complément : devis, client ou prospect, désignations (+ remarque facultative) *@
-<div class="bandeau-complement">
+<div class="bandeau-complement @(AvecProduit ? "avec-produit" : null)">
+<div class="bandeau-identite">
     <div>
         <span class="libelle-info">Devis</span>
         <b>@(Libelle ?? Entete.Cle.Libelle)</b>
@@ -19,10 +20,23 @@
         <div class="aide">@Remarque</div>
     }
 </div>
+@if (AvecProduit)
+{
+    @* Recette du 18/11 (Dennis) : catégorie et sous-catégorie visibles en haut de la saisie *@
+    <div class="bandeau-produit">
+        <div><span class="libelle-info">Catégorie</span> <b>@Categorie</b></div>
+        <div><span class="libelle-info">Sous-catégorie</span> <b>@SousCategorie</b></div>
+    </div>
+}
+</div>
 
 @code {
     [Parameter, EditorRequired] public EnteteComplement Entete { get; set; } = default!;
     [Parameter] public string? Libelle { get; set; }      // à la place de « n°/version/hypothèse »
     [Parameter] public string? Remarque { get; set; }
     [Parameter] public bool Provisoire { get; set; }      // devis pas encore créé : mention « provisoire » en couleur
+    [Parameter] public string? Categorie { get; set; }    // « 08 EMBALLAGES » : colonne de droite (saisie du devis)
+    [Parameter] public string? SousCategorie { get; set; }
+
+    private bool AvecProduit => !string.IsNullOrWhiteSpace(Categorie) || !string.IsNullOrWhiteSpace(SousCategorie);
 }

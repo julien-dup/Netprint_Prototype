@@ -25,7 +25,7 @@
                 else
                 {
                     <p class="aide">Cochez les rubriques de l'élément ; décocher une rubrique supprime ses lignes. ★ = proposée par défaut.</p>
-                    <div class="cases-rubriques">
+                    <div class="cases-rubriques" style="@StyleCases">
                         @foreach (var c in Cases)
                         {
                             var codeRubrique = c.Code;
@@ -137,6 +137,10 @@
 @code {
     [Parameter, EditorRequired] public string Titre { get; set; } = "";
     [Parameter, EditorRequired] public IReadOnlyList<CaseRubrique> Cases { get; set; } = [];
+
+    // Recette du 18/11 (Dennis) : lecture en colonnes (de haut en bas, puis colonne suivante)
+    public const int ColonnesCases = 4;
+    private string StyleCases => $"grid-template-rows: repeat({Math.Max(1, (Cases.Count + ColonnesCases - 1) / ColonnesCases)}, auto)";
     // Contrôle du choix (codes cochés) : null si accepté, sinon le message
     [Parameter, EditorRequired] public Func<IReadOnlyCollection<int>, string?> ControlerChoix { get; set; } = default!;
     // Contrôle d'une réponse (rubrique, n° de question 0 à 4, valeur) : null si acceptée, sinon le message
@@ -178,6 +182,9 @@
     {
         origine = Cases.Where(c => c.Choisie).Select(c => c.Code).ToHashSet();
         selection.UnionWith(origine);
+        // Recette du 18/11 (Dennis) : élément encore sans rubrique : les rubriques proposées par défaut (★, AA000O.TBON = 'O')
+        // sont cochées d'office, comme DEV10006 au premier passage (XON chargé du tableau) ; décochables avant de valider
+        if (origine.Count == 0) selection.UnionWith(Cases.Where(c => c.ParDefaut && c.Rubrique is not null).Select(c => c.Code));
         existantes = Choisies.Where(x => x.rubrique is not null).Select(x => new Ajout(x)).ToList();
         questionnaire = SurReponses;
     }

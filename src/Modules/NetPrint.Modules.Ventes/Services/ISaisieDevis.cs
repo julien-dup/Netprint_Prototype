@@ -26,6 +26,8 @@ internal interface ISaisieDevis
     // Recherche du n° d'étude : études du client ou du prospect du devis (vide pour un devis type)
     Task<IReadOnlyList<EtudeTrouvee>> EtudesAsync(SessionSaisieDevis s);
     Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte);
+    // Recette du 18/11 : papier saisi par son code (null si inconnu ou supprimé)
+    Task<PapierCatalogue?> PapierParCodeAsync(SessionSaisieDevis s, int code);
     Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s);
     Task<List<ArticleFrais>> ArticlesAsync(SessionSaisieDevis s, CriteresArticleFrais criteres);
     Task<string?> AppliquerFraisAsync(SessionSaisieDevis s, IReadOnlyList<LigneFrais> lignes);

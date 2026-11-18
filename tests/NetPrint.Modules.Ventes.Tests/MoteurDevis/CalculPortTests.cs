@@ -64,6 +64,29 @@ public class CalculPortTests
         Assert.Equal(99.99m, r.Port);
     }
 
+    // Recette du 18/11 : port forcé (F13 de DEV100) : montant saisi gardé, port au mille = montant × 1000 / quantité du devis
+    [Theory]
+    [InlineData(0)]          // recalculé (poids changé)
+    [InlineData(150)]        // poids inchangé : port enregistré gardé, puis forcé
+    public void Port_force_remplace_le_bareme(decimal poidsEnregistre)
+    {
+        var e = Entrees(poidsEnregistre: poidsEnregistre, port: 99.99m);
+        e = e with { Livraisons = [e.Livraisons[0] with { PortForce = 40.5m }] };
+        var r = CalculPort.Calculer(e, Referentiel(payantPour: false));
+        var l = Assert.Single(r.Livraisons);
+        Assert.Equal(40.50m, l.MontantPort);
+        Assert.Equal(40.50m, l.MontantPortMillePlus);     // 40,50 × 1000 / 1000
+        Assert.Equal(40.50m, r.Port);
+    }
+
+    [Fact]
+    public void Port_force_ignore_hors_franco()
+    {
+        var e = Entrees(typePort: "D");
+        e = e with { Livraisons = [e.Livraisons[0] with { PortForce = 40.5m }] };
+        Assert.Equal(0, CalculPort.Calculer(e, Referentiel(payantPour: false)).Port);
+    }
+
     [Fact]
     public void Enlevement_client_sans_port()
     {

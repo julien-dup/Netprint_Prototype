@@ -86,7 +86,8 @@
         var o = s.Origine;
         @* Recette du 13/11 : désignations saisies dans l'en-tête ; devis pas encore créé : n° provisoire *@
         <BandeauComplement Entete="s.Entete with { Designation1 = s.Devis.Designation ?? string.Empty, Designation2 = s.Devis.Designation2 ?? string.Empty }"
-                           Libelle="@LibelleBandeau" Provisoire="@(!ModificationEnPlace && !s.EstEnregistre)" Remarque="@RemarqueBandeau" />
+                           Libelle="@LibelleBandeau" Provisoire="@(!ModificationEnPlace && !s.EstEnregistre)" Remarque="@RemarqueBandeau"
+                           Categorie="@CategorieBandeau" SousCategorie="@SousCategorieBandeau" />
         @if (s.EnCommande || s.SansLivraison)
         {
             <p class="alerte-verrou" role="status">ℹ @s.RaisonNonEnregistrable.</p>
@@ -290,6 +291,12 @@
                         <span>@LibellePapier(papierActuel)</span>
                         <button @onclick="() => fenetrePapier = e">Choisir…</button>
                     </div>
+                    @* Recette du 18/11 (Dennis) : code papier saisi directement (B7000F), sans passer par la fenêtre *@
+                    <label class="champ-saisie" title="Code du papier (fichier papier) : grammage, coloris, format et prix repris de la fiche">
+                        <span>Code papier</span>
+                        <input type="number" min="1" step="1" data-colonne="D60001.DDPAPI" value="@CodePapierSaisi(papierActuel)"
+                               @onchange="ev => SaisirCodePapierAsync(e, ev.Value as string)" />
+                    </label>
                     @if (!papierActuel.SansPapier)
                     {
                         @Champ("Prix d'achat", papierActuel.PrixAchat, papierOrigine.PrixAchat, v => s.AffecterPrixPapier(e, v, papierActuel.UniteAchat), "Prix d'achat du papier (repris de la fiche papier au choix du papier)", colonne: "D60001.DDPA")
@@ -851,15 +858,15 @@
                                 var l = s.Livraisons[i];
                                 var calc = port is not null && i < port.Livraisons.Count ? port.Livraisons[i] : l.Port();
                                 <tr class="@(s.LivraisonModifiee(l) ? "ligne-modifiee" : "")" title="@(l.Rrn == 0 ? "Livraison ajoutée" : l.Priorite > 0 ? $"Adresse n° {l.Priorite} du client" : "Adresse saisie")">
-                                    <td><input class="saisie-boite" type="number" min="0" step="1" data-colonne="D50001.DEQTEL" value="@l.Quantite" @onchange="ev => { l.Quantite = Decimal(ev.Value); s.LivraisonChange(); }" /></td>
-                                    <td><input class="saisie-court" list="zones-livraison" maxlength="2" data-colonne="D50001.DEDEP" value="@l.Departement" @onchange='ev => { l.Departement = (ev.Value as string ?? "").Trim(); s.LivraisonChange(); }' /></td>
+                                    <td><input class="saisie-boite" type="number" min="0" step="1" data-colonne="D50001.DEQTEL" value="@l.Quantite" @onchange="ev => { l.Quantite = Decimal(ev.Value); l.PortForce = null; s.LivraisonChange(); }" /></td>
+                                    <td><input class="saisie-court" list="zones-livraison" maxlength="2" data-colonne="D50001.DEDEP" value="@l.Departement" @onchange='ev => { l.Departement = (ev.Value as string ?? "").Trim(); l.PortForce = null; s.LivraisonChange(); }' /></td>
                                     <td>
-                                        <select value="@l.Bareme" @onchange="ev => { l.Bareme = Entier(ev.Value); s.LivraisonChange(); }">
+                                        <select value="@l.Bareme" @onchange="ev => { l.Bareme = Entier(ev.Value); l.PortForce = null; s.LivraisonChange(); }">
                                             <option value="0">—</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
                                         </select>
                                     </td>
                                     <td>
-                                        <select value="@l.Transporteur" @onchange="ev => { l.Transporteur = Entier(ev.Value); s.LivraisonChange(); }">
+                                        <select value="@l.Transporteur" @onchange="ev => { l.Transporteur = Entier(ev.Value); l.PortForce = null; s.LivraisonChange(); }">
                                             <option value="0">—</option>
                                             @foreach (var t in rp.Transporteurs)
                                             {
@@ -876,7 +883,23 @@
                                     <td><input maxlength="38" data-colonne="D50001.DEVILL" value="@l.Ville" @onchange='ev => { l.Ville = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
                                     <td><input maxlength="40" data-colonne="D50001.DECOMM" value="@l.Observation1" @onchange='ev => { l.Observation1 = ev.Value as string ?? ""; s.LivraisonChange(); }' /></td>
                                     <td class="nombre">@calc.PoidsALivrer.ToString("N0")</td>
-                                    <td class="nombre">@calc.MontantPort.ToString("N2")</td>
+                                    @if (PortForcable(l))
+                                    {
+                                        @* Recette du 18/11 : port forcé (F13 de DEV100), en franco seulement *@
+                                        <td class="nombre port-livraison">
+                                            <input class="@ClassePort(l)" type="number" min="0" step="0.01" data-colonne="D50001.DEMTP1"
+                                                   value="@ValeurPort(calc)"
+                                                   title="@TitrePort(l)" @onchange="ev => ForcerPort(l, ev.Value)" />
+                                            @if (l.PortForce is not null)
+                                            {
+                                                <button type="button" class="bouton-icone" title="Revenir au port du barème" @onclick="() => ForcerPort(l, null)">↺</button>
+                                            }
+                                        </td>
+                                    }
+                                    else
+                                    {
+                                        <td class="nombre">@calc.MontantPort.ToString("N2")</td>
+                                    }
                                     <td class="nombre">@calc.MontantPortMillePlus.ToString("N2")</td>
                                     <td><button type="button" title="Supprimer cette livraison" @onclick="() => s.SupprimerLivraison(l)">✕</button></td>
                                 </tr>
@@ -888,7 +911,7 @@
                     <button type="button" @onclick="s.AjouterLivraison">＋ Ajouter une livraison</button>
                     <button type="button" @onclick="RechargerAdressesAsync" title="Adresse par défaut, routeur, carnet d'adresses ou combiné, selon le type d'adresse">↻ Recharger les adresses du client</button>
                 </p>
-                <p class="aide">Seules les livraisons avec quantité, département et barème sont enregistrées ; le port est recalculé quand le poids ou une livraison change, en port franco seulement.</p>
+                <p class="aide">Seules les livraisons avec quantité, département et barème sont enregistrées ; le port est recalculé quand le poids ou une livraison change, en port franco seulement. En franco, le port d'une livraison peut être forcé en saisissant son montant (↺ : retour au barème).</p>
             }
         }
 
@@ -1026,6 +1049,26 @@
     };
 
     // Copie vers un autre tiers : le bandeau montre le tiers du devis copié
+    // Port forcé (recette du 18/11) : franco, livraison avec quantité ; vide = retour au barème
+    private bool PortForcable(LivraisonDevis l) => (s?.Devis.typePort ?? "").Trim() == "F" && l.Quantite != 0;
+
+    private static string ClassePort(LivraisonDevis l) => l.PortForce is null ? "saisie-port" : "saisie-port force";
+    private static string ValeurPort(LivraisonPort calc) => calc.MontantPort.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string TitrePort(LivraisonDevis l) => l.PortForce is null
+        ? "Port du barème ; saisir un montant pour le forcer"
+        : "Port forcé (saisi) ; ↺ pour revenir au barème";
+
+    private void ForcerPort(LivraisonDevis l, object? valeur)
+    {
+        var texte = (valeur as string ?? "").Trim().Replace(',', '.');
+        l.PortForce = texte.Length > 0 && decimal.TryParse(texte, System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out var montant) && montant >= 0 ? montant : null;
+        s?.LivraisonChange();
+    }
+
+    private string? CategorieBandeau => s?.Devis.Categorie is { } cat ? $"{cat.Id} {cat.Designation}".Trim() : null;
+    private string? SousCategorieBandeau => s?.Devis.souscategorie is { } sc ? $"{sc.Id} {sc.Designation}".Trim() : null;
     private string? RemarqueBandeau => s is { AutreTiersCopie: true, Destination: { } dc } ? $"Copie vers le {dc.Libelle}" : null;
 
     [Inject] private ISaisieDevis Saisie { get; set; } = default!;
@@ -1354,6 +1397,28 @@
     }
 
     private Task<List<PapierCatalogue>> LirePapiersAsync(string sorte, string sousSorte) => Saisie.PapiersAsync(s!, sorte, sousSorte);
+
+    private static string CodePapierSaisi(EtatPapier p) =>
+        p.SansPapier || p.CodePapier is 0 or EtatPapier.NonCode ? "" : p.CodePapier.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task SaisirCodePapierAsync(ElementDevis e, string? texte)
+    {
+        if (!int.TryParse((texte ?? "").Trim(), out var code) || code <= 0) return;
+        PapierCatalogue? papier;
+        try { papier = await Saisie.PapierParCodeAsync(s!, code); }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture du papier {code} impossible : {ex.Message}");
+            return;
+        }
+        if (papier is null)
+        {
+            Notifications.Erreur($"Papier {code} inconnu dans le fichier papier");
+            return;
+        }
+        if (s!.ChoisirPapier(e, new ChoixPapier(Code: papier)) is { } refus) Notifications.Erreur(refus);
+        else if (papier.Utilisable == "N") Notifications.Info($"Papier {code} marqué non utilisable au devis (choix accepté, comme dans la fenêtre du papier)");
+    }
 
     private string? ChoisirPapier(ChoixPapier choix) => fenetrePapier is null ? null : s!.ChoisirPapier(fenetrePapier, choix);
 

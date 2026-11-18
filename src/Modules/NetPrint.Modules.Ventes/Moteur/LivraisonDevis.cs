@@ -27,12 +27,13 @@ public sealed class LivraisonDevis
     public decimal MontantPortMillePlus { get; set; }   // DEMTPM
     public decimal PoidsALivrer { get; set; }           // DEPDSL
     public decimal PoidsPayantPour { get; set; }        // DEPDPP
+    public decimal? PortForce { get; set; }             // montant du port saisi (F13 de DEV100) ; null = barème ; non relu
 
     public LivraisonDevis Copie() => (LivraisonDevis)MemberwiseClone();
 
     // Données lues par le calcul du port
     public LivraisonPort Port() => new(Rrn, Priorite, Bareme, Departement, Transporteur, Quantite, PoidsALivrer, UnitePrix,
-        MontantPort, MontantPortMillePlus, PoidsPayantPour);
+        MontantPort, MontantPortMillePlus, PoidsPayantPour, PortForce);
 
     // Zones dont le changement fait recalculer le port (SPCLAD : comparaison avec S3QTEL, S3BART, S3DPT, S3TRS)
     public bool CriteresPortDifferents(LivraisonDevis autre) =>

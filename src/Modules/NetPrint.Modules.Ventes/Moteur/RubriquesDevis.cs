@@ -31,6 +31,14 @@ public static class RubriquesDevis
 {
     public const int TailleTableau = 68;
 
+    // Recette du 18/11 (Dennis) : « (F4) » dans le libellé d'une question (E300F) renvoyait à la touche de liste de l'écran
+    // 5250 ; sans objet sur le web (la liste est déroulante) : retiré à la lecture, espaces doublés ramenés à un seul.
+    private static readonly System.Text.RegularExpressions.Regex ToucheF4 =
+        new(@"\s*\(\s*F4[^)]*\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    public static string SansToucheF4(string libelle) =>
+        libelle.Contains("F4", StringComparison.OrdinalIgnoreCase) ? ToucheF4.Replace(libelle, "") : libelle;
+
     // Type de tableau de l'élément : C (élément), P (pré-presse), F (façonnage)
     public static string TypeTableau(ElementDevis e) => e.Id switch { 31 => "P", 32 => "F", _ => "C" };
 

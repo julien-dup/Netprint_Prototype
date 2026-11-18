@@ -7,6 +7,14 @@ namespace NetPrint.Modules.Ventes.Tests.MoteurDevis
 {
     public class RubriquesDevisTests
     {
+        // Recette du 18/11 : « (F4) » retiré du libellé des questions (touche de liste de l'écran 5250)
+        [Theory]
+        [InlineData("TYPE DE VERNIS (F4) N° 1----------->", "TYPE DE VERNIS N° 1----------->")]
+        [InlineData("COULEUR (f4=liste) ---->", "COULEUR ---->")]
+        [InlineData("NBRE DE CLICHES ------->", "NBRE DE CLICHES ------->")]
+        public void Libelle_sans_touche_F4(string libelle, string attendu) =>
+            Assert.Equal(attendu, RubriquesDevis.SansToucheF4(libelle));
+
         private static QuestionDefinition Question(decimal mini = 0, decimal maxi = 100, bool obligatoire = false, string crd = "") =>
             new() { Libelle = "Nombre", BorneMini = mini, BorneMaxi = maxi, reponseObligatoire = obligatoire, codeRecherche = crd };
 

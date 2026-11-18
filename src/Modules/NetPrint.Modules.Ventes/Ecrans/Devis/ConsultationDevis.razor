@@ -134,6 +134,7 @@
     </label>
     <div class="boutons-criteres">
         <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" disabled="@chargement" title="Devis créés sous votre profil (critères remis à blanc)" @onclick="MesDevisAsync">👤 Mes devis</button>
         <Explication Terme="devis.criteres" />
         <button type="button" class="bouton-gomme" title="Réinitialiser tous les critères" @onclick="Effacer">
             <img src="gomme.png" alt="" /> Effacer
@@ -659,6 +660,16 @@ else if (complement is not null)
         {
             chargement = false;
         }
+    }
+
+    // Recette du 18/11 (Dennis) : « Mes devis » : critères remis à blanc (comme la gomme), puis profil connecté (DEPROF)
+    private async Task MesDevisAsync()
+    {
+        var u = await UtilisateurCourant.LireAsync();
+        if (!u.EstConnecte) return;
+        Effacer();
+        C.Profil = u.Profil;
+        await RechercherAsync();
     }
 
     // Bouton gomme (BTN_RAB) : tous les critères à blanc, le compte général et le représentant imposé sont conservés
