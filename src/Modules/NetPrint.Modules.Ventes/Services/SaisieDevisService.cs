@@ -1006,6 +1006,9 @@ internal sealed class SessionSaisieDevis
                 // Lot S3c-7 : zones de l'imposition écrites si changées (toujours pour une copie)
                 Imposition = copie || oe is not null && ImpositionEcrite(oe.Imposition) != ImpositionEcrite(o.Imposition)
                     ? ImpositionEcrite(o.Imposition) : null,
+                // Recette du 18/11 : provenance du papier (DDPROV), écrite si changée (toujours pour une copie, sauf à blanc)
+                Provenance = o.Imposition.Provenance != "" && (copie || oe is not null && oe.Imposition.Provenance != o.Imposition.Provenance)
+                    ? o.Imposition.Provenance : null,
             };
         }).ToList();
 
@@ -1163,6 +1166,7 @@ internal sealed class SessionSaisieDevis
         + origineReponses.Sum(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Count())
         + EtatRecap.De(Devis).Differences(origineRecap)
         + origineStructures.Keys.Sum(RubriquesModifiees)
+        + lignesAjoutees.Count + lignesSupprimees.Count    // lignes ajoutées / supprimées à la main
         + ModificationsElements
         + (CoefficientsModifies ? 1 : 0) + (MargesModifiees ? 1 : 0);    // lot S5d
 
@@ -1178,6 +1182,17 @@ internal sealed class SessionSaisieDevis
 
     // Modification d'une donnée de l'élément (la page a déjà affecté la valeur) : nouveau calcul
     public void ElementChange() => Recalculer();
+
+    // Recette du 18/11 (Dennis) : provenance du papier (E9PROV, contrôle 566 : C, N, S ou F ; à blanc sans papier)
+    public void ChangerProvenance(ElementDevis e, string code)
+    {
+        code = code.Trim().ToUpperInvariant();
+        if (code is not ("C" or "N" or "S" or "F") || EtatPapier.De(e).SansPapier) return;
+        e.support ??= new SupportDevis();
+        e.support.Provenance = code;
+        e.Provenance = code;
+        Recalculer();
+    }
 
     public void SaisirBoite(LigneFabrication l, char b, decimal valeur)
     {
@@ -1258,6 +1273,8 @@ internal sealed class SessionSaisieDevis
         // Lot S3c-1 : machine et lignes d'origine (impression et rubriques liées à la machine)
         foreach (var (e, st) in origineStructures) st.Restaurer(e);
         origineStructures.Clear();
+        lignesAjoutees.Clear();
+        lignesSupprimees.Clear();
         foreach (var (l, o) in origineLignes)
         {
             l.Nombre = o.Nombre; l.TempsUnitaire = o.Temps; l.Cadence = o.Cadence; l.Quantite = o.Quantite; l.Diviseur = o.Diviseur;
@@ -1524,6 +1541,76 @@ internal sealed class SessionSaisieDevis
         return null;
     }
 
+    // ---------- Lignes ajoutées ou supprimées à la main (lot sous-traitance et recette du 18/11, DEV105) ----------
+    // Opération, matière ou sous-traitance ajoutées depuis l'ouverture, et lignes d'origine supprimées ; l'élément est noté
+    // dans origineStructures : toutes ses lignes D60002 sont réécrites à l'enregistrement (comme SPSOR), et restaurées à
+    // l'abandon
+    private readonly HashSet<LigneFabrication> lignesAjoutees = [];
+    private readonly HashSet<LigneFabrication> lignesSupprimees = [];
+
+    public IReadOnlyList<RegleCalcul> ReglesSousTraitance => SousTraitanceDevis.Regles(referentiel);
+    public IReadOnlyList<RegleCalcul> ReglesOperation => LignesManuellesDevis.Regles(referentiel, "O");
+    public IReadOnlyList<RegleCalcul> ReglesMatiere => LignesManuellesDevis.Regles(referentiel, "M");
+    public IReadOnlyList<OperationSousTraitance> OperationsSousTraitance => referentiel.OperationsSousTraitance;
+    public IReadOnlyList<Fournisseur> FournisseursSousTraitance => referentiel.FournisseursSousTraitance;
+    public IReadOnlyList<OperationMachine> OperationsMachines => referentiel.OperationsMachines;
+    public IReadOnlyList<Matiere> MatieresActives => referentiel.Matieres.Where(x => !x.Supprimee).OrderBy(x => x.Id).ToList();
+
+    // Valeurs proposées des boîtes de la règle (SPPREC de DEV105 ; opération : temps et cadence standard du lien)
+    public decimal[] ValeursProposees(ElementDevis e, string regle, string section = "", int operation = 0)
+    {
+        if (referentiel.GetRegle((regle ?? "").Trim()) is not { } rg) return new decimal[5];
+        var ope = section.Trim() == "" ? null : LignesManuellesDevis.Operation(referentiel, section, operation);
+        return LignesManuellesDevis.ValeursProposees(e, rg, ope, Charge.PerteBobine);
+    }
+
+    // Ligne ajoutée (contrôles de DEV105) : null si faite (nouveau calcul), sinon le message
+    public string? AjouterSousTraitance(ElementDevis e, SaisieSousTraitance saisie)
+    {
+        var (ligne, erreurLigne) = SousTraitanceDevis.Creer(e, referentiel, saisie);
+        return ligne is null ? erreurLigne : AjouterLigne(e, ligne);
+    }
+
+    public string? AjouterOperation(ElementDevis e, SaisieOperation saisie)
+    {
+        var (ligne, erreurLigne) = LignesManuellesDevis.CreerOperation(e, referentiel, saisie);
+        return ligne is null ? erreurLigne : AjouterLigne(e, ligne);
+    }
+
+    public string? AjouterMatiere(ElementDevis e, SaisieMatiere saisie)
+    {
+        var (ligne, erreurLigne) = LignesManuellesDevis.CreerMatiere(e, referentiel, saisie);
+        return ligne is null ? erreurLigne : AjouterLigne(e, ligne);
+    }
+
+    private string? AjouterLigne(ElementDevis e, LigneFabrication ligne)
+    {
+        if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
+        SousTraitanceDevis.Ajouter(e, ligne);
+        lignesAjoutees.Add(ligne);
+        Recalculer();
+        return null;
+    }
+
+    // Option 4 de DEV100 : ligne d'une rubrique ou hors rubrique supprimée (pas les lignes d'impression)
+    public bool LigneSupprimable(LigneFabrication l) => !l.Element.LignesImpression.Contains(l);
+
+    public void SupprimerLigne(ElementDevis e, LigneFabrication l)
+    {
+        if (!LigneSupprimable(l)) return;
+        if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
+        if (!SousTraitanceDevis.Supprimer(e, l)) return;
+        if (!lignesAjoutees.Remove(l)) lignesSupprimees.Add(l);
+        boitesSaisies.RemoveWhere(x => x.Ligne == l);
+        Recalculer();
+    }
+
+    public bool LigneAjoutee(LigneFabrication l) => lignesAjoutees.Contains(l);
+
+    // Lignes ajoutées ou supprimées à la main dans l'élément depuis l'ouverture
+    public int LignesModifiees(ElementDevis e) =>
+        lignesAjoutees.Count(x => x.Element == e) + lignesSupprimees.Count(x => x.Element == e);
+
     // Nombre de rubriques ajoutées ou retirées depuis l'ouverture
     public int RubriquesModifiees(ElementDevis e)
     {
@@ -1544,7 +1631,8 @@ internal sealed class SessionSaisieDevis
         foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
             foreach (var l in rubc.LignesFabrication)
             {
-                lignes.Add((l, rubc.rubrique?.Id ?? 0, rubc.rubrique is null ? "" : "P", rubc.rubrique is null ? null : rubc.Reponses, 0));
+                // Lot sous-traitance : ligne hors rubrique (insérée à la main, SPMODL de DEV100) : DDAP = 'R'
+                lignes.Add((l, rubc.rubrique?.Id ?? 0, rubc.rubrique is null ? "R" : "P", rubc.rubrique is null ? null : rubc.Reponses, 0));
                 if (rubc.rubrique is not null && rubc.lienMachineUtilise is { } lien) liens[l] = lien;
             }
         return lignes.Select((x, i) => (x, i))
@@ -1566,6 +1654,7 @@ internal sealed class SessionSaisieDevis
                     {
                         LigneFabricationOperation { operationMachine: { } op } => $"{op.section?.NomCourt?.Trim()} {op.Nom?.Trim()}".Trim(),
                         LigneFabricationMatiere { matiere: { } m } => (m.Nom ?? "").Trim(),
+                        LigneFabricationMatiere mnc => (mnc.Libelle ?? "").Trim(),   // non codée (recette du 18/11)
                         LigneFabricationSousTraitance { operationSousTraitance: { } st } => (st.Nom ?? "").Trim(),
                         _ => "",
                     },
@@ -1769,6 +1858,8 @@ internal sealed class SessionSaisieDevis
         origineOrdre.AddRange(Devis.Elements);
         foreach (var e in Devis.Elements) NoterOrigine(e);
         origineStructures.Clear();
+        lignesAjoutees.Clear();
+        lignesSupprimees.Clear();
         boitesSaisies.Clear();
         NoterImpression();
     }
@@ -1792,6 +1883,8 @@ internal sealed class SessionSaisieDevis
         origineElements.Remove(c);
         colonnesVierges.Remove(c);
         origineStructures.Remove(c);
+        lignesAjoutees.RemoveWhere(x => x.Element == c);
+        lignesSupprimees.RemoveWhere(x => x.Element == c);
         origineDesignations.Remove(c);
         origineTextes.Remove(c);
         foreach (var l in origineLignes.Keys.Where(x => x.Element == c).ToList()) { origineLignes.Remove(l); origineCommentaires.Remove(l); }

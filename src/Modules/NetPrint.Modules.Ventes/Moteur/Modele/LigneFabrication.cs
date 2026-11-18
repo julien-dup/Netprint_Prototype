@@ -430,6 +430,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
 
         public decimal PrixAchat { get; set; }
         public decimal Coefficient { get; set; }
+        // AJOUT recette du 18/11 : libellé d'une matière non codée (999999, DDLBRF)
+        public string Libelle { get; set; } = "";
 
 
         public override decimal Valeur
@@ -461,7 +463,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             if (matiere != null)
                 return matiere.ToString();
             else
-                return String.Empty;
+                return Libelle ?? String.Empty;   // AJOUT recette du 18/11 : libellé de la non codée
         }
         public override String GetTypeLigne() { return "M"; }
         public override bool AvecGacheVariable() {

@@ -36,6 +36,8 @@ public sealed class ReferentielDevis
     public List<OperationMachine> OperationsMachines { get; internal set; } = [];
     public List<Matiere> Matieres { get; internal set; } = [];
     public List<OperationSousTraitance> OperationsSousTraitance { get; internal set; } = [];
+    // Lot sous-traitance : fournisseurs actifs (B500F), pour une sous-traitance non codée (opération 999)
+    public List<Fournisseur> FournisseursSousTraitance { get; internal set; } = [];
     public string Sop13 { get; internal set; } = "";
 
     // ---------- Lot S5f : méthodes de pied B (DEV041F, majoration quantité juste) et C (F500F, clé + zone brute) ----------

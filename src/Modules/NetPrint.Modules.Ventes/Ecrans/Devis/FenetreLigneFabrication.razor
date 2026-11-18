@@ -1,0 +1,392 @@
+@* =====================================================================
+   Ajout d'une ligne dans le détail de fabrication d'un élément (lot sous-traitance et recette du 18/11), comme l'écran
+   « Ajouter » de NETPRINT A et DEV105 appelé par l'option 5 / F6 de l'écran 10/11 de DEV100 : type de ligne
+   (opération, matière, sous-traitance), référence, règle de calcul (CCOMS à blanc ou égal au type), boîtes de la règle
+   (valeurs proposées : temps et cadence du lien, précalculs SPPREC), prix (matière non codée ; sous-traitance non codée
+   ou lien sans prix : prix fixe, proportionnel, ou deux valeurs pour deux quantités, SPCAPX).
+   Contrôles : LignesManuellesDevis.CreerOperation / CreerMatiere, SousTraitanceDevis.Creer. La fenêtre ne connaît pas la
+   session : la page fournit les listes, les valeurs proposées et l'ajout (message en retour si refusé).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Moteur
+@using NetPrint.Modules.Ventes.Moteur.Modele
+@using NetPrint.Modules.Ventes.Services
+
+<div class="voile">
+    <div class="fenetre complement large fenetre-ligne-fabrication" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="Clavier">
+        <div class="titre-fenetre">➕ Ligne de fabrication · @Titre</div>
+        <div class="corps-fenetre">
+            <datalist id="fournisseurs-sous-traitance">
+                @foreach (var f in Fournisseurs)
+                {
+                    <option value="@LibelleFournisseur(f)"></option>
+                }
+            </datalist>
+            <datalist id="matieres-ligne">
+                @foreach (var m in Matieres)
+                {
+                    <option value="@LibelleMatiere(m)"></option>
+                }
+            </datalist>
+            <div class="grille-saisie">
+                <fieldset>
+                    <legend>Référence</legend>
+                    <label class="champ-saisie">
+                        <span>Type de ligne</span>
+                        <select value="@type" @onchange="ev => ChangerType(ev.Value as string)">
+                            <option value=""></option>
+                            <option value="O">Opération</option>
+                            <option value="M">Matière</option>
+                            <option value="S">Sous-traitance</option>
+                        </select>
+                    </label>
+                    @if (type == "O")
+                    {
+                        <label class="champ-saisie">
+                            <span>Section</span>
+                            <select value="@section" @onchange="ev => ChangerSection(ev.Value as string)">
+                                <option value=""></option>
+                                @foreach (var se in Sections)
+                                {
+                                    <option value="@se.Id">@se.Libelle</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="champ-saisie">
+                            <span>Opération</span>
+                            <select value="@operation" @onchange="ev => ChangerOperation(ev.Value as string)" disabled="@(section == "")">
+                                <option value="0"></option>
+                                @foreach (var om in OperationsDeLaSection)
+                                {
+                                    <option value="@om.Operation">@($"{om.Operation:000} · {(om.Nom ?? "").Trim()}")</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    else if (type == "M")
+                    {
+                        <label class="champ-saisie">
+                            <span>Non codée (999999)</span>
+                            <input type="checkbox" checked="@matiereNonCodee" @onchange="ev => ChangerMatiereNonCodee(ev.Value is true)" />
+                        </label>
+                        if (matiereNonCodee)
+                        {
+                            <label class="champ-saisie"><span>Libellé</span>
+                                <input data-colonne="D60002.DDLBRF" maxlength="@SousTraitanceDevis.LongueurLibelle" value="@libelle" @onchange="ev => libelle = ev.Value as string ?? string.Empty" /></label>
+                        }
+                        else
+                        {
+                            <label class="champ-saisie choix-saisi" title="Tapez le code ou une partie du nom, puis choisissez dans la liste">
+                                <span>Matière</span>
+                                <input class="choix-large" list="matieres-ligne" value="@LibelleMatiereChoisie" @key="(matiere, cleSaisie)"
+                                       @onchange="ev => ChangerMatiere(ev.Value as string)" />
+                            </label>
+                        }
+                    }
+                    else if (type == "S")
+                    {
+                        <label class="champ-saisie choix-saisi" title="Tapez le n° ou une partie du nom, puis choisissez dans la liste">
+                            <span>Fournisseur</span>
+                            <input class="choix-large" list="fournisseurs-sous-traitance" value="@LibelleFournisseurChoisi" @key="(fournisseur, cleSaisie)"
+                                   @onchange="ev => ChangerFournisseur(ev.Value as string)" />
+                        </label>
+                        <label class="champ-saisie">
+                            <span>Opération</span>
+                            <select value="@operation" @onchange="ev => ChangerOperation(ev.Value as string)" disabled="@(fournisseur == 0)">
+                                <option value="0"></option>
+                                @foreach (var o in OperationsDuFournisseur)
+                                {
+                                    <option value="@o.Operation">@($"{o.Operation:000} · {(o.Nom ?? "").Trim()}")</option>
+                                }
+                                <option value="@SousTraitanceDevis.NonCodee">999 · non codée</option>
+                            </select>
+                        </label>
+                        <label class="champ-saisie">
+                            <span>Libellé</span>
+                            @if (operation == SousTraitanceDevis.NonCodee)
+                            {
+                                <input data-colonne="D60002.DDLBRF" maxlength="@SousTraitanceDevis.LongueurLibelle" value="@libelle" @onchange="ev => libelle = ev.Value as string ?? string.Empty" />
+                            }
+                            else
+                            {
+                                <span class="valeur">@((Lien?.Nom ?? "").Trim())</span>
+                            }
+                        </label>
+                    }
+                    @if (type != "")
+                    {
+                        <label class="champ-saisie">
+                            <span>Règle de calcul</span>
+                            <select value="@regle" @onchange="ev => ChangerRegle(ev.Value as string)">
+                                <option value=""></option>
+                                @foreach (var rg in ReglesDuType)
+                                {
+                                    <option value="@rg.Id">@($"{rg.Id} · {(rg.Nom ?? "").Trim()}")</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                </fieldset>
+                @if (type != "")
+                {
+                    <fieldset>
+                        <legend>Boîtes</legend>
+                        @BoiteSaisie("Nombre", "D60002.DDNBR", RegleChoisie?.UtilisationNombre == true, nombre, v => nombre = v)
+                        @BoiteSaisie("Temps unitaire", "D60002.DDTPS", RegleChoisie?.UtilisationTemps == true, temps, v => temps = v)
+                        @BoiteSaisie("Cadence", "D60002.DDCADH", RegleChoisie?.UtilisationCadence == true, cadence, v => cadence = v)
+                        @BoiteSaisie("Quantité", "D60002.DDQTED", RegleChoisie?.UtilisationQuantite == true, quantite, v => quantite = v)
+                        @BoiteSaisie("Diviseur", "D60002.DDDIV", RegleChoisie?.UtilisationDiviseur == true, diviseur, v => diviseur = v)
+                        <label class="champ-saisie"><span>Commentaire</span>
+                            <input data-colonne="D60002.DDCOMF" maxlength="@SousTraitanceDevis.LongueurCommentaire" value="@commentaire" @onchange="ev => commentaire = ev.Value as string ?? string.Empty" /></label>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Prix</legend>
+                        @if (type == "O")
+                        {
+                            <p class="aide">Taux horaires de l'opération : @TauxOperation</p>
+                        }
+                        else if (type == "M" && !matiereNonCodee)
+                        {
+                            <p class="aide">Prix et coefficient de la fiche matière : @PrixMatiere</p>
+                        }
+                        else if (type == "M")
+                        {
+                            <label class="champ-saisie"><span>Prix d'achat</span>
+                                <input data-colonne="D60002.DDPXFP" type="number" min="0" step="any" value="@Texte(prixFixe)" @onchange="ev => prixFixe = Decimal(ev.Value)" /></label>
+                        }
+                        else if (operation != 0 && !PrixASaisir)
+                        {
+                            <p class="aide">Prix du lien fournisseur / opération : fixe @prixFixe.ToString("N2"), proportionnel @prixProp.ToString("N2") pour @quantiteProp.ToString("N0").</p>
+                        }
+                        else
+                        {
+                            <label class="champ-saisie"><span>Prix fixe</span>
+                                <input data-colonne="D60002.DDPXFP" type="number" min="0" step="any" value="@Texte(prixFixe)" @onchange="ev => prixFixe = Decimal(ev.Value)" /></label>
+                            <label class="champ-saisie"><span>Prix proportionnel</span>
+                                <input data-colonne="D60002.DDPXF" type="number" min="0" step="any" value="@Texte(prixProp)" @onchange="ev => prixProp = Decimal(ev.Value)" /></label>
+                            <label class="champ-saisie" title="Quantité à laquelle s'applique le prix proportionnel"><span>Pour la quantité</span>
+                                <input data-colonne="D60002.DDQP" type="number" min="0" step="1" value="@Texte(quantiteProp)" @onchange="ev => quantiteProp = Decimal(ev.Value)" /></label>
+                            <p class="aide">Ou deux valeurs pour deux quantités : prix fixe et proportionnel calculés (valeur 1 − quantité 1 / quantité 2 × valeur 2).</p>
+                            <label class="champ-saisie"><span>Valeur 1</span>
+                                <input type="number" min="0" step="any" value="@Texte(valeur1)" @onchange="ev => valeur1 = Decimal(ev.Value)" /></label>
+                            <label class="champ-saisie"><span>Quantité 1</span>
+                                <input type="number" min="0" step="1" value="@Texte(quantite1)" @onchange="ev => quantite1 = Decimal(ev.Value)" /></label>
+                            <label class="champ-saisie"><span>Valeur 2</span>
+                                <input type="number" min="0" step="any" value="@Texte(valeur2)" @onchange="ev => valeur2 = Decimal(ev.Value)" /></label>
+                            <label class="champ-saisie"><span>Quantité 2</span>
+                                <input type="number" min="0" step="1" value="@Texte(quantite2)" @onchange="ev => quantite2 = Decimal(ev.Value)" /></label>
+                        }
+                    </fieldset>
+                }
+            </div>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" disabled="@(type == "")" @onclick="ValiderAsync">Ajouter la ligne</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Titre { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<OperationMachine> OperationsMachines { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Matiere> Matieres { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Fournisseur> Fournisseurs { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<OperationSousTraitance> OperationsSousTraitance { get; set; } = [];
+    // Règles de calcul possibles par type de ligne (O, M, S)
+    [Parameter, EditorRequired] public Func<string, IReadOnlyList<RegleCalcul>> Regles { get; set; } = default!;
+    // Valeurs proposées N, T, C, Q, D (règle, section et opération pour une opération)
+    [Parameter, EditorRequired] public Func<string, string, int, decimal[]> ValeursProposees { get; set; } = default!;
+    // Ajouts : null si fait (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<SaisieOperation, string?> OnValiderOperation { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<SaisieMatiere, string?> OnValiderMatiere { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<SaisieSousTraitance, string?> OnValiderSousTraitance { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private int cleSaisie;
+    private string type = "", section = "", libelle = "", regle = "", commentaire = "";
+    private int fournisseur, operation, matiere;
+    private bool matiereNonCodee;
+    private decimal nombre, temps, cadence, quantite, diviseur;
+    private decimal prixFixe, prixProp, quantiteProp, valeur1, quantite1, valeur2, quantite2;
+    private string? erreur;
+
+    private IReadOnlyList<RegleCalcul> ReglesDuType => type == "" ? Array.Empty<RegleCalcul>() : Regles(type);
+    private RegleCalcul? RegleChoisie => ReglesDuType.FirstOrDefault(x => x.Id == regle);
+
+    // ---------- Opération ----------
+    private IEnumerable<(string Id, string Libelle)> Sections => OperationsMachines.Where(x => x.section is not null)
+        .GroupBy(x => (x.section.Id ?? "").Trim()).OrderBy(x => x.Key, StringComparer.Ordinal)
+        .Select(x => (x.Key, $"{x.Key} · {(x.First().section.Nom ?? "").Trim()}"));
+
+    private IEnumerable<OperationMachine> OperationsDeLaSection =>
+        OperationsMachines.Where(x => (x.section?.Id ?? "").Trim() == section).OrderBy(x => x.Operation);
+
+    private OperationMachine? OperationChoisie => OperationsDeLaSection.FirstOrDefault(x => x.Operation == operation);
+
+    private string TauxOperation => OperationChoisie is { } om
+        ? $"machine {om.TauxHoraireMachine:N2}, main-d'œuvre {om.TauxHoraireMO:N2} / h" : "choisir l'opération";
+
+    // ---------- Matière ----------
+    private static string LibelleMatiere(Matiere m) => ResolutionSaisie.Libelle(m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), m.Nom);
+    private string LibelleMatiereChoisie => Matieres.FirstOrDefault(x => x.Id == matiere) is { } m ? LibelleMatiere(m) : "";
+    private string PrixMatiere => Matieres.FirstOrDefault(x => x.Id == matiere) is { } m
+        ? $"{m.PrixAchat:N2} × {m.Coefficient:0.###}" : "choisir la matière";
+
+    // ---------- Sous-traitance ----------
+    private IEnumerable<OperationSousTraitance> OperationsDuFournisseur =>
+        OperationsSousTraitance.Where(x => x.fournisseur?.Id == fournisseur && x.Operation != SousTraitanceDevis.NonCodee).OrderBy(x => x.Operation);
+
+    private OperationSousTraitance? Lien => type != "S" || operation is 0 or SousTraitanceDevis.NonCodee ? null
+        : OperationsSousTraitance.FirstOrDefault(x => x.fournisseur?.Id == fournisseur && x.Operation == operation);
+
+    private bool PrixASaisir => operation != 0 && SousTraitanceDevis.PrixASaisir(Lien, operation);
+
+    private static string LibelleFournisseur(Fournisseur f) =>
+        ResolutionSaisie.Libelle(f.Id.ToString("000"), $"{(f.MotDirecteur ?? "").Trim()} {(f.RaisonSociale ?? "").Trim()}");
+
+    private string LibelleFournisseurChoisi => Fournisseurs.FirstOrDefault(x => x.Id == fournisseur) is { } f ? LibelleFournisseur(f) : "";
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private void ChangerType(string? valeur)
+    {
+        erreur = null;
+        type = (valeur ?? "").Trim();
+        section = libelle = regle = "";
+        fournisseur = operation = matiere = 0;
+        matiereNonCodee = false;
+        nombre = temps = cadence = quantite = diviseur = 0;
+        prixFixe = prixProp = quantiteProp = valeur1 = quantite1 = valeur2 = quantite2 = 0;
+    }
+
+    private void ChangerSection(string? valeur)
+    {
+        erreur = null;
+        section = (valeur ?? "").Trim();
+        operation = 0;
+    }
+
+    private void ChangerOperation(string? valeur)
+    {
+        erreur = null;
+        operation = int.TryParse(valeur, out var o) ? o : 0;
+        if (type == "S") AppliquerPrixDuLien();
+        else if (regle != "") ProposerBoites();
+    }
+
+    private void ChangerMatiereNonCodee(bool nonCodee)
+    {
+        erreur = null;
+        matiereNonCodee = nonCodee;
+        matiere = 0;
+        libelle = "";
+        prixFixe = 0;
+    }
+
+    private void ChangerMatiere(string? saisie)
+    {
+        erreur = null;
+        var (code, refus) = ResolutionSaisie.Resoudre(saisie,
+            Matieres.Select(m => (m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), m.Nom ?? "")), "Matière", avecCode: true);
+        if (code is null) { erreur = refus; cleSaisie++; return; }
+        matiere = code == "" ? 0 : int.Parse(code, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void ChangerFournisseur(string? saisie)
+    {
+        erreur = null;
+        var (code, refus) = ResolutionSaisie.Resoudre(saisie,
+            Fournisseurs.Select(f => (f.Id.ToString("000"), $"{(f.MotDirecteur ?? "").Trim()} {(f.RaisonSociale ?? "").Trim()}")), "Fournisseur");
+        if (code is null) { erreur = refus?.Replace("inconnue.", "inconnu."); cleSaisie++; return; }
+        var nouveau = code == "" ? 0 : int.Parse(code, System.Globalization.CultureInfo.InvariantCulture);
+        if (nouveau == fournisseur) return;
+        fournisseur = nouveau;
+        operation = 0;
+        AppliquerPrixDuLien();
+    }
+
+    // SPINI : prix du lien s'il en a (non modifiables), sinon à saisir ; opération non codée : prix remis à zéro
+    private void AppliquerPrixDuLien()
+    {
+        var lien = Lien;
+        (prixFixe, prixProp, quantiteProp) = lien is not null && !SousTraitanceDevis.LienSansPrix(lien)
+            ? (lien.PrixFixe, lien.PrixProp, lien.QuantiteProp) : (0m, 0m, 0m);
+        valeur1 = quantite1 = valeur2 = quantite2 = 0;
+    }
+
+    private void ChangerRegle(string? valeur)
+    {
+        erreur = null;
+        regle = (valeur ?? "").Trim();
+        ProposerBoites();
+    }
+
+    // SPPREC (et temps / cadence du lien pour une opération) : boîtes de la règle proposées ; non utilisées à zéro
+    private void ProposerBoites()
+    {
+        var p = RegleChoisie is null ? new decimal[5] : ValeursProposees(regle, type == "O" ? section : "", type == "O" ? operation : 0);
+        (nombre, temps, cadence, quantite, diviseur) = (p[0], p[1], p[2], p[3], p[4]);
+    }
+
+    private RenderFragment BoiteSaisie(string nom, string colonne, bool utilisee, decimal valeur, Action<decimal> affecter) => __builder =>
+    {
+        <label class="champ-saisie @(utilisee ? "" : "boite-inutile")" title="@(utilisee ? "Utilisée par la règle de calcul" : "Non utilisée par la règle de calcul")">
+            <span>@nom</span>
+            <input data-colonne="@colonne" type="number" step="any" disabled="@(!utilisee)" value="@Texte(valeur)" @onchange="ev => affecter(Decimal(ev.Value))" />
+        </label>
+    };
+
+    private static string Texte(decimal v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static decimal Decimal(object? valeur) =>
+        decimal.TryParse((Convert.ToString(valeur, System.Globalization.CultureInfo.InvariantCulture) ?? "").Trim().Replace(',', '.'),
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private async Task ValiderAsync()
+    {
+        erreur = type switch
+        {
+            "O" => OnValiderOperation(new SaisieOperation
+            {
+                Section = section, Operation = operation, Regle = regle,
+                Nombre = nombre, Temps = temps, Cadence = cadence, Quantite = quantite, Diviseur = diviseur, Commentaire = commentaire,
+            }),
+            "M" => OnValiderMatiere(new SaisieMatiere
+            {
+                Matiere = matiereNonCodee ? LignesManuellesDevis.MatiereNonCodee : matiere, Libelle = libelle, Regle = regle,
+                Nombre = nombre, Temps = temps, Cadence = cadence, Quantite = quantite, Diviseur = diviseur,
+                PrixAchat = prixFixe, Commentaire = commentaire,
+            }),
+            "S" => OnValiderSousTraitance(new SaisieSousTraitance
+            {
+                Fournisseur = fournisseur, Operation = operation, Libelle = libelle, Regle = regle,
+                Nombre = nombre, Temps = temps, Cadence = cadence, Quantite = quantite, Diviseur = diviseur,
+                PrixFixe = prixFixe, PrixProportionnel = prixProp, QuantiteProportionnelle = quantiteProp,
+                Valeur1 = valeur1, Quantite1 = quantite1, Valeur2 = valeur2, Quantite2 = quantite2,
+                Commentaire = commentaire,
+            }),
+            _ => "Type de ligne obligatoire",
+        };
+        if (erreur is null) await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task Clavier(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+}

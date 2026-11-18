@@ -724,6 +724,7 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
                 dst.ReponseMatiere = src.ReponseMatiere;
                 dst.PrixAchat = src.PrixAchat;
                 dst.Coefficient = src.Coefficient;
+                dst.Libelle = src.Libelle;
             }
             else if (lig is LigneFabricationSousTraitance && cpyLig is LigneFabricationSousTraitance)
             {

@@ -44,6 +44,7 @@ internal sealed record EcritureElement(
     public string? Machine { get; init; }      // lot S3c-1 : DDSECT, écrite si la machine a changé
     public string? Designation { get; init; }  // lot S3c-3 : DDDESI, écrite si saisie ou pour une copie
     public EcritureImposition? Imposition { get; init; }   // lot S3c-7 : zones de l'imposition, écrites si changées
+    public string? Provenance { get; init; }   // recette du 18/11 : DDPROV, écrite si changée
 }
 
 // Lot S3c-7 : zones de l'imposition (DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR) ;
@@ -262,7 +263,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
         "DDPLI, DDFOND, DDTFON, DDDOUG, DDTDG, " +
         // Revue du 09/11 : toutes les colonnes que l'enregistrement peut écrire (papier, imposition, désignation)
         "DDBCK, DDFOUB, DDCOUL, DDLRFP, DDHAFP, DDEPAIS, DDUNEPAI, DDFRN, DDUA, DDDA, DDCO, DDCON, DDCOMM, DDHSTK, " +
-        "DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR, DDDESI";
+        "DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR, DDDESI, DDPROV";
     private const string ColonnesLivraison =
         "RRN(a), DEPRIO, DEBART, DEDEP, DETRSA, DEQTEL, DEPDSL, DEUNPX, DEMTP1, DEMTPM, DEPDPP";
     private const string ColonnesLigne =
@@ -487,6 +488,9 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                     [im.PosesLargeur, im.PosesHauteur, Zone(im.Sens, 1), Zone(im.TypeBascule, 1), im.NbFeuilles, im.LargeurOuvert,
                      im.HauteurOuvert, im.BordFeuille, im.PrisePince, im.FinPression, Zone(im.TypePli, 6), Zone(im.FondPerdu, 1),
                      im.TailleFondPerdu, Zone(im.Depassant, 1), im.TailleDepassant, .. devis, e.Element], ct))
+                return false;
+            if (e.Provenance is { } provenance && !await ExecuterAsync(cnx, tx,
+                    $"UPDATE {b}.D60001 SET DDPROV = ? WHERE {CleDevisSql} AND RELMT = ?", [Zone(provenance, 1), .. devis, e.Element], ct))
                 return false;
             if (e.Designation is { } designation && !await ExecuterAsync(cnx, tx,
                     $"UPDATE {b}.D60001 SET DDDESI = ? WHERE {CleDevisSql} AND RELMT = ?", [Zone(designation, 25), .. devis, e.Element], ct))
