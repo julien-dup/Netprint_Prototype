@@ -255,6 +255,16 @@ internal sealed class SaisieDevisService(
         return liste;
     }
 
+    // Recette du 18/11 : papier saisi par son code ; la liste de sa sorte / sous-sorte est notée comme par la fenêtre du papier
+    // (imposition : recherche du papier le plus adéquat)
+    public async Task<PapierCatalogue?> PapierParCodeAsync(SessionSaisieDevis s, int code)
+    {
+        if (code <= 0) return null;
+        var papier = await Task.Run(() => chargement.LirePapier(s.Societe, code));
+        if (papier is not null) await PapiersAsync(s, papier.Sorte, papier.SousSorte);
+        return papier;
+    }
+
     // Abandon de la saisie (retour, fermeture de la page ou du circuit) : libère le verrou s'il est détenu
     public async Task LibererAsync(SessionSaisieDevis s)
     {
@@ -638,9 +648,14 @@ internal sealed class SessionSaisieDevis
     {
         if (MargesPostes.Controler(lignes) is { } erreur) return erreur;
         foreach (var l in lignes) coefsPostes[MargesPostes.Code(l.Code)] = l.Coef;
-        var t = CalculerTotauxMarges(lignes);
-        Devis.PVRemisEnUV = t.PvRemisUv;
-        Devis.PVRemisMillePlus = t.PvRemisMillePlus;
+        // Recette du 18/11 (Dennis) : sans aucune marge (tous les coefficients à 0), le « PV remis » serait le PRA : il n'est pas
+        // reporté et reste à 0 (le pied prend alors le PV conseillé). Écart voulu avec DEV100, qui le reporte toujours.
+        if (lignes.Any(l => l.Coef != 0))
+        {
+            var t = CalculerTotauxMarges(lignes);
+            Devis.PVRemisEnUV = t.PvRemisUv;
+            Devis.PVRemisMillePlus = t.PvRemisMillePlus;
+        }
         Recalculer();
         return null;
     }
@@ -665,9 +680,10 @@ internal sealed class SessionSaisieDevis
     public EtatLivraison OrigineEnteteLivraison => origineEntete;
     public LivraisonDevis? OrigineLivraison(LivraisonDevis l) => l.Rrn == 0 ? null : origineLivraisons.FirstOrDefault(o => o.Rrn == l.Rrn);
 
-    private static (decimal, string, int, int, string, string, string, string, string, string, string, string, string) Donnees(LivraisonDevis l) =>
+    private static (decimal, string, int, int, string, string, string, string, string, string, string, string, string, decimal?) Donnees(LivraisonDevis l) =>
         (l.Quantite, l.Departement.Trim(), l.Bareme, l.Transporteur, l.FormeJuridique.Trim(), l.RaisonSociale.Trim(), l.Rue1.Trim(),
-         l.Rue2.Trim(), l.CodePostal.Trim(), l.Ville.Trim(), l.Observation1.Trim(), l.Observation2.Trim(), l.Observation3.Trim());
+         l.Rue2.Trim(), l.CodePostal.Trim(), l.Ville.Trim(), l.Observation1.Trim(), l.Observation2.Trim(), l.Observation3.Trim(),
+         l.PortForce);
 
     public bool LivraisonModifiee(LivraisonDevis l) => OrigineLivraison(l) is not { } o || Donnees(o) != Donnees(l);
 

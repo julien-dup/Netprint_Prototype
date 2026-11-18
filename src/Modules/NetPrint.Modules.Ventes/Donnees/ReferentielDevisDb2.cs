@@ -728,7 +728,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
         if (read.GetString(debut) == string.Empty) return null;
         return new QuestionDefinition
         {
-            Libelle = read.GetString(debut),
+            Libelle = RubriquesDevis.SansToucheF4(read.GetString(debut)),
             BorneMini = read.GetDecimal(debut + 1),
             BorneMaxi = read.GetDecimal(debut + 2),
             ReponseParDefaut = read.GetDecimal(debut + 3),

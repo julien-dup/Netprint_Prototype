@@ -8,12 +8,17 @@ namespace NetPrint.Modules.Ventes.Moteur;
 // Le port n'est recalculé que si le poids à transporter a changé (arrondi au kg) depuis l'enregistrement (zone E2PDSP =
 // DEPOIP) ou si une livraison a changé ; sinon les montants enregistrés sont gardés. Port « franco » seulement : en port dû
 // ou avancé, le montant des livraisons est mis à 0. Le total (DP1) devient V(29) du pied, dans le PRA.
+//
+// Port forcé (recette du 18/11, F13 « écran du port » de DEV100, SPAFPO / DEV10018) : en franco, le montant d'une livraison
+// peut être saisi à la place du barème ; le port au mille en est déduit comme au retour de F13 (DEMTP1 × 1000 / quantité
+// du devis, arrondi ; 0 pour une unité « F » forfait).
 // =====================================================================
 
 // Livraison D50001 telle qu'enregistrée (Rrn : n° d'enregistrement relatif, pour la réécrire)
 public sealed record LivraisonPort(
     long Rrn, int Priorite, int Bareme, string Departement, int Transporteur, decimal QuantiteLivree,
-    decimal PoidsALivrer, string UnitePrix, decimal MontantPort, decimal MontantPortMillePlus, decimal PoidsPayantPour);
+    decimal PoidsALivrer, string UnitePrix, decimal MontantPort, decimal MontantPortMillePlus, decimal PoidsPayantPour,
+    decimal? PortForce = null);
 
 // Barème transporteur B400F (dépôt, transporteur, département, tranche ; prix des barèmes 1 à 3, unité K / C / T / F)
 public sealed record BaremeTransport(int Depot, int Transporteur, string Departement, int Tranche,
@@ -88,6 +93,7 @@ public static class CalculPort
                         MontantPort = l.MontantPort, MontantPortMillePlus = l.MontantPortMillePlus, Transporteur = l.Transporteur,
                         PoidsALivrer = l.PoidsALivrer, PoidsPayantPour = l.PoidsPayantPour,
                     };
+                if (l.PortForce is { } force) calc = Forcer(calc, force, e.Quantite);
             }
             else calc = calc with { MontantPort = 0, MontantPortMillePlus = 0 };
             dp1 += calc.MontantPort;
@@ -96,6 +102,13 @@ public static class CalculPort
         }
         return new ResultatPort(dp1, dpmp, modifie, poids, resultats, anomalies);
     }
+
+    // Retour de F13 (SPAFPO) : E3MTPM = E3MTP1 × 1000 / E1QTED arrondi (DIV(H)), 0 si unité « F »
+    private static LivraisonPort Forcer(LivraisonPort l, decimal montant, decimal quantite) => l with
+    {
+        MontantPort = T(montant, 2),
+        MontantPortMillePlus = l.UnitePrix.Trim() == "F" || quantite == 0 ? 0 : H(T(T(montant, 2) * 1000, 6) / quantite, 2),
+    };
 
     // SPCPOR : une livraison
     private static LivraisonPort Spcpor(LivraisonPort l, decimal poids, EntreesPort e, ReferentielPort r,

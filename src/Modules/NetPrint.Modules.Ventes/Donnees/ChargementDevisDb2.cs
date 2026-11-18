@@ -318,6 +318,25 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         return liste;
     }
 
+    // Recette du 18/11 : fiche papier saisie par son code (onglet Éléments), fiche non supprimée (FTAG = ' ') ; null si inconnue
+    public PapierCatalogue? LirePapier(int societe, int code)
+    {
+        using var cnx = BaseDb2.Connexion(config);
+        cnx.Ouvrir();
+        using var read = Lire(cnx, $"""
+            SELECT RPAPIE, trim(FSORTE), trim(FSSORT), trim(FBCK), trim(FEUBOB), FGRAMM, trim(FCOLOR), FLAIZE, FHAUT,
+                   FFRN1, trim(FUA1), FDA1, FPA1, trim(FCO1), FCON1, trim(FLI1), trim(FSSTOK), FEPAIS, trim(FUNEPAI), trim(FUTILD)
+            FROM {Bib}.B7000F
+            WHERE RSOC = ? AND RPAPIE = ? AND FTAG = ' '
+            FETCH FIRST 1 ROWS ONLY
+            """, societe, code);
+        if (!read.Read()) return null;
+        return new PapierCatalogue(read.GetInt32(0), read.GetString(1), read.GetString(2), read.GetString(3), read.GetString(4),
+            read.GetInt32(5), read.GetString(6), read.GetInt32(7), read.GetInt32(8), read.GetInt32(9), read.GetString(10),
+            read.GetInt32(11), read.GetDecimal(12), read.GetString(13), read.GetInt32(14), read.GetString(15), read.GetString(16),
+            read.GetInt32(17), read.GetString(18), read.GetString(19));
+    }
+
     // Lot S5b : fiches papier par code (B7000F, clé société + RPAPIE, comme le CHAIN B7000L1 de SPRPAP), pour le prix du jour
     public Dictionary<int, PapierCatalogue> LirePapiersParCode(int societe, IReadOnlyCollection<int> codes)
     {

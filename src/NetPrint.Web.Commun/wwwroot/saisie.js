@@ -192,6 +192,26 @@
         e.stopImmediatePropagation();
     }, true);
 
+    // Recette du 18/11 : à l'entrée dans une zone d'une ligne (clic ou Tab), sa valeur est sélectionnée : la première touche
+    // la remplace, comme sur l'écran 5250 ; un second clic dans la zone place le curseur normalement. Pas pour les zones
+    // multilignes (textes), les dates, cases, listes et boutons. Chrome défait la sélection au relâchement du clic qui a
+    // donné le focus : ce relâchement-là est neutralisé.
+    const typesSelectionnes = ['text', 'number', 'search', 'tel', 'email', 'url', ''];
+    let zoneSelectionnee = null;
+    document.addEventListener('focusin', (e) => {
+        const el = e.target;
+        if (!(el instanceof HTMLInputElement) || el.readOnly || el.disabled) return;
+        if (!typesSelectionnes.includes((el.getAttribute('type') || '').toLowerCase())) return;
+        if (el.dataset.selectionAuFocus === 'non') return;      // exception éventuelle d'un écran
+        try { el.select(); } catch { return; }
+        zoneSelectionnee = el;
+        setTimeout(() => { if (zoneSelectionnee === el) zoneSelectionnee = null; }, 500);
+    });
+    document.addEventListener('mouseup', (e) => {
+        if (zoneSelectionnee && e.target === zoneSelectionnee) e.preventDefault();
+        zoneSelectionnee = null;
+    });
+
     // Copie d'un texte dans le presse-papiers (rapport d'incident) ; repli pour les navigateurs qui refusent l'API
     window.netprintCopier = async (texte) => {
         try {

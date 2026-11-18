@@ -608,6 +608,7 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
     }
 
     public Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte) => throw new NotSupportedException();
+    public Task<PapierCatalogue?> PapierParCodeAsync(SessionSaisieDevis s, int code) => throw new NotSupportedException();
 
     public async Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s)
     {
