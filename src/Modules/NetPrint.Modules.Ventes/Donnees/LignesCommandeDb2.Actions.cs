@@ -77,6 +77,14 @@ internal sealed partial class LignesCommandeDb2
         return liste;
     }
 
+    // Forçage de l'encours sur une ligne (EVE200 « FE », article de la ligne)
+    public async Task TracerForcageEncoursAsync(int societe, string profil, CleCommande cle, int compteGeneral, int compteClient,
+        string article, string indice, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await AuditForcageEncoursDb2.EcrireAsync(cnx, Bib, societe, profil, cle, compteGeneral, compteClient, article, indice, ct);
+    }
+
     // BL et factures de la commande : la suppression est alors refusée (DOS500S R7)
     public async Task<(bool Bl, bool Facture)> PiecesAsync(int societe, CleCommande cle, CancellationToken ct)
     {

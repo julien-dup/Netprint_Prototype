@@ -29,9 +29,12 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         Contexte();
     }
 
-    private void Contexte(DroitsCommandes? droits = null, params CodeLibelle[] enseignes) =>
+    private void Contexte(DroitsCommandes? droits = null, params CodeLibelle[] enseignes) => Contexte(droits, false, enseignes);
+
+    private void Contexte(DroitsCommandes? droits, bool forcerEncours, params CodeLibelle[] enseignes) =>
         saisie.LireContexteAsync(Arg.Any<CancellationToken>()).Returns(new ContexteSaisieCommande(enseignes.Length > 0, false, enseignes,
-            [new CodeLibelle("CH", "Chèque")], [new CodeLibelle("V01", "Vente")], [new CodeLibelle("M", "Mille")], droits ?? DroitsCommandes.Tous));
+            [new CodeLibelle("CH", "Chèque")], [new CodeLibelle("V01", "Vente")], [new CodeLibelle("M", "Mille")], droits ?? DroitsCommandes.Tous)
+            { PeutForcerEncours = forcerEncours });
 
     private static EnteteSaisie Entete(bool avecLignes = false, bool soldee = false, bool bloquee = false) => new()
     {
@@ -184,6 +187,40 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/70001/3", Adresse));
         Assert.True(Etat.APerimer);
         Assert.Contains(Notifications.Liste, n => n.Message == "Commande 70001/3 créée.");
+    }
+
+    // ---------- Encours dépassé : forçage par Ctrl + Maj + E (bouton caché cliqué par saisie.js) ----------
+    private void EncoursDepasse() =>
+        saisie.PreparerAsync(Arg.Is<DebutCommande>(d => !d.ForcerEncours), Arg.Any<CancellationToken>()).ThrowsAsync(
+            new SaisieInvalideException([new(nameof(DebutCommande.CompteClient), "Cette commande fait dépasser l'en-cours du client.")])
+                { EncoursDepasse = true });
+
+    [Fact]
+    public async Task Encours_force_avec_le_droit_apres_confirmation()
+    {
+        Contexte(null, true);
+        EncoursDepasse();
+        saisie.PreparerAsync(Arg.Is<DebutCommande>(d => d.ForcerEncours), Arg.Any<CancellationToken>()).Returns(Entete());
+        var ecran = Continuer(Creation());
+
+        ecran.WaitForAssertion(() => Assert.Contains("Ctrl + Maj + E", ecran.Markup));
+        Clic(ecran.Find(".bouton-forcer-encours"));
+        ecran.WaitForAssertion(() => Assert.Equal("Forcer l'encours", Dialogues.Courante?.Titre));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+
+        ecran.WaitForAssertion(() => Assert.Contains("Créer la commande", ecran.Markup));
+        await saisie.Received().PreparerAsync(Arg.Is<DebutCommande>(d => d.ForcerEncours), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Encours_sans_le_droit_pas_de_forcage()
+    {
+        EncoursDepasse();
+        var ecran = Continuer(Creation());
+
+        ecran.WaitForAssertion(() => Assert.Contains("fait dépasser l'en-cours", ecran.Markup));
+        Assert.Empty(ecran.FindAll(".bouton-forcer-encours"));
+        Assert.DoesNotContain("Ctrl + Maj + E", ecran.Markup);
     }
 
     // ---------- Copie (option 3 de DOS500S) ----------

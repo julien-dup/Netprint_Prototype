@@ -24,7 +24,7 @@ internal sealed class SaisieCommandesService(
         var droits = ConsultationCommandesService.Droits(
             await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
         return new ContexteSaisieCommande(p.Enseignes, p.SousTraitance, listes.Enseignes, listes.ModesReglement,
-            listes.CodesVente, listes.Unites, droits);
+            listes.CodesVente, listes.Unites, droits) { PeutForcerEncours = await PeutForcerEncoursAsync(commandes, u.Profil, ct) };
     }
 
     // ------------------------------------------------------------------
@@ -52,6 +52,7 @@ internal sealed class SaisieCommandesService(
             throw new RegleMetierException($"La catégorie {categorie} (ou sa sous-catégorie) n'existe pas pour cette société.");
 
         var proposition = Proposer(debut, client!, defauts, p, categorie);
+        proposition.ForcerEncours = debut.ForcerEncours && Encours(client!) is not null;
         // Représentant limité (B000F.ILIMIT) : la commande est à lui
         if (await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose) proposition.Representant = impose;
         return proposition;
@@ -63,6 +64,21 @@ internal sealed class SaisieCommandesService(
         var droits = ConsultationCommandesService.Droits(
             await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
         if (!droit(droits)) throw new RegleMetierException(message);
+    }
+
+    // Forçage de l'encours dépassé (décision de David du 19/11, comme la touche Origine de DOS901) : réservé aux profils qui
+    // ont une ligne PRT000P1 pour le programme DOS901 sans « ** » en option 1 (Total) ; sans ligne, personne ne force
+    public const string ProgrammeForcageEncours = "DOS901";
+
+    internal static bool ForcageEncoursPermis(IReadOnlyList<string>? options) => options is { } o && (o.Count == 0 || o[0] != "**");
+
+    internal static async Task<bool> PeutForcerEncoursAsync(ISourceCommandes commandes, string profil, CancellationToken ct) =>
+        ForcageEncoursPermis(await commandes.OptionsProgrammeAsync(ProgrammeForcageEncours, profil, ct));
+
+    internal static async Task ExigerForcageEncoursAsync(ISourceCommandes commandes, string profil, CancellationToken ct)
+    {
+        if (!await PeutForcerEncoursAsync(commandes, profil, ct))
+            throw new RegleMetierException("Vous n'êtes pas autorisé à forcer l'encours du client.");
     }
 
     // Représentant limité : il ne peut ni créer ni déplacer une commande vers un autre représentant
@@ -88,10 +104,18 @@ internal sealed class SaisieCommandesService(
             else if (genEnseigne != 0 && genEnseigne != debut.CompteGeneral)
                 erreurs.Add(new(nameof(DebutCommande.Enseigne), Messages.EnseigneCompteGeneral));
         }
+        var encoursDepasse = false;
         if (Encours(client) is { } depassement)
-            erreurs.Add(new(nameof(DebutCommande.CompteClient),
-                $"Cette commande fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé)."));
-        Lever(erreurs);
+        {
+            if (debut.ForcerEncours) await ExigerForcageEncoursAsync(commandes, u.Profil, ct);
+            else
+            {
+                encoursDepasse = true;
+                erreurs.Add(new(nameof(DebutCommande.CompteClient),
+                    $"Cette commande fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé)."));
+            }
+        }
+        if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs) { EncoursDepasse = encoursDepasse };
 
         // Qualité 1 ou 5 : l'utilisateur doit confirmer (F19 du RPG)
         if (qualite is { Forcable: true } avertissement)
@@ -247,14 +271,18 @@ internal sealed class SaisieCommandesService(
         var debut = new DebutCommande
         {
             CompteGeneral = s.CompteGeneral, CompteClient = s.CompteClient, TypeCommande = s.TypeCommande, Enseigne = s.Enseigne,
-            Date = s.DateDossier, ForcerQualite = s.Avertissements.Count > 0,
+            Date = s.DateDossier, ForcerQualite = s.Avertissements.Count > 0, ForcerEncours = s.ForcerEncours,
         };
         var client = await donnees.ClientAsync(u.Societe, s.CompteGeneral, s.CompteClient, ct);
         await ControlerClientAsync(u, p, debut, client, ct);
 
         var r = await donnees.VerifierAsync(u.Societe, s, ct);
         Lever(Controler(s, r, p.SousTraitance, client!.InterlocuteurObligatoire));
-        return await donnees.CreerAsync(u.Societe, u.Profil, s, client, p, Semaine(s, r), ct);
+        var cle = await donnees.CreerAsync(u.Societe, u.Profil, s, client, p, Semaine(s, r), ct);
+        // Encours forcé (dépassement toujours là à l'enregistrement) : tracé après la création, comme l'audit « CR »
+        if (s.ForcerEncours && Encours(client) is not null)
+            await donnees.TracerForcageEncoursAsync(u.Societe, u.Profil, cle, s.CompteGeneral, s.CompteClient, CancellationToken.None);
+        return cle;
     }
 
     public async Task<EnteteSaisie?> LireAsync(CleCommande cle, CancellationToken ct = default)

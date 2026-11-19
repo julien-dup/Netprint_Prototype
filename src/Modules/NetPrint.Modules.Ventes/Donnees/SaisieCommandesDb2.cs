@@ -30,6 +30,7 @@ internal interface ISourceSaisieCommandes
     Task<EnteteSaisie?> LireAsync(int societe, CleCommande cle, int? representant, CancellationToken ct);
     Task<bool> ModifierAsync(int societe, string profil, CleCommande cle, EnteteSaisie s, (int Annee, int Semaine) semaine,
         Func<EnteteSaisie, string> empreinte, CancellationToken ct);
+    Task TracerForcageEncoursAsync(int societe, string profil, CleCommande cle, int compteGeneral, int compteClient, CancellationToken ct);
 }
 
 internal sealed record ParametresSaisie(
@@ -356,6 +357,13 @@ internal sealed class SaisieCommandesDb2(IConfiguration config, ILogger<SaisieCo
             """, societe, numero, cle, s.CompteGeneral, s.CompteClient, s.Fabricant == "" ? " " : s.Fabricant, type,
             maintenant.Year, maintenant.Month, maintenant.Day, maintenant.Hour * 10000 + maintenant.Minute * 100 + maintenant.Second);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task TracerForcageEncoursAsync(int societe, string profil, CleCommande cle, int compteGeneral, int compteClient,
+        CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await AuditForcageEncoursDb2.EcrireAsync(cnx, Bib, societe, profil, cle, compteGeneral, compteClient, "", "", ct);
     }
 
     // Audit EVE200 (programme EVE400) : CR création, MO modification.

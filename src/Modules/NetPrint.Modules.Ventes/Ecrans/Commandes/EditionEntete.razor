@@ -46,12 +46,13 @@
     }
     else if (entete is null && SourceCopie is { } aCopier)
     {
-        <div class="carte carte-message"><p>La commande @aCopier.Libelle ne peut pas être copiée.</p></div>
+        <div class="carte carte-message"><p>La commande @aCopier.Libelle ne peut pas être copiée.</p>@ForcageEncours()</div>
     }
     else if (entete is null)
     {
         @* ---------- Étape 1 : client, type, enseigne, date ---------- *@
         <form class="carte etape-client" @onsubmit="PreparerAsync">
+            @ForcageEncours()
             <div class="titre-panneau">
                 <span class="sur-titre">Nouvelle commande</span>
                 <span class="code-titre">Client et type</span>
@@ -119,6 +120,7 @@
             {
                 <p class="erreur-saisie">@erreurs.Count zone@(erreurs.Count > 1 ? "s" : "") à corriger.</p>
             }
+            @ForcageEncours()
         </section>
 
         @if (copie is not null)
@@ -416,6 +418,31 @@
     private DateOnly? livraisonLignes;
     private readonly HashSet<string> acceptes = [];
 
+    // Encours du client dépassé : un utilisateur qui a le droit (PRT000P1 DOS901) le force par Ctrl + Maj + E (bouton caché,
+    // saisie.js), après confirmation ; le forçage est tracé dans EVE200 à la création
+    private bool encoursDepasse;
+
+    private RenderFragment ForcageEncours() => __builder =>
+    {
+        if (encoursDepasse && contexte is { PeutForcerEncours: true })
+        {
+            <p class="texte-discret">Encours du client dépassé : Ctrl + Maj + E pour le forcer (le forçage est tracé).</p>
+            <button type="button" class="bouton-forcer-encours" hidden @onclick="ForcerEncoursAsync"></button>
+        }
+    };
+
+    private async Task ForcerEncoursAsync()
+    {
+        if (enregistrement) return;
+        if (!await Dialogues.ConfirmerAsync("L'encours du client est dépassé.\n\nForcer et continuer ? Le forçage sera tracé.",
+                "Forcer l'encours", "Forcer")) return;
+        encoursDepasse = false;
+        if (entete is not null) { entete.ForcerEncours = true; await EnregistrerAsync(); }
+        else if (SourceCopie is { } source) await PreparerCopieAsync(source, forcerQualiteCopie, true);
+        else { debut.ForcerEncours = true; await PreparerClientAsync(); }
+    }
+    private bool forcerQualiteCopie;
+
     // Carte du texte complémentaire : ouverte d'emblée s'il y a un texte à la lecture ; ensuite, l'utilisateur la plie ou
     // la déplie (la valeur ne suit pas la frappe, sinon la carte se fermerait quand on efface le texte)
     private bool? ouvertureTexte;
@@ -478,21 +505,23 @@
     }
 
     // ---------- Copie : en-tête proposé d'après la commande copiée ----------
-    private async Task PreparerCopieAsync(CleCommande source, bool forcerQualite)
+    private async Task PreparerCopieAsync(CleCommande source, bool forcerQualite, bool forcerEncours = false)
     {
+        forcerQualiteCopie = forcerQualite;
         try
         {
-            copie = await CopieCommande.PreparerAsync(source, forcerQualite);
+            copie = await CopieCommande.PreparerAsync(source, forcerQualite, forcerEncours: forcerEncours);
             entete = copie.Entete;
             livraisonLignes = entete.DateLivraison;
         }
         catch (SaisieInvalideException ex) when (ex.Forcable)
         {
             if (await Dialogues.ConfirmerAsync(ex.Message + "\n\nCopier la commande malgré tout ?", "Client sous surveillance", "Continuer"))
-                await PreparerCopieAsync(source, true);
+                await PreparerCopieAsync(source, true, forcerEncours);
         }
         catch (Exception ex) when (ex is SaisieInvalideException or RegleMetierException)
         {
+            encoursDepasse = ex is SaisieInvalideException { EncoursDepasse: true };
             await Dialogues.AlerterAsync(ex.Message);
         }
     }
@@ -529,6 +558,7 @@
     private Task PreparerAsync()
     {
         debut.ForcerQualite = false;
+        debut.ForcerEncours = false;
         return PreparerClientAsync();
     }
 
@@ -553,6 +583,7 @@
         catch (SaisieInvalideException ex)
         {
             erreurs = [.. ex.Erreurs];
+            encoursDepasse = ex.EncoursDepasse;
         }
         catch (RegleMetierException ex)
         {
@@ -602,6 +633,7 @@
         catch (SaisieInvalideException ex)
         {
             erreurs = [.. ex.Erreurs];
+            encoursDepasse = ex.EncoursDepasse;
             // Contrôle du client à l'enregistrement (clôturé entre-temps, qualité...) : zones de l'étape 1, non affichées ici
             if (erreurs.Any(x => x.Zone is nameof(DebutCommande.CompteGeneral) or nameof(DebutCommande.CompteClient) or nameof(DebutCommande.Enseigne)))
                 await Dialogues.AlerterAsync(ex.Message);

@@ -258,6 +258,37 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         Assert.Null((await Lignes.VerifierAsync(BaseDeTest.Societe, cle, c, new LigneSaisie(), null, default)).PreBlNonBascule);
     }
 
+    // Trace d'un forçage de l'encours (EVE200 « FE ») : écrite puis supprimée (ligne d'audit du test seulement)
+    [FactDb2Ecriture]
+    public async Task Forcage_de_l_encours_trace_dans_EVE200()
+    {
+        var cle = new CleCommande(68916, "9");
+        await using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
+        await cnx.OpenAsync();
+        var avant = Convert.ToInt32((await ValeursAsync(cnx, "SELECT COALESCE(MAX(AMLIG), 0) FROM NP11F.EVE200"))[0]);
+        await Lignes.TracerForcageEncoursAsync(BaseDeTest.Societe, "np11", cle, BaseDeTest.CompteGeneral, BaseDeTest.CompteClient, "ARTESSAI", "", default);
+        var v = await ValeursAsync(cnx, """
+            SELECT AMLIG, AMTYPE, AMPROF, AMDOSS, AMDCLE, AMGEN, AMCLI, AMART FROM NP11F.EVE200
+            WHERE AMLIG > ? AND RSOC = ? AND AMTYPE = 'FE' AND AMDOSS = ? ORDER BY AMLIG DESC FETCH FIRST 1 ROW ONLY
+            """, avant, BaseDeTest.Societe, cle.Numero);
+        try
+        {
+            Assert.NotEmpty(v);
+            Assert.Equal(("NP11", "9", BaseDeTest.CompteGeneral, BaseDeTest.CompteClient, "ARTESSAI"),
+                (Convert.ToString(v[2])!.Trim(), Convert.ToString(v[4])!.Trim(), Convert.ToInt32(v[5]), Convert.ToInt32(v[6]), Convert.ToString(v[7])!.Trim()));
+        }
+        finally
+        {
+            if (v.Length > 0)
+            {
+                await using var cmd = cnx.CreateCommand();
+                cmd.CommandText = "DELETE FROM NP11F.EVE200 WHERE AMLIG = ? AND AMTYPE = 'FE'";
+                cmd.Parameters.AddWithValue("p", Convert.ToInt32(v[0]));
+                await cmd.ExecuteNonQueryAsync();
+            }
+        }
+    }
+
     // Lecture seule : une commande livrée et facturée du client d'essai serait refusée à la suppression
     [FactDb2]
     public async Task Commande_livree_non_supprimable()

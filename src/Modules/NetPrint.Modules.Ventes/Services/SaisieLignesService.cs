@@ -328,15 +328,20 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         E(l.CompteClientFacture is > 0 && !v.ClientFactureExiste, nameof(l.CompteClientFacture), MessagesLigne.ClientInexistant);
         E(!v.NormeExiste, nameof(l.Norme), MessagesLigne.NormeInexistante);
 
-        // En-cours du client (DOS901 'C' à la validation F9 de NEG520, forçable par la touche Origine) : quand la ligne augmente
-        // le montant de la commande. ÉCART : contrôlé à chaque ligne enregistrée (le 5250 contrôlait la liste entière à F9) et
-        // seulement si la ligne fait monter la commande ; un appel de livraison ne change pas le total du contrat, il n'est
-        // pas contrôlé
-        if (!l.EstAppel && v.Encours is { } en && l.Montant - (ancienne?.Montant ?? 0) is > 0 and var hausse
-            && SaisieCommandesService.Depassement(en.Controle, en.DecouvertMaison, en.DecouvertSfac, en.Comptable, en.Commercial, hausse) is { } depassement)
-            W(true, A.Encours, MessagesLigne.Encours(depassement));
+        // En-cours du client (DOS901 'C' à la validation F9 de NEG520) : quand la ligne augmente le montant de la commande.
+        // Bloquant, sauf forçage (Ctrl + Maj + E, droit DOS901, vérifié et tracé par le service ; décision de David du 19/11,
+        // comme la touche Origine de DOS901). ÉCART : contrôlé à chaque ligne enregistrée (le 5250 contrôlait la liste entière
+        // à F9) et seulement si la ligne fait monter la commande ; un appel de livraison ne change pas le total du contrat
+        if (!l.ForcerEncours && EncoursDepasse(l, v, ancienne) is { } depassement)
+            E(true, nameof(l.Quantite), MessagesLigne.Encours(depassement));
         return (erreurs, avertissements);
     }
+
+    // Dépassement de l'encours du client par cette ligne (null si aucun)
+    internal static decimal? EncoursDepasse(LigneSaisie l, VerificationsLigne v, LigneSaisie? ancienne) =>
+        !l.EstAppel && v.Encours is { } en && l.Montant - (ancienne?.Montant ?? 0) is > 0 and var hausse
+            ? SaisieCommandesService.Depassement(en.Controle, en.DecouvertMaison, en.DecouvertSfac, en.Comptable, en.Commercial, hausse)
+            : null;
 
     // ------------------------------------------------------------------
     public Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, CancellationToken ct = default) =>
@@ -360,8 +365,10 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             l = await CompleterAsync(u.Societe, commande, c, l, a, ct);
         }
         var v = await donnees.VerifierAsync(u.Societe, commande, c, l, a, ct);
+        var encours = EncoursDepasse(l, v, ancienne);
+        if (l.ForcerEncours && encours is not null) await SaisieCommandesService.ExigerForcageEncoursAsync(commandes, u.Profil, ct);
         var (erreurs, avertissements) = Controler(c, l, a, v, ancienne, Aujourdhui);
-        if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
+        if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs) { EncoursDepasse = encours is not null && !l.ForcerEncours };
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
 
         // Arrondi d'emballage accepté : la quantité est arrondie (2e Entrée du 5250)
@@ -376,6 +383,9 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             ? await ComposantsAsync(u, c, l, ct) : null;
 
         var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
+        if (l.ForcerEncours && encours is not null)
+            await donnees.TracerForcageEncoursAsync(u.Societe, u.Profil, commande, c.CompteGeneral, c.CompteClient, l.Article, l.Indice,
+                CancellationToken.None);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, ancienne, ct);
         await RecalculerStocksComposantsAsync(u, c, composants, ct);
         return numero;
@@ -618,7 +628,7 @@ internal static class MessagesLigne
     public static string StockComposant(string article, decimal disponible, int besoin) =>
         $"Attention : stock insuffisant pour le composant {article} ({disponible:N0} disponibles pour {besoin:N0}).";           // CTL520 ind. 63
     public static string Encours(decimal depassement) =>
-        $"Attention : cette ligne fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé).";      // DOS901
+        $"Cette ligne fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé).";                  // DOS901
     public const string AppelSurLigneNormale = "Appel de livraison impossible sur une ligne de type normal.";                // NEG0026
     public const string DepassementOrigine = "Quantité saisie supérieure au reste à appeler de la ligne d'origine";            // NEG0029
     public const string AppelEdi = "Cet appel a été créé par l'EDI : il se modifie ou se supprime dans le tableau de bord EDI.";

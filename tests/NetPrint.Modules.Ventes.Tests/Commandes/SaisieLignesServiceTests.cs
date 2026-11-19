@@ -349,30 +349,30 @@ public class SaisieLignesServiceTests
     [InlineData(600, 0, true)]        // 10 100 : dépassement de 100
     [InlineData(1100, 600, false)]    // modification : seule la hausse (500) compte
     [InlineData(500, 900, false)]     // la ligne baisse : pas de contrôle
-    public void Encours_controle_quand_la_ligne_fait_monter_la_commande(int montant, int ancienMontant, bool avertit)
+    public void Encours_controle_quand_la_ligne_fait_monter_la_commande(int montant, int ancienMontant, bool refuse)
     {
         var l = Ligne().Avec(x => x.Montant = montant);
         var ancienne = ancienMontant == 0 ? null : Ligne().Avec(x => { x.NumeroLigne = 2; x.Montant = ancienMontant; });
         if (ancienne is not null) l.NumeroLigne = 2;
-        var w = SaisieLignesService.Controler(Contexte(), l, Article(), Verifs() with { Encours = EncoursClient }, ancienne, Aujourdhui).Avertissements;
-        Assert.Equal(avertit, w.Any(a => a.Zone == A.Encours));
-        if (avertit)
-            Assert.Equal("Attention : cette ligne fait dépasser l'en-cours du client (100,00 au-delà du découvert autorisé).",
-                w.Single(a => a.Zone == A.Encours).Message);
+        var erreurs = SaisieLignesService.Controler(Contexte(), l, Article(), Verifs() with { Encours = EncoursClient }, ancienne, Aujourdhui).Erreurs;
+        const string message = "Cette ligne fait dépasser l'en-cours du client (100,00 au-delà du découvert autorisé).";
+        Assert.Equal(refuse, erreurs.Any(e => e.Message == message && e.Zone == "Quantite"));
     }
 
     [Fact]
-    public void Encours_accepte_ou_non_controle()
+    public void Encours_force_ou_non_controle()
     {
         var l = Ligne().Avec(x => x.Montant = 5000);
-        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l.Avec(x => x.AvertissementsAcceptes = [A.Encours]), Article(),
-            Verifs() with { Encours = EncoursClient }, null, Aujourdhui).Avertissements, a => a.Zone == A.Encours);
+        static bool Refus(List<ErreurSaisie> e) => e.Any(x => x.Message.Contains("en-cours"));
+        // Forcé (droit vérifié par le service) : plus de refus
+        Assert.False(Refus(SaisieLignesService.Controler(Contexte(), l.Avec(x => x.ForcerEncours = true), Article(),
+            Verifs() with { Encours = EncoursClient }, null, Aujourdhui).Erreurs));
         // Client sans contrôle (CGSFAC = N, aucun découvert), ligne d'un autre type que vente (Encours non lu), appel de livraison
-        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l, Article(),
-            Verifs() with { Encours = EncoursClient with { DecouvertMaison = 0 } }, null, Aujourdhui).Avertissements, a => a.Zone == A.Encours);
-        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l, Article(), Verifs(), null, Aujourdhui).Avertissements, a => a.Zone == A.Encours);
-        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l.Avec(x => x.LigneOrigine = 1), Article(),
-            Verifs() with { Encours = EncoursClient }, null, Aujourdhui, reserveOrigine: 100000).Avertissements, a => a.Zone == A.Encours);
+        Assert.False(Refus(SaisieLignesService.Controler(Contexte(), l, Article(),
+            Verifs() with { Encours = EncoursClient with { DecouvertMaison = 0 } }, null, Aujourdhui).Erreurs));
+        Assert.False(Refus(SaisieLignesService.Controler(Contexte(), l, Article(), Verifs(), null, Aujourdhui).Erreurs));
+        Assert.Null(SaisieLignesService.EncoursDepasse(l.Avec(x => x.LigneOrigine = 1), Verifs() with { Encours = EncoursClient }, null));
+        Assert.Equal(4500m, SaisieLignesService.EncoursDepasse(l, Verifs() with { Encours = EncoursClient }, null));
     }
 
     [Fact]

@@ -97,6 +97,17 @@
         bouton.click();
     });
 
+    // Ctrl + Maj + E : forcer l'encours du client dépassé (décision de David du 19/11, comme la touche Origine de DOS901).
+    // L'écran ne pose le bouton caché « .bouton-forcer-encours » que pour un utilisateur qui en a le droit ; le dernier
+    // affiché (fenêtre ouverte par-dessus la page) est celui qui sert
+    document.addEventListener('keydown', (e) => {
+        if (!e.ctrlKey || !e.shiftKey || e.altKey || e.code !== 'KeyE') return;
+        const boutons = document.querySelectorAll('.bouton-forcer-encours:not(:disabled)');
+        if (boutons.length === 0) return;
+        e.preventDefault();
+        boutons[boutons.length - 1].click();
+    });
+
     // Menu contextuel ouvert au point du clic : ramené dans la fenêtre quand il dépasse d'un côté.
     // Il remonte s'il dépasse en bas, redescend s'il dépasse en haut, se décale s'il dépasse à droite ou à
     // gauche ; jamais d'ascenseur. Appelé après l'affichage du menu, qui porte ses coordonnées de clic dans son style.
