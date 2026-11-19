@@ -27,6 +27,11 @@
                 {
                     <p class="erreur-saisie">@erreurs.Count zone@(erreurs.Count > 1 ? "s" : "") à corriger.</p>
                 }
+                @if (encoursDepasse && PeutForcerEncours)
+                {
+                    <p class="texte-discret">Encours du client dépassé : Ctrl + Maj + E pour le forcer (le forçage est tracé).</p>
+                    <button type="button" class="bouton-forcer-encours" hidden @onclick="ForcerEncoursAsync"></button>
+                }
                 @if (Appel)
                 {
                     <p class="bandeau-appel">
@@ -285,6 +290,19 @@
     // Résultat : n° de la ligne enregistrée, ou null si annulé
     [Parameter] public EventCallback<int?> OnFermer { get; set; }
 
+    // Droit de forcer l'encours dépassé (PRT000P1 DOS901) : Ctrl + Maj + E
+    [Parameter] public bool PeutForcerEncours { get; set; }
+    private bool encoursDepasse;
+
+    private async Task ForcerEncoursAsync()
+    {
+        if (l is null || enCours) return;
+        if (!await Dialogues.ConfirmerAsync("L'encours du client est dépassé.\n\nForcer et enregistrer la ligne ? Le forçage sera tracé.",
+                "Forcer l'encours", "Forcer")) return;
+        l.ForcerEncours = true;
+        await EnregistrerAsync();
+    }
+
     private LigneSaisie? l;
     private List<ErreurSaisie> erreurs = [];
     private bool enCours;
@@ -428,6 +446,7 @@
         if (enCours) return;   // garde contre le double clic
         enCours = true;
         erreurs = [];
+        encoursDepasse = false;
         try
         {
             var numero = Canal != CanalAppel.Saisie && Appel
@@ -452,6 +471,7 @@
         catch (SaisieInvalideException ex)
         {
             erreurs = [.. ex.Erreurs];
+            encoursDepasse = ex.EncoursDepasse;
         }
         catch (RegleMetierException ex)
         {

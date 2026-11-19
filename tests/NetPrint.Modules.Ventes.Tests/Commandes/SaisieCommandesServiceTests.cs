@@ -276,6 +276,59 @@ public class SaisieCommandesServiceTests
         Assert.Single(e.Avertissements);
     }
 
+    // ---------- Forçage de l'encours (Ctrl + Maj + E, droit PRT000P1 DOS901, trace EVE200) ----------
+    private static ClientSaisie ClientEnDepassement() =>
+        Client() with { ControleEncours = "N", DecouvertMaison = 10, EncoursComptable = 9000, EncoursCommercial = 2000 };
+
+    [Fact]
+    public async Task Encours_depasse_signale_a_l_ecran()
+    {
+        var ex = await Assert.ThrowsAsync<SaisieInvalideException>(() =>
+            Service(new SourceSaisieFactice { Client = ClientEnDepassement() }).PreparerAsync(Debut()));
+        Assert.True(ex.EncoursDepasse);
+        Assert.False(ex.Forcable);
+        Assert.False((await Assert.ThrowsAsync<SaisieInvalideException>(() =>
+            Service(new SourceSaisieFactice { Client = Client() with { DateFermeture = 20250101 } }).PreparerAsync(Debut()))).EncoursDepasse);
+    }
+
+    [Fact]
+    public async Task Encours_force_refuse_sans_le_droit_DOS901()
+    {
+        var debut = Debut();
+        debut.ForcerEncours = true;
+        // Sans ligne PRT000P1 pour DOS901 : personne ne force ; « ** » en option 1 : interdit
+        foreach (var options in new[] { null, new[] { "**" } })
+            Assert.Equal("Vous n'êtes pas autorisé à forcer l'encours du client.", (await Assert.ThrowsAsync<RegleMetierException>(() =>
+                Service(new SourceSaisieFactice { Client = ClientEnDepassement() }, options).PreparerAsync(debut))).Message);
+    }
+
+    [Fact]
+    public async Task Encours_force_avec_le_droit_puis_trace_a_la_creation()
+    {
+        var source = new SourceSaisieFactice { Client = ClientEnDepassement() };
+        var service = Service(source, ["  "]);
+        var debut = Debut();
+        debut.ForcerEncours = true;
+        var e = await service.PreparerAsync(debut);
+        Assert.True(e.ForcerEncours);
+
+        var s = Valide().Avec(x => x.ForcerEncours = true);
+        var cle = await service.CreerAsync(s);
+        Assert.Equal(cle, source.ForcageTrace);
+        // Sans forçage, la création est refusée et rien n'est tracé
+        var autre = new SourceSaisieFactice { Client = ClientEnDepassement() };
+        Assert.True((await Assert.ThrowsAsync<SaisieInvalideException>(() => Service(autre, ["  "]).CreerAsync(Valide()))).EncoursDepasse);
+        Assert.Null(autre.ForcageTrace);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(new[] { "**" }, false)]
+    [InlineData(new[] { "  " }, true)]
+    [InlineData(new string[0], true)]
+    public void Droit_de_forcer_l_encours(string[]? options, bool permis) =>
+        Assert.Equal(permis, SaisieCommandesService.ForcageEncoursPermis(options));
+
     [Fact]
     public async Task Preparation_client_cloture_ou_inexistant_refusee()
     {
@@ -405,8 +458,8 @@ public class SaisieCommandesServiceTests
         s.AnneeLivraison = 2026;
     });
 
-    private static SaisieCommandesService Service(SourceSaisieFactice source) =>
-        new(source, new ConsultationCommandesServiceTests.SourceFactice(), new ConsultationCommandesServiceTests.UtilisateurFactice());
+    private static SaisieCommandesService Service(SourceSaisieFactice source, IReadOnlyList<string>? options = null) =>
+        new(source, new ConsultationCommandesServiceTests.SourceFactice { Options = options }, new ConsultationCommandesServiceTests.UtilisateurFactice());
 
     internal sealed class SourceSaisieFactice : ISourceSaisieCommandes
     {
@@ -417,6 +470,13 @@ public class SaisieCommandesServiceTests
         public string? ProfilEcrit { get; private set; }
         public EnteteSaisie? Modifiee { get; private set; }
         public EnteteSaisie? Creee { get; private set; }
+        public CleCommande? ForcageTrace { get; private set; }
+
+        public Task TracerForcageEncoursAsync(int societe, string profil, CleCommande cle, int g, int c, CancellationToken ct)
+        {
+            ForcageTrace = cle;
+            return Task.CompletedTask;
+        }
 
         public Task<ParametresSaisie> ParametresAsync(int societe, CancellationToken ct) => Task.FromResult(Parametres());
         public Task<ListesSaisie> ListesAsync(int societe, CancellationToken ct) => Task.FromResult(new ListesSaisie([], [], [], []));

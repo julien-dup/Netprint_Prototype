@@ -19,14 +19,15 @@ namespace NetPrint.Modules.Ventes.Services;
 internal sealed class CopieCommandeService(ISaisieCommandes commandes, SaisieLignesService lignes, IFacturationAutomatique facturation,
     LignesCommandeDb2 donnees, IUtilisateurCourant utilisateur) : ICopieCommande
 {
-    public async Task<PreparationCopie> PreparerAsync(CleCommande source, bool forcerQualite = false, CancellationToken ct = default)
+    public async Task<PreparationCopie> PreparerAsync(CleCommande source, bool forcerQualite = false, CancellationToken ct = default,
+        bool forcerEncours = false)
     {
         var u = await utilisateur.ExigerAsync();
         var s = await LireSourceAsync(source, ct);
         var e = await commandes.PreparerAsync(new DebutCommande
         {
             CompteGeneral = s.CompteGeneral, CompteClient = s.CompteClient, TypeCommande = s.TypeCommande,
-            Enseigne = s.Enseigne == "" ? null : s.Enseigne, ForcerQualite = forcerQualite,
+            Enseigne = s.Enseigne == "" ? null : s.Enseigne, ForcerQualite = forcerQualite, ForcerEncours = forcerEncours,
         }, ct);
         Reprendre(e, s);
         var numeros = await donnees.NumerosLignesAsync(u.Societe, source, ct);

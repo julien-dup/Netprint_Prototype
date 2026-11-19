@@ -31,7 +31,11 @@ public sealed record ContexteSaisieCommande(
     IReadOnlyList<CodeLibelle> ModesReglement,   // table RG
     IReadOnlyList<CodeLibelle> CodesVente,       // FAC020 de type V
     IReadOnlyList<CodeLibelle> Unites,           // table UV (AA00083), arguments de 2 caractères
-    DroitsCommandes Droits);
+    DroitsCommandes Droits)
+{
+    // Forçage de l'encours (Ctrl + Maj + E, décision de David du 19/11) : droit PRT000P1 du programme DOS901
+    public bool PeutForcerEncours { get; init; }
+}
 
 // Écran 1 (DOS50501)
 public sealed class DebutCommande
@@ -44,6 +48,9 @@ public sealed class DebutCommande
 
     // F19 de DOS505 : passer outre la qualité client 1 (alerte) ou 5 (bloqué en livraison) après avertissement
     public bool ForcerQualite { get; set; }
+
+    // Encours dépassé forcé (touche Origine de DOS901, Ctrl + Maj + E ici) : droit DOS901 exigé, forçage tracé dans EVE200
+    public bool ForcerEncours { get; set; }
 }
 
 // En-tête saisi ou modifié (écran DOS50512). Les textes sont repris tels quels, en majuscules pour les codes.
@@ -121,6 +128,9 @@ public sealed class EnteteSaisie
     // Avertissements de la préparation (qualité client forcée...)
     public List<string> Avertissements { get; set; } = [];
 
+    // Encours dépassé forcé à la préparation (DebutCommande.ForcerEncours) : vaut pour l'enregistrement
+    public bool ForcerEncours { get; set; }
+
     public EnteteSaisie Copier()
     {
         var c = (EnteteSaisie)MemberwiseClone();
@@ -146,4 +156,7 @@ public sealed class SaisieInvalideException(IReadOnlyList<ErreurSaisie> erreurs)
 
     // Qualité client 1 ou 5 : l'utilisateur peut confirmer et forcer (F19 de DOS505)
     public bool Forcable { get; init; }
+
+    // Encours du client dépassé : un utilisateur qui en a le droit peut forcer (Ctrl + Maj + E)
+    public bool EncoursDepasse { get; init; }
 }

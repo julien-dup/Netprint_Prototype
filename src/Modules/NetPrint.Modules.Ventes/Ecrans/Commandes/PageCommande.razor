@@ -237,7 +237,7 @@
 @if (ligneOuverte is { } numeroLigne && fiche is not null)
 {
     <FenetreLigne Commande="CleCourante" NumeroLigne="numeroLigne" LigneOrigine="origineAppel" Initiale="ligneInitiale" CodesVente="codesVente" Unites="unites"
-                  ClientArticles="@fiche.Entete.Client"
+                  ClientArticles="@fiche.Entete.Client" PeutForcerEncours="peutForcerEncours"
                   OnFermer="FermerLigneAsync" />
 }
 @if (changementClient && fiche is not null)
@@ -463,6 +463,7 @@
     private int? ligneOuverte;
     private int origineAppel;
     private IReadOnlyList<CodeLibelle> codesVente = [], unites = [];
+    private bool peutForcerEncours;
 
     // Nouvel appel de livraison sur une ligne « à la demande »
     private Task OuvrirAppelAsync(int origine) => OuvrirLigneAsync(0, origine);
@@ -533,7 +534,11 @@
         ligneInitiale = initiale;
         if (codesVente.Count == 0)
         {
-            try { var contexte = await Saisie.LireContexteAsync(); (codesVente, unites) = (contexte.CodesVente, contexte.Unites); }
+            try
+            {
+                var contexte = await Saisie.LireContexteAsync();
+                (codesVente, unites, peutForcerEncours) = (contexte.CodesVente, contexte.Unites, contexte.PeutForcerEncours);
+            }
             catch (Exception ex) { Notifications.Erreur($"Lecture des codes vente impossible : {ex.Message}"); return; }
         }
         ligneOuverte = numero;

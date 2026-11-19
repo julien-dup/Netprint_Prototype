@@ -13,7 +13,8 @@ public interface ICopieCommande
     // Contrôles du client (comme l'écran 1 d'une création : clôture, qualité, encours, enseigne) et en-tête proposé.
     // SaisieInvalideException (Forcable) : qualité client 1 ou 5, à confirmer puis recommencer avec forcerQualite.
     // RegleMetierException si la commande n'existe pas, n'est pas accessible ou si l'utilisateur ne peut pas créer.
-    Task<PreparationCopie> PreparerAsync(CleCommande source, bool forcerQualite = false, CancellationToken ct = default);
+    Task<PreparationCopie> PreparerAsync(CleCommande source, bool forcerQualite = false, CancellationToken ct = default,
+        bool forcerEncours = false);
 
     // Création de la commande, de ses paramètres de facturation automatique et, si demandé, de ses lignes.
     // SaisieInvalideException : zone de l'en-tête (Zone = propriété de EnteteSaisie) ; avertissement d'une ligne
