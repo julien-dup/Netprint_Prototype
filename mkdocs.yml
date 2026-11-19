@@ -33,6 +33,8 @@ markdown_extensions:
   - attr_list
   - toc:
       permalink: true
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
   - pymdownx.tilde
   - pymdownx.tasklist:
       custom_checkbox: true
@@ -48,91 +50,146 @@ plugins:
 
 nav:
   - Accueil: index.md
-  - Suivi:
+
+  # ---------- Guide technique : comment le code est construit ----------
+  - Guide technique:
+      - guide-technique/index.md
+      - Fondations:
+          - Vue d'ensemble: guide-technique/fondations/vue-ensemble.md
+          - Le C# expliqué par WinDev: guide-technique/fondations/csharp-pour-windev.md
+          - "Blazor : un écran": guide-technique/fondations/blazor.md
+          - "Fil rouge : une recherche de devis": guide-technique/fondations/fil-rouge-recherche-devis.md
+          - Le Socle: guide-technique/fondations/socle.md
+          - Le Noyau et Web.Commun: guide-technique/fondations/noyau-web-commun.md
+          - Les tests: guide-technique/fondations/tests.md
+          - Produire un PDF: editions-pdf.md
+          - Déploiement en recette: deploiement-recette.md
+          - Référentiels extraits: reference/README.md
+          - Lexique: guide-technique/lexique.md
+      - Portail:
+          - Le démarrage de l'application: guide-technique/portail/demarrage.md
+          - Connexion et session: guide-technique/portail/connexion-session.md
+          - Menu, accueil et modules: guide-technique/portail/navigation-modules.md
+      - Ventes:
+          - guide-technique/modules/ventes.md
+          - Saisie d'un devis — analyse et plan: compte-rendu-saisie-devis.md
+          - Explications des données clés: compte-rendu-explications.md
+          - Offre de prix — analyse: analyse-offre.md
+          - Édition récapitulative — analyse: compte-rendu-edition-devis.md
+          - S5d — analyse préalable: analyse-S5d.md
+      - Production:
+          - guide-technique/modules/production.md
+          - Vue d'ensemble: production-analyse.md
+          - Fiches:
+              - DOS500 En-tête: production/fiches/DOS500.md
+              - DOS510 Dossier et chapitres: production/fiches/DOS510.md
+              - DOS520 Éléments: production/fiches/DOS520.md
+              - DOS530 Matières: production/fiches/DOS530.md
+              - DOS540 Sous-traitances: production/fiches/DOS540.md
+              - DOS550 Facturation: production/fiches/DOS550.md
+              - DOS560 Texte technique: production/fiches/DOS560.md
+              - DOS570 Données de fabrication: production/fiches/DOS570.md
+              - DOS591 Articles à fabriquer: production/fiches/DOS591.md
+              - DOS595 Bon à tirer: production/fiches/DOS595.md
+              - DOS596 Texte libre: production/fiches/DOS596.md
+              - DOSREP Répartition: production/fiches/DOSREP.md
+              - DOSMAQ Maquettes: production/fiches/DOSMAQ.md
+              - DOSAFC Outillage: production/fiches/DOSAFC.md
+              - EXP040 Plan de livraison: production/fiches/EXP040.md
+              - ARC100 ARC du dossier: production/fiches/ARC100.md
+              - Réservations de stock: production/fiches/ReservationStocks.md
+              - GammeDP2 (Direct Planning): production/fiches/GammeDP2.md
+              - HistoriqueDossiers (consultation WinDev): production/fiches/HistoriqueDossiers.md
+              - JDF100CLP Flux PAO: production/fiches/JDF100CLP.md
+              - Hors périmètre DOS590 Charge machine: production/fiches/DOS590.md
+              - Hors périmètre DOS597 Cortège: production/fiches/DOS597.md
+              - Hors périmètre DOSDIR (Direct Planning V1): production/fiches/DOSDIR.md
+      - Logistique:
+          - guide-technique/modules/logistique.md
+          - Vue d'ensemble: logistique-analyse.md
+          - Fiches:
+              - Pré-BL: logistique/fiches/PreBL.md
+              - Pré-BL, tables et programmes: logistique/fiches/PreBL-tables-et-programmes.md
+              - Éditions du pré-BL: logistique/fiches/Editions-PreBL.md
+              - EXP540: logistique/fiches/EXP540.md
+              - Web services PHP: logistique/fiches/WebServicesPHP.md
+      - Facturation:
+          - guide-technique/modules/facturation.md
+          - Vue d'ensemble: facturation/facturation-analyse.md
+          - Fiches:
+              - Consultation des factures: facturation/fiches/ConsultationFactures.md
+              - FAC080S: facturation/fiches/FAC080S.md
+              - FAC085: facturation/fiches/FAC085.md
+              - FAC199 historique: facturation/fiches/FAC199-historique.md
+              - FAC202P5 (mise en page): facturation/fiches/FAC202P5.md
+              - FAC402P écritures: facturation/fiches/FAC402P-ecritures.md
+              - Envoi des factures: facturation/fiches/EnvoideFactures.md
+              - Comptabilisation: facturation/fiches/Comptabilisation.md
+
+  # ---------- Guide utilisateur : à quoi servent les modules, comment s'en servir ----------
+  - Guide utilisateur:
+      - guide-utilisateur/index.md
+      - Prise en main: guide-utilisateur/prise-en-main.md
+      - Ventes: guide-utilisateur/ventes.md
+      - Production: guide-utilisateur/production.md
+      - Logistique: guide-utilisateur/logistique.md
+      - Facturation: guide-utilisateur/facturation.md
+
+  # ---------- Suivi de prod : historique, reste à faire, comptes rendus ----------
+  - Suivi de prod:
+      - suivi-prod/index.md
       - Avancement: avancement.md
-      - Journal de bord: journal.md
-      - Points en attente: points-en-attente.md
       - Synthèse et décisions: decisions.md
-  - Ventes — Devis:
-      - Compléments de la consultation: compte-rendu-complements-consultation.md
-      - Explications des données clés: compte-rendu-explications.md
-      - Décomposition et prix remis (lot E): compte-rendu-decomposition.md
-      - Décomposition (lot D1): compte-rendu-D1.md
-      - Saisie d'un devis — analyse et plan: compte-rendu-saisie-devis.md
-      - Lots S3b et S3c:
-          - S3b-2 En-tête: compte-rendu-S3b-2.md
-          - S3b-3 Récap, prix remis, hypothèses: compte-rendu-S3b-3.md
-          - S3c-1 Papier et machine: compte-rendu-S3c-1.md
-          - S3c-2 Rubriques: compte-rendu-S3c-2.md
-          - S3c-3 Copie, texte libre, frais annexes: compte-rendu-S3c-3.md
-          - S3c-4 Couleurs, cadence, formats: compte-rendu-S3c-4.md
-          - S3c-5 Moteur d'impression: compte-rendu-S3c-5.md
-          - S3c-6 Gâche fixe: compte-rendu-S3c-6.md
-          - S3c-7 Imposition feuille: compte-rendu-S3c-7.md
-          - S3c-8 Imposition continu, pouces: compte-rendu-S3c-8.md
-          - S3c-9 Format ouvert: compte-rendu-S3c-9.md
-      - Lots S5:
-          - S5a Création d'un devis: compte-rendu-S5a.md
-          - S5b Renouvellement, modèle: compte-rendu-S5b.md
-          - S5c Écarts mineurs: compte-rendu-S5c.md
-          - S5d Analyse préalable: analyse-S5d.md
-          - S5d Compte rendu: compte-rendu-S5d.md
-          - S5e Recherche des articles: compte-rendu-S5e.md
-          - S5f Pied du devis: compte-rendu-S5f.md
-          - S5h Tableaux de calcul: compte-rendu-S5h.md
-          - S5i Copie vers une autre destination: compte-rendu-S5i.md
-          - S5j Mille plus de D5000F: compte-rendu-S5j.md
-  - Logistique:
-      - Vue d'ensemble: logistique-analyse.md
-      - Fiches:
-          - Pré-BL: logistique/fiches/PreBL.md
-          - Pré-BL, tables et programmes: logistique/fiches/PreBL-tables-et-programmes.md
-          - Éditions du pré-BL: logistique/fiches/Editions-PreBL.md
-          - EXP540: logistique/fiches/EXP540.md
-          - Web services PHP: logistique/fiches/WebServicesPHP.md
-  - Production:
-      - Vue d'ensemble: production-analyse.md
-      - Fiches:
-          - DOS500 En-tête: production/fiches/DOS500.md
-          - DOS510 Dossier et chapitres: production/fiches/DOS510.md
-          - DOS520 Éléments: production/fiches/DOS520.md
-          - DOS530 Matières: production/fiches/DOS530.md
-          - DOS540 Sous-traitances: production/fiches/DOS540.md
-          - DOS550 Facturation: production/fiches/DOS550.md
-          - DOS560 Texte technique: production/fiches/DOS560.md
-          - DOS570 Données de fabrication: production/fiches/DOS570.md
-          - DOS591 Articles à fabriquer: production/fiches/DOS591.md
-          - DOS595 Bon à tirer: production/fiches/DOS595.md
-          - DOS596 Texte libre: production/fiches/DOS596.md
-          - DOSREP Répartition: production/fiches/DOSREP.md
-          - DOSMAQ Maquettes: production/fiches/DOSMAQ.md
-          - DOSAFC Outillage: production/fiches/DOSAFC.md
-          - EXP040 Plan de livraison: production/fiches/EXP040.md
-          - ARC100 ARC du dossier: production/fiches/ARC100.md
-          - Réservations de stock: production/fiches/ReservationStocks.md
-          - GammeDP2 (Direct Planning): production/fiches/GammeDP2.md
-          - HistoriqueDossiers (consultation WinDev): production/fiches/HistoriqueDossiers.md
-          - JDF100CLP Flux PAO: production/fiches/JDF100CLP.md
-          - Hors périmètre DOS590 Charge machine: production/fiches/DOS590.md
-          - Hors périmètre DOS597 Cortège: production/fiches/DOS597.md
-          - Hors périmètre DOSDIR (Direct Planning V1): production/fiches/DOSDIR.md
-  - Facturation:
-      - Vue d'ensemble: facturation/facturation-analyse.md
-      - Fiches:
-          - Consultation des factures: facturation/fiches/ConsultationFactures.md
-          - FAC080S: facturation/fiches/FAC080S.md
-          - FAC085: facturation/fiches/FAC085.md
-          - FAC199 historique: facturation/fiches/FAC199-historique.md
-          - FAC202P5 (mise en page): facturation/fiches/FAC202P5.md
-          - FAC402P écritures: facturation/fiches/FAC402P-ecritures.md
-          - Envoi des factures: facturation/fiches/EnvoideFactures.md
-          - Comptabilisation: facturation/fiches/Comptabilisation.md
-  - Portail:
-      - Portail-a Domaines, modules ouverts: compte-rendu-Portail-a.md
-      - Portail-b Recherche unique: compte-rendu-Portail-b.md
-      - Portail-c Accueil par domaines: compte-rendu-Portail-c.md
-      - Passe de design unslop: compte-rendu-unslop.md
-  - Technique:
-      - Produire un PDF: editions-pdf.md
-      - Déploiement en recette: deploiement-recette.md
-      - Référentiels extraits: reference/README.md
+      - Journal complet: journal.md
+      - Reste à faire (sommaire): points-en-attente.md
+      - Portail:
+          - Journal: suivi-prod/journal/portail.md
+          - Reste à faire: suivi-prod/a-faire/portail.md
+          - Comptes rendus:
+              - Portail-a Domaines, modules ouverts: compte-rendu-Portail-a.md
+              - Portail-b Recherche unique: compte-rendu-Portail-b.md
+              - Portail-c Accueil par domaines: compte-rendu-Portail-c.md
+              - Passe de design unslop: compte-rendu-unslop.md
+      - Ventes:
+          - Journal: suivi-prod/journal/ventes.md
+          - Reste à faire: suivi-prod/a-faire/ventes.md
+          - Comptes rendus:
+              - Compléments de la consultation: compte-rendu-complements-consultation.md
+              - Décomposition et prix remis (lot E): compte-rendu-decomposition.md
+              - Décomposition (lot D1): compte-rendu-D1.md
+              - S3b-2 En-tête: compte-rendu-S3b-2.md
+              - S3b-3 Récap, prix remis, hypothèses: compte-rendu-S3b-3.md
+              - S3c-1 Papier et machine: compte-rendu-S3c-1.md
+              - S3c-2 Rubriques: compte-rendu-S3c-2.md
+              - S3c-3 Copie, texte libre, frais annexes: compte-rendu-S3c-3.md
+              - S3c-4 Couleurs, cadence, formats: compte-rendu-S3c-4.md
+              - S3c-5 Moteur d'impression: compte-rendu-S3c-5.md
+              - S3c-6 Gâche fixe: compte-rendu-S3c-6.md
+              - S3c-7 Imposition feuille: compte-rendu-S3c-7.md
+              - S3c-8 Imposition continu, pouces: compte-rendu-S3c-8.md
+              - S3c-9 Format ouvert: compte-rendu-S3c-9.md
+              - S5a Création d'un devis: compte-rendu-S5a.md
+              - S5b Renouvellement, modèle: compte-rendu-S5b.md
+              - S5c Écarts mineurs: compte-rendu-S5c.md
+              - S5d Compte rendu: compte-rendu-S5d.md
+              - S5e Recherche des articles: compte-rendu-S5e.md
+              - S5f Pied du devis: compte-rendu-S5f.md
+              - S5h Tableaux de calcul: compte-rendu-S5h.md
+              - S5i Copie vers une autre destination: compte-rendu-S5i.md
+              - S5j Mille plus de D5000F: compte-rendu-S5j.md
+              - Sous-traitance ajoutée à la main (18/11): compte-rendu-sous-traitance.md
+              - Recette du 18/11 (Dennis): compte-rendu-recette-18-11.md
+      - Production:
+          - Journal: suivi-prod/journal/production.md
+          - Reste à faire: suivi-prod/a-faire/production.md
+      - Logistique:
+          - Journal: suivi-prod/journal/logistique.md
+          - Reste à faire: suivi-prod/a-faire/logistique.md
+      - Facturation:
+          - Journal: suivi-prod/journal/facturation.md
+          - Reste à faire: suivi-prod/a-faire/facturation.md
+          - Comptes rendus:
+              - Une seule entrée « Facturation »: facturation/compte-rendu-entree-unique.md
+      - Commun:
+          - Journal: suivi-prod/journal/commun.md
+          - Reste à faire: suivi-prod/a-faire/commun.md
