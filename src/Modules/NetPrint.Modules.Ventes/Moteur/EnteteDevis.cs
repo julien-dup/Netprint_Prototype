@@ -52,7 +52,11 @@ public sealed record EtatEntete(
     string Fabricant, decimal LargeurFini, decimal HauteurFini, decimal Cote3, string CodeHauteur,
     decimal LargeurOuvert, decimal HauteurOuvert, int Cahiers, int Carbones, int LiassesParCarnet,
     string TypePli, decimal NbPli, int CarollGauche, string CarollGaucheOn, int CarollDroite, string CarollDroiteOn,
-    int Gache, string SensEnroulement, string Enseigne = "")
+    int Gache, string SensEnroulement, string Enseigne = "",
+    // Recette du 19/11 (Dennis) : zones du façonnage (tableau des rubriques de l'élément 32 dans DEV100) : cahiers à assembler
+    // (DENRCA, libellé TPLBCA du type de produit, « cadence chaîne » chez GRAPHIDECOR ; critère CA, précalculs NCA / NCC) et
+    // emballage par (DEEMBP : base « unités de conditionnement » CCCOND, critère UC)
+    int CahiersAssembler = 0, int EmballagePar = 0)
 {
     private static string S(string? v) => (v ?? "").Trim();
 
@@ -63,7 +67,7 @@ public sealed record EtatEntete(
         S(d.CodeHauteur).ToUpperInvariant(), d.formatOuvert?.Largeur ?? 0, d.formatOuvert?.Hauteur ?? 0,
         d.NombreCahiers, d.NombreCarbones, d.LiasseParCarnet, S(d.TypePli).ToUpperInvariant(), d.NbPli,
         d.CarollGauche, S(d.CarollGaucheDT).ToUpperInvariant(), d.CarollDroite, S(d.CarollDroiteDT).ToUpperInvariant(),
-        d.GacheVariable, S(d.sensEnroulement), S(d.Option4).ToUpperInvariant());
+        d.GacheVariable, S(d.sensEnroulement), S(d.Option4).ToUpperInvariant(), d.NbCahierAssembler, d.EmballagePar);
 
     public void Appliquer(Devis d)
     {
@@ -88,6 +92,7 @@ public sealed record EtatEntete(
         d.CarollGauche = CarollGauche; d.CarollGaucheDT = CarollGaucheOn; d.CarollDroite = CarollDroite; d.CarollDroiteDT = CarollDroiteOn;
         d.GacheVariable = Gache; d.sensEnroulement = SensEnroulement;
         d.Option4 = Enseigne;
+        d.NbCahierAssembler = CahiersAssembler; d.EmballagePar = EmballagePar;
     }
 
     // Nombre de zones différentes (compteur de modifications de la page)
@@ -98,7 +103,8 @@ public sealed record EtatEntete(
     // recalculer les précalculs de tous les éléments
     public bool PrecalculsAModifier(EtatEntete o) =>
         LargeurFini != o.LargeurFini || HauteurFini != o.HauteurFini || Cote3 != o.Cote3
-        || Cahiers != o.Cahiers || Carbones != o.Carbones || LiassesParCarnet != o.LiassesParCarnet;
+        || Cahiers != o.Cahiers || Carbones != o.Carbones || LiassesParCarnet != o.LiassesParCarnet
+        || CahiersAssembler != o.CahiersAssembler;
 
     public static int DateEnNombre(DateTime d) => d.Year is > 1 and <= 9999 ? d.Year * 10000 + d.Month * 100 + d.Day : 0;
 
@@ -150,7 +156,7 @@ public static class EnteteDevis
     // etude : état de l'étude saisie (null = inconnue) ; elements : nombre d'éléments saisis (CTR)
     public static List<string> Controler(EtatEntete e, int quantite, TypeProduit? tp, bool devisType, ReferentielEntete r,
         AdressesClient adresses, EtudeDevis? etude, int elements, string typeProduit, bool forcerElements,
-        int? representantImpose = null)
+        int? representantImpose = null, bool avecFaconnage = false)
     {
         var erreurs = new List<string>();
         if (quantite <= 0) erreurs.Add("Quantité devisée obligatoire (528)");
@@ -196,6 +202,10 @@ public static class EnteteDevis
         if (e.AdresseOffre != 0 && adresses.DuCarnet(e.AdresseOffre) is null) erreurs.Add($"Adresse d'offre n° {e.AdresseOffre} inconnue (0007)");
         // Lot S5c : enseigne (écran 2, *IN49) contrôlée dans PRT320F si elle est renseignée
         if (r.Enseignes is { } ens && e.Enseigne != "" && !ens.ContainsKey(e.Enseigne)) erreurs.Add($"Enseigne {e.Enseigne} inexistante (1450)");
+        // Recette du 19/11 : façonnage (*IN38) avec la zone des cahiers à assembler affichée (pas *IN88) : obligatoire
+        // (DEV100 l. 7514-7520, anomalie 54 à la validation du tableau des rubriques du façonnage)
+        if (avecFaconnage && tp?.AfficheCahiersAssembler != false && e.CahiersAssembler == 0)
+            erreurs.Add($"Façonnage : {LibelleCahiersAssembler(tp)} obligatoire (54)");
 
         // Contrôle de groupe de l'écran 4 : nombre d'éléments saisis = cahiers + carbones (× liasses par carnet) ; F19 le force
         if (!forcerElements && tp?.SansControleElements != true)
@@ -209,6 +219,8 @@ public static class EnteteDevis
         }
         return erreurs;
     }
+
+    public static string LibelleCahiersAssembler(TypeProduit? tp) => Libelle(tp?.libelleCahiersAssembler, "Cahiers à assembler");
 
     private static string Libelle(string? libelle, string defaut) => string.IsNullOrWhiteSpace(libelle) ? defaut : libelle.Trim();
 }

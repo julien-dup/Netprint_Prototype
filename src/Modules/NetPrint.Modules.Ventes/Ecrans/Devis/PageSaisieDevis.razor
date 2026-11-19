@@ -231,20 +231,6 @@
                     </label>
                     @Champ("Plaques différentes", e.PlaquesDifferentes, oe.PlaquesDifferentes, v => e.PlaquesDifferentes = (int)v, colonne: "D60001.DDPQDF")
                     @Champ("Couleurs différentes", e.CouleursDifferentes, oe.CouleursDifferentes, v => e.CouleursDifferentes = (int)v, colonne: "D60001.DDCLDF")
-                    @* Recette du 18/11 (Dennis) : « Coupé en » (E9NBFT de DEV100) : feuilles au format de tirage dans une feuille de
-                       papier ; calculé par l'imposition s'il vaut 0, forçable ; toujours calculé (non saisissable) si le type de
-                       produit calcule l'imposition (oCalcImpo, *IN16) *@
-                    @if (CoupeEnCalcule)
-                    {
-                        <label class="champ-saisie" title="Calculé par l'imposition (type de produit avec calcul de l'imposition)">
-                            <span>Coupé en</span>
-                            <span class="valeur-calculee">@e.NbFeuilles</span>
-                        </label>
-                    }
-                    else
-                    {
-                        @Champ("Coupé en", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Feuilles au format de tirage dans une feuille de papier (refente) ; 0 = calculé par l'imposition", colonne: "D60001.DDNBFT")
-                    }
                 </fieldset>
                 <fieldset class="large">
                     <legend>@LegendeFormats</legend>
@@ -265,6 +251,20 @@
                         @ChampFormat("Ouvert", [e.formatOuvert.Largeur, e.formatOuvert.Hauteur], [oe.Imposition.LargeurOuvert, oe.Imposition.HauteurOuvert],
                             [v => e.formatOuvert.Largeur = v, v => e.formatOuvert.Hauteur = v], () => s.ElementChange(), "Format ouvert (produit plat) ; format fini sinon",
                             [ColonneFormat("D60001.DDLRFO"), ColonneFormat("D60001.DDHAFO")])
+                    }
+                    @* Recettes du 18 et du 19/11 (Dennis) : « Coupé en » (E9NBFT de DEV100), à côté des formats : feuilles au format de tirage dans une feuille de
+                       papier ; calculé par l'imposition s'il vaut 0, forçable ; toujours calculé (non saisissable) si le type de
+                       produit calcule l'imposition (oCalcImpo, *IN16) *@
+                    @if (CoupeEnCalcule)
+                    {
+                        <label class="champ-saisie" title="Calculé par l'imposition (type de produit avec calcul de l'imposition)">
+                            <span>Coupé en</span>
+                            <span class="valeur-calculee">@e.NbFeuilles</span>
+                        </label>
+                    }
+                    else
+                    {
+                        @Champ("Coupé en", e.NbFeuilles, oe.Imposition.NbFeuilles, v => e.NbFeuilles = (int)v, "Feuilles au format de tirage dans une feuille de papier (refente) ; 0 = calculé par l'imposition", colonne: "D60001.DDNBFT")
                     }
                     @if (s.FormatOuvertCalcule(e) is { } ouvertParPli)
                     {
@@ -304,6 +304,10 @@
                         <span>@LibellePapier(papierActuel)</span>
                         <button @onclick="() => fenetrePapier = e">Choisir…</button>
                     </div>
+                    @if (s.AvertissementNorme(e) is { } horsNorme)
+                    {
+                        <p class="alerte-norme">⚠ @(char.ToUpperInvariant(horsNorme[0]) + horsNorme[1..])</p>
+                    }
                     @* Recette du 18/11 (Dennis) : code papier saisi directement (B7000F), sans passer par la fenêtre *@
                     <label class="champ-saisie" title="Code du papier (fichier papier) : grammage, coloris, format et prix repris de la fiche">
                         <span>Code papier</span>
@@ -373,6 +377,24 @@
                 {
                     <button class="@ClasseModifie(s.TexteModifie(e))" @onclick="() => OuvrirTexte(e)" title="Texte libre (50 lignes)">📝 Texte libre… (@LignesRemplies(e.TexteLibre))</button>
                 }
+                @if (e.Id == 32)
+                {
+                    @* Recette du 19/11 (Dennis) : zones d'en-tête du tableau des rubriques du façonnage de DEV100 (DEV100C6, *IN38) :
+                       cahiers à assembler DENRCA (libellé TPLBCA, masquée si ONNCAS = N) et emballage par DEEMBP. Sans elles,
+                       les opérations dont le tableau de calcul lit CA ou UC et la base « unités de conditionnement » valent 0. *@
+                    var enf = EtatEntete.De(s.Devis);
+                    var oenf = s.OrigineEnteteDevis;
+                    <div class="zones-faconnage">
+                        @if (s.Devis.typeProduit?.AfficheCahiersAssembler != false)
+                        {
+                            @NombreEntete(EnteteDevis.LibelleCahiersAssembler(s.Devis.typeProduit), enf.CahiersAssembler, oenf.CahiersAssembler,
+                                v => s.Devis.NbCahierAssembler = (int)Math.Clamp(v, 0, 99), "Obligatoire en façonnage (54)", colonne: "D5000F.DENRCA")
+                        }
+                        @NombreEntete("Emballage par", enf.EmballagePar, oenf.EmballagePar, v => s.Devis.EmballagePar = (int)Math.Clamp(v, 0, 99_999_999),
+                            "Exemplaires par unité de conditionnement (caisse, carton) : base des lignes « par unité de conditionnement »", colonne: "D5000F.DEEMBP")
+                        <span class="aide">Poids papier total : @s.Devis.Elements.Where(x => x.Id < 31).Sum(x => r.Quantites.GetValueOrDefault(x)?.Pdsp ?? 0).ToString("N0") kg</span>
+                    </div>
+                }
                 @* Recette du 13/11 : grille en lecture par défaut (un devis bien paramétré se modifie peu), saisie à la demande *@
                 <label class="interrupteur" title="Afficher les réponses des rubriques et modifier les boîtes et les commentaires des lignes">
                     <input type="checkbox" checked="@saisieFabrication" @onchange="ev => saisieFabrication = ev.Value is true" /> Modifier les lignes
@@ -402,6 +424,15 @@
                     @if (pf is not null)
                     {
                         <dt>Valeur du papier</dt><dd>@pf.ValeurAchetee.ToString("N2") €</dd>
+                    }
+                    @* Recette du 19/11 (Dennis) : analyse du papier du détail de fabrication de DEV100 (SR141F, l. 12857-12990) *@
+                    @if (qf is not null && AnalysePapier.De(e, qf) is { } ap)
+                    {
+                        <dt>Papier</dt><dd>@ap.Papier</dd>
+                        @if (ap.Feuilles > 0)
+                        {
+                            <dt>Feuilles de papier</dt><dd>@ap.Feuilles.ToString("N0") (@ap.ToursTotal.ToString("N0") tours @(ap.CoupeEn > 1 ? $"coupé en {ap.CoupeEn}" : "")) soit @ap.Conditionnements.ToString("N0") @ap.LibelleConditionnement</dd>
+                        }
                     }
                     <dt>Gâche fixe</dt><dd>@e.ToursGacheFixe.ToString("N0") tours</dd>
                     <dt>Gâche variable</dt><dd>@(e.GacheVariable == 0 ? "celle du devis" : $"{e.GacheVariable:0.##} %")</dd>
@@ -951,12 +982,14 @@
             }
         }
 
-        @if (r.Anomalies.Count > 0)
+        @if (r.Anomalies.Count > 0 || s.AvertissementsElements.Count > 0)
         {
-            <details class="details-controle">
-                <summary>Anomalies du calcul (@r.Anomalies.Count)</summary>
-                <ul>@foreach (var a in r.Anomalies) { <li class="anomalie">⚠ @a</li> }</ul>
-            </details>
+            @* Recette du 19/11 (Julien) : anomalies affichées d'office, sans titre, en plus gros ; avertissements des éléments
+               (Dennis : papier hors norme du devis, 2407) avec elles *@
+            <ul class="anomalies-devis">
+                @foreach (var a in r.Anomalies) { <li>⚠ @a</li> }
+                @foreach (var a in s.AvertissementsElements) { <li>⚠ @a</li> }
+            </ul>
         }
         @if (fenetreRubriques is not null)
         {

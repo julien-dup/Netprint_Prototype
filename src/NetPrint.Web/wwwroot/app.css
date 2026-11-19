@@ -1082,6 +1082,8 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .details-controle summary { cursor: pointer; color: var(--texte-2); }
 .details-controle ul { margin: 6px 0; padding-left: 20px; font-size: 12.5px; }
 .details-controle li.anomalie { color: var(--danger); }
+.anomalies-devis { list-style: none; margin: .75rem 0; padding: .6rem .9rem; border: 1px solid var(--danger); border-radius: 6px; background: var(--surface); flex-shrink: 0; }
+.anomalies-devis li { color: var(--danger); font-size: 1.05rem; font-weight: 600; line-height: 1.5; }
 
 /* ===== Saisie du devis en simulation (lot S3a) : bandeau de prix fixe, onglets Éléments et Fabrication ===== */
 .badge-simulation { background: var(--orange-clair); color: var(--orange); border: 1px solid var(--orange); border-radius: var(--rayon); padding: 1px 8px; font-size: 12px; font-weight: 600; }
@@ -1167,6 +1169,12 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 /* Lot S3c-3 : barre de l'élément, texte libre, frais annexes */
 .barre-fabrication { flex-wrap: wrap; }
 .barre-fabrication label.modifie input, .barre-fabrication button.modifie { background: var(--modifie, #fff3c4); }
+/* Recette du 19/11 (Dennis) : zones du façonnage (cahiers à assembler, emballage par) ; papier hors norme du devis (2407) ;
+   grille de fabrication à la hauteur de l'écran, pour garder la barre de défilement horizontale visible */
+.zones-faconnage { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.zones-faconnage .champ-saisie input { width: 10ch; }
+.alerte-norme { margin: 4px 0; color: var(--danger); font-weight: 600; }
+.saisie-devis-page .zone-defilement:has(> .tableau-fabrication) { max-height: max(260px, calc(100vh - 560px)); }
 .saisie-texte-libre input.texte-ligne { width: 76ch; max-width: 100%; font-family: ui-monospace, Consolas, monospace; }
 .saisie-texte-libre td.actions-ligne { white-space: nowrap; }
 .saisie-frais-annexes input.article { width: 20ch; text-transform: uppercase; }
@@ -1197,6 +1205,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-offre h3 { margin: 0; }
 .page-offre .carte { max-width: 900px; }
 .page-offre input[type=number] { width: 90px; }
+.page-offre .reprise-modeles { margin-top: 1rem; }
 /* Le champ fichier couvre toute la carte : le document peut être lâché n'importe où dessus (comme les documents d'un devis) */
 .page-offre .zone-depot {
   position: relative; display: flex; align-items: center; justify-content: center; min-height: 120px; text-align: center;

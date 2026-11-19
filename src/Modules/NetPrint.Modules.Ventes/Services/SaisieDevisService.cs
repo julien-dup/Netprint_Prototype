@@ -818,7 +818,7 @@ internal sealed class SessionSaisieDevis
 
     public IReadOnlyList<string> ErreursEntete => EnteteDevis.Controler(EtatEntete.De(Devis), Devis.Quantite, Devis.typeProduit,
         TypeCoutCible == "T", referentiel.Entete, Charge.Adresses, Etude, Devis.Elements.Count, Devis.Categorie?.produit ?? "", ForcerElements,
-        RepresentantImpose);
+        RepresentantImpose, Devis.Elements.Any(x => x.Id == 32 && RubriquesDevis.Choisies(x).Any()));
 
     // Commission du pied (DETCO) : recalculée comme FPIED quand le représentant ou son taux change (ICOEF du représentant)
     public bool CommissionRecalculee
@@ -1481,6 +1481,22 @@ internal sealed class SessionSaisieDevis
         : erreursImpression.TryGetValue(e, out var m) ? m
         : e.SansImpression ? null
         : ImpressionDevis.ControlerFormats(e, e.machineImpression);
+
+    // Recette du 19/11 (Dennis) : contrôle 2407 de SPCTR4 (DEV100 l. 13605-13620) : papier dont la sous-sorte (AE0004.TNORM)
+    // n'est pas à la norme du devis (DENORM), sauf sous-sorte « ignorer la norme » (TIGNOR = O). Dans DEV100, c'est un
+    // avertissement : affiché une fois, la validation suivante passe. Ici : signalé, sans bloquer l'enregistrement.
+    public IReadOnlyList<string> AvertissementsElements => [.. Devis.Elements.Where(x => x.Id < 31)
+        .Select(x => AvertissementNorme(x) is { } m ? $"élément {x.Id} : {m}" : null).OfType<string>()];
+
+    public string? AvertissementNorme(ElementDevis e) => ControleNormePapier(Devis.norme?.code, e.SansPapier ? null : e.support?.sousSorte);
+
+    internal static string? ControleNormePapier(string? normeDevis, SousSorte? sousSorte)
+    {
+        var norme = (normeDevis ?? "").Trim().ToUpperInvariant();
+        if (norme == "" || sousSorte is null || sousSorte.IgnorerNorme) return null;
+        return (sousSorte.CodeNorme ?? "").Trim().ToUpperInvariant() == norme ? null
+            : $"le papier utilisé n'est pas à la norme du devis ({norme}) (2407)";
+    }
 
     public IReadOnlyList<string> ErreursElements =>
         [.. Devis.Elements.Where(x => x.Id < 31).Select(x => ErreurImpression(x) is { } m ? $"élément {x.Id} : {m}" : null).OfType<string>(),

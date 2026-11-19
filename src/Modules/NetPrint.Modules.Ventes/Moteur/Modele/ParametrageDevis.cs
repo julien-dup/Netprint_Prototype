@@ -107,6 +107,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public bool AfficheCaroll { get; set; }          // ONCARO
         public bool AfficheLiassesCarnet { get; set; }   // ONNLC
         public String libelleLiasses { get; set; }       // TPLBNL
+        public bool AfficheCahiersAssembler { get; set; } = true;   // ONNCAS (*IN88 si 'N') : zone DENRCA du façonnage
+        public String libelleCahiersAssembler { get; set; } = "";  // TPLBCA
         public bool SansControleElements { get; set; }   // TPPROD (7e car. de TPOPT1) = '7'
         public bool FondPerduDansBord { get; set; }      // TPELMT = 'O' : fond perdu pris dans le bord de feuille (lot S3c-7)
 
