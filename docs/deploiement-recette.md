@@ -158,8 +158,8 @@ Ce qu'il fait :
 
 1. sur une machine GitHub : `dotnet publish`. Les tests ne sont pas relancés pour `main`, qui les a passés à la fusion
    (`build.yml`) ; pour une autre branche, ils tournent d'abord, et si un test échoue rien n'est déployé ;
-2. sur la VM : pose `app_offline.htm` (IIS arrête l'application et affiche « NetPrint est en cours de mise à jour »),
-   copie la nouvelle version, retire `app_offline.htm` ; l'application repart à la première requête ;
+2. sur la VM : arrête le pool IIS `NetPrintPortail` (l'application s'arrête et libère ses DLL ; GestionOutils, dans son
+   propre pool, continue), copie la nouvelle version, redémarre le pool ;
 3. vérifie que la page de connexion répond.
 
 **Ce qui n'est jamais touché** sur la VM : `appsettings.Production.json` (chaîne DB2, dossiers), `Logos`, `App_Data`
@@ -168,7 +168,8 @@ production se reporte toujours à la main.
 
 **Avant de cliquer** :
 
-- prévenir les testeurs : la coupure dure environ 30 secondes, et un écran ouvert perd ce qui n'est pas enregistré ;
+- prévenir les testeurs : la coupure dure environ 30 secondes (IIS répond « Service indisponible »), et un écran ouvert
+  perd ce qui n'est pas enregistré ;
 - appliquer d'abord les **scripts SQL** de `db/db2/` dont la nouvelle version a besoin : le workflow ne les passe pas.
 
 La version en place est notée dans `version-deployee.txt`, à la racine du dossier du site (branche, commit, date, auteur,
@@ -180,12 +181,21 @@ réserver aux cas voulus.
 1. **Chemin du site** : sur GitHub, *Settings → Secrets and variables → Actions → onglet **Variables** → New repository
    variable* : nom `DOSSIER_SITE_NETPRINT`, valeur = chemin physique du site NetPrint (*Gestionnaire IIS → Sites →
    le site → Paramètres de base*). Le workflow refuse de copier si ce dossier ne contient pas `NetPrint.Web.dll`.
-2. **Droit du runner** sur ce dossier (PowerShell administrateur sur la VM ; le chemin est lu dans IIS) :
+   Pour retrouver ce chemin (PowerShell sur la VM) :
    ```
-   Import-Module WebAdministration ; $site = [Environment]::ExpandEnvironmentVariables((Get-Website -Name "GestionOutils").PhysicalPath) ; $site
-   icacls $site /grant "*S-1-5-20:(OI)(CI)M"
+   Import-Module WebAdministration ; [Environment]::ExpandEnvironmentVariables((Get-Website -Name "GestionOutils").PhysicalPath)
    ```
    Sur AXI-SAAS (19/11/2026) : `C:\inetpub\NetPrint\NetPrintPortail\app`.
+2. **Pool IIS** : `NetPrintPortail` par défaut. S'il change, créer la variable `POOL_SITE_NETPRINT` avec son nom.
+3. **Compte du runner** : pour arrêter et redémarrer un pool IIS, le service du runner doit tourner sous **LocalSystem**
+   (Service réseau n'en a pas le droit, et ne pouvait pas non plus retirer le fichier `app_offline.htm` de la première
+   version du workflow). PowerShell administrateur sur la VM :
+   ```
+   sc.exe config "actions.runner.axilog-net-Netprint_Prototype.AXI-SAAS" obj= LocalSystem
+   Restart-Service "actions.runner.axilog-net-Netprint_Prototype.AXI-SAAS"
+   ```
+   LocalSystem a tous les droits sur la VM : tout workflow du dépôt qui vise le runner « recette » s'exécute avec ces
+   droits. Acceptable pour une VM de recette et un dépôt privé ; ne jamais donner l'écriture sur le dépôt à l'extérieur.
 
 ### Si le déploiement échoue
 
@@ -193,6 +203,7 @@ réserver aux cas voulus.
 | --- | --- |
 | « Variable DOSSIER_SITE_NETPRINT absente » | réglage 1 pas fait |
 | « ne contient pas NetPrint.Web.dll » | mauvais chemin dans la variable |
-| Échec de robocopy, « Accès refusé » | réglage 2 pas fait, ou DLL encore verrouillée : relancer le workflow |
+| « Le pool … ne s'est pas arrêté » ou erreur sur `Stop-WebAppPool` | runner pas sous LocalSystem (réglage 3), ou mauvais nom de pool (réglage 2) |
+| Échec de robocopy, « Accès refusé » | DLL encore verrouillée : relancer le workflow |
 | « L'application ne répond pas » ou HTTP 500 | voir l'Observateur d'événements (Application) et `C:\SAAS\Journal` ; souvent une clé manquante dans `appsettings.Production.json` ou un script SQL non passé |
-| La recette reste sur « en cours de mise à jour » | le workflow a réessayé une minute sans pouvoir retirer `app_offline.htm` : le supprimer à la main dans le dossier du site (PowerShell administrateur, `Remove-Item`) |
+| La recette répond « Service indisponible » (503) après un échec | pool resté arrêté : *Gestionnaire IIS → Pools d'applications → NetPrintPortail → Démarrer* |
