@@ -118,11 +118,20 @@ Le runner est un service Windows qui interroge GitHub (connexion **sortante** HT
    # coller ici les commandes « Download » de la page GitHub (Invoke-WebRequest… puis Expand-Archive…)
    .\config.cmd --url https://github.com/axilog-net/Netprint_Prototype --token <JETON> --labels recette --name AXI-SAAS --runasservice
    ```
-   Laisser les autres réponses par défaut (groupe, dossier de travail). Le service s'appelle
-   `actions.runner.axilog-net-Netprint_Prototype.AXI-SAAS` et tourne sous `NT AUTHORITY\NETWORK SERVICE`.
-3. Donner à ce compte le droit d'écrire dans le dossier du site :
+   Laisser les autres réponses par défaut (groupe, dossier de travail, compte du service). Le service s'appelle
+   `actions.runner.axilog-net-Netprint_Prototype.AXI-SAAS` et tourne sous le compte Service réseau.
+
+   **Windows en français** : le service est enregistré sous « AUTORITE NT\SERVICE RÉSEAU » et ne démarre pas
+   (« Cannot start the service », erreur 1068). Le réenregistrer sous le nom anglais du même compte, puis le démarrer
+   (le `cmd /c` est nécessaire : PowerShell ne transmet pas le `""` vide) :
    ```
-   icacls C:\SAAS\Documentation /grant "NT AUTHORITY\NETWORK SERVICE:(OI)(CI)M"
+   cmd /c 'sc.exe config "actions.runner.axilog-net-Netprint_Prototype.AXI-SAAS" obj= "NT AUTHORITY\NetworkService" password= ""'
+   Start-Service "actions.runner.axilog-net-Netprint_Prototype.AXI-SAAS"
+   ```
+3. Donner à ce compte le droit d'écrire dans le dossier du site. Le compte est désigné par son identifiant `*S-1-5-20`,
+   valable dans toutes les langues (`icacls` ne reconnaît pas « NT AUTHORITY\NETWORK SERVICE » sur un Windows français) :
+   ```
+   icacls C:\SAAS\Documentation /grant "*S-1-5-20:(OI)(CI)M"
    ```
 4. Sur GitHub, *Settings → Actions → Runners* : le runner **AXI-SAAS** apparaît **Idle** (vert).
 5. Premier essai : *Actions → Documentation → **Run workflow*** sur `main`. Les deux étapes (`site`, puis `recette`) doivent
@@ -147,7 +156,8 @@ connecter à la VM : *Actions → **Déploiement recette** → **Run workflow***
 
 Ce qu'il fait :
 
-1. sur une machine GitHub : les tests, puis `dotnet publish` (si un test échoue, rien n'est déployé) ;
+1. sur une machine GitHub : `dotnet publish`. Les tests ne sont pas relancés pour `main`, qui les a passés à la fusion
+   (`build.yml`) ; pour une autre branche, ils tournent d'abord, et si un test échoue rien n'est déployé ;
 2. sur la VM : pose `app_offline.htm` (IIS arrête l'application et affiche « NetPrint est en cours de mise à jour »),
    copie la nouvelle version, retire `app_offline.htm` ; l'application repart à la première requête ;
 3. vérifie que la page de connexion répond.
@@ -170,10 +180,12 @@ réserver aux cas voulus.
 1. **Chemin du site** : sur GitHub, *Settings → Secrets and variables → Actions → onglet **Variables** → New repository
    variable* : nom `DOSSIER_SITE_NETPRINT`, valeur = chemin physique du site NetPrint (*Gestionnaire IIS → Sites →
    le site → Paramètres de base*). Le workflow refuse de copier si ce dossier ne contient pas `NetPrint.Web.dll`.
-2. **Droit du runner** sur ce dossier (PowerShell administrateur sur la VM) :
+2. **Droit du runner** sur ce dossier (PowerShell administrateur sur la VM ; le chemin est lu dans IIS) :
    ```
-   icacls "<chemin du site>" /grant "NT AUTHORITY\NETWORK SERVICE:(OI)(CI)M"
+   Import-Module WebAdministration ; $site = [Environment]::ExpandEnvironmentVariables((Get-Website -Name "GestionOutils").PhysicalPath) ; $site
+   icacls $site /grant "*S-1-5-20:(OI)(CI)M"
    ```
+   Sur AXI-SAAS (19/11/2026) : `C:\inetpub\NetPrint\NetPrintPortail\app`.
 
 ### Si le déploiement échoue
 
@@ -183,4 +195,4 @@ réserver aux cas voulus.
 | « ne contient pas NetPrint.Web.dll » | mauvais chemin dans la variable |
 | Échec de robocopy, « Accès refusé » | réglage 2 pas fait, ou DLL encore verrouillée : relancer le workflow |
 | « L'application ne répond pas » ou HTTP 500 | voir l'Observateur d'événements (Application) et `C:\SAAS\Journal` ; souvent une clé manquante dans `appsettings.Production.json` ou un script SQL non passé |
-| La recette reste sur « en cours de mise à jour » | supprimer à la main `app_offline.htm` dans le dossier du site |
+| La recette reste sur « en cours de mise à jour » | le workflow a réessayé une minute sans pouvoir retirer `app_offline.htm` : le supprimer à la main dans le dossier du site (PowerShell administrateur, `Remove-Item`) |

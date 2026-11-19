@@ -1,6 +1,6 @@
 # Déploiement de NetPrint.Web sur la VM de recette AXI-SAAS, sur demande :
 #   GitHub → Actions → « Déploiement recette » → Run workflow (branche main, sauf essai volontaire d'une autre branche).
-# 1. « publication » (machine GitHub) : tests, puis dotnet publish ; le résultat est un artefact « netprint-web ».
+# 1. « publication » (machine GitHub) : dotnet publish (tests seulement pour une autre branche que main) ; le résultat est un artefact « netprint-web ».
 # 2. « recette » (runner installé sur la VM, étiquette « recette ») : arrêt propre de l'application (app_offline.htm),
 #    copie de la nouvelle version, redémarrage.
 # Laissés intacts sur la VM (absents du dépôt) : appsettings.Production.json, Logos, App_Data, logs.
@@ -32,7 +32,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Tests
+      # main a déjà passé les tests de build.yml à la fusion : on ne les relance que pour une autre branche
+      - name: Tests (branche autre que main)
+        if: github.ref_name != 'main'
         run: dotnet test NetPrint_Prototype.slnx --configuration Release
 
       - name: Publication
@@ -93,9 +95,17 @@ jobs:
             if ($LASTEXITCODE -ge 8) { throw "Échec de la copie (robocopy, code $LASTEXITCODE) : l'ancienne version peut être incomplète, voir le journal." }
           }
           finally {
-            # 3. Redémarrage : l'application repart à la première requête (y compris après un échec de copie,
-            #    pour ne pas laisser la recette sur la page de maintenance)
-            Remove-Item $horsLigne -ErrorAction SilentlyContinue
+            # 3. Redémarrage : retrait de app_offline.htm, y compris après un échec de copie, pour ne pas laisser la recette
+            #    sur la page de maintenance. Juste après la copie, IIS garde parfois le fichier ouvert (« Accès refusé ») :
+            #    on réessaie pendant une minute.
+            $retire = $false
+            for ($essai = 1; $essai -le 30 -and -not $retire; $essai++) {
+              try { Remove-Item $horsLigne -Force -ErrorAction Stop; $retire = $true }
+              catch { if (Test-Path $horsLigne) { Start-Sleep -Seconds 2 } else { $retire = $true } }
+            }
+            if (-not $retire) {
+              throw "app_offline.htm n'a pas pu être retiré : la recette reste sur la page de maintenance. Le supprimer à la main (PowerShell administrateur) : Remove-Item '$horsLigne'"
+            }
           }
           exit 0   # robocopy rend 1 à 7 quand il a copié : sans cela, GitHub prendrait l'étape pour un échec
 
