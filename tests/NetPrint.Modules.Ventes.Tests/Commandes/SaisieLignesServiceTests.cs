@@ -183,6 +183,22 @@ public class SaisieLignesServiceTests
     }
 
     [Fact]
+    public void Ligne_d_un_pre_BL_non_bascule_garde_sa_quantite()
+    {
+        var ancienne = Ligne().Avec(x => x.NumeroLigne = 2);
+        var v = Verifs() with { PreBlNonBascule = 165268 };
+        Assert.Contains(SaisieLignesService.Controler(Contexte(), ancienne.Avec(x => x.Quantite = 3000), Article(), v, ancienne, Aujourdhui).Erreurs,
+            e => e.Zone == "Quantite" && e.Message == "La ligne fait partie du pré-BL n° 165268, pas encore basculé en BL.");
+        // Date et adresse restent modifiables (NEG300NAV ne contrôlait que la quantité)
+        Assert.Empty(SaisieLignesService.Controler(Contexte(), ancienne.Avec(x => x.DateLivraison = Aujourdhui.AddDays(9)), Article(), v, ancienne, Aujourdhui).Erreurs);
+    }
+
+    [Fact]
+    public void Ligne_d_un_pre_BL_non_bascule_non_supprimable() =>
+        Assert.Equal("La ligne fait partie du pré-BL n° 165268, pas encore basculé en BL.",
+            SaisieLignesService.RefusSuppression(Ligne().Avec(x => x.NumeroLigne = 2), Verifs() with { PreBlNonBascule = 165268 }));
+
+    [Fact]
     public void Passage_a_la_demande_vers_normal_interdit_avec_des_appels()
     {
         var ancienne = Ligne().Avec(x => { x.NumeroLigne = 2; x.Statut = StatutsLigne.ALaDemande; });

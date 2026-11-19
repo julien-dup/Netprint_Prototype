@@ -30,7 +30,7 @@ internal sealed record VerificationsLigne(
     string? TypeCodeVente, long? TnumUnite, bool UniteExiste, (decimal Entree, decimal Reserve)? Stock,
     bool DateAuCalendrier, string TypeJour, int JourSemaine, string? JoursAutorises, bool AdresseExiste,
     bool ClientFactureExiste, bool ClientEdi, int? OprNonLivre, bool AppelsExistent,
-    bool ReferenceFournisseurManquante, bool NormeExiste = true, EncoursLigne? Encours = null);
+    bool ReferenceFournisseurManquante, bool NormeExiste = true, EncoursLigne? Encours = null, int? PreBlNonBascule = null);
 
 // En-cours du client (AA0003 CGSFAC, CDECMA, CSFAFC ; PRT055F RECCP, RECCO), comme DOS901 le lit
 internal sealed record EncoursLigne(string Controle, decimal DecouvertMaison, decimal DecouvertSfac, decimal Comptable, decimal Commercial);
@@ -184,10 +184,18 @@ internal sealed partial class LignesCommandeDb2
         var norme = l.Norme == "" || await Existe($"SELECT 1 FROM {b}.NOR010F WHERE RSOC = ? AND NOENS = ? AND NOCOD = ?",
             societe, c.Enseigne, l.Norme);
 
-        int? opr = null;
+        int? opr = null, preBl = null;
         var appels = false;
         if (l.NumeroLigne > 0)
         {
+            // Pré-BL (EXP510) dont l'en-tête EXP509 n'est pas basculé en BL (HENBL <> 'O') : NEG520 option S, NEG300NAV contrôle 21
+            await using (var rd = await Lire(cnx, $"""
+                SELECT p.HNOBL FROM {b}.EXP510 p
+                WHERE p.RSOC = ? AND p.HNODOS = ? AND p.HCLEF = ? AND p.HNUMLC = ?
+                  AND EXISTS (SELECT 1 FROM {b}.EXP509 e WHERE e.RSOC = p.RSOC AND e.HNOBL = p.HNOBL AND e.HENBL <> 'O')
+                FETCH FIRST 1 ROW ONLY
+                """, ct, societe, cle.Numero, cle.Cle, l.NumeroLigne))
+                if (await rd.ReadAsync(ct)) preBl = rd.Entier(0);
             await using (var rd = await Lire(cnx, $"""
                 SELECT ODNUM FROM {b}.OPR015 WHERE RSOC = ? AND ODNCDE = ? AND ODNCLE = ? AND ODDLIG = ? AND ODLIVR <> 'O'
                 FETCH FIRST 1 ROW ONLY
@@ -224,7 +232,7 @@ internal sealed partial class LignesCommandeDb2
         }
 
         return new VerificationsLigne(typeCode, tnum, tnum is not null, stock, auCalendrier, typeJour, jourSemaine, joursAutorises,
-            adresse, facture, edi, opr, appels, referenceManquante, norme, encours);
+            adresse, facture, edi, opr, appels, referenceManquante, norme, encours, preBl);
     }
 
     // GETTYPSTOC (AXISRV R26-R27) : type de stock d'un article géré en stock, sinon null

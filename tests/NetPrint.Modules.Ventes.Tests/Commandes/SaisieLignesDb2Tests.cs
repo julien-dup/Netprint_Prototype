@@ -237,6 +237,27 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         Assert.True((await Lignes.VerifierAsync(BaseDeTest.Societe, cle, c, new LigneSaisie(), null, default)).NormeExiste);
     }
 
+    // Lecture seule : une ligne présente dans un pré-BL non basculé (EXP510 / EXP509.HENBL <> 'O') est repérée par les vérifications
+    [FactDb2]
+    public async Task Ligne_d_un_pre_BL_non_bascule_reperee()
+    {
+        await using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
+        await cnx.OpenAsync();
+        var v = await ValeursAsync(cnx, """
+            SELECT p.HNOBL, p.HNODOS, p.HCLEF, p.HNUMLC FROM NP11F.EXP510 p
+            JOIN NP11F.EXP509 e ON e.RSOC = p.RSOC AND e.HNOBL = p.HNOBL AND e.HENBL <> 'O'
+            JOIN NP11F.AB001 a ON a.RSOC = p.RSOC AND a.RDOSS = p.HNODOS AND a.CCDCLE = p.HCLEF AND a.CCTYPC IN ('3', '4')
+            WHERE p.RSOC = ? AND p.HNUMLC > 0 FETCH FIRST 1 ROW ONLY
+            """, BaseDeTest.Societe);
+        Assert.NotEmpty(v);
+        var cle = new CleCommande(Convert.ToInt32(v[1]), Convert.ToString(v[2])!.Trim());
+        var c = (await Lignes.ContexteAsync(BaseDeTest.Societe, cle, null, default))!;
+        var ligne = new LigneSaisie { NumeroLigne = Convert.ToInt32(v[3]) };
+        var verifs = await Lignes.VerifierAsync(BaseDeTest.Societe, cle, c, ligne, null, default);
+        Assert.NotNull(verifs.PreBlNonBascule);
+        Assert.Null((await Lignes.VerifierAsync(BaseDeTest.Societe, cle, c, new LigneSaisie(), null, default)).PreBlNonBascule);
+    }
+
     // Lecture seule : une commande livrée et facturée du client d'essai serait refusée à la suppression
     [FactDb2]
     public async Task Commande_livree_non_supprimable()

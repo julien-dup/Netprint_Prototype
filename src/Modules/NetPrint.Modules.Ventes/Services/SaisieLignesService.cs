@@ -302,6 +302,10 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
                 nameof(l.NumeroAdresse), MessagesLigne.LigneDansOpr(opr));
         }
 
+        // Ligne d'un pré-BL non basculé en BL : la quantité ne change plus (NEG300NAV contrôle 21)
+        if (v.PreBlNonBascule is { } preBl && ancienne is not null)
+            E(l.Quantite != ancienne.Quantite, nameof(l.Quantite), MessagesLigne.LigneDansPreBl(preBl));
+
         // Adresse
         var adresseLibreVide = l.AdresseRaisonSociale == "" || l.AdresseRue1 == "" && l.AdresseVille == "";
         E(l.Statut == StatutsLigne.Normal && !l.AdresseSiege && l.NumeroAdresse is not > 0 && adresseLibreVide,
@@ -387,12 +391,14 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
     }
 
-    // Option S de NEG520 (SPCTL) : ligne « à la demande » avec appels, soldée, livrée ou facturée, dans un OPR non livré
+    // Option S de NEG520 (SPCTL) : ligne « à la demande » avec appels, soldée, livrée ou facturée, dans un OPR non livré ou dans
+    // un pré-BL non basculé
     internal static string? RefusSuppression(LigneSaisie l, VerificationsLigne v) =>
         l.Statut == StatutsLigne.ALaDemande && v.AppelsExistent ? "Suppression impossible : il existe des appels de livraison."
         : l.Soldee ? "Suppression impossible : la ligne est soldée."
         : l.QuantiteLivree != 0 || l.QuantiteFacturee != 0 ? "Suppression impossible : la ligne est livrée ou facturée."
         : v.OprNonLivre is { } opr ? MessagesLigne.LigneDansOpr(opr)
+        : v.PreBlNonBascule is { } preBl ? MessagesLigne.LigneDansPreBl(preBl)
         : null;
 
     public async Task SolderAsync(CleCommande commande, int numeroLigne, CancellationToken ct = default)
@@ -592,6 +598,8 @@ internal static class MessagesLigne
     public const string AppelEdi = "Cet appel a été créé par l'EDI : il se modifie ou se supprime dans le tableau de bord EDI.";
     public const string PasUnAppel = "Cette ligne n'est pas un appel de livraison.";
     public static string LigneDansOpr(int opr) => $"La ligne fait partie de l'OPR n° {opr}.";                          // OPR0013
+    // NEG520 affichait le n° du pré-BL dans le message de l'OPR (OPR0013)
+    public static string LigneDansPreBl(int preBl) => $"La ligne fait partie du pré-BL n° {preBl}, pas encore basculé en BL.";
     public const string DevisInexistant = "Ce N° de Devis n'existe pas.";                                                    // DEV0024
     public const string AdresseDevisAChoisir = "Choisissez l'adresse de livraison du devis.";
     public const string CritereArticleManquant = "Saisissez au moins un critère : client, article, désignation, référence imprimée ou format.";
