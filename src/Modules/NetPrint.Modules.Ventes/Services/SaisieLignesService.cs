@@ -323,6 +323,14 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 
         E(l.CompteClientFacture is > 0 && !v.ClientFactureExiste, nameof(l.CompteClientFacture), MessagesLigne.ClientInexistant);
         E(!v.NormeExiste, nameof(l.Norme), MessagesLigne.NormeInexistante);
+
+        // En-cours du client (DOS901 'C' à la validation F9 de NEG520, forçable par la touche Origine) : quand la ligne augmente
+        // le montant de la commande. ÉCART : contrôlé à chaque ligne enregistrée (le 5250 contrôlait la liste entière à F9) et
+        // seulement si la ligne fait monter la commande ; un appel de livraison ne change pas le total du contrat, il n'est
+        // pas contrôlé
+        if (!l.EstAppel && v.Encours is { } en && l.Montant - (ancienne?.Montant ?? 0) is > 0 and var hausse
+            && SaisieCommandesService.Depassement(en.Controle, en.DecouvertMaison, en.DecouvertSfac, en.Comptable, en.Commercial, hausse) is { } depassement)
+            W(true, A.Encours, MessagesLigne.Encours(depassement));
         return (erreurs, avertissements);
     }
 
@@ -577,6 +585,8 @@ internal static class MessagesLigne
     public const string MaxiMultiple = "Le maxi livrable doit être un multiple du conditionnement.";                          // NEG0041
     public const string ClientInexistant = "Ce compte client n'existe pas.";                                                  // CPT0001
     public const string NormeInexistante = "Ce code norme n'existe pas.";                                                     // NOR0001
+    public static string Encours(decimal depassement) =>
+        $"Attention : cette ligne fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé).";      // DOS901
     public const string AppelSurLigneNormale = "Appel de livraison impossible sur une ligne de type normal.";                // NEG0026
     public const string DepassementOrigine = "Quantité saisie supérieure au reste à appeler de la ligne d'origine";            // NEG0029
     public const string AppelEdi = "Cet appel a été créé par l'EDI : il se modifie ou se supprime dans le tableau de bord EDI.";

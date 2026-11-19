@@ -110,11 +110,15 @@ internal sealed class SaisieCommandesService(
 
     // DOS901 option C : en-cours comptable + commercial − découvert maison (k€) − découvert SFAC (k€, si CGSFAC = 'O').
     // Client non contrôlé si CGSFAC = 'N' sans découvert. Renvoie le dépassement, ou null.
-    internal static decimal? Encours(ClientSaisie c)
+    internal static decimal? Encours(ClientSaisie c) =>
+        Depassement(c.ControleEncours, c.DecouvertMaison, c.DecouvertSfac, c.EncoursComptable, c.EncoursCommercial, 0);
+
+    // Calcul de DOS901 : variation = nouveau montant de la commande − ancien (PVALP − PVALM, 0 à la création de l'en-tête)
+    internal static decimal? Depassement(string controle, decimal decouvertMaison, decimal decouvertSfac, decimal comptable,
+        decimal commercial, decimal variation)
     {
-        if (c.ControleEncours == "N" && c.DecouvertMaison == 0 && c.DecouvertSfac == 0) return null;
-        var depassement = c.EncoursComptable + c.EncoursCommercial - c.DecouvertMaison * 1000
-            - (c.ControleEncours == "O" ? c.DecouvertSfac * 1000 : 0);
+        if (controle == "N" && decouvertMaison == 0 && decouvertSfac == 0) return null;
+        var depassement = comptable + commercial + variation - decouvertMaison * 1000 - (controle == "O" ? decouvertSfac * 1000 : 0);
         return depassement > 0 ? depassement : null;
     }
 

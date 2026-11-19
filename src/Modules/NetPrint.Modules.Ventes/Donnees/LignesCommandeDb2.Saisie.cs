@@ -30,7 +30,10 @@ internal sealed record VerificationsLigne(
     string? TypeCodeVente, long? TnumUnite, bool UniteExiste, (decimal Entree, decimal Reserve)? Stock,
     bool DateAuCalendrier, string TypeJour, int JourSemaine, string? JoursAutorises, bool AdresseExiste,
     bool ClientFactureExiste, bool ClientEdi, int? OprNonLivre, bool AppelsExistent,
-    bool ReferenceFournisseurManquante, bool NormeExiste = true);
+    bool ReferenceFournisseurManquante, bool NormeExiste = true, EncoursLigne? Encours = null);
+
+// En-cours du client (AA0003 CGSFAC, CDECMA, CSFAFC ; PRT055F RECCP, RECCO), comme DOS901 le lit
+internal sealed record EncoursLigne(string Controle, decimal DecouvertMaison, decimal DecouvertSfac, decimal Comptable, decimal Commercial);
 
 internal sealed partial class LignesCommandeDb2
 {
@@ -208,8 +211,20 @@ internal sealed partial class LignesCommandeDb2
                     """, societe, l.Article, l.Indice, fournisseur);
         }
 
+        // En-cours du client (DOS901 'C', F9 de NEG520) : seulement pour une ligne de vente, qui entre dans le total de la commande
+        EncoursLigne? encours = null;
+        if (typeCode == "V")
+        {
+            await using var rd = await Lire(cnx, $"""
+                SELECT c.CGSFAC, c.CDECMA, c.CSFAFC, p.RECCP, p.RECCO FROM {b}.AA0003 c
+                LEFT OUTER JOIN {b}.PRT055F p ON p.RSOC = c.RSOC AND p.RGEN = c.RGEN AND p.RCLI = c.RCLI
+                WHERE c.RSOC = ? AND c.RGEN = ? AND c.RCLI = ?
+                """, ct, societe, c.CompteGeneral, c.CompteClient);
+            if (await rd.ReadAsync(ct)) encours = new(rd.Texte(0), rd.Nombre(1), rd.Nombre(2), rd.Nombre(3), rd.Nombre(4));
+        }
+
         return new VerificationsLigne(typeCode, tnum, tnum is not null, stock, auCalendrier, typeJour, jourSemaine, joursAutorises,
-            adresse, facture, edi, opr, appels, referenceManquante, norme);
+            adresse, facture, edi, opr, appels, referenceManquante, norme, encours);
     }
 
     // GETTYPSTOC (AXISRV R26-R27) : type de stock d'un article géré en stock, sinon null

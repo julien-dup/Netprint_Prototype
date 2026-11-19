@@ -204,4 +204,5 @@ public static class AvertissementsLigne
     public const string JourNonAutorise = "jour-client";               // BL00049
     public const string MaxiNonMultiple = "maxi-conditionnement";      // NEG0041
     public const string DepassementOrigine = "depassement-origine";    // NEG0029 (appel de livraison)
+    public const string Encours = "encours";                           // DOS901 'C' (F9 de NEG520)
 }
