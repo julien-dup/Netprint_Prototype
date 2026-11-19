@@ -1,0 +1,25 @@
+# Guide utilisateur
+
+Ce guide explique **à quoi sert chaque module de NetPrint SaaS et comment s'en servir**. Il s'adresse aux utilisateurs
+de l'application (commerciaux, ADV, fabrication, expédition, comptabilité) et à ceux qui les accompagnent en recette.
+
+!!! warning "Application en cours de construction"
+    NetPrint SaaS est un prototype en recette. Les écrans décrits ici existent, mais certains boutons sont encore grisés
+    (« pas encore repris ») et des écarts avec le WinDev peuvent rester. Ce qui reste à faire est suivi dans
+    l'onglet **Suivi de prod**.
+
+## Par où commencer
+
+Lire d'abord la [Prise en main](prise-en-main.md) : connexion, accueil, recherche, listes, raccourcis. Ces gestes sont
+les mêmes dans tous les modules.
+
+## Les modules
+
+| Module | À quoi il sert | Remplace (WinDev / 5250) |
+| --- | --- | --- |
+| [Ventes](ventes.md) | devis, commandes clients, clients et prospects, articles, produits, proformas, disponibilité des articles | ConsultationDevis, saisie des devis, DOS500S / NEG510, ConsultationClients, GestionArticles, Produits, Proforma, navigateur logistique |
+| [Production](production.md) | dossiers de fabrication (OF et commandes simples), ouverture des OF demandés, chapitres du dossier, ARC | DOS500 / DOS510 et chapitres, HistoriqueDossiers |
+| [Logistique](logistique.md) | bons de livraison, livraisons à effectuer, ordres de préparation, pré-BL palettes | ConsultationBL, EXP010, LivraisonsAEffectuer, OPR, PreBL |
+| [Facturation](facturation.md) | factures et avoirs, facturation automatique, envoi par e-mail, comptabilisation | ConsultationFactures, FAC085 / FAC150, FAC400, EnvoideFactures, FAC210 |
+
+Les modules Achats, Qualité et Pilotage viendront ensuite.

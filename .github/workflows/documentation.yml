@@ -1,12 +1,21 @@
-# Site de documentation : construit à chaque fusion dans main (et à la demande).
-# Le site est dans l'onglet Actions, artefact « site-documentation », à copier sur le serveur web de recette.
+# Site de documentation : construit à chaque fusion dans main, chaque matin (journal des branches en cours) et à la demande.
+# 1. « site » (machine GitHub) : construit le site, artefact « site-documentation » dans l'onglet Actions.
+# 2. « recette » (runner installé sur la VM AXI-SAAS, étiquette « recette ») : copie le site dans C:\SAAS\Documentation,
+#    servi par IIS sous /documentation. Mode d'emploi : docs/deploiement-recette.md, § Documentation.
 # (GitHub Pages n'est pas disponible pour un dépôt privé avec le plan gratuit.)
 name: Documentation
 
 on:
   push:
     branches: [ main ]
+  schedule:
+    - cron: '17 5 * * 1-5'     # du lundi au vendredi, 6 h 17 (heure d'hiver de Paris)
   workflow_dispatch:
+
+# Une seule publication à la fois ; une nouvelle fusion remplace celle en attente
+concurrency:
+  group: documentation
+  cancel-in-progress: true
 
 jobs:
   site:
@@ -35,3 +44,21 @@ jobs:
           name: site-documentation
           path: site/
           retention-days: 30
+
+  recette:
+    needs: site
+    runs-on: [ self-hosted, recette ]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-documentation
+          path: site
+
+      # /MIR : le dossier devient la copie exacte du site (pages supprimées comprises).
+      # Robocopy rend 0 à 7 quand tout va bien, 8 et plus en cas d'échec.
+      - name: Publication dans C:\SAAS\Documentation
+        shell: powershell
+        run: |
+          robocopy site C:\SAAS\Documentation /MIR /NFL /NDL /NP
+          if ($LASTEXITCODE -ge 8) { exit 1 } else { exit 0 }
+
