@@ -15,8 +15,8 @@ namespace NetPrint.Modules.Ventes.Services;
 //     les contrôles de date pour toute la saisie) ;
 //   - une ligne est enregistrée seule, en transaction, n° de ligne pris en base ; réservations recalculées (STOCK03)
 //     pour l'article touché seulement ;
-//   - non repris pour l'instant : articles libres « 999… », articles avec nomenclature (lignes composants),
-//     contrôle de la norme (NOR010). L'import Excel est dans Services/Import (ImportCommandeService).
+//   - non repris : articles libres « 999… » (abandonnés). L'import Excel est dans Services/Import (ImportCommandeService) ;
+//   - nomenclatures (SaisieLignesService.Composants) : composants écrits dans la transaction de l'article composé.
 // =====================================================================
 internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur,
     IInitialisationProduction production, Microsoft.Extensions.Logging.ILogger<SaisieLignesService>? journalTechnique = null)
@@ -100,6 +100,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         l.DateAppel = null;
         l.Montant = 0;
         l.PrixSaisi = true;
+        l.LigneComposee = 0;   // ligne autonome ; un article composé dupliqué recrée ses composants
         l.ArticleEnregistre = l.IndiceEnregistre = l.Empreinte = "";
         l.AvertissementsAcceptes = [];
         return l;
@@ -245,7 +246,6 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
                 nameof(l.Article), MessagesLigne.TypeArticle);
             E(c.TypeCommande == TypesCommande.ProduitFini && a.TypeFacturation != c.TypeFacturation, nameof(l.Article), MessagesLigne.FacturationArticle);
             E(v.ReferenceFournisseurManquante, nameof(l.Article), MessagesLigne.ReferenceFournisseur);
-            E(a.Nomenclature && creation, nameof(l.Article), "Les articles avec nomenclature ne sont pas encore repris : saisissez-les dans le 5250.");
 
             // Stock disponible (forçable)
             if (v.Stock is { } s)
@@ -339,7 +339,11 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
     }
 
     // ------------------------------------------------------------------
-    public async Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, CancellationToken ct = default)
+    public Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, CancellationToken ct = default) =>
+        EnregistrerAsync(commande, ligne, true, ct);
+
+    // avecComposants : faux quand les lignes des composants sont fournies à part (copie d'une commande)
+    internal async Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, bool avecComposants, CancellationToken ct)
     {
         // Appel de livraison (nouveau, ou ligne enregistrée comme appel) : moteur des appels
         if (ligne.NumeroLigne == 0 && ligne.EstAppel) return await EnregistrerAsync(commande, ligne, CanalAppel.Saisie, ct);
@@ -367,8 +371,13 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             RecalculerMaxi(c, l);
         }
 
-        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct);
+        // Article composé créé (ou dupliqué) : une ligne par composant de sa nomenclature (NEG520, création et option 3)
+        var composants = l.NumeroLigne == 0 && avecComposants && a is { Nomenclature: true }
+            ? await ComposantsAsync(u, c, l, ct) : null;
+
+        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, ancienne, ct);
+        await RecalculerStocksComposantsAsync(u, c, composants, ct);
         return numero;
     }
 
@@ -386,9 +395,22 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         if (l.EstAppel) await RefusEdiAsync(u.Societe, commande, l.NumeroLigne, canal, ct);
         var v = await donnees.VerifierAsync(u.Societe, commande, c, l, null, ct);
         if (RefusSuppression(l, v) is { } refus) throw new RegleMetierException(refus);
-        await donnees.SupprimerAsync(u.Societe, u.Profil, commande, c, l.NumeroLigne, ct, origine: l.EstAppel ? l.LigneOrigine : 0);
+        // ÉCART : les lignes des composants partent avec l'article composé (NEG520 les laissait, sans prix ni lien utile)
+        var composants = new List<LigneSaisie>();
+        if (!l.EstComposant)
+            foreach (var n in await donnees.LignesComposantsAsync(u.Societe, commande, l.NumeroLigne, ct))
+                if (await donnees.LigneAsync(u.Societe, commande, n, ct) is { } k)
+                {
+                    if (RefusSuppression(k, await donnees.VerifierAsync(u.Societe, commande, c, k, null, ct)) is { } r)
+                        throw new RegleMetierException($"Composant de la ligne {n} ({k.Article}) : {r}");
+                    composants.Add(k);
+                }
+        await donnees.SupprimerAsync(u.Societe, u.Profil, commande, c, l.NumeroLigne, ct, origine: l.EstAppel ? l.LigneOrigine : 0,
+            composants: [.. composants.Select(k => (k.NumeroLigne, k.EstAppel ? k.LigneOrigine : 0))]);
         var a = await donnees.ArticleAsync(u.Societe, l.Article, l.Indice, ct);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
+        foreach (var k in composants)
+            await RecalculerStocksAsync(u, c, await donnees.ArticleAsync(u.Societe, k.Article, k.Indice, ct), k.Article, k.Indice, null, ct);
     }
 
     // Option S de NEG520 (SPCTL) : ligne « à la demande » avec appels, soldée, livrée ou facturée, dans un OPR non livré ou dans
@@ -591,6 +613,10 @@ internal static class MessagesLigne
     public const string MaxiMultiple = "Le maxi livrable doit être un multiple du conditionnement.";                          // NEG0041
     public const string ClientInexistant = "Ce compte client n'existe pas.";                                                  // CPT0001
     public const string NormeInexistante = "Ce code norme n'existe pas.";                                                     // NOR0001
+    public static string ComposantInexistant(string article, string indice) =>
+        $"Le composant {article}{(indice == "" ? "" : " " + indice)} de la nomenclature n'existe pas : corrigez la nomenclature de l'article.";
+    public static string StockComposant(string article, decimal disponible, int besoin) =>
+        $"Attention : stock insuffisant pour le composant {article} ({disponible:N0} disponibles pour {besoin:N0}).";           // CTL520 ind. 63
     public static string Encours(decimal depassement) =>
         $"Attention : cette ligne fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé).";      // DOS901
     public const string AppelSurLigneNormale = "Appel de livraison impossible sur une ligne de type normal.";                // NEG0026

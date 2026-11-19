@@ -67,7 +67,14 @@ internal sealed class CopieCommandeService(ISaisieCommandes commandes, SaisieLig
         var remarques = new List<string>();
         try
         {
-            foreach (var source in sources) await CopierLigneAsync(cle, source, d, ct);
+            // Article composé : ses composants sont les lignes copiées de la commande d'origine (prix et quantités qu'on leur a
+            // donnés), rattachées au nouveau n° du composé ; ses composants ne sont pas recréés d'après la nomenclature
+            var numeros = new Dictionary<int, int>();
+            foreach (var source in sources)
+            {
+                var composee = source.EstComposant && numeros.TryGetValue(source.LigneComposee, out var n) ? n : 0;
+                numeros[source.NumeroLigne] = await CopierLigneAsync(cle, source, composee, sources.Any(x => x.LigneComposee == source.NumeroLigne), d, ct);
+            }
         }
         catch (Exception ex)
         {
@@ -78,12 +85,16 @@ internal sealed class CopieCommandeService(ISaisieCommandes commandes, SaisieLig
         return new(cle, sources.Count, remarques);
     }
 
-    private async Task CopierLigneAsync(CleCommande cle, LigneSaisie source, DemandeCopie d, CancellationToken ct)
+    // composee : n° (dans la nouvelle commande) de l'article composé dont la ligne est un composant ; avecComposants : la ligne
+    // est un article composé dont les composants sont copiés à part
+    private async Task<int> CopierLigneAsync(CleCommande cle, LigneSaisie source, int composee, bool avecComposants, DemandeCopie d,
+        CancellationToken ct)
     {
         var n = source.NumeroLigne;
         var l = CopieLigne(source, d.DateLivraisonLignes!.Value,
             d.AvertissementsAcceptes.Where(a => a.StartsWith($"{n}:")).Select(a => a[(a.IndexOf(':') + 1)..]));
-        try { await lignes.EnregistrerAsync(cle, l, ct); }
+        l.LigneComposee = composee;
+        try { return await lignes.EnregistrerAsync(cle, l, !avecComposants, ct); }
         catch (SaisieInvalideException ex) when (ex.Forcable)
         {
             // Zone « n° de ligne:code » : l'avertissement n'est accepté que pour cette ligne

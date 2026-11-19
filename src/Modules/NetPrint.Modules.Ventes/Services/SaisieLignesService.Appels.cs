@@ -41,6 +41,7 @@ internal sealed partial class SaisieLignesService : IAppelsLivraison
         l.QuantiteLivree = l.QuantiteFacturee = l.QuantiteOrigine = 0;
         l.Soldee = false;
         l.Montant = 0;
+        l.LigneComposee = 0;   // appel d'un article composé : ses composants reçoivent son n° à l'écriture
         l.ArticleEnregistre = l.IndiceEnregistre = l.Empreinte = "";
         l.AvertissementsAcceptes = [];
         Imposer(l, o);
@@ -121,8 +122,11 @@ internal sealed partial class SaisieLignesService : IAppelsLivraison
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
 
-        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct);
+        // Appel d'un article composé : appel de chaque composant sur sa ligne « à la demande » (NEG520 l. 4806-4830)
+        var composants = ancienne is null ? await AppelsComposantsAsync(u, c, commande, o, l, ct) : null;
+        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
+        await RecalculerStocksComposantsAsync(u, c, composants, ct);
         return numero;
     }
 

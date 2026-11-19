@@ -612,6 +612,7 @@
                         <td>
                             @if (l.ALaDemande) { <span class="badge badge-demande">À la demande</span> }
                             else if (l.EstAppel) { <span class="badge badge-appel" title="Appel de la ligne @lf.LigneOrigine">Appel @l.NumeroAppel</span> }
+                            @if (lf.LigneComposee != 0) { <span class="badge badge-composant" title="Composant de la nomenclature de l'article de la ligne @lf.LigneComposee">Composant l. @lf.LigneComposee</span> }
                             @if (l.Soldee) { <span class="badge badge-etat etat-soldee">Soldée</span> }
                         </td>
                         <td>@(l.ALaDemande ? "" : Date(l.DateLivraison))@if (lf.DateConfirmee is { } dc && dc != l.DateLivraison) {<span class="discret" title="Date confirmée"> → @Date(dc)</span>}</td>

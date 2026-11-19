@@ -249,7 +249,8 @@ public sealed record LigneFiche(
     decimal PrixCession,
     string Devis,                     // « 12345/0/1 »
     string ClientFacture,
-    string Emplacement);
+    string Emplacement,
+    int LigneComposee = 0);           // composant d'une nomenclature : n° de la ligne de l'article composé (DNLCOM)
 
 public sealed record LivraisonCommande(
     int BonLivraison,
