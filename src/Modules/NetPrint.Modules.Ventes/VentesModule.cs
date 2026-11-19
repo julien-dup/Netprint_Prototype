@@ -76,6 +76,7 @@ public static class VentesModule
         services.AddScoped<ISourceCommandes, ConsultationCommandesDb2>();
         services.AddScoped<EtatListeCommandes>();
         services.AddScoped<ISaisieCommandes, SaisieCommandesService>();   // en-tête de commande (DOS505)
+        services.AddScoped<ICopieCommande, CopieCommandeService>();       // copie d'une commande (option 3 de DOS500S)
         services.AddScoped<ISourceSaisieCommandes, SaisieCommandesDb2>();
         services.AddScoped<ChangementClientDb2>();
         services.AddScoped<IChangementClientCommande, ChangementClientService>();   // changement de client (DOS505 F17)

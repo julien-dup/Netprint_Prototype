@@ -183,6 +183,22 @@ public class SaisieLignesServiceTests
     }
 
     [Fact]
+    public void Ligne_d_un_pre_BL_non_bascule_garde_sa_quantite()
+    {
+        var ancienne = Ligne().Avec(x => x.NumeroLigne = 2);
+        var v = Verifs() with { PreBlNonBascule = 165268 };
+        Assert.Contains(SaisieLignesService.Controler(Contexte(), ancienne.Avec(x => x.Quantite = 3000), Article(), v, ancienne, Aujourdhui).Erreurs,
+            e => e.Zone == "Quantite" && e.Message == "La ligne fait partie du pré-BL n° 165268, pas encore basculé en BL.");
+        // Date et adresse restent modifiables (NEG300NAV ne contrôlait que la quantité)
+        Assert.Empty(SaisieLignesService.Controler(Contexte(), ancienne.Avec(x => x.DateLivraison = Aujourdhui.AddDays(9)), Article(), v, ancienne, Aujourdhui).Erreurs);
+    }
+
+    [Fact]
+    public void Ligne_d_un_pre_BL_non_bascule_non_supprimable() =>
+        Assert.Equal("La ligne fait partie du pré-BL n° 165268, pas encore basculé en BL.",
+            SaisieLignesService.RefusSuppression(Ligne().Avec(x => x.NumeroLigne = 2), Verifs() with { PreBlNonBascule = 165268 }));
+
+    [Fact]
     public void Passage_a_la_demande_vers_normal_interdit_avec_des_appels()
     {
         var ancienne = Ligne().Avec(x => { x.NumeroLigne = 2; x.Statut = StatutsLigne.ALaDemande; });
@@ -323,6 +339,40 @@ public class SaisieLignesServiceTests
         var a = Ligne().Avec(x => { x.Remise = null; x.PrixCession = null; x.PrixNet = 49m; });
         var b = Ligne().Avec(x => { x.Remise = 0.00m; x.PrixCession = 0.00m; x.PrixNet = 49.00m; });
         Assert.Equal(SaisieLignesService.EmpreinteEcriture(a), SaisieLignesService.EmpreinteEcriture(b));
+    }
+
+    // ---------- En-cours du client (DOS901 'C', F9 de NEG520) ----------
+    private static readonly EncoursLigne EncoursClient = new("N", DecouvertMaison: 10, DecouvertSfac: 0, Comptable: 6000, Commercial: 3500);
+
+    [Theory]
+    [InlineData(400, 0, false)]       // 6 000 + 3 500 + 400 = 9 900 ≤ 10 000 de découvert
+    [InlineData(600, 0, true)]        // 10 100 : dépassement de 100
+    [InlineData(1100, 600, false)]    // modification : seule la hausse (500) compte
+    [InlineData(500, 900, false)]     // la ligne baisse : pas de contrôle
+    public void Encours_controle_quand_la_ligne_fait_monter_la_commande(int montant, int ancienMontant, bool avertit)
+    {
+        var l = Ligne().Avec(x => x.Montant = montant);
+        var ancienne = ancienMontant == 0 ? null : Ligne().Avec(x => { x.NumeroLigne = 2; x.Montant = ancienMontant; });
+        if (ancienne is not null) l.NumeroLigne = 2;
+        var w = SaisieLignesService.Controler(Contexte(), l, Article(), Verifs() with { Encours = EncoursClient }, ancienne, Aujourdhui).Avertissements;
+        Assert.Equal(avertit, w.Any(a => a.Zone == A.Encours));
+        if (avertit)
+            Assert.Equal("Attention : cette ligne fait dépasser l'en-cours du client (100,00 au-delà du découvert autorisé).",
+                w.Single(a => a.Zone == A.Encours).Message);
+    }
+
+    [Fact]
+    public void Encours_accepte_ou_non_controle()
+    {
+        var l = Ligne().Avec(x => x.Montant = 5000);
+        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l.Avec(x => x.AvertissementsAcceptes = [A.Encours]), Article(),
+            Verifs() with { Encours = EncoursClient }, null, Aujourdhui).Avertissements, a => a.Zone == A.Encours);
+        // Client sans contrôle (CGSFAC = N, aucun découvert), ligne d'un autre type que vente (Encours non lu), appel de livraison
+        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l, Article(),
+            Verifs() with { Encours = EncoursClient with { DecouvertMaison = 0 } }, null, Aujourdhui).Avertissements, a => a.Zone == A.Encours);
+        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l, Article(), Verifs(), null, Aujourdhui).Avertissements, a => a.Zone == A.Encours);
+        Assert.DoesNotContain(SaisieLignesService.Controler(Contexte(), l.Avec(x => x.LigneOrigine = 1), Article(),
+            Verifs() with { Encours = EncoursClient }, null, Aujourdhui, reserveOrigine: 100000).Avertissements, a => a.Zone == A.Encours);
     }
 
     [Fact]

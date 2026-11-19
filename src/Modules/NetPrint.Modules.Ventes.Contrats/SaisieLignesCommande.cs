@@ -21,6 +21,11 @@ public interface ISaisieLignesCommande
     Task<IReadOnlyList<AdresseDevis>> AdressesDevisAsync(CleCommande commande, ReferenceDevis devis, CancellationToken ct = default);
     Task<LigneSaisie> NouvelleDepuisDevisAsync(CleCommande commande, ReferenceDevis devis, AdresseDevis? adresse = null, CancellationToken ct = default);
 
+    // Duplication d'une ligne (option 3 de NEG520) : nouvelle ligne pré-remplie (non enregistrée) à l'image de la ligne donnée,
+    // sans quantités livrées ni facturées ; une ligne « à la demande » reprend la quantité de son contrat. Un appel de
+    // livraison ne se duplique pas (RegleMetierException, NEG520 R7).
+    Task<LigneSaisie> NouvelleDepuisLigneAsync(CleCommande commande, int numeroLigne, CancellationToken ct = default);
+
     // Recherche d'articles (SPF010) pour la ligne : client, début du code article, mots de la désignation et de la
     // référence imprimée, format fini (largeur, hauteur, 3e cote : valeurs exactes). Au moins un critère ; les articles
     // remplacés (AREMPL C ou O) seulement sur demande. Garde-fou de LimitesRecherche.Maximum lignes.
@@ -167,6 +172,8 @@ public sealed class LigneSaisie
     public bool Soldee { get; set; }
     public int LigneOrigine { get; set; }
     public int QuantiteOrigine { get; set; }           // DNQTEO : quantité initiale d'une ligne « à la demande »
+    public int LigneComposee { get; set; }             // DNLCOM : composant d'une nomenclature, n° de la ligne de l'article composé
+    public bool EstComposant => LigneComposee != 0;
     public bool EstAppel => Statut == StatutsLigne.Normal && LigneOrigine != 0;
     public int ResteOrigine { get; set; }              // appel : reste à appeler sur la ligne d'origine (information)
     public string ArticleEnregistre { get; set; } = "";   // pour détecter un changement d'article
@@ -199,4 +206,6 @@ public static class AvertissementsLigne
     public const string JourNonAutorise = "jour-client";               // BL00049
     public const string MaxiNonMultiple = "maxi-conditionnement";      // NEG0041
     public const string DepassementOrigine = "depassement-origine";    // NEG0029 (appel de livraison)
+    public const string Encours = "encours";                           // DOS901 'C' (F9 de NEG520)
+    public const string StockComposant = "stock-composant";            // CTL520 ind. 63 : disponible d'un composant de nomenclature
 }

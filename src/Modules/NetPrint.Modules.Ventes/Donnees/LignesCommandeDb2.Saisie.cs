@@ -30,7 +30,10 @@ internal sealed record VerificationsLigne(
     string? TypeCodeVente, long? TnumUnite, bool UniteExiste, (decimal Entree, decimal Reserve)? Stock,
     bool DateAuCalendrier, string TypeJour, int JourSemaine, string? JoursAutorises, bool AdresseExiste,
     bool ClientFactureExiste, bool ClientEdi, int? OprNonLivre, bool AppelsExistent,
-    bool ReferenceFournisseurManquante, bool NormeExiste = true);
+    bool ReferenceFournisseurManquante, bool NormeExiste = true, EncoursLigne? Encours = null, int? PreBlNonBascule = null);
+
+// En-cours du client (AA0003 CGSFAC, CDECMA, CSFAFC ; PRT055F RECCP, RECCO), comme DOS901 le lit
+internal sealed record EncoursLigne(string Controle, decimal DecouvertMaison, decimal DecouvertSfac, decimal Comptable, decimal Commercial);
 
 internal sealed partial class LignesCommandeDb2
 {
@@ -181,10 +184,18 @@ internal sealed partial class LignesCommandeDb2
         var norme = l.Norme == "" || await Existe($"SELECT 1 FROM {b}.NOR010F WHERE RSOC = ? AND NOENS = ? AND NOCOD = ?",
             societe, c.Enseigne, l.Norme);
 
-        int? opr = null;
+        int? opr = null, preBl = null;
         var appels = false;
         if (l.NumeroLigne > 0)
         {
+            // Pré-BL (EXP510) dont l'en-tête EXP509 n'est pas basculé en BL (HENBL <> 'O') : NEG520 option S, NEG300NAV contrôle 21
+            await using (var rd = await Lire(cnx, $"""
+                SELECT p.HNOBL FROM {b}.EXP510 p
+                WHERE p.RSOC = ? AND p.HNODOS = ? AND p.HCLEF = ? AND p.HNUMLC = ?
+                  AND EXISTS (SELECT 1 FROM {b}.EXP509 e WHERE e.RSOC = p.RSOC AND e.HNOBL = p.HNOBL AND e.HENBL <> 'O')
+                FETCH FIRST 1 ROW ONLY
+                """, ct, societe, cle.Numero, cle.Cle, l.NumeroLigne))
+                if (await rd.ReadAsync(ct)) preBl = rd.Entier(0);
             await using (var rd = await Lire(cnx, $"""
                 SELECT ODNUM FROM {b}.OPR015 WHERE RSOC = ? AND ODNCDE = ? AND ODNCLE = ? AND ODDLIG = ? AND ODLIVR <> 'O'
                 FETCH FIRST 1 ROW ONLY
@@ -208,8 +219,20 @@ internal sealed partial class LignesCommandeDb2
                     """, societe, l.Article, l.Indice, fournisseur);
         }
 
+        // En-cours du client (DOS901 'C', F9 de NEG520) : seulement pour une ligne de vente, qui entre dans le total de la commande
+        EncoursLigne? encours = null;
+        if (typeCode == "V")
+        {
+            await using var rd = await Lire(cnx, $"""
+                SELECT c.CGSFAC, c.CDECMA, c.CSFAFC, p.RECCP, p.RECCO FROM {b}.AA0003 c
+                LEFT OUTER JOIN {b}.PRT055F p ON p.RSOC = c.RSOC AND p.RGEN = c.RGEN AND p.RCLI = c.RCLI
+                WHERE c.RSOC = ? AND c.RGEN = ? AND c.RCLI = ?
+                """, ct, societe, c.CompteGeneral, c.CompteClient);
+            if (await rd.ReadAsync(ct)) encours = new(rd.Texte(0), rd.Nombre(1), rd.Nombre(2), rd.Nombre(3), rd.Nombre(4));
+        }
+
         return new VerificationsLigne(typeCode, tnum, tnum is not null, stock, auCalendrier, typeJour, jourSemaine, joursAutorises,
-            adresse, facture, edi, opr, appels, referenceManquante, norme);
+            adresse, facture, edi, opr, appels, referenceManquante, norme, encours, preBl);
     }
 
     // GETTYPSTOC (AXISRV R26-R27) : type de stock d'un article géré en stock, sinon null
@@ -239,7 +262,7 @@ internal sealed partial class LignesCommandeDb2
                    n.DNOPT2, n.DNOPT5, n.DNTXCO, n.DNPUS, n.DNMTHT, n.DNDATB, n.DNDLIV, n.DNLIGA, n.DNRS, n.DNRUE1, n.DNRUE2,
                    n.DNPOST, n.DNVILL, n.DNPAY, n.DNAPPE, n.DNDTAC, n.DNCOMM, n.DNCOM2, n.DNCOM3, n.DNNORM, n.DEMP, n.DNOPT4,
                    n.DNOPT3, n.DNGENF, n.DNCLIF, n.DNQTEL, n.DNQTEF, n.DNSOLD, n.DNLORI, {textes}, n.DNQTEO,
-                   n.DNDEV, n.DNVERS, n.DNHYPO
+                   n.DNDEV, n.DNVERS, n.DNHYPO, n.DNLCOM
             FROM {b}.NEG100 n
             LEFT OUTER JOIN {b}.NEG100T t ON t.RSOC = n.RSOC AND t.RDOSS = n.RDOSS AND t.DNDCLE = n.DNDCLE AND t.DNNLIG = n.DNNLIG
             WHERE n.RSOC = ? AND n.RDOSS = ? AND n.DNDCLE = ? AND n.DNNLIG = ?
@@ -267,7 +290,7 @@ internal sealed partial class LignesCommandeDb2
             RegroupementOf = rd.Texte(32) == "O", NouvelleApplication = rd.Texte(33), CompteGeneralFacture = Pos(rd.Entier(34)),
             CompteClientFacture = Pos(rd.Entier(35)), QuantiteLivree = rd.Entier(36), QuantiteFacturee = rd.Entier(37),
             Soldee = rd.Texte(38) == "O", LigneOrigine = rd.Entier(39), QuantiteOrigine = rd.Entier(59),
-            Devis = rd.Entier(60) > 0 ? new ReferenceDevis(rd.Entier(60), rd.Entier(61), rd.Entier(62)) : null,
+            Devis = rd.Entier(60) > 0 ? new ReferenceDevis(rd.Entier(60), rd.Entier(61), rd.Entier(62)) : null, LigneComposee = rd.Entier(63),
             Texte = string.Join("\n", Enumerable.Range(40, 19).Select(rd.Texte)).TrimEnd('\n'),
         };
         l.AdresseSiege = l.NumeroAdresse is null && l.AdresseRaisonSociale == "" && l.AdresseVille == "";
@@ -282,8 +305,10 @@ internal sealed partial class LignesCommandeDb2
     // ------------------------------------------------------------------
     // Écriture d'une ligne (MAJ520) et recalcul de l'en-tête (NEG520 SPSOR), en une transaction
     // ------------------------------------------------------------------
+    // composants : lignes des composants d'une nomenclature (création de l'article composé, ou de son appel), écrites dans la
+    // même transaction juste après lui, avec son n° de ligne en DNLCOM (NEG520 l. 4727-4830)
     public async Task<int> EnregistrerAsync(int societe, string profil, CleCommande cle, ContexteLigne c, LigneSaisie l,
-        long tnum, Func<LigneSaisie, string> empreinte, CancellationToken ct)
+        long tnum, Func<LigneSaisie, string> empreinte, CancellationToken ct, IReadOnlyList<(LigneSaisie Ligne, long Tnum)>? composants = null)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
@@ -294,7 +319,32 @@ internal sealed partial class LignesCommandeDb2
             // Verrou de la commande pendant la transaction (numérotation des lignes, totaux)
             await Executer(cnx, tx, $"UPDATE {b}.AB001 SET CCDES1 = CCDES1 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", ct,
                 societe, cle.Numero, cle.Cle);
+            var reactivee = await EcrireLigneAsync(cnx, tx, b, societe, profil, cle, c, l, tnum, empreinte, true, ct);
+            foreach (var (composant, tnumComposant) in composants ?? [])
+            {
+                (composant.NumeroLigne, composant.LigneComposee) = (0, l.NumeroLigne);
+                // Appel d'un composant : pas de contrôle de dépassement de son origine (NEG520 la soldait à zéro, sans message)
+                await EcrireLigneAsync(cnx, tx, b, societe, profil, cle, c, composant, tnumComposant, empreinte, false, ct);
+            }
+            await RecalculerEnTeteAsync(cnx, tx, b, societe, profil, cle, c, ct);
+            await tx.CommitAsync(ct);
+            validee = true;
+            if (reactivee) await AuditDossierAsync(cnx, b, societe, profil, cle, "RA");
+            return l.NumeroLigne;
+        }
+        finally
+        {
+            if (!validee) await tx.RollbackAsync(CancellationToken.None);
+        }
+    }
 
+    // Écriture d'une ligne dans la transaction (MAJ520) : n° pris en base à la création, origine d'un appel verrouillée et
+    // recalculée, texte, journal NEG100E. Renvoie vrai si la commande soldée « D » a été remise en cours par un appel.
+    // controleReste : refus si le reste de l'origine d'un appel a changé depuis le contrôle du dépassement
+    private static async Task<bool> EcrireLigneAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil,
+        CleCommande cle, ContexteLigne c, LigneSaisie l, long tnum, Func<LigneSaisie, string> empreinte, bool controleReste, CancellationToken ct)
+    {
+        {
             var creation = l.NumeroLigne == 0;
             LigneSaisie? ancienne = null;
             if (!creation)
@@ -321,12 +371,12 @@ internal sealed partial class LignesCommandeDb2
                 if (origine is null || origine.Statut != StatutsLigne.ALaDemande || origine.Article != l.Article || origine.Indice != l.Indice)
                     throw new RegleMetierException($"La ligne d'origine {l.LigneOrigine} n'est plus une ligne « à la demande » de cet article.");
                 // Le dépassement a été contrôlé sur ce reste : un autre appel enregistré depuis l'a changé
-                if (origine.Quantite != l.ResteOrigine) throw new RegleMetierException(MessagesLigne.OrigineModifiee);
+                if (controleReste && origine.Quantite != l.ResteOrigine) throw new RegleMetierException(MessagesLigne.OrigineModifiee);
                 if (creation) reactivee = await ReactiverPourAppelAsync(cnx, tx, b, societe, cle, ct);
             }
 
-            // DNPUT (prix théorique) est figé à la création
-            var colonnes = ColonnesLigne(c, l, tnum, ancienne).Where(x => creation || x.Colonne != "DNPUT").ToList();
+            // DNPUT (prix théorique) et DNLCOM (lien du composant) sont figés à la création
+            var colonnes = ColonnesLigne(c, l, tnum, ancienne).Where(x => creation || x.Colonne is not ("DNPUT" or "DNLCOM")).ToList();
             if (creation)
                 await Executer(cnx, tx,
                     $"INSERT INTO {b}.NEG100 (RSOC, RDOSS, DNDCLE, DNNLIG, {string.Join(", ", colonnes.Select(x => x.Colonne))}) " +
@@ -354,15 +404,7 @@ internal sealed partial class LignesCommandeDb2
                     BaseDb2.AAAAMMJJ(dd), societe, l.Article, l.Indice, BaseDb2.AAAAMMJJ(dd));
 
             if (l.EstAppel) await RecalculerOrigineAsync(cnx, tx, b, societe, profil, cle, c, l.LigneOrigine, ct);
-            await RecalculerEnTeteAsync(cnx, tx, b, societe, profil, cle, c, ct);
-            await tx.CommitAsync(ct);
-            validee = true;
-            if (reactivee) await AuditDossierAsync(cnx, b, societe, profil, cle, "RA");
-            return l.NumeroLigne;
-        }
-        finally
-        {
-            if (!validee) await tx.RollbackAsync(CancellationToken.None);
+            return reactivee;
         }
     }
 
@@ -398,7 +440,7 @@ internal sealed partial class LignesCommandeDb2
             // MAJ520 : DNDATB reçoit la date saisie, DNDLIV la date confirmée ou, à défaut, la date saisie
             ("DNDATB", dateSaisie), ("DNDLIV", dateConfirmee != 0 ? dateConfirmee : dateSaisie),
             ("DNSTAT", l.Statut), ("DNAPPE", l.NumeroAppel), ("DNDTAC", l.DateAppel is { } da ? BaseDb2.AAAAMMJJ(da) : 0),
-            ("DNLORI", origine), ("DNQTEO", !aLaDemande ? 0 : ancienne is { Statut: StatutsLigne.ALaDemande } ? ancienne.QuantiteOrigine - (ancienne.Quantite ?? 0) + quantite : quantite), ("DNQMAX", l.MaxiLivrable ?? 0),
+            ("DNLORI", origine), ("DNLCOM", l.LigneComposee), ("DNQTEO", !aLaDemande ? 0 : ancienne is { Statut: StatutsLigne.ALaDemande } ? ancienne.QuantiteOrigine - (ancienne.Quantite ?? 0) + quantite : quantite), ("DNQMAX", l.MaxiLivrable ?? 0),
             ("DNOPT2", l.Gratuite ? "O" : "N"), ("DNOPT3", l.NouvelleApplication), ("DNOPT4", l.RegroupementOf ? "O" : "N"),
             ("DNOPT5", l.PrixADefinir ? "O" : "N"), ("DNNORM", l.Norme), ("DEMP", l.Emplacement),
             ("DNGENF", l.CompteClientFacture is > 0 ? l.CompteGeneralFacture ?? 0 : 0), ("DNCLIF", l.CompteClientFacture ?? 0),
@@ -512,8 +554,9 @@ internal sealed partial class LignesCommandeDb2
     // Options de la liste : suppression (physique, MAJ520), solde, réactivation
     // ------------------------------------------------------------------
     // origine : n° de la ligne « à la demande » quand la ligne supprimée est un appel (son reste est recalculé)
+    // composants : lignes des composants de la ligne supprimée (n° et origine d'un appel), supprimées dans la même transaction
     public async Task SupprimerAsync(int societe, string profil, CleCommande cle, ContexteLigne c, int ligne, CancellationToken ct,
-        int origine = 0)
+        int origine = 0, IReadOnlyList<(int Ligne, int Origine)>? composants = null)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
@@ -524,6 +567,22 @@ internal sealed partial class LignesCommandeDb2
             // Verrou de la commande (totaux, reste à appeler de l'origine d'un appel)
             await Executer(cnx, tx, $"UPDATE {b}.AB001 SET CCDES1 = CCDES1 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", ct,
                 societe, cle.Numero, cle.Cle);
+            foreach (var (l, o) in new List<(int, int)> { (ligne, origine) }.Concat(composants ?? []))
+                await SupprimerLigneAsync(cnx, tx, b, societe, profil, cle, c, l, o, ct);
+            await RecalculerEnTeteAsync(cnx, tx, b, societe, profil, cle, c, ct);
+            await tx.CommitAsync(ct);
+            validee = true;
+        }
+        finally
+        {
+            if (!validee) await tx.RollbackAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task SupprimerLigneAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, string profil,
+        CleCommande cle, ContexteLigne c, int ligne, int origine, CancellationToken ct)
+    {
+        {
             var avant = await LigneDansTransactionAsync(cnx, tx, b, societe, cle, ligne, ct)
                 ?? throw new RegleMetierException("Cette ligne n'existe plus.");
             if (avant.Soldee || avant.QuantiteLivree != 0 || avant.QuantiteFacturee != 0)
@@ -545,13 +604,6 @@ internal sealed partial class LignesCommandeDb2
             await Executer(cnx, tx, $"DELETE FROM {b}.EVE100 WHERE RSOC = ? AND EVCDC = ? AND EVCDCC = ? AND EVCDCL = ?", ct, societe, cle.Numero, cle.Cle, ligne);
             await JournalAsync(cnx, tx, b, societe, cle, ligne, "S", avant, null, 0, c, profil, ct);
             if (origine > 0) await RecalculerOrigineAsync(cnx, tx, b, societe, profil, cle, c, origine, ct);
-            await RecalculerEnTeteAsync(cnx, tx, b, societe, profil, cle, c, ct);
-            await tx.CommitAsync(ct);
-            validee = true;
-        }
-        finally
-        {
-            if (!validee) await tx.RollbackAsync(CancellationToken.None);
         }
     }
 

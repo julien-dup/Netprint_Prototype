@@ -172,7 +172,8 @@ internal sealed class ConsultationCommandesService(ISourceCommandes donnees, IUt
             PrixCession: x.Dnpxce,
             Devis: x.Dndev != 0 ? $"{x.Dndev:00000}/{x.Dnvers}/{x.Dnhypo}" : "",
             ClientFacture: x.Dnclif != 0 ? $"{x.Dngenf} {x.Dnclif} {x.NomFactureLigne}".Trim() : "",
-            Emplacement: x.Demp);
+            Emplacement: x.Demp,
+            LigneComposee: x.Dnlcom);
     }
 
     // ------------------------------------------------------------------

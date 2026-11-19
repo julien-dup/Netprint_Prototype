@@ -60,6 +60,7 @@ input.code-cle { width: 34px; text-align: center; text-transform: uppercase; }
 .resume-ligne .date-ligne { min-width: 80px; }
 .badge-demande { background: #fef9c3; color: #854d0e; }
 .badge-appel { background: #e0f2fe; color: #075985; }
+.badge-composant { background: #ede9fe; color: #5b21b6; }
 
 /* Avancement des livraisons */
 .avancement { display: inline-block; width: 60px; height: 6px; margin-right: 6px; border-radius: 3px; background: #e6eaf0; vertical-align: middle; overflow: hidden; }

@@ -56,7 +56,7 @@ internal static class RequeteListeCommandes
         a.CCMOD, rg.TLIB1, a.CCECH, a.CCLE, a.CCART, a.CCCDEV, a.CCOP11, a.CCOP10, a.CGENF, a.CCLIF, f2.CNOM,
         b.DNRS, b.DNPOST, b.DNVILL, b.DNLIGA, b.DNDATB, b.DNCOMM, b.DNCOM2, b.DNCOM3, b.DNTXCO, b.DNTXRE,
         b.DNQTEA, b.DNQMAX, b.DNPXCE, b.DNDEV, b.DNVERS, b.DNHYPO, b.DNGENF, b.DNCLIF, f1.CNOM, b.DEMP,
-        a.CCTYPV, a.CCNAEA, a.CTXRM, a.CCRCVD, ad.ALRS, ad.ALVILL
+        a.CCTYPV, a.CCNAEA, a.CTXRM, a.CCRCVD, ad.ALRS, ad.ALVILL, b.DNLCOM
         """;
 
     // Fiche : une commande de type 3 ou 4, toutes ses lignes fermes et « à la demande », dans l'ordre des n° de ligne ;

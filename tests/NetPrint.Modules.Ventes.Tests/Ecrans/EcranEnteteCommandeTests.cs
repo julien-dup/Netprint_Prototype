@@ -17,11 +17,13 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
 {
     private readonly ISaisieCommandes saisie = Substitute.For<ISaisieCommandes>();
     private readonly IUtilisateurCourant utilisateur = Substitute.For<IUtilisateurCourant>();
+    private readonly ICopieCommande copie = Substitute.For<ICopieCommande>();
 
     public EcranEnteteCommandeTests()
     {
         Services.AddSingleton(saisie);
         Services.AddSingleton(utilisateur);
+        Services.AddSingleton(copie);
         Services.AddScoped<EtatListeCommandes>();
         utilisateur.LireAsync().Returns(new UtilisateurConnecte("DLP", 8, "Essai", 411100));
         Contexte();
@@ -182,6 +184,73 @@ public sealed class EcranEnteteCommandeTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/70001/3", Adresse));
         Assert.True(Etat.APerimer);
         Assert.Contains(Notifications.Liste, n => n.Message == "Commande 70001/3 créée.");
+    }
+
+    // ---------- Copie (option 3 de DOS500S) ----------
+
+    private IRenderedComponent<EditionEntete> Copie(int lignes = 3, int appels = 1)
+    {
+        var e = Entete();
+        e.DateLivraison = new DateOnly(2026, 12, 4);
+        copie.PreparerAsync(Cle, false, Arg.Any<CancellationToken>()).Returns(new PreparationCopie(Cle, e, lignes, appels));
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(navigation.GetUriWithQueryParameter("copie", "68916-9"));
+        var ecran = Render<EditionEntete>();
+        ecran.WaitForAssertion(() => Assert.Contains("Créer la copie", ecran.Markup));
+        return ecran;
+    }
+
+    [Fact]
+    public void Copie_ouvre_l_en_tete_propose_avec_le_choix_des_lignes()
+    {
+        var ecran = Copie();
+
+        Assert.Contains("Copie de la commande 68916/9", ecran.Find(".entete-commande").TextContent);
+        Assert.Empty(ecran.FindAll("form.etape-client"));
+        var carte = ecran.Find(".copie-lignes");
+        Assert.Contains("Copier aussi les 3 lignes", carte.TextContent);
+        Assert.Contains("Les appels de livraison (1) ne sont pas copiés", carte.TextContent);
+        Assert.Equal("2026-12-04", carte.QuerySelector("input[type=date]")!.GetAttribute("value"));
+    }
+
+    [Fact]
+    public void Copie_preparee_aussi_avec_une_enseigne_unique()
+    {
+        Contexte(null, new CodeLibelle("E", "Enseigne unique"));
+        var ecran = Copie();
+        Assert.Single(ecran.FindAll(".copie-lignes"));
+    }
+
+    [Fact]
+    public async Task Copie_avertissement_d_une_ligne_accepte_puis_copie_relancee()
+    {
+        copie.CopierAsync(Arg.Is<DemandeCopie>(d => d.AvertissementsAcceptes.Count == 0), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SaisieInvalideException([new("2:stock", "Ligne 2 (349473) : stock insuffisant.")]) { Forcable = true });
+        copie.CopierAsync(Arg.Is<DemandeCopie>(d => d.AvertissementsAcceptes.Contains("2:stock")), Arg.Any<CancellationToken>())
+            .Returns(new ResultatCopie(new CleCommande(70002, "1"), 3, []));
+        var ecran = Copie();
+
+        Clic(Bouton(ecran, "Créer la copie"));
+        ecran.WaitForAssertion(() => Assert.Equal("Avertissements des lignes", Dialogues.Courante?.Titre));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+
+        ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/70002/1", Adresse));
+        await copie.Received().CopierAsync(Arg.Is<DemandeCopie>(d => d.Source == Cle && d.AvecLignes && d.DateLivraisonLignes == new DateOnly(2026, 12, 4)),
+            Arg.Any<CancellationToken>());
+        Assert.Contains(Notifications.Liste, n => n.Message == "Commande 70002/1 créée, copie de 68916/9, avec 3 lignes.");
+    }
+
+    [Fact]
+    public void Copie_sans_les_lignes_si_la_case_est_decochee()
+    {
+        copie.CopierAsync(Arg.Any<DemandeCopie>(), Arg.Any<CancellationToken>()).Returns(new ResultatCopie(new CleCommande(70003, "1"), 0, []));
+        var ecran = Copie();
+
+        ecran.Find(".copie-lignes input[type=checkbox]").Change(false);
+        Clic(Bouton(ecran, "Créer la copie"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("ventes/commandes/70003/1", Adresse));
+        copie.Received(1).CopierAsync(Arg.Is<DemandeCopie>(d => !d.AvecLignes), Arg.Any<CancellationToken>());
     }
 
     [Fact]

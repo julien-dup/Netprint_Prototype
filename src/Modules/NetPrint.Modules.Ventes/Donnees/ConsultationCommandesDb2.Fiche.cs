@@ -24,7 +24,7 @@ internal sealed record ComplementEnteteBrut(
 internal sealed record ComplementLigneBrut(
     string Dnrs, string Dnpost, string Dnvill, int Dnliga, int Dndatb, string Dncomm, string Dncom2, string Dncom3,
     decimal Dntxco, int Dntxre, int Dnqtea, int Dnqmax, decimal Dnpxce, int Dndev, int Dnvers, int Dnhypo,
-    int Dngenf, int Dnclif, string NomFactureLigne, string Demp, string RsAdresse = "", string VilleAdresse = "");
+    int Dngenf, int Dnclif, string NomFactureLigne, string Demp, string RsAdresse = "", string VilleAdresse = "", int Dnlcom = 0);
 
 internal sealed partial class ConsultationCommandesDb2
 {
@@ -81,7 +81,7 @@ internal sealed partial class ConsultationCommandesDb2
         Dntxco: rd.Nombre(F + 29), Dntxre: rd.Entier(F + 30), Dnqtea: rd.Entier(F + 31), Dnqmax: rd.Entier(F + 32),
         Dnpxce: rd.Nombre(F + 33), Dndev: rd.Entier(F + 34), Dnvers: rd.Entier(F + 35), Dnhypo: rd.Entier(F + 36),
         Dngenf: rd.Entier(F + 37), Dnclif: rd.Entier(F + 38), NomFactureLigne: rd.Texte(F + 39), Demp: rd.Texte(F + 40),
-        RsAdresse: rd.Texte(F + 45), VilleAdresse: rd.Texte(F + 46));
+        RsAdresse: rd.Texte(F + 45), VilleAdresse: rd.Texte(F + 46), Dnlcom: rd.Entier(F + 47));
 
     // BL de la commande : élément EXP010 du dossier, en-tête EXP009 (date d'expédition, adresse), lignes EXP015
     private static async Task<List<LivraisonCommande>> LivraisonsAsync(

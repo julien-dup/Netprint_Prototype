@@ -15,8 +15,8 @@ namespace NetPrint.Modules.Ventes.Services;
 //     les contrôles de date pour toute la saisie) ;
 //   - une ligne est enregistrée seule, en transaction, n° de ligne pris en base ; réservations recalculées (STOCK03)
 //     pour l'article touché seulement ;
-//   - non repris pour l'instant : articles libres « 999… », articles avec nomenclature (lignes composants),
-//     contrôle de la norme (NOR010). L'import Excel est dans Services/Import (ImportCommandeService).
+//   - non repris : articles libres « 999… » (abandonnés). L'import Excel est dans Services/Import (ImportCommandeService) ;
+//   - nomenclatures (SaisieLignesService.Composants) : composants écrits dans la transaction de l'article composé.
 // =====================================================================
 internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur,
     IInitialisationProduction production, Microsoft.Extensions.Logging.ILogger<SaisieLignesService>? journalTechnique = null)
@@ -66,6 +66,43 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         if (l is null) return null;
         l.Empreinte = Empreinte(l);
         if (l.EstAppel && await donnees.LigneAsync(u.Societe, commande, l.LigneOrigine, ct) is { } o) l.ResteOrigine = o.Quantite ?? 0;
+        return l;
+    }
+
+    // ------------------------------------------------------------------
+    // Duplication d'une ligne (option 3 de NEG520)
+    // ------------------------------------------------------------------
+    public async Task<LigneSaisie> NouvelleDepuisLigneAsync(CleCommande commande, int numeroLigne, CancellationToken ct = default)
+    {
+        var (u, _) = await ContexteAsync(commande, false, ct);
+        var l = await donnees.LigneAsync(u.Societe, commande, numeroLigne, ct) ?? throw new RegleMetierException("Cette ligne n'existe plus.");
+        if (l.EstAppel) throw new RegleMetierException(MessagesLigne.DuplicationAppel);
+        return Dupliquer(l);
+    }
+
+    // Image d'une ligne enregistrée, en nouvelle ligne : article, désignation, texte, prix (saisi : le tarif ne le remplace
+    // pas), commission, adresse, dates, commentaires et devis repris ; quantités livrées et facturées, solde, appel, date
+    // confirmée et maxi (recalculé) remis à zéro. Une ligne « à la demande » reprend la quantité de son contrat (DNQTEO) :
+    // sa quantité enregistrée est le reste à appeler.
+    internal static LigneSaisie Dupliquer(LigneSaisie source)
+    {
+        var l = source.Copier();
+        l.NumeroLigne = 0;
+        if (source.Statut == StatutsLigne.ALaDemande && source.QuantiteOrigine > 0) l.Quantite = source.QuantiteOrigine;
+        l.QuantiteUc = null;
+        l.MaxiLivrable = null;
+        l.MaxiSaisi = false;
+        l.QuantiteLivree = l.QuantiteFacturee = l.QuantiteOrigine = 0;
+        l.Soldee = false;
+        l.LigneOrigine = l.ResteOrigine = 0;
+        l.DateConfirmee = null;
+        l.NumeroAppel = "";
+        l.DateAppel = null;
+        l.Montant = 0;
+        l.PrixSaisi = true;
+        l.LigneComposee = 0;   // ligne autonome ; un article composé dupliqué recrée ses composants
+        l.ArticleEnregistre = l.IndiceEnregistre = l.Empreinte = "";
+        l.AvertissementsAcceptes = [];
         return l;
     }
 
@@ -209,7 +246,6 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
                 nameof(l.Article), MessagesLigne.TypeArticle);
             E(c.TypeCommande == TypesCommande.ProduitFini && a.TypeFacturation != c.TypeFacturation, nameof(l.Article), MessagesLigne.FacturationArticle);
             E(v.ReferenceFournisseurManquante, nameof(l.Article), MessagesLigne.ReferenceFournisseur);
-            E(a.Nomenclature && creation, nameof(l.Article), "Les articles avec nomenclature ne sont pas encore repris : saisissez-les dans le 5250.");
 
             // Stock disponible (forçable)
             if (v.Stock is { } s)
@@ -266,6 +302,10 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
                 nameof(l.NumeroAdresse), MessagesLigne.LigneDansOpr(opr));
         }
 
+        // Ligne d'un pré-BL non basculé en BL : la quantité ne change plus (NEG300NAV contrôle 21)
+        if (v.PreBlNonBascule is { } preBl && ancienne is not null)
+            E(l.Quantite != ancienne.Quantite, nameof(l.Quantite), MessagesLigne.LigneDansPreBl(preBl));
+
         // Adresse
         var adresseLibreVide = l.AdresseRaisonSociale == "" || l.AdresseRue1 == "" && l.AdresseVille == "";
         E(l.Statut == StatutsLigne.Normal && !l.AdresseSiege && l.NumeroAdresse is not > 0 && adresseLibreVide,
@@ -287,11 +327,23 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 
         E(l.CompteClientFacture is > 0 && !v.ClientFactureExiste, nameof(l.CompteClientFacture), MessagesLigne.ClientInexistant);
         E(!v.NormeExiste, nameof(l.Norme), MessagesLigne.NormeInexistante);
+
+        // En-cours du client (DOS901 'C' à la validation F9 de NEG520, forçable par la touche Origine) : quand la ligne augmente
+        // le montant de la commande. ÉCART : contrôlé à chaque ligne enregistrée (le 5250 contrôlait la liste entière à F9) et
+        // seulement si la ligne fait monter la commande ; un appel de livraison ne change pas le total du contrat, il n'est
+        // pas contrôlé
+        if (!l.EstAppel && v.Encours is { } en && l.Montant - (ancienne?.Montant ?? 0) is > 0 and var hausse
+            && SaisieCommandesService.Depassement(en.Controle, en.DecouvertMaison, en.DecouvertSfac, en.Comptable, en.Commercial, hausse) is { } depassement)
+            W(true, A.Encours, MessagesLigne.Encours(depassement));
         return (erreurs, avertissements);
     }
 
     // ------------------------------------------------------------------
-    public async Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, CancellationToken ct = default)
+    public Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, CancellationToken ct = default) =>
+        EnregistrerAsync(commande, ligne, true, ct);
+
+    // avecComposants : faux quand les lignes des composants sont fournies à part (copie d'une commande)
+    internal async Task<int> EnregistrerAsync(CleCommande commande, LigneSaisie ligne, bool avecComposants, CancellationToken ct)
     {
         // Appel de livraison (nouveau, ou ligne enregistrée comme appel) : moteur des appels
         if (ligne.NumeroLigne == 0 && ligne.EstAppel) return await EnregistrerAsync(commande, ligne, CanalAppel.Saisie, ct);
@@ -319,8 +371,13 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             RecalculerMaxi(c, l);
         }
 
-        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct);
+        // Article composé créé (ou dupliqué) : une ligne par composant de sa nomenclature (NEG520, création et option 3)
+        var composants = l.NumeroLigne == 0 && avecComposants && a is { Nomenclature: true }
+            ? await ComposantsAsync(u, c, l, ct) : null;
+
+        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, ancienne, ct);
+        await RecalculerStocksComposantsAsync(u, c, composants, ct);
         return numero;
     }
 
@@ -338,17 +395,32 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         if (l.EstAppel) await RefusEdiAsync(u.Societe, commande, l.NumeroLigne, canal, ct);
         var v = await donnees.VerifierAsync(u.Societe, commande, c, l, null, ct);
         if (RefusSuppression(l, v) is { } refus) throw new RegleMetierException(refus);
-        await donnees.SupprimerAsync(u.Societe, u.Profil, commande, c, l.NumeroLigne, ct, origine: l.EstAppel ? l.LigneOrigine : 0);
+        // ÉCART : les lignes des composants partent avec l'article composé (NEG520 les laissait, sans prix ni lien utile)
+        var composants = new List<LigneSaisie>();
+        if (!l.EstComposant)
+            foreach (var n in await donnees.LignesComposantsAsync(u.Societe, commande, l.NumeroLigne, ct))
+                if (await donnees.LigneAsync(u.Societe, commande, n, ct) is { } k)
+                {
+                    if (RefusSuppression(k, await donnees.VerifierAsync(u.Societe, commande, c, k, null, ct)) is { } r)
+                        throw new RegleMetierException($"Composant de la ligne {n} ({k.Article}) : {r}");
+                    composants.Add(k);
+                }
+        await donnees.SupprimerAsync(u.Societe, u.Profil, commande, c, l.NumeroLigne, ct, origine: l.EstAppel ? l.LigneOrigine : 0,
+            composants: [.. composants.Select(k => (k.NumeroLigne, k.EstAppel ? k.LigneOrigine : 0))]);
         var a = await donnees.ArticleAsync(u.Societe, l.Article, l.Indice, ct);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
+        foreach (var k in composants)
+            await RecalculerStocksAsync(u, c, await donnees.ArticleAsync(u.Societe, k.Article, k.Indice, ct), k.Article, k.Indice, null, ct);
     }
 
-    // Option S de NEG520 (SPCTL) : ligne « à la demande » avec appels, soldée, livrée ou facturée, dans un OPR non livré
+    // Option S de NEG520 (SPCTL) : ligne « à la demande » avec appels, soldée, livrée ou facturée, dans un OPR non livré ou dans
+    // un pré-BL non basculé
     internal static string? RefusSuppression(LigneSaisie l, VerificationsLigne v) =>
         l.Statut == StatutsLigne.ALaDemande && v.AppelsExistent ? "Suppression impossible : il existe des appels de livraison."
         : l.Soldee ? "Suppression impossible : la ligne est soldée."
         : l.QuantiteLivree != 0 || l.QuantiteFacturee != 0 ? "Suppression impossible : la ligne est livrée ou facturée."
         : v.OprNonLivre is { } opr ? MessagesLigne.LigneDansOpr(opr)
+        : v.PreBlNonBascule is { } preBl ? MessagesLigne.LigneDansPreBl(preBl)
         : null;
 
     public async Task SolderAsync(CleCommande commande, int numeroLigne, CancellationToken ct = default)
@@ -511,6 +583,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 internal static class MessagesLigne
 {
     public const string Obligatoire = "Cette zone doit être renseignée.";                                                    // GEN0001
+    public const string DuplicationAppel = "Un appel de livraison ne se duplique pas : créez un nouvel appel depuis sa ligne « à la demande ».";  // NEG520 R7
     public const string NePasRenseigner = "Cette zone ne doit pas être renseignée.";                                          // GEN0012
     public const string OuiNon = "Cette zone doit être égale à O ou N.";                                                      // GEN0006
     public const string CodeLigneInexistant = "Ce code ligne n'existe pas.";                                                  // FAC0045
@@ -540,11 +613,19 @@ internal static class MessagesLigne
     public const string MaxiMultiple = "Le maxi livrable doit être un multiple du conditionnement.";                          // NEG0041
     public const string ClientInexistant = "Ce compte client n'existe pas.";                                                  // CPT0001
     public const string NormeInexistante = "Ce code norme n'existe pas.";                                                     // NOR0001
+    public static string ComposantInexistant(string article, string indice) =>
+        $"Le composant {article}{(indice == "" ? "" : " " + indice)} de la nomenclature n'existe pas : corrigez la nomenclature de l'article.";
+    public static string StockComposant(string article, decimal disponible, int besoin) =>
+        $"Attention : stock insuffisant pour le composant {article} ({disponible:N0} disponibles pour {besoin:N0}).";           // CTL520 ind. 63
+    public static string Encours(decimal depassement) =>
+        $"Attention : cette ligne fait dépasser l'en-cours du client ({depassement:N2} au-delà du découvert autorisé).";      // DOS901
     public const string AppelSurLigneNormale = "Appel de livraison impossible sur une ligne de type normal.";                // NEG0026
     public const string DepassementOrigine = "Quantité saisie supérieure au reste à appeler de la ligne d'origine";            // NEG0029
     public const string AppelEdi = "Cet appel a été créé par l'EDI : il se modifie ou se supprime dans le tableau de bord EDI.";
     public const string PasUnAppel = "Cette ligne n'est pas un appel de livraison.";
     public static string LigneDansOpr(int opr) => $"La ligne fait partie de l'OPR n° {opr}.";                          // OPR0013
+    // NEG520 affichait le n° du pré-BL dans le message de l'OPR (OPR0013)
+    public static string LigneDansPreBl(int preBl) => $"La ligne fait partie du pré-BL n° {preBl}, pas encore basculé en BL.";
     public const string DevisInexistant = "Ce N° de Devis n'existe pas.";                                                    // DEV0024
     public const string AdresseDevisAChoisir = "Choisissez l'adresse de livraison du devis.";
     public const string CritereArticleManquant = "Saisissez au moins un critère : client, article, désignation, référence imprimée ou format.";

@@ -28,6 +28,55 @@ internal sealed partial class LignesCommandeDb2
         return liste;
     }
 
+    // N° des lignes de la commande dans l'ordre, et si chacune est un appel de livraison (statut 1 avec une ligne d'origine)
+    public async Task<IReadOnlyList<(int Numero, bool Appel)>> NumerosLignesAsync(int societe, CleCommande cle, CancellationToken ct)
+    {
+        var liste = new List<(int, bool)>();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Lire(cnx, $"""
+            SELECT DNNLIG, CASE WHEN DNSTAT = '1' AND DNLORI <> 0 THEN 1 ELSE 0 END
+            FROM {Bib}.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? ORDER BY DNNLIG
+            """, ct, societe, cle.Numero, cle.Cle);
+        while (await rd.ReadAsync(ct)) liste.Add((rd.Entier(0), rd.Entier(1) == 1));
+        return liste;
+    }
+
+    // Nomenclature d'un article (SPFNOM) : composants, quantité par article composé (ANQTE), à facturer (ANOPT1 = 'O')
+    public async Task<IReadOnlyList<(string Article, string Indice, int Quantite, bool AFacturer)>> NomenclatureAsync(int societe,
+        string article, string indice, CancellationToken ct)
+    {
+        var liste = new List<(string, string, int, bool)>();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Lire(cnx, $"""
+            SELECT ANCOMPA, ANCOMPI, ANQTE, ANOPT1 FROM {Bib}.SPFNOM WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ? ORDER BY ANCOMPA, ANCOMPI
+            """, ct, societe, article, indice);
+        while (await rd.ReadAsync(ct)) liste.Add((rd.Texte(0), rd.Texte(1), rd.Entier(2), rd.Texte(3) == "O"));
+        return liste;
+    }
+
+    // Stock d'un article (AK00F) : entrée et réservé
+    public async Task<(decimal Entree, decimal Reserve)> StockAsync(int societe, string typeStock, int depot, string article, string indice,
+        CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Lire(cnx, $"""
+            SELECT PRQENT, PRQRES FROM {Bib}.AK00F WHERE RSOC = ? AND PRTSTO = ? AND PRDEP = ? AND PRREF = ? AND PRIND = ?
+            """, ct, societe, typeStock, depot, article, indice);
+        return await rd.ReadAsync(ct) ? (rd.Nombre(0), rd.Nombre(1)) : (0m, 0m);
+    }
+
+    // N° des lignes composants d'une ligne (DNLCOM = son n°)
+    public async Task<IReadOnlyList<int>> LignesComposantsAsync(int societe, CleCommande cle, int ligne, CancellationToken ct)
+    {
+        var liste = new List<int>();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Lire(cnx, $"""
+            SELECT DNNLIG FROM {Bib}.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? AND DNLCOM = ? AND DNNLIG <> ? ORDER BY DNNLIG
+            """, ct, societe, cle.Numero, cle.Cle, ligne, ligne);
+        while (await rd.ReadAsync(ct)) liste.Add(rd.Entier(0));
+        return liste;
+    }
+
     // BL et factures de la commande : la suppression est alors refusée (DOS500S R7)
     public async Task<(bool Bl, bool Facture)> PiecesAsync(int societe, CleCommande cle, CancellationToken ct)
     {
