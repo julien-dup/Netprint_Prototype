@@ -269,3 +269,15 @@ Source : « Recette devis prototype création.docx » (OneDrive de David). David
 | ✅ | ~~Type de produit (AA0002) : libellés, zones masquées, valeurs par défaut~~ | Fait le 13/11. Lecture : type de produit + catégorie, sinon catégorie à blanc. Valeurs par défaut à la création (déjà en place). En-tête : libellés TPLBFF / TPLBNC / TPLBNL et zones selon TPOPT1, ONCODH, ONNCAH, ONNCAR, ONEXPL, ONCARO, ONNLC, ONGACH (déjà en place). Éléments : libellé du format fini (TPLBFF), éléments identiques, pages et type de pli masqués si VDIDEM / VDNBPA / VDTYPL = « N », 3e côté selon TPOPT1 (zones masquées même avec une valeur, comme DEV100 : la valeur reste calculée). **Corrigé** : le référentiel inversait VD* et VA* (DEV100 l. 6519-6527 : VD* = indicateur, VA* = valeur par défaut), comme la classe WinDev cTypeProduit avant son « sprint 9 » |
 | ✅ | ~~Récap : détail des prix~~ | Fait le 13/11 : cadre « Détail du prix de revient atelier » : total papier (poids), un total par atelier (libellé AA00081 « AT », sections de l'atelier), matières, sous-traitance, port (lieux, fractions), pour la quantité, par unité de vente et mille plus ; montants du calcul en cours (postes des marges par poste), leur somme est le PRA |
 | ⚪ | Méthode B de valorisation | Écran récap différent (DEV10015) ; jamais comparée à DEV100 (voir 1.9). Mise de côté (David, 13/11) : aucune société de la base de test ne l'utilise |
+
+### 1.11 Devis : recette de Dennis du 19/11 (société 29, devis 07426 et 07427)
+
+Source : deux mails de Dennis du 19/11, détail dans le [compte rendu du 19/11](../../compte-rendu-recette-19-11.md). Traités le 19/11, à essayer par Dennis.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Façonnage : zones « Cadence chaîne (nb cents/h) » et « Emballage par » absentes~~ | Fait le 19/11 : DENRCA (libellé TPLBCA, masquée si ONNCAS = N) et DEEMBP saisis dans l'onglet Fabrication, Façonnage, et écrits ; contrôle 54. Le moteur les lisait déjà (CA, NCA / NCC, UC, base CCCOND). À comparer : 07427 contre 07424 |
+| ✅ | ~~Pas d'alerte si le papier n'est pas à la norme du devis (FSC)~~ | Fait le 19/11 : avertissement 2407 (TNORM de la sous-sorte ≠ DENORM, sauf TIGNOR = O), dans le cadre Papier et les anomalies ; non bloquant comme dans DEV100 |
+| ✅ | ~~Analyse du papier manquante~~ | Fait le 19/11 : papier et feuilles de papier (tours total / coupé en, puis rames, 1/2 rame…) dans le rappel de l'élément, onglet Fabrication. Bobines non reprises |
+| ✅ | ~~Placement de « Coupé en »~~ | Fait le 19/11 : cadre Formats, sous Tirage et Ouvert (à confirmer avec Dennis) |
+| ✅ | ~~Barre de défilement horizontale de la grille de fabrication peu accessible~~ | Fait le 19/11 : grille bornée à la hauteur de l'écran (CSS), à régler après essai |

@@ -248,10 +248,10 @@ autrement n'envoie jamais de fichier. Après une création, la ligne du devis es
 - **Dépôt** : glisser-déposer du .docx n'importe où sur la carte de dépôt (ou clic pour choisir le fichier). Contrôles : fichier au format .docx
   (en-tête zip), 16 Mo au plus (taille de la colonne OFR200.OFFICH), et **empreinte** : si l'offre a changé depuis son
   ouverture, le dépôt est refusé (« rouvrez le fichier avant de le déposer »). Origine `D` après dépôt.
-- **Écran de modification sans aucun choix** : le document part dans Word, la page attend son retour, « Annuler »
-  revient à la liste. Après le dépôt, retour à la liste. « Reprendre un chapitre dans les modèles » et « Refaire toute
-  l'offre » (le « Réinitialiser » d'Offre.exe) existent dans le service (`RechargerChapitreAsync`, `CreerAsync` avec
-  remplacement) mais ne sont plus montrés : à remettre dans un écran de paramétrage si le besoin revient.
+- **Écran de modification** : le document part dans Word, la page attend son retour, « Annuler » revient à la liste.
+  Après le dépôt, retour à la liste. Depuis le 19/11, une carte « Reprendre depuis les modèles » sous la zone de dépôt
+  (voir § 12, point 4) propose « Recharger le chapitre » et « Refaire toute l'offre » (le « Réinitialiser »
+  d'Offre.exe).
 - `GET /api/ventes/devis/{n}/{v}/offre/fichier` sert le .docx enregistré ; l'aperçu PDF reste sur `…/offre`.
 - **Menu du devis, après les essais sur la VM (17/11)** : les deux entrées « Offre générée depuis les modèles »
   (PDF et Word) sont retirées — elles faisaient doublon avec « Créer l'offre » ; la route `…/offre/generee` reste
@@ -278,7 +278,7 @@ seule façon d'éviter le geste du dépôt ; à reprendre si le dépôt gêne le
 | 1 | **Essais sur la VM de recette** | O3 et O4 : créer, modifier, déposer, aperçu PDF (LibreOffice), envoi unitaire et groupé. Un essai global de création d'offre était en cours le 17/11 |
 | 2 | **Compiler le lot O5** | rien de O5 n'est passé par `dotnet build` / `dotnet test` ; tout est non commité sur la branche `ventes/offre-o5` |
 | 3 | **Essayer le lot O5 sur le poste** | la page `/ventes/offres/modeles` (menu « ⚙ Paramètres » de l'écran Devis) : aperçu, dépôt, copie entre langues, suppression, textes types |
-| 4 | **« Recharger un chapitre » et « refaire toute l'offre »** | `RechargerChapitreAsync` existe sans bouton ; sa place reste à trouver (depuis la page de l'offre, une fois les modèles paramétrables) |
+| 4 | ~~**« Recharger un chapitre » et « refaire toute l'offre »**~~ | Fait le 19/11 (branche `ventes/offre-recharger-chapitre`) : `PageOffreDevis.razor`, carte « Reprendre depuis les modèles » sous la zone de dépôt : liste Chapitre (Entête, Corps, Prix, Pied ; Prix par défaut), « ↻ Recharger le chapitre » (`RechargerChapitreAsync` : seul ce chapitre est refait depuis les modèles et les valeurs actuelles du devis) et « ↻ Refaire toute l'offre » (`CreerAsync` avec remplacement : retouches perdues). Confirmation, enregistrement aussitôt, relecture puis réouverture dans Word (l'exemplaire déjà ouvert est périmé : son dépôt serait refusé par l'empreinte) |
 | 5 | **Bascule d'une société** | lancer `NetPrint.ConversionOffres` sur les autres sociétés, décider quand Offre.exe est retiré, et prévoir le cas d'une bibliothèque sans OFR200 (la liste des devis en dépend maintenant) |
 | 6 | **Suppression d'une offre** | absente d'Offre.exe, pas faite ; à décider |
 | 7 | **Points en suspens** | `<$ELUS>` laissé à « Le Mille » pour une unité « le tout » ; présentation verticale des prix jamais essayée (les 18 modèles de la société 8 sont en horizontal) ; marges et retrait d'Offre.ini non repris |

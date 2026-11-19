@@ -256,6 +256,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
         "DECLAL, DEPORT, DETRS, DELIEU, DEFAC, DEFRAC, DEMOIS, DEFATL, " +
         "DEDES1, DEDES2, DEDDEM, DEOPT1, DEOPT3, DEETUD, DECONT, DENORM, DERFIM, DENAEO, DEREPR, DETXRP, DETCO, DEINAT, " +
         "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA, " +
+        "DENRCA, DEEMBP, " +
         "DEOPT4, DEPRAM, DEPRM, DEPVMM, DEPVCM, DEMCOM, DEMFGM, DEMFFM, DEMFSM, DEMCRM, DEMFMM, DEMFAM, DEMRIM, DEMESM, " +
         "DETFG, DETRIS, DETMGM, DETMGC, DETMCR, DETFMA, DETFAD, DETFST, DETFFI, DETESC, DETXHO, DEMTHO";
     private const string ColonnesElement =
@@ -408,7 +409,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                     UPDATE {b}.D5000F SET DEDES1 = ?, DEDES2 = ?, DEDDEM = ?, DEOPT1 = ?, DEOPT3 = ?, DEETUD = ?, DECONT = ?, DENORM = ?,
                            DERFIM = ?, DENAEO = ?, DEREPR = ?, DETXRP = ?, DETCO = ?, DEINAT = ?, DELRFF = ?, DEHAFF = ?, DE3CFF = ?,
                            DECODH = ?, DELRFA = ?, DEHAFA = ?, DENCAH = ?, DENCAR = ?, DELIPC = ?, DEPPLI = ?, DEPLI = ?,
-                           DECAGL = ?, DECAGD = ?, DECADL = ?, DECADD = ?, DETXGA = ?, DEOPT4 = ?
+                           DECAGL = ?, DECAGD = ?, DECADL = ?, DECADD = ?, DETXGA = ?, DEOPT4 = ?, DENRCA = ?, DEEMBP = ?
                     WHERE {CleDevisSql}
                     """,
                     [Zone(v.Designation1, 40), Zone(v.Designation2, 40), v.DateDemande, Zone(v.QuantiteJuste, 1), Zone(v.SensEnroulement, 1),
@@ -416,7 +417,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                      v.TauxCommission, ed.TauxCommissionPied, Zone(v.Fabricant, 3), v.LargeurFini, v.HauteurFini, v.Cote3,
                      Zone(v.CodeHauteur, 1), v.LargeurOuvert, v.HauteurOuvert, v.Cahiers, v.Carbones, v.LiassesParCarnet,
                      Zone(v.TypePli, 1), v.NbPli, v.CarollGauche, Zone(v.CarollGaucheOn, 1), v.CarollDroite, Zone(v.CarollDroiteOn, 1),
-                     v.Gache, Zone(v.Enseigne, 1), .. devis], ct))
+                     v.Gache, Zone(v.Enseigne, 1), v.CahiersAssembler, v.EmballagePar, .. devis], ct))
                 return false;
         }
 

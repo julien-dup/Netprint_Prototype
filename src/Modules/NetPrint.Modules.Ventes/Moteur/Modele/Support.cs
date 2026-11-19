@@ -34,6 +34,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public Sorte sorte { get; set; }
         public Norme norme { get; set; }
         public int natureSupport { get; set; }
+        public string CodeNorme { get; set; } = "";   // AE0004.TNORM (FSC, PEFC…)
+        public bool IgnorerNorme { get; set; }         // AE0004.TIGNOR = 'O' : pas de contrôle 2407
 
     }
 

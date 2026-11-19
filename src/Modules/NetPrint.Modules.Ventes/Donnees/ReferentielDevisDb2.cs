@@ -301,7 +301,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    VDFFXM, TPMILL,
                    TPMACU, TPLBFF, TPLBNC, substr(tpopt1, 2, 1), substr(tpopt1, 1, 1), ONCODH, VDCODH, ONNCAH, ONNCAR, substr(tpopt1, 3, 1),
                    vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub,
-                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1), TPELMT, TPFGPA
+                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1), TPELMT, TPFGPA, ONNCAS, trim(TPLBCA)
             FROM {Bib}.aa0002
             WHERE rsoc = ?
             ORDER BY Rtypd, RCAT
@@ -355,6 +355,10 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tp.SansControleElements = read.GetString(37) == "7";
             tp.FondPerduDansBord = read.GetString(38).Trim() == "O";   // lot S3c-7 : TPELMT
             tp.FraisGenerauxPapierClient = read.GetString(39).Trim() != "N";   // TPFGPA (revue du 09/11)
+            // Recette du 19/11 (Dennis) : zone « cahiers à assembler » du façonnage (DENRCA) : masquée si ONNCAS = 'N' (*IN88),
+            // libellé TPLBCA (« cadence chaîne (nb cents/h) » chez GRAPHIDECOR)
+            tp.AfficheCahiersAssembler = read.GetString(40).Trim() != "N";
+            tp.libelleCahiersAssembler = read.GetString(41);
             liste.Add(tp);
         }
         r.TypesProduit = liste;
@@ -365,7 +369,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
     {
         var b = Bib;
         using var read = Lire(cnx, $"""
-            SELECT trim(rsorte), trim(rssort), trim(a.tlib1), trim(b.tlib1), tnorm, tnatsu
+            SELECT trim(rsorte), trim(rssort), trim(a.tlib1), trim(b.tlib1), tnorm, tnatsu, tignor
             FROM {b}.aa00081 a JOIN {b}.ae0004 b
                  ON a.rsoc = b.rsoc AND a.rtable = 'SP' AND a.rarg = b.rsorte AND a.ttag = ' '
             WHERE a.rsoc = ? AND b.ttag = ' '
@@ -381,7 +385,9 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                 sorte = new Sorte { code = read.GetString(0), nom = read.GetString(2) };
                 savSorte = read.GetString(0);
             }
-            liste.Add(new SousSorte { code = read.GetString(1), nom = read.GetString(3), natureSupport = read.GetInt32(5), sorte = sorte });
+            // Recette du 19/11 : norme de la sous-sorte (TNORM) et « ignorer la norme » (TIGNOR) pour le contrôle 2407
+            liste.Add(new SousSorte { code = read.GetString(1), nom = read.GetString(3), natureSupport = read.GetInt32(5), sorte = sorte,
+                CodeNorme = read.GetString(4).Trim(), IgnorerNorme = read.GetString(6).Trim() == "O" });
         }
         // Sorte spéciale « * » (sans papier)
         liste.Add(new SousSorte { code = string.Empty, nom = "sans", natureSupport = 0, sorte = new Sorte { code = "*", nom = "sans" } });

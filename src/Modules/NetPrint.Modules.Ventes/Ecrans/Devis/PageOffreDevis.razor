@@ -7,12 +7,19 @@
        n'est demandé au client ;
      - « Modifier l'offre » : le .docx s'ouvre dans Word, et la page attend le document retouché, glissé dans la zone
        de dépôt. Le client peut aussi annuler : rien n'est alors changé.
+   Reprise depuis les modèles (RechargementEntete / Corps / Prix / Pied et « Réinitialiser » d'Offre.exe) :
+     - « Recharger le chapitre » : un seul chapitre (entête, corps, prix ou pied) est refait depuis les modèles et les
+       valeurs actuelles du devis ; le reste de l'offre, retouches comprises, ne bouge pas ;
+     - « Refaire toute l'offre » : l'offre entière est refaite depuis les modèles, les retouches sont perdues.
+   Dans les deux cas l'offre est enregistrée aussitôt, puis rouverte dans Word (l'exemplaire déjà ouvert est périmé :
+   son dépôt serait refusé par l'empreinte).
    Le dépôt est refusé si l'offre a changé depuis son ouverture (empreinte), ce qui remplace le verrou PRTLCK.
    ===================================================================== *@
 @inject IOffresDevis Offres
 @inject NavigationManager Navigation
 @inject EtatConsultationDevis Etat
 @inject Notifications Notifications
+@inject Dialogues Dialogues
 @inject IJSRuntime JS
 
 <PageTitle>Offre @Libelle · NetPrint</PageTitle>
@@ -65,6 +72,24 @@
                     <button disabled="@enCours" @onclick="OuvrirDansWordAsync" title="Si le document ne s'est pas ouvert">📝 Rouvrir le document</button>
                     <button disabled="@enCours" @onclick="Retour" title="Revenir à la liste sans rien changer">✕ Annuler</button>
                 </div>
+                <section class="carte reprise-modeles">
+                    <strong>Reprendre depuis les modèles</strong>
+                    <p class="aide">Refait une partie de l'offre avec les modèles de la catégorie et les valeurs actuelles du
+                        devis (par exemple le chapitre Prix après un nouveau calcul). L'offre est enregistrée aussitôt,
+                        puis rouverte dans Word : fermez l'exemplaire déjà ouvert sans l'enregistrer.</p>
+                    <div class="ligne-champs">
+                        <label class="champ-ligne">Chapitre
+                            <select @bind="chapitre" disabled="@enCours">
+                                @foreach (var (codeChapitre, libelle) in Chapitres)
+                                {
+                                    <option value="@codeChapitre">@libelle</option>
+                                }
+                            </select>
+                        </label>
+                        <button disabled="@enCours" @onclick="RechargerChapitreAsync" title="Seul ce chapitre est remplacé, le reste de l'offre ne bouge pas">↻ Recharger le chapitre</button>
+                        <button disabled="@enCours" @onclick="RefaireAsync" title="Toute l'offre est refaite depuis les modèles : les retouches sont perdues">↻ Refaire toute l'offre</button>
+                    </div>
+                </section>
             }
             else
             {
@@ -106,6 +131,11 @@
     private string? erreur;
     private int? copieNumero;
     private int copieVersion;
+    private string chapitre = "P";
+
+    // Chapitres de l'offre (OffreGeneration.Chapitres : signets Chapitre_Entete, _Corps, _Prix, _Pied)
+    private static readonly (string Code, string Libelle)[] Chapitres =
+        [("E", "Entête"), ("C", "Corps"), ("P", "Prix"), ("I", "Pied")];
 
     private string Libelle => $"{Numero:00000}/{Version}";
 
@@ -218,6 +248,50 @@
         catch (Exception ex)
         {
             Notifications.Erreur($"Création de l'offre impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    private Task RechargerChapitreAsync()
+    {
+        var libelle = Chapitres.First(c => c.Code == chapitre).Libelle;
+        return ReprendreAsync(
+            $"Remplacer le chapitre « {libelle} » de l'offre par celui des modèles ? Les retouches faites dans ce chapitre seront perdues.",
+            "Recharger le chapitre",
+            async () => await Offres.RechargerChapitreAsync(Numero, Version, saisie!.Langue, chapitre, saisie.Empreinte),
+            $"Chapitre « {libelle} » rechargé depuis les modèles.");
+    }
+
+    private Task RefaireAsync() => ReprendreAsync(
+        "Refaire toute l'offre depuis les modèles ? Toutes les retouches faites dans Word seront perdues.",
+        "Refaire l'offre",
+        () => Offres.CreerAsync(Numero, Version, saisie!.Langue, null, remplacer: true),
+        "Offre refaite depuis les modèles.");
+
+    // Reprise depuis les modèles : confirmation, enregistrement, relecture (nouvelle empreinte), puis réouverture dans Word
+    private async Task ReprendreAsync(string question, string bouton, Func<Task> action, string succes)
+    {
+        if (enCours || saisie?.Offre is null) return;
+        if (!await Dialogues.ConfirmerAsync(question, "Offre de prix", bouton)) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            await action();
+            await ChargerAsync();
+            Notifications.Succes(succes + " Le document se rouvre dans Word.");
+            await OuvrirDansWordAsync();
+        }
+        catch (RegleMetierException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Reprise depuis les modèles impossible : {ex.Message}");
         }
         finally
         {
