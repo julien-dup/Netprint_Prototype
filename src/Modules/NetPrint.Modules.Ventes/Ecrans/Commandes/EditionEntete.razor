@@ -3,27 +3,30 @@
 @* =====================================================================
    En-tête d'une commande client — reprise de DOS505 (écrans DOS50501 et DOS50512).
    Création : 1) client, type, enseigne, date (contrôles du client, valeurs par défaut) ; 2) en-tête complet.
+   Copie (option 3 de DOS500S, « ?copie=n°-clé ») : en-tête proposé d'après la commande copiée, directement à l'étape 2,
+   lignes recopiées en option.
    Modification : l'en-tête seul ; client, date, enseigne et type ne changent pas, la facturation est figée
    dès qu'une ligne existe. Les erreurs s'affichent sous chaque zone (messages de PRTMSG).
    ===================================================================== *@
 @using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
 @inject ISaisieCommandes Saisie
+@inject ICopieCommande CopieCommande
 @inject EtatListeCommandes Etat
 @inject NetPrint.Socle.Session.IUtilisateurCourant UtilisateurCourant
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
-<PageTitle>@(Creation ? "Nouvelle commande" : $"En-tête de la commande {CleCourante.Libelle}") · NetPrint</PageTitle>
+<PageTitle>@(copie is not null ? $"Copie de la commande {copie.Source.Libelle}" : Creation ? "Nouvelle commande" : $"En-tête de la commande {CleCourante.Libelle}") · NetPrint</PageTitle>
 <HeadContent><link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" /></HeadContent>
 
 <fieldset class="barre-outils">
-    <button @onclick="Annuler">← @(Creation ? "Liste des commandes" : "Retour à la commande")</button>
+    <button @onclick="Annuler">← @(Creation && SourceCopie is null ? "Liste des commandes" : "Retour à la commande")</button>
     <span class="espace"></span>
     @if (entete is not null)
     {
         <button class="bouton-principal" disabled="@enregistrement" @onclick="EnregistrerAsync">
-            @(Creation ? "✔ Créer la commande" : "✔ Enregistrer")
+            @(copie is not null ? "✔ Créer la copie" : Creation ? "✔ Créer la commande" : "✔ Enregistrer")
         </button>
     }
 </fieldset>
@@ -40,6 +43,10 @@
     else if (!Creation && entete is null)
     {
         <div class="carte carte-message"><p>La commande @CleCourante.Libelle n'existe pas ou ne vous est pas accessible.</p></div>
+    }
+    else if (entete is null && SourceCopie is { } aCopier)
+    {
+        <div class="carte carte-message"><p>La commande @aCopier.Libelle ne peut pas être copiée.</p></div>
     }
     else if (entete is null)
     {
@@ -98,7 +105,7 @@
         var e = entete;
         <section class="entete-commande">
             <div class="titre-panneau">
-                <span class="sur-titre">@(Creation ? "Nouvelle commande" : "Commande") @TypesCommande.Libelle(e.TypeCommande).ToLowerInvariant()</span>
+                <span class="sur-titre">@(copie is not null ? $"Copie de la commande {copie.Source.Libelle} :" : Creation ? "Nouvelle commande" : "Commande") @TypesCommande.Libelle(e.TypeCommande).ToLowerInvariant()</span>
                 <span class="code-titre">@(Creation ? e.NomClient : CleCourante.Libelle)</span>
                 <span class="discret">@e.CompteGeneral @e.CompteClient @(Creation ? "" : e.NomClient)</span>
                 @if (e.Enseigne != "") { <span class="badge badge-appel">Enseigne @e.Enseigne</span> }
@@ -113,6 +120,41 @@
                 <p class="erreur-saisie">@erreurs.Count zone@(erreurs.Count > 1 ? "s" : "") à corriger.</p>
             }
         </section>
+
+        @if (copie is not null)
+        {
+            <div class="carte copie-lignes">
+                <h3>Lignes de la commande @copie.Source.Libelle</h3>
+                @if (copie.LignesCopiables == 0)
+                {
+                    <p class="texte-discret">La commande copiée n'a aucune ligne à reprendre@(copie.AppelsNonCopies > 0 ? " (seulement des appels de livraison)" : "").</p>
+                }
+                else
+                {
+                    <div class="ligne-champs">
+                        <label class="champ-case">
+                            <input type="checkbox" @bind="copierLignes" />
+                            <span>Copier aussi les @copie.LignesCopiables ligne@(copie.LignesCopiables > 1 ? "s" : "")</span>
+                        </label>
+                        @if (copierLignes)
+                        {
+                            <label class="champ">
+                                <span>Livraison des lignes le</span>
+                                <input type="date" @bind="livraisonLignes" @bind:format="yyyy-MM-dd" />
+                            </label>
+                        }
+                    </div>
+                    <p class="texte-discret">
+                        Article, désignation, texte, quantité, prix, adresse et commentaires de chaque ligne sont repris, avec les contrôles
+                        de la saisie.@(copie.AppelsNonCopies > 0 ? $" Les appels de livraison ({copie.AppelsNonCopies}) ne sont pas copiés : une ligne « à la demande » reprend la quantité de son contrat." : "")
+                    </p>
+                    @if (acceptes.Count > 0)
+                    {
+                        <p class="texte-discret">Avertissements acceptés : la copie les passera outre.</p>
+                    }
+                }
+            </div>
+        }
 
         <div class="formulaire-entete">
             <div class="carte">
@@ -365,6 +407,15 @@
 
     private bool Creation => Numero is null;
 
+    // Commande à copier (« ?copie=12345-9 »)
+    [SupplyParameterFromQuery(Name = "copie")] public string? Copie { get; set; }
+    private CleCommande? SourceCopie => Creation && Copie is { } c && c.Split('-') is [var n, var k] && int.TryParse(n, out var num)
+        ? new CleCommande(num, k.Trim().ToUpperInvariant()) : null;
+    private PreparationCopie? copie;
+    private bool copierLignes = true;
+    private DateOnly? livraisonLignes;
+    private readonly HashSet<string> acceptes = [];
+
     // Carte du texte complémentaire : ouverte d'emblée s'il y a un texte à la lecture ; ensuite, l'utilisateur la plie ou
     // la déplie (la valeur ne suit pas la frappe, sinon la carte se fermerait quand on efface le texte)
     private bool? ouvertureTexte;
@@ -397,7 +448,11 @@
                     await Dialogues.AlerterAsync("Vous n'êtes pas autorisé à créer des commandes.");
                     contexte = null;
                 }
-                else if (contexte.Enseignes.Count == 1) debut.Enseigne = contexte.Enseignes[0].Code;
+                else
+                {
+                    if (contexte.Enseignes.Count == 1) debut.Enseigne = contexte.Enseignes[0].Code;
+                    if (SourceCopie is { } source) await PreparerCopieAsync(source, false);
+                }
                 // Compte général et client par défaut de la session (Paramètres), comme la liste
                 var u = await UtilisateurCourant.LireAsync();
                 debut.CompteGeneral = u.CompteGeneral;
@@ -419,6 +474,53 @@
         finally
         {
             chargement = false;
+        }
+    }
+
+    // ---------- Copie : en-tête proposé d'après la commande copiée ----------
+    private async Task PreparerCopieAsync(CleCommande source, bool forcerQualite)
+    {
+        try
+        {
+            copie = await CopieCommande.PreparerAsync(source, forcerQualite);
+            entete = copie.Entete;
+            livraisonLignes = entete.DateLivraison;
+        }
+        catch (SaisieInvalideException ex) when (ex.Forcable)
+        {
+            if (await Dialogues.ConfirmerAsync(ex.Message + "\n\nCopier la commande malgré tout ?", "Client sous surveillance", "Continuer"))
+                await PreparerCopieAsync(source, true);
+        }
+        catch (Exception ex) when (ex is SaisieInvalideException or RegleMetierException)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+    }
+
+    // Création de la copie ; avertissements des lignes acceptés un par un, puis la copie est relancée
+    private async Task CopierAsync()
+    {
+        try
+        {
+            var r = await CopieCommande.CopierAsync(new DemandeCopie
+            {
+                Source = copie!.Source, Entete = entete!, AvecLignes = copierLignes && copie.LignesCopiables > 0,
+                DateLivraisonLignes = livraisonLignes, AvertissementsAcceptes = [.. acceptes],
+            });
+            Etat.APerimer = true;
+            Notifications.Succes($"Commande {r.Commande.Libelle} créée, copie de {copie.Source.Libelle}" +
+                (r.LignesCopiees > 0 ? $", avec {r.LignesCopiees} ligne{(r.LignesCopiees > 1 ? "s" : "")}." : "."));
+            foreach (var remarque in r.Remarques) Notifications.Erreur(remarque);
+            Navigation.NavigateTo(Adresse(r.Commande));
+        }
+        catch (SaisieInvalideException ex) when (ex.Forcable)
+        {
+            if (await Dialogues.ConfirmerAsync(string.Join("\n", ex.Erreurs.Select(e => e.Message)) + "\n\nPasser outre et copier la commande ?",
+                    "Avertissements des lignes", "Passer outre"))
+            {
+                foreach (var e in ex.Erreurs) acceptes.Add(e.Zone);
+                await CopierAsync();
+            }
         }
     }
 
@@ -481,7 +583,8 @@
         erreurs = [];
         try
         {
-            if (Creation)
+            if (copie is not null) await CopierAsync();
+            else if (Creation)
             {
                 var cle = await Saisie.CreerAsync(entete);
                 Etat.APerimer = true;
@@ -543,7 +646,8 @@
 
     private void Annuler()
     {
-        if (Creation) Navigation.NavigateTo("ventes/commandes");
+        if (SourceCopie is { } source) Navigation.NavigateTo(Adresse(source));
+        else if (Creation) Navigation.NavigateTo("ventes/commandes");
         else Retour();
     }
 

@@ -21,6 +21,11 @@ public interface ISaisieLignesCommande
     Task<IReadOnlyList<AdresseDevis>> AdressesDevisAsync(CleCommande commande, ReferenceDevis devis, CancellationToken ct = default);
     Task<LigneSaisie> NouvelleDepuisDevisAsync(CleCommande commande, ReferenceDevis devis, AdresseDevis? adresse = null, CancellationToken ct = default);
 
+    // Duplication d'une ligne (option 3 de NEG520) : nouvelle ligne pré-remplie (non enregistrée) à l'image de la ligne donnée,
+    // sans quantités livrées ni facturées ; une ligne « à la demande » reprend la quantité de son contrat. Un appel de
+    // livraison ne se duplique pas (RegleMetierException, NEG520 R7).
+    Task<LigneSaisie> NouvelleDepuisLigneAsync(CleCommande commande, int numeroLigne, CancellationToken ct = default);
+
     // Recherche d'articles (SPF010) pour la ligne : client, début du code article, mots de la désignation et de la
     // référence imprimée, format fini (largeur, hauteur, 3e cote : valeurs exactes). Au moins un critère ; les articles
     // remplacés (AREMPL C ou O) seulement sur demande. Garde-fou de LimitesRecherche.Maximum lignes.

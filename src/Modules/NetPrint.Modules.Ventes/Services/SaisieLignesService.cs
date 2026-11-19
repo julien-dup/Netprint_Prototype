@@ -70,6 +70,42 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
     }
 
     // ------------------------------------------------------------------
+    // Duplication d'une ligne (option 3 de NEG520)
+    // ------------------------------------------------------------------
+    public async Task<LigneSaisie> NouvelleDepuisLigneAsync(CleCommande commande, int numeroLigne, CancellationToken ct = default)
+    {
+        var (u, _) = await ContexteAsync(commande, false, ct);
+        var l = await donnees.LigneAsync(u.Societe, commande, numeroLigne, ct) ?? throw new RegleMetierException("Cette ligne n'existe plus.");
+        if (l.EstAppel) throw new RegleMetierException(MessagesLigne.DuplicationAppel);
+        return Dupliquer(l);
+    }
+
+    // Image d'une ligne enregistrée, en nouvelle ligne : article, désignation, texte, prix (saisi : le tarif ne le remplace
+    // pas), commission, adresse, dates, commentaires et devis repris ; quantités livrées et facturées, solde, appel, date
+    // confirmée et maxi (recalculé) remis à zéro. Une ligne « à la demande » reprend la quantité de son contrat (DNQTEO) :
+    // sa quantité enregistrée est le reste à appeler.
+    internal static LigneSaisie Dupliquer(LigneSaisie source)
+    {
+        var l = source.Copier();
+        l.NumeroLigne = 0;
+        if (source.Statut == StatutsLigne.ALaDemande && source.QuantiteOrigine > 0) l.Quantite = source.QuantiteOrigine;
+        l.QuantiteUc = null;
+        l.MaxiLivrable = null;
+        l.MaxiSaisi = false;
+        l.QuantiteLivree = l.QuantiteFacturee = l.QuantiteOrigine = 0;
+        l.Soldee = false;
+        l.LigneOrigine = l.ResteOrigine = 0;
+        l.DateConfirmee = null;
+        l.NumeroAppel = "";
+        l.DateAppel = null;
+        l.Montant = 0;
+        l.PrixSaisi = true;
+        l.ArticleEnregistre = l.IndiceEnregistre = l.Empreinte = "";
+        l.AvertissementsAcceptes = [];
+        return l;
+    }
+
+    // ------------------------------------------------------------------
     // Valeurs de l'article, prix, montant, commission, maxi livrable
     // ------------------------------------------------------------------
     public async Task<LigneSaisie> CompleterAsync(CleCommande commande, LigneSaisie ligne, CancellationToken ct = default)
@@ -511,6 +547,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 internal static class MessagesLigne
 {
     public const string Obligatoire = "Cette zone doit être renseignée.";                                                    // GEN0001
+    public const string DuplicationAppel = "Un appel de livraison ne se duplique pas : créez un nouvel appel depuis sa ligne « à la demande ».";  // NEG520 R7
     public const string NePasRenseigner = "Cette zone ne doit pas être renseignée.";                                          // GEN0012
     public const string OuiNon = "Cette zone doit être égale à O ou N.";                                                      // GEN0006
     public const string CodeLigneInexistant = "Ce code ligne n'existe pas.";                                                  // FAC0045

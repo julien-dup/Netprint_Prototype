@@ -285,8 +285,8 @@ public sealed class EcransCommandesTests : ContexteEcran
         Assert.False(Bouton(ecran, "Modifier l'en-tête").HasAttribute("disabled"));
         Assert.False(Bouton(ecran, "Ajouter une ligne").HasAttribute("disabled"));
         var actionsLignes = ecran.FindAll("tbody tr").Select(tr => tr.QuerySelectorAll(".col-actions button").Select(b => b.GetAttribute("title")).ToList()).ToList();
-        Assert.Equal(["Modifier la ligne", "Solder la ligne", "Supprimer la ligne"], actionsLignes[0]);
-        Assert.Equal(["Supprimer la ligne", "Réactiver la ligne"], actionsLignes[1]);
+        Assert.Equal(["Modifier la ligne", "Solder la ligne", "Dupliquer la ligne (option 3 de NEG520)", "Supprimer la ligne"], actionsLignes[0]);
+        Assert.Equal(["Dupliquer la ligne (option 3 de NEG520)", "Supprimer la ligne", "Réactiver la ligne"], actionsLignes[1]);
         Clic(Bouton(ecran, "Modifier l'en-tête"));
         Assert.Equal("ventes/commandes/68916/9/entete", Adresse);
     }

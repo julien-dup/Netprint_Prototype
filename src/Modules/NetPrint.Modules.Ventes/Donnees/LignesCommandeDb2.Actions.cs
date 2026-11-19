@@ -28,6 +28,19 @@ internal sealed partial class LignesCommandeDb2
         return liste;
     }
 
+    // N° des lignes de la commande dans l'ordre, et si chacune est un appel de livraison (statut 1 avec une ligne d'origine)
+    public async Task<IReadOnlyList<(int Numero, bool Appel)>> NumerosLignesAsync(int societe, CleCommande cle, CancellationToken ct)
+    {
+        var liste = new List<(int, bool)>();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Lire(cnx, $"""
+            SELECT DNNLIG, CASE WHEN DNSTAT = '1' AND DNLORI <> 0 THEN 1 ELSE 0 END
+            FROM {Bib}.NEG100 WHERE RSOC = ? AND RDOSS = ? AND DNDCLE = ? ORDER BY DNNLIG
+            """, ct, societe, cle.Numero, cle.Cle);
+        while (await rd.ReadAsync(ct)) liste.Add((rd.Entier(0), rd.Entier(1) == 1));
+        return liste;
+    }
+
     // BL et factures de la commande : la suppression est alors refusée (DOS500S R7)
     public async Task<(bool Bl, bool Facture)> PiecesAsync(int societe, CleCommande cle, CancellationToken ct)
     {

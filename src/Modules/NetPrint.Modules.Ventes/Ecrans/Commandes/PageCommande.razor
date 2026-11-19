@@ -46,6 +46,8 @@
                 @Action("📅 Reporter des dates", PeutModifier, PeutModifier ? "Reporter la date de livraison de plusieurs lignes (F19 de NEG520)" : RaisonNonModifiable,
                     () => reportDates = true)
                 @Action("🧾 Facturation automatique", true, "Paramètres de facturation automatique (F13 de DOS505)", () => facturationAuto = true)
+                @Action("📋 Copier la commande", fiche.Droits.Creer, fiche.Droits.Creer ? "Nouvelle commande d'après celle-ci, lignes comprises en option (option 3 de DOS500S)" : "Vous n'êtes pas autorisé à créer des commandes",
+                    () => Navigation.NavigateTo($"ventes/commandes/nouvelle?copie={CleCourante.Numero}-{CleCourante.Cle}"))
                 @Action("👤 Changer le client", PeutModifier, PeutModifier ? "Changer le client, la date ou l'enseigne de la commande (F17 de DOS505)" : RaisonNonModifiable,
                     () => changementClient = true)
                 <li class="separateur"></li>
@@ -513,6 +515,14 @@
         if (ligne is not null) await OuvrirLigneAsync(0, initiale: ligne);
     }
 
+    // Duplication (option 3 de NEG520) : la ligne pré-remplie s'ouvre comme une nouvelle ligne
+    private async Task DupliquerLigneAsync(int numero)
+    {
+        try { await OuvrirLigneAsync(0, initiale: await Lignes.NouvelleDepuisLigneAsync(CleCourante, numero)); }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); }
+        catch (Exception ex) { Notifications.Erreur($"Duplication impossible : {ex.Message}"); }
+    }
+
     // Double-clic sur une ligne : modification (comme le bouton ✏️), si la commande et la ligne le permettent
     private Task ModifierParDoubleClicAsync(LigneCommandeListe l) =>
         PeutModifier && !l.Soldee && !enCours ? OuvrirLigneAsync(l.NumeroLigne) : Task.CompletedTask;
@@ -624,6 +634,10 @@
                                 {
                                     <button type="button" class="bouton-icone" disabled="@enCours" title="Modifier la ligne" @onclick="() => OuvrirLigneAsync(l.NumeroLigne)">✏️</button>
                                     <button type="button" class="bouton-icone" disabled="@enCours" title="Solder la ligne" @onclick="() => SolderLigneAsync(l)">✔</button>
+                                }
+                                @if (!l.EstAppel)
+                                {
+                                    <button type="button" class="bouton-icone" disabled="@enCours" title="Dupliquer la ligne (option 3 de NEG520)" @onclick="() => DupliquerLigneAsync(l.NumeroLigne)">⧉</button>
                                 }
                                 <button type="button" class="bouton-icone bouton-danger-discret" disabled="@enCours" title="Supprimer la ligne" @onclick="() => SupprimerLigneAsync(l)">🗑</button>
                             }
