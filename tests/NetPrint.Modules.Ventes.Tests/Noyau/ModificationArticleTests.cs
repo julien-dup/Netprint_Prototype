@@ -176,7 +176,8 @@ public class ModificationArticleTests
     {
         var listes = await Service().ListesSaisieAsync();
         Assert.NotEmpty(listes.UnitesVente);
-        Assert.DoesNotContain(".", listes.UnitesVente);
+        Assert.All(listes.UnitesVente, u => Assert.Equal(2, u.Code.Length));   // ni « . » ni « LM1 »
+        Assert.DoesNotContain(listes.UnitesVente, u => u.Diviseur == NetPrint.Noyau.Unites.ListeUnitesVente.LeTout);
         Assert.Contains(listes.CodesDouaniers, c => c.Code == "32 15 19 00");
         var m = await Service().PreparerModificationAsync(ArticleEssai, "");
         Assert.NotNull(m);

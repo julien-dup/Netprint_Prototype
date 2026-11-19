@@ -6,7 +6,7 @@ SELLIER, catégorie 01 BOITE A COUVERCLE, sous-catégorie 03 Avec mousse). Le 07
 devis 07424 de l'ancien NetPrint, qui sert de référence.
 
 **État : les cinq points sont traités le 19/11 sur la branche `ventes/offre-recharger-chapitre` (à compiler et à essayer).**
-Suivi dans les [points en attente](points-en-attente.md) § 1.11. Tests : `MoteurDevis/RecetteDennis1911Tests.cs`.
+Suivi dans le [reste à faire des Ventes](suivi-prod/a-faire/ventes.md) § 1.11. Tests : `MoteurDevis/RecetteDennis1911Tests.cs`.
 
 ## 1. Façonnage : il manque « Cadence chaîne » et « Emballage par » (cause des résultats à 0)
 - Constat : dans l'onglet Fabrication, élément Façonnage, toutes les opérations des rubriques 227 HABILLAG.MAIN,

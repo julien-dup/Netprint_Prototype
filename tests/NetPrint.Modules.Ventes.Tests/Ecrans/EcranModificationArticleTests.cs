@@ -18,7 +18,7 @@ public sealed class EcranModificationArticleTests : ContexteEcran
         Services.AddSingleton(articles);
         articles.DroitsAsync(Arg.Any<CancellationToken>()).Returns(DroitsArticle.Tous);
         articles.ListesSaisieAsync(Arg.Any<CancellationToken>())
-            .Returns(new ListesSaisieArticle(["LM", "MI"], [new("32 15 19 00", "ENCRE IMPRESSION")]));
+            .Returns(new ListesSaisieArticle([new("LM", "Le mille", 1000), new("MI", "Millier", 1000)], [new("32 15 19 00", "ENCRE IMPRESSION")]));
         articles.LireAsync("037625", "", Arg.Any<CancellationToken>()).Returns((FicheArticle?)null);
     }
 
@@ -114,7 +114,9 @@ public sealed class EcranModificationArticleTests : ContexteEcran
     {
         var ecran = Ouvrir();
 
-        Assert.Equal(["LM", "MI"], ecran.FindAll("#uv option").Select(o => o.TextContent.Trim()));
+        // Unités : « code · libellé », la valeur reste le code (revue du 17/11)
+        Assert.Equal(["LM · Le mille", "MI · Millier"], ecran.FindAll("#uv option").Select(o => o.TextContent.Trim()));
+        Assert.Equal(["LM", "MI"], ecran.FindAll("#uv option").Select(o => o.GetAttribute("value")));
         Assert.Contains("32 15 19 00 · ENCRE IMPRESSION", ecran.FindAll("#douane option").Select(o => o.TextContent.Trim()));
         Assert.Equal(3, ecran.FindAll("button.bouton-liste").Count(b => b.ParentElement!.QuerySelector("input[id^='stat']") is not null));
     }
@@ -154,7 +156,7 @@ public sealed class EcranFicheArticleTests : ContexteEcran
         Services.AddSingleton(articles);
         Services.AddSingleton(Substitute.For<NetPrint.Modules.Ventes.Services.IAnnexesArticle>());
         articles.DroitsAsync(Arg.Any<CancellationToken>()).Returns(DroitsArticle.Tous);
-        articles.ListesSaisieAsync(Arg.Any<CancellationToken>()).Returns(new ListesSaisieArticle(["LM"], []));
+        articles.ListesSaisieAsync(Arg.Any<CancellationToken>()).Returns(new ListesSaisieArticle([new("LM", "Le mille", 1000)], []));
         articles.LireAsync("037005", "", Arg.Any<CancellationToken>()).Returns(Fiche("037005", "ET. BORDEAUX ASSEMBLAGE 2015"));
         articles.PreparerModificationAsync("037005", "", Arg.Any<CancellationToken>()).Returns(new ModificationArticle
         {

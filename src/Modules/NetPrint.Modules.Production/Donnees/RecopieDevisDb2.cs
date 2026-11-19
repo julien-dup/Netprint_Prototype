@@ -113,9 +113,9 @@ internal static class RecopieDevisDb2
             WHERE NOT EXISTS (SELECT 1 FROM {b}.AB007 WHERE RSOC = ? AND RDOSS = ? AND F7DCLE = ?)
             """, [societe, numero, cle, typeProduit, emballage, societe, numero, cle]);
 
-        await ElementsAsync();
-        await MatieresAsync();
-        await SousTraitancesAsync();
+        await RecopierElementsAsync(cnx, tx, b, societe, numero, cle, devis, "C", true, ct);
+        await RecopierMatieresAsync(cnx, tx, b, societe, numero, cle, devis, "C", ct);
+        await RecopierSousTraitancesAsync(cnx, tx, b, societe, numero, cle, devis, "C", ct);
 
         // Texte libre
         await Executer($"""
@@ -124,140 +124,178 @@ internal static class RecopieDevisDb2
             """, [numero, cle, .. cleDevis]);
 
         // ------------------------------------------------------------------
-        async Task ElementsAsync()
+        async Task<System.Data.Common.DbDataReader> Lire(string sql, object?[] valeurs) => await Db2Production.Lire(cnx, tx, sql, ct, valeurs);
+
+        async Task Executer(string sql, object?[] valeurs)
         {
-            var coloris = false;
+            await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    // Matières D60002 de type M → AB002, regroupées par référence (création du dossier, rechargement : lot R3)
+    internal static async Task RecopierMatieresAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        Devis devis, string typeCout, CancellationToken ct)
+    {
+        object?[] cleDevis = [societe, typeCout, devis.Numero, devis.Version, devis.Hypothese];
+        const string filtreDevis = "RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? AND RHYPO = ?";
+        var lignes = new List<(string Ref, decimal Qte, string Libelle)>();
+        await using (var rd = await Lire($"""
+            SELECT DDREF, DDRSQT, DDLBRF FROM {b}.D60002 WHERE {filtreDevis} AND DDTYPL = 'M' AND DDRSQT <> 0 ORDER BY DDREF, RELMT, DDLIG
+            """, cleDevis))
+            while (await rd.ReadAsync(ct)) lignes.Add((rd.Texte(0), rd.Nombre(1), rd.Texte(2)));
+
+        var gredos = new Dictionary<string, bool>();
+        var ligne = 0;
+        foreach (var groupe in RegrouperMatieres(lignes))
+        {
+            if (groupe.Matiere != 999999)
+            {
+                if (!gredos.TryGetValue(groupe.Reference, out var reprise))
+                {
+                    await using var rd = await Lire($"SELECT GREDOS FROM {b}.C000F WHERE RSOC = ? AND RMATIE = ?", [societe, groupe.Matiere]);
+                    reprise = await rd.ReadAsync(ct) && rd.Texte(0) == "O";
+                    gredos[groupe.Reference] = reprise;
+                }
+                if (!reprise) continue;
+            }
+            ligne++;
+            await Executer($"""
+                INSERT INTO {b}.AB002 (RSOC, RDOSS, F2DCLE, F2LIG, F2LTXT, F2TSTO, F2DEP, F2MAT, F2LIB, F2FRN, F2TXT, F2QTE, F2WRES, F2RES,
+                    F2AARE, F2MMRE, F2JJRE)
+                VALUES (?, ?, ?, ?, 'N', ' ', 0, ?, ?, 0, ' ', ?, ?, 0, 0, 0, 0)
+                """, [societe, numero, cle, ligne, groupe.Matiere, groupe.Matiere == 999999 ? Coupe(groupe.Libelle, 30) : " ", T3(groupe.Quantite),
+                    groupe.Matiere == 999999 ? "N" : "O"]);
+        }
+
+        async Task<System.Data.Common.DbDataReader> Lire(string sql, object?[] valeurs) => await Db2Production.Lire(cnx, tx, sql, ct, valeurs);
+
+        async Task Executer(string sql, object?[] valeurs)
+        {
+            await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    // Sous-traitances D60002 de type S → AB006 (création du dossier, rechargement : lot R3)
+    internal static async Task RecopierSousTraitancesAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        Devis devis, string typeCout, CancellationToken ct)
+    {
+        object?[] cleDevis = [societe, typeCout, devis.Numero, devis.Version, devis.Hypothese];
+        const string filtreDevis = "RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? AND RHYPO = ?";
+        var ligne = 0;
+        var lignes = new List<(string Ref, decimal Qte, string Libelle)>();
+        await using (var rd = await Lire($"""
+            SELECT DDREF, DDRSQT, DDLBRF FROM {b}.D60002 WHERE {filtreDevis} AND DDTYPL = 'S' AND DDRSQT <> 0 ORDER BY RELMT, DDLIG
+            """, cleDevis))
+            while (await rd.ReadAsync(ct)) lignes.Add((rd.Texte(0), rd.Nombre(1), rd.Texte(2)));
+        foreach (var (reference, qte, libelle) in lignes)
+        {
+            var (fournisseur, operation) = FournisseurOperation(reference);
+            ligne++;
+            await Executer($"""
+                INSERT INTO {b}.AB006 (RSOC, RDOSS, F6DCLE, F6LIG, F6LTXT, F6FRN, F6OPE, F6LBF, F6LBO, F6TXT, F6QTE)
+                VALUES (?, ?, ?, ?, 'N', ?, ?, ?, ?, ' ', ?)
+                """, [societe, numero, cle, ligne, fournisseur, operation, fournisseur == 999 ? Coupe(libelle, 25) : " ",
+                    operation == 999 ? Coupe(libelle, 25) : " ", Math.Truncate(qte)]);
+        }
+
+        async Task<System.Data.Common.DbDataReader> Lire(string sql, object?[] valeurs) => await Db2Production.Lire(cnx, tx, sql, ct, valeurs);
+
+        async Task Executer(string sql, object?[] valeurs)
+        {
+            await using var cmd = Db2Production.Commande(cnx, tx, sql, valeurs);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    // Éléments du devis → AB003, outils AB003C, plaques AB003B, coloris AB0031 (si avecColoris et DOS005.PDMODC = '1') ; n° de ligne
+    // = n° d'élément du devis (création du dossier, rechargement depuis le devis : DOS510 F17, lot R2)
+    internal static async Task RecopierElementsAsync(OdbcConnection cnx, OdbcTransaction tx, string b, int societe, int numero, string cle,
+        Devis devis, string typeCout, bool avecColoris, CancellationToken ct)
+    {
+        object?[] cleDevis = [societe, typeCout, devis.Numero, devis.Version, devis.Hypothese];
+        const string filtreDevis = "RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? AND RHYPO = ?";
+        var coloris = false;
+        if (avecColoris)
             await using (var rd = await Lire($"SELECT PDMODC FROM {b}.DOS005 WHERE RSOC = ?", [societe]))
                 if (await rd.ReadAsync(ct)) coloris = rd.Texte(0) == "1";
 
-            var elements = new List<Dictionary<string, object?>>();
-            await using (var rd = await Lire($"""
-                SELECT e.*, o.DDNOUT AS O_NOUT, o.DDNOU1 AS O_NOU1, o.DDNOU2 AS O_NOU2, p.FSUS AS P_FSUS,
-                       CASE WHEN p.RPAPIE IS NULL THEN 0 ELSE 1 END AS P_TROUVE
-                FROM {b}.D60001 e
-                LEFT OUTER JOIN {b}.D6001C o ON o.RSOC = e.RSOC AND o.RCOUT = e.RCOUT AND o.RDEV = e.RDEV AND o.RVERS = e.RVERS
-                     AND o.RHYPO = e.RHYPO AND o.RELMT = e.RELMT
-                LEFT OUTER JOIN {b}.B7000F p ON p.RSOC = e.RSOC AND p.RPAPIE = e.DDPAPI
-                WHERE e.RSOC = ? AND e.RCOUT = 'C' AND e.RDEV = ? AND e.RVERS = ? AND e.RHYPO = ?
-                ORDER BY e.RELMT
-                """, cleDevis))
-                while (await rd.ReadAsync(ct))
-                    elements.Add(Enumerable.Range(0, rd.FieldCount).ToDictionary(rd.GetName, i => rd.IsDBNull(i) ? null : rd.GetValue(i),
-                        StringComparer.OrdinalIgnoreCase));
+        var elements = new List<Dictionary<string, object?>>();
+        await using (var rd = await Lire($"""
+            SELECT e.*, o.DDNOUT AS O_NOUT, o.DDNOU1 AS O_NOU1, o.DDNOU2 AS O_NOU2, p.FSUS AS P_FSUS,
+                   CASE WHEN p.RPAPIE IS NULL THEN 0 ELSE 1 END AS P_TROUVE
+            FROM {b}.D60001 e
+            LEFT OUTER JOIN {b}.D6001C o ON o.RSOC = e.RSOC AND o.RCOUT = e.RCOUT AND o.RDEV = e.RDEV AND o.RVERS = e.RVERS
+                 AND o.RHYPO = e.RHYPO AND o.RELMT = e.RELMT
+            LEFT OUTER JOIN {b}.B7000F p ON p.RSOC = e.RSOC AND p.RPAPIE = e.DDPAPI
+            WHERE e.RSOC = ? AND e.RCOUT = ? AND e.RDEV = ? AND e.RVERS = ? AND e.RHYPO = ?
+            ORDER BY e.RELMT
+            """, cleDevis))
+            while (await rd.ReadAsync(ct))
+                elements.Add(Enumerable.Range(0, rd.FieldCount).ToDictionary(rd.GetName, i => rd.IsDBNull(i) ? null : rd.GetValue(i),
+                    StringComparer.OrdinalIgnoreCase));
 
-            foreach (var e in elements)
-            {
-                string T(string c) => Convert.ToString(e[c])?.TrimEnd() ?? "";
-                decimal N(string c) => e[c] is null ? 0 : Convert.ToDecimal(e[c]);
-                var element = (int)N("RELMT");
-                var feuille = T("DDFOUB") == "F";
-                var (quantite, unite, qteFeuilles, qteMetres, nbMetres) = Papier(feuille, N("DDNTR"), N("DDNTRG"), N("DDNBFT"), N("DDNML"),
-                    (int)N("DDPAPI"), N("P_TROUVE") == 1, T("P_FSUS"), T("DDFOUB"), (int)N("DDLRFP"), (int)N("DDHAFP"), (int)N("DDGRAM"));
-                var reserver = (int)N("DDPAPI") != 999999 && N("P_TROUVE") == 1 && T("DDPROV") == "S" ? "O" : "N";
-
-                var colonnes = new List<(string, object?)>
-                {
-                    ("RSOC", societe), ("RDOSS", numero), ("F3DCLE", cle), ("F3LIG", element), ("F3TSTO", " "), ("F3DEP", 0),
-                    ("F3PAP", N("DDPAPI")), ("F3QTE", quantite), ("F3US", unite), ("F3WRES", reserver), ("F3WCDE", reserver), ("F3RES", 0),
-                    ("F3AARE", 0), ("F3MMRE", 0), ("F3JJRE", 0), ("F3FOU", N("DDFRN")), ("F3CDE", 0), ("F3AACD", 0), ("F3MMCD", 0), ("F3JJCD", 0),
-                    ("F3LRFT", N("DDLRFT")), ("F3HAFT", N("DDHAFT")), ("F3QTML", qteMetres), ("F3QTNF", qteFeuilles), ("F3DESI", T("DDDESI")),
-                    ("F3SORT", T("DDSORT")), ("F3SSOR", T("DDSSOR")), ("F3FOUB", T("DDFOUB")), ("F3BCK", T("DDBCK")), ("F3GRAM", N("DDGRAM")),
-                    ("F3COUL", T("DDCOUL")), ("F3PROV", T("DDPROV")), ("F3STK", " "), ("F3LRFP", N("DDLRFP")), ("F3HAFP", N("DDHAFP")),
-                    ("F3CRO", N("DDCRO")), ("F3CVO", N("DDCVO")), ("F3CBAS", N("DDCBAS")), ("F3SECP", T("DDSECT")), ("F3POSE", N("DDPOSE")),
-                    ("F3IDEM", N("DDIDEM")), ("F3PAGE", N("DDPAGE")), ("F3PLI", T("DDPLI")), ("F3GACV", N("DDGACV")), ("F3LRFO", N("DDLRFO")),
-                    ("F3HAFO", N("DDHAFO")), ("F3LRFF", N("DDLRFF")), ("F3HAFF", N("DDHAFF")), ("F3QTEE", N("DDQTEE")), ("F3DOUG", T("DDDOUG")),
-                    ("F3TDG", N("DDTDG")), ("F3FOND", T("DDFOND")), ("F3TFON", N("DDTFON")), ("F3SENS", T("DDSENS")), ("F3PQDF", N("DDPQDF")),
-                    ("F3CLDF", N("DDCLDF")), ("F3CAGL", N("DDCAGL")), ("F3CAGD", T("DDCAGD")), ("F3CADL", N("DDCADL")), ("F3CADD", T("DDCADD")),
-                    ("F3UA", T("DDUA")), ("F3PA", 0), ("F3CO", T("DDCO")), ("F3NBFT", N("DDNBFT")), ("F3NTR", N("DDNTR")), ("F3NTRM", N("DDNTRM")),
-                    ("F3NTRG", N("DDNTRG")), ("F3NML", nbMetres), ("F3LOUH", T("DDLOUH")), ("F3POSL", N("DDPOSL")), ("F3POSH", N("DDPOSH")),
-                    ("F3TYBA", T("DDTYBA")), ("F3BOFL", N("DDBOFL")), ("F3PRPI", N("DDPRPI")), ("F3FIPR", N("DDFIPR")), ("F3CCR", T("DDCCR")),
-                    ("F3CCV", T("DDCCV")), ("F3LRFA", N("DDLRFA")), ("F3HAFA", N("DDHAFA")), ("F33CFF", N("DD3CFF")), ("F3EPAIS", N("DDEPAIS")),
-                    ("F3UNEPAI", T("DDUNEPAI")),
-                };
-                await Executer($"INSERT INTO {b}.AB003 ({string.Join(", ", colonnes.Select(c => c.Item1))}) VALUES ({string.Join(", ", colonnes.Select(_ => "?"))})",
-                    [.. colonnes.Select(c => c.Item2)]);
-
-                // Outil de l'élément
-                await Executer($"INSERT INTO {b}.AB003C (RSOC, RDOSS, F3DCLE, F3LIG, F3NOUT, F3NOU1, F3NOU2) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [societe, numero, cle, element, N("O_NOUT"), N("O_NOU1"), N("O_NOU2")]);
-
-                // Coloris d'impression (DOS005.PDMODC = '1')
-                if (coloris)
-                    await Executer($"""
-                        INSERT INTO {b}.AB0031 (RSOC, RDOSS, F3DCLE, F3LIG, F3COR1, F3LOR1, F3COR2, F3LOR2, F3COR3, F3LOR3, F3COR4, F3LOR4, F3COR5, F3LOR5,
-                            F3COR6, F3LOR6, F3COR7, F3LOR7, F3COR8, F3LOR8, F3COV1, F3LOV1, F3COV2, F3LOV2, F3COV3, F3LOV3, F3COV4, F3LOV4, F3COV5,
-                            F3LOV5, F3COV6, F3LOV6, F3COV7, F3LOV7, F3COV8, F3LOV8, F3LBR1, F3LBR2, F3LBV1, F3LBV2)
-                        SELECT RSOC, CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)), RELMT, DDCOR1, DDLOR1, DDCOR2, DDLOR2, DDCOR3, DDLOR3, DDCOR4,
-                            DDLOR4, DDCOR5, DDLOR5, DDCOR6, DDLOR6, DDCOR7, DDLOR7, DDCOR8, DDLOR8, DDCOV1, DDLOV1, DDCOV2, DDLOV2, DDCOV3, DDLOV3,
-                            DDCOV4, DDLOV4, DDCOV5, DDLOV5, DDCOV6, DDLOV6, DDCOV7, DDLOV7, DDCOV8, DDLOV8, ' ', ' ', ' ', ' '
-                        FROM {b}.D60003 WHERE {filtreDevis} AND RELMT = ?
-                        """, [numero, cle, .. cleDevis, element]);
-
-                // Plaques : matières M de l'élément dont la référence est une plaque de la section (AA000J)
-                decimal plaques = 0;
-                await using (var rd = await Lire($"""
-                    SELECT COALESCE(SUM(m.DDRSQT), 0) FROM {b}.D60002 m
-                    JOIN {b}.AA000J s ON s.RSOC = m.RSOC AND s.RSECT = ?
-                    WHERE m.RSOC = ? AND m.RCOUT = 'C' AND m.RDEV = ? AND m.RVERS = ? AND m.RHYPO = ? AND m.RELMT = ?
-                      AND m.DDTYPL = 'M' AND m.DDRSQT > 0
-                      AND SUBSTR(m.DDREF, 1, 6) IN (DIGITS(s.MTPLQ1), DIGITS(s.MTPLQ2), DIGITS(s.MTPLQ3), DIGITS(s.MTPLQ4))
-                    """, [T("DDSECT"), .. cleDevis, element]))
-                    if (await rd.ReadAsync(ct)) plaques = rd.Nombre(0);
-                await Executer($"INSERT INTO {b}.AB003B (RSOC, RDOSS, F3DCLE, F3LIG, F3PLQ) VALUES (?, ?, ?, ?, ?)",
-                    [societe, numero, cle, element, plaques]);
-            }
-        }
-
-        async Task MatieresAsync()
+        foreach (var e in elements)
         {
-            var lignes = new List<(string Ref, decimal Qte, string Libelle)>();
-            await using (var rd = await Lire($"""
-                SELECT DDREF, DDRSQT, DDLBRF FROM {b}.D60002 WHERE {filtreDevis} AND DDTYPL = 'M' AND DDRSQT <> 0 ORDER BY DDREF, RELMT, DDLIG
-                """, cleDevis))
-                while (await rd.ReadAsync(ct)) lignes.Add((rd.Texte(0), rd.Nombre(1), rd.Texte(2)));
+            string T(string c) => Convert.ToString(e[c])?.TrimEnd() ?? "";
+            decimal N(string c) => e[c] is null ? 0 : Convert.ToDecimal(e[c]);
+            var element = (int)N("RELMT");
+            var feuille = T("DDFOUB") == "F";
+            var (quantite, unite, qteFeuilles, qteMetres, nbMetres) = Papier(feuille, N("DDNTR"), N("DDNTRG"), N("DDNBFT"), N("DDNML"),
+                (int)N("DDPAPI"), N("P_TROUVE") == 1, T("P_FSUS"), T("DDFOUB"), (int)N("DDLRFP"), (int)N("DDHAFP"), (int)N("DDGRAM"));
+            var reserver = (int)N("DDPAPI") != 999999 && N("P_TROUVE") == 1 && T("DDPROV") == "S" ? "O" : "N";
 
-            var gredos = new Dictionary<string, bool>();
-            var ligne = 0;
-            foreach (var groupe in RegrouperMatieres(lignes))
+            var colonnes = new List<(string, object?)>
             {
-                if (groupe.Matiere != 999999)
-                {
-                    if (!gredos.TryGetValue(groupe.Reference, out var reprise))
-                    {
-                        await using var rd = await Lire($"SELECT GREDOS FROM {b}.C000F WHERE RSOC = ? AND RMATIE = ?", [societe, groupe.Matiere]);
-                        reprise = await rd.ReadAsync(ct) && rd.Texte(0) == "O";
-                        gredos[groupe.Reference] = reprise;
-                    }
-                    if (!reprise) continue;
-                }
-                ligne++;
-                await Executer($"""
-                    INSERT INTO {b}.AB002 (RSOC, RDOSS, F2DCLE, F2LIG, F2LTXT, F2TSTO, F2DEP, F2MAT, F2LIB, F2FRN, F2TXT, F2QTE, F2WRES, F2RES,
-                        F2AARE, F2MMRE, F2JJRE)
-                    VALUES (?, ?, ?, ?, 'N', ' ', 0, ?, ?, 0, ' ', ?, ?, 0, 0, 0, 0)
-                    """, [societe, numero, cle, ligne, groupe.Matiere, groupe.Matiere == 999999 ? Coupe(groupe.Libelle, 30) : " ", T3(groupe.Quantite),
-                        groupe.Matiere == 999999 ? "N" : "O"]);
-            }
-        }
+                ("RSOC", societe), ("RDOSS", numero), ("F3DCLE", cle), ("F3LIG", element), ("F3TSTO", " "), ("F3DEP", 0),
+                ("F3PAP", N("DDPAPI")), ("F3QTE", quantite), ("F3US", unite), ("F3WRES", reserver), ("F3WCDE", reserver), ("F3RES", 0),
+                ("F3AARE", 0), ("F3MMRE", 0), ("F3JJRE", 0), ("F3FOU", N("DDFRN")), ("F3CDE", 0), ("F3AACD", 0), ("F3MMCD", 0), ("F3JJCD", 0),
+                ("F3LRFT", N("DDLRFT")), ("F3HAFT", N("DDHAFT")), ("F3QTML", qteMetres), ("F3QTNF", qteFeuilles), ("F3DESI", T("DDDESI")),
+                ("F3SORT", T("DDSORT")), ("F3SSOR", T("DDSSOR")), ("F3FOUB", T("DDFOUB")), ("F3BCK", T("DDBCK")), ("F3GRAM", N("DDGRAM")),
+                ("F3COUL", T("DDCOUL")), ("F3PROV", T("DDPROV")), ("F3STK", " "), ("F3LRFP", N("DDLRFP")), ("F3HAFP", N("DDHAFP")),
+                ("F3CRO", N("DDCRO")), ("F3CVO", N("DDCVO")), ("F3CBAS", N("DDCBAS")), ("F3SECP", T("DDSECT")), ("F3POSE", N("DDPOSE")),
+                ("F3IDEM", N("DDIDEM")), ("F3PAGE", N("DDPAGE")), ("F3PLI", T("DDPLI")), ("F3GACV", N("DDGACV")), ("F3LRFO", N("DDLRFO")),
+                ("F3HAFO", N("DDHAFO")), ("F3LRFF", N("DDLRFF")), ("F3HAFF", N("DDHAFF")), ("F3QTEE", N("DDQTEE")), ("F3DOUG", T("DDDOUG")),
+                ("F3TDG", N("DDTDG")), ("F3FOND", T("DDFOND")), ("F3TFON", N("DDTFON")), ("F3SENS", T("DDSENS")), ("F3PQDF", N("DDPQDF")),
+                ("F3CLDF", N("DDCLDF")), ("F3CAGL", N("DDCAGL")), ("F3CAGD", T("DDCAGD")), ("F3CADL", N("DDCADL")), ("F3CADD", T("DDCADD")),
+                ("F3UA", T("DDUA")), ("F3PA", 0), ("F3CO", T("DDCO")), ("F3NBFT", N("DDNBFT")), ("F3NTR", N("DDNTR")), ("F3NTRM", N("DDNTRM")),
+                ("F3NTRG", N("DDNTRG")), ("F3NML", nbMetres), ("F3LOUH", T("DDLOUH")), ("F3POSL", N("DDPOSL")), ("F3POSH", N("DDPOSH")),
+                ("F3TYBA", T("DDTYBA")), ("F3BOFL", N("DDBOFL")), ("F3PRPI", N("DDPRPI")), ("F3FIPR", N("DDFIPR")), ("F3CCR", T("DDCCR")),
+                ("F3CCV", T("DDCCV")), ("F3LRFA", N("DDLRFA")), ("F3HAFA", N("DDHAFA")), ("F33CFF", N("DD3CFF")), ("F3EPAIS", N("DDEPAIS")),
+                ("F3UNEPAI", T("DDUNEPAI")),
+            };
+            await Executer($"INSERT INTO {b}.AB003 ({string.Join(", ", colonnes.Select(c => c.Item1))}) VALUES ({string.Join(", ", colonnes.Select(_ => "?"))})",
+                [.. colonnes.Select(c => c.Item2)]);
 
-        async Task SousTraitancesAsync()
-        {
-            var ligne = 0;
-            var lignes = new List<(string Ref, decimal Qte, string Libelle)>();
-            await using (var rd = await Lire($"""
-                SELECT DDREF, DDRSQT, DDLBRF FROM {b}.D60002 WHERE {filtreDevis} AND DDTYPL = 'S' AND DDRSQT <> 0 ORDER BY RELMT, DDLIG
-                """, cleDevis))
-                while (await rd.ReadAsync(ct)) lignes.Add((rd.Texte(0), rd.Nombre(1), rd.Texte(2)));
-            foreach (var (reference, qte, libelle) in lignes)
-            {
-                var (fournisseur, operation) = FournisseurOperation(reference);
-                ligne++;
+            // Outil de l'élément
+            await Executer($"INSERT INTO {b}.AB003C (RSOC, RDOSS, F3DCLE, F3LIG, F3NOUT, F3NOU1, F3NOU2) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [societe, numero, cle, element, N("O_NOUT"), N("O_NOU1"), N("O_NOU2")]);
+
+            // Coloris d'impression (DOS005.PDMODC = '1')
+            if (coloris)
                 await Executer($"""
-                    INSERT INTO {b}.AB006 (RSOC, RDOSS, F6DCLE, F6LIG, F6LTXT, F6FRN, F6OPE, F6LBF, F6LBO, F6TXT, F6QTE)
-                    VALUES (?, ?, ?, ?, 'N', ?, ?, ?, ?, ' ', ?)
-                    """, [societe, numero, cle, ligne, fournisseur, operation, fournisseur == 999 ? Coupe(libelle, 25) : " ",
-                        operation == 999 ? Coupe(libelle, 25) : " ", Math.Truncate(qte)]);
-            }
+                    INSERT INTO {b}.AB0031 (RSOC, RDOSS, F3DCLE, F3LIG, F3COR1, F3LOR1, F3COR2, F3LOR2, F3COR3, F3LOR3, F3COR4, F3LOR4, F3COR5, F3LOR5,
+                        F3COR6, F3LOR6, F3COR7, F3LOR7, F3COR8, F3LOR8, F3COV1, F3LOV1, F3COV2, F3LOV2, F3COV3, F3LOV3, F3COV4, F3LOV4, F3COV5,
+                        F3LOV5, F3COV6, F3LOV6, F3COV7, F3LOV7, F3COV8, F3LOV8, F3LBR1, F3LBR2, F3LBV1, F3LBV2)
+                    SELECT RSOC, CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)), RELMT, DDCOR1, DDLOR1, DDCOR2, DDLOR2, DDCOR3, DDLOR3, DDCOR4,
+                        DDLOR4, DDCOR5, DDLOR5, DDCOR6, DDLOR6, DDCOR7, DDLOR7, DDCOR8, DDLOR8, DDCOV1, DDLOV1, DDCOV2, DDLOV2, DDCOV3, DDLOV3,
+                        DDCOV4, DDLOV4, DDCOV5, DDLOV5, DDCOV6, DDLOV6, DDCOV7, DDLOV7, DDCOV8, DDLOV8, ' ', ' ', ' ', ' '
+                    FROM {b}.D60003 WHERE {filtreDevis} AND RELMT = ?
+                    """, [numero, cle, .. cleDevis, element]);
+
+            // Plaques : matières M de l'élément dont la référence est une plaque de la section (AA000J)
+            decimal plaques = 0;
+            await using (var rd = await Lire($"""
+                SELECT COALESCE(SUM(m.DDRSQT), 0) FROM {b}.D60002 m
+                JOIN {b}.AA000J s ON s.RSOC = m.RSOC AND s.RSECT = ?
+                WHERE m.RSOC = ? AND m.RCOUT = ? AND m.RDEV = ? AND m.RVERS = ? AND m.RHYPO = ? AND m.RELMT = ?
+                  AND m.DDTYPL = 'M' AND m.DDRSQT > 0
+                  AND SUBSTR(m.DDREF, 1, 6) IN (DIGITS(s.MTPLQ1), DIGITS(s.MTPLQ2), DIGITS(s.MTPLQ3), DIGITS(s.MTPLQ4))
+                """, [T("DDSECT"), .. cleDevis, element]))
+                if (await rd.ReadAsync(ct)) plaques = rd.Nombre(0);
+            await Executer($"INSERT INTO {b}.AB003B (RSOC, RDOSS, F3DCLE, F3LIG, F3PLQ) VALUES (?, ?, ?, ?, ?)",
+                [societe, numero, cle, element, plaques]);
         }
 
         async Task<System.Data.Common.DbDataReader> Lire(string sql, object?[] valeurs) => await Db2Production.Lire(cnx, tx, sql, ct, valeurs);

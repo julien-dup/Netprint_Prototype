@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Unites;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -40,10 +41,10 @@ internal sealed class DecompositionDevisService(
         var d = await donnees.LireAsync(societe, cle, ct);
         if (d is null) return null;
 
-        // Unité du devis absente de la table UV : on la garde dans la liste pour ne pas la perdre
+        // Unité du devis absente de la liste UV : on la garde (affichée « code ? ») pour ne pas la perdre, avec son diviseur
         var unites = d.Unites;
         if (d.Entete.Unite != "" && unites.All(u => u.Code != d.Entete.Unite))
-            unites.Add(new UniteVente(d.Entete.Unite, d.Entete.Unite, d.Entete.Tnum));
+            unites.Insert(0, new UniteVente(d.Entete.Unite, ListeUnitesVente.Inconnue, d.Entete.Tnum));
 
         var m = d.Entete.M;
         var fg = d.FraisGeneraux;

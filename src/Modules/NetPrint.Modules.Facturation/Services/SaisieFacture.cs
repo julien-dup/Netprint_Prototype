@@ -1,4 +1,5 @@
 using NetPrint.Socle;
+using NetPrint.Modules.Facturation.Donnees;
 using NetPrint.Modules.Facturation.Contrats;
 
 namespace NetPrint.Modules.Facturation.Services;
@@ -63,6 +64,7 @@ internal static class SaisieFacture
         })],
         CodesLigne = CodesLigne(p),
         Unites = p.Diviseurs,
+        UnitesVente = p.UnitesVente ?? [],
         ModesReglement = modes,
         Representants = representants,
     };
@@ -84,6 +86,30 @@ internal static class SaisieFacture
     public static string Empreinte(FacturePrevue f) => string.Join(";", f.Elements.Select(e =>
         $"{e.Dossier.Numero}/{e.Dossier.Cle}:{string.Join(",", e.Bls)}:{string.Join(",", e.Lignes.Select(l => $"{l.CodeLigne}|{l.Quantite}|{l.Pu}|{l.Montant}"))}"))
         + $"#{f.Avoir}|{f.CompteGeneral}|{f.CompteClient}|{f.Acompte}";
+
+    // Facture enregistrée ouverte en modification : relue sous verrou à l'enregistrement, elle doit être la même (deux personnes
+    // sur la même facture : la seconde est refusée au lieu d'écraser la première)
+    public static string EmpreinteEnregistree(FactureEnregistree f) => string.Join("§",
+        f.Edition, f.CompteGeneralFacture, f.CompteClientFacture, f.Conditions, f.Representant, f.Reference, f.AlAttention, f.Acompte,
+        string.Join("§", f.Elements.Select(e => $"{e.Numero}:{string.Join(",", e.Bls)}:" + string.Join("|", e.Lignes.Select(l =>
+            $"{l.CodeLigne}/{l.Designation.Length}:{l.Designation}/{l.Quantite}/{l.Unite}/{l.Pu}/{l.Remise}/{l.Montant}/{l.Article}/{l.Bl}.{l.ElementBl}.{l.LigneDuBl}")))));
+
+    // Article non codé (FAC150 : E$ART = *ALL'9') : admis sans fiche article
+    public static bool ArticleNonCode(string article) => article.Trim() is { Length: > 0 } a && a.All(c => c == '9');
+
+    // Lignes de BL (revue du 17/11) : article, quantité et unité ceux du BL ; rend l'erreur, ou null
+    public static string? ControlerLignesBl(IEnumerable<LigneSaisie> saisies, IEnumerable<LignePrevue> origine)
+    {
+        var lues = origine.Where(l => l.Bl > 0).GroupBy(l => (l.Bl, l.ElementBl, l.LigneDuBl)).ToDictionary(g => g.Key, g => g.First());
+        foreach (var l in saisies.Where(l => l.DuBl))
+        {
+            if (!lues.TryGetValue((l.Bl, l.ElementBl, l.LigneDuBl), out var o))
+                return $"La ligne « {l.Designation.Trim()} » du BL {l.Bl} n'existe plus : rouvrez la facture.";
+            if (l.Quantite != o.Quantite || l.Unite.Trim() != o.Unite.Trim() || l.Article.Trim() != o.Article.Trim() || l.Indice.Trim() != o.Indice.Trim())
+                return $"Ligne « {l.Designation.Trim()} » du BL {l.Bl} : l'article, la quantité et l'unité sont ceux du BL, ils ne se modifient pas.";
+        }
+        return null;
+    }
 
     public static ParametresGeneration Parametres(FactureSaisie s) =>
         new(s.CodesLigne.ToDictionary(c => c.Code, c => (c.Type, c.Libelle)), s.Unites);

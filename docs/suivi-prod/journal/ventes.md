@@ -1,0 +1,209 @@
+# Journal — Ventes
+
+_Page générée par `outils/journal.py` à partir de l'historique Git : ne pas la modifier à la main. Les fusions sont rangées d'après le nom de leur branche ; tout ce qui n'est pas rangé est dans « Commun »._
+
+## Branches en cours (pas encore fusionnées)
+
+- **`ventes/bandeau-categorie`** — Julien Duparc, 1 commit(s), dernier le 2026-11-18
+    - 2026-11-18 · Ventes : retours de recette du 17-18/11 (Dennis, société 11)
+- **`ventes/recette-18-11-b`** — Julien Duparc, 3 commit(s), dernier le 2026-11-18
+    - 2026-11-18 · Ventes : retours de recette du 17-18/11 (Dennis, société 11)
+    - 2026-11-18 · Ventes : lignes de fabrication ajoutées à la main (O / M / S) et retours de recette du 18/11
+    - 2026-11-18 · Ventes : premiers essais de Dennis du 18/11 (modification de ligne, devis utilisateur)
+- **`ventes/sous-traitance-devis`** — Julien Duparc, 2 commit(s), dernier le 2026-11-18
+    - 2026-11-18 · Ventes : retours de recette du 17-18/11 (Dennis, société 11)
+    - 2026-11-18 · Ventes : lignes de fabrication ajoutées à la main (O / M / S) et retours de recette du 18/11
+
+## Semaine du 16/11 au 22/11/2026
+
+- **2026-11-17** · #121 `ventes/offre-o5` — Julien Duparc
+    - Ventes : offre O5 (modèles), correctifs devis, journal des incidents, tailles des zones
+    - Socle : journal des incidents, écriture du reste de la file à l'arrêt
+- **2026-11-17** · #115 `ventes/lisibilite-lancement` — David
+    - Lancement en fabrication : lisible et défilable
+- **2026-11-17** · #114 `ventes/offre-o4` — Julien Duparc
+    - Offre : envoi par e-mail, à l'unité et groupé par tiers (lot O4)
+- **2026-11-17** · #113 `ventes/reponse-matiere-devis-enregistre` — David
+    - Devis : la réponse « type de palette / caisse » change la matière de la ligne
+- **2026-11-17** · #112 `ventes/offre-o3` — Julien Duparc
+    - Offre : création et retouche dans Word (lot O3), badge « Offre » des devis, menus contextuels dans la fenêtre
+- **2026-11-17** · #111 `ventes/recherche-reponses-matiere` — David
+    - Devis : recherche « ⋯ » (F4) des réponses matière des rubriques
+- **2026-11-17** · #109 `ventes/reponses-rubriques` — David
+    - Devis : toutes les réponses des rubriques d'un élément sur un même écran
+- **2026-11-16** · #106 `ventes/formats-une-ligne` — David
+    - Devis : formats saisis sur une ligne, largeur × hauteur (× 3e côté)
+    - Devis : recherches « ⋯ », formats lisibles, hypothèses automatiques en tableau
+- **2026-11-16** · #102 `ventes/offre-o1-libreoffice` — Julien Duparc
+    - Offre : génération depuis les modèles (lot O2) et aperçu sur la VM de recette (LibreOffice, lecture des .docx)
+
+## Semaine du 09/11 au 15/11/2026
+
+- **2026-11-15** · #100 `correctif/tests-article-essai` — David
+    - Tests des lignes de commande : ne plus réserver l'article d'essai des tests d'articles
+- **2026-11-14** · #65 `ventes/envois-impressions` — David
+    - BL et factures : imprimer depuis la liste (bouton et clic droit)
+    - Commandes : envoi des ARC par client et période, sans recherche préalable (comme EnvoiARC)
+    - BL : envoi groupé des BL d'un client sur une période (comme EnvoideBL)
+    - Envois depuis les listes : corrections de la relecture
+    - BL : certificat de conformité et liste de colisage selon la fiche client, à l'envoi et à l'impression
+    - Documents joints au BL : corrections de la relecture
+    - Points en attente : impression du BL et de ses documents joints en un seul PDF, validée par David
+    - Points en attente : réflexion sur l'impression directe (magasiniers, expéditions)
+    - Points en attente : impression depuis le serveur avec paramétrage utilisateur / édition → imprimante (orientation de David)
+    - Points en attente : PRT820P1, paramétrage des imprimantes de l'AS400 (confirmé par David)
+- **2026-11-14** · #59 `ventes/recette-devis` — David
+    - Points en attente : recette de la saisie de devis par David (13/11), triée en petits, moyens et gros chantiers
+    - Points en attente : recette devis, commentaire DDCOMF, méthode B mise de côté, David reprend la saisie
+    - Saisie de devis : petits points de la recette du 13/11
+    - Saisie de devis : au moins un élément complété pour enregistrer, n° provisoire lu dans le compteur
+    - Saisie de devis : sorte et sous-sorte du papier saisies avec liste filtrée, réponse « (F4) » choisie dans les matières du code de recherche
+    - Saisie de devis : commentaire de chaque ligne de fabrication (D60002.DDCOMF)
+    - Saisie de devis : onglet Fabrication en lecture par défaut, rappel du calcul de l'élément et de sa gâche
+    - Saisie de devis : cahier des charges du client dans le récap (comme A550R)
+    - Saisie de devis : recherche de l'interlocuteur dans les contacts et du n° d'étude dans les études du client
+    - Saisie de devis : détail du prix de revient atelier dans le récap (papier, atelier par atelier, matières, sous-traitance, port)
+    - Saisie de devis : corrections de la relecture des points moyens
+    - Saisie de devis : zones de l'élément selon le type de produit (AA0002), inversion VD / VA corrigée
+    - Saisie de devis : corrections de la relecture (zones du type de produit, saisies au clavier, études, commentaire)
+    - Saisie de devis : détail du prix de revient, corrections de la relecture
+- **2026-11-13** · #57 `ventes/offre-o1-libreoffice` — Julien
+    - Offre : LibreOffice cherché dans Program Files, erreurs de conversion affichées en clair
+- **2026-11-13** · #56 `ventes/offre-o0` — Julien
+    - Offre : analyse de l'intégration (format DOCX) et tables OFR200 / OFR210 / OFR220
+    - Offre : conversion des offres, modèles et textes types RTF en DOCX par Word (lot O0, NetPrint.ConversionOffres)
+    - Offre : aperçu PDF de l'offre d'une version (lot O1), fond de page par enseigne, conversion PDF par Word ou LibreOffice
+- **2026-11-13** · #55 `ventes/edition-recap-devis` — Julien
+    - Devis : récapitulatif PDF sans l'IBM i, lot R1 (en-tête, outils, textes, papiers, matières ; ?natif=true)
+    - Devis : récapitulatif PDF sans l'IBM i, lots R2 à R4 (ateliers, sous-traitance, livraison, pied, dossiers précédents, frais annexes, dorure) ; le bouton n'appelle plus DEV100NAV
+- **2026-11-13** · #52 `ventes/import-commande` — David
+    - Import de commande : référence imprimée portée par plusieurs articles, le plus récent du client est retenu
+    - Import de commande : article non remplacé en priorité, puis le plus grand code (règle de David)
+    - Import de commande : seuls les articles du client de la commande comptent (règle de David)
+    - Points en attente : table NEGIMPM créée sur NP11F et journalisée
+- **2026-11-12** · #51 `ventes/import-commande` — David
+    - Points en attente : réponses de David sur les articles (SOP16, création en backlog)
+    - Commandes : import de lignes depuis un fichier Excel du client (ex-ImportCommande WinDev, NEGIMP, NEG520)
+- **2026-11-11** · #50 `correctif/proforma-libelles` — David
+    - Proforma : type de port affiché avec son libellé sur la fiche et proposé à la saisie
+- **2026-11-11** · #49 `ventes/tests-saisie-devis-fabrication` — David
+    - Devis : tests d'écran de la machine d'impression et des lignes de fabrication
+- **2026-11-11** · #48 `correctif/devis-consultation` — David
+    - Devis : défauts de la consultation et de la fiche corrigés (revue du 09/11)
+- **2026-11-11** · #47 `correctif/devis-ecarts-dev100` — David
+    - Devis : matière supprimée des lignes enregistrées calculée avec sa fiche (écarts DEV100 de la société 9)
+- **2026-11-11** · #46 `ventes/tests-saisie-devis-onglets` — David
+    - Devis : tests d'écran des onglets de la saisie et de la création d'un devis
+- **2026-11-11** · #45 `ventes/saisie-devis-interface` — David
+    - Devis : saisie mise en interface (ISaisieDevis) et tests d'écran de la page de saisie
+    - Devis : tests d'écran des fenêtres de la saisie et défauts corrigés
+- **2026-11-11** · #44 `ventes/tests-ecrans-devis` — David
+    - Devis : tests d'écrans (liste, fenêtre Saisie, fiche) et trois défauts corrigés
+- **2026-11-11** · #43 `correctif/devis-points-rouges` — David
+    - Devis : majoration de règlement à partir de 120 jours, erreurs ignorées journalisées, empreinte élargie
+- **2026-11-10** · #41 `ventes/articles-onglets-simples` — David
+    - Articles : onglets Qualité, Appro/Stock, Navigateur, Étiquettes et BAG en saisie et en consultation
+    - Points en attente : onglets restants de l'article mis au backlog
+- **2026-11-10** · #40 `ventes/articles-saisie` — David
+    - Articles : saisie présentée comme FEN_SaisieArticle (onglets, groupes serrés) avec les zones de la fiche et du conditionnement
+    - Articles : consultation avec les mêmes zones que la saisie, textes côte à côte, mise en page resserrée
+    - Articles : modification sur le fond blanc des onglets, cases sans chevauchement, espacement des groupes
+- **2026-11-09** · #39 `correctif/devis-papier` — David
+    - Contrôle du calcul des devis : écart de papier mesuré sur les valeurs de lignes de DEV100
+    - Devis, moteur : toutes les opérations actives chargées, quelle que soit leur nature
+    - Devis, moteur : lignes forcées (DDMDIF) comme DEV100 ; lignes d'une rubrique dans l'ordre des n°
+    - Points en attente : écarts restants de la société 11 (hypothèses à cadences figées)
+- **2026-11-09** · #38 `correctif/devis-complements` — David
+    - Devis, moteur : critères de tableau, retiration et papier client alignés sur DEV100
+    - Devis, fenêtres de compléments : plus de session coupée ni d'écrasement silencieux de la décomposition
+- **2026-11-09** · #36 `correctif/devis-revue` — David
+    - Devis : gâche automatique alignée sur DEV100, « Annuler les modifications » sans plantage, plus de F5 dans les coefficients
+    - Devis : enregistrement fiabilisé (erreurs après validation, empreinte complète, verrou par onglet)
+    - Tests d'écrans : plus d'échecs au hasard sur GitHub (événements traités avant les vérifications)
+- **2026-11-09** · #34 `correctif/decomposition-legende` — David
+    - Décomposition : la fenêtre Légende ne décale plus les chapitres (lettre = position, lot D1)
+    - Points en attente : constats de la revue du module devis
+- **2026-11-09** · #33 `ventes/tests-ecrans-commandes` — David
+    - Points en attente : tests des fenêtres secondaires des commandes
+- **2026-11-09** · #32 `ventes/tests-ecrans-commandes` — David
+    - Tests des écrans des commandes (liste, fiche, en-tête, ligne) ; fiche : actions grisées pendant un traitement
+- **2026-11-09** · #31 `ventes/decomposition-d1` — Julien
+    - Décomposition D1 : chapitres A à O toujours affichés et saisissables (légende facultative)
+- **2026-11-09** · #30 `ventes/tests-ecrans` — David
+    - Tests des écrans avec bUnit : proformas (liste, fiche, passage en commande)
+
+## Semaine du 02/11 au 08/11/2026
+
+- **2026-11-08** · #29 `ventes/proforma-saisie` — David
+    - Articles, itération 1 : recherche multicritère et fiche en consultation (Noyau : service article)
+    - Articles, itération 2 : annexes en lecture (tarifs quantités, références client, langues, nomenclature, comptabilisation, CA, commandes, documents)
+    - Articles, itération 3 : modification de l'identité et de la vente, clôture et réactivation (Noyau : écritures SPF010, verrou optimiste, droits SPF010)
+    - Points en attente : questions sur la création des articles (codification, compteur NK, priorité)
+    - Produits, itération 1 : recherche, fiche et annexes en lecture (tarifs quantités, prix devis, indices, articles, documents)
+    - Produits, itération 2 : modification de la partie commerciale, clôture et réactivation (verrou optimiste, droits MOD500)
+    - Points en attente : journalisation de MOD090E / MOD090D nécessaire pour la saisie des tarifs quantités
+    - Proformas, itération 1 : recherche et consultation (lignes, textes, pied, totaux et TVA)
+    - Journalisation de MOD090E, MOD090D, PRO200, PRO200D, PRO200T et PRO201 (NP11F de test) : test et points en attente
+    - Produits, itération 3 : saisie des tarifs quantités (création, modification, copie, suppression en transaction)
+    - Journalisation de MOD010, MOD060 et MOD080 (NP11F de test) : fiche produit verrouillée pendant l'écriture d'un tarif
+    - Proformas, itération 2 : saisie (création, modification, copie, suppression en transaction)
+    - Proformas, itération 3 : passage en commande par la saisie de commande (contrôles complets)
+    - Proformas, itération 4 : impression PDF (libellés dans la langue du tiers)
+- **2026-11-08** · #28 `ventes/vue-client` — David
+    - Clients, itération 1 : recherche des clients et prospects et fiche d'identité (Noyau : service tiers)
+    - Clients, itération 2 : onglets commerciaux de la fiche (encours, CA sur trois ans, dernières commandes, BL et factures, actions commerciales)
+    - Clients, itération 3 : contacts, adresses, jours de livraison, textes BL et facture, historique des modifications (Noyau : détail du tiers)
+    - Clients, itération 4 : documents d'un client (PRT059F : liste, ouverture, ajout, suppression), contrôle d'accès commun au tiers (Noyau)
+    - Clients, itération 5 : fiche d'un prospect (identité, contacts, actions commerciales, documents, modifications), recherche des prospects par codes stat., qualité et SIREN
+    - Clients, itération 6 : cahier des charges d'un client (CLICCE, CLICCD, chapitres CCCHAP)
+- **2026-11-08** · #27 `ventes/disponibilite-articles` — David
+    - Disponibilité article, itération 1 : consultation en présentation « commande ouverte » (navigateur logistique, P_NAV1C)
+    - Disponibilité article, itération 2 : actions sur les appels depuis la grille (moteur des appels, canal Navigateur)
+    - Disponibilité article, itération 3 : marques, BAG, commentaires et mouvements des lots
+    - Disponibilité article, itération 4 : analyses appels non couverts, stock alerte et réappro
+    - Disponibilité article, itération 5 : présentation « commande ferme » (P_NAV2C), proposée selon le client
+    - Disponibilité article, itération 6 : critères secondaires (codes statistiques, approvisionneur, fabricant)
+    - Disponibilité article, itération 7 : commentaires des lignes de commande (Noyau : événements d'une ligne de commande)
+- **2026-11-06** · #26 `ventes/saisie-devis-s5f` — Julien
+    - Saisie devis S5g à S5j : cadences des hypothèses auto, TABMAC, copie vers une autre destination + AB0019R2, mille plus D5000F
+- **2026-11-06** · #25 `ventes/saisie-devis-s5f` — Julien
+    - Saisie devis S5f : pied du devis, méthodes B et C (CFTYPE)
+- **2026-11-06** · #24 `ventes/saisie-devis-s5e` — Julien
+    - Saisie devis S5e : recherche F4 complète des articles des frais annexes (SPF010R)
+- **2026-11-06** · #23 `ventes/saisie-devis-s5d` — Julien
+    - Saisie devis S5d : mille plus du pied, coefficients prix (F14), marges par poste (F17), éléments identiques
+- **2026-11-06** · #19 `ventes/saisie-devis-s5c` — Julien
+    - Saisie des devis : contrôles 799/1727/1726, SPMACH continu, textes et frais dans l'empreinte, chemin de façonnage, enseigne, représentant imposé (S5c)
+- **2026-11-06** · #18 `ventes/saisie-devis-s5b` — Julien
+    - Saisie des devis : renouvellement, réactualisation, création depuis un modèle (S5b)
+- **2026-11-06** · #17 `ventes/saisie-devis-s5` — Julien
+    - Saisie des devis : création d'un devis et élément vierge (S5a)
+- **2026-11-06** · #16 `ventes/saisie-devis-s3c9` — Julien
+    - Saisie des devis : format ouvert calculé par le type de pli (SPFMOU, S3c-9)
+- **2026-11-06** · #15 `ventes/saisie-devis-s3c8` — Julien
+    - Saisie des devis : imposition continu (SPIMPC) et devis en pouces (S3c-8)
+- **2026-11-06** · #14 `ventes/saisie-devis-s3c7` — Julien
+    - Saisie des devis : moteur d'imposition feuille (SPIMPF, SPRCPA, SPHYPO, contrôles) (S3c-7)
+- **2026-11-05** · #8 `ventes/saisie-devis` — Julien
+    - Explications : glossaire, composant Explication, liste des devis
+    - Ventes : moteur de devis porté de DEV100 et saisie d'un devis (lots S1 à S4b)
+    - Ventes : application « Devis », nouvelle version et copie créées à l'enregistrement, port des livraisons et onglet Livraison (comme DEV100)
+- **2026-11-05** · #13 `ventes/saisie-devis-s3c6` — Julien
+    - Saisie des devis : gâche fixe alignée sur DEV100 (couleurs, ajout / retrait de rubriques, hypothèse, CDET10) (S3c-6)
+- **2026-11-05** · #12 `ventes/saisie-devis-s3c5` — Julien
+    - Saisie des devis : gâche fixe reconstituée, CALPAS, rubriques liées au changement de couleurs, textes pré-presse / façonnage, recherche des articles (S3c-5)
+- **2026-11-05** · #11 `ventes/saisie-devis-s3c` — Julien
+    - Saisie des devis : adresses de livraison (S3b-1c), onglet En-tête (S3b-2), récap, prix remis et hypothèses (S3b-3)
+    - Saisie des devis : papier et machine d'impression d'un élément (S3c-1)
+    - Saisie des devis : rubriques d'un élément (S3c-2), ascenseurs des pages de saisie et des onglets
+    - Saisie des devis : copie et suppression d'éléments, texte libre, frais annexes (S3c-3)
+    - Saisie des devis : couleurs, cadence CALCAD, formats machine, element sans impression (S3c-4)
+- **2026-11-05** · #10 `ventes/remarques-saisie-commande` — David
+    - Ventes : saisie de commande allégée et recherches d'adresses (remarques de David)
+    - Ventes : ligne de commande, libellé de l'adresse enregistrée (raison sociale · CP ville)
+    - Ventes : sections de l'en-tête sans débordement, adresse de ligne gardée entre les modes
+    - Ventes : en-tête de commande, libellés de zones bien séparés
+    - Ventes : actions directes sur les lignes de commande, indice collé à l'article
+    - Ventes : fiche commande, adresse de livraison des lignes en clair (raison sociale · ville)
+    - Ventes : recherche d'article à critères dans la ligne de commande
+    - Ventes : fiche commande, lignes et BL accessibles ; liste relue après une modification

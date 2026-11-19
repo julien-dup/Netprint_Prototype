@@ -111,17 +111,8 @@
                             </label>
                             <label class="champ @Classe(nameof(l.Unite))">
                                 <span>Unité</span>
-                                <select @bind="l.Unite" @bind:after="CompleterAsync" disabled="@Appel">
-                                    <option value=""></option>
-                                    @foreach (var u in Unites)
-                                    {
-                                        <option value="@u.Code">@u.Code · @u.Libelle</option>
-                                    }
-                                    @if (!string.IsNullOrEmpty(l.Unite) && Unites.All(u => u.Code != l.Unite))
-                                    {
-                                        <option value="@l.Unite">@l.Unite</option>
-                                    }
-                                </select>
+                                <ChoixUniteVente data-colonne="NEG100.DNUV" Unites="@Unites.Select(u => (u.Code, u.Libelle))" Desactive="@Appel"
+                                                 @bind-Valeur="l.Unite" @bind-Valeur:after="CompleterAsync" />
                             </label>
                             <label class="champ @Classe(nameof(l.Remise))">
                                 <span>Remise %</span>

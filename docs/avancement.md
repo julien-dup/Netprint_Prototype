@@ -1,7 +1,7 @@
 # Avancement du prototype
 
 _Mise à jour : 19/11/2026, à partir de l'historique Git (`main` et branches ouvertes)._
-Le détail jour par jour est dans le [journal de bord](journal.md), généré automatiquement ; ce qui reste à faire, dans les [points en attente](points-en-attente.md).
+Le détail jour par jour est dans le [journal de bord](journal.md), généré automatiquement ; ce qui reste à faire, dans le [reste à faire](points-en-attente.md) (une page par module).
 
 **Légende :** ✅ fait · 🔄 en cours · ⏳ pas commencé
 
@@ -10,7 +10,7 @@ Le détail jour par jour est dans le [journal de bord](journal.md), généré au
 | | |
 | --- | --- |
 | Démarrage du dépôt | 30/10/2026 |
-| Demandes de fusion acceptées | 137 (dernière : #137, 19/11, recette du 18/11) |
+| Demandes de fusion acceptées | 137 (dernière : #137, 19/11) |
 | Branches ouvertes | `ventes/offre-recharger-chapitre` (offre : recharger un chapitre depuis les modèles ; anomalies du calcul affichées d'office) |
 | Site de documentation | reconstruit à chaque fusion dans `main` (onglet Actions, artefact « site-documentation ») |
 | Écrans Blazor (`.razor`) | Ventes 66 · Production 25 · Logistique 19 · Facturation 9 · Application 14 · composants communs 10 |

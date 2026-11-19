@@ -67,6 +67,23 @@ public sealed class EcranReservationsTests : ContexteEcran
             Arg.Any<CancellationToken>());
     }
 
+    // Revue du 17/11 : papier d'un autre type de stock signalé dès le chargement depuis le dossier
+    [Fact]
+    public void Ligne_d_un_autre_type_de_stock_signalee_au_chargement()
+    {
+        Dossier();
+        var preparee = new ReservationSaisie { TypeStock = "BC", Nature = "P", Depot = 1, DateUtilisation = new DateOnly(2026, 11, 20) };
+        preparee.Lignes.Add(new LigneReservation { Reference = "000159", Quantite = 1500, LigneDossier = 2, Designation = "CB 01 90 g", Unite = "ML",
+            Alerte = "Papier d'un autre type de stock." });
+        service.PreparerAsync(96334, "A", "BC", Arg.Any<CancellationToken>()).Returns(preparee);
+        var ecran = Ouvrir();
+
+        Changer(ecran.Find("select[title='Type de stock de la nouvelle réservation']"), "BC");
+        Clic(Bouton(ecran, "Réserver"));
+
+        ecran.WaitForAssertion(() => Assert.Contains("autre type de stock", ecran.Find(".grille-reservation .alerte-ligne").TextContent));
+    }
+
     [Fact]
     public void Erreurs_sous_les_zones()
     {

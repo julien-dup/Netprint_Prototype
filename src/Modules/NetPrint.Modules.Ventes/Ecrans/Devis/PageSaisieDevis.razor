@@ -794,7 +794,7 @@
                 </fieldset>
                 <fieldset class="large">
                     <legend>Prix remis</legend>
-                    @ChoixEntete("Unité de vente", rc.Unite, orc.Unite, Unites, v => s.AffecterUnite(v))
+                    @ChoixEntete("Unité de vente", rc.Unite, orc.Unite, Unites(rc.Unite), v => s.AffecterUnite(v))
                     <label class="champ-saisie @(rc.DatePrix != orc.DatePrix ? "modifie" : "")" title="@TitreTexte(rc.DatePrix != orc.DatePrix, DateSaisie(orc.DatePrix), AideDatePrix)">
                         <span>Prix remis le</span>
                         <input type="date" value="@DateSaisie(rc.DatePrix)" @onchange="ev => ChangerDatePrix(ev.Value)" />
@@ -1686,8 +1686,9 @@
     private string LibelleUnite => s?.Devis.uniteVente is { } uv && !string.IsNullOrWhiteSpace(uv.Designation)
         ? uv.Designation.Trim().ToLowerInvariant() : UniteVente;
 
-    private IEnumerable<(string Code, string Libelle)> Unites =>
-        s!.UnitesVente.Select(u => ((u.Id ?? string.Empty).Trim().ToUpperInvariant(), $"{(u.Id ?? string.Empty).Trim()} · {(u.Designation ?? string.Empty).Trim()}"));
+    // Liste commune des unités (2 caractères, « code · libellé ») ; l'unité du devis absente de la liste reste proposée (« code ? »)
+    private IEnumerable<(string Code, string Libelle)> Unites(string valeur) =>
+        NetPrint.Noyau.Unites.ListeUnitesVente.Options(s!.UnitesVenteProposees, valeur, avecVide: false).Select(o => (o.Code, o.Texte));
 
     // Lot S5f : méthode C : commission recalculée par le pied (tranches F500F)
     private static string AideFraisCommerciaux(ResultatPied? pied) => pied?.Detail is null

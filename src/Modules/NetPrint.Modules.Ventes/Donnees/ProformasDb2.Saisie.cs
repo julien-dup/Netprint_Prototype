@@ -4,6 +4,7 @@ using System.Data.Odbc;
 using System.Text;
 using NetPrint.Modules.Ventes.Services;
 using NetPrint.Noyau.Tiers;
+using NetPrint.Noyau.Unites;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 
@@ -237,13 +238,11 @@ internal sealed partial class ProformasDb2
         }
         var modes = await Lire($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'RG' AND TTAG <> '*'", rd => (rd.Texte(0), rd.Texte(1)));
         var codes = await Lire($"SELECT RLIGNE, LLIB FROM {b}.FAC020 WHERE RSOC = ? AND LTYPE = 'V'", rd => (rd.Texte(0), rd.Texte(1)));
-        var unites = await Lire($"""
-            SELECT RARG, MIN(TLIB1), MIN(TNUM) FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND TTAG <> '*' AND RARG NOT IN ('.', '..')
-            AND LENGTH(RTRIM(RARG)) <= 2 GROUP BY RARG
-            """, rd => new UniteProforma(rd.Texte(0), rd.Texte(1), Convert.ToInt64(rd.GetValue(2))));
+        // Unités : liste commune du Noyau (AA00083 'UV', arguments de 2 caractères, triés par code)
+        var unites = await UnitesVenteDb2.LireAsync(cnx, null, b, societe, ct);
         // Ordre des codes en C# (tri EBCDIC de DB2 : lettres avant chiffres)
         return ([.. modes.OrderBy(m => m.Item1, StringComparer.Ordinal)], [.. codes.OrderBy(c => c.Item1, StringComparer.Ordinal)],
-            [.. unites.Where(u => u.Code != "").OrderBy(u => u.Code, StringComparer.Ordinal)]);
+            [.. unites.Select(u => new UniteProforma(u.Code, u.Libelle, u.Diviseur))]);
     }
 
     // R6 : désignation SPF021 dans la langue du tiers (sinon SPF010.ADES) et texte complémentaire SPF021 (sinon SPF010) ;

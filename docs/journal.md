@@ -4,16 +4,210 @@ _Page générée par `outils/journal.py` à partir de l'historique Git : ne pas 
 
 ## Branches en cours (pas encore fusionnées)
 
-- **`facturation/entree-unique`** — Julien, 1 commit(s), dernier le 2026-11-12
-    - 2026-11-12 · Facturation : une seule entrée, onglets Factures / Facturation automatique / Envoi / Comptabilisation
-- **`ventes/import-commande`** — David, 4 commit(s), dernier le 2026-11-12
-    - 2026-11-12 · Import de commande : référence imprimée portée par plusieurs articles, le plus récent du client est retenu
-    - 2026-11-12 · Import de commande : article non remplacé en priorité, puis le plus grand code (règle de David)
-    - 2026-11-12 · Import de commande : seuls les articles du client de la commande comptent (règle de David)
-    - 2026-11-12 · Points en attente : table NEGIMPM créée sur NP11F et journalisée
+- **`ventes/bandeau-categorie`** — Julien Duparc, 1 commit(s), dernier le 2026-11-18
+    - 2026-11-18 · Ventes : retours de recette du 17-18/11 (Dennis, société 11)
+- **`ventes/recette-18-11-b`** — Julien Duparc, 3 commit(s), dernier le 2026-11-18
+    - 2026-11-18 · Ventes : retours de recette du 17-18/11 (Dennis, société 11)
+    - 2026-11-18 · Ventes : lignes de fabrication ajoutées à la main (O / M / S) et retours de recette du 18/11
+    - 2026-11-18 · Ventes : premiers essais de Dennis du 18/11 (modification de ligne, devis utilisateur)
+- **`ventes/sous-traitance-devis`** — Julien Duparc, 2 commit(s), dernier le 2026-11-18
+    - 2026-11-18 · Ventes : retours de recette du 17-18/11 (Dennis, société 11)
+    - 2026-11-18 · Ventes : lignes de fabrication ajoutées à la main (O / M / S) et retours de recette du 18/11
+
+## Semaine du 16/11 au 22/11/2026
+
+- **2026-11-17** · #121 `ventes/offre-o5` — Julien Duparc
+    - Ventes : offre O5 (modèles), correctifs devis, journal des incidents, tailles des zones
+    - Socle : journal des incidents, écriture du reste de la file à l'arrêt
+- **2026-11-17** · #120 `production/reservation-bouton-aligne` — David
+    - Réservations : bouton « Ajouter une ligne » aligné sur les zones
+- **2026-11-17** · #118 `production/onglet-bat-commande-simple` — David
+    - Dossier : onglet Bon à tirer pour les fabrications simples seulement
+- **2026-11-17** · #117 `production/repartition-alignement-etude` — David
+    - Répartition : recherche de l'étude et en-tête de planches aligné
+- **2026-11-17** · #116 `production/lisibilite-repartition` — David
+    - Répartition par planche : grille lisible et colonnes de planche à la demande
+- **2026-11-17** · #115 `ventes/lisibilite-lancement` — David
+    - Lancement en fabrication : lisible et défilable
+- **2026-11-17** · #114 `ventes/offre-o4` — Julien Duparc
+    - Offre : envoi par e-mail, à l'unité et groupé par tiers (lot O4)
+- **2026-11-17** · #113 `ventes/reponse-matiere-devis-enregistre` — David
+    - Devis : la réponse « type de palette / caisse » change la matière de la ligne
+- **2026-11-17** · #112 `ventes/offre-o3` — Julien Duparc
+    - Offre : création et retouche dans Word (lot O3), badge « Offre » des devis, menus contextuels dans la fenêtre
+- **2026-11-17** · #111 `ventes/recherche-reponses-matiere` — David
+    - Devis : recherche « ⋯ » (F4) des réponses matière des rubriques
+- **2026-11-17** · #110 `correctif/test-attendu-stock` — David
+    - Test attendu STOCK04 : positions périmées par un solde d'OF
+- **2026-11-17** · #109 `ventes/reponses-rubriques` — David
+    - Devis : toutes les réponses des rubriques d'un élément sur un même écran
+- **2026-11-16** · #108 `docs/backlog-consultation-dossier` — David
+    - Points en attente : consultation d'un dossier façon HistoriqueDossiers (backlog)
+- **2026-11-16** · #107 `production/recette-fiche-2` — David
+    - Production : verrou PRTLCK du dossier et suite de la recette du 16/11
+- **2026-11-16** · #106 `ventes/formats-une-ligne` — David
+    - Devis : formats saisis sur une ligne, largeur × hauteur (× 3e côté)
+    - Devis : recherches « ⋯ », formats lisibles, hypothèses automatiques en tableau
+- **2026-11-16** · #104 `production/ergonomie-fiche` — David
+    - Production : fiche du dossier à onglets, un chapitre = un onglet de saisie
+    - Production : en-tête et fiche d'un OF, remarques de David du 16/11
+    - Production : « Enregistrer tout » sur la fiche, grilles de saisie lisibles
+    - Production : liste des dossiers et fiche, suite de la revue du 16/11
+- **2026-11-16** · #103 `docs/avancement-16-11` — David
+    - Avancement au 16/11 : Production P1 à P8a, audit technique, envois et impressions
+    - Avancement : lot O2 des offres (PR #102, 16/11)
+- **2026-11-16** · #102 `ventes/offre-o1-libreoffice` — Julien Duparc
+    - Offre : génération depuis les modèles (lot O2) et aperçu sur la VM de recette (LibreOffice, lecture des .docx)
 
 ## Semaine du 09/11 au 15/11/2026
 
+- **2026-11-15** · #99 `noyau/file-travaux` — David
+    - Socle : file des travaux de fond ; les e-mails des événements de dossier y passent (audit, lot 5a)
+- **2026-11-15** · #98 `correctif/audit-lot4-dates` — David
+    - Filtres de date : borne sur l'année pour s'appuyer sur les index (audit, lot 4)
+    - Index SAASAB01D sur la date d'ouverture de AB001 (listes des commandes et des dossiers par date)
+- **2026-11-15** · #97 `correctif/audit-lot3-grilles` — David
+    - Listes virtualisées : BL, factures, dossiers, articles, clients, livraisons (audit, lot 3)
+- **2026-11-15** · #96 `correctif/audit-lot1` — David
+    - Socle : point unique d'ouverture des connexions DB2 (plafond, requêtes hors du fil de l'écran)
+- **2026-11-15** · #94 `correctif/audit-lot1` — David
+    - Correctifs de l'audit technique, lot 1 : double clic, arrondis, échecs muets, prérendu, filet d'erreur
+- **2026-11-15** · #101 `noyau/essai-charge` — David
+    - Essai de charge : outil qui pilote des navigateurs sans affichage (audit, lot 6)
+    - Essai de charge : relevés sous IIS et adresse https dans le mode d'emploi
+    - Essai de charge : choix des écrans du parcours (--ecrans)
+    - Essai de charge : mesures écrites au fil de l'eau
+    - Points en attente : essai de charge à 50 utilisateurs à finir
+- **2026-11-15** · #100 `correctif/tests-article-essai` — David
+    - Tests des lignes de commande : ne plus réserver l'article d'essai des tests d'articles
+- **2026-11-14** · #93 `production/p8a-arc-dossier` — David
+    - Production : ARC d'un dossier de fabrication simple (lot P8a, ARC100)
+    - Production : corrections de revue du lot P8a (ARC du dossier)
+- **2026-11-14** · #92 `production/p7f-messages-evenements` — David
+    - Production : e-mails internes des événements BAG et maquettes (lot P7f, TRTMSG)
+- **2026-11-14** · #91 `production/p4f-canevas-texte-libre` — David
+    - Production : outillage d'un dossier (lot P7a, DOSAFC)
+    - Production : BAG d'un article (lot P7b, DOS595)
+    - Production : maquettes d'un dossier (lot P7c, DOSMAQ)
+    - Production : sous-traitances d'un dossier (lot P7d, DOS540)
+    - Production : fiche de composition (lot P7e, AFC010)
+    - Production : répartition complète (lot P6f, DOSREP)
+    - Production : papier des éléments à réserver après l'enregistrement (lot P3e, DOS520 R12)
+    - Production : création d'un dossier sans source (lot P2f, DOS500 origine à blanc)
+    - Production : corps de l'ARC et de l'offre dans le texte libre (lot P4e, DOS596 F17 / F18)
+    - Noyau : canevas de texte partagés (ARC010F / ARC015F) ; ARC réservé aux fabrications simples
+    - Production : texte libre proposé depuis le devis ou le canevas du chapitre 9 (lot P4f, DOS596 SPCRE)
+    - Production : corrections de revue du lot P4f (texte libre proposé)
+- **2026-11-14** · #79 `production/p6e-editions` — David
+    - Production : éditions d'un dossier, articles à fabriquer et répartition (lot P6e, DOS514 / DOSREPP)
+    - Production : mesures d'usage du lot P7 (BAG, maquettes, outillage, ARC du dossier)
+    - Production : éditions DOS514 / DOSREPP complètes (outillage, modèle, LIMITE P1, conditionnement, dorure)
+- **2026-11-14** · #78 `production/p6c-repartition` — David
+    - Production : répartition automatique des éléments (lot P6c, fin de DOS520)
+    - Production : répartition des articles par planche (lot P6c, DOSREP)
+- **2026-11-14** · #77 `production/p6b-articles` — David
+    - Production : articles à fabriquer d'un OF et attendu natif (lot P6b, DOS591)
+    - Production : pastille BAG des articles à fabriquer (lot P6b, SPBAG)
+- **2026-11-14** · #76 `production/p6d-reservations` — David
+    - Production : réservations de stock d'un dossier (lot P6d, ReservationsStocks)
+- **2026-11-14** · #75 `production/p6-stock` — David
+    - Plan Production : plan de livraison, facturation automatique et création sans source reportés
+    - Production P6 : plan du lot stock, journalisation des réservations sur NP11F
+    - Stock : réservé natif d'une position (lot P6a, STOCK03 recodé)
+- **2026-11-14** · #74 `production/p4-chapitres` — David
+    - Production : texte libre du dossier (lot P4a, DOS596)
+    - Production : données de fabrication du dossier (lot P4b, DOS570)
+    - Production : matières du dossier (lot P4c, DOS530)
+    - Production : texte technique du dossier (lot P4d, DOS560)
+- **2026-11-14** · #73 `production/p3d-outils` — David
+    - Production : outil et forme de découpe d'un élément (lot P3d)
+    - Production P3d : corrections de la revue (PDF, développé, géométries)
+    - Points en attente : paramètres PDF de la Production appliqués sur NP11F
+    - Production P3d : garde du répertoire des PDF indépendante du système
+- **2026-11-14** · #72 `production/p3c-complements` — David
+    - Production : outils et couleurs d'impression des éléments (lot P3c)
+    - Production : poids détaillé des éléments (lot P3c, DOS52009)
+    - Production : une seule forme de découpe par élément, sans outil supplémentaire
+- **2026-11-14** · #71 `production/p3b-imposition` — David
+    - Production : imposition des éléments par le moteur du devis (lot P3b)
+- **2026-11-14** · #70 `production/p3-elements` — David
+    - Production : éléments du dossier (lot P3a, DOS520)
+- **2026-11-14** · #69 `production/p2e-entete-complet` — David
+    - Production : en-tête complété (date souhaitée, date confirmée, 1 réf. par montage) et ouvert après création
+    - Socle : connexion avec le profil IBM i saisi (« Missing system name »)
+    - Socle : connexion IBM i, chaîne lue par le builder et réécrite selon les règles ODBC
+    - Production : date de mise à disposition / de livraison exigée avant toute création de dossier
+    - Production : OF d'après un devis, et pas de livraison pour un OF
+    - Production : tours de papier arrondis au-dessus, comme le devis
+- **2026-11-14** · #68 `correctif/connexion-profil-ibmi` — David
+    - Socle : connexion avec le profil IBM i saisi (« Missing system name »)
+    - Socle : connexion IBM i, chaîne lue par le builder et réécrite selon les règles ODBC
+- **2026-11-14** · #67 `production/p2d-copie-renouvellement` — David
+    - Production P2d : copie et renouvellement d'un dossier de fabrication
+- **2026-11-14** · #66 `production/p2c-dossier-precedent` — David
+    - Production P2a : modification de l'en-tête d'un dossier de fabrication
+    - Production P2a : marqueurs Direct Planning et agenda du BAT à l'enregistrement
+    - Production P2a : facturation automatique d'une commande simple (F13)
+    - Production : découpage du lot P2 et plan de P2b (ouverture d'un OF demandé)
+    - Noyau : conversions de quantités de papier (port de STO141B, depuis UN et ML)
+    - Production P2b : ouverture des OF demandés avec le détail du devis
+    - Production P2c : ouverture des OF demandés depuis le dossier précédent
+    - Production : ouverture des OF en une seule transaction (tables du détail journalisées)
+    - Production : tests d'écrans bUnit
+    - Docs : points en attente réparés (lignes P2a, P2b, droits et lancement perdues au commit P2c) et lot P2c
+    - Production P2c : ouverture des OF demandés depuis la fiche produit
+- **2026-11-14** · #65 `ventes/envois-impressions` — David
+    - BL et factures : imprimer depuis la liste (bouton et clic droit)
+    - Commandes : envoi des ARC par client et période, sans recherche préalable (comme EnvoiARC)
+    - BL : envoi groupé des BL d'un client sur une période (comme EnvoideBL)
+    - Envois depuis les listes : corrections de la relecture
+    - BL : certificat de conformité et liste de colisage selon la fiche client, à l'envoi et à l'impression
+    - Documents joints au BL : corrections de la relecture
+    - Points en attente : impression du BL et de ses documents joints en un seul PDF, validée par David
+    - Points en attente : réflexion sur l'impression directe (magasiniers, expéditions)
+    - Points en attente : impression depuis le serveur avec paramétrage utilisateur / édition → imprimante (orientation de David)
+    - Points en attente : PRT820P1, paramétrage des imprimantes de l'AS400 (confirmé par David)
+- **2026-11-14** · #60 `production/p1-consultation` — David
+    - Production : analyse des dossiers de fabrication (fiches et vue d'ensemble)
+    - Production : réservations (WinDev ReservationsStocks), consultation HistoriqueDossiers, décision des deux listes
+    - Production P1 : liste des dossiers de fabrication et fiche en lecture
+    - Production P1 : contenu des chapitres du dossier en lecture
+- **2026-11-14** · #59 `ventes/recette-devis` — David
+    - Points en attente : recette de la saisie de devis par David (13/11), triée en petits, moyens et gros chantiers
+    - Points en attente : recette devis, commentaire DDCOMF, méthode B mise de côté, David reprend la saisie
+    - Saisie de devis : petits points de la recette du 13/11
+    - Saisie de devis : au moins un élément complété pour enregistrer, n° provisoire lu dans le compteur
+    - Saisie de devis : sorte et sous-sorte du papier saisies avec liste filtrée, réponse « (F4) » choisie dans les matières du code de recherche
+    - Saisie de devis : commentaire de chaque ligne de fabrication (D60002.DDCOMF)
+    - Saisie de devis : onglet Fabrication en lecture par défaut, rappel du calcul de l'élément et de sa gâche
+    - Saisie de devis : cahier des charges du client dans le récap (comme A550R)
+    - Saisie de devis : recherche de l'interlocuteur dans les contacts et du n° d'étude dans les études du client
+    - Saisie de devis : détail du prix de revient atelier dans le récap (papier, atelier par atelier, matières, sous-traitance, port)
+    - Saisie de devis : corrections de la relecture des points moyens
+    - Saisie de devis : zones de l'élément selon le type de produit (AA0002), inversion VD / VA corrigée
+    - Saisie de devis : corrections de la relecture (zones du type de produit, saisies au clavier, études, commentaire)
+    - Saisie de devis : détail du prix de revient, corrections de la relecture
+- **2026-11-13** · #58 `docs/avancement-13-11` — David
+    - Avancement : état au 13/11 (fusions #52 à #54, import de commande, entrée unique Facturation, site de documentation)
+    - Avancement : fusions #55 à #57 (récapitulatif PDF du devis sans l'IBM i, offres O0 et O1)
+- **2026-11-13** · #57 `ventes/offre-o1-libreoffice` — Julien
+    - Offre : LibreOffice cherché dans Program Files, erreurs de conversion affichées en clair
+- **2026-11-13** · #56 `ventes/offre-o0` — Julien
+    - Offre : analyse de l'intégration (format DOCX) et tables OFR200 / OFR210 / OFR220
+    - Offre : conversion des offres, modèles et textes types RTF en DOCX par Word (lot O0, NetPrint.ConversionOffres)
+    - Offre : aperçu PDF de l'offre d'une version (lot O1), fond de page par enseigne, conversion PDF par Word ou LibreOffice
+- **2026-11-13** · #55 `ventes/edition-recap-devis` — Julien
+    - Devis : récapitulatif PDF sans l'IBM i, lot R1 (en-tête, outils, textes, papiers, matières ; ?natif=true)
+    - Devis : récapitulatif PDF sans l'IBM i, lots R2 à R4 (ateliers, sous-traitance, livraison, pied, dossiers précédents, frais annexes, dorure) ; le bouton n'appelle plus DEV100NAV
+- **2026-11-13** · #54 `facturation/entree-unique` — Julien
+    - Facturation : une seule entrée, onglets Factures / Facturation automatique / Envoi / Comptabilisation
+- **2026-11-13** · #53 `docs/site-documentation` — Claude
+    - Documentation : site MkDocs, page d'avancement et journal de bord généré depuis Git
+- **2026-11-13** · #52 `ventes/import-commande` — David
+    - Import de commande : référence imprimée portée par plusieurs articles, le plus récent du client est retenu
+    - Import de commande : article non remplacé en priorité, puis le plus grand code (règle de David)
+    - Import de commande : seuls les articles du client de la commande comptent (règle de David)
+    - Points en attente : table NEGIMPM créée sur NP11F et journalisée
 - **2026-11-12** · #51 `ventes/import-commande` — David
     - Points en attente : réponses de David sur les articles (SOP16, création en backlog)
     - Commandes : import de lignes depuis un fichier Excel du client (ex-ImportCommande WinDev, NEGIMP, NEG520)

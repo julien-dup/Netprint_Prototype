@@ -60,7 +60,9 @@ internal sealed partial class FacturationAutoDb2(IConfiguration config)
         var diviseurs = new Dictionary<string, decimal>();
         await using (var rd = await Lire(cnx, null, "SELECT RARG, TNUM FROM {b}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV'", ct, societe))
             while (await rd.ReadAsync(ct)) diviseurs.TryAdd(rd.Texte(0), rd.Nombre(1));
-        return new ParametresGeneration(types, diviseurs);
+        // Liste de choix : la même que dans les autres modules (Noyau : codes de 2 caractères, libellé)
+        var unites = await NetPrint.Noyau.Unites.UnitesVenteDb2.LireAsync(cnx, null, Bib, societe, ct);
+        return new ParametresGeneration(types, diviseurs, [.. unites.Select(u => new CodeLibelle(u.Code, u.Libelle))]);
     }
 
     // ---------- Sélection (FAC400CLP) : éléments de BL complets ou de retour, facturables, pas encore facturés ----------

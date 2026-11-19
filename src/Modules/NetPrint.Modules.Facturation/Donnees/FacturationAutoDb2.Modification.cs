@@ -22,7 +22,7 @@ internal sealed record ElementModifie(int Numero, decimal ChiffreAffaires, decim
 // sera reprise à l'édition)
 internal sealed record ModificationFacture(int Numero, DateOnly Ancienne, DateOnly Nouvelle, int CompteGeneralFacture, int CompteClientFacture,
     bool ClientFactureChange, ConditionsReglement Conditions, DateOnly Echeance, int Representant, string Reference, string AlAttention,
-    string CodeVente, bool AControler, IReadOnlyList<ElementModifie> Elements);
+    string CodeVente, bool AControler, IReadOnlyList<ElementModifie> Elements, string? Empreinte = null);
 
 // =====================================================================
 // Modification d'une facture pas encore éditée (FAC150 mode M) : relecture, puis enregistrement en une transaction sous verrou de
@@ -35,9 +35,15 @@ internal sealed partial class FacturationAutoDb2
     public async Task<FactureEnregistree?> LireFactureAsync(int societe, int numero, DateOnly date, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
+        return await LireFactureAsync(cnx, null, societe, numero, date, ct);
+    }
+
+    private async Task<FactureEnregistree?> LireFactureAsync(OdbcConnection cnx, OdbcTransaction? tx, int societe, int numero, DateOnly date,
+        CancellationToken ct)
+    {
         var cle = new object[] { societe, numero, date.Year, date.Month, date.Day };
         FactureEnregistree? f;
-        await using (var rd = await Lire(cnx, null, """
+        await using (var rd = await Lire(cnx, tx, """
             SELECT a.FDTYPE, a.FDEDIT, a.FDGEND, a.FDCLID, COALESCE(c.CNOM, ''), a.FDGENF, a.FDCLIF, a.FDRGLT, a.FDNECH, a.FDNLE, a.FDESC,
                    a.FDART, a.FDREP, a.FDREF, a.FDATT, a.FDCPT, a.FDENS
             FROM {b}.FAC080 a
@@ -51,7 +57,7 @@ internal sealed partial class FacturationAutoDb2
                 rd.Texte(14), rd.Nombre(15), rd.Texte(16), []);
         }
         var lignes = new Dictionary<int, List<LignePrevue>>();
-        await using (var rd = await Lire(cnx, null, """
+        await using (var rd = await Lire(cnx, tx, """
             SELECT FGNEL, FGNLG, FGCDL, FGQTE, FGDES, FGPU, FGPER, FGUN, FGART, FGIND, FGMTN, FGTCOL, FGLBL, FGMON, FGLIGD, FGBL, FGBLEL, FGBLLG,
                    FGCTC, FGNBR, FGPUA, FGMTNA
             FROM {b}.FAC100 WHERE RSOC = ? AND RNFAC = ? AND FGANNE = ? AND FGMOIS = ? AND FGJOUR = ? ORDER BY FGNEL, FGNLG
@@ -62,13 +68,13 @@ internal sealed partial class FacturationAutoDb2
                     rd.Entier(16), rd.Entier(17),
                     Conserve: new ZonesConservees(rd.Texte(18), rd.Nombre(19), rd.Nombre(20), rd.Nombre(21), rd.Nombre(10))));
         var bls = new Dictionary<int, List<int>>();
-        await using (var rd = await Lire(cnx, null, """
+        await using (var rd = await Lire(cnx, tx, """
             SELECT DISTINCT HNOELT, HNOBL FROM {b}.EXP010
             WHERE RSOC = ? AND HNOFAC = ? AND HDAFAA = ? AND HDAFAM = ? AND HDAFAJ = ? ORDER BY HNOELT, HNOBL
             """, ct, cle))
             while (await rd.ReadAsync(ct)) Liste(bls, rd.Entier(0)).Add(rd.Entier(1));
         var elements = new List<ElementEnregistre>();
-        await using (var rd = await Lire(cnx, null, """
+        await using (var rd = await Lire(cnx, tx, """
             SELECT e.FENUM, e.FEDOSS, e.FECLE, COALESCE(d.CCDES1, ''), COALESCE(d.CCMON, '')
             FROM {b}.FAC090 e
             LEFT OUTER JOIN {b}.AB001 d ON d.RSOC = e.RSOC AND d.RDOSS = e.FEDOSS AND d.CCDCLE = e.FECLE
@@ -113,6 +119,11 @@ internal sealed partial class FacturationAutoDb2
                 if (rd.Texte(0) is not ("O" or "A"))
                     throw new RegleMetierException($"La facture {m.Numero} a été {(rd.Texte(0) == "E" ? "éditée" : "supprimée")} entre-temps : elle n'est plus modifiable.");
             }
+            // Deux personnes sur la même facture (revue du 17/11) : la facture relue sous verrou doit être celle ouverte à l'écran
+            if (m.Empreinte is { } empreinte
+                && SaisieFacture.EmpreinteEnregistree(await LireFactureAsync(cnx, tx, societe, m.Numero, a, ct)
+                                                      ?? throw new RegleMetierException($"La facture {m.Numero} n'existe plus.")) != empreinte)
+                throw new RegleMetierException($"La facture {m.Numero} a été modifiée par un autre utilisateur depuis son ouverture : rouvrez-la pour voir ses modifications.");
             if (n != a)
             {
                 await using (var rd = await Lire(cnx, tx, "SELECT 1 FROM {b}.FAC080 WHERE RSOC = ? AND RNFAC = ? AND FDANNE = ? AND FDMOIS = ? AND FDJOUR = ?",

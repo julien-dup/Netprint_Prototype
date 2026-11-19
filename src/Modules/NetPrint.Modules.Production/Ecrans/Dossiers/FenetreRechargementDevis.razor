@@ -1,0 +1,122 @@
+@* =====================================================================
+   Rechargement du dossier depuis son devis (DOS510 F17, fenêtre DOS51006 « Que voulez-vous recharger ? », lot R1) :
+   « Tout » ou les chapitres choisis, puis confirmation ; les chapitres rechargés remplacent ceux du dossier.
+   Les choix restent en place après une erreur (le RPG les remettait à « Tout »).
+   ===================================================================== *@
+@inject IRechargementDevis Rechargement
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+<div class="voile">
+    <form class="fenetre fenetre-rechargement-devis" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">↻ Recharger le dossier @Libelle depuis son devis</div>
+        <div class="corps-fenetre">
+            @if (possible is null)
+            {
+                <p class="chargement">Lecture du devis…</p>
+            }
+            else
+            {
+                <p class="aide">
+                    Devis <b>@possible.Devis/@possible.Version/@possible.Hypothese</b> @possible.Designation<br />
+                    Que voulez-vous recharger ? Les chapitres choisis remplacent ceux du dossier.
+                </p>
+                @if (possible.Refus is { } refus)
+                {
+                    <p class="message-erreur">@refus</p>
+                }
+                <fieldset class="sans-cadre choix-rechargement" disabled="@(enCours || possible.Refus is not null)">
+                    <label class="champ-ligne"><input type="checkbox" title="Tout" checked="@choix.Tout" @onchange="e => ChoisirTout((bool)e.Value!)" /> Tout</label>
+                    <label class="champ-ligne"><input type="checkbox" title="La quantité et le prix" @bind="choix.QuantitePrix" @bind:after="Detailler" /> La quantité et le prix (et le format fini)</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Le taux de gâche" @bind="choix.Gache" @bind:after="Detailler" /> Le taux de gâche</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Le texte technique" @bind="choix.TexteTechnique" @bind:after="Detailler" /> Le texte technique</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les éléments" @bind="choix.Elements" @bind:after="Detailler" /> Les éléments (outils et plaques)</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les coloris d'impression" @bind="choix.Coloris" @bind:after="ColorisChoisis" /> Les coloris d'impression (avec les éléments)</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les matières" @bind="choix.Matieres" @bind:after="Detailler" /> Les matières</label>
+                    <label class="champ-ligne"><input type="checkbox" title="Les sous-traitances" @bind="choix.SousTraitances" @bind:after="Detailler" /> Les sous-traitances</label>
+                    @if (Dossier.Type == TypeDossier.CommandeSimple)
+                    {
+                        <label class="champ-ligne"><input type="checkbox" title="Le plan de livraison" @bind="choix.PlanLivraison" @bind:after="Detailler" /> Le plan de livraison</label>
+                    }
+                </fieldset>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button type="button" disabled="@enCours" @onclick="Annuler">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@(enCours || possible is not { Refus: null } || choix.Aucun)">Recharger</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EnteteDossier Dossier { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+    // Rechargement fait : la fiche relit le dossier
+    [Parameter] public EventCallback OnRecharge { get; set; }
+
+    private RechargementPossible? possible;
+    private readonly ChoixRechargement choix = new();
+    private bool enCours;
+
+    private string Libelle => new NumeroOf(Dossier.Numero, Dossier.Cle).Libelle;
+    private string CleAdresse => Dossier.Cle == "" ? UrlsProduction.CleBlanche : Dossier.Cle;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { possible = await Rechargement.LireAsync(Dossier.Numero, CleAdresse) ?? new RechargementPossible(0, 0, 0, "", "Dossier introuvable."); }
+        catch (Exception ex) { possible = new RechargementPossible(0, 0, 0, "", $"Lecture du devis impossible : {ex.Message}"); }
+    }
+
+    // « Tout » exclut les autres choix (DOS51006) : cocher Tout décoche le détail, cocher un chapitre décoche Tout
+    private void ChoisirTout(bool tout)
+    {
+        choix.Tout = tout;
+        if (tout)
+            (choix.QuantitePrix, choix.Gache, choix.TexteTechnique, choix.Elements, choix.Coloris, choix.Matieres, choix.SousTraitances, choix.PlanLivraison) =
+                (false, false, false, false, false, false, false, false);
+    }
+
+    private void Detailler()
+    {
+        if (choix.Detail) choix.Tout = false;
+        if (!choix.Elements) choix.Coloris = false;   // les coloris se rechargent avec les éléments (DOS51006)
+    }
+
+    private void ColorisChoisis()
+    {
+        if (choix.Coloris) choix.Elements = true;
+        Detailler();
+    }
+
+    private async Task Annuler()
+    {
+        if (!enCours) await OnFermer.InvokeAsync();
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (enCours || choix.Aucun || possible is not { Refus: null } p) return;
+        var quoi = choix.Tout ? "tous les chapitres"
+            : string.Join(", ", new[]
+                {
+                    (choix.QuantitePrix, "la quantité et le prix"), (choix.Gache, "la gâche"), (choix.TexteTechnique, "le texte technique"),
+                    (choix.Elements, "les éléments"), (choix.Coloris, "les coloris"), (choix.Matieres, "les matières"),
+                    (choix.SousTraitances, "les sous-traitances"), (choix.PlanLivraison, "le plan de livraison"),
+                }.Where(c => c.Item1).Select(c => c.Item2));
+        if (!await Dialogues.ConfirmerAsync($"Remplacer {quoi} du dossier {Libelle} par ceux du devis {p.Devis}/{p.Version}/{p.Hypothese} ?",
+                "Rechargement depuis le devis", "Recharger"))
+            return;
+        enCours = true;
+        try
+        {
+            var r = await Rechargement.RechargerAsync(Dossier.Numero, CleAdresse, choix);
+            Notifications.Succes(r.Recharges.Count > 0 ? $"Rechargé depuis le devis : {string.Join(", ", r.Recharges)}." : "Rien n'a été rechargé.");
+            if (r.Informations.Count > 0) await Dialogues.AlerterAsync(string.Join("\n", r.Informations), "Rechargement depuis le devis");
+            await OnRecharge.InvokeAsync();
+        }
+        catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message, "Rechargement depuis le devis"); }
+        catch (Exception ex) { Notifications.Erreur($"Rechargement impossible : {ex.Message}"); }
+        finally { enCours = false; }
+    }
+}

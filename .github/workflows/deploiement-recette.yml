@@ -1,0 +1,124 @@
+# Déploiement de NetPrint.Web sur la VM de recette AXI-SAAS, sur demande :
+#   GitHub → Actions → « Déploiement recette » → Run workflow (branche main, sauf essai volontaire d'une autre branche).
+# 1. « publication » (machine GitHub) : dotnet publish (tests seulement pour une autre branche que main) ; le résultat est un artefact « netprint-web ».
+# 2. « recette » (runner installé sur la VM, étiquette « recette », compte LocalSystem pour piloter IIS) : arrêt du pool IIS
+#    de NetPrint (POOL_SITE_NETPRINT, NetPrintPortail par défaut), copie de la nouvelle version, redémarrage du pool.
+# Laissés intacts sur la VM (absents du dépôt) : appsettings.Production.json, Logos, App_Data, logs.
+# Les scripts SQL de db/db2/ ne sont PAS appliqués : les passer AVANT de déployer une version qui en a besoin.
+# Réglage une fois : variable du dépôt DOSSIER_SITE_NETPRINT (Settings → Secrets and variables → Actions → Variables)
+# = chemin physique du site IIS NetPrint. Mode d'emploi : docs/deploiement-recette.md, § Déploiement sur bouton.
+name: Déploiement recette
+
+on:
+  workflow_dispatch:
+    inputs:
+      motif:
+        description: "Pourquoi ce déploiement (affiché dans le résumé)"
+        required: false
+        default: ""
+
+# Jamais deux déploiements en même temps ; un déploiement commencé n'est pas interrompu
+concurrency:
+  group: deploiement-recette
+  cancel-in-progress: false
+
+jobs:
+  publication:
+    runs-on: ubuntu-latest     # comme build.yml ; publication portable (web.config lance « dotnet NetPrint.Web.dll »)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # main a déjà passé les tests de build.yml à la fusion : on ne les relance que pour une autre branche
+      - name: Tests (branche autre que main)
+        if: github.ref_name != 'main'
+        run: dotnet test NetPrint_Prototype.slnx --configuration Release
+
+      - name: Publication
+        run: dotnet publish src/NetPrint.Web -c Release -o publication -p:UseAppHost=false
+
+      - name: Version
+        env:
+          MOTIF: ${{ inputs.motif }}
+        run: |
+          printf 'Branche : %s\r\nCommit : %s\r\nPublié le : %s (UTC)\r\nPar : %s\r\nMotif : %s\r\n' \
+            "${{ github.ref_name }}" "${{ github.sha }}" "$(date -u '+%d/%m/%Y %H:%M')" "${{ github.actor }}" "$MOTIF" \
+            > publication/version-deployee.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netprint-web
+          path: publication/
+          retention-days: 14
+
+  recette:
+    needs: publication
+    runs-on: [ self-hosted, recette ]
+    steps:
+      - name: Contrôle du dossier du site
+        shell: powershell
+        run: |
+          $dossier = "${{ vars.DOSSIER_SITE_NETPRINT }}"
+          if ([string]::IsNullOrWhiteSpace($dossier)) { throw "Variable DOSSIER_SITE_NETPRINT absente (Settings → Secrets and variables → Actions → Variables)." }
+          if (-not (Test-Path (Join-Path $dossier "NetPrint.Web.dll"))) { throw "$dossier ne contient pas NetPrint.Web.dll : ce n'est pas le dossier du site NetPrint." }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: netprint-web
+          path: publication
+
+      - name: Arrêt, copie, redémarrage
+        shell: powershell
+        run: |
+          $dossier = "${{ vars.DOSSIER_SITE_NETPRINT }}"
+          $pool = "${{ vars.POOL_SITE_NETPRINT || 'NetPrintPortail' }}"
+          Import-Module WebAdministration
+
+          # 1. Arrêt du pool IIS de NetPrint : l'application s'arrête et libère ses DLL (les autres pools, dont
+          #    GestionOutils, continuent). Pendant l'arrêt, IIS répond « Service indisponible » (503).
+          if ((Get-WebAppPoolState -Name $pool).Value -ne "Stopped") { Stop-WebAppPool -Name $pool }
+          $attente = 0
+          while ((Get-WebAppPoolState -Name $pool).Value -ne "Stopped" -and $attente -lt 60) { Start-Sleep -Seconds 2; $attente += 2 }
+          if ((Get-WebAppPoolState -Name $pool).Value -ne "Stopped") { Start-WebAppPool -Name $pool; throw "Le pool $pool ne s'est pas arrêté en 60 s : rien n'a été copié." }
+          Start-Sleep -Seconds 3   # fin du processus w3wp
+
+          try {
+            # 2. Copie : le dossier devient la copie de la publication, SAUF ce qui est propre à la VM
+            #    (/XD et /XF : ni copiés, ni supprimés)
+            robocopy publication $dossier /MIR /R:5 /W:3 /NFL /NDL /NP `
+              /XD App_Data logs Logos `
+              /XF appsettings.Production.json app_offline.htm
+            if ($LASTEXITCODE -ge 8) { throw "Échec de la copie (robocopy, code $LASTEXITCODE) : la version en place peut être incomplète, voir le journal." }
+          }
+          finally {
+            # 3. Redémarrage du pool, y compris après un échec de copie, pour ne pas laisser la recette arrêtée
+            Start-WebAppPool -Name $pool
+          }
+          exit 0   # robocopy rend 1 à 7 quand il a copié : sans cela, GitHub prendrait l'étape pour un échec
+
+      - name: Vérification
+        shell: powershell
+        env:
+          MOTIF: ${{ inputs.motif }}
+        run: |
+          # L'application doit répondre (200, ou redirection vers HTTPS faite par elle-même) ; 5xx ou rien = échec.
+          # Elle démarre à la première requête : jusqu'à 6 essais, 10 s d'écart.
+          $code = 0
+          for ($essai = 1; $essai -le 6; $essai++) {
+            Start-Sleep -Seconds 10
+            $requete = [System.Net.HttpWebRequest]::Create("http://localhost/connexion")
+            $requete.AllowAutoRedirect = $false
+            $requete.Timeout = 60000
+            try { $reponse = $requete.GetResponse() } catch [System.Net.WebException] { $reponse = $_.Exception.Response }
+            $code = if ($null -eq $reponse) { 0 } else { [int]$reponse.StatusCode }
+            if ($null -ne $reponse) { $reponse.Close() }
+            if ($code -gt 0 -and $code -lt 500) { break }
+            Write-Host "Essai $essai : HTTP $code, nouvel essai"
+          }
+          if ($code -eq 0) { throw "L'application ne répond pas après le déploiement. Voir l'Observateur d'événements (Application) et C:\SAAS\Journal." }
+          Write-Host "Page de connexion : HTTP $code"
+          if ($code -ge 500) { throw "L'application répond en erreur (HTTP $code). Voir l'Observateur d'événements (Application) et C:\SAAS\Journal." }
+          "### Déployé en recette`n- Branche : ${{ github.ref_name }}`n- Commit : ${{ github.sha }}`n- Motif : $env:MOTIF" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8

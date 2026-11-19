@@ -251,10 +251,8 @@
                                 <td class="nombre"><input type="number" class="num7" min="0" aria-label="Quantité" @bind="x.Quantite" /></td>
                                 <td><input maxlength="40" class="designation-en-plus" aria-label="Désignation" @bind="x.Designation" /></td>
                                 <td>
-                                    <select @bind="x.Unite" aria-label="Unité">
-                                        <option value=""></option>
-                                        @foreach (var u in UnitesEnPlus(x)) {<option value="@u.Code">@u.Code · @u.Libelle</option>}
-                                    </select>
+                                    <ChoixUniteVente aria-label="Unité" Unites="@((referentielsEnPlus?.Unites ?? []).Select(u => (u.Code, u.Libelle)))"
+                                                     @bind-Valeur="x.Unite" />
                                 </td>
                                 <td class="nombre"><input type="number" class="num7" step="0.01" aria-label="Prix unitaire" @bind="x.PrixUnitaire" /></td>
                                 <td class="nombre"><input type="number" class="num3" step="0.01" min="0" max="99.99" aria-label="Taux de commission" @bind="x.TauxCommission" /></td>
@@ -440,13 +438,6 @@
         var codes = (referentielsEnPlus?.CodesLigne ?? []).Where(c => c.Type != "R").ToList();
         if (x.CodeLigne != "" && codes.All(c => c.Code != x.CodeLigne)) codes.Insert(0, new(x.CodeLigne, "", "code inconnu"));
         return codes;
-    }
-
-    private IEnumerable<UniteVente> UnitesEnPlus(ElementEnPlus x)
-    {
-        var unites = (referentielsEnPlus?.Unites ?? []).ToList();
-        if (x.Unite != "" && unites.All(u => u.Code != x.Unite)) unites.Insert(0, new(x.Unite, "unité inconnue"));
-        return unites;
     }
 
     private static void ChoisirArticleEnPlus(ElementEnPlus x, LigneChoix l)

@@ -35,16 +35,8 @@
                     </label>
                     <label class="champ-ligne">
                         <span>pour</span>
-                        <select @bind="unite" @bind:after="Recalculer">
-                            @if (d.Unites.All(u => u.Code != unite))
-                            {
-                                <option value="@unite"></option>
-                            }
-                            @foreach (var u in d.Unites)
-                            {
-                                <option value="@u.Code">@u.Libelle</option>
-                            }
-                        </select>
+                        <ChoixUniteVente data-colonne="D5000F.DEUNIT" Unites="@d.Unites.Select(u => (u.Code, u.Libelle))" AvecVide="false"
+                                         @bind-Valeur="unite" @bind-Valeur:after="Recalculer" />
                     </label>
                     <span class="separateur-vertical"></span>
                     <span class="total-decomposition">Quantité <b>@Affichage.Entier(d.Parametres.Quantite)</b></span>
