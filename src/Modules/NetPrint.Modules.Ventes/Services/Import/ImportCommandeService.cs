@@ -96,6 +96,7 @@ internal sealed class ImportCommandeService(SaisieLignesService saisie, LignesCo
             var referentiel = new M.Referentiel(c, articles, tnums, etat.Adresses, aLaDemande, etat.Lignes, etat.Derniere, devisExiste,
                 etat.ClientEdi, Aujourdhui);
             resultat = M.Generer(feuille, options, referentiel);
+            if (resultat.Lignes.Any(g => g.Fiche.Nomenclature)) await DevelopperComposantsAsync(u, c, commande, resultat, ct);
         }
 
         var appeles = resultat.Lignes.Where(g => g.RangOrigine is not null)
@@ -111,6 +112,41 @@ internal sealed class ImportCommandeService(SaisieLignesService saisie, LignesCo
         return (apercu, resultat, u, c);
     }
 
+    // Lignes des composants des articles composés (ComposantsImport), avec leurs anomalies et le disponible des composants
+    // gérés en stock (avertissement, CTL520 ind. 63)
+    private async Task DevelopperComposantsAsync(UtilisateurConnecte u, ContexteLigne c, CleCommande commande, M.Resultat resultat,
+        CancellationToken ct)
+    {
+        var composes = resultat.Lignes.Where(g => g.Fiche.Nomenclature).ToList();
+        var nomenclatures = new Dictionary<(string, string), IReadOnlyList<ComposantsImport.Nomenclature>>();
+        foreach (var (article, indice) in composes.Select(g => (g.Ligne.Article, g.Ligne.Indice)).Distinct())
+            nomenclatures[(article, indice)] = [.. (await donnees.NomenclatureAsync(u.Societe, article, indice, ct))
+                .Select(n => new ComposantsImport.Nomenclature(n.Article, n.Indice, n.Quantite, n.AFacturer))];
+        var existantes = new Dictionary<int, ComposantsImport.ExistanteComposee>();
+        foreach (var n in composes.Where(g => g.RangOrigine is null && g.Ligne.LigneOrigine > 0).Select(g => g.Ligne.LigneOrigine).Distinct())
+        {
+            if (await donnees.LigneAsync(u.Societe, commande, n, ct) is not { } origine) continue;
+            var composants = new List<LigneSaisie>();
+            foreach (var k in await donnees.LignesComposantsAsync(u.Societe, commande, n, ct))
+                if (await donnees.LigneAsync(u.Societe, commande, k, ct) is { } l) composants.Add(l);
+            existantes[n] = new(origine, composants);
+        }
+        var articles = new Dictionary<(string, string), ArticleLigne>();
+        foreach (var cle in nomenclatures.Values.SelectMany(x => x).Select(x => (x.Article, x.Indice))
+                     .Concat(existantes.Values.SelectMany(e => e.Composants).Select(k => (k.Article, k.Indice))).Distinct())
+            if (await donnees.ArticleAsync(u.Societe, cle.Item1, cle.Item2, ct) is { } a) articles[cle] = a;
+        var tnums = await donnees.TnumsAsync(u.Societe, [.. articles.Values.Select(a => a.Unite).Where(x => x != "").Distinct()], ct);
+
+        resultat.Anomalies.AddRange(ComposantsImport.Developper(resultat.Lignes, c, nomenclatures, articles, tnums, existantes));
+        foreach (var (article, indice, fiche, besoin) in ComposantsImport.BesoinsStock(resultat.Lignes))
+        {
+            if (LignesCommandeDb2.TypeStock(fiche, c.TypesStock) is not { } type) continue;
+            var (entree, reserve) = await donnees.StockAsync(u.Societe, type, c.Depot, article, indice, ct);
+            if (SaisieLignesService.Disponible(entree, reserve, besoin) is { } dispo)
+                resultat.Anomalies.Add(new(0, 0, MessagesLigne.StockComposant(article, dispo, besoin), false));
+        }
+    }
+
     // Une ligne « à la demande » dont les appels importés couvrent la quantité sera soldée par le moteur des appels
     private static LigneImportee Ligne(M.LigneGeneree g, IReadOnlyDictionary<int, int> appeles)
     {
@@ -121,6 +157,6 @@ internal sealed class ImportCommandeService(SaisieLignesService saisie, LignesCo
             aLaDemande ? "À la demande" : g.RangOrigine is not null || l.LigneOrigine > 0 ? "Appel" : "Normale",
             g.RangOrigine, l.LigneOrigine > 0 && g.RangOrigine is null ? l.LigneOrigine : null, l.Article, l.Designation, l.Quantite ?? 0,
             l.Unite, l.PrixBrut ?? 0, l.DateLivraison, l.NumeroAppel, l.NumeroAdresse, g.SousReferences.Count,
-            Soldee: aLaDemande && appele > 0 && appele >= (l.Quantite ?? 0));
+            Soldee: aLaDemande && appele > 0 && appele >= (l.Quantite ?? 0), RangCompose: g.RangCompose);
     }
 }

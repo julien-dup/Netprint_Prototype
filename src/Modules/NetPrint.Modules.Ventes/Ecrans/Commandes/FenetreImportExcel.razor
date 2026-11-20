@@ -156,6 +156,7 @@
                                                 @if (l.RangOrigine is { } ro) { <span class="aide"> de +@ro</span> }
                                                 @if (l.LigneOrigine is { } lo) { <span class="aide"> de la ligne @lo</span> }
                                                 @if (l.Soldee) { <span class="aide" title="Ses appels couvrent sa quantité : elle sera soldée"> · soldée</span> }
+                                                @if (l.RangCompose is { } rc) { <span class="badge badge-composant" title="Ligne d'un composant de la nomenclature">composant de +@rc</span> }
                                             </td>
                                             <td>@l.Article</td>
                                             <td>@l.Designation</td>

@@ -35,7 +35,7 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
     }
 
     // Article composé du client d'essai dont tous les composants existent
-    private static async Task<(string Article, string Indice)> ArticleComposeAsync()
+    private static async Task<(string Article, string Indice)> ArticleComposeAsync(bool sansIndice = false)
     {
         await using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
         await cnx.OpenAsync();
@@ -43,13 +43,14 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
         cmd.CommandText = """
             SELECT a.AARTIC, a.AINDIC FROM NP11F.SPF010 a
             WHERE a.RSOC = ? AND a.AGEN = ? AND a.ACLI = ? AND a.ATYPEA = '2' AND a.ATYFAC = '1' AND a.AREMPL NOT IN ('C', 'O')
+              AND (? = 0 OR a.AINDIC = ' ')
               AND EXISTS (SELECT 1 FROM NP11F.AA00083 u WHERE u.RSOC = a.RSOC AND u.RTABLE = 'UV' AND u.RARG = a.AUNITE)
               AND EXISTS (SELECT 1 FROM NP11F.SPFNOM n WHERE n.RSOC = a.RSOC AND n.AARTIC = a.AARTIC AND n.AINDIC = a.AINDIC AND n.ANQTE > 0)
               AND NOT EXISTS (SELECT 1 FROM NP11F.SPFNOM n WHERE n.RSOC = a.RSOC AND n.AARTIC = a.AARTIC AND n.AINDIC = a.AINDIC
                   AND NOT EXISTS (SELECT 1 FROM NP11F.SPF010 k WHERE k.RSOC = n.RSOC AND k.AARTIC = n.ANCOMPA AND k.AINDIC = n.ANCOMPI))
             ORDER BY a.AARTIC DESC FETCH FIRST 1 ROW ONLY
             """;
-        foreach (var v in new object[] { Societe, CompteGeneral, CompteClient }) cmd.Parameters.AddWithValue("p", v);
+        foreach (var v in new object[] { Societe, CompteGeneral, CompteClient, sansIndice ? 1 : 0 }) cmd.Parameters.AddWithValue("p", v);
         await using var rd = await cmd.ExecuteReaderAsync();
         Assert.True(await rd.ReadAsync());
         return (rd.GetString(0).Trim(), rd.GetString(1).Trim());
@@ -59,6 +60,66 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
         d.DayOfWeek switch { DayOfWeek.Saturday => d.AddDays(2), DayOfWeek.Sunday => d.AddDays(1), _ => d };
 
     private static HashSet<string> Avertissements() => [.. typeof(AvertissementsLigne).GetFields().Select(f => (string)f.GetValue(null)!)];
+
+    // Import Excel en mode 2 d'un article composé : ligne « à la demande », ses composants, puis les appels du composé et ceux
+    // de ses composants, liés par DNLCOM
+    [FactDb2Ecriture]
+    public async Task Import_d_un_article_compose_avec_ses_composants()
+    {
+        var (article, _) = await ArticleComposeAsync(sansIndice: true);
+        var nomenclature = await Lignes.NomenclatureAsync(Societe, article, "", default);
+        var (commandes, lignes) = Services();
+        var contexte = await commandes.LireContexteAsync();
+        var livraison = JourOuvre(DateOnly.FromDateTime(DateTime.Today.AddDays(20)));
+        CleCommande? cle = null;
+        try
+        {
+            var e = await commandes.PreparerAsync(new DebutCommande
+            {
+                CompteGeneral = CompteGeneral, CompteClient = CompteClient, ForcerQualite = true,
+                Enseigne = contexte.GereEnseignes ? contexte.Enseignes[0].Code : null,
+            });
+            (e.Designation1, e.Interlocuteur, e.Fabricant, e.DateLivraison) = ("ESSAI IMPORT NOMENCLATURE SAAS", "TEST SAAS", "LEN", livraison);
+            cle = await commandes.CreerAsync(e);
+
+            var import = new NetPrint.Modules.Ventes.Services.Import.ImportCommandeService(lignes, Lignes,
+                new ModelesImportDb2(BaseDeTest.Configuration), new Utilisateur());
+            var modele = new ModeleImport
+            {
+                Nom = "Essai nomenclature", Generation = GenerationLignes.ALaDemandeEtAppels, LigneTitres = 1, PremiereLigne = 2,
+                Colonnes = new ColonnesImport { Article = 1, Quantite = 2, DateLivraison = 3, Prix = 4, NumeroAppel = 5 },
+            };
+            var jour = livraison.ToDateTime(TimeOnly.MinValue);
+            var fichier = SaisieLignesDb2Tests.Classeur(["Article", "Qté", "Date", "Prix", "Appel"],
+                [article, 1000, jour, 12.5, "APP-1"], [article, 500, jour, 12.5, "APP-2"]);
+            var options = new OptionsImport { Modele = modele, Adresse = AdresseImport.Aucune };
+            var apercu = await import.AnalyserAsync(cle, fichier, options);
+            foreach (var a in apercu.Anomalies) sortie.WriteLine($"{(a.Bloquante ? "BLOQUANT" : "avert.")} l.{a.Ligne} {a.Message}");
+            Assert.False(apercu.Bloque);
+            var parBloc = 1 + nomenclature.Count;
+            Assert.Equal(3 * parBloc, apercu.Lignes.Count);
+            var r = await import.ImporterAsync(cle, fichier, options with { AvertissementsAcceptes = [.. apercu.Anomalies.Where(x => !x.Bloquante)] });
+            Assert.Equal((3 * parBloc, 1), (r.Lignes, r.PremiereLigne));
+
+            // Ligne 1 : le composé « à la demande » (1 500, soldée par ses appels) ; puis ses composants
+            foreach (var (i, (art, ind, qte, aFacturer)) in nomenclature.Index())
+            {
+                var k = (await lignes.LireAsync(cle, 2 + i))!;
+                Assert.Equal((art, ind, 1, StatutsLigne.ALaDemande, 1500 * qte, !aFacturer), (k.Article, k.Indice, k.LigneComposee, k.Statut, k.QuantiteOrigine, k.Gratuite));
+                // Appels des composants : sous l'appel du composé, sur la ligne du composant
+                foreach (var (bloc, quantite) in new[] { (1, 1000), (2, 500) })
+                {
+                    var appel = (await lignes.LireAsync(cle, 1 + bloc * parBloc + 1 + i))!;
+                    Assert.Equal((art, 2 + i, 1 + bloc * parBloc, quantite * qte), (appel.Article, appel.LigneOrigine, appel.LigneComposee, appel.Quantite!.Value));
+                }
+            }
+        }
+        finally
+        {
+            IActionsCommande actions = lignes;
+            if (cle is not null) await actions.SupprimerAsync(cle);
+        }
+    }
 
     [FactDb2Ecriture]
     public async Task Composants_crees_appeles_et_supprimes_avec_l_article_compose()
