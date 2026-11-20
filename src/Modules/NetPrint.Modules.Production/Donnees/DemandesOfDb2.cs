@@ -19,7 +19,6 @@ namespace NetPrint.Modules.Production.Donnees;
 internal sealed class DemandesOfDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
-    private bool CleCalculee => NumerotationDossiersDb2.CleCalculee(config);
 
     public async Task<NumeroOf> CreerAsync(int societe, string profil, DemandeOf d, CancellationToken ct)
     {
@@ -38,7 +37,7 @@ internal sealed class DemandesOfDb2(IConfiguration config)
                 if (await rd.ReadAsync(ct)) parCommande = rd.Texte(0) != "N";
 
             var (numero, cleGetDossier) = parCommande ? (d.Commande.Numero, (string?)null) : await GetDossierAsync(cnx, tx, b, societe, d, ct);
-            string? Preferee(int n, string? cleCompteur) => NumerotationDossiersDb2.Preferee(CleCalculee, n, cleCompteur, d.CompteClient);
+            string? Preferee(int n, string? cleCompteur) => NumerotationDossiersDb2.Preferee(NumerotationDossiersDb2.CleCalculee(config, societe), n, cleCompteur, d.CompteClient);
             var preferee = Preferee(numero, cleGetDossier);
             var (modele, indice) = d.Modele > 0 ? (d.Modele, d.IndiceComposition == "" ? "A" : d.IndiceComposition)
                 : (await NouveauModeleAsync(cnx, tx, b, societe, ct), "A");
