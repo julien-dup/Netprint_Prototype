@@ -1759,7 +1759,8 @@ internal sealed class SessionSaisieDevis
 
     private static string ReferenceLigne(LigneFabrication l)
     {
-        try { return l.GetReference(); } catch (NullReferenceException) { return ""; }
+        // Référence absente du paramétrage : rien d'écrit (GetReference rend « ? » pour l'affichage depuis le 19/11)
+        return MoteurDevis.ReferenceManquante(l) ? "" : l.GetReference();
     }
 
     // ---------- Copie et suppression d'éléments, texte libre, frais annexes (lot S3c-3) ----------

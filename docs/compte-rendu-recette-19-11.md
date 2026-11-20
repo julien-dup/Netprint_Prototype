@@ -30,7 +30,12 @@ Suivi dans le [reste à faire des Ventes](suivi-prod/a-faire/ventes.md) § 1.11.
     façonnage avec au moins une rubrique (enregistrement refusé tant que la zone est à 0) ;
   - écriture : `UPDATE D5000F SET … DENRCA = ?, DEEMBP = ?` avec les autres zones de l'en-tête ; colonnes ajoutées à
     l'empreinte ; type de produit : ONNCAS et TPLBCA lus ; `colonnes.js` régénéré (279 colonnes).
-- À vérifier par Dennis : saisir 1 et 90 dans le 07427, comparer au 07424.
+- Essai de Dennis (19/11, 16 h) : matières justes, **opérations toujours à 0** (aussi sur le 07424 ouvert dans le
+  prototype). Cause : la règle 03 (société 29) est en base « exemplaires » (CCQTEX) et proportionnelle au nombre
+  d'éléments identiques (CCFFM) ; SPPROP multiplie alors la base par E4IDEM. DEV100 met E4IDEM à **1** pour la
+  pré-presse et le façonnage (l. 5120 et 5323) ; le prototype créait ces pseudo-éléments avec 0. Corrigé dans le
+  constructeur de `ElementDevis` (31 / 32) ; le critère « ID » des tableaux vaut aussi 1 pour eux, comme DEV100.
+- À vérifier par Dennis : 07427 (1 et 90) et 07424, comparés à l'ancien NetPrint.
 
 ## 2. Pas d'alerte quand le papier n'est pas à la norme du devis (FSC)
 - Constat : le devis est à la norme FSC ; choisir un papier ou un carton non FSC ne déclenche aucun message.

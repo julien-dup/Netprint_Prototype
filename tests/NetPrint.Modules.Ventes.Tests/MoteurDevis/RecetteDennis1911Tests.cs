@@ -60,6 +60,14 @@ public class RecetteDennis1911Tests
         Assert.Null(SessionSaisieDevis.ControleNormePapier("FSC", sansNorme));
     }
 
+    [Fact]
+    public void Pre_presse_et_faconnage_comptent_un_element_identique()
+    {
+        // DEV100 l. 5120 et 5323 : E4IDEM = 1 ; sinon la base des lignes CCFFM = O valait 0
+        Assert.Equal(1, new ElementDevis(new Devis(), 31, "Pre-presse").ElementsIdentiques);
+        Assert.Equal(1, new ElementDevis(new Devis(), 32, "Façonnage").ElementsIdentiques);
+    }
+
     [Theory]
     [InlineData(500, 500, "rames")]
     [InlineData(250, 250, "1/2 rames")]
