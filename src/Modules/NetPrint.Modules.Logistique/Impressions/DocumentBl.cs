@@ -223,7 +223,7 @@ internal sealed class DocumentBl(ModeleBl m, IdentiteSociete? societe, bool aper
 
     private void Pied(IContainer c) => c.BorderTop(0.5f).BorderColor(Couleurs.Trait).PaddingTop(4).Row(r =>
     {
-        r.RelativeItem().Text(Emetteur is not { } s ? "" : $"{s.RaisonSociale} · {s.MentionsLegales}".Trim(' ', '·'))
+        r.RelativeItem().Text(Emetteur?.PiedDeDocument ?? "")
             .FontSize(7).FontColor(Couleurs.Discret);
         r.ConstantItem(170).AlignRight().Text(t =>
         {

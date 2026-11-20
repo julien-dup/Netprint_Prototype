@@ -14,8 +14,11 @@ namespace NetPrint.Socle.Documents;
 public sealed record PapierEnTete(float Haut, float Bas)
 {
     // Haut : fin du bloc imprimé en haut de la feuille ; Bas : début du bloc imprimé en bas (1 sans pied) ; en fraction
-    // de la hauteur de la page. Repli quand l'image ne se lit pas (PNG, JPEG) : un quart de page en haut, pas de pied.
+    // de la hauteur de la page. Repli quand l'image ne se lit pas : un quart de page en haut, pas de pied.
     internal static readonly PapierEnTete ParDefaut = new(0.25f, 1f);
+
+    // Le papier imprime un pied : le document n'y écrit pas ses mentions légales (elles y sont déjà)
+    public bool AvecPied => Bas < 1;
 
     private sealed record Analyse(PapierEnTete? Papier);
     private static readonly ConditionalWeakTable<byte[], Analyse> Analyses = new();
@@ -29,7 +32,14 @@ public sealed record PapierEnTete(float Haut, float Bas)
         if (Dimensions(image) is not var (largeur, hauteur) || largeur < 400) return null;
         var rapport = hauteur / (double)largeur;
         if (rapport is < 1.35 or > 1.48) return null;
-        return BlocsBmp(image) ?? ParDefaut;
+        try
+        {
+            return Blocs(Imprimees(image, rapport)) ?? ParDefaut;
+        }
+        catch (Exception)
+        {
+            return ParDefaut;   // image illisible : QuestPDF la refusera de toute façon à l'édition
+        }
     }
 
     // Largeur et hauteur en pixels (BMP, PNG, JPEG), null si le format n'est pas reconnu
@@ -54,34 +64,41 @@ public sealed record PapierEnTete(float Haut, float Bas)
 
     private static int GrandBoutiste(byte[] b, int i) => (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
 
-    // BMP 24 ou 32 bits non compressé : lignes non blanches → bloc du haut (commencé dans les 40 % du haut) et bloc du bas
-    // (fini dans le dernier quart) ; deux blocs sont séparés par au moins 3 % de hauteur blanche
-    internal static PapierEnTete? BlocsBmp(byte[] b)
+    // Lignes imprimées (non blanches), de haut en bas : l'image, quel que soit son format (BMP en couleurs indexées, PNG,
+    // JPEG…), est rendue par QuestPDF en PNG de 300 pixels de large, puis lue
+    internal static bool[] Imprimees(byte[] image, double rapport)
     {
-        if (b.Length < 54 || b[0] != 'B' || b[1] != 'M') return null;
-        int debut = BitConverter.ToInt32(b, 10), largeur = BitConverter.ToInt32(b, 18), h = BitConverter.ToInt32(b, 22);
-        int bits = BitConverter.ToInt16(b, 28), compression = BitConverter.ToInt32(b, 30);
-        if (bits is not (24 or 32) || compression is not (0 or 3) || largeur <= 0 || h == 0) return null;
-        var hauteur = Math.Abs(h);
-        var octets = bits / 8;
-        var pas = (largeur * bits + 31) / 32 * 4;
-        if (debut + (long)pas * hauteur > b.Length) return null;
-
-        var imprimee = new bool[hauteur];   // ligne y comptée depuis le haut de l'image
-        for (var y = 0; y < hauteur; y++)
+        DocumentsPdf.Initialiser();
+        const float largeur = 300;
+        var png = Document.Create(d => d.Page(p =>
         {
-            var ligne = debut + (h > 0 ? hauteur - 1 - y : y) * pas;
-            for (var x = 0; x < largeur && !imprimee[y]; x++)
+            p.Size(largeur, (float)(largeur * rapport));
+            p.Margin(0);
+            p.PageColor(Colors.White);
+            p.Content().Image(image).FitArea();
+        })).GenerateImages(new ImageGenerationSettings { ImageFormat = ImageFormat.Png, RasterDpi = 72 }).First();
+        var (l, h, pixels, octets) = PngLu.Lire(png);
+        var imprimee = new bool[h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < l && !imprimee[y]; x++)
             {
-                var p = ligne + x * octets;
-                imprimee[y] = b[p] < 230 || b[p + 1] < 230 || b[p + 2] < 230;
+                var p = (y * l + x) * octets;
+                imprimee[y] = (octets < 4 || pixels[p + 3] > 0) && (pixels[p] < 230 || pixels[p + 1] < 230 || pixels[p + 2] < 230);
             }
-        }
+        return imprimee;
+    }
 
+    // Bloc du haut (commencé dans les 40 % du haut) et bloc du bas (fini dans le dernier quart), séparés du reste par au
+    // moins 3 % de hauteur blanche ; null pour une page blanche
+    internal static PapierEnTete? Blocs(bool[] imprimee)
+    {
+        var hauteur = imprimee.Length;
+        if (hauteur == 0) return null;
+        var premiere = Array.IndexOf(imprimee, true);
+        if (premiere < 0) return null;
         var ecart = Math.Max(1, hauteur * 3 / 100);
         float haut = 0, bas = 1;
-        var premiere = Array.IndexOf(imprimee, true);
-        if (premiere >= 0 && premiere < hauteur * 0.4)
+        if (premiere < hauteur * 0.4)
             haut = (FinDeBloc(imprimee, premiere, 1, ecart) + 1) / (float)hauteur;
         var derniere = Array.LastIndexOf(imprimee, true);
         if (derniere >= hauteur * 0.75 && derniere / (float)hauteur > haut)
@@ -97,6 +114,68 @@ public sealed record PapierEnTete(float Haut, float Bas)
             if (imprimee[y]) { fin = y; blanc = 0; }
             else blanc++;
         return fin;
+    }
+}
+
+// Lecture du PNG produit par QuestPDF : 8 bits par canal, RVB ou RVBA, non entrelacé (filtres PNG 0 à 4)
+internal static class PngLu
+{
+    public static (int Largeur, int Hauteur, byte[] Pixels, int Octets) Lire(byte[] png)
+    {
+        int largeur = 0, hauteur = 0, octets = 0;
+        using var idat = new MemoryStream();
+        for (var i = 8; i + 8 <= png.Length;)
+        {
+            var longueur = (png[i] << 24) | (png[i + 1] << 16) | (png[i + 2] << 8) | png[i + 3];
+            var type = System.Text.Encoding.ASCII.GetString(png, i + 4, 4);
+            if (type == "IHDR")
+            {
+                largeur = (png[i + 8] << 24) | (png[i + 9] << 16) | (png[i + 10] << 8) | png[i + 11];
+                hauteur = (png[i + 12] << 24) | (png[i + 13] << 16) | (png[i + 14] << 8) | png[i + 15];
+                var (profondeur, couleur, entrelace) = (png[i + 16], png[i + 17], png[i + 20]);
+                octets = couleur switch { 2 => 3, 6 => 4, _ => 0 };
+                if (profondeur != 8 || octets == 0 || entrelace != 0)
+                    throw new NotSupportedException($"PNG non lu (profondeur {profondeur}, couleur {couleur}, entrelacé {entrelace}).");
+            }
+            else if (type == "IDAT") idat.Write(png, i + 8, longueur);
+            i += 12 + longueur;
+        }
+
+        idat.Position = 0;
+        using var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress);
+        using var brut = new MemoryStream();
+        z.CopyTo(brut);
+        var donnees = brut.GetBuffer();
+        var pas = largeur * octets;
+        var pixels = new byte[pas * hauteur];
+        for (var y = 0; y < hauteur; y++)
+        {
+            var filtre = donnees[y * (pas + 1)];
+            var source = y * (pas + 1) + 1;
+            var ligne = y * pas;
+            for (var x = 0; x < pas; x++)
+            {
+                int a = x >= octets ? pixels[ligne + x - octets] : 0;
+                int b = y > 0 ? pixels[ligne - pas + x] : 0;
+                int c = x >= octets && y > 0 ? pixels[ligne - pas + x - octets] : 0;
+                var v = donnees[source + x];
+                pixels[ligne + x] = (byte)(filtre switch
+                {
+                    1 => v + a,
+                    2 => v + b,
+                    3 => v + (a + b) / 2,
+                    4 => v + Paeth(a, b, c),
+                    _ => v,
+                });
+            }
+        }
+        return (largeur, hauteur, pixels, octets);
+    }
+
+    private static int Paeth(int a, int b, int c)
+    {
+        int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 }
 

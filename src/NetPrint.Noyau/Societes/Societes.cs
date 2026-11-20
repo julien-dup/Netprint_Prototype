@@ -24,6 +24,10 @@ public sealed record IdentiteSociete(
     int Societe, string RaisonSociale, string FormeJuridique, string Rue1, string Rue2, string CodePostal, string Ville,
     string Telephone, string Email, string SiteWeb, string Siren, string Siret, string Ape, string Capital, byte[]? Logo)
 {
+    // Pied des éditions : raison sociale et mentions légales, sauf si le papier à en-tête (logo) imprime déjà un pied
+    public string PiedDeDocument => Socle.Documents.PapierEnTete.De(Logo) is { AvecPied: true }
+        ? "" : $"{RaisonSociale} · {MentionsLegales}".Trim(' ', '·');
+
     // « SAS au capital de 160 000 € · SIRET 000000002 00024 · APE 222C »
     public string MentionsLegales => string.Join(" · ", new[]
     {

@@ -36,8 +36,9 @@ public class PapierEnTeteTests
         // Comme Logo0008.bmp des éditions WinDev : 794 × 1123, logo puis adresse séparés de quelques lignes
         var papier = PapierEnTete.De(Bmp(794, 1123, (40, 120), (130, 230)));
         Assert.NotNull(papier);
-        Assert.Equal(231 / 1123f, papier.Haut, 3);
+        Assert.InRange(papier.Haut, 231 / 1123f - 0.01f, 231 / 1123f + 0.01f);
         Assert.Equal(1f, papier.Bas);
+        Assert.False(papier.AvecPied);
     }
 
     [Fact]
@@ -45,8 +46,40 @@ public class PapierEnTeteTests
     {
         var papier = PapierEnTete.De(Bmp(794, 1123, (40, 200), (1050, 1100)));
         Assert.NotNull(papier);
-        Assert.Equal(201 / 1123f, papier.Haut, 3);
-        Assert.Equal(1050 / 1123f, papier.Bas, 3);
+        Assert.InRange(papier.Haut, 201 / 1123f - 0.01f, 201 / 1123f + 0.01f);
+        Assert.InRange(papier.Bas, 1050 / 1123f - 0.01f, 1050 / 1123f + 0.01f);
+        Assert.True(papier.AvecPied);
+    }
+
+    [Fact]
+    public void Papier_en_couleurs_indexees_mesure_aussi()
+    {
+        // Logo0022.bmp de la recette : BMP 8 bits (palette), pied imprimé
+        var papier = PapierEnTete.De(Bmp8(794, 1123, (40, 200), (1050, 1100)));
+        Assert.NotNull(papier);
+        Assert.InRange(papier.Haut, 201 / 1123f - 0.01f, 201 / 1123f + 0.01f);
+        Assert.InRange(papier.Bas, 1050 / 1123f - 0.01f, 1050 / 1123f + 0.01f);
+    }
+
+    // BMP 8 bits à palette (0 = blanc, 1 = noir), bandes noires comme Bmp
+    private static byte[] Bmp8(int largeur, int hauteur, params (int De, int A)[] bandes)
+    {
+        var pas = (largeur * 8 + 31) / 32 * 4;
+        const int debut = 54 + 256 * 4;
+        var b = new byte[debut + pas * hauteur];
+        b[0] = (byte)'B'; b[1] = (byte)'M';
+        BitConverter.GetBytes(b.Length).CopyTo(b, 2);
+        BitConverter.GetBytes(debut).CopyTo(b, 10);
+        BitConverter.GetBytes(40).CopyTo(b, 14);
+        BitConverter.GetBytes(largeur).CopyTo(b, 18);
+        BitConverter.GetBytes(hauteur).CopyTo(b, 22);
+        b[26] = 1; b[28] = 8;
+        BitConverter.GetBytes(256).CopyTo(b, 46);
+        b[54] = b[55] = b[56] = 255;   // couleur 0 : blanc ; couleur 1 : noir (déjà à 0)
+        foreach (var (de, a) in bandes)
+            for (var y = de; y <= a; y++)
+                Array.Fill(b, (byte)1, debut + (hauteur - 1 - y) * pas + 10, 20);
+        return b;
     }
 
     [Fact]
