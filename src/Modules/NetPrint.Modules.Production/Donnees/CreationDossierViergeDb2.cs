@@ -29,7 +29,7 @@ internal sealed class CreationDossierViergeDb2(IConfiguration config)
         var valide = false;
         try
         {
-            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config), societe, profil, c, DateTime.Now, ct, representant);
+            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config, societe), societe, profil, c, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             valide = true;
             return cree;

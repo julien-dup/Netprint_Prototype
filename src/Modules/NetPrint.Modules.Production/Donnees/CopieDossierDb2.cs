@@ -71,7 +71,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
         var valide = false;
         try
         {
-            var cree = await CopierDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config), societe, profil, source, renouvellement,
+            var cree = await CopierDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config, societe), societe, profil, source, renouvellement,
                 compteGeneral, compteClient, quantite, date, DateTime.Now, ct);
             await tx.CommitAsync(ct);
             valide = true;

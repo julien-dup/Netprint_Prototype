@@ -46,7 +46,7 @@ internal sealed class CreationDepuisDevisDb2(IConfiguration config)
         var valide = false;
         try
         {
-            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config), societe, profil, devis, enseigne, quantite,
+            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config, societe), societe, profil, devis, enseigne, quantite,
                 date, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             valide = true;
