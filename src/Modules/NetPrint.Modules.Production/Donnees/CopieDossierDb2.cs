@@ -71,7 +71,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
         var valide = false;
         try
         {
-            var cree = await CopierDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config, societe), societe, profil, source, renouvellement,
+            var cree = await CopierDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.Mode(config, societe), societe, profil, source, renouvellement,
                 compteGeneral, compteClient, quantite, date, DateTime.Now, ct);
             await tx.CommitAsync(ct);
             valide = true;
@@ -84,7 +84,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
     }
 
     // Copie dans une transaction fournie (les tests l'annulent ensuite)
-    internal static async Task<NumeroOf> CopierDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, bool cleCalculee, int societe, string profil,
+    internal static async Task<NumeroOf> CopierDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, ModeCleOf modeCle, int societe, string profil,
         NumeroOf source, bool renouvellement, int compteGeneral, int compteClient, long quantite, DateOnly date, DateTime maintenant, CancellationToken ct)
     {
         async Task Executer(string sql, params object?[] valeurs)
@@ -111,7 +111,7 @@ internal sealed class CopieDossierDb2(IConfiguration config)
         await using (var rd = await Db2Production.Lire(cnx, tx, $"SELECT PDEDTD, PDEDIQ FROM {b}.DOS005 WHERE RSOC = ?", ct, societe))
             if (await rd.ReadAsync(ct)) (edition, editionQuantite) = (Blanc(rd.Texte(0)), Blanc(rd.Texte(1)));
 
-        var cree = await NumerotationDossiersDb2.AttribuerAsync(cnx, tx, b, societe, enseigne, categorie, compteGeneral, compteClient, cleCalculee, ct);
+        var cree = await NumerotationDossiersDb2.AttribuerAsync(cnx, tx, b, societe, enseigne, categorie, compteGeneral, compteClient, modeCle, ct);
         if (await RecopieDevisDb2.DetailExistantAsync(cnx, tx, b, societe, cree.Numero, cree.Cle, ct) is { } reste)
             throw new RegleMetierException($"Le n° attribué {cree.Libelle} a déjà du détail technique ({reste}, reste d'un ancien dossier) : "
                 + "copie refusée, à vérifier.");

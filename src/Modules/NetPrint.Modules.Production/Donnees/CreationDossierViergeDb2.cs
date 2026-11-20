@@ -29,7 +29,7 @@ internal sealed class CreationDossierViergeDb2(IConfiguration config)
         var valide = false;
         try
         {
-            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config, societe), societe, profil, c, DateTime.Now, ct, representant);
+            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.Mode(config, societe), societe, profil, c, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             valide = true;
             return cree;
@@ -40,7 +40,7 @@ internal sealed class CreationDossierViergeDb2(IConfiguration config)
         }
     }
 
-    internal static async Task<NumeroOf> CreerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, bool cleCalculee, int societe, string profil,
+    internal static async Task<NumeroOf> CreerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, ModeCleOf modeCle, int societe, string profil,
         CreationVierge c, DateTime maintenant, CancellationToken ct, int? representant = null)
     {
         async Task<string?> Texte(string sql, params object?[] valeurs)
@@ -59,7 +59,7 @@ internal sealed class CreationDossierViergeDb2(IConfiguration config)
             throw new RegleMetierException($"La catégorie {c.Categorie} n'existe pas.");
 
         var cree = await NumerotationDossiersDb2.AttribuerAsync(cnx, tx, b, societe, c.Enseigne, c.Categorie, c.CompteGeneral, c.CompteClient,
-            cleCalculee, ct);
+            modeCle, ct);
         if (await RecopieDevisDb2.DetailExistantAsync(cnx, tx, b, societe, cree.Numero, cree.Cle, ct) is { } reste)
             throw new RegleMetierException($"Le n° attribué {cree.Libelle} a déjà du détail technique ({reste}, reste d'un ancien dossier) : "
                 + "création refusée, à vérifier.");

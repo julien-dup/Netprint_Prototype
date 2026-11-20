@@ -61,7 +61,7 @@ public sealed class CreationDepuisDevisTests
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
-            var cree = await CreationDepuisDevisDb2.CreerDansAsync(cnx, tx, b, true, 29, "ESSAI", new DevisSource(4194, 0, 1), "", null,
+            var cree = await CreationDepuisDevisDb2.CreerDansAsync(cnx, tx, b, ModeCleOf.Calculee, 29, "ESSAI", new DevisSource(4194, 0, 1), "", null,
                 new DateOnly(2027, 2, 15), DateTime.Now, default);
             var nouveau = $"RSOC = 29 AND RDOSS = {cree.Numero}";
             var cle = cree.Cle;

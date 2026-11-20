@@ -12,8 +12,8 @@ namespace NetPrint.Modules.Production.Donnees;
 // Demandes d'OF (« dossiers à ouvrir ») : en-tête AB001T (CCTYPC '2') et liens AB0020 article ↔ OF ↔ commande, écrits
 // comme NEG515 SPVAL / NEG510 SPVALLANC, mais en une transaction (le RPG n'en avait pas).
 // Numérotation (DOS005.POPT02 ≠ 'N', toutes les sociétés de NP11F) : n° de la commande ; POPT02 = 'N' : compteur
-// GETDOSSIER (enseigne ou catégorie). Clé : voir NumerotationDossiersDb2 (« PremierChiffreLibre » = RAUCLEF, constaté sur les
-// données du pilote : commande 68537/9 → OF 68537/2, alors que GETCLE donnerait « D ») ; prise : chiffres 1 à 9 puis 0 (DEBLEC).
+// GETDOSSIER (enseigne ou catégorie). Clé : voir NumerotationDossiersDb2 (« ParCategorie » = RAUCLEF : catégorie 01 → 3,
+// 02 → 4, sinon clé calculée) ; prise : chiffres 1 à 9 puis 0 (DEBLEC).
 // Modèle : compteur NK (AA00082), lu et incrémenté dans la transaction (GETNUM sans appel RPG).
 // =====================================================================
 internal sealed class DemandesOfDb2(IConfiguration config)
@@ -37,7 +37,8 @@ internal sealed class DemandesOfDb2(IConfiguration config)
                 if (await rd.ReadAsync(ct)) parCommande = rd.Texte(0) != "N";
 
             var (numero, cleGetDossier) = parCommande ? (d.Commande.Numero, (string?)null) : await GetDossierAsync(cnx, tx, b, societe, d, ct);
-            string? Preferee(int n, string? cleCompteur) => NumerotationDossiersDb2.Preferee(NumerotationDossiersDb2.CleCalculee(config, societe), n, cleCompteur, d.CompteClient);
+            string Preferee(int n, string? cleCompteur) =>
+                NumerotationDossiersDb2.Preferee(NumerotationDossiersDb2.Mode(config, societe), n, cleCompteur, d.CompteClient, d.Categorie);
             var preferee = Preferee(numero, cleGetDossier);
             var (modele, indice) = d.Modele > 0 ? (d.Modele, d.IndiceComposition == "" ? "A" : d.IndiceComposition)
                 : (await NouveauModeleAsync(cnx, tx, b, societe, ct), "A");
