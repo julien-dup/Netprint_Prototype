@@ -1,5 +1,6 @@
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Societes;
+using NetPrint.Socle.Documents;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 using static NetPrint.Socle.Documents.DocumentsPdf;
@@ -20,6 +21,7 @@ internal sealed class DocumentArcDossier(TexteArcEnregistre texte, IdentiteSocie
     public void Compose(IDocumentContainer conteneur) => conteneur.Page(page =>
     {
         page.PageStandard(apercu);
+        page.FondSociete(societe?.Logo);
         page.Header().Element(Entete);
         page.Content().PaddingTop(10).Column(col =>
         {
@@ -33,8 +35,7 @@ internal sealed class DocumentArcDossier(TexteArcEnregistre texte, IdentiteSocie
     {
         ligne.RelativeItem().Column(col =>
         {
-            if (societe?.Logo is { } logo) col.Item().MaxHeight(48).MaxWidth(170).Image(logo).FitArea();
-            if (societe is null) return;
+            if (col.LogoSociete(societe?.Logo, 48, 170) || societe is null) return;
             col.Item().Text(societe.RaisonSociale).Bold().FontSize(11).FontColor(Couleurs.Accent);
             foreach (var l in new[] { societe.Rue1, societe.Rue2, $"{societe.CodePostal} {societe.Ville}".Trim() }.Where(x => x != ""))
                 col.Item().Text(l).FontSize(8);

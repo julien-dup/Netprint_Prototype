@@ -23,6 +23,7 @@ internal sealed class DocumentCertificatConformite(ModeleCertificat m, IdentiteS
             conteneur.Page(page =>
             {
                 page.PageStandard(apercu);
+                page.FondSociete(societe?.Logo);
                 page.DefaultTextStyle(t => t.FontSize(11).FontFamily(Polices.Texte).FontColor(Couleurs.Texte));
                 page.Content().Column(col =>
                 {
@@ -31,8 +32,7 @@ internal sealed class DocumentCertificatConformite(ModeleCertificat m, IdentiteS
                     {
                         r.RelativeItem().Column(c =>
                         {
-                            if (societe?.Logo is { } logo) c.Item().MaxHeight(60).MaxWidth(200).Image(logo).FitArea();
-                            else if (societe is not null) c.Item().Text(societe.RaisonSociale).Bold().FontSize(13).FontColor(Couleurs.Accent);
+                            if (!c.LogoSociete(societe?.Logo, 60, 200) && societe is { Logo: null }) c.Item().Text(societe.RaisonSociale).Bold().FontSize(13).FontColor(Couleurs.Accent);
                         });
                     });
                     col.Item().PaddingVertical(10).AlignCenter().Text("CERTIFICAT DE CONFORMITÉ").Bold().FontSize(18);

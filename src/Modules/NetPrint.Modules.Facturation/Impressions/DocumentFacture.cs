@@ -33,6 +33,7 @@ internal sealed class DocumentFacture(DonneesEditionFacture d, TotauxFacture t, 
     public void Compose(IDocumentContainer conteneur) => conteneur.Page(page =>
     {
         page.PageStandard(apercu: false);
+        page.FondSociete(societe?.Logo);
         if (E.Brouillon || E.Annulee)
             page.Foreground().AlignCenter().AlignMiddle().Rotate(-35)
                 .Text(E.Annulee ? L.Annulee.ToUpperInvariant() : "BROUILLON").FontSize(90).Bold().FontColor("#22B91C1C");
@@ -47,8 +48,7 @@ internal sealed class DocumentFacture(DonneesEditionFacture d, TotauxFacture t, 
         {
             r.RelativeItem().Column(s =>
             {
-                if (societe?.Logo is { } logo) s.Item().MaxHeight(50).MaxWidth(180).Image(logo).FitArea();
-                if (societe is not null)
+                if (!s.LogoSociete(societe?.Logo, 50, 180) && societe is not null)
                 {
                     s.Item().Text(societe.RaisonSociale).Bold().FontSize(11).FontColor(Couleurs.Accent);
                     foreach (var l in new[] { societe.Rue1, societe.Rue2, $"{societe.CodePostal} {societe.Ville}".Trim() }.Where(x => x != ""))
