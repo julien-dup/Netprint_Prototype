@@ -127,10 +127,10 @@ public sealed record AnomalieImport(int Ligne, int Colonne, string Message, bool
 
 // Ligne de commande qui sera créée. Rang : ordre de création (le n° de ligne réel est pris à l'écriture) ;
 // RangOrigine : rang de la ligne « à la demande » d'un appel créé par l'import ; LigneOrigine : n° d'une ligne
-// « à la demande » existante (mode E)
+// « à la demande » existante (mode E) ; RangCompose : rang de l'article composé d'une ligne de composant
 public sealed record LigneImportee(int Rang, int LigneFichier, string Statut, int? RangOrigine, int? LigneOrigine, string Article,
     string Designation, int Quantite, string Unite, decimal Prix, DateOnly? Date, string NumeroAppel, int? NumeroAdresse,
-    int SousReferences, bool Soldee);
+    int SousReferences, bool Soldee, int? RangCompose = null);
 
 public sealed record ApercuImport(
     IReadOnlyList<IReadOnlyList<string>> Feuille, int NombreColonnes, IReadOnlyList<AnomalieImport> Anomalies,

@@ -436,7 +436,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         }
     }
 
-    private static FichierImport Classeur(params object?[][] lignes)
+    internal static FichierImport Classeur(params object?[][] lignes)
     {
         using var classeur = new ClosedXML.Excel.XLWorkbook();
         var feuille = classeur.AddWorksheet("Commande");

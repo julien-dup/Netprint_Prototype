@@ -132,6 +132,7 @@ internal sealed partial class LignesCommandeDb2
                 l.NumeroLigne = derniere + numeros.Count + 1;
                 numeros[g.Rang] = l.NumeroLigne;
                 if (g.RangOrigine is { } ro) l.LigneOrigine = numeros[ro];
+                if (g.RangCompose is { } rc) l.LigneComposee = numeros[rc];   // composant d'un article composé (DNLCOM)
                 if (l.EstAppel) origines.Add(l.LigneOrigine);
 
                 var colonnes = ColonnesLigne(c, l, g.Tnum, null);

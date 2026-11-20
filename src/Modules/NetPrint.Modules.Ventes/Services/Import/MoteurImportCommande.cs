@@ -51,9 +51,10 @@ internal static class MoteurImportCommande
 
     internal sealed class LigneGeneree
     {
-        public int Rang { get; init; }
+        public int Rang { get; set; }
         public int LigneFichier { get; init; }
-        public int? RangOrigine { get; init; }                // appel d'une ligne « à la demande » créée par l'import
+        public int? RangOrigine { get; set; }                 // appel d'une ligne « à la demande » créée par l'import
+        public int? RangCompose { get; set; }                 // ligne d'un composant : rang de l'article composé (DNLCOM)
         public required LigneSaisie Ligne { get; init; }      // LigneOrigine renseigné pour un appel sur une ligne existante (E)
         public required ArticleLigne Fiche { get; init; }
         public long Tnum { get; set; }
@@ -182,7 +183,6 @@ internal static class MoteurImportCommande
             yield return (true, MessagesLigne.TypeArticle + $" ({a.Code})");
         else if (c.TypeCommande == TypesCommande.ProduitFini && f.TypeFacturation != c.TypeFacturation)
             yield return (true, MessagesLigne.FacturationArticle + $" ({a.Code})");
-        if (f.Nomenclature) yield return (true, $"L'article {a.Code} a une nomenclature : il se saisit ligne par ligne.");
         if (f.SaisieEnUc) yield return (true, $"L'article {a.Code} se commande en UC : l'expression des quantités en UC est incompatible avec l'import.");
         if (f.Remplacement == "O") yield return (false, MessagesLigne.ArticleRemplace + $" ({a.Code})");
         if (f.Type == "2" && c.TypeFacturation is "2" or "3" && !EstDuClient(f, c))
