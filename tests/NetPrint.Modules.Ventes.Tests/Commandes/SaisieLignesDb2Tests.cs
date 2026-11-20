@@ -546,12 +546,9 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             Assert.Equal(2500, (await ArticleAsync()).ResteAAffecter);
 
             // F10 : un OF, tout le commandé fabriqué et affecté
-            var resultat = await lancement.CreerOfAutomatiqueAsync(cle);
-            var auto = resultat.Of;
+            var auto = await lancement.CreerOfAutomatiqueAsync(cle);
             crees.Add(auto);
-            // Ouverture directe non branchée dans ce test (service d'ouverture absent) : l'OF reste à ouvrir, avec sa raison
-            Assert.False(resultat.Ouverture.Ouvert);
-            Assert.NotNull(resultat.Ouverture.Raison);
+            Assert.Equal(EtatOf.AOuvrir, await production.EtatAsync(auto));
             var d = (await lancement.LireLancementAsync(cle, auto))!;
             sortie.WriteLine($"F10 : OF {auto.Libelle} « {d.Designation1} » cat. {d.Categorie} lancé {d.QuantiteLancee} dossier du {d.DateDossier}");
             Assert.Equal((2500, 2500), (d.Articles.Single().AFabriquer, d.Articles.Single().AAffecter));
@@ -590,7 +587,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
 
             // Suppression d'une commande lancée : son OF à ouvrir est gardé tant qu'il sert une autre commande, puis supprimé
             var supprimee = await CommandeAsync(500);
-            var ofSupprime = (await lancement.CreerOfAutomatiqueAsync(supprimee)).Of;
+            var ofSupprime = await lancement.CreerOfAutomatiqueAsync(supprimee);
             crees.Add(ofSupprime);
             var partage = await CommandeAsync(300);
             await lancement.RattacherAsync(partage, ofSupprime, reference);

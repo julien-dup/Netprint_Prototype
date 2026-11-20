@@ -31,14 +31,12 @@ public interface ILancementCommande
     // Rattachement du reste à affecter d'un article à un OF pas encore ouvert (option AL)
     Task RattacherAsync(CleCommande commande, NumeroOf of, ReferenceArticle article, CancellationToken ct = default);
 
-    // Création automatique (NEG510 F10) : un OF pour tous les articles de la commande, tout le commandé fabriqué et affecté,
-    // ouvert dans la foulée (décision de David du 20/11) ; s'il ne peut pas l'être, il reste à ouvrir (Ouverture.Raison)
-    Task<OfAutomatique> CreerOfAutomatiqueAsync(CleCommande commande, CancellationToken ct = default);
+    // Création automatique (NEG510 F10) : un OF pour tous les articles de la commande, tout le commandé fabriqué et affecté ;
+    // l'écran enchaîne sur « OF à ouvrir » pour le choix de la source (DOS500S → DOS50004)
+    Task<NumeroOf> CreerOfAutomatiqueAsync(CleCommande commande, CancellationToken ct = default);
 }
 
 public sealed record ReferenceArticle(string Article, string Indice);
-
-public sealed record OfAutomatique(NumeroOf Of, OuvertureDemandeOf Ouverture);
 
 public sealed record LancementCommande(CleCommande Commande, string NomClient, bool PeutModifier, string RaisonNonModifiable,
     IReadOnlyList<ArticleALancer> Articles);

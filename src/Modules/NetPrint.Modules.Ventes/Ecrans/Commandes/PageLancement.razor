@@ -5,7 +5,7 @@
    affecter. Le suivi du BAG est affiché (il est validé dans le portail de BAG).
    Actions : lancer un OF pour un article ou pour les articles cochés (CR, groupage), modifier ou supprimer un OF à
    ouvrir (2, 4), y rattacher le reste à affecter (AL), affecter le stock d'un OF ouvert et retirer l'affectation (AF, SA),
-   OF automatique pour toute la commande (NEG510 F10), ouvert dans la foulée. Un OF à ouvrir s'ouvre dans l'écran
+   OF automatique pour toute la commande (NEG510 F10), puis écran « OF à ouvrir » de la demande (choix de la source, DOS50004). Un OF à ouvrir s'ouvre dans l'écran
    « OF à ouvrir » de la production (bouton ▶ Ouvrir).
    ===================================================================== *@
 @using NetPrint.Modules.Production.Contrats
@@ -259,23 +259,15 @@
         await ChargerAsync();
     }
 
-    // OF automatique : créé puis ouvert ; on arrive sur l'en-tête de l'OF ouvert, ou sur l'écran « OF à ouvrir » s'il n'a pas pu
-    // être ouvert (pas de source du détail technique, refus)
+    // OF automatique : la demande créée, on enchaîne sur l'écran « OF à ouvrir » de cette demande, comme DOS500S → DOS50004 :
+    // source du détail technique proposée (devis, dossier précédent, modèle, fiche produit), modifiable, puis ouverture
     private Task OfAutomatiqueAsync() => ActionAsync(
-        "Créer et ouvrir un OF pour tous les articles de la commande, tout le commandé fabriqué et affecté ?", "OF automatique",
+        "Créer un OF pour tous les articles de la commande, tout le commandé fabriqué et affecté ?", "OF automatique",
         async () =>
         {
-            var r = await Lancement.CreerOfAutomatiqueAsync(CleCourante);
-            if (r.Ouverture.Ouvert)
-            {
-                Notifications.Succes($"OF {r.Of.Libelle} créé et ouvert ({r.Ouverture.Source}).");
-                Navigation.NavigateTo(UrlsProduction.EnteteDossier(r.Of.Numero, r.Of.Cle));
-            }
-            else
-            {
-                Notifications.Erreur($"OF {r.Of.Libelle} créé mais pas ouvert : {r.Ouverture.Raison}");
-                Navigation.NavigateTo(UrlsProduction.OfsAOuvrir(r.Of.Numero));
-            }
+            var of = await Lancement.CreerOfAutomatiqueAsync(CleCourante);
+            Notifications.Succes($"OF {of.Libelle} créé : choisissez la source du détail technique pour l'ouvrir.");
+            Navigation.NavigateTo(UrlsProduction.OfsAOuvrir(of.Numero));
         });
 
     private Task SupprimerLancementAsync(SourceArticle s) => ActionAsync(

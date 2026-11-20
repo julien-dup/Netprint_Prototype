@@ -27,6 +27,11 @@
         @if (chargement) { <span class="chargement"> Chargement…</span> }
         @if (!peutOuvrir) { <span class="avertissement"> Vous n'êtes pas autorisé à créer des dossiers de fabrication.</span> }
     </p>
+    @if (Numero is > 0 && demandes is { Count: > 0 })
+    {
+        <p class="aide">Choisissez la source du détail technique (devis, dossier précédent, dernier dossier du modèle ou fiche
+            produit), puis « Ouvrir l'OF ».</p>
+    }
     @if (demandes is { } liste)
     {
         <div class="zone-grille">

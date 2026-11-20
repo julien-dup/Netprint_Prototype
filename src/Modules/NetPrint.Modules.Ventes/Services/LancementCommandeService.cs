@@ -105,7 +105,7 @@ internal sealed class LancementCommandeService(LancementCommandeDb2 donnees, ISo
 
     // NEG510 F10 : refusée si un OF existe déjà pour la commande (ÉCART : tous ses liens sont examinés, pas seulement le
     // premier, et le refus est toujours signalé)
-    public async Task<OfAutomatique> CreerOfAutomatiqueAsync(CleCommande commande, CancellationToken ct = default)
+    public async Task<NumeroOf> CreerOfAutomatiqueAsync(CleCommande commande, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var l = await ExigerModifiableAsync(commande, ct);
@@ -114,9 +114,7 @@ internal sealed class LancementCommandeService(LancementCommandeDb2 donnees, ISo
         var d = await LirePreparationAsync(commande, [.. l.Articles.Select(a => new ReferenceArticle(a.Article, a.Indice))], ct);
         var demande = PreparationLancement.Automatique(d, l.Articles.ToDictionary(a => new ReferenceArticle(a.Article, a.Indice), a => a.Commande),
             Aujourdhui);
-        var of = await production.DemanderOfAsync(demande, ct);
-        // Ouverture dans la foulée (DOS500S enchaînait sur DOS500, origine L) ; la demande, elle, est acquise
-        return new OfAutomatique(of, await production.OuvrirDemandeAsync(of, ct));
+        return await production.DemanderOfAsync(demande, ct);
     }
 
     // ------------------------------------------------------------------

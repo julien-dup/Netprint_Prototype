@@ -8,32 +8,8 @@ namespace NetPrint.Modules.Production.Services;
 // date, unité, quantités par article), numérotation et écriture par DemandesOfDb2.
 // Les contrôles qui portent sur la commande (total affecté ≤ commandé, ≤ disponible) sont faits par la vente.
 internal sealed class InitialisationProductionService(DemandesOfDb2 donnees, ReferencesProductionDb2 references, IUtilisateurCourant utilisateur,
-    Microsoft.Extensions.Logging.ILogger<InitialisationProductionService> journal, IOuvertureOf? ouverture = null) : IInitialisationProduction
+    Microsoft.Extensions.Logging.ILogger<InitialisationProductionService> journal) : IInitialisationProduction
 {
-    public async Task<OuvertureDemandeOf> OuvrirDemandeAsync(NumeroOf of, CancellationToken ct = default)
-    {
-        if (ouverture is null) return new(false, null, "L'ouverture des OF n'est pas disponible.");
-        var d = (await ouverture.DemandesAsync(of.Numero, ct)).FirstOrDefault(x => x.Numero == of.Numero && x.Cle == of.Cle);
-        if (d is null) return new(false, null, $"L'OF {of.Libelle} n'est plus à ouvrir.");
-        if (SourceProposee(d) is not { } source)
-            return new(false, null, "La demande n'a ni devis, ni dossier précédent, ni modèle : choisissez la source du détail technique.");
-        if (d.DateLivraison is not { } date) return new(false, source.Libelle, "La demande n'a pas de date de mise à disposition.");
-        try
-        {
-            await ouverture.OuvrirAsync(of.Numero, of.Cle, source, date, ct);
-            return new(true, source.Libelle, null);
-        }
-        catch (Socle.RegleMetierException ex)
-        {
-            return new(false, source.Libelle, ex.Message);
-        }
-    }
-
-    // Source proposée par la demande, comme l'écran « OF à ouvrir » (DOS50004 pré-rempli) : devis, sinon dossier précédent,
-    // sinon dernier dossier du modèle
-    internal static SourceOf? SourceProposee(OfAOuvrir d) =>
-        d.Devis ?? (SourceOf?)d.Precedent ?? (d.Modele > 0 ? new ModeleSource(d.Modele) : null);
-
     public async Task<NumeroOf> DemanderOfAsync(DemandeOf demande, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
