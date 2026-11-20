@@ -58,6 +58,7 @@ public sealed class OutilsElementTests
     private sealed class Parametres(string? valeur) : IParametresSaas
     {
         public Task<string?> LireAsync(string domaine, string cle, CancellationToken ct = default) => Task.FromResult(valeur);
+        public Task EcrireAsync(string domaine, string cle, string valeur, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class Utilisateur : IUtilisateurCourant

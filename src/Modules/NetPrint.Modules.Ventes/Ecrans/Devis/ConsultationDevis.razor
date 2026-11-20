@@ -64,6 +64,9 @@
                 <li @onclick="OuvrirModelesOffre" title="Documents Word qui servent à créer une offre, et textes types">
                     📄 Modèles d'offre de prix
                 </li>
+                <li @onclick="OuvrirMargesOffre" title="Marges gauche, droite, haute et basse des offres imprimées (ex-menu « Marges » d'Offre.exe)">
+                    📐 Marges d'impression des offres
+                </li>
             </ul>
         }
     </div>
@@ -478,6 +481,10 @@ else if (complement is not null)
 {
     <FenetreValeursDefaut OnFermer="FermerValeursDefaut" />
 }
+@if (margesOffre)
+{
+    <FenetreMargesImpressionOffre OnFermer="_ => margesOffre = false" />
+}
 @if (fenetreUtilisateur)
 {
     <FenetreDevisUtilisateur Profils="ProfilsUtilisateurs" ProfilConnecte="@(contexte?.ProfilConnecte ?? string.Empty)"
@@ -551,6 +558,7 @@ else if (complement is not null)
     private sealed record Complement(string Type, CleDevis Cle);
     private Complement? complement;
     private bool valeursDefaut;
+    private bool margesOffre;
     private bool menuParametres;
 
     // Affichage de la grille : colonnes visibles (dans l'ordre WinDev) et largeur totale, recalculées à chaque réglage
@@ -860,6 +868,13 @@ else if (complement is not null)
     {
         menuParametres = false;
         Navigation.NavigateTo("ventes/offres/modeles");
+    }
+
+    // Marges d'impression des offres (ex-« Fichier > Marges » d'Offre.exe), paramètres de la société
+    private void OuvrirMargesOffre()
+    {
+        menuParametres = false;
+        margesOffre = true;
     }
 
     private void FermerValeursDefaut(bool valide)

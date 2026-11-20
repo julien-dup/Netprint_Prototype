@@ -14,6 +14,10 @@ namespace NetPrint.Noyau.Parametres;
 public interface IParametresSaas
 {
     Task<string?> LireAsync(string domaine, string cle, CancellationToken ct = default);
+
+    // Valeur de la société de la session (PAUSER à blanc) : remplacée si elle existe, créée sinon (PADMOD / PAUMOD tenus).
+    // Recette du 20/11 : marges des offres, saisies dans l'application au lieu d'Offre.ini.
+    Task EcrireAsync(string domaine, string cle, string valeur, CancellationToken ct = default);
 }
 
 internal sealed class ParametresSaasDb2(IConfiguration config, IUtilisateurCourant utilisateur) : IParametresSaas
@@ -38,5 +42,37 @@ internal sealed class ParametresSaasDb2(IConfiguration config, IUtilisateurCoura
         cmd.Parameters.Valeur(cle);
         var res = await cmd.ExecuteScalarAsync(ct);
         return res is null or DBNull ? null : Convert.ToString(res)!.Trim() is { Length: > 0 } v ? v : null;
+    }
+
+    public async Task EcrireAsync(string domaine, string cle, string valeur, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var b = BaseDb2.Bibliotheque(config);
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync(ct);
+        await using (var maj = cnx.CreateCommand())
+        {
+            maj.CommandText = $"""
+                UPDATE {b}.SAASPARVAL SET PAVAL = ?, PADMOD = CURRENT TIMESTAMP, PAUMOD = ?
+                WHERE RSOC = ? AND PADOM = ? AND PACLE = ? AND PAUSER = ' '
+                """;
+            maj.Parameters.Valeur(valeur);
+            maj.Parameters.Valeur(u.Profil);
+            maj.Parameters.Valeur(u.Societe);
+            maj.Parameters.Valeur(domaine);
+            maj.Parameters.Valeur(cle);
+            if (await maj.ExecuteNonQueryAsync(ct) > 0) return;
+        }
+        await using var ajout = cnx.CreateCommand();
+        ajout.CommandText = $"""
+            INSERT INTO {b}.SAASPARVAL (RSOC, PADOM, PACLE, PAUSER, PAVAL, PADMOD, PAUMOD)
+            VALUES (?, ?, ?, ' ', ?, CURRENT TIMESTAMP, ?)
+            """;
+        ajout.Parameters.Valeur(u.Societe);
+        ajout.Parameters.Valeur(domaine);
+        ajout.Parameters.Valeur(cle);
+        ajout.Parameters.Valeur(valeur);
+        ajout.Parameters.Valeur(u.Profil);
+        await ajout.ExecuteNonQueryAsync(ct);
     }
 }

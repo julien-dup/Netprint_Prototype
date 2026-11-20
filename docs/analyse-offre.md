@@ -166,6 +166,17 @@ Outil `src/NetPrint.ConversionOffres` (Word par COM, README dans le projet). Ré
   conversion à la fois.
 - Paquet ajouté : DocumentFormat.OpenXml 3.3.0.
 - Non repris dans O1 : marges et retrait à gauche d'Offre.ini (propres à chaque poste) : la page est celle du .docx.
+- **Marges d'impression (recette du 20/11)** : Offre.exe appliquait avant l'impression (`iMarge`) les marges
+  `[GENERAL] Haut / Bas / Gauche / Droite` d'Offre.ini (menu « Marges », en mm). Sans elles, le texte des pages 2 et
+  suivantes démarrait sur le papier à en-tête. Repris comme dans Offre.exe, par une fenêtre **« 📐 Marges
+  (millimètres) »** (Gauche, Droite, Haut, Bas ; Valider / Annuler), ouverte par **⚙ Paramètres > Marges d'impression
+  des offres** de l'écran Devis. Les marges ne sont plus propres au poste mais à la **société** : paramètres
+  `SAASPARDEF` / `SAASPARVAL`, domaine `OFFRE`, clés `MARGEGAUCHE`, `MARGEDROITE`, `MARGEHAUT`, `MARGEBAS`
+  (script `db/db2/20261120-1500_SAASPARDEF_marges_offre.sql`, défaut 0 ; valeur en mm, point décimal ; écriture par
+  `IParametresSaas.EcrireAsync`, PAUSER à blanc, PADMOD / PAUMOD tenus). Contrôle : de 0 à 100 mm. Elles sont
+  appliquées à toutes les sections du .docx à l'aperçu et à l'impression (PDF), avec ou sans fond de page ; une marge
+  à 0 garde celle du .docx ; le .docx enregistré n'est pas modifié. Le retrait à gauche (`RetraitGauche`) n'est pas
+  repris.
 - **Validé par Julien le 13/11** : aperçu du 95875/0 identique à Offre.exe (poste, Word). **Validé sur la VM de recette
   le 16/11** (LibreOffice), après deux corrections :
   - LibreOffice est cherché dans `Program Files\LibreOffice\program\soffice.exe` quand `Documents:LibreOffice` est vide ;
@@ -281,7 +292,7 @@ seule façon d'éviter le geste du dépôt ; à reprendre si le dépôt gêne le
 | 4 | ~~**« Recharger un chapitre » et « refaire toute l'offre »**~~ | Fait le 19/11 (branche `ventes/offre-recharger-chapitre`) : `PageOffreDevis.razor`, carte « Reprendre depuis les modèles » sous la zone de dépôt : liste Chapitre (Entête, Corps, Prix, Pied ; Prix par défaut), « ↻ Recharger le chapitre » (`RechargerChapitreAsync` : seul ce chapitre est refait depuis les modèles et les valeurs actuelles du devis) et « ↻ Refaire toute l'offre » (`CreerAsync` avec remplacement : retouches perdues). Confirmation, enregistrement aussitôt, relecture puis réouverture dans Word (l'exemplaire déjà ouvert est périmé : son dépôt serait refusé par l'empreinte) |
 | 5 | **Bascule d'une société** | lancer `NetPrint.ConversionOffres` sur les autres sociétés, décider quand Offre.exe est retiré, et prévoir le cas d'une bibliothèque sans OFR200 (la liste des devis en dépend maintenant) |
 | 6 | **Suppression d'une offre** | absente d'Offre.exe, pas faite ; à décider |
-| 7 | **Points en suspens** | `<$ELUS>` laissé à « Le Mille » pour une unité « le tout » ; présentation verticale des prix jamais essayée (les 18 modèles de la société 8 sont en horizontal) ; marges et retrait d'Offre.ini non repris |
+| 7 | **Points en suspens** | `<$ELUS>` laissé à « Le Mille » pour une unité « le tout » ; présentation verticale des prix jamais essayée (les 18 modèles de la société 8 sont en horizontal) ; marges d'Offre.ini reprises le 20/11 (paramètres de la société, domaine `OFFRE`), retrait à gauche non repris |
 | 8 | **Hors offre** | le test `ComptabilisationSageBaseTests.Fichier_des_factures_de_la_societe_55` échoue (lecture réelle NP11F) ; `AttenduStockTests` : 2 écarts de 100 sur les références 032215 et 032239 |
 
 ## 13. Lot O4 : envoi des offres par e-mail (17/11, compilé, essayé, fusionné)
