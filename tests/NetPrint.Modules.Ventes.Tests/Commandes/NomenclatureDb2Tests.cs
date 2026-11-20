@@ -100,6 +100,16 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
                 Assert.Equal((1000 * qte, !aFacturer, aFacturer, 0m), (k.QuantiteOrigine, k.Gratuite, k.PrixADefinir, k.PrixNet));
             }
 
+            // Quantité du composé portée à 1500 : ses composants suivent (contrat et reste)
+            var lu = (await lignes.LireAsync(cle, compose))!;
+            (lu.Quantite, lu.AvertissementsAcceptes) = (1500, Avertissements());
+            await lignes.EnregistrerAsync(cle, lu);
+            foreach (var (n, (_, _, qte, _)) in numeros.Zip(nomenclature))
+            {
+                var k = (await lignes.LireAsync(cle, n))!;
+                Assert.Equal((1500 * qte, 1500 * qte), (k.Quantite!.Value, k.QuantiteOrigine));
+            }
+
             // Appel de 300 sur le composé : appel de chaque composant sur sa ligne « à la demande »
             IAppelsLivraison appels = lignes;
             var appel = await appels.NouvelAsync(cle, compose);
@@ -114,6 +124,17 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
                 Assert.True(k.EstAppel);
                 Assert.Equal((origine, numeroAppel, "APP ESSAI"), (k.LigneOrigine, k.LigneComposee, k.NumeroAppel));
                 Assert.Equal(o.QuantiteOrigine - k.Quantite, o.Quantite);   // reste à appeler du composant diminué
+            }
+
+            // Appel du composé ramené à 200 : appels des composants ramenés, leurs origines retrouvent la différence
+            var appelLu = (await lignes.LireAsync(cle, numeroAppel))!;
+            (appelLu.Quantite, appelLu.AvertissementsAcceptes) = (200, Avertissements());
+            await lignes.EnregistrerAsync(cle, appelLu);
+            foreach (var ((n, origine), (_, _, qte, _)) in appelsComposants.Zip(numeros).Zip(nomenclature))
+            {
+                Assert.Equal(200 * qte, (await lignes.LireAsync(cle, n))!.Quantite);
+                var o = (await lignes.LireAsync(cle, origine))!;
+                Assert.Equal(o.QuantiteOrigine - 200 * qte, o.Quantite);
             }
 
             // Suppression de l'appel du composé : ses composants partent avec lui, leurs origines retrouvent leur reste

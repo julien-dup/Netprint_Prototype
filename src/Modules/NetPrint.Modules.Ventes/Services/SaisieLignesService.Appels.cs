@@ -123,7 +123,8 @@ internal sealed partial class SaisieLignesService : IAppelsLivraison
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
 
         // Appel d'un article composé : appel de chaque composant sur sa ligne « à la demande » (NEG520 l. 4806-4830)
-        var composants = ancienne is null ? await AppelsComposantsAsync(u, c, commande, o, l, ct) : null;
+        var composants = ancienne is null ? await AppelsComposantsAsync(u, c, commande, o, l, ct)
+            : await QuantitesComposantsAsync(u, c, commande, l, ancienne, ct);
         var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
         await RecalculerStocksComposantsAsync(u, c, composants, ct);
