@@ -38,7 +38,17 @@ public interface IParametrageOffres
     Task<int> EnregistrerTexteTypeAsync(int id, string designation, bool personnel, byte[]? docx, CancellationToken ct = default);
 
     Task SupprimerTexteTypeAsync(int id, CancellationToken ct = default);
+
+    // ---------- Marges d'impression (ex-menu « Fichier > Marges » d'Offre.exe, Offre.ini [GENERAL]) ----------
+    // Paramètres de la société (SAASPARDEF / SAASPARVAL, domaine OFFRE), appliqués à l'impression PDF des offres
+    Task<MargesImpressionOffre> MargesAsync(CancellationToken ct = default);
+
+    // RegleMetierException : marge négative ou supérieure à 100 mm
+    Task EnregistrerMargesAsync(MargesImpressionOffre marges, CancellationToken ct = default);
 }
+
+// En millimètres, comme la fenêtre « Marges (millimètres) » d'Offre.exe ; 0 : la marge du document Word est gardée
+public sealed record MargesImpressionOffre(decimal Gauche, decimal Droite, decimal Haut, decimal Bas);
 
 // Type de produit (1 car.), catégorie et sous-catégorie (2 car.) : vides = « tous », comme le repli de la génération.
 // Chapitre : « E » entête, « C » corps, « P » prix, « I » pied. Langue : « fr » ou « en ».

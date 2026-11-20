@@ -50,6 +50,28 @@ public class OffresDocxTests
         Assert.Equal(1, images);
     }
 
+    [Fact]
+    public void Impression_applique_les_marges_d_Offre_ini_en_mm()
+    {
+        // Recette du 20/11 : marges Haut / Bas d'Offre.ini (iMarge) ; gauche et droite non réglées : celles du .docx
+        var imprime = OffresDocx.PourImpression(Document("Offre de prix"), null, new MargesOffre(45, 30, null, null));
+        using var flux = new MemoryStream(imprime);
+        using var doc = WordprocessingDocument.Open(flux, false);
+        var marge = doc.MainDocumentPart!.Document.Body!.Descendants<PageMargin>().Single();
+        Assert.Equal(2551, marge.Top!.Value);      // 45 mm
+        Assert.Equal(1701, marge.Bottom!.Value);   // 30 mm
+        Assert.Equal(1417U, marge.Left!.Value);    // valeur par défaut gardée
+    }
+
+    [Fact]
+    public void Impression_sans_marges_reglees_ne_touche_pas_a_la_mise_en_page()
+    {
+        var imprime = OffresDocx.PourImpression(Document("Offre de prix"), null, new MargesOffre(null, null, null, null));
+        using var flux = new MemoryStream(imprime);
+        using var doc = WordprocessingDocument.Open(flux, false);
+        Assert.Empty(doc.MainDocumentPart!.Document.Body!.Descendants<PageMargin>());
+    }
+
     private static byte[] Document(params string[] paragraphes)
     {
         using var flux = new MemoryStream();

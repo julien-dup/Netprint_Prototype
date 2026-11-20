@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Parametres;
 using NetPrint.Socle;
 using NetPrint.Socle.Documents;
 using NetPrint.Socle.Session;
@@ -13,8 +14,21 @@ namespace NetPrint.Modules.Ventes.Services;
 // présentation (brochure / liasse pour le corps, horizontale / verticale pour le prix) et la copie vers l'autre langue.
 // =====================================================================
 internal sealed class ParametrageOffresService(ParametrageOffresDb2 donnees, IUtilisateurCourant utilisateur,
-    IConvertisseurPdf convertisseur) : IParametrageOffres
+    IConvertisseurPdf convertisseur, IParametresSaas parametres) : IParametrageOffres
 {
+    // ---------- Marges d'impression (ex-menu « Fichier > Marges » d'Offre.exe) ----------
+    public Task<MargesImpressionOffre> MargesAsync(CancellationToken ct = default) => MargesOffresSaas.LireAsync(parametres, ct);
+
+    public async Task EnregistrerMargesAsync(MargesImpressionOffre marges, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(marges);
+        foreach (var (nom, v) in new[] { ("gauche", marges.Gauche), ("droite", marges.Droite), ("haute", marges.Haut), ("basse", marges.Bas) })
+            if (v < 0 || v > MargesOffresSaas.Maximum)
+                throw new RegleMetierException($"La marge {nom} doit être comprise entre 0 et {MargesOffresSaas.Maximum:0} mm.");
+        await utilisateur.ExigerAsync();
+        await MargesOffresSaas.EcrireAsync(parametres, marges, ct);
+    }
+
     // Un modèle, comme une offre : 16 Mo, taille de la colonne OFR210.OMFICH
     internal const int TailleMaximale = 16 * 1024 * 1024;
 

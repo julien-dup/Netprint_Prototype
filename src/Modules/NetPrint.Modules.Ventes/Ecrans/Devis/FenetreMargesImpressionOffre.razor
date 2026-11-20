@@ -1,0 +1,88 @@
+@* =====================================================================
+   Marges d'impression des offres de prix : reprise de la fenêtre « Marges (millimètres) » d'Offre.exe (menu
+   « Fichier > Marges »), qui les rangeait dans Offre.ini du poste ([GENERAL] Gauche / Droite / Haut / Bas).
+   Elles sont maintenant celles de la société (SAASPARVAL, domaine OFFRE) et servent à chaque impression PDF d'offre.
+   Ouverte par le menu « ⚙ Paramètres » de l'écran Devis.
+   ===================================================================== *@
+@inject IParametrageOffres Parametrage
+
+<div class="voile" @onclick="() => OnFermer.InvokeAsync(false)">
+    <form class="fenetre parametrage" role="dialog" aria-modal="true" @onclick:stopPropagation="true" @onsubmit="ValiderAsync">
+        <div class="titre-fenetre">📐 Marges (millimètres)</div>
+        <div class="corps-fenetre">
+            @if (!charge)
+            {
+                <p class="aide">Chargement…</p>
+            }
+            else
+            {
+                <div class="formulaire">
+                    <span>Gauche</span>
+                    <input type="number" class="num6" min="0" max="100" step="0.5" @bind="gauche" />
+                    <span>Droite</span>
+                    <input type="number" class="num6" min="0" max="100" step="0.5" @bind="droite" />
+                    <span>Haut</span>
+                    <input type="number" class="num6" min="0" max="100" step="0.5" @bind="haut" />
+                    <span>Bas</span>
+                    <input type="number" class="num6" min="0" max="100" step="0.5" @bind="bas" />
+                </div>
+                <p class="aide">Marges de la société, appliquées à l'impression PDF des offres (avec ou sans logo).
+                    0 : la marge du document Word est gardée.</p>
+            }
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <button type="button" @onclick="() => OnFermer.InvokeAsync(false)">Annuler</button>
+            <button type="submit" class="bouton-principal" disabled="@(!charge || enCours)">Valider</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    // true : marges enregistrées
+    [Parameter] public EventCallback<bool> OnFermer { get; set; }
+
+    private decimal gauche, droite, haut, bas;
+    private bool charge, enCours;
+    private string? erreur;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var m = await Parametrage.MargesAsync();
+            (gauche, droite, haut, bas) = (m.Gauche, m.Droite, m.Haut, m.Bas);
+            charge = true;
+        }
+        catch (Exception ex)
+        {
+            erreur = $"Lecture des marges impossible : {ex.Message}";
+        }
+    }
+
+    private async Task ValiderAsync()
+    {
+        erreur = null;
+        enCours = true;
+        try
+        {
+            await Parametrage.EnregistrerMargesAsync(new MargesImpressionOffre(gauche, droite, haut, bas));
+            await OnFermer.InvokeAsync(true);
+        }
+        catch (RegleMetierException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            erreur = $"Enregistrement impossible : {ex.Message}";
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+}

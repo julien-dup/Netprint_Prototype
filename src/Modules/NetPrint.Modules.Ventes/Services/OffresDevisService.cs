@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Parametres;
 using NetPrint.Socle;
 using NetPrint.Socle.Documents;
 using NetPrint.Socle.Session;
@@ -20,7 +21,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class OffresDevisService(
     OffresDb2 donnees, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur, IConvertisseurPdf convertisseur,
-    IConfiguration config, IHostEnvironment env) : IOffresDevis
+    IParametresSaas parametres, IConfiguration config, IHostEnvironment env) : IOffresDevis
 {
     public async Task<IReadOnlyList<OffreDevis>> ListerAsync(int numero, int version, CancellationToken ct = default)
     {
@@ -46,7 +47,7 @@ internal sealed class OffresDevisService(
         if (docx is null) return null;
 
         var logo = avecLogo ? OffresDocx.Logo(DossierLogos(), societe, devis.Enseigne) : null;
-        var pdf = await convertisseur.DocxVersPdfAsync(OffresDocx.PourImpression(docx, logo), ct);
+        var pdf = await convertisseur.DocxVersPdfAsync(OffresDocx.PourImpression(docx, logo, await MargesAsync(ct)), ct);
         return new FichierDocument(OffresDocx.NomPdf(devis.MotDirecteur, numero, version), pdf);
     }
 
@@ -65,7 +66,7 @@ internal sealed class OffresDevisService(
         var nom = OffresDocx.NomPdf(devis.MotDirecteur, numero, version);
         if (enDocx) return new FichierDocument(Path.ChangeExtension(nom, ".docx"), docx);
         var logo = avecLogo ? OffresDocx.Logo(DossierLogos(), societe, devis.Enseigne) : null;
-        return new FichierDocument(nom, await convertisseur.DocxVersPdfAsync(OffresDocx.PourImpression(docx, logo), ct));
+        return new FichierDocument(nom, await convertisseur.DocxVersPdfAsync(OffresDocx.PourImpression(docx, logo, await MargesAsync(ct)), ct));
     }
 
     // ---------- Lot O3 : saisie de l'offre (FEN_Offre : BTN_Chargement, CreationOffre, FEN_CopierOffre, BTN_Valider) ----------
@@ -208,6 +209,17 @@ internal sealed class OffresDevisService(
         return impose is not null && devis.Representant != impose ? (u.Societe, null) : (u.Societe, devis);
     }
 
+    // Marges d'impression (Offre.ini, [GENERAL] Haut / Bas / Gauche / Droite, menu « Marges » d'Offre.exe, appliquées par
+    // iMarge avant l'impression) : paramètres de la société, saisis par « ⚙ Paramètres > Marges d'impression des offres »
+    // (MargesOffresSaas). Recette du 20/11 : sans elles, le texte des pages 2 et suivantes démarrait sur le papier à
+    // en-tête. Une marge à 0 garde celle du .docx.
+    private async Task<MargesOffre> MargesAsync(CancellationToken ct)
+    {
+        var m = await MargesOffresSaas.LireAsync(parametres, ct);
+        decimal? Reglee(decimal v) => v > 0 ? v : null;
+        return new MargesOffre(Reglee(m.Haut), Reglee(m.Bas), Reglee(m.Gauche), Reglee(m.Droite));
+    }
+
     // Dossier des logos de l'application (comme les autres éditions) : Documents:Logos, sinon Logos à côté de NetPrint.Web
     private string DossierLogos() =>
         config["Documents:Logos"] is { Length: > 0 } configure ? configure : Path.Combine(env.ContentRootPath, "Logos");
@@ -252,8 +264,9 @@ internal static class OffresDocx
         return $"{(mot == "" ? "" : mot + " ")}Offre {numero:00000}-{version}.pdf";
     }
 
-    // Copie du .docx prête à imprimer : repères de saut de page retirés, fond de page sur chaque page si demandé
-    public static byte[] PourImpression(byte[] docx, (byte[] Contenu, string Extension)? logo)
+    // Copie du .docx prête à imprimer : repères de saut de page retirés, fond de page sur chaque page si demandé, marges
+    // d'Offre.ini (toutes les sections, avec ou sans fond de page, comme iMarge)
+    public static byte[] PourImpression(byte[] docx, (byte[] Contenu, string Extension)? logo, MargesOffre? marges = null)
     {
         using var flux = new MemoryStream();
         flux.Write(docx);
@@ -263,9 +276,37 @@ internal static class OffresDocx
             foreach (var t in corps.Descendants<Text>().Where(t => t.Text.Contains(RepereSautDePage)))
                 t.Text = t.Text.Replace(RepereSautDePage, "");
             if (logo is { } l) FondDePage(doc.MainDocumentPart!, l.Contenu, l.Extension);
+            if (marges is { Vide: false } m) AppliquerMarges(corps, m);
             doc.MainDocumentPart!.Document.Save();
         }
         return flux.ToArray();
+    }
+
+    // Marges en mm → twips (1 mm = 1440 / 25,4) dans chaque section ; une marge non réglée garde la valeur du .docx
+    private static void AppliquerMarges(Body corps, MargesOffre m)
+    {
+        static uint Twips(decimal mm) => (uint)Math.Round(mm * 1440m / 25.4m, MidpointRounding.AwayFromZero);
+        var sections = corps.Descendants<SectionProperties>().ToList();
+        if (sections.Count == 0)
+        {
+            var sp = new SectionProperties();
+            corps.Append(sp);
+            sections.Add(sp);
+        }
+        foreach (var section in sections)
+        {
+            var marge = section.GetFirstChild<PageMargin>();
+            if (marge is null)
+            {
+                // A4 de Word par défaut : 25 mm haut / bas / gauche / droite, en-tête et pied à 12,5 mm
+                marge = new PageMargin { Top = 1417, Bottom = 1417, Left = 1417U, Right = 1417U, Header = 708U, Footer = 708U, Gutter = 0U };
+                section.Append(marge);
+            }
+            if (m.Haut is { } h) marge.Top = (int)Twips(h);
+            if (m.Bas is { } b) marge.Bottom = (int)Twips(b);
+            if (m.Gauche is { } g) marge.Left = Twips(g);
+            if (m.Droite is { } d) marge.Right = Twips(d);
+        }
     }
 
     // Image sur toute la page, derrière le texte, dans l'en-tête de chaque section (première page comprise)
@@ -339,4 +380,10 @@ internal static class OffresDocx
             </wp:anchor>
             """,
     };
+}
+
+// Marges d'impression d'une offre, en mm (null : celle du .docx)
+internal sealed record MargesOffre(decimal? Haut, decimal? Bas, decimal? Gauche, decimal? Droite)
+{
+    public bool Vide => Haut is null && Bas is null && Gauche is null && Droite is null;
 }
