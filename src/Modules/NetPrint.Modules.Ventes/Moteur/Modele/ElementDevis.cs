@@ -542,6 +542,10 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             this.devis = _devis;
             this.Designation = _nom;
             this.Id = _id;
+            // Recette du 19/11 (Dennis) : DEV100 met E4IDEM à 1 pour la pré-presse et le façonnage (l. 5120 et 5323,
+            // EDESCR effacé, donc E4FFXX à blanc). À 0, SPPROP multipliait la base des lignes « proportionnelles au
+            // nombre d'éléments identiques » (CCFFM = O, ex. règle 03 de la société 29) par 0 : opérations à 0.
+            this.ElementsIdentiques = 1;
             this.formatFini = new FormatFini(0.0M, 0.0M, 0.0M);
             this.formatOuvert = new FormatBase(0.0M, 0.0M);
             this.formatDeveloppe = new FormatBase(0.0M, 0.0M);

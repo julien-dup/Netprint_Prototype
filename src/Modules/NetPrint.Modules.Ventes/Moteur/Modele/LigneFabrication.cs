@@ -369,10 +369,11 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             get { return Decimal.Round(this.Resultat * (this.operationMachine.TauxHoraireMO), 2); }
         }
 
-        public override String GetReference() { return String.Concat(operationMachine.section.Id, operationMachine.Operation.ToString().PadLeft(3, '0')); }
-        public override String GetDesignationReference() { return operationMachine.ToString(); }
+        // Recette du 19/11 : opération absente du paramétrage : « ? » au lieu d'une NullReferenceException
+        public override String GetReference() { return operationMachine is null ? "?" : String.Concat(operationMachine.section.Id, operationMachine.Operation.ToString().PadLeft(3, '0')); }
+        public override String GetDesignationReference() { return operationMachine?.ToString() ?? "(non codée)"; }
         public override String GetTypeLigne() { return "O"; }
-        public override bool AvecGacheVariable() { return operationMachine.AvecGacheVariable; }
+        public override bool AvecGacheVariable() { return operationMachine?.AvecGacheVariable ?? false; }
 
         public override string CodeTri
         {
@@ -549,10 +550,12 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
             }
         }
 
-        public override String GetReference() { return String.Concat(operationSousTraitance.fournisseur.Id.ToString().PadLeft(3, '0'), operationSousTraitance.Operation.ToString().PadLeft(3, '0')); }
-        public override String GetDesignationReference() { return operationSousTraitance.ToString(); }
+        // Recette du 19/11 : sous-traitance non codée (sans OperationSousTraitance) : « ? » et son libellé, au lieu d'une
+        // NullReferenceException (appelée par les tableaux de calcul et l'affichage de la grille)
+        public override String GetReference() { return operationSousTraitance is null ? "?" : String.Concat(operationSousTraitance.fournisseur.Id.ToString().PadLeft(3, '0'), operationSousTraitance.Operation.ToString().PadLeft(3, '0')); }
+        public override String GetDesignationReference() { return operationSousTraitance?.ToString() ?? "(non codée)"; }
         public override String GetTypeLigne() { return "S"; }
-        public override bool AvecGacheVariable() { return operationSousTraitance.AvecGacheVariable; }
+        public override bool AvecGacheVariable() { return operationSousTraitance?.AvecGacheVariable ?? false; }
 
         public override string CodeTri
         {
