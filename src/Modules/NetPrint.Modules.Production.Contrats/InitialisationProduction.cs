@@ -4,8 +4,8 @@ namespace NetPrint.Modules.Production.Contrats;
 // Initialisation de la production à partir d'une commande (NEG515, NEG510 F10) : la vente demande un OF, la production
 // le numérote et l'enregistre comme « dossier à ouvrir » (en-tête AB001T, liens AB0020 article ↔ OF ↔ commande).
 // L'ouverture de l'OF (dossier de fabrication AB001 type 2, détail technique) est faite par l'écran « OF à ouvrir » de la
-// production, ou directement par OuvrirDemandeAsync (OF automatique) : un OF ouvert (présent dans AB001) ne se modifie ni
-// ne se supprime plus ici.
+// production (IOuvertureOf), où l'utilisateur choisit la source : un OF ouvert (présent dans AB001) ne se modifie ni ne se
+// supprime plus ici.
 // La société vient de la session. Toutes les écritures d'une demande se font en une transaction.
 // =====================================================================
 public interface IInitialisationProduction
@@ -35,16 +35,7 @@ public interface IInitialisationProduction
 
     // État d'un OF : à ouvrir (AB001T), ouvert (AB001), inconnu
     Task<EtatOf> EtatAsync(NumeroOf of, CancellationToken ct = default);
-
-    // Ouverture directe d'un OF demandé (NEG510 F10 → DOS500S → DOS500 origine L ; décision de David du 20/11 : sans écran
-    // intermédiaire) : détail technique repris de la source proposée par la demande (devis, sinon dossier précédent, sinon
-    // dernier dossier du modèle), date de mise à disposition de la demande. Sans source, ou si l'ouverture est refusée, l'OF
-    // reste à ouvrir et la raison est rendue (jamais d'exception pour un refus métier).
-    Task<OuvertureDemandeOf> OuvrirDemandeAsync(NumeroOf of, CancellationToken ct = default);
 }
-
-// Résultat d'une ouverture directe : Source = libellé de la source reprise ; Raison = pourquoi l'OF reste à ouvrir
-public sealed record OuvertureDemandeOf(bool Ouvert, string? Source, string? Raison);
 
 public sealed record NumeroOf(int Numero, string Cle)
 {
