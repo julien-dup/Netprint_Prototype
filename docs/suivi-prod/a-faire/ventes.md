@@ -287,3 +287,13 @@ Source : deux mails de Dennis du 19/11, détail dans le [compte rendu du 19/11](
 | ✅ | ~~Analyse du papier manquante~~ | Fait le 19/11, déplacé le 20/11 : cadre « Analyse du papier » de l'onglet Éléments, entre Papier et Calcul (papier, format et coupé en, provenance, prix, quantité, feuilles à rouler et poids, feuilles de papier et conditionnements). Bobines non reprises |
 | ✅ | ~~Placement de « Coupé en »~~ | Fait le 19/11 : cadre Formats, sous Tirage et Ouvert (à confirmer avec Dennis) |
 | ✅ | ~~Barre de défilement horizontale de la grille de fabrication peu accessible~~ | Fait le 19/11 : grille bornée à la hauteur de l'écran (CSS), à régler après essai |
+
+### 1.12 Devis : recette de Dennis du 20/11 (société 29, devis 07427)
+
+Source : mail de Dennis du 20/11 (10 h 42).
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Bandeau : prix de revient par unité de vente~~ | Fait le 20/11 : case « Prix de revient / UV » entre « Prix de revient » et « PV mini / UV », calculée comme les PV (PUINI : montant × diviseur de l'unité ÷ quantité ; forfait : total) ; 41,71 / UN pour le 07427 |
+| ⚪ | Livraison : case « Production stockée » (« Mise en stock » de l'ancien écran, mail de 11 h 20) | DEOPT2 O/N (E2OPT2 de DEV100). Reportée avec la **méthode B** (décision de Julien, 20/11) : DEV100 ne s'en sert que dans les méthodes B et C (frais de stockage de la 2e formule, SPRECA : PRA × espacement ÷ 100 × CMFS1-3 selon la facturation) ; en méthode A, les frais de stockage viennent des fractions et de l'espacement, déjà saisis |
+| ✅ | ~~Valeur du papier différente à trois endroits~~ | Saisie, récap : 38,87 (DEV100, SPPIED) ; consultation : 39,47 (formule WinDev) ; édition : 39,44 (DEV100P2). Réponse de Dennis et de Julien (20/11) : **39,44 est juste, erreur dans DEV100** (arrondi au supérieur du nombre de feuilles et du prix). **Fait le 20/11** : une seule règle, `Moteur/PapierDev100P2` (déplacée depuis `RecapitulatifDevis`), pour le calcul (V(4) et VM(2) : la valeur entre dans le PRA), la consultation (vues par atelier et par élément ; zones DDNTRM, DDHSTK, DECODH, TPMACU, TPMILL, TPPERB lues en plus) et l'édition. **Écart volontaire avec DEV100** : le PRA d'un devis peut différer de celui enregistré par DEV100 (contrôle du calcul et golden master) ; poids acheté (manutention) inchangé |

@@ -408,6 +408,18 @@ public static class CalculDev100
         var provenance = (s?.Provenance ?? "").Trim();
         bool compte = provenance != "C";
         if (compte && (e.PapierStocke ?? "") == "O" && foub == "F") { v2 = v1; r3 = r1; }
+
+        // Recette du 20/11 (Dennis, Julien) : la valeur du papier achetée (V(4)) et mille plus (VM(2)) sont celles de
+        // DEV100P2 (édition), qui fait foi : DEV100 arrondissait au supérieur le nombre de feuilles et le prix (38,87 au
+        // lieu de 39,44 sur le devis 07427). ÉCART VOLONTAIRE avec DEV100 : le PRA peut différer de celui qu'il a enregistré.
+        var d = e.devis;
+        var tp = d?.typeProduit;
+        var p2 = PapierDev100P2.Calculer(new PapierDev100P2.Entree(s?.Format?.Largeur ?? 0, s?.Format?.Hauteur ?? 0, haft,
+            e.NbFeuilles, s?.grammage ?? 0, q.Ntr, q.Ntrg, e.GacheVariable != 0 ? e.GacheVariable : d?.GacheVariable ?? 0, q.Ntrm,
+            q.Nml, foub, s?.ConditionnePar ?? 0, (e.PapierStocke ?? "").Trim(), e.CodePapier, (e.Sorte ?? "").Trim(), provenance,
+            unite, pa, PoucesDevis.EstPouces(d?.CodeHauteur), tp?.PourcentageMacule ?? 0, tp?.GacheMillePlus == true, perteBobine));
+        v2 = p2.Valeur;
+        vm = p2.ValeurMillePlus;
         return new PapierElement(r1, r2, r3, v1, v2, compte, provenance, rm1, vm);
     }
 
