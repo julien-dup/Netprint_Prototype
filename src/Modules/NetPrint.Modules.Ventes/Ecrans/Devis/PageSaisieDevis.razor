@@ -338,6 +338,34 @@
                         </label>
                     }
                 </fieldset>
+                @* Recettes du 19 et du 20/11 (Dennis) : « Analyse du papier » du détail de fabrication de DEV100 (cadre Papier,
+                   SR141F), entre le cadre Papier et le cadre Calcul *@
+                @if (q is not null && AnalysePapier.De(e, q) is { } ap)
+                {
+                    <fieldset class="resultats-element analyse-papier large">
+                        <legend>Analyse du papier</legend>
+                        <dl>
+                            <dt>Papier</dt><dd>@ap.Sorte / @ap.SousSorte · @ap.Grammage g@(ap.Coloris == "" ? "" : $" · {ap.Coloris}")</dd>
+                            <dt>Format papier</dt><dd>@(ap.Bobine ? $"laize {ap.Laize:0.#}" : $"{ap.Laize:0.#} × {ap.Hauteur:0.#}")@(ap.CoupeEn > 1 ? $", coupé en {ap.CoupeEn}" : "")</dd>
+                            <dt>Provenance</dt><dd>@LibelleProvenance(ap.Provenance)@(ap.Fournisseur > 0 ? $" (fournisseur {ap.Fournisseur})" : "")</dd>
+                            <dt>Prix</dt><dd>@(ap.PrixAchat > 0 ? $"{ap.PrixAchat:N2} € / {ap.UniteAchat}" : "—")</dd>
+                            <dt>Quantité</dt><dd>@ap.Quantite.ToString("N0")</dd>
+                        </dl>
+                        <table class="grille grille-complement feuilles-a-rouler">
+                            <thead><tr><th></th><th class="nombre">Feuilles à rouler</th><th class="nombre">Poids (kg)</th></tr></thead>
+                            <tbody>
+                                <tr><td>Utiles</td><td class="nombre">@ap.ToursUtiles.ToString("N0")</td><td class="nombre">@ap.PoidsUtiles.ToString("N1")</td></tr>
+                                <tr><td>Gâche variable</td><td class="nombre">@ap.GacheVariable.ToString("N0")</td><td class="nombre">@ap.PoidsGacheVariable.ToString("N1")</td></tr>
+                                <tr><td>Gâche fixe</td><td class="nombre">@ap.GacheFixe.ToString("N0")</td><td class="nombre">@ap.PoidsGacheFixe.ToString("N1")</td></tr>
+                                <tr class="total"><td>Total</td><td class="nombre">@ap.ToursTotal.ToString("N0")</td><td class="nombre">@ap.PoidsTotal.ToString("N1")</td></tr>
+                            </tbody>
+                        </table>
+                        @if (!ap.Bobine)
+                        {
+                            <p class="feuilles-papier"><b>@ap.Feuilles.ToString("N0")</b> feuilles de papier soit <b>@ap.Conditionnements.ToString("N0")</b> @ap.LibelleConditionnement</p>
+                        }
+                    </fieldset>
+                }
                 <fieldset class="resultats-element">
                     <legend>Calcul</legend>
                     @if (q is not null)
@@ -424,15 +452,6 @@
                     @if (pf is not null)
                     {
                         <dt>Valeur du papier</dt><dd>@pf.ValeurAchetee.ToString("N2") €</dd>
-                    }
-                    @* Recette du 19/11 (Dennis) : analyse du papier du détail de fabrication de DEV100 (SR141F, l. 12857-12990) *@
-                    @if (qf is not null && AnalysePapier.De(e, qf) is { } ap)
-                    {
-                        <dt>Papier</dt><dd>@ap.Papier</dd>
-                        @if (ap.Feuilles > 0)
-                        {
-                            <dt>Feuilles de papier</dt><dd>@ap.Feuilles.ToString("N0") (@ap.ToursTotal.ToString("N0") tours @(ap.CoupeEn > 1 ? $"coupé en {ap.CoupeEn}" : "")) soit @ap.Conditionnements.ToString("N0") @ap.LibelleConditionnement</dd>
-                        }
                     }
                     <dt>Gâche fixe</dt><dd>@e.ToursGacheFixe.ToString("N0") tours</dd>
                     <dt>Gâche variable</dt><dd>@(e.GacheVariable == 0 ? "celle du devis" : $"{e.GacheVariable:0.##} %")</dd>
@@ -1464,6 +1483,12 @@
     // Recette du 18/11 (Dennis) : provenance du papier (E9PROV de DEV100, DDPROV ; liste fixe, contrôle 566)
     private static readonly (string Code, string Libelle)[] Provenances =
         [("N", "Fournisseur"), ("S", "Stock"), ("F", "Fabrication spéciale"), ("C", "Fourni par le client")];
+
+    private static string LibelleProvenance(string code)
+    {
+        var libelle = Provenances.FirstOrDefault(x => x.Code == code).Libelle;
+        return libelle is not null ? $"{code} · {libelle}" : code == "" ? "—" : code;
+    }
 
     private IEnumerable<ElementDevis> ElementsSelecteur => s is null ? Enumerable.Empty<ElementDevis>()
         : onglet == "fabrication" ? s.Elements.OrderBy(x => x.Id == 31 ? 0 : x.Id == 32 ? 2 : 1)

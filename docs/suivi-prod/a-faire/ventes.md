@@ -283,6 +283,6 @@ Source : deux mails de Dennis du 19/11, détail dans le [compte rendu du 19/11](
 |---|---|---|
 | ✅ | ~~Façonnage : zones « Cadence chaîne (nb cents/h) » et « Emballage par » absentes~~ | Fait le 19/11 : DENRCA (libellé TPLBCA, masquée si ONNCAS = N) et DEEMBP saisis dans l'onglet Fabrication, Façonnage, et écrits ; contrôle 54. Le moteur les lisait déjà (CA, NCA / NCC, UC, base CCCOND). À comparer : 07427 contre 07424 |
 | ✅ | ~~Pas d'alerte si le papier n'est pas à la norme du devis (FSC)~~ | Fait le 19/11 : avertissement 2407 (TNORM de la sous-sorte ≠ DENORM, sauf TIGNOR = O), dans le cadre Papier et les anomalies ; non bloquant comme dans DEV100 |
-| ✅ | ~~Analyse du papier manquante~~ | Fait le 19/11 : papier et feuilles de papier (tours total / coupé en, puis rames, 1/2 rame…) dans le rappel de l'élément, onglet Fabrication. Bobines non reprises |
+| ✅ | ~~Analyse du papier manquante~~ | Fait le 19/11, déplacé le 20/11 : cadre « Analyse du papier » de l'onglet Éléments, entre Papier et Calcul (papier, format et coupé en, provenance, prix, quantité, feuilles à rouler et poids, feuilles de papier et conditionnements). Bobines non reprises |
 | ✅ | ~~Placement de « Coupé en »~~ | Fait le 19/11 : cadre Formats, sous Tirage et Ouvert (à confirmer avec Dennis) |
 | ✅ | ~~Barre de défilement horizontale de la grille de fabrication peu accessible~~ | Fait le 19/11 : grille bornée à la hauteur de l'écran (CSS), à régler après essai |
