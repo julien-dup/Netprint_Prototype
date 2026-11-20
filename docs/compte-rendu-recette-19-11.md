@@ -56,9 +56,13 @@ Suivi dans le [reste à faire des Ventes](suivi-prod/a-faire/ventes.md) § 1.11.
 - DEV100 (SR141F, l. 12857-12990) : tours total = utiles + gâche variable + gâche fixe ; feuilles de papier = tours
   total / « coupé en », à l'entier supérieur ; puis nombre de conditionnements (rames de 500, 1/2 rame, 1/4 rame,
   feuilles, paquets de n) à l'entier supérieur.
-- Fait : `Moteur/AnalysePapier.cs` ; le rappel de l'élément (onglet Fabrication) affiche le papier (sorte, grammage,
-  coloris, format, prix et unité, provenance) et « Feuilles de papier : 16 (123 tours coupé en 8) soit 16 feuilles ».
-  Papier en bobine : non repris (nombre de bobines selon la perte TPPERB), le métrage reste affiché.
+- Fait : `Moteur/AnalysePapier.cs`. Le 19/11, l'analyse était dans le rappel de l'onglet Fabrication ; à la demande
+  de Julien (20/11), elle est devenue un cadre **« Analyse du papier »** de l'onglet Éléments, entre le cadre Papier
+  et le cadre Calcul, comme l'ancien détail de fabrication : papier (sorte, sous-sorte, grammage, coloris), format et
+  « coupé en », provenance (et n° du fournisseur), prix et unité, quantité ; feuilles à rouler (utiles, gâche
+  variable, gâche fixe, total) avec leur poids ; « 16 feuilles de papier soit 16 feuilles » (ou rames…).
+  Papier en bobine : non repris (nombre de bobines selon la perte TPPERB). Nom du fournisseur non affiché (B500F non
+  lu par la saisie).
 
 ## 4. Placer « Coupé en » ailleurs
 - « Coupé en » a été déplacé le 18/11 du cadre Imposition au cadre Impression ([compte rendu du 18/11](compte-rendu-recette-18-11.md), point 2).

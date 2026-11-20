@@ -1119,6 +1119,13 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .resultats-element dl { display: grid; grid-template-columns: auto auto; gap: 2px 10px; margin: 0; font-size: 12.5px; }
 .resultats-element dt { color: var(--texte-2); }
 .resultats-element dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+/* Recette du 20/11 (Dennis) : analyse du papier (cadre Papier du détail de fabrication de DEV100) */
+.grille-saisie fieldset.analyse-papier { overflow-x: hidden; }
+.analyse-papier dd { white-space: nowrap; }
+.analyse-papier .feuilles-a-rouler { margin-top: 8px; font-size: 12.5px; width: auto; min-width: 260px; }
+.analyse-papier .feuilles-a-rouler th, .analyse-papier .feuilles-a-rouler td { padding: 2px 8px; white-space: nowrap; }
+.analyse-papier .feuilles-a-rouler tr.total td { font-weight: 600; border-top: 1px solid var(--bord); }
+.analyse-papier .feuilles-papier { margin: 8px 0 0; font-size: 13px; }
 .tableau-fabrication tr.ligne-groupe td { background: var(--surface-2); font-weight: 600; }
 .tableau-fabrication .titre-rubrique { margin-right: 10px; }
 .reponse-rubrique { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; font-weight: 400; }
