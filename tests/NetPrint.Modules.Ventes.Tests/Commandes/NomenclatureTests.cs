@@ -68,6 +68,24 @@ public class NomenclatureTests
         Assert.Equal(600, SaisieLignesService.AppelComposant(origineComposant, appel, origine, null).Quantite);
     }
 
+    // Quantité du composé passée de 1000 à 1500 : composant (2 par composé) retouché à 2100 → 3100 ; maxi suivi
+    [Fact]
+    public void Quantite_du_composant_suit_l_ecart_du_compose()
+    {
+        var composant = Compose().Avec(x => { x.Quantite = 2100; x.MaxiLivrable = 2200; });
+        var compose = Compose().Avec(x => { x.Quantite = 1500; x.MaxiLivrable = 1600; });
+        Assert.Equal((3100, (int?)3200), SaisieLignesService.QuantiteComposant(composant, 1000, compose, 2));
+        compose.MaxiLivrable = null;
+        Assert.Equal((3100, (int?)2200), SaisieLignesService.QuantiteComposant(composant, 1000, compose, 2));
+        // Composant sorti de la nomenclature : au prorata
+        Assert.Equal((3150, (int?)2200), SaisieLignesService.QuantiteComposant(composant, 1000, compose, null));
+        // Baisse au-delà de ce qui reste : négatif (refusé par le service)
+        compose.Quantite = 0;
+        Assert.Equal(100, SaisieLignesService.QuantiteComposant(composant, 1000, compose, 2).Quantite);
+        compose.Quantite = -100;
+        Assert.True(SaisieLignesService.QuantiteComposant(composant, 1000, compose, 3).Quantite < 0);
+    }
+
     [Fact]
     public void Ligne_dupliquee_ou_appel_sans_lien_de_composant()
     {

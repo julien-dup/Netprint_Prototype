@@ -378,9 +378,10 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
             RecalculerMaxi(c, l);
         }
 
-        // Article composé créé (ou dupliqué) : une ligne par composant de sa nomenclature (NEG520, création et option 3)
-        var composants = l.NumeroLigne == 0 && avecComposants && a is { Nomenclature: true }
-            ? await ComposantsAsync(u, c, l, ct) : null;
+        // Article composé créé (ou dupliqué) : une ligne par composant de sa nomenclature (NEG520, création et option 3) ;
+        // quantité modifiée : ses composants suivent
+        var composants = ancienne is not null ? await QuantitesComposantsAsync(u, c, commande, l, ancienne, ct)
+            : avecComposants && a is { Nomenclature: true } ? await ComposantsAsync(u, c, l, ct) : null;
 
         var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
         if (l.ForcerEncours && encours is not null)

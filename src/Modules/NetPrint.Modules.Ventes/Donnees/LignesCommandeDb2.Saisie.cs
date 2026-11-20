@@ -305,8 +305,9 @@ internal sealed partial class LignesCommandeDb2
     // ------------------------------------------------------------------
     // Écriture d'une ligne (MAJ520) et recalcul de l'en-tête (NEG520 SPSOR), en une transaction
     // ------------------------------------------------------------------
-    // composants : lignes des composants d'une nomenclature (création de l'article composé, ou de son appel), écrites dans la
-    // même transaction juste après lui, avec son n° de ligne en DNLCOM (NEG520 l. 4727-4830)
+    // composants : lignes des composants d'une nomenclature écrites dans la même transaction : à la création de l'article
+    // composé (ou de son appel), juste après lui, avec son n° de ligne en DNLCOM (NEG520 l. 4727-4830) ; à sa modification,
+    // lignes existantes dont la quantité suit la sienne
     public async Task<int> EnregistrerAsync(int societe, string profil, CleCommande cle, ContexteLigne c, LigneSaisie l,
         long tnum, Func<LigneSaisie, string> empreinte, CancellationToken ct, IReadOnlyList<(LigneSaisie Ligne, long Tnum)>? composants = null)
     {
@@ -322,7 +323,7 @@ internal sealed partial class LignesCommandeDb2
             var reactivee = await EcrireLigneAsync(cnx, tx, b, societe, profil, cle, c, l, tnum, empreinte, true, ct);
             foreach (var (composant, tnumComposant) in composants ?? [])
             {
-                (composant.NumeroLigne, composant.LigneComposee) = (0, l.NumeroLigne);
+                if (composant.NumeroLigne == 0) composant.LigneComposee = l.NumeroLigne;
                 // Appel d'un composant : pas de contrôle de dépassement de son origine (NEG520 la soldait à zéro, sans message)
                 await EcrireLigneAsync(cnx, tx, b, societe, profil, cle, c, composant, tnumComposant, empreinte, false, ct);
             }
