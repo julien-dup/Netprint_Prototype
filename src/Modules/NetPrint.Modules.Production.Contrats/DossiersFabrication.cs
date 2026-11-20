@@ -61,6 +61,9 @@ public static class UrlsProduction
     // Article ou indice lu dans une adresse : « _ » = blanc, tel qu'en base (pas de majuscules forcées)
     public static string CodeLu(string? v) => v is null || v.Trim() == CleBlanche ? "" : v.Trim();
 
+    // Écran des OF à ouvrir, limité à une demande (n°) : ouverture avec choix de la source du détail technique
+    public static string OfsAOuvrir(int? numero = null) => numero is > 0 ? $"production/ofs-a-ouvrir?numero={numero}" : "production/ofs-a-ouvrir";
+
     public static string Dossier(int numero, string cle) =>
         $"production/dossiers/{numero}/{(string.IsNullOrWhiteSpace(cle) ? CleBlanche : Uri.EscapeDataString(cle.Trim()))}";
 
