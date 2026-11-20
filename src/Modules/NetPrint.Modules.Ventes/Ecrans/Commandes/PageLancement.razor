@@ -5,7 +5,8 @@
    affecter. Le suivi du BAG est affiché (il est validé dans le portail de BAG).
    Actions : lancer un OF pour un article ou pour les articles cochés (CR, groupage), modifier ou supprimer un OF à
    ouvrir (2, 4), y rattacher le reste à affecter (AL), affecter le stock d'un OF ouvert et retirer l'affectation (AF, SA),
-   OF automatique pour toute la commande (NEG510 F10). Les OF lancés s'ouvrent dans le 5250.
+   OF automatique pour toute la commande (NEG510 F10), ouvert dans la foulée. Un OF à ouvrir s'ouvre dans l'écran
+   « OF à ouvrir » de la production (bouton ▶ Ouvrir).
    ===================================================================== *@
 @using NetPrint.Modules.Production.Contrats
 @using static NetPrint.Modules.Ventes.Ecrans.Commandes.AffichageCommandes
@@ -130,6 +131,11 @@
                                 <button class="bouton-ligne" @onclick="() => evenements = (a, s)" title="Événements et commentaires de l'article dans ce dossier (option EC)">💬</button>
                                 @if (lancement.PeutModifier)
                                 {
+                                    @if (s.Nature == NatureSource.OfAOuvrir)
+                                    {
+                                        <button class="bouton-ligne" @onclick="() => Navigation.NavigateTo(UrlsProduction.OfsAOuvrir(s.Of.Numero))" disabled="@enCours"
+                                                title="Ouvrir cet OF : choix de la source du détail technique (production)">▶ Ouvrir</button>
+                                    }
                                     @if (s.Nature == NatureSource.OfAOuvrir && s.LieALaCommande)
                                     {
                                         <button class="bouton-ligne" @onclick="() => OuvrirLancement([], s.Of)" disabled="@enCours" title="Modifier l'OF à ouvrir">✎ Modifier</button>
@@ -253,9 +259,24 @@
         await ChargerAsync();
     }
 
+    // OF automatique : créé puis ouvert ; on arrive sur l'en-tête de l'OF ouvert, ou sur l'écran « OF à ouvrir » s'il n'a pas pu
+    // être ouvert (pas de source du détail technique, refus)
     private Task OfAutomatiqueAsync() => ActionAsync(
-        "Créer un OF pour tous les articles de la commande, tout le commandé fabriqué et affecté ?", "OF automatique",
-        async () => Notifications.Succes($"OF {(await Lancement.CreerOfAutomatiqueAsync(CleCourante)).Libelle} créé : il est à ouvrir dans le 5250."));
+        "Créer et ouvrir un OF pour tous les articles de la commande, tout le commandé fabriqué et affecté ?", "OF automatique",
+        async () =>
+        {
+            var r = await Lancement.CreerOfAutomatiqueAsync(CleCourante);
+            if (r.Ouverture.Ouvert)
+            {
+                Notifications.Succes($"OF {r.Of.Libelle} créé et ouvert ({r.Ouverture.Source}).");
+                Navigation.NavigateTo(UrlsProduction.EnteteDossier(r.Of.Numero, r.Of.Cle));
+            }
+            else
+            {
+                Notifications.Erreur($"OF {r.Of.Libelle} créé mais pas ouvert : {r.Ouverture.Raison}");
+                Navigation.NavigateTo(UrlsProduction.OfsAOuvrir(r.Of.Numero));
+            }
+        });
 
     private Task SupprimerLancementAsync(SourceArticle s) => ActionAsync(
         $"Supprimer l'OF à ouvrir {s.Of.Libelle} pour cette commande ? (L'OF disparaît s'il ne sert à aucune autre commande.)", "Supprimer l'OF",
