@@ -126,6 +126,10 @@
             @Prix("PRA", r.Pra, s.Enregistre.Pra, "Prix de revient atelier : port + papier + matières + sous-traitance + ateliers")
             @Prix("Frais généraux", r.Pied?.FraisGeneraux, s.Enregistre.FraisGeneraux, "Frais généraux par poste, manutention et frais administratifs")
             @Prix("Prix de revient", r.Pied?.PrixRevient, s.Enregistre.PrixRevient, "PRA + frais généraux + majorations + frais commerciaux")
+            @* Recette du 20/11 (Dennis) : prix de revient ramené à l'unité de vente (le mille, l'unité…), calculé comme les PV / UV
+               (PUINI : montant × diviseur de l'unité ÷ quantité ; forfait : montant total) *@
+            @Prix($"Prix de revient / {UniteVente}", r.Pied is { } piedUv ? CalculDev100.ParUniteVente(piedUv.PrixRevient, s.Devis.Quantite, s.DiviseurUniteVente) : null,
+                CalculDev100.ParUniteVente(s.Enregistre.PrixRevient, s.QuantiteOrigine, s.DiviseurUniteVente), "Prix de revient par unité de vente")
             @Prix($"PV mini / {UniteVente}", r.Pied?.PvMiniUv, s.Enregistre.PvMini, "Prix de vente minimum par unité de vente")
             @Prix($"PV conseillé / {UniteVente}", r.Pied?.PvConseilleUv, s.Enregistre.PvConseille, "Prix de vente conseillé par unité de vente")
         </div>

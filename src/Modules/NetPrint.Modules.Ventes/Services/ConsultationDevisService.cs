@@ -162,7 +162,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
             entete,
             Ateliers: OngletsAteliers(operations),
             Matieres: LignesMatieres(matieres, avecTitres: true),
-            Papiers: brut.Elements.Select(el => LignePapierAtelier(el, e.TauxGache, brut.PerteBobine)).ToList(),
+            Papiers: brut.Elements.Select(el => LignePapierAtelier(el, e.TauxGache, brut.PerteBobine, ValeurPapier(el, brut))).ToList(),
             SousTraitances: LignesSousTraitance(sousTraitances, avecTitres: true),
             Transports: brut.Transports,
             FraisAnnexes: brut.Frais,
@@ -243,7 +243,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
                 Description: el is not null && n is not (Prepresse or Faconnage) && lignesElement.Count > 0 ? Description(el) : "",
                 Fabrication: fabrication,
                 Rubriques: Rubriques(brut.Rubriques.Where(r => r.Element == n)),
-                Papier: el is null ? null : PapierElementDetail(el, brut.Entete.TauxGache, brut.PerteBobine),
+                Papier: el is null ? null : PapierElementDetail(el, brut.Entete.TauxGache, brut.PerteBobine, ValeurPapier(el, brut)),
                 Matieres: LignesMatieres(lignesElement.Where(l => l.TypeLigne == "M").ToList(), avecTitres: false),
                 SousTraitances: LignesSousTraitance(lignesElement.Where(l => l.TypeLigne == "S").ToList(), avecTitres: false),
                 Outil: el is not null && el.Outil != 0 && brut.Outils.TryGetValue(el.Outil, out var o) ? o : null,
@@ -343,7 +343,21 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
     }
 
     // ---------- Papier : ligne de l'onglet Papier de la vue par atelier ----------
-    private static LignePapier LignePapierAtelier(ElementBrut el, int tauxGacheDevis, decimal perteBobine)
+    // Recette du 20/11 (Dennis) : la valeur du papier venait de la formule de l'écran WinDev (poids × prix converti par
+    // CONVUP), dont les arrondis du prix et du nombre de feuilles se faisaient au supérieur (39,47 au lieu de 39,44 sur le
+    // devis 07427). Elle est maintenant calculée comme l'édition récapitulative et le calcul (PapierDev100P2), qui fait foi.
+    internal static decimal ValeurPapier(ElementBrut el, DetailBrut brut)
+    {
+        if (el.Sorte.Trim() == "*") return 0;
+        var t = brut.TypePapier ?? new TypeProduitPapier(0, false, brut.PerteBobine);
+        var gacv = el.GacheVariable != 0 ? el.GacheVariable : brut.Entete.TauxGache;
+        return Moteur.PapierDev100P2.Calculer(new Moteur.PapierDev100P2.Entree(el.LargeurPapier, el.HauteurPapier, el.HauteurTirage,
+            el.FeuillesParTour, el.Grammage, el.Tours, el.GacheFixe, gacv, el.ToursMillePlus, el.Metrage, el.FeuilleBobine,
+            el.Conditionnement, el.HorsStock, el.Papier, el.Sorte, el.Provenance, el.UniteAchat, el.Prix,
+            Moteur.PoucesDevis.EstPouces(brut.Entete.CodeHauteur), t.MajorationPoids, t.MillePlusParTour, t.PerteBobine)).Valeur;
+    }
+
+    private static LignePapier LignePapierAtelier(ElementBrut el, int tauxGacheDevis, decimal perteBobine, decimal valeur)
     {
         // ÉCART : le WinDev prenait ici un taux de gâche du devis non initialisé (0) ; on prend celui du devis, comme la vue par élément
         var taux = el.GacheVariable > 0 ? 100 + el.GacheVariable : tauxGacheDevis + 100;
@@ -354,13 +368,13 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
             el.Grammage, FormatPapier(el), el.Coloris, Provenance(el.Provenance), $"{el.LargeurTirage}x{el.HauteurTirage}",
             el.Pages, el.Recto, el.Verso, el.Basculees, el.GacheFixe, el.GacheVariable,
             sansPapier ? 0 : (int)el.Poids, sansPapier ? 0 : el.Metrage, el.Prix, el.UniteAchat,
-            Math.Round(el.Valeur * CoefficientBobine(el, perteBobine).Coefficient, 2, MidpointRounding.AwayFromZero),
+            valeur,
             el.Poses, el.GacheFixe + (el.Tours - horsGache), horsGache, el.GacheFixe + el.Tours, el.Conditionnement,
             el.Epaisseur, el.UniteEpaisseur);
     }
 
     // ---------- Papier : panneau « Support » de la vue par élément (InitPapier) ----------
-    private static PapierElement PapierElementDetail(ElementBrut el, int tauxGacheDevis, decimal perteBobine)
+    private static PapierElement PapierElementDetail(ElementBrut el, int tauxGacheDevis, decimal perteBobine, decimal valeurPapier)
     {
         var taux = el.GacheVariable > 0 ? 100 + el.GacheVariable : tauxGacheDevis + 100;
         var tauxTexte = el.GacheVariable > 0 ? $"{el.GacheVariable} %" : tauxGacheDevis > 0 ? $"{tauxGacheDevis} %" : "";
@@ -379,8 +393,8 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
             prix = $"{el.Prix:0.00} / " + el.UniteAchat switch { "CM" => "cent m²", "ML" => "mètre linéaire", _ => el.UniteAchat };
 
         var bobine = el.FeuilleBobine == "B";
-        var (coef, nbBobines) = CoefficientBobine(el, perteBobine);
-        var valeur = bobine ? el.Valeur * coef : el.Valeur;
+        var (_, nbBobines) = CoefficientBobine(el, perteBobine);
+        var valeur = valeurPapier;   // recette du 20/11 : valeur de l'édition (DEV100P2), bobines comprises
         decimal Ml(decimal x) => Math.Floor(x * el.HauteurTirage / 1000m);
         string Vide0(decimal x) => x == 0 ? "" : N(x);
 

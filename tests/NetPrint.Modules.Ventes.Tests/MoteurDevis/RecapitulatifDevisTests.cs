@@ -1,4 +1,5 @@
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Modules.Ventes.Services;
 
 namespace NetPrint.Modules.Ventes.Tests.MoteurDevis;
@@ -7,7 +8,7 @@ namespace NetPrint.Modules.Ventes.Tests.MoteurDevis;
 // (C:\SAAS\_claude\edition-devis) : devis 04201/1/7 (BACCARAT, éléments 1, 3 et 4) et 15417/0/9 (DIOR, élément 1).
 public class RecapitulatifDevisTests
 {
-    private static RecapitulatifDevis.EntreePapier Papier(decimal largeur, decimal hauteur, decimal feuillesParTour, int grammage,
+    private static PapierDev100P2.Entree Papier(decimal largeur, decimal hauteur, decimal feuillesParTour, int grammage,
         decimal tours, decimal gacheFixe, decimal gacheVariable, string unite, decimal prix, decimal toursMillePlus = 1000) =>
         new(largeur, hauteur, hauteur, feuillesParTour, grammage, tours, gacheFixe, gacheVariable, toursMillePlus, 0,
             "F", 0, "", 1, "CGB", "N", unite, prix, Pouces: false, MajorationPoids: 0, MillePlusParTour: false, PerteBobine: 0);
@@ -15,7 +16,7 @@ public class RecapitulatifDevisTests
     [Fact]
     public void Papier_en_tonnes_04201_element_1()
     {
-        var p = RecapitulatifDevis.Papier(Papier(1000, 1200, 6, 792, 6600, 50, 10, "TO", 1135.00m));
+        var p = PapierDev100P2.Calculer(Papier(1000, 1200, 6, 792, 6600, 50, 10, "TO", 1135.00m));
         Assert.Equal(6650, p.FeuillesTirage);     // 6 000 utiles + 600 de gâche variable + 50 de gâche fixe
         Assert.Equal(1108, p.Feuilles);
         Assert.Equal(1053.4m, p.Poids);
@@ -29,7 +30,7 @@ public class RecapitulatifDevisTests
     public void Papier_au_mille_de_feuilles_04201(int largeur, int hauteur, int feuillesParTour, int gacheFixe, int toursAttendus,
         int feuillesAttendues, string poids, string prix, string valeur, string millePlus)
     {
-        var p = RecapitulatifDevis.Papier(Papier(largeur, hauteur, feuillesParTour, 110, 6600, gacheFixe, 10, "LM", D(prix)));
+        var p = PapierDev100P2.Calculer(Papier(largeur, hauteur, feuillesParTour, 110, 6600, gacheFixe, 10, "LM", D(prix)));
         Assert.Equal(toursAttendus, p.FeuillesTirage);
         Assert.Equal(feuillesAttendues, p.Feuilles);
         Assert.Equal(D(poids), p.Poids);
@@ -40,7 +41,7 @@ public class RecapitulatifDevisTests
     [Fact]
     public void Papier_15417_element_1_gache_variable_20_pour_cent()
     {
-        var p = RecapitulatifDevis.Papier(Papier(700, 1000, 1, 400, 60000, 960, 20, "TO", 1955.00m));
+        var p = PapierDev100P2.Calculer(Papier(700, 1000, 1, 400, 60000, 960, 20, "TO", 1955.00m));
         Assert.Equal(60960, p.FeuillesTirage);
         Assert.Equal(60960, p.Feuilles);
         Assert.Equal(17068.8m, p.Poids);
@@ -51,7 +52,7 @@ public class RecapitulatifDevisTests
     [Fact]
     public void Papier_fourni_par_le_client_sans_valeur()
     {
-        var p = RecapitulatifDevis.Papier(Papier(1000, 1200, 6, 792, 6600, 50, 10, "TO", 1135.00m) with { Provenance = "C" });
+        var p = PapierDev100P2.Calculer(Papier(1000, 1200, 6, 792, 6600, 50, 10, "TO", 1135.00m) with { Provenance = "C" });
         Assert.Equal(1053.4m, p.Poids);
         Assert.Equal(0, p.Valeur);
     }
@@ -60,7 +61,7 @@ public class RecapitulatifDevisTests
     public void Papier_unite_de_conditionnement_entiere()
     {
         // 6 650 tours / 6 = 1 108 feuilles, par paquets de 500 : 3 paquets achetés (1 500 feuilles)
-        var p = RecapitulatifDevis.Papier(Papier(1000, 1200, 6, 792, 6600, 50, 10, "KG", 1m)
+        var p = PapierDev100P2.Calculer(Papier(1000, 1200, 6, 792, 6600, 50, 10, "KG", 1m)
             with { Conditionnement = 500, HorsStock = "N" });
         Assert.Equal(1426.0m, p.Poids);           // 1 053,36 × 3 / 2,216 (KOEFAU 1,353790)
     }

@@ -208,7 +208,7 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
         EnteteBrute? entete = null;
         await using (var cmd = Commande(cnx, $"""
             SELECT a.RGEN, a.RCLI, a.RPROSP, b.CNOM, c.DRS, a.DEDES1, a.DEDES2, a.DEUNIT, d.TNUM, a.DENCAH, a.DELRFF, a.DEHAFF,
-                   a.DE3CFF, a.DELRFA, a.DEHAFA, a.DEQTED, a.DETXGA, a.DECAT, e.TTYPDT, a.DEREPR
+                   a.DE3CFF, a.DELRFA, a.DEHAFA, a.DEQTED, a.DETXGA, a.DECAT, e.TTYPDT, a.DEREPR, a.DECODH
             FROM {b}.D5000F a
             LEFT OUTER JOIN {b}.AA0003 b ON a.RSOC = b.RSOC AND a.RGEN = b.RGEN AND a.RCLI = b.RCLI AND b.CTAG <> '*'
             LEFT OUTER JOIN {b}.AX00F c ON a.RSOC = c.RSOC AND a.RPROSP = c.RPROSP AND c.DTAG <> '*'
@@ -220,8 +220,25 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
             if (await rd.ReadAsync(ct))
                 entete = new EnteteBrute(rd.Entier(0), rd.Entier(1), rd.Entier(2), rd.Texte(3), rd.Texte(4), rd.Texte(5),
                     rd.Texte(6), rd.Texte(7), rd.Entier(8), rd.Entier(9), rd.Nombre(10), rd.Nombre(11), rd.Nombre(12),
-                    rd.Nombre(13), rd.Nombre(14), rd.Entier(15), rd.Entier(16), rd.Texte(17), rd.Texte(18), rd.Entier(19));
+                    rd.Nombre(13), rd.Nombre(14), rd.Entier(15), rd.Entier(16), rd.Texte(17), rd.Texte(18), rd.Entier(19),
+                    CodeHauteur: rd.Texte(20));
         if (entete is null) return null;
+
+        // 2 bis. Recette du 20/11 (Dennis) : valeur du papier calculée comme l'édition récapitulative (DEV100P2), qui fait
+        // foi ; type de produit de la catégorie du devis, sinon catégorie à blanc (SPPROD, comme l'édition)
+        var typePapier = new TypeProduitPapier(0, false, 0);
+        foreach (var cat in new[] { entete.Decat, " " })
+        {
+            await using var cmd = Commande(cnx, $"""
+                SELECT TPMACU, TPMILL, TPPERB FROM {b}.AA0002 WHERE RSOC = ? AND RTYPD = ? AND RCAT = ?
+                """, societe, entete.Ttypdt.Trim() == "" ? " " : entete.Ttypdt, cat);
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            if (await rd.ReadAsync(ct))
+            {
+                typePapier = new TypeProduitPapier(rd.Entier(0), rd.Texte(1).Trim() == "O", rd.Nombre(2));
+                break;
+            }
+        }
 
         // 2. Perte de fin de bobine (AA0002.TPPERB) : type de produit + catégorie si > 0, sinon catégorie à blanc si > 0
         // (FEN_DetailDevis) ; dans cet ordre : un UNION ALL sans ORDER BY ne garantit pas l'ordre des lignes
@@ -282,7 +299,8 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
                    (SELECT COUNT(*) FROM {b}.D60002 l WHERE l.RSOC = a.RSOC AND l.RDEV = a.RDEV AND l.RVERS = a.RVERS
                         AND l.RHYPO = a.RHYPO AND l.RCOUT = a.RCOUT AND l.RELMT = a.RELMT),
                    (SELECT COUNT(*) FROM {b}.D60004 t WHERE t.RSOC = a.RSOC AND t.RDEV = a.RDEV AND t.RVERS = a.RVERS
-                        AND t.RHYPO = a.RHYPO AND t.RCOUT = a.RCOUT AND t.RELMT = a.RELMT)
+                        AND t.RHYPO = a.RHYPO AND t.RCOUT = a.RCOUT AND t.RELMT = a.RELMT),
+                   a.DDNTRM, a.DDHSTK
             FROM {b}.D60001 a
             LEFT OUTER JOIN {b}.AA00081 b ON a.RSOC = b.RSOC AND a.DDSORT = b.RARG AND b.RTABLE = 'SP' AND b.TTAG <> '*'
             LEFT OUTER JOIN {b}.AE0004 c ON a.RSOC = c.RSOC AND a.DDSORT = c.RSORTE AND a.DDSSOR = c.RSSORT AND c.TTAG <> '*'
@@ -308,7 +326,8 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
                     FeuillesParTour: rd.Entier(35), Papier: rd.Entier(36), FiniLargeur: rd.Nombre(37), FiniHauteur: rd.Nombre(38),
                     FiniTroisiemeCote: rd.Nombre(39), OuvertLargeur: rd.Nombre(40), OuvertHauteur: rd.Nombre(41),
                     Sens: rd.Texte(42), Outil: rd.Entier(43), Outil1: rd.Entier(44), Outil2: rd.Entier(45),
-                    NbLignes: rd.Entier(46), NbTextesLibres: rd.Entier(47)));
+                    NbLignes: rd.Entier(46), NbTextesLibres: rd.Entier(47),
+                    ToursMillePlus: rd.Nombre(48), HorsStock: rd.Texte(49)));
 
         // 5. Rubriques et réponses (InitRub), tous éléments
         var rubriques = new List<RubriqueBrute>();
@@ -378,7 +397,7 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
                 EcartLaize: pas - laize, EcartAvance: cote - avance, LaizeUtile: posesLaize * cote, AvanceUtile: posesDev * pas);
         }
 
-        return new DetailBrut(entete, perteBobine, lignes, elements, rubriques, transports, frais, outils);
+        return new DetailBrut(entete, perteBobine, lignes, elements, rubriques, transports, frais, outils, typePapier);
     }
 
     private static bool Rempli(string? s) => !string.IsNullOrWhiteSpace(s);
@@ -412,7 +431,7 @@ internal sealed record LigneListeBrute(
 internal sealed record EnteteBrute(
     int Rgen, int Rcli, int Rprosp, string Cnom, string Drs, string Dedes1, string Dedes2, string Deunit, int Tnum,
     int Dencah, decimal Delrff, decimal Dehaff, decimal De3cff, decimal Delrfa, decimal Dehafa, int Deqted,
-    int TauxGache, string Decat, string Ttypdt, int Representant);
+    int TauxGache, string Decat, string Ttypdt, int Representant, string CodeHauteur = "");
 
 internal sealed record LigneFabBrute(
     string Ref, decimal Base, decimal Temps, int Cadence, int Diviseur, decimal Resultat, decimal PrixMachine,
@@ -429,11 +448,15 @@ internal sealed record ElementBrut(
     int Epaisseur, string UniteEpaisseur, int QuantiteElement, int NatureSupport, string LibNature, string Norme,
     string FeuilleBobine, string LibColoris, int FeuillesParTour, int Papier, decimal FiniLargeur, decimal FiniHauteur,
     decimal FiniTroisiemeCote, decimal OuvertLargeur, decimal OuvertHauteur, string Sens, int Outil, int Outil1,
-    int Outil2, int NbLignes, int NbTextesLibres);
+    int Outil2, int NbLignes, int NbTextesLibres, decimal ToursMillePlus = 0, string HorsStock = "");
 
 internal sealed record RubriqueBrute(int Element, string Libelle, string[] Questions, decimal[] Reponses);
 
 internal sealed record DetailBrut(
     EnteteBrute Entete, decimal PerteBobine, List<LigneFabBrute> Lignes, List<ElementBrut> Elements,
     List<RubriqueBrute> Rubriques, List<LigneTransport> Transports, List<LigneFraisAnnexes> Frais,
-    Dictionary<int, OutilElement> Outils);
+    Dictionary<int, OutilElement> Outils, TypeProduitPapier? TypePapier = null);
+
+// Recette du 20/11 : zones du type de produit pour la valeur du papier (TPMACU majoration de poids, TPMILL mille plus
+// par tour, TPPERB perte de fin de bobine), lues comme l'édition récapitulative
+internal sealed record TypeProduitPapier(int MajorationPoids, bool MillePlusParTour, decimal PerteBobine);
