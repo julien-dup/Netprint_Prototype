@@ -14,10 +14,12 @@ renommer**. Formats acceptés : `.png`, `.jpg`, `.jpeg`, `.bmp`.
 Ordre de recherche (société 8, enseigne 1, document ARC) :
 
 1. `8-1` puis `8` : noms sans ambiguïté, à utiliser pour un nouveau logo ;
-2. noms WinDev : `LogoArc81`, `Logo81`, `LogoArc8`, `Logo8`, `LogoArc`.
+2. noms WinDev, société sur 4 chiffres : `LogoArc00081`, `Logo00081`, `LogoArc0008`, `Logo0008` ;
+3. anciens noms sans zéros : `LogoArc81`, `Logo81`, `LogoArc8`, `Logo8`, puis `LogoArc`.
 
-Les noms WinDev n'ont pas de séparateur : `Logo12` peut être la société 12 ou la société 1 enseigne 2. En cas de doute,
-renommer en `12.png` ou `1-2.png`.
+Le type vaut `Arc` (ARC), `Bl` (BL et pré-BL), `Fac` (factures) ou `Cc` (certificat de conformité). La casse ne compte
+pas (`logo0008.bmp` convient). Les anciens noms sans zéros sont ambigus (`Logo12` : société 12 ou société 1 enseigne 2) :
+en cas de doute, renommer en `12.png` ou `1-2.png`.
 
 Sans logo, l'en-tête du document ne montre que le texte (raison sociale, adresse).
 

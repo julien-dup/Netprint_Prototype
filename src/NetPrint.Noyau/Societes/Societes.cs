@@ -104,15 +104,20 @@ internal sealed class SocietesDb2(IConfiguration config, IHostEnvironment env) :
 public static class LogosSociete
 {
     // Noms cherchés, du plus précis au plus général, d'abord ceux sans ambiguïté (<soc>-<enseigne>, <soc>), puis ceux des
-    // visionneuses WinDev (VisuArc : Logo<type><soc><n°>, Logo<soc><n°>, Logo<type><soc>, Logo<soc>, Logo<type>), le n°
-    // étant l'enseigne. Les noms WinDev n'ont pas de séparateur (Logo12 = société 12, ou société 1 enseigne 2) : un
-    // fichier <soc>-<enseigne> ou <soc> lève l'ambiguïté.
+    // éditions WinDev, la société sur 4 chiffres (Logo0008 : David, 20/11, pour ne pas confondre société et enseigne) :
+    // Logo<type><ssss><enseigne>, Logo<ssss><enseigne>, Logo<type><ssss>, Logo<ssss> ; puis les anciens noms sans zéros
+    // (VisuArc : Logo<type><soc><n°>…, ambigus : Logo12 = société 12, ou société 1 enseigne 2), enfin Logo<type>.
     public static IEnumerable<string> Noms(int societe, string enseigne, string typeLogo = "")
     {
         var e = enseigne.Trim();
         var t = typeLogo.Trim();
         if (e != "") yield return $"{societe}-{e}";
         yield return $"{societe}";
+        var s4 = societe.ToString("0000");
+        if (e != "" && t != "") yield return $"Logo{t}{s4}{e}";
+        if (e != "") yield return $"Logo{s4}{e}";
+        if (t != "") yield return $"Logo{t}{s4}";
+        yield return $"Logo{s4}";
         if (e != "" && t != "") yield return $"Logo{t}{societe}{e}";
         if (e != "") yield return $"Logo{societe}{e}";
         if (t != "") yield return $"Logo{t}{societe}";

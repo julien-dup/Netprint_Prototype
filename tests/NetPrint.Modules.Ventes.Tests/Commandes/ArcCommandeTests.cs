@@ -232,9 +232,9 @@ public class ArcCommandeTests
     [Fact]
     public void Noms_des_logos_sans_ambiguite_d_abord()
     {
-        Assert.Equal(["8-1", "8", "LogoArc81", "Logo81", "LogoArc8", "Logo8", "LogoArc"],
+        Assert.Equal(["8-1", "8", "LogoArc00081", "Logo00081", "LogoArc0008", "Logo0008", "LogoArc81", "Logo81", "LogoArc8", "Logo8", "LogoArc"],
             NetPrint.Noyau.Societes.LogosSociete.Noms(8, "1", "Arc"));
-        Assert.Equal(["8", "Logo8"], NetPrint.Noyau.Societes.LogosSociete.Noms(8, "", ""));
+        Assert.Equal(["8", "Logo0008", "Logo8"], NetPrint.Noyau.Societes.LogosSociete.Noms(8, "", ""));
     }
 
     // ---------- Jeux d'essai ----------
