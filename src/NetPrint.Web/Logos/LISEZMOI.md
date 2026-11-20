@@ -23,6 +23,11 @@ en cas de doute, renommer en `12.png` ou `1-2.png`.
 
 Sans logo, l'en-tête du document ne montre que le texte (raison sociale, adresse).
 
+**Papier à en-tête.** Les logos WinDev sont souvent une page A4 entière (794 × 1123 : logo et adresse en haut, le reste
+blanc). Une image au format d'une page A4 portrait est posée en **fond de page** : le document laisse libre la zone
+qu'elle imprime en haut (et en bas, s'il y a un pied) et n'y réécrit pas la raison sociale ni l'adresse. Cette zone est
+mesurée sur les BMP ; pour un PNG ou un JPEG, un quart de page est réservé en haut.
+
 ## Versionnement
 
 Les images de ce dossier ne sont pas versionnées (logos des clients) : chaque poste et chaque serveur a les siens.

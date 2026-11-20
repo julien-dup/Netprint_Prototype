@@ -21,6 +21,7 @@ internal sealed class DocumentArc(ModeleArc m, IdentiteSociete? societe, bool ap
     public void Compose(IDocumentContainer conteneur) => conteneur.Page(page =>
     {
         page.PageStandard(apercu);
+        page.FondSociete(societe?.Logo);
         page.Header().Element(Entete);
         page.Content().PaddingTop(8).Element(Contenu);
         page.Footer().Element(Pied);
@@ -30,8 +31,7 @@ internal sealed class DocumentArc(ModeleArc m, IdentiteSociete? societe, bool ap
     {
         ligne.RelativeItem().Column(col =>
         {
-            if (societe?.Logo is { } logo) col.Item().MaxHeight(48).MaxWidth(170).Image(logo).FitArea();
-            if (societe is not null)
+            if (!col.LogoSociete(societe?.Logo, 48, 170) && societe is not null)
             {
                 col.Item().Text(societe.RaisonSociale).Bold().FontSize(11).FontColor(Couleurs.Accent);
                 foreach (var l in new[] { societe.Rue1, societe.Rue2, $"{societe.CodePostal} {societe.Ville}".Trim() }.Where(x => x != ""))
