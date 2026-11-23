@@ -433,12 +433,21 @@ internal sealed record EtatElement(
         || Papier.Hauteur != autre.Papier.Hauteur;
 }
 
-// Conditions de livraison du devis (écran 2 de DEV100, D5000F), lot S3b-1b
+// Conditions de livraison du devis (écran 2 de DEV100, D5000F), lot S3b-1b.
+// Production stockée (E2OPT2 / DEOPT2, méthode B) : frais de stockage de la 2e formule du pied (SPRECA) et contrôle 603.
 internal sealed record EtatLivraison(string Enlevement, string TypePort, int Transporteur, int Lieux, string TypeAdresse,
-    int Fractions, int Espacement, string Facturation)
+    int Fractions, int Espacement, string Facturation, bool ProductionStockee = false)
 {
     public static EtatLivraison De(Devis d) => new((d.enlevementAlivrer ?? "").Trim(), (d.typePort ?? "").Trim(), d.transporteur?.Id ?? 0,
-        d.nombreLieuxLivraison, (d.DestinationFacturation ?? "").Trim(), d.FractionLivraisons, d.EspacementMois, (d.ModeFacturation ?? "").Trim());
+        d.nombreLieuxLivraison, (d.DestinationFacturation ?? "").Trim(), d.FractionLivraisons, d.EspacementMois, (d.ModeFacturation ?? "").Trim(),
+        d.productionStockee);
+
+    // DEOPT2 est lue dans deux zones du modèle (productionStockee et Option2, lue par le pied) : les deux suivent
+    public static void ChangerProductionStockee(Devis d, bool stockee)
+    {
+        d.productionStockee = stockee;
+        d.Option2 = stockee ? "O" : "N";
+    }
 
     public void Appliquer(Devis d)
     {
@@ -447,6 +456,7 @@ internal sealed record EtatLivraison(string Enlevement, string TypePort, int Tra
         d.transporteur.Id = Transporteur;
         d.nombreLieuxLivraison = Lieux; d.DestinationFacturation = TypeAdresse;
         d.FractionLivraisons = Fractions; d.EspacementMois = Espacement; d.ModeFacturation = Facturation;
+        ChangerProductionStockee(d, ProductionStockee);
     }
 }
 
@@ -531,6 +541,10 @@ internal sealed class SessionSaisieDevis
     // Lot S3c-4 : couleurs et données de cadence au dernier calcul (SPMODR), erreurs d'impression (9010, 44)
     private readonly Dictionary<ElementDevis, (int[] Couleurs, object Cadence, int Identiques)> etatsImpression = [];
     private readonly Dictionary<ElementDevis, string> erreursImpression = [];
+    // Remarque de Julien du 23/11 : machine choisie alors que les couleurs, les formats ou les liens des rubriques ne la
+    // permettent pas encore : elle reste affichée (code, message), l'impression n'est reconstituée qu'une fois l'élément
+    // complété (nouvel essai à chaque calcul) ; d'ici là l'enregistrement est refusé (ErreurImpression)
+    private readonly Dictionary<ElementDevis, (string Code, string Message)> machinesEnAttente = [];
     // Lot S3c-7 : imposition (E4 = zones au dernier contrôle réussi), dernier essai refusé, papiers par sorte
     private readonly Dictionary<ElementDevis, ZonesImposition> etatsImposition = [];
     private readonly Dictionary<ElementDevis, (ZonesImposition Zones, string Message)> erreursImposition = [];
@@ -708,7 +722,8 @@ internal sealed class SessionSaisieDevis
             var o = origineEntete;
             int n = (e.Enlevement != o.Enlevement ? 1 : 0) + (e.TypePort != o.TypePort ? 1 : 0) + (e.Transporteur != o.Transporteur ? 1 : 0)
                 + (e.Lieux != o.Lieux ? 1 : 0) + (e.TypeAdresse != o.TypeAdresse ? 1 : 0) + (e.Fractions != o.Fractions ? 1 : 0)
-                + (e.Espacement != o.Espacement ? 1 : 0) + (e.Facturation != o.Facturation ? 1 : 0);
+                + (e.Espacement != o.Espacement ? 1 : 0) + (e.Facturation != o.Facturation ? 1 : 0)
+                + (e.ProductionStockee != o.ProductionStockee ? 1 : 0);
             return n + Livraisons.Count(LivraisonModifiee) + origineLivraisons.Count(x => Livraisons.All(l => l.Rrn != x.Rrn));
         }
     }
@@ -1064,7 +1079,7 @@ internal sealed class SessionSaisieDevis
         var supprimees = origineLivraisons.Where(o => o.Rrn != 0 && livraisons.All(l => l.Rrn != o.Rrn)).Select(o => o.Rrn).ToList();
         var etat = EtatLivraison.De(Devis);
         var entete = new EcritureEnteteLivraison(Devis.Quantite, etat.Enlevement, etat.TypePort, etat.Transporteur, etat.Lieux,
-            etat.TypeAdresse, etat.Fractions, etat.Espacement, etat.Facturation);
+            etat.TypeAdresse, etat.Fractions, etat.Espacement, etat.Facturation, etat.ProductionStockee);
         // Lot S3c-2 : D60001P / D60001R régénérés pour les éléments réécrits et ceux dont une réponse a changé (SaveEtape)
         var etapes = reecrites.Select(x => x.Element)
             .Concat(origineReponses.Where(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Any())
@@ -1166,6 +1181,7 @@ internal sealed class SessionSaisieDevis
         + origineReponses.Sum(x => x.Value.Where((v, i) => v != x.Key.Reponses[i]).Count())
         + EtatRecap.De(Devis).Differences(origineRecap)
         + origineStructures.Keys.Sum(RubriquesModifiees)
+        + machinesEnAttente.Count                          // 23/11 : machine choisie, pas encore appliquée
         + lignesAjoutees.Count + lignesSupprimees.Count    // lignes ajoutées / supprimées à la main
         + originePrix.Count(x => PrixEtLibelle(x.Key) != x.Value)   // prix / libellé modifiés par double clic
         + ModificationsElements
@@ -1277,6 +1293,7 @@ internal sealed class SessionSaisieDevis
             ImpositionDevis.Appliquer(o.Imposition, e);   // lot S3c-7
         }
         // Lot S3c-1 : machine et lignes d'origine (impression et rubriques liées à la machine)
+        machinesEnAttente.Clear();
         foreach (var (e, st) in origineStructures) st.Restaurer(e);
         origineStructures.Clear();
         lignesAjoutees.Clear();
@@ -1331,13 +1348,34 @@ internal sealed class SessionSaisieDevis
 
     // Changement de machine d'impression : null si fait (impression reconstituée, nouveau calcul), sinon le message
     // Lot S3c-4 : « *** » = élément sans impression ; formats de la machine contrôlés (SPMACH)
+    // Remarque de Julien du 23/11 : une machine existante est gardée même si les couleurs, les formats ou les rubriques ne
+    // la permettent pas encore (message affiché, enregistrement refusé tant que l'élément n'est pas complété) ; seule une
+    // machine inexistante (1678) ou un élément sans impression impossible sont refusés tout de suite
     public string? ChangerMachine(ElementDevis e, string code)
     {
         code = code.Trim();
         var actuelle = e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim();
-        if (actuelle == code) return null;
+        if (actuelle == code)
+        {
+            if (machinesEnAttente.Remove(e)) Recalculer();   // retour à la machine en place : plus rien en attente
+            return null;
+        }
         var erreur = PapierMachineDevis.ControlerMachine(e, referentiel, code, out var machine, out _, out var liens);
-        if (erreur is not null) return erreur;
+        if (erreur is not null)
+        {
+            if (machine is null) return erreur;
+            machinesEnAttente[e] = (code, erreur);
+            Recalculer();
+            return null;
+        }
+        machinesEnAttente.Remove(e);
+        AppliquerMachine(e, machine, liens);
+        Recalculer();
+        return null;
+    }
+
+    private void AppliquerMachine(ElementDevis e, MachineImpression? machine, Dictionary<RubriqueChoisie, LienRubriqueMachine> liens)
+    {
         if (!origineStructures.ContainsKey(e)) origineStructures[e] = StructureImpression.De(e);
         PapierMachineDevis.ChangerMachine(e, referentiel, Charge.PerteBobine, machine, liens, Hypothese);
         // Boîtes saisies sur des lignes qui n'existent plus ; cadence de roulage recalculée (saisie écrasée)
@@ -1345,8 +1383,26 @@ internal sealed class SessionSaisieDevis
         boitesSaisies.RemoveWhere(x => x.Ligne.Element == e && (!lignes.Contains(x.Ligne) || x.Boite == 'C' && e.LignesImpression.Contains(x.Ligne)));
         erreursImpression.Remove(e);
         etatsImpression[e] = EtatImpression(e);
-        Recalculer();
-        return null;
+    }
+
+    // Machine affichée dans la zone : celle en attente, sinon celle de l'élément
+    public string MachineAffichee(ElementDevis e) =>
+        machinesEnAttente.TryGetValue(e, out var a) ? a.Code
+        : e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim();
+
+    public bool MachineEnAttente(ElementDevis e) => machinesEnAttente.ContainsKey(e);
+
+    // Nouvel essai des machines en attente (couleurs, formats complétés) : faite dès que les contrôles passent
+    private void EssayerMachinesEnAttente()
+    {
+        foreach (var (e, (code, _)) in machinesEnAttente.ToList())
+        {
+            if (!Devis.Elements.Contains(e)) { machinesEnAttente.Remove(e); continue; }
+            var erreur = PapierMachineDevis.ControlerMachine(e, referentiel, code, out var machine, out _, out var liens);
+            if (erreur is not null) { machinesEnAttente[e] = (code, erreur); continue; }
+            machinesEnAttente.Remove(e);
+            AppliquerMachine(e, machine, liens);
+        }
     }
 
     // ---------- Impression : couleurs, cadence, formats (lot S3c-4) ----------
@@ -1369,6 +1425,7 @@ internal sealed class SessionSaisieDevis
     // Une cadence saisie à la main sur une ligne de roulage est alors écrasée, comme dans DEV100.
     private void ReconstituerImpression()
     {
+        EssayerMachinesEnAttente();   // 23/11 : machine gardée en attente de couleurs / formats
         // Hypothèses automatiques (SPMODR) : cadences recalculées seulement si cRecCad = 'O' ; la gâche fixe est alors
         // gardée (savntrg restaurée après CDET10 : mode hypothèse de ReconstituerGacheFixe). Lot S5g.
         if (hypotheseAuto && !RecalculCadencesHypotheses) { NoterImpression(); return; }
@@ -1481,7 +1538,8 @@ internal sealed class SessionSaisieDevis
     // Erreur d'impression d'un élément : couleurs refusées (9010, 44) ou formats hors de la machine (SPMACH), bloquante ;
     // lot S3c-7 : imposition refusée
     public string? ErreurImpression(ElementDevis e) =>
-        e.Id < 31 && ImpositionDevis.ControlerZonesElement(e.Pages, e.FondPerdu, e.Depassant) is var cz and not 0 ? ImpositionDevis.Message(cz)
+        machinesEnAttente.TryGetValue(e, out var att) ? $"{att.Message} : machine {att.Code} gardée, à compléter avant l'enregistrement"
+        : e.Id < 31 && ImpositionDevis.ControlerZonesElement(e.Pages, e.FondPerdu, e.Depassant) is var cz and not 0 ? ImpositionDevis.Message(cz)
         : erreursImposition.TryGetValue(e, out var mi) ? mi.Message
         : erreursImpression.TryGetValue(e, out var m) ? m
         : e.SansImpression ? null
@@ -1957,6 +2015,7 @@ internal sealed class SessionSaisieDevis
 
     private void Oublier(ElementDevis c)
     {
+        machinesEnAttente.Remove(c);
         origineElements.Remove(c);
         colonnesVierges.Remove(c);
         origineStructures.Remove(c);

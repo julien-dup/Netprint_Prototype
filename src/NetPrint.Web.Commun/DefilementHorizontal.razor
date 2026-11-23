@@ -1,0 +1,17 @@
+@* =====================================================================
+   Défilement horizontal par chevrons (remarque de Julien du 23/11) : quand une grille est plus large que la place
+   disponible, la barre de défilement horizontale (souvent hors de vue, en bas d'une longue grille) est remplacée par
+   deux boutons « et » sur les côtés ; chacun fait défiler de 80 % de la largeur visible. Les boutons n'apparaissent
+   que si le contenu déborde, et s'estompent en butée. Comportement dans saisie.js (netprintDefiler).
+   ClasseContenu : classes du bloc qui défile (ex. « zone-defilement » pour garder aussi le défilement vertical).
+   ===================================================================== *@
+<div class="defilement-h @(string.IsNullOrWhiteSpace(ClasseContenu) ? "" : "chevrons-centres")">
+    <div class="chevron-defilement gauche" role="button" title="Faire défiler vers la gauche" onclick="netprintDefiler(this, -1)"><span>«</span></div>
+    <div class="defilement-h-contenu @ClasseContenu">@ChildContent</div>
+    <div class="chevron-defilement droite" role="button" title="Faire défiler vers la droite" onclick="netprintDefiler(this, 1)"><span>»</span></div>
+</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? ClasseContenu { get; set; }
+}

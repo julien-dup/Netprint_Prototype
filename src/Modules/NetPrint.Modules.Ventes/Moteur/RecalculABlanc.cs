@@ -223,6 +223,10 @@ public static class RecalculABlanc
             new("PV mini par unité de vente", "DEPVM", v.PvMini, P(x => x.PvMiniUv, Math.Round(devis.PVMini, 2, MidpointRounding.AwayFromZero)), !porte),
             new("PV conseillé par unité de vente", "DEPVC", v.PvConseille, P(x => x.PvConseilleUv, Math.Round(devis.PVConseille, 2, MidpointRounding.AwayFromZero)), !porte),
         };
+        // Méthodes B et C (lot S5f) : la commission est recalculée par le pied (table ratio PV / prix de revient, F500F),
+        // DEV100 l'enregistre dans DETCO
+        if (porte && pied!.Detail is { } dm && v.Taux is { } tx)
+            montants.Add(new("Taux de commission recalculé (méthodes B / C)", "DETCO", tx.Commission, dm.TauxCommission));
 
         return new RapportControle(devis.Id, devis.Version, devis.Hypothese, (devis.Designation ?? "").Trim(), mode,
             referentiel.Parametre.MethodeCoefficient ?? "", lignes, elts, montants,

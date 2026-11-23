@@ -19,7 +19,9 @@ demandes de fusion.
 2. Écrans minces : règles dans `Services/`, SQL dans `Donnees/`.
 3. La société vient toujours de la session (`IUtilisateurCourant`).
 4. SQL paramétré (`?` + paramètres), jamais de valeur concaténée.
-5. Charte d'interface : rien chargé à l'ouverture, pas de pagination (garde-fou 10 000 lignes), pas d'`alert`/`confirm`.
+5. Charte d'interface : rien chargé à l'ouverture, pas de pagination (garde-fou 10 000 lignes), pas d'`alert`/`confirm`,
+   pas de barre de défilement horizontale (chevrons « / » sur les côtés ; grilles : `DefilementHorizontal`, voir
+   `docs/guide-technique/fondations/noyau-web-commun.md`, « Défilement horizontal »).
 
 ## Base de données
 - Pilote sur **DB2**, bibliothèque **NP11F de l'AS400 de test** (jamais la production), partagée par les deux

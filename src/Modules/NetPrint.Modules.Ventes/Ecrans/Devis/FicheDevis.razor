@@ -121,19 +121,19 @@ else if (complement is not null)
             {
                 if (onglet.StartsWith("at") && int.TryParse(onglet[2..], out var i) && i < detail.Ateliers.Count)
                 {
-                    <TableOperations Lignes="detail.Ateliers[i].Lignes" />
+                    <DefilementHorizontal><TableOperations Lignes="detail.Ateliers[i].Lignes" /></DefilementHorizontal>
                 }
                 else if (onglet == "papier")
                 {
-                    <TablePapiers Lignes="detail.Papiers" />
+                    <DefilementHorizontal><TablePapiers Lignes="detail.Papiers" /></DefilementHorizontal>
                 }
                 else if (onglet == "matieres")
                 {
-                    <TableMatieres Lignes="detail.Matieres" />
+                    <DefilementHorizontal><TableMatieres Lignes="detail.Matieres" /></DefilementHorizontal>
                 }
                 else if (onglet == "st")
                 {
-                    <TableSousTraitance Lignes="detail.SousTraitances" />
+                    <DefilementHorizontal><TableSousTraitance Lignes="detail.SousTraitances" /></DefilementHorizontal>
                 }
             }
             else if (onglet.StartsWith("el") && int.TryParse(onglet[2..], out var n) && detail.Elements.FirstOrDefault(x => x.Numero == n) is { } el)
@@ -145,16 +145,16 @@ else if (complement is not null)
                 <div class="element-colonnes">
                     <div class="element-principal">
                         <h3 class="titre-bloc">Fabrication</h3>
-                        <TableOperations Lignes="el.Fabrication" VueElement="true" />
+                        <DefilementHorizontal><TableOperations Lignes="el.Fabrication" VueElement="true" /></DefilementHorizontal>
                         @if (el.Matieres.Count > 0)
                         {
                             <h3 class="titre-bloc">Matières</h3>
-                            <TableMatieres Lignes="el.Matieres" AvecCommentaire="true" />
+                            <DefilementHorizontal><TableMatieres Lignes="el.Matieres" AvecCommentaire="true" /></DefilementHorizontal>
                         }
                         @if (el.SousTraitances.Count > 0)
                         {
                             <h3 class="titre-bloc">Sous-traitance</h3>
-                            <TableSousTraitance Lignes="el.SousTraitances" AvecCommentaire="true" />
+                            <DefilementHorizontal><TableSousTraitance Lignes="el.SousTraitances" AvecCommentaire="true" /></DefilementHorizontal>
                         }
                     </div>
                     <div class="element-cote">
@@ -162,6 +162,9 @@ else if (complement is not null)
                         {
                             <div class="carte">
                                 <h3>Rubriques et réponses</h3>
+                                @* 23/11 : la grille ne doit plus élargir toute la zone (chevrons superposés) : défilement à
+                                   elle, et questions sans les tirets de remplissage de l'écran 5250 (« ------> ») *@
+                                <DefilementHorizontal>
                                 <table class="grille grille-compacte">
                                     <thead><tr><th>Rubrique</th><th>Question</th><th class="nombre">Réponse</th></tr></thead>
                                     <tbody>
@@ -169,12 +172,13 @@ else if (complement is not null)
                                         {
                                             <tr class="@(r.Rubrique != "" ? "debut-rubrique" : "")">
                                                 <td><b>@r.Rubrique</b></td>
-                                                <td>@r.Question</td>
+                                                <td>@QuestionSansTirets(r.Question)</td>
                                                 <td class="nombre">@r.Reponse</td>
                                             </tr>
                                         }
                                     </tbody>
                                 </table>
+                                </DefilementHorizontal>
                             </div>
                         }
                         <CarteSupport Papier="el.Papier" Outil="el.Outil" />
@@ -187,11 +191,11 @@ else if (complement is not null)
             }
             @if (onglet == "transport")
             {
-                <TableTransportsFrais Transports="detail.Transports" />
+                <DefilementHorizontal><TableTransportsFrais Transports="detail.Transports" /></DefilementHorizontal>
             }
             else if (onglet == "frais")
             {
-                <TableTransportsFrais Frais="detail.FraisAnnexes" />
+                <DefilementHorizontal><TableTransportsFrais Frais="detail.FraisAnnexes" /></DefilementHorizontal>
             }
         </div>
     }
@@ -315,4 +319,7 @@ else if (complement is not null)
         for (var i = 0; i < Etat.Lignes.Count; i++)
             if (Etat.Lignes[i].Cle.Numero == Numero) Etat.Lignes[i] = modifier(Etat.Lignes[i]);
     }
+
+    // Questions des rubriques : tirets et flèche de remplissage de l'écran 5250 retirés à l'affichage (« NB DE FERS A CALER ------> »)
+    private static string QuestionSansTirets(string? q) => (q ?? "").TrimEnd().TrimEnd('>', '-', '.', ' ', ':').TrimEnd();
 }

@@ -19,6 +19,7 @@ public sealed class EtatConsultationDevis
 
     // Affichage de la grille mémorisé pour l'utilisateur (colonnes masquées, largeurs, tri) : lu une fois par session
     public PreferencesGrille? Preferences { get; set; }
+    public bool ProfilParDefautApplique { get; set; }      // 23/11 : devis de l'utilisateur connecté chargés à la 1re ouverture
     public bool PreferencesListeAppliquees { get; set; }   // tri, colonnes et filtres par défaut appliqués à la liste
     public CleDevis? Selection { get; set; }
 

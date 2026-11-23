@@ -72,7 +72,9 @@ Modules prévus (ordre du cadrage) : Noyau · **Ventes** (pilote) · Production 
 4. **La société vient toujours de la session** (`IUtilisateurCourant`), jamais d'un paramètre de l'écran ou de l'API.
 5. **SQL paramétré** (`?` + `Parameters.Valeur`), jamais de valeur saisie concaténée.
 6. **Charte d'interface** (CHARTE-INTERFACE.md) : rien n'est chargé à l'ouverture, recherche sans critère = confirmation,
-   pas de pagination (garde-fou 10 000 lignes), tout en français, pas de `alert` / `confirm` (services `Dialogues` et `Notifications` de Web.Commun).
+   pas de pagination (garde-fou 10 000 lignes), tout en français, pas de `alert` / `confirm` (services `Dialogues` et `Notifications` de Web.Commun),
+   **pas de barre de défilement horizontale** : chevrons « / » sur les côtés (automatiques ; composant `DefilementHorizontal`
+   pour une grille, voir le guide technique, « Le Noyau et Web.Commun »).
 7. Les règles 1 à 3 sont vérifiées par `tests/NetPrint.Architecture.Tests` : lancer les tests avant chaque commit.
 
 ## Ajouter un module (ex. Production)

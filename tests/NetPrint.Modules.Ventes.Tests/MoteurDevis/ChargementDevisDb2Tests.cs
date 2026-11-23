@@ -13,7 +13,7 @@ public class ChargementDevisDb2Tests(ITestOutputHelper sortie)
     // calculesParDev100 : seulement les devis calculés par DEV100 : pied renseigné (DEPRA) et tours mille plus renseignés
     // sur chaque élément (DDNTRM, toujours ≥ 1 dans DEV100). Les devis enregistrés par le port WinDev ont DDNTRM et
     // DDNML à 0 (parfois DEPRA aussi) et des résultats arrondis à 2 décimales.
-    internal static List<CleDevis> DevisRecents(int nombre, bool calculesParDev100 = false)
+    internal static List<CleDevis> DevisRecents(int nombre, bool calculesParDev100 = false, int societe = BaseDeTest.Societe)
     {
         var cles = new List<CleDevis>();
         using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
@@ -29,7 +29,7 @@ public class ChargementDevisDb2Tests(ITestOutputHelper sortie)
             ORDER BY a.DEDATA DESC, a.DEDATM DESC, a.DEDATJ DESC, a.RDEV DESC
             FETCH FIRST {nombre} ROWS ONLY
             """;
-        cmd.Parameters.Add(new OdbcParameter { Value = BaseDeTest.Societe });
+        cmd.Parameters.Add(new OdbcParameter { Value = societe });
         using var rd = cmd.ExecuteReader();
         while (rd.Read())
             cles.Add(new CleDevis(Convert.ToInt32(rd.GetValue(0)), Convert.ToInt32(rd.GetValue(1)), Convert.ToInt32(rd.GetValue(2)),

@@ -201,7 +201,7 @@
                     <legend>Impression <span class="aide">@(s.ImpressionReconstituee(e) ? "lignes recréées" : "")</span></legend>
                     @{
                         var machineOrigine = oe.Machine;
-                        var machineActuelle = e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim();
+                        var machineActuelle = s.MachineAffichee(e);   // 23/11 : machine en attente comprise
                         var erreurImpression = s.ErreurImpression(e);
                     }
                     <label class="champ-saisie @ClasseModifie(machineActuelle != machineOrigine)" title="@TitreMachine(machineOrigine, machineActuelle)">
@@ -461,7 +461,8 @@
                     <dt>Gâche variable</dt><dd>@(e.GacheVariable == 0 ? "celle du devis" : $"{e.GacheVariable:0.##} %")</dd>
                 </dl>
             }
-            <div class="zone-defilement">
+            @* 23/11 : défilement horizontal par chevrons ; le bloc garde son défilement vertical (zone-defilement) *@
+            <DefilementHorizontal ClasseContenu="zone-defilement">
                 <table class="grille grille-complement tableau-fabrication @(saisieFabrication ? "en-saisie" : "en-lecture")">
                     <thead>
                         <tr>
@@ -529,7 +530,7 @@
                         }
                     </tbody>
                 </table>
-            </div>
+            </DefilementHorizontal>
             @if (saisieFabrication)
             {
                 <p class="aide">Une boîte saisie à la main n'est plus remplacée par les tableaux ni par les précalculs ; remise à sa valeur d'origine, elle redevient calculée. Une boîte alimentée par une réponse se modifie par la réponse.</p>
@@ -901,6 +902,16 @@
                             <select value="@etat.Facturation" @onchange='ev => Entete(x => x.ModeFacturation = ev.Value as string ?? "")'>
                                 <option value="">—</option><option value="1">Totale</option><option value="2">À chaque livraison</option><option value="3">Multi-échéance</option>
                             </select>
+                        </label>
+                    }
+                    @if (s.TypeCoutCible != "T")
+                    {
+                        @* E2OPT2 de DEV100 (masquée pour un devis type, *IN11) *@
+                        <label class="interrupteur @(etat.ProductionStockee != ol.ProductionStockee ? "modifie" : "")"
+                               title="Mise en stock : en méthode B, frais de stockage de la 2e formule (PRA × espacement ÷ 100 × coefficient de la facturation) ; espacement obligatoire">
+                            <input type="checkbox" data-colonne="D5000F.DEOPT2" checked="@etat.ProductionStockee"
+                                   @onchange="ev => Entete(x => EtatLivraison.ChangerProductionStockee(x, ev.Value is true))" />
+                            Production stockée
                         </label>
                     }
                 </fieldset>
