@@ -66,6 +66,18 @@ public class RecapitulatifDevisTests
         Assert.Equal(1426.0m, p.Poids);           // 1 053,36 × 3 / 2,216 (KOEFAU 1,353790)
     }
 
+    // Recette du 23/11 (Dennis) : papier pris en stock (provenance « S ») : nombre exact de feuilles, pas d'arrondi au
+    // conditionnement (écart volontaire avec DEV100P2, qui ne regardait que DDHSTK)
+    [Fact]
+    public void Papier_pris_en_stock_au_nombre_exact_de_feuilles()
+    {
+        var p = PapierDev100P2.Calculer(Papier(1000, 1200, 6, 792, 6600, 50, 10, "KG", 1m)
+            with { Conditionnement = 500, HorsStock = "N", Provenance = "S" });
+        Assert.Equal(1108, p.Feuilles);
+        Assert.Equal(1053.4m, p.Poids);           // pas de KOEFAU
+        Assert.Equal(1053.36m, p.Valeur);         // 1 053,36 kg × 1 €
+    }
+
     [Fact]
     public void Mille_plus_d_une_matiere_04201_thermocollants() =>
         Assert.Equal(11.44m, RecapitulatifDevis.MillePlusLigne(68.64m, 3432, 57200));   // DDRSMP 572,00 → DDRSM2 = 5,72 × 100

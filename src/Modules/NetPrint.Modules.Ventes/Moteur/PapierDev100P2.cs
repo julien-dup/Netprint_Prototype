@@ -57,7 +57,9 @@ internal static class PapierDev100P2
         var foub = p.FeuilleOuBobine.Trim();
         if (foub == "F" || p.HauteurPapier > 0)
         {
-            // Feuilles : unités de conditionnement entières (sauf papier en stock)
+            // Feuilles : unités de conditionnement entières, sauf papier habituellement stocké (DDHSTK) ou, depuis la recette
+            // du 23/11 (Dennis), papier pris en stock (provenance « S ») : nombre exact de feuilles. ÉCART VOLONTAIRE avec
+            // DEV100 / DEV100P2, qui ne regardaient que DDHSTK (une provenance « S » saisie restait arrondie au conditionnement)
             var nbft = p.FeuillesParTour == 0 ? 1 : p.FeuillesParTour;
             feuilles = T(ntr / nbft, 0);
             if (p.Conditionnement != 0)
@@ -65,7 +67,7 @@ internal static class PapierDev100P2
                 var z156 = T(feuilles / p.Conditionnement, 6);
                 var nbcd = T(feuilles / p.Conditionnement, 0);
                 var reste = feuilles - nbcd * p.Conditionnement;
-                if (reste > 0 && (p.HorsStock == "N" && p.CodePapier != 999999 || p.CodePapier == 999999))
+                if (reste > 0 && p.Provenance.Trim() != "S" && (p.HorsStock == "N" && p.CodePapier != 999999 || p.CodePapier == 999999))
                 {
                     nbcd += 1;
                     var koefau = z156 == 0 ? 0 : T(nbcd / z156, 6);
