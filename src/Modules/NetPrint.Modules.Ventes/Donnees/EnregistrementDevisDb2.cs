@@ -135,7 +135,7 @@ internal sealed record EcritureLivraison(long Rrn, int Transporteur, string Unit
 
 // Conditions de livraison et quantité du devis (D5000F), lot S3b-1b
 internal sealed record EcritureEnteteLivraison(int Quantite, string Enlevement, string TypePort, int Transporteur, int Lieux,
-    string TypeAdresse, int Fractions, int Espacement, string Facturation);
+    string TypeAdresse, int Fractions, int Espacement, string Facturation, bool ProductionStockee);
 
 // Zones de l'écran 1 de DEV100 (D5000F) et taux de commission du pied DETCO, lot S3b-2
 internal sealed record EcritureEnteteDevis(EtatEntete Valeurs, decimal TauxCommissionPied);
@@ -253,7 +253,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
     private const string ColonnesEntete =
         "DEQTED, DEPRA, DEMFG, DEMCO, DEMES, DEMRI, DEMCR, DEMFF, DEMFS, DEMFA, DEMFMA, DEPR, DEPVM, DEPVC, DEPOIP, DEPVR, " +
         "DEUNIT, DEPVRM, DEDTPA, DEDTPM, DEDTPJ, DEOBSP, " +
-        "DECLAL, DEPORT, DETRS, DELIEU, DEFAC, DEFRAC, DEMOIS, DEFATL, " +
+        "DECLAL, DEPORT, DETRS, DELIEU, DEFAC, DEFRAC, DEMOIS, DEFATL, DEOPT2, " +
         "DEDES1, DEDES2, DEDDEM, DEOPT1, DEOPT3, DEETUD, DECONT, DENORM, DERFIM, DENAEO, DEREPR, DETXRP, DETCO, DEINAT, " +
         "DELRFF, DEHAFF, DE3CFF, DECODH, DELRFA, DEHAFA, DENCAH, DENCAR, DELIPC, DEPPLI, DEPLI, DECAGL, DECAGD, DECADL, DECADD, DETXGA, " +
         "DENRCA, DEEMBP, " +
@@ -394,11 +394,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
 
         // 2 bis. Quantité et conditions de livraison (lot S3b-1b)
         if (ecriture.Entete is { } en && !await ExecuterAsync(cnx, tx, $"""
-                UPDATE {b}.D5000F SET DEQTED = ?, DECLAL = ?, DEPORT = ?, DETRS = ?, DELIEU = ?, DEFAC = ?, DEFRAC = ?, DEMOIS = ?, DEFATL = ?
+                UPDATE {b}.D5000F SET DEQTED = ?, DECLAL = ?, DEPORT = ?, DETRS = ?, DELIEU = ?, DEFAC = ?, DEFRAC = ?, DEMOIS = ?, DEFATL = ?, DEOPT2 = ?
                 WHERE {CleDevisSql}
                 """,
                 [en.Quantite, Blanc(en.Enlevement), Blanc(en.TypePort), en.Transporteur, en.Lieux, Blanc(en.TypeAdresse), en.Fractions,
-                 en.Espacement, Blanc(en.Facturation), .. devis], ct))
+                 en.Espacement, Blanc(en.Facturation), en.ProductionStockee ? "O" : "N", .. devis], ct))
             return false;
 
         // 2 ter. Zones de l'en-tête (écran 1 de DEV100) et taux de commission du pied (lot S3b-2)

@@ -133,6 +133,9 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.Equal("P9", ListeMachines(page).GetAttribute("value"));
     }
 
+    // Remarque de Julien du 23/11 : la machine choisie reste affichée même si les couleurs ne la permettent pas encore
+    // (message sous la zone, pas de notification) ; l'impression d'origine est gardée et l'enregistrement est refusé
+    // tant que l'élément n'est pas complété
     [Fact]
     public void Machine_refusee_message_et_machine_gardee()
     {
@@ -140,11 +143,15 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
 
         Changer(ListeMachines(page), "P2");
 
-        Assert.Contains(Notifications.Liste, n => n.Genre == "erreur"
-            && n.Message == "Aucune rubrique d'impression pour la machine P2 en 0 / 0 / 0 couleurs (9010)");
-        Assert.Equal("P1", Element.machineImpression?.Id);
+        Assert.DoesNotContain(Notifications.Liste, n => n.Genre == "erreur");
+        Assert.Equal("P2", ListeMachines(page).GetAttribute("value"));
+        Assert.Equal("Aucune rubrique d'impression pour la machine P2 en 0 / 0 / 0 couleurs (9010) : machine P2 gardée, à compléter avant l'enregistrement",
+            session!.ErreurImpression(Element));
+        Assert.Contains("machine P2 gardée", page.Find(".erreur-impression").TextContent);
+        Assert.Equal("P1", Element.machineImpression?.Id);                 // impression P1 gardée en attendant
         Assert.Single(Element.LignesImpression);
-        Assert.Equal(0, session!.NombreModifications);
+        Assert.Equal(1, session.NombreModifications);
+        Assert.Contains(session.ErreursElements, x => x.Contains("machine P2 gardée"));   // bloque l'enregistrement
     }
 
     // « *** » : élément sans impression ; les lignes d'impression sont recréées au nouveau calcul (aucune ici)

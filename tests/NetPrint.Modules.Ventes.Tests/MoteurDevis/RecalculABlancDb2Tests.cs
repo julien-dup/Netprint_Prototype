@@ -22,6 +22,16 @@ public class RecalculABlancDb2Tests(ITestOutputHelper sortie)
     [FactDb2]
     public void Recalcul_a_blanc_des_devis_recents_mode_complet() => Mesurer(ModeRecalcul.Complet);
 
+    // Méthode B (AA000Z.CFTYPE = 'B') : société 1, intégrée dans la base de test le 23/11 ; première comparaison du pied
+    // B (lot S5f) avec DEV100. Rapport : golden-master-<mode>-societe-1.txt à côté des binaires de test.
+    private const int SocieteMethodeB = 1;
+
+    [FactDb2]
+    public void Recalcul_a_blanc_methode_B_mode_lignes() => Mesurer(ModeRecalcul.Lignes, SocieteMethodeB, "B");
+
+    [FactDb2]
+    public void Recalcul_a_blanc_methode_B_mode_complet() => Mesurer(ModeRecalcul.Complet, SocieteMethodeB, "B");
+
     private readonly StringBuilder _rapport = new();
 
     private void Ecrire(string ligne)
@@ -30,18 +40,19 @@ public class RecalculABlancDb2Tests(ITestOutputHelper sortie)
         _rapport.AppendLine(ligne);
     }
 
-    private void Mesurer(ModeRecalcul mode)
+    private void Mesurer(ModeRecalcul mode, int societe = BaseDeTest.Societe, string? methodeAttendue = null)
     {
-        var referentiel = new ReferentielDevisDb2(BaseDeTest.Configuration).Charger(BaseDeTest.Societe);
+        var referentiel = new ReferentielDevisDb2(BaseDeTest.Configuration).Charger(societe);
+        if (methodeAttendue is not null) Assert.Equal(methodeAttendue, referentiel.Parametre.MethodeCoefficient?.Trim());
         var chargement = new ChargementDevisDb2(BaseDeTest.Configuration);
-        var cles = ChargementDevisDb2Tests.DevisRecents(20, calculesParDev100: true);
+        var cles = ChargementDevisDb2Tests.DevisRecents(20, calculesParDev100: true, societe: societe);
         Assert.NotEmpty(cles);
 
         int lignes = 0, lignesEnEcart = 0, devisJustes = 0;
-        Ecrire($"=== Recalcul à blanc, mode {mode}, méthode {referentiel.Parametre.MethodeCoefficient} ===");
+        Ecrire($"=== Recalcul à blanc, société {societe}, mode {mode}, méthode {referentiel.Parametre.MethodeCoefficient} ===");
         foreach (var cle in cles)
         {
-            var charge = chargement.Charger(BaseDeTest.Societe, cle, referentiel);
+            var charge = chargement.Charger(societe, cle, referentiel);
             Assert.NotNull(charge);
             var r = RecalculABlanc.Executer(charge, referentiel, mode);
             lignes += r.Lignes.Count;
@@ -66,6 +77,7 @@ public class RecalculABlancDb2Tests(ITestOutputHelper sortie)
         }
         Ecrire("");
         Ecrire($"=== Bilan mode {mode} : {cles.Count} devis, {devisJustes} sans écart de ligne ; {lignes} lignes, {lignesEnEcart} en écart ===");
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"golden-master-{mode}.txt"), _rapport.ToString(), Encoding.UTF8);
+        var suffixe = societe == BaseDeTest.Societe ? "" : $"-societe-{societe}";
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"golden-master-{mode}{suffixe}.txt"), _rapport.ToString(), Encoding.UTF8);
     }
 }

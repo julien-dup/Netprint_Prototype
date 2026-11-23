@@ -71,6 +71,7 @@ Les fenêtres de choix (F4) fonctionnent de la même façon : `FenetresChoix.Cho
 | `Explication` | icône ⓘ avec la définition du terme, tirée du glossaire | `<Explication Terme="devis.type" />` |
 | `Evenements` | liste et saisie des événements et commentaires (EVE300) d'un objet | fiche commande |
 | `SaisieFormat` | saisie d'un format largeur × hauteur (× 3e côté) sur une ligne | devis, dossiers |
+| `DefilementHorizontal` | grille plus large que sa place : chevrons « / » à côté, sans barre horizontale | `<DefilementHorizontal><TableOperations … /></DefilementHorizontal>` |
 
 ### Les grilles
 
@@ -82,6 +83,43 @@ Les listes reprennent le comportement des tables WinDev :
   les `.ini` du poste WinDev ;
 - **liste virtualisée** : seules les lignes visibles sont dessinées, même avec 10 000 lignes (`<Virtualize>` de
   Blazor, aidé par `ListeAffichee.cs`).
+
+### Défilement horizontal : des chevrons, jamais de barre (règle de la charte, 23/11)
+
+La barre de défilement horizontale est souvent hors de vue (en bas d'une longue grille) et peu pratique. Dans toute
+l'application, un bloc plus large que sa place défile par **deux chevrons « et »** posés sur ses côtés : un clic fait
+défiler de 80 % de la largeur visible ; un chevron s'estompe en butée ; rien n'apparaît si le bloc tient en entier.
+
+Deux mécanismes, dans cet ordre de préférence :
+
+1. **Grilles et tableaux larges : le composant `DefilementHorizontal`** (Web.Commun). Les chevrons sont à côté de la
+   grille et restent au milieu de sa partie visible quand on descend dans la page.
+   ```razor
+   <DefilementHorizontal>
+       <table class="grille grille-detail">…</table>
+   </DefilementHorizontal>
+   ```
+   Pour un bloc qui défile aussi verticalement (liste à hauteur limitée, en-têtes figés), passer ses classes au bloc
+   qui défile : `<DefilementHorizontal ClasseContenu="zone-defilement">` (le défilement vertical et l'en-tête figé
+   sont gardés).
+2. **Tout le reste : automatique** (`saisie.js`). Tout bloc dont le style permet le défilement horizontal
+   (`overflow-x` ou `overflow` à `auto` / `scroll`) et qui déborde reçoit une marge intérieure de 28 px de chaque côté
+   et ses chevrons dans cette marge (couche `#np-chevrons`, hors du DOM de Blazor) ; sa barre horizontale est masquée
+   (`data-np-chevrons`). Il n'y a rien à écrire.
+
+Règles pour les nouveaux écrans :
+
+- ne jamais compter sur la barre horizontale ; ne pas la réafficher (`scrollbar-width`, `::-webkit-scrollbar`) ;
+- grille susceptible de déborder (beaucoup de colonnes, texte long) : l'envelopper dans `DefilementHorizontal` ;
+- un seul niveau de défilement horizontal : un bloc large ne doit pas élargir son parent (sinon deux paires de
+  chevrons). Donner `min-width: 0` aux colonnes flex et une largeur bornée (`max-width: 100%`) aux cartes ;
+- laisser au moins 20 px entre deux blocs côte à côte pour les chevrons ;
+- textes repris du 5250 : retirer à l'affichage les tirets et flèches de remplissage (« NB DE FERS ------> »), qui
+  élargissent les colonnes pour rien.
+
+Limites connues : Firefox ne sait pas masquer seulement la barre horizontale d'un bloc qui défile dans les deux sens
+(elle reste visible, fine) ; dans une grille `DefilementHorizontal` sans `ClasseContenu`, l'en-tête ne reste pas figé
+quand c'est la page qui défile verticalement.
 
 ### Le glossaire
 

@@ -1,28 +1,35 @@
 @* =====================================================================
-   « Devis utilisateur » de la consultation des devis (recette de Dennis du 18/11) : zone « Profil » (saisie + liste de
-   choix Profil) et liste des utilisateurs (AI00F, tous les profils), positionnées sur l'utilisateur connecté ; à la validation
-   (bouton ou double clic), la page cherche les devis du profil choisi (DEPROF, critères remis à blanc).
+   « Devis utilisateur » de la consultation des devis (recette de Dennis du 18/11) : liste des utilisateurs (AI00F, tous les
+   profils) ; à la validation (bouton, Entrée ou double clic), la page cherche les devis du profil choisi (DEPROF, critères
+   remis à blanc).
+   Remarques de Julien du 23/11 :
+   - une seule zone de saisie (l'ancienne zone « Profil » + bouton de recherche faisait doublon avec la liste) : elle montre
+     le filtre actif (profil, ou « Tous ») et filtre la liste quand on y tape ;
+   - case « Tous » à côté de la zone : affiche aussitôt les devis sans filtre d'utilisateur (« Tous » dans la zone).
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Contrats
-@using NetPrint.Noyau.ListesDeChoix
 
 <div class="voile">
     <div class="fenetre complement fenetre-devis-utilisateur" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
          @onclick:stopPropagation="true" @onkeydown="Clavier">
         <div class="titre-fenetre">👤 Devis d'un utilisateur</div>
         <div class="corps-fenetre">
-            @* Recette du 18/11 : même zone que le critère « Profil » retiré de « Plus de critères » (saisie + liste de choix) *@
             <div class="champ-saisie">
                 <span>Profil</span>
-                <div class="ligne-champs">
-                    <input class="code" maxlength="10" value="@choisi" @onchange="ev => choisi = (ev.Value as string ?? string.Empty).Trim().ToUpperInvariant()" />
-                    <BoutonRecherche Liste="ListeChoix.Profil" OnChoix="ChoisirDansLaListe" />
+                <div class="zone-profil">
+                    @* onfocus : texte sélectionné, la frappe remplace « Tous » ou le profil affiché *@
+                    <input class="code" maxlength="50" placeholder="Profil ou nom" value="@saisie" onfocus="this.select()"
+                           title="Filtre actif ; taper un profil ou un nom pour chercher dans la liste"
+                           @oninput="Saisir" />
+                    <label class="case-tous" title="Afficher les devis de tous les utilisateurs">
+                        <input type="checkbox" @key="cleCase" checked="@tous" @onchange="ev => ChangerTousAsync(ev.Value is true)" />Tous
+                    </label>
                 </div>
             </div>
-            <label class="champ-saisie">
-                <span>Filtrer la liste</span>
-                <input placeholder="Profil ou nom" value="@filtre" @oninput="ev => filtre = ev.Value as string ?? string.Empty" />
-            </label>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
             <div class="zone-defilement">
                 <table class="grille grille-complement">
                     <thead><tr><th>Profil</th><th>Nom</th></tr></thead>
@@ -30,9 +37,9 @@
                         @foreach (var p in Filtres)
                         {
                             var profil = p.Profil;
-                            <tr class="@(profil == choisi ? "selection" : "") @(profil == ProfilConnecte ? "utilisateur-connecte" : "")"
+                            <tr class="@(!tous && profil == choisi ? "selection" : "") @(profil == ProfilConnecte ? "utilisateur-connecte" : "")"
                                 title="@(profil == ProfilConnecte ? "Vous" : null)"
-                                @onclick="() => choisi = profil" @ondblclick="() => ValiderAsync(profil)">
+                                @onclick="() => Choisir(profil)" @ondblclick="() => ValiderAsync(profil)">
                                 <td class="code">@profil</td>
                                 <td>@p.Nom</td>
                             </tr>
@@ -44,37 +51,116 @@
             {
                 <p class="aide">Aucun utilisateur trouvé pour la société.</p>
             }
+            else if (!tous && Filtres.Count() == 0)
+            {
+                <p class="aide">Aucun utilisateur ne correspond à « @saisie ».</p>
+            }
         </div>
         <div class="pied-fenetre">
             <span class="espace"></span>
             <button @onclick="FermerAsync">Annuler</button>
-            <button class="bouton-principal" disabled="@(choisi == "")" @onclick="() => ValiderAsync(choisi)">Afficher ses devis</button>
+            <button class="bouton-principal" disabled="@(!tous && ProfilAValider is null)" @onclick="ValiderSaisieAsync">
+                @(tous ? "Afficher tous les devis" : "Afficher ses devis")
+            </button>
         </div>
     </div>
 </div>
 
 @code {
+    private const string LibelleTous = "Tous";
+
     [Parameter, EditorRequired] public IReadOnlyList<ProfilUtilisateur> Profils { get; set; } = [];
     [Parameter] public string ProfilConnecte { get; set; } = "";
-    // Profil choisi : la page cherche ses devis (la fenêtre se ferme)
+    // Profil du filtre actif (vide : tous)
+    [Parameter] public string ProfilActif { get; set; } = "";
+    // Profil choisi (vide : tous) : la page cherche ses devis (la fenêtre se ferme)
     [Parameter, EditorRequired] public Func<string, Task> OnValider { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
-
-    private void ChoisirDansLaListe(LigneChoix l) => choisi = (l.Code ?? "").Trim().ToUpperInvariant();
+    // Contrôle des critères de la page sans le profil : message d'erreur si « Tous » ne laisse aucun critère, sinon null
+    [Parameter] public Func<string?>? ControlerTous { get; set; }
 
     private ElementReference fenetre;
-    private string filtre = "";
-    private string choisi = "";
+    private string saisie = "";     // texte de la zone : filtre actif, profil cliqué ou recherche tapée
+    private string choisi = "";     // profil sélectionné dans la liste
+    private bool tous;
+    private bool recherche;         // la zone a été tapée : elle filtre la liste
+    private string? erreur;
+    private int cleCase;            // change pour redessiner la case quand « Tous » est refusé
 
-    protected override void OnInitialized() => choisi = ProfilConnecte;   // positionnée sur l'utilisateur connecté
+    protected override void OnInitialized()
+    {
+        choisi = (ProfilActif ?? "").Trim().ToUpperInvariant();
+        tous = choisi == "";
+        saisie = tous ? LibelleTous : choisi;
+    }
 
     private IEnumerable<ProfilUtilisateur> Filtres
     {
         get
         {
-            var mots = filtre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (tous || !recherche) return Profils;
+            var mots = saisie.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return Profils.Where(p => mots.All(m => $"{p.Profil} {p.Nom}".Contains(m, StringComparison.OrdinalIgnoreCase)));
         }
+    }
+
+    // Profil validé par le bouton ou Entrée : la ligne cliquée, sinon le profil tapé en entier, sinon le seul de la liste filtrée
+    private string? ProfilAValider
+    {
+        get
+        {
+            var liste = Filtres.ToList();
+            if (choisi != "" && liste.Any(p => p.Profil == choisi)) return choisi;
+            var exact = liste.FirstOrDefault(p => string.Equals(p.Profil, saisie.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (exact is not null) return exact.Profil;
+            return liste.Count == 1 ? liste[0].Profil : null;
+        }
+    }
+
+    // Taper dans la zone (même après « Tous ») : on revient à la recherche d'un utilisateur, la case se décoche
+    private void Saisir(ChangeEventArgs ev)
+    {
+        var texte = ev.Value as string ?? "";
+        if (tous && texte.StartsWith(LibelleTous, StringComparison.OrdinalIgnoreCase)) texte = texte[LibelleTous.Length..];
+        if (tous) cleCase++;
+        tous = false;
+        erreur = null;
+        saisie = texte;
+        recherche = texte.Trim() != "";
+        choisi = "";
+    }
+
+    private void Choisir(string profil)
+    {
+        if (tous) cleCase++;
+        tous = false;
+        erreur = null;
+        choisi = profil;
+        saisie = profil;
+        recherche = false;
+    }
+
+    private async Task ChangerTousAsync(bool coche)
+    {
+        erreur = null;
+        // Remarque de Julien du 23/11 : sans profil, il faut au moins un autre critère (contrôle de la recherche) :
+        // le message vient au clic sur « Tous », la case reste décochée
+        if (coche && ControlerTous?.Invoke() is { } message)
+        {
+            erreur = $"{message} Choisissez un utilisateur, ou renseignez un autre critère avant « Tous ».";
+            cleCase++;
+            return;
+        }
+        tous = coche;
+        recherche = false;
+        if (coche)
+        {
+            saisie = LibelleTous;
+            await ValiderAsync("");   // tous les devis, sans filtre d'utilisateur
+            return;
+        }
+        choisi = (ProfilActif ?? "").Trim().ToUpperInvariant() is { Length: > 0 } actif ? actif : ProfilConnecte;
+        saisie = choisi;
     }
 
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
@@ -85,11 +171,12 @@
         }
     }
 
+    private Task ValiderSaisieAsync() => tous ? ValiderAsync("") : ProfilAValider is { } p ? ValiderAsync(p) : Task.CompletedTask;
+
     private async Task ValiderAsync(string profil)
     {
-        if (string.IsNullOrWhiteSpace(profil)) return;
         await OnFermer.InvokeAsync();
-        await OnValider(profil);
+        await OnValider((profil ?? "").Trim());
     }
 
     private Task FermerAsync() => OnFermer.InvokeAsync();
@@ -97,6 +184,6 @@
     private async Task Clavier(KeyboardEventArgs e)
     {
         if (e.Key == "Escape") await FermerAsync();
-        else if (e.Key == "Enter") await ValiderAsync(choisi);
+        else if (e.Key == "Enter") await ValiderSaisieAsync();
     }
 }

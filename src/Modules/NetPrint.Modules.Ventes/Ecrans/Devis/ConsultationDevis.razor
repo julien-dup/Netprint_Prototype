@@ -488,6 +488,7 @@ else if (complement is not null)
 @if (fenetreUtilisateur)
 {
     <FenetreDevisUtilisateur Profils="ProfilsUtilisateurs" ProfilConnecte="@(contexte?.ProfilConnecte ?? string.Empty)"
+                             ProfilActif="@(C.Profil ?? string.Empty)" ControlerTous="ErreurSansProfil"
                              OnValider="DevisUtilisateurAsync" OnFermer="() => fenetreUtilisateur = false" />
 }
 
@@ -622,6 +623,18 @@ else if (complement is not null)
             await RechercherAsync();
             return;
         }
+        // Remarque de Julien du 23/11 : à la première ouverture de la session, les devis de l'utilisateur connecté sont
+        // chargés d'office (filtre « Devis utilisateur » sur son profil) ; ensuite la page garde les critères de la session
+        if (!Etat.ProfilParDefautApplique)
+        {
+            Etat.ProfilParDefautApplique = true;
+            if (string.IsNullOrWhiteSpace(C.Profil) && contexte?.ProfilConnecte is { Length: > 0 } connecte && Etat.Lignes is null)
+            {
+                C.Profil = connecte.Trim();
+                await RechercherAsync();
+                return;
+            }
+        }
         Actualiser();
     }
 
@@ -684,7 +697,7 @@ else if (complement is not null)
     // l'utilisateur connecté) ; à la validation : critères remis à blanc (comme la gomme), puis profil choisi (DEPROF)
     private bool fenetreUtilisateur;
 
-    private string LibelleDevisUtilisateur => string.IsNullOrWhiteSpace(C.Profil) ? "Devis utilisateur…" : $"Devis utilisateur : {C.Profil.Trim()}";
+    private string LibelleDevisUtilisateur => string.IsNullOrWhiteSpace(C.Profil) ? "Devis utilisateur : tous" : $"Devis utilisateur : {C.Profil.Trim()}";
     private string TitreDevisUtilisateur => string.IsNullOrWhiteSpace(C.Profil)
         ? "Choisir un utilisateur de la société et afficher ses devis (critères remis à blanc)"
         : $"Critère profil : {C.Profil.Trim()} (Effacer pour le retirer) ; cliquer pour choisir un autre utilisateur";
@@ -710,13 +723,37 @@ else if (complement is not null)
     };
     private IReadOnlyList<ProfilUtilisateur> ProfilsUtilisateurs => contexte?.Profils ?? Array.Empty<ProfilUtilisateur>();
 
+    // Recette du 23/11 : « Tous » (profil vide) retire seulement le filtre sur le profil, sans toucher aux autres critères.
+    // Appelée par la fenêtre (Func, pas EventCallback) : la page n'était pas redessinée après la recherche, les résultats
+    // n'apparaissaient qu'au clic suivant (« Plus de critères » deux fois) : StateHasChanged explicite.
+    // « Tous » dans la fenêtre : mêmes contrôles que la recherche, critères de la page sans le profil
+    private string? ErreurSansProfil()
+    {
+        var c = C.Copier();
+        c.Profil = string.Empty;
+        try
+        {
+            NetPrint.Modules.Ventes.Services.ConsultationDevisService.Controler(c);
+            return null;
+        }
+        catch (RegleMetierException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     private async Task DevisUtilisateurAsync(string profil)
     {
         fenetreUtilisateur = false;
-        if (string.IsNullOrWhiteSpace(profil)) return;
-        Effacer();
-        C.Profil = profil.Trim();
+        if (string.IsNullOrWhiteSpace(profil)) C.Profil = string.Empty;
+        else
+        {
+            Effacer();
+            C.Profil = profil.Trim();
+        }
+        StateHasChanged();
         await RechercherAsync();
+        StateHasChanged();
     }
 
     // Bouton gomme (BTN_RAB) : tous les critères à blanc, le compte général et le représentant imposé sont conservés

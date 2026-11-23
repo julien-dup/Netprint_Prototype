@@ -613,9 +613,10 @@ input.code { width: 90px; text-transform: uppercase; }
 .grille-compacte th, .grille-compacte td { height: 28px; }
 .grille-compacte tr.debut-rubrique td { border-top: 1px solid var(--bord); }
 .description-element { margin: 0; white-space: pre-line; color: var(--texte-2); }
-.element-colonnes { display: flex; gap: 12px; align-items: flex-start; }
-.element-principal { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-x: auto; }
-.element-cote { width: 400px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
+.element-colonnes { display: flex; gap: 20px; align-items: flex-start; }   /* 23/11 : place pour les chevrons */
+.element-principal { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }   /* grilles : DefilementHorizontal */
+.element-cote { width: 400px; flex-shrink: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.element-cote .carte { min-width: 0; max-width: 100%; }
 .titre-bloc { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--texte-3); }
 .formulaire-lecture { grid-template-columns: 150px 1fr; gap: 4px 10px; }
 .formulaire-lecture b { font-weight: 600; }
@@ -1273,9 +1274,60 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .champ-saisie .valeur-calculee { min-height: 28px; display: flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; color: var(--texte-2); }
 /* Recette du 18/11 : fenêtre « Devis utilisateur » */
 .fenetre-devis-utilisateur .zone-defilement { max-height: 50vh; }
+/* Zone de saisie + case « Tous » collée à son libellé (la case ne prend pas la largeur des zones de .champ-saisie) */
+.fenetre-devis-utilisateur .zone-profil { display: flex; align-items: center; gap: 12px; }
+.fenetre-devis-utilisateur .zone-profil input.code { width: 160px; }
+.fenetre-devis-utilisateur .case-tous { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; color: var(--texte); }
+.fenetre-devis-utilisateur .case-tous input[type=checkbox] { width: auto; margin: 0; }
 .fenetre-devis-utilisateur tbody tr { cursor: pointer; }
 .fenetre-devis-utilisateur tbody tr.selection td { background: var(--accent-clair); font-weight: 600; }
 .fenetre-devis-utilisateur tbody tr.utilisateur-connecte td.code::after { content: " (vous)"; color: var(--texte-2); font-weight: 400; }
 /* Recette du 18/11 : critères cachés renseignés ; profil choisi par « Devis utilisateur » */
 .bouton-lien.criteres-caches { color: var(--danger); font-weight: 600; }
 .boutons-criteres button.critere-actif { border-color: var(--accent); background: var(--accent-clair); }
+
+/* Défilement horizontal par chevrons (DefilementHorizontal, remarque de Julien du 23/11) : pas de barre horizontale,
+   boutons « / » sur les côtés quand la grille déborde ; le chevron reste au milieu de la partie visible (sticky) */
+.defilement-h { display: flex; align-items: stretch; min-width: 0; max-width: 100%; }
+.defilement-h-contenu { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.defilement-h-contenu::-webkit-scrollbar { display: none; }
+.chevron-defilement {
+  display: none; flex: none; width: 26px; cursor: pointer; user-select: none;
+  color: var(--accent); background: var(--accent-clair); font-size: 20px; font-weight: 700; text-align: center;
+}
+.chevron-defilement.gauche { border-radius: var(--rayon) 0 0 var(--rayon); margin-right: 2px; }
+.chevron-defilement.droite { border-radius: 0 var(--rayon) var(--rayon) 0; margin-left: 2px; }
+.chevron-defilement > span { display: block; position: sticky; top: calc(50% - 14px); padding: 4px 0; }
+.chevron-defilement:hover { background: var(--accent); color: #fff; }
+.defilement-h[data-deborde="1"] > .chevron-defilement { display: block; }
+.defilement-h[data-gauche="0"] > .chevron-defilement.gauche,
+.defilement-h[data-droite="0"] > .chevron-defilement.droite { opacity: .3; pointer-events: none; }
+/* Bloc qui défile aussi verticalement (grille de fabrication de la saisie) : barre verticale gardée, horizontale masquée
+   (Chrome / Edge ; Firefox garde les deux barres, fines) ; chevrons centrés sur la hauteur du bloc */
+.defilement-h.chevrons-centres[data-deborde="1"] > .chevron-defilement { display: flex; align-items: center; justify-content: center; }
+.defilement-h.chevrons-centres > .chevron-defilement > span { position: static; }
+.defilement-h-contenu.zone-defilement { scrollbar-width: thin; }
+.defilement-h-contenu.zone-defilement::-webkit-scrollbar { display: block; width: 10px; height: 0; }
+.defilement-h-contenu.zone-defilement::-webkit-scrollbar-thumb { background: #c3cad6; border-radius: 5px; }
+
+/* Chevrons de tous les blocs qui défilent horizontalement (saisie.js, 23/11, règle de la charte) : barre horizontale
+   masquée, marge intérieure de 28 px de chaque côté où sont posés les chevrons (couche à part) : ils ne recouvrent pas
+   le contenu. Au-dessus des fenêtres (z-index 100 / 200), sous les notifications ; un bloc recouvert (fenêtre, menu)
+   n'a pas de chevrons (test elementsFromPoint). */
+[data-np-chevrons] { padding-left: 28px !important; padding-right: 28px !important; }
+[data-np-chevrons="h"] { scrollbar-width: none; }
+[data-np-chevrons="h"]::-webkit-scrollbar { display: none; }
+[data-np-chevrons="hv"] { scrollbar-width: thin; }
+[data-np-chevrons="hv"]::-webkit-scrollbar { width: 10px; height: 0; }
+[data-np-chevrons="hv"]::-webkit-scrollbar-thumb { background: #c3cad6; border-radius: 5px; }
+#np-chevrons { position: fixed; inset: 0; pointer-events: none; z-index: 250; }
+.np-chevron {
+  position: fixed; width: 26px; display: none; align-items: center; justify-content: center;
+  pointer-events: auto; cursor: pointer; user-select: none;
+  color: var(--accent); background: var(--accent-clair);
+  font-size: 20px; font-weight: 700;
+}
+.np-chevron.gauche, .np-chevron.droite { border-radius: var(--rayon); }
+.np-chevron:hover { background: var(--accent); color: #fff; }
+.np-chevron.inactif { opacity: .25; pointer-events: none; }
+@media print { #np-chevrons { display: none; } }
