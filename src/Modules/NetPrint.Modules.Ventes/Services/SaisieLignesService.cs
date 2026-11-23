@@ -228,8 +228,9 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         E(l.CodeVente == "", nameof(l.CodeVente), MessagesLigne.Obligatoire);
         E(l.CodeVente != "" && v.TypeCodeVente is null, nameof(l.CodeVente), MessagesLigne.CodeLigneInexistant);
         E(v.TypeCodeVente == "T", nameof(l.CodeVente), MessagesLigne.CodeLigneTexte);
-        E(v.TypeCodeVente == "R", nameof(l.CodeVente), MessagesLigne.TypeLigneNonAutorise);
-        E(v.TypeCodeVente is "E" or "P", nameof(l.CodeVente), "Les lignes de frais (codes E et P) ne sont pas encore reprises : saisissez-les dans le 5250.");
+        // Port (P), remise (R) et codes E : jamais saisis en ligne de commande (David, 20/11) ; les frais sont des articles
+        // ordinaires non stockés (ASTK = N : FCLI, FDO, FMAQ…) sur un code de vente V
+        E(v.TypeCodeVente is "R" or "E" or "P", nameof(l.CodeVente), MessagesLigne.TypeLigneNonAutorise);
         E(l.PrixADefinir && (l.PrixBrut ?? 0) != 0, nameof(l.PrixADefinir), MessagesLigne.PrixADefinir);
 
         // Article
