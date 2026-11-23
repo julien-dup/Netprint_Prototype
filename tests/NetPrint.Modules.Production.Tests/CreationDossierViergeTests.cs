@@ -44,7 +44,7 @@ public sealed class CreationDossierViergeTests
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
-            var cree = await CreationDossierViergeDb2.CreerDansAsync(cnx, tx, b, true, 29, "ESSAI",
+            var cree = await CreationDossierViergeDb2.CreerDansAsync(cnx, tx, b, ModeCleOf.Calculee, 29, "ESSAI",
                 CreationDossierViergeService.Normaliser(Saisie() with { Categorie = categorie }), DateTime.Now, default);
             await using var rd = await Db2Production.Lire(cnx, tx, $"""
                 SELECT a.CCTYPC, a.CCBAT, a.CCMAQ, a.CCADEV, a.CCQTEC, a.CCDTLA * 10000 + a.CCDTLM * 100 + a.CCDTLJ, a.CCMODL,
@@ -54,7 +54,7 @@ public sealed class CreationDossierViergeTests
             Assert.True(await rd.ReadAsync());
             Assert.Equal(("2", "N", "N", "O", 5_000m, 20270215, 0), (rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3), rd.Nombre(4), rd.Entier(5), rd.Entier(7)));
             Assert.True(rd.Entier(6) > 0);
-            await Assert.ThrowsAsync<RegleMetierException>(() => CreationDossierViergeDb2.CreerDansAsync(cnx, tx, b, true, 29, "ESSAI",
+            await Assert.ThrowsAsync<RegleMetierException>(() => CreationDossierViergeDb2.CreerDansAsync(cnx, tx, b, ModeCleOf.Calculee, 29, "ESSAI",
                 CreationDossierViergeService.Normaliser(Saisie() with { Categorie = "§§" }), DateTime.Now, default));
         }
         finally

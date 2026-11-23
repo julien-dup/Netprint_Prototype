@@ -46,7 +46,7 @@ internal sealed class CreationDepuisDevisDb2(IConfiguration config)
         var valide = false;
         try
         {
-            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.CleCalculee(config, societe), societe, profil, devis, enseigne, quantite,
+            var cree = await CreerDansAsync(cnx, tx, Bib, NumerotationDossiersDb2.Mode(config, societe), societe, profil, devis, enseigne, quantite,
                 date, DateTime.Now, ct, representant);
             await tx.CommitAsync(ct);
             valide = true;
@@ -59,7 +59,7 @@ internal sealed class CreationDepuisDevisDb2(IConfiguration config)
     }
 
     // Création dans une transaction fournie (les tests l'annulent ensuite)
-    internal static async Task<NumeroOf> CreerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, bool cleCalculee, int societe,
+    internal static async Task<NumeroOf> CreerDansAsync(OdbcConnection cnx, OdbcTransaction tx, string b, ModeCleOf modeCle, int societe,
         string profil, DevisSource devis, string enseigne, long? quantite, DateOnly date, DateTime maintenant, CancellationToken ct,
         int? representant = null)
     {
@@ -84,7 +84,7 @@ internal sealed class CreationDepuisDevisDb2(IConfiguration config)
                 (rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), (long)rd.Nombre(6), rd.Entier(7));
         }
 
-        var cree = await NumerotationDossiersDb2.AttribuerAsync(cnx, tx, b, societe, enseigne, categorie, compteGeneral, compteClient, cleCalculee, ct);
+        var cree = await NumerotationDossiersDb2.AttribuerAsync(cnx, tx, b, societe, enseigne, categorie, compteGeneral, compteClient, modeCle, ct);
         if (await RecopieDevisDb2.DetailExistantAsync(cnx, tx, b, societe, cree.Numero, cree.Cle, ct) is { } reste)
             throw new RegleMetierException($"Le n° attribué {cree.Libelle} a déjà du détail technique ({reste}, reste d'un ancien dossier) : "
                 + "création refusée, à vérifier.");

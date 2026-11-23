@@ -71,7 +71,7 @@ public sealed class CopieDossierTests
         await using var tx = (OdbcTransaction)await cnx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
-            var cree = await CopieDossierDb2.CopierDansAsync(cnx, tx, b, true, 8, "ESSAI", Source, renouvellement, 411100, 20, 12345, new DateOnly(2027, 1, 15), DateTime.Now,
+            var cree = await CopieDossierDb2.CopierDansAsync(cnx, tx, b, ModeCleOf.Calculee, 8, "ESSAI", Source, renouvellement, 411100, 20, 12345, new DateOnly(2027, 1, 15), DateTime.Now,
                 default);
             var nouveau = $"RSOC = 8 AND RDOSS = {cree.Numero}";
             var cle = cree.Cle;
