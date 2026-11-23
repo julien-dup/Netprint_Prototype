@@ -407,7 +407,9 @@ public static class CalculDev100
         }
         var provenance = (s?.Provenance ?? "").Trim();
         bool compte = provenance != "C";
-        if (compte && (e.PapierStocke ?? "") == "O" && foub == "F") { v2 = v1; r3 = r1; }
+        // Papier stocké : poids et valeur achetés = utilisés (DDHSTK = O, DEV100 l. 9299) ; recette du 23/11 (Dennis) : aussi
+        // pour un papier pris en stock (provenance « S »), écart volontaire avec DEV100
+        if (compte && ((e.PapierStocke ?? "") == "O" || provenance == "S") && foub == "F") { v2 = v1; r3 = r1; }
 
         // Recette du 20/11 (Dennis, Julien) : la valeur du papier achetée (V(4)) et mille plus (VM(2)) sont celles de
         // DEV100P2 (édition), qui fait foi : DEV100 arrondissait au supérieur le nombre de feuilles et le prix (38,87 au
