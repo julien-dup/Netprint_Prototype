@@ -124,7 +124,7 @@ internal sealed class DocumentProforma(ModeleProforma m, IdentiteSociete? societ
 
     private void Pied(IContainer c) => c.BorderTop(0.5f).BorderColor(Couleurs.Trait).PaddingTop(4).Row(r =>
     {
-        r.RelativeItem().Text(societe is null ? "" : $"{societe.RaisonSociale} · {societe.MentionsLegales}".Trim(' ', '·'))
+        r.RelativeItem().Text(societe?.PiedDeDocument ?? "")
             .FontSize(7).FontColor(Couleurs.Discret);
         r.ConstantItem(170).AlignRight().Text(t =>
         {

@@ -215,7 +215,7 @@ internal sealed class DocumentFacture(DonneesEditionFacture d, TotauxFacture t, 
 
     private void Pied(IContainer c) => c.BorderTop(0.5f).BorderColor(Couleurs.Trait).PaddingTop(4).Row(r =>
     {
-        r.RelativeItem().Text(societe is not { } s ? "" : $"{s.RaisonSociale} · {s.MentionsLegales}".Trim(' ', '·')).FontSize(7).FontColor(Couleurs.Discret);
+        r.RelativeItem().Text(societe?.PiedDeDocument ?? "").FontSize(7).FontColor(Couleurs.Discret);
         r.ConstantItem(170).AlignRight().Text(x =>
         {
             x.DefaultTextStyle(s => s.FontSize(7).FontColor(Couleurs.Discret));
