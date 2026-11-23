@@ -119,8 +119,8 @@ internal sealed partial class LancementCommandeDb2
         return await rd.ReadAsync(ct) && rd.Entier(0) > 0;
     }
 
-    // Affectation (AF, SPAB020) : lien de type « S » créé, ou quantité affectée remplacée ; date de fin de fabrication = date
-    // de livraison de l'OF (NEG515 voulait la reprendre mais écrivait 0, anomalie A1).
+    // Affectation (AF, SPAB020) : lien de type « S » créé, ou quantité affectée remplacée ; date de fin de fabrication à 0,
+    // comme NEG515 (anomalie A1 : David, 23/11, garder 0).
     // ÉCART : un lien de fabrication entre l'OF et la commande n'est plus transformé en affectation (anomalie A2).
     public async Task AffecterAsync(int societe, CleCommande cle, NumeroOf of, ReferenceArticle article, int quantite, CancellationToken ct)
     {
@@ -138,13 +138,12 @@ internal sealed partial class LancementCommandeDb2
             await using (var rd = await Lire(cnx, tx, $"SELECT 1 FROM {b}.AB001T WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?", ct,
                              societe, of.Numero, of.Cle))
                 if (await rd.ReadAsync(ct)) throw new RegleMetierException(PreparationLancement.Messages.AffectationImpossible);
-            var (ofSousTraite, livraison) = (false, 0);
-            await using (var rd = await Lire(cnx, tx, $"SELECT CCOP10, CCDTLA, CCDTLM, CCDTLJ FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?",
+            var ofSousTraite = false;
+            await using (var rd = await Lire(cnx, tx, $"SELECT CCOP10 FROM {b}.AB001 WHERE RSOC = ? AND RDOSS = ? AND CCDCLE = ?",
                              ct, societe, of.Numero, of.Cle))
             {
                 if (!await rd.ReadAsync(ct)) throw new RegleMetierException($"Affectation impossible : l'OF {of.Libelle} n'existe pas.");
-                (ofSousTraite, livraison) = (rd.Texte(0) == "O",
-                    BaseDb2.Date(rd.Entier(1), rd.Entier(2), rd.Entier(3)) is { } d ? BaseDb2.AAAAMMJJ(d) : 0);
+                ofSousTraite = rd.Texte(0) == "O";
             }
             if (sousTraitee && !ofSousTraite) throw new RegleMetierException("Affectation impossible : cet OF n'est pas sous-traité.");
 
@@ -167,8 +166,8 @@ internal sealed partial class LancementCommandeDb2
             {
                 ligne = liens[0].Ligne;
                 await Executer(cnx, tx, $"""
-                    UPDATE {b}.AB0020 SET LAQTEA = ?, LADTFF = ?, LASOLD = 'O' WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? AND LALIG = ?
-                    """, ct, quantite, livraison, societe, of.Numero, of.Cle, ligne);
+                    UPDATE {b}.AB0020 SET LAQTEA = ?, LADTFF = 0, LASOLD = 'O' WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? AND LALIG = ?
+                    """, ct, quantite, societe, of.Numero, of.Cle, ligne);
                 // Un seul lien d'affectation par OF, article et commande
                 foreach (var l in liens.Skip(1))
                     await Executer(cnx, tx, $"DELETE FROM {b}.AB0020 WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? AND LALIG = ?", ct,
@@ -182,8 +181,8 @@ internal sealed partial class LancementCommandeDb2
                     if (await rd.ReadAsync(ct)) ligne = rd.Entier(0);
                 await Executer(cnx, tx, $"""
                     INSERT INTO {b}.AB0020 (RSOC, RDOSS, LADCLE, LALIG, LAART, LAIND, LAQTEC, LAQTEF, LADOSC, LACLDC, LADTFF, LASOLD, LAQTEA, LATYPE)
-                    VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'O', ?, 'S')
-                    """, ct, societe, of.Numero, of.Cle, ligne, article.Article, article.Indice, cle.Numero, cle.Cle, livraison, quantite);
+                    VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 0, 'O', ?, 'S')
+                    """, ct, societe, of.Numero, of.Cle, ligne, article.Article, article.Indice, cle.Numero, cle.Cle, quantite);
             }
             if (sousTraitee) await TransfertAffectationAsync(cnx, tx, b, societe, of, article, ligne, ct);
             await tx.CommitAsync(ct);
