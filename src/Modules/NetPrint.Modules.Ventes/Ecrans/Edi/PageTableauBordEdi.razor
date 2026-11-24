@@ -1,0 +1,397 @@
+@page "/ventes/edi"
+@* =====================================================================
+   Tableau de bord EDI — reprise de FEN_TableauBordEDI (projet WinDev TableauBordEDI), lot 1 : lecture seule.
+   Lignes de commandes reçues par EDI (EDI100) : appels sur contrat et commandes fermes, statut, réponse, anomalie, et
+   avancement des lignes NetPrint rattachées (EDI105) ; une ligne entièrement livrée est retirée sauf demande (« Livrées »).
+   Couleurs du WinDev : supprimée en rouge clair, livrée en orange, partiellement livrée en bleu clair.
+   Double-clic : fiche de la ligne EDI (autres messages de la même commande / poste, lignes rattachées, BL).
+   Critères par défaut mémorisés par utilisateur (ex-TableauBordEDI.ini du poste).
+   Fiche de reprise : docs/ventes/fiches/TableauBordEDI.md.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Ecrans.Commandes
+@using NetPrint.Modules.Ventes.Services
+@inject ITableauBordEdi TableauBord
+@inject EtatTableauBordEdi Etat
+@inject NavigationManager Navigation
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+@inject IPreferencesGrilles PreferencesGrilles
+
+<PageTitle>Tableau de bord EDI · NetPrint</PageTitle>
+<HeadContent>
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" />
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/edi.css" />
+</HeadContent>
+
+<form class="panneau-criteres" @onsubmit="RechercherAsync">
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" title="Compte général" @bind="C.CompteGeneral" />
+            <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <div class="champ">
+        <span>Assistante</span>
+        <div class="ligne-champs">
+            <input class="code" maxlength="3" title="Initiales de l'assistante (avec les lignes non attribuées en attente)" @bind="C.Assistante" />
+            <BoutonRecherche Liste="ListeChoix.Fabricant" Titre="Rechercher une assistante" OnChoix="l => C.Assistante = l.Code" />
+        </div>
+    </div>
+    <label class="champ"><span>Commande EDI</span><input class="court" maxlength="20" @bind="C.Commande" /></label>
+    <label class="champ"><span>Poste</span><input class="code" maxlength="20" @bind="C.Poste" /></label>
+    <label class="champ"><span>Article</span><input class="court" maxlength="15" @bind="C.Article" /></label>
+    <label class="champ"><span>Réf. imprimée</span><input class="court" maxlength="15" @bind="C.ReferenceImprimee" /></label>
+    <label class="champ"><span>Reçue du</span><input type="date" @bind="C.ReceptionDu" @bind:format="yyyy-MM-dd" /></label>
+    <label class="champ"><span>au</span><input type="date" @bind="C.ReceptionAu" @bind:format="yyyy-MM-dd" /></label>
+    <label class="champ"><span>Confirmée du</span><input type="date" @bind="C.ConfirmationDu" @bind:format="yyyy-MM-dd" /></label>
+    <label class="champ"><span>au</span><input type="date" @bind="C.ConfirmationAu" @bind:format="yyyy-MM-dd" /></label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Rechercher</button>
+        <button type="button" class="bouton-gomme" title="Critères par défaut (assistante et cases mémorisées)" @onclick="Effacer">
+            <img src="gomme.png" alt="" /> Effacer
+        </button>
+        <button type="button" class="bouton-lien" title="Retrouver ces cases et cette assistante à chaque ouverture" @onclick="MemoriserAsync">Mémoriser par défaut</button>
+    </div>
+    <div class="groupe-criteres cases-edi">
+        <span class="titre-groupe">Type</span>
+        <label class="case"><input type="checkbox" @bind="C.Appels" /> Appels</label>
+        <label class="case"><input type="checkbox" @bind="C.CommandesFermes" /> Cdes fermes</label>
+        <span class="titre-groupe">Message</span>
+        <label class="case" title="Aucun type coché : tous"><input type="checkbox" @bind="C.Nouveau" /> Nouveau</label>
+        <label class="case"><input type="checkbox" @bind="C.Modification" /> Modification</label>
+        <label class="case"><input type="checkbox" @bind="C.Suppression" /> Suppression</label>
+        <span class="titre-groupe">Statut</span>
+        <label class="case" title="Aucun statut coché : tous"><input type="checkbox" @bind="C.EnAttente" /> En attente</label>
+        <label class="case"><input type="checkbox" @bind="C.Validee" /> Validée</label>
+        <label class="case"><input type="checkbox" @bind="C.Confirmee" /> Confirmée</label>
+        <label class="case"><input type="checkbox" @bind="C.Anomalie" /> Anomalie</label>
+        <label class="case"><input type="checkbox" @bind="C.NouvelleReference" /> Nouvelle réf.</label>
+        <label class="case"><input type="checkbox" @bind="C.NonCouvert" /> Non couvert</label>
+        <label class="case"><input type="checkbox" @bind="C.Supprimee" /> Supprimée</label>
+        <label class="case" title="Lignes dont les lignes NetPrint rattachées sont entièrement livrées"><input type="checkbox" @bind="C.Livrees" /> Livrées</label>
+    </div>
+</form>
+
+<div class="contenu">
+    <section class="zone-liste">
+        <div class="ligne-infos">
+            <p class="compteur">
+                @if (Etat.Resultat is not { } r)
+                {
+                    <span>Choisissez les critères puis cliquez sur Rechercher.</span>
+                }
+                else
+                {
+                    <strong>@affichees.Count.ToString("N0")</strong>
+                    <span> ligne@(affichees.Count > 1 ? "s" : "") EDI</span>
+                    @if (r.LivreesRetirees > 0)
+                    {
+                        <span class="discret"> · @r.LivreesRetirees.ToString("N0") livrée@(r.LivreesRetirees > 1 ? "s" : "") non affichée@(r.LivreesRetirees > 1 ? "s" : "") (case « Livrées »)</span>
+                    }
+                    @if (r.Tronque)
+                    {
+                        <span class="avertissement"> (seules les @LimitesRecherche.Maximum.ToString("N0") premières lignes sont chargées : affinez la recherche)</span>
+                    }
+                }
+                @if (chargement)
+                {
+                    <span class="chargement"> Chargement…</span>
+                }
+            </p>
+            <div class="menu">
+                <button type="button" class="@(menuColonnes ? "ouvert" : "")" title="Choisir les colonnes affichées" @onclick="() => menuColonnes = !menuColonnes">▦ Colonnes</button>
+                @if (menuColonnes)
+                {
+                    <div class="fond-menu" @onclick="() => menuColonnes = false"></div>
+                    <ul class="menu-contextuel menu-deroulant a-droite menu-colonnes">
+                        @foreach (var c in Colonnes)
+                        {
+                            <li class="@(c.Obligatoire ? "inactif" : "")">
+                                <label>
+                                    <input type="checkbox" disabled="@c.Obligatoire" checked="@(!G.Preferences.Masquees.Contains(c.Cle))"
+                                           @onchange="() => BasculerColonneAsync(c)" />
+                                    @c.Libelle
+                                </label>
+                            </li>
+                        }
+                        <li class="separateur"></li>
+                        <li @onclick="RetablirAffichageAsync">↺ Rétablir l'affichage d'origine</li>
+                    </ul>
+                }
+            </div>
+        </div>
+
+        @if (Etat.Resultat is { Lignes.Count: > 0 } res)
+        {
+            <div class="pastilles-etat" role="group" aria-label="Filtrer par statut">
+                <button type="button" class="pastille-etat @(Etat.FiltreStatut is null ? "active" : "")" @onclick="() => FiltrerStatut(null)">
+                    Toutes <span class="nombre-etat">@res.Lignes.Count</span>
+                </button>
+                @foreach (var (groupe, codes) in GroupesStatut)
+                {
+                    var n = res.Lignes.Count(l => codes.Contains(l.Statut));
+                    if (n == 0 && Etat.FiltreStatut != groupe) continue;
+                    <button type="button" class="pastille-etat statut-edi-@codes[0] @(Etat.FiltreStatut == groupe ? "active" : "")" @onclick="() => FiltrerStatut(groupe)">
+                        @groupe <span class="nombre-etat">@n</span>
+                    </button>
+                }
+            </div>
+        }
+
+        @if (G.Filtres.Count > 0)
+        {
+            <div class="filtres-actifs ligne-filtres">
+                <span class="titre-filtres">Filtres :</span>
+                @foreach (var f in G.Filtres)
+                {
+                    <span class="pastille-filtre">
+                        @DecrireFiltre(f)
+                        <button type="button" title="Retirer ce filtre" @onclick="() => Filtrer(new ChangementFiltre(f.Colonne, null))">✕</button>
+                    </span>
+                }
+                <button type="button" class="bouton-lien" @onclick="EffacerFiltres">Effacer les filtres de colonnes</button>
+            </div>
+        }
+
+        @if (Etat.Resultat is not null)
+        {
+            <DefilementHorizontal ClasseContenu="zone-grille">
+                <table class="grille grille-principale grille-edi" style="width:@(colonnes.Sum(c => G.Largeur(c)))px">
+                    <colgroup>
+                        @foreach (var c in colonnes)
+                        {
+                            <col data-cle="@c.Cle" style="width:@(G.Largeur(c))px" />
+                        }
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            @foreach (var c in colonnes)
+                            {
+                                <EnteteColonne @key="c.Cle" Cle="@c.Cle" Libelle="@c.Libelle" Classe="@c.Classe" Type="c.Type"
+                                               TriCle="@G.TriCle" Descendant="@G.TriDescendant" OnTri="TrierAsync"
+                                               Filtre="@(G.Filtres.FirstOrDefault(f => f.Colonne == c.Cle))" OnFiltre="Filtrer" />
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <LignesGrille Items="affichees" Context="l">
+                            <tr class="@ClasseLigne(l)" title="Double-clic : fiche de la ligne EDI"
+                                @onclick="() => Etat.Selection = l.Id" @ondblclick="() => Ouvrir(l)">
+                                @foreach (var c in colonnes)
+                                {
+                                    <td class="@c.Classe" title="@(c.Bulle?.Invoke(l))">@c.Texte(l)</td>
+                                }
+                            </tr>
+                        </LignesGrille>
+                        @if (!chargement && Etat.Resultat is { Lignes.Count: 0 })
+                        {
+                            <tr class="ligne-vide"><td colspan="@colonnes.Length">Aucune ligne EDI ne correspond à ces critères.</td></tr>
+                        }
+                        else if (!chargement && affichees.Count == 0)
+                        {
+                            <tr class="ligne-vide"><td colspan="@colonnes.Length">Aucune ligne EDI ne correspond aux filtres.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </DefilementHorizontal>
+        }
+        else
+        {
+            <div class="grille-attente">
+                <div class="icone-attente">📥</div>
+                <p>Lignes de commandes reçues par EDI : appels sur contrat et commandes fermes.</p>
+                <p>Les cases de type, de message et de statut décochées ne filtrent pas.</p>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private const TypeColonne T = TypeColonne.Texte, N = TypeColonne.Nombre, D = TypeColonne.Date, ON = TypeColonne.OuiNon;
+
+    // Pastilles : statuts regroupés comme les cases de critères
+    private static readonly (string Groupe, string[] Codes)[] GroupesStatut =
+    [
+        ("En attente", ["AT"]), ("Validée", ["VA", "VM"]), ("Confirmée", ["CO", "CM"]), ("Anomalie", ["AN"]),
+        ("Nouvelle réf.", ["NR"]), ("Non couvert", ["NC"]), ("Supprimée", ["SU"]),
+    ];
+
+    internal static readonly ColonneListe<LigneEdi>[] Colonnes =
+    [
+        new("client", "Client", 110, "", T, l => l.Client, l => l.Client, l => BulleClient(l), Obligatoire: true),
+        new("assistante", "Ass.", 50, "centre", T, l => l.Assistante, l => l.Assistante),
+        new("message", "Message", 120, "", T, l => l.TypeMessage, l => CodesEdi.LibelleMessage(l.TypeMessage)),
+        new("reception", "Reçue le", 125, "", D, l => Jour(l.Reception), l => Horodatage(l.Reception)),
+        new("commande", "Commande", 110, "col-code", T, l => l.Commande, l => l.Commande, Obligatoire: true),
+        new("poste", "Poste", 60, "nombre", T, l => l.Poste, l => l.Poste),
+        new("type", "Type", 85, "", T, l => l.EstAppel, l => l.EstAppel ? "Appel" : "Cde ferme"),
+        new("datecde", "Cde du", 90, "", D, l => l.DateCommande, l => Date(l.DateCommande)),
+        new("appro", "Appro.", 110, "", T, l => l.Approvisionneur, l => l.Approvisionneur, l => l.Approvisionneur),
+        new("refimp", "Réf. imprimée", 120, "", T, l => l.ReferenceImprimee, l => l.ReferenceImprimee),
+        new("article", "Article", 120, "", T, l => (l.Article, l.Indice), l => ArticleIndice(l.Article, l.Indice), l => l.Designation),
+        new("quantite", "Quantité", 85, "nombre", N, l => l.Quantite, l => Entier(l.Quantite)),
+        new("livraison", "Livraison", 90, "", D, l => l.DateLivraison, l => Date(l.DateLivraison)),
+        new("lieu", "Lieu", 120, "", T, l => l.LieuLivraison, l => l.LieuLivraison, l => l.VilleLivraison),
+        new("prix", "Prix", 95, "nombre", N, l => l.Prix, l => l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}", l => l.ErreurPrix ? "Prix différent de celui de la ligne à la demande" : null),
+        new("contrat", "Contrat", 110, "", T, l => l.Contrat, l => l.Contrat),
+        new("statut", "Statut", 150, "", T, l => l.Statut, l => CodesEdi.LibelleStatut(l.Statut)),
+        new("repondu", "Qté répondue", 95, "nombre", N, l => l.QuantiteRepondue, l => Entier(l.QuantiteRepondue)),
+        new("daterepondue", "Pour le", 90, "", D, l => l.DateRepondue, l => Date(l.DateRepondue)),
+        new("reponse", "Réponse", 200, "", T, l => l.Reponse, l => l.Reponse, l => l.Reponse),
+        new("anomalie", "Anomalie", 200, "texte-anomalie", T, l => l.Anomalie, l => l.Anomalie, l => l.Anomalie),
+        new("datestatut", "Statut du", 125, "", D, l => Jour(l.DateStatut), l => Horodatage(l.DateStatut)),
+        new("emission", "Émis le", 125, "", D, l => Jour(l.EmissionMessage), l => Horodatage(l.EmissionMessage)),
+        new("obsappro", "Obs. appro.", 160, "", T, l => l.ObservationAppro, l => l.ObservationAppro, l => l.ObservationAppro),
+        new("produit", "N° produit", 85, "nombre", N, l => l.Produit, l => l.Produit == 0 ? "" : l.Produit.ToString()),
+        new("emballage", "Emb. par", 80, "nombre", N, l => l.EmballagePar, l => Entier(l.EmballagePar)),
+        new("lignes", "Lignes NP", 80, "nombre", N, l => l.LignesLiees, l => l.LignesLiees == 0 ? "" : l.LignesLiees.ToString(), l => l.LignesLiees == 0 ? null : $"{l.LignesLiees} ligne(s) NetPrint rattachée(s), dont {l.LignesSoldees} soldée(s)"),
+        new("livre", "Livré", 85, "nombre", N, l => l.QuantiteLivree, l => l.LignesLiees == 0 ? "" : Entier(l.QuantiteLivree), l => l.LignesLiees == 0 ? null : $"{l.QuantiteLivree:N0} livré(s) sur {l.QuantiteLiee:N0}"),
+        new("famille", "Fam.", 50, "centre", T, l => l.Famille, l => l.Famille),
+        new("afab", "À fab.", 60, "centre", ON, l => l.AFabriquer ? 1 : 0, l => l.AFabriquer ? "✓" : ""),
+    ];
+
+    private CriteresEdi C => Etat.Criteres;
+    private EtatGrille G => Etat.Grille;
+    private bool chargement;
+    private bool menuColonnes;
+    private List<LigneEdi> affichees = [];
+    private ColonneListe<LigneEdi>[] colonnes = Colonnes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!G.PreferencesLues) G.AppliquerPreferences(await PreferencesGrilles.LireAsync(G.Nom), Colonnes);
+        if (!Etat.ValeursDefautLues)
+        {
+            Etat.ValeursDefautLues = true;
+            Etat.Criteres = EtatTableauBordEdi.CriteresParDefaut(G.Preferences);
+        }
+        Actualiser();
+    }
+
+    private async Task RechercherAsync()
+    {
+        chargement = true;
+        try
+        {
+            Etat.Resultat = await TableauBord.RechercherAsync(C);
+            Etat.FiltreStatut = null;
+            Actualiser();
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Recherche impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    private void Effacer()
+    {
+        Etat.Criteres = EtatTableauBordEdi.CriteresParDefaut(G.Preferences);
+        Etat.Resultat = null;
+        Etat.Selection = null;
+        Etat.FiltreStatut = null;
+        Actualiser();
+    }
+
+    private async Task MemoriserAsync()
+    {
+        EtatTableauBordEdi.MemoriserParDefaut(G.Preferences, C);
+        await PreferencesGrilles.EcrireAsync(G.Nom, G.Preferences);
+        Notifications.Succes("Critères par défaut mémorisés.");
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        C.CompteGeneral = int.TryParse(l.Codes[0], out var g) ? g : null;
+        C.CompteClient = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var a) ? a : null;
+    }
+
+    private void Ouvrir(LigneEdi l)
+    {
+        Etat.Selection = l.Id;
+        Navigation.NavigateTo($"ventes/edi/{l.Id}");
+    }
+
+    private void FiltrerStatut(string? groupe)
+    {
+        Etat.FiltreStatut = groupe;
+        Actualiser();
+    }
+
+    private async Task TrierAsync(ChangementTri tri)
+    {
+        G.Trier(tri);
+        Actualiser();
+        await PreferencesGrilles.EcrireAsync(G.Nom, G.Preferences);
+    }
+
+    private void Filtrer(ChangementFiltre changement)
+    {
+        G.Filtrer(changement);
+        Actualiser();
+    }
+
+    private void EffacerFiltres()
+    {
+        G.Filtres.Clear();
+        Actualiser();
+    }
+
+    private async Task BasculerColonneAsync(ColonneListe<LigneEdi> c)
+    {
+        if (c.Obligatoire) return;
+        if (!G.Preferences.Masquees.Remove(c.Cle)) G.Preferences.Masquees.Add(c.Cle);
+        Actualiser();
+        await PreferencesGrilles.EcrireAsync(G.Nom, G.Preferences);
+    }
+
+    private async Task RetablirAffichageAsync()
+    {
+        menuColonnes = false;
+        G.Preferences.Masquees.Clear();
+        G.Preferences.Largeurs.Clear();
+        Actualiser();
+        await PreferencesGrilles.EcrireAsync(G.Nom, G.Preferences);
+    }
+
+    private string DecrireFiltre(FiltreColonne f)
+    {
+        var c = Colonnes.FirstOrDefault(x => x.Cle == f.Colonne);
+        return FiltresColonnes.Decrire(f, c?.Libelle ?? f.Colonne, c?.Type ?? T);
+    }
+
+    private void Actualiser()
+    {
+        colonnes = G.Visibles(Colonnes);
+        IEnumerable<LigneEdi> lignes = Etat.Resultat?.Lignes ?? [];
+        if (Etat.FiltreStatut is { } groupe && GroupesStatut.FirstOrDefault(g => g.Groupe == groupe).Codes is { } codes)
+            lignes = lignes.Where(l => codes.Contains(l.Statut));
+        affichees = G.Appliquer(lignes, Colonnes);
+    }
+
+    private string ClasseLigne(LigneEdi l) => string.Join(" ", new[]
+    {
+        Etat.Selection == l.Id ? "selection" : "",
+        l.Statut == "SU" ? "edi-supprimee" : "",
+        l.Livraison switch { LivraisonEdi.Livree => "edi-livree", LivraisonEdi.PartiellementLivree => "edi-partielle", _ => "" },
+    }.Where(c => c != ""));
+
+    internal static string BulleClient(LigneEdi l) => l.CompteClient != 0
+        ? $"{l.CompteGeneral} {l.CompteClient} {l.NomClient}\nEAN : {l.IdentifiantClient}"
+        : $"Client non trouvé (EAN {l.IdentifiantClient})";
+
+    internal static string ArticleIndice(string article, string indice) => indice != "" ? $"{article} {indice}" : article;
+    internal static string Entier(long v) => v == 0 ? "" : v.ToString("N0");
+    internal static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
+    internal static string Horodatage(DateTime? d) => d?.ToString("dd/MM/yyyy HH:mm") ?? "";
+    private static DateOnly? Jour(DateTime? d) => d is { } x ? DateOnly.FromDateTime(x) : null;
+}

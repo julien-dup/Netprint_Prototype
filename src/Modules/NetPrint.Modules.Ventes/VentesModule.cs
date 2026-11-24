@@ -109,13 +109,27 @@ public static class VentesModule
         services.AddScoped<IDisponibiliteArticles, DisponibiliteArticlesService>();
         services.AddScoped<ISourceDisponibilite, DisponibiliteArticlesDb2>();
 
+        // Tableau de bord EDI (ex-TableauBordEDI) : lignes de commandes reçues par EDI, appels de livraison et confirmations
+        services.AddSingleton(new DescriptionModule(
+            Code: "VENTES-EDI",
+            Nom: "Tableau de bord EDI",
+            Url: "/ventes/edi",
+            Icone: "inbox",
+            Ordre: 4,
+            Domaine: DomainesModule.Ventes,
+            Assemblage: typeof(VentesModule).Assembly,
+            Description: "Commandes reçues par EDI : appels de livraison, commandes fermes, réponses"));
+        services.AddScoped<ITableauBordEdi, TableauBordEdiService>();
+        services.AddScoped<TableauBordEdiDb2>();
+        services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Edi.EtatTableauBordEdi>();
+
         // Clients et prospects (ex-ConsultationClients) : recherche et fiche, tiers du Noyau
         services.AddSingleton(new DescriptionModule(
             Code: "VENTES-CLIENTS",
             Nom: "Clients",
             Url: "/ventes/clients",
             Icone: "users",
-            Ordre: 4,
+            Ordre: 5,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Clients et prospects : fiche, encours, CA, historique"));
@@ -128,7 +142,7 @@ public static class VentesModule
             Nom: "Articles",
             Url: "/ventes/articles",
             Icone: "tag",
-            Ordre: 5,
+            Ordre: 6,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Fiche article : stock, tarifs, nomenclature, références client"));
@@ -141,7 +155,7 @@ public static class VentesModule
             Nom: "Produits",
             Url: "/ventes/produits",
             Icone: "layers",
-            Ordre: 6,
+            Ordre: 7,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Fiche produit : tarifs quantités, prix devis, indices"));
@@ -153,7 +167,7 @@ public static class VentesModule
             Nom: "Proformas",
             Url: "/ventes/proformas",
             Icone: "file-clock",
-            Ordre: 7,
+            Ordre: 8,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Factures proforma des clients et des prospects"));

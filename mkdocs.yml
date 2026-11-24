@@ -77,6 +77,8 @@ nav:
           - Offre de prix — analyse: analyse-offre.md
           - Édition récapitulative — analyse: compte-rendu-edition-devis.md
           - S5d — analyse préalable: analyse-S5d.md
+          - Fiches:
+              - TableauBordEDI (appels de livraison EDI): ventes/fiches/TableauBordEDI.md
       - Production:
           - guide-technique/modules/production.md
           - Vue d'ensemble: production-analyse.md
