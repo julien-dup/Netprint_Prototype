@@ -50,16 +50,14 @@ public sealed class ZoneExportExcelTests : ContexteEcran
     [Fact]
     public async Task Exporter_revient_toujours_a_l_affichage_normal()
     {
-        var liste = Render<LignesGrille<int>>(p => p
-            .Add(x => x.Items, [.. Enumerable.Range(1, 500)])
-            .Add(x => x.ChildContent, i => $"<tr class=\"ligne\"><td>{i}</td></tr>"));
-        var id = liste.Find("tr[data-export-grille]").GetAttribute("data-export-grille");
+        var liste = LignesGrilleTests.Grille(this, [.. Enumerable.Range(1, 500)]);
+        var id = LignesGrilleTests.Id(liste);
         var zone = Render<ZoneExportExcel>();
 
         await zone.InvokeAsync(() => zone.Instance.Preparer(id));
         liste.WaitForAssertion(() => Assert.Equal(500, liste.FindAll("tr.ligne").Count));
         await zone.InvokeAsync(() => zone.Instance.Exporter(new FluxJs("{pas du json"), id));
 
-        liste.WaitForAssertion(() => Assert.True(liste.FindAll("tr.ligne").Count < 500));
+        liste.WaitForAssertion(() => Assert.True(LignesGrilleTests.Virtualisee(liste)));
     }
 }

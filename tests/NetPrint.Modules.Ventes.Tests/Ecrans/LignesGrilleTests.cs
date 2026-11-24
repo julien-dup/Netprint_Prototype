@@ -1,4 +1,7 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web.Virtualization;
 using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Web.Commun;
 
@@ -8,15 +11,41 @@ namespace NetPrint.Modules.Ventes.Tests.Ecrans;
 // visibles ; pour l'export, elle affiche toutes ses lignes le temps de la lecture, puis revient à l'affichage virtualisé.
 public sealed class LignesGrilleTests : ContexteEcran
 {
-    private static readonly List<int> Cinq_cents = [.. Enumerable.Range(1, 500)];
+    // Liste posée dans un vrai <table><tbody> : hors d'un tableau, l'analyseur HTML de bUnit supprime les <tr>
+    public sealed class HoteGrille : ComponentBase
+    {
+        [Parameter] public ICollection<int> Lignes { get; set; } = [];
 
-    private IRenderedComponent<LignesGrille<int>> Liste() =>
-        Render<LignesGrille<int>>(p => p
-            .Add(x => x.Items, Cinq_cents)
-            .Add(x => x.ChildContent, i => $"<tr class=\"ligne\"><td>{i}</td></tr>"));
+        protected override void BuildRenderTree(RenderTreeBuilder b)
+        {
+            b.OpenElement(0, "table");
+            b.OpenElement(1, "tbody");
+            b.OpenComponent<LignesGrille<int>>(2);
+            b.AddComponentParameter(3, nameof(LignesGrille<int>.Items), Lignes);
+            b.AddComponentParameter(4, nameof(LignesGrille<int>.ChildContent), (RenderFragment<int>)(i => l =>
+            {
+                l.OpenElement(0, "tr");
+                l.AddAttribute(1, "class", "ligne");
+                l.OpenElement(2, "td");
+                l.AddContent(3, i);
+                l.CloseElement();
+                l.CloseElement();
+            }));
+            b.CloseComponent();
+            b.CloseElement();
+            b.CloseElement();
+        }
+    }
 
-    private static string Id(IRenderedComponent<LignesGrille<int>> liste) =>
-        liste.Find("tr[data-export-grille]").GetAttribute("data-export-grille")!;
+    internal static IRenderedComponent<HoteGrille> Grille(BunitContext contexte, ICollection<int> lignes) =>
+        contexte.Render<HoteGrille>(p => p.Add(x => x.Lignes, lignes));
+
+    internal static string Id(IRenderedComponent<HoteGrille> grille) =>
+        grille.Find("tr[data-export-grille]").GetAttribute("data-export-grille")!;
+
+    internal static bool Virtualisee(IRenderedComponent<HoteGrille> grille) => grille.FindComponents<Virtualize<int>>().Count == 1;
+
+    private IRenderedComponent<HoteGrille> Liste() => Grille(this, [.. Enumerable.Range(1, 500)]);
 
     private ExportGrilles Export => Services.GetRequiredService<ExportGrilles>();
 
@@ -24,7 +53,7 @@ public sealed class LignesGrilleTests : ContexteEcran
     public void Affiche_virtualise_par_defaut()
     {
         var liste = Liste();
-        Assert.True(liste.FindAll("tr.ligne").Count < 500);
+        Assert.True(Virtualisee(liste));
         Assert.True(liste.Find("tr[data-export-grille]").HasAttribute("hidden"));
     }
 
@@ -34,6 +63,7 @@ public sealed class LignesGrilleTests : ContexteEcran
         var liste = Liste();
         await liste.InvokeAsync(() => Export.PreparerAsync(Id(liste)));
         liste.WaitForAssertion(() => Assert.Equal(500, liste.FindAll("tr.ligne").Count));
+        Assert.False(Virtualisee(liste));
         Assert.Equal("500", liste.FindAll("tr.ligne")[^1].TextContent);
     }
 
@@ -43,7 +73,7 @@ public sealed class LignesGrilleTests : ContexteEcran
         var liste = Liste();
         await liste.InvokeAsync(() => Export.PreparerAsync(Id(liste)));
         await liste.InvokeAsync(() => Export.TerminerAsync(Id(liste)));
-        liste.WaitForAssertion(() => Assert.True(liste.FindAll("tr.ligne").Count < 500));
+        liste.WaitForAssertion(() => Assert.True(Virtualisee(liste)));
     }
 
     [Fact]
