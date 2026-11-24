@@ -116,6 +116,37 @@ public class TraitementAppelsEdiTests
     }
 
     [Fact]
+    public void Empreinte_change_si_un_appel_ou_un_bloc_change()
+    {
+        var r = new ReponseEdi(Cde, 3, 20, J, 0, false, 0);
+        var e = Traitement(blocs: Bloc(100, null, r)).Empreinte;
+
+        Assert.Equal(e, Traitement(blocs: Bloc(100, null, r)).Empreinte);
+        Assert.NotEqual(e, Traitement(blocs: Bloc(100, null, r with { Quantite = 25 })).Empreinte);
+        Assert.NotEqual(e, Traitement(blocs: Bloc(100, null, r, new ReponseEdi(Cde, 4, 5, J, 0, false, 0))).Empreinte);
+        Assert.NotEqual(e, Traitement(blocs: []).Empreinte);
+    }
+
+    [Fact]
+    public void Emballage_controle_seulement_sur_les_quantites_creees_ou_changees()
+    {
+        var t = Traitement(blocs: Bloc(1000, null, new ReponseEdi(Cde, 3, 15, J, 0, false, 0)));
+
+        Assert.Empty(Planifier(t, Saisie(R(3, 15, J), R(0, 20, J.AddDays(1)))).Avertissements);
+        var avert = Planifier(t, Saisie(R(3, 15, J), R(0, 25, J.AddDays(1)), R(0, 35, J.AddDays(2)))).Avertissements;
+        var a = Assert.Single(avert);   // un seul code, les deux quantités citées
+        Assert.Contains("25", a.Message);
+        Assert.Contains("35", a.Message);
+    }
+
+    [Fact]
+    public void Reste_a_fabriquer_sans_date_compte_a_la_fin()
+    {
+        MouvementBlocEdi[] mouvements = [new(null, "Fabrication en cours", 0, 50, 50, false)];
+        Assert.Equal(J, ControleStock(Bloc(0, mouvements), [R(0, 30, J)]));
+    }
+
+    [Fact]
     public void Blocs_composes_avec_cumul_et_appels_rattaches()
     {
         BlocEdiBrut[] blocs = [new(90001, "X", 90001, "9", 1, "DIOR", 10m, "PC", 110, 0), new(90011, "X", 90011, "9", 1, "DIOR", 10m, "PC", 0, 0)];

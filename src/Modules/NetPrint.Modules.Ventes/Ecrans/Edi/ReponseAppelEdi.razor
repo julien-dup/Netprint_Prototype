@@ -74,8 +74,8 @@
                             var fige = existante is { Modifiable: false };
                             <div class="reponse-edi">
                                 <span class="libelle-reponse">@(r.NumeroLigne == 0 ? "Nouvel appel" : $"Appel ligne {r.NumeroLigne}")</span>
-                                <input type="number" class="num7" min="0" placeholder="Quantité" aria-label="Quantité" disabled="@(fige || enCours)" @bind="r.Quantite" />
-                                <input type="date" aria-label="Date de livraison" disabled="@(fige || enCours)" @bind="r.Date" @bind:format="yyyy-MM-dd" />
+                                <input type="number" class="num7" min="0" placeholder="Quantité" aria-label="@($"Quantité, OF {b.LibelleOf}, {(r.NumeroLigne == 0 ? "nouvel appel" : $"appel ligne {r.NumeroLigne}")}")" disabled="@(fige || enCours)" @bind="r.Quantite" />
+                                <input type="date" aria-label="@($"Date de livraison, OF {b.LibelleOf}, {(r.NumeroLigne == 0 ? "nouvel appel" : $"appel ligne {r.NumeroLigne}")}")" disabled="@(fige || enCours)" @bind="r.Date" @bind:format="yyyy-MM-dd" />
                                 @if (fige)
                                 {
                                     <span class="discret">@(existante!.Soldee ? "soldé" : existante.Livree != 0 ? $"livré {existante.Livree:N0}" : $"dans l'OPR {existante.Opr}")</span>
@@ -86,7 +86,7 @@
                                 }
                                 else
                                 {
-                                    <button type="button" class="bouton-lien" title="Retirer cette réponse" disabled="@enCours" @onclick="() => reponses.Remove(r)">✕</button>
+                                    <button type="button" class="bouton-lien" title="Retirer cette réponse" aria-label="Retirer cette réponse" disabled="@enCours" @onclick="() => reponses.Remove(r)">✕</button>
                                 }
                             </div>
                         }
@@ -171,13 +171,13 @@
 
     private async Task ValiderAsync(HashSet<string> acceptes)
     {
-        if (prep is null) return;
+        if (prep is null || (enCours && acceptes.Count == 0)) return;
         enCours = true;
         try
         {
             var saisie = new SaisieTraitementEdi
             {
-                Reponse = texte, AvecEcart = avecEcart, AvertissementsAcceptes = acceptes,
+                Reponse = texte, AvecEcart = avecEcart, AvertissementsAcceptes = acceptes, Empreinte = prep.Empreinte,
                 Blocs = [.. saisies.Select(kv => new SaisieBlocEdi { Cle = kv.Key, Reponses = kv.Value })],
             };
             var r = await Traitement.EnregistrerAsync(Id, saisie);
@@ -201,16 +201,26 @@
         }
         catch (RegleMetierException ex)
         {
+            // Situation changée ou enregistrement interrompu : la réponse est relue (appels déjà écrits compris)
             await Dialogues.AlerterAsync(ex.Message);
+            await RelireAsync();
         }
         catch (Exception ex)
         {
             Notifications.Erreur($"Enregistrement impossible : {ex.Message}");
+            await RelireAsync();
         }
         finally
         {
             enCours = false;
         }
+    }
+
+    private async Task RelireAsync()
+    {
+        enCours = false;
+        lu = null;
+        await OnEnregistre.InvokeAsync();
     }
 
     internal static string Resume(ResultatTraitementEdi r)

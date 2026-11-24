@@ -34,7 +34,16 @@ public interface ITraitementAppelsEdi
 public enum ModeTraitementEdi { Reponse, Suppression }
 
 public sealed record TraitementAppelEdi(LigneEdi Ligne, ModeTraitementEdi Mode, string? Refus, IReadOnlyList<BlocAppelEdi> Blocs,
-    IReadOnlyList<ReponseEdi> AutresAppels);
+    IReadOnlyList<ReponseEdi> AutresAppels)
+{
+    // Blocs et appels rattachés tels qu'affichés : renvoyée avec la saisie, l'enregistrement est refusé si la situation a changé
+    // entre-temps (OF soldé, appel rattaché ou modifié par un autre poste)
+    public string Empreinte => string.Join("|", Blocs.Select(b => $"{b.Cle}:{string.Join(",", b.Reponses.Select(Cle))}"))
+        + "#" + string.Join(",", AutresAppels.Select(Cle));
+
+    private static string Cle(ReponseEdi r) =>
+        $"{r.Commande.Numero}/{r.Commande.Cle}/{r.NumeroLigne}/{r.Quantite}/{r.Date:yyyyMMdd}/{r.Livree}/{r.Soldee}/{r.Opr}";
+}
 
 // Cle : identifiant du bloc dans la saisie ; Reponses : appels déjà rattachés à la ligne EDI sur la ligne « à la demande » du bloc
 public sealed record BlocAppelEdi(string Cle, int Of, string CleOf, CleCommande Commande, int LigneDemande, string Client, decimal Prix,
@@ -54,6 +63,7 @@ public sealed record ReponseEdi(CleCommande Commande, int NumeroLigne, long Quan
 
 public sealed class SaisieTraitementEdi
 {
+    public string Empreinte { get; set; } = "";   // TraitementAppelEdi.Empreinte de la préparation affichée
     public List<SaisieBlocEdi> Blocs { get; set; } = [];
     public string Reponse { get; set; } = "";
     public bool AvecEcart { get; set; }
@@ -153,8 +163,9 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     // ------------------------------------------------------------------
     internal enum TypeOperation { Creer, Modifier, Supprimer }
 
+    // Ancienne : quantité de l'appel avant l'opération (modification, suppression)
     internal sealed record OperationEdi(TypeOperation Type, BlocAppelEdi? Bloc, CleCommande Commande, int NumeroLigne, int Quantite,
-        DateOnly? Date, string Libelle);
+        DateOnly? Date, string Libelle, long Ancienne = 0);
 
     // Réponses comparées aux appels existants : opérations à faire, erreurs bloquantes, avertissements (FEN_TraitementNonCouvert,
     // ControleCreation / ControleModification / ControleStock)
@@ -170,7 +181,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         {
             // Message de suppression : tous les appels encore modifiables partent ; les appels livrés restent rattachés
             foreach (var r in t.Blocs.SelectMany(b => b.Reponses).Concat(t.AutresAppels).Where(r => r.Modifiable))
-                ops.Add(new(TypeOperation.Supprimer, null, r.Commande, r.NumeroLigne, 0, null, $"{r.Commande.Numero}/{r.Commande.Cle} ligne {r.NumeroLigne}"));
+                ops.Add(new(TypeOperation.Supprimer, null, r.Commande, r.NumeroLigne, 0, null, $"{r.Commande.Numero}/{r.Commande.Cle} ligne {r.NumeroLigne}", r.Quantite));
         }
         else
         {
@@ -191,8 +202,10 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
                     }
                     if (r.Quantite is > 0 && r.Date is null) erreurs.Add(new("date", $"{nom} : la date doit être renseignée."));
                     if (r.Quantite is not > 0 && r.Date is not null && existante is null) erreurs.Add(new("quantite", $"{nom} : la réponse doit être renseignée."));
-                    if (r.Quantite is > 0 && emballage > 0 && r.Quantite % emballage != 0 && !s.AvertissementsAcceptes.Contains(AvertissementsEdi.Emballage))
-                        Ajouter(avert, AvertissementsEdi.Emballage, $"La quantité n'est pas un multiple de l'emballage de l'article ({emballage:N0}).");
+                    // Emballage : seulement les quantités créées ou changées
+                    var change = existante is null || (r.Quantite ?? 0) != existante.Quantite || (r.Quantite is > 0 && r.Date != existante.Date);
+                    if (change && r.Quantite is > 0 && emballage > 0 && r.Quantite % emballage != 0 && !s.AvertissementsAcceptes.Contains(AvertissementsEdi.Emballage))
+                        Ajouter(avert, AvertissementsEdi.Emballage, $"{nom} : la quantité {r.Quantite:N0} n'est pas un multiple de l'emballage de l'article ({emballage:N0}).");
 
                     if (existante is null)
                     {
@@ -200,7 +213,6 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
                             ops.Add(new(TypeOperation.Creer, b, b.Commande, 0, r.Quantite.Value, r.Date, nom));
                         continue;
                     }
-                    var change = (r.Quantite ?? 0) != existante.Quantite || (r.Quantite is > 0 && r.Date != existante.Date);
                     if (!change) continue;
                     if (!existante.Modifiable)
                     {
@@ -208,12 +220,12 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
                         continue;
                     }
                     ops.Add(r.Quantite is > 0
-                        ? new(TypeOperation.Modifier, b, b.Commande, existante.NumeroLigne, r.Quantite.Value, r.Date, nom)
-                        : new(TypeOperation.Supprimer, b, b.Commande, existante.NumeroLigne, 0, null, $"{nom} ligne {existante.NumeroLigne}"));
+                        ? new(TypeOperation.Modifier, b, b.Commande, existante.NumeroLigne, r.Quantite.Value, r.Date, nom, existante.Quantite)
+                        : new(TypeOperation.Supprimer, b, b.Commande, existante.NumeroLigne, 0, null, $"{nom} ligne {existante.NumeroLigne}", existante.Quantite));
                 }
                 // Un appel existant absent de la saisie est supprimé lui aussi
                 foreach (var e in b.Reponses.Where(e => e.Modifiable && !saisies.Any(r => r.NumeroLigne == e.NumeroLigne)))
-                    ops.Add(new(TypeOperation.Supprimer, b, b.Commande, e.NumeroLigne, 0, null, $"{nom} ligne {e.NumeroLigne}"));
+                    ops.Add(new(TypeOperation.Supprimer, b, b.Commande, e.NumeroLigne, 0, null, $"{nom} ligne {e.NumeroLigne}", e.Quantite));
 
                 // Dates distinctes dans un bloc (le WinDev exigeait en plus l'ordre croissant des colonnes : ici, réponses triées)
                 var dates = actives.Where(r => r.Quantite is > 0 && r.Date is not null).Select(r => r.Date).ToList();
@@ -237,19 +249,25 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         return (ops, erreurs, avert);
     }
 
+    // Avertissements regroupés par code : tous les messages d'un même code sont montrés, puisque l'accepter vaut pour toutes
+    // les opérations
     private static void Ajouter(List<ErreurSaisie> liste, string code, string message)
     {
-        if (!liste.Any(a => a.Zone == code)) liste.Add(new(code, message));
+        var i = liste.FindIndex(a => a.Zone == code);
+        if (i < 0) liste.Add(new(code, message));
+        else if (!liste[i].Message.Split('\n').Contains(message)) liste[i] = liste[i] with { Message = $"{liste[i].Message}\n{message}" };
     }
 
     // Cumul chronologique du bloc (ControleStock du WinDev) avec les réponses saisies à la place des appels existants de la ligne
     // EDI : premier jour où le stock devient négatif et plus bas qu'avec les appels actuels (un déficit qui existe déjà sans
-    // la réponse ne bloque pas) ; null si rien ne manque
+    // la réponse ne bloque pas) ; null si rien ne manque. Comme le WinDev, bloc par bloc : deux blocs du même OF (deux commandes
+    // « à la demande ») sont contrôlés chacun avec le stock entier du lot.
     internal static DateOnly? ControleStock(BlocAppelEdi b, IReadOnlyList<SaisieReponseEdi> reponses)
     {
         var existants = b.Reponses.Select(r => r.NumeroLigne).ToHashSet();
+        // Reste à fabriquer sans date : compté à la fin (prudent), une sortie sans date au début
         var autres = b.Mouvements.Where(m => !(m.Quantite < 0 && existants.Contains(m.Ligne) && m.AppelDeLaLigneEdi))
-            .Select(m => (Date: m.Date ?? DateOnly.MinValue, m.Quantite)).ToList();
+            .Select(m => (Date: m.Date ?? (m.Quantite > 0 ? DateOnly.MaxValue : DateOnly.MinValue), m.Quantite)).ToList();
         var actuels = b.Reponses.Where(r => !r.Soldee).Select(r => (Date: r.Date ?? DateOnly.MinValue, Quantite: -(r.Quantite - r.Livree)));
         // Appels non modifiables : comptés tels qu'ils sont, quoi que dise la saisie
         var figes = b.Reponses.Where(r => !r.Modifiable).Select(r => r.NumeroLigne).ToHashSet();
@@ -274,6 +292,11 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         if (t is null) throw new RegleMetierException("Cette ligne EDI n'existe plus.");
         if (t.Refus is { } refus) throw new RegleMetierException(refus);
 
+        if (saisie.Empreinte != t.Empreinte)
+            throw new RegleMetierException("La situation a changé depuis l'affichage (OF, appels rattachés ou modifiés par un autre poste) : la réponse a été relue, vérifiez-la puis validez de nouveau.");
+        if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
+            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+
         var (ops, erreurs, avertissements) = Planifier(t, saisie);
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
@@ -287,21 +310,43 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
             }
             catch (SaisieInvalideException ex) { erreurs.AddRange(ex.Erreurs.Select(e => e with { Message = $"{op.Libelle} : {e.Message}" })); }
             catch (RegleMetierException ex) { erreurs.Add(new("appel", $"{op.Libelle} : {ex.Message}")); }
+        // Reste à appeler de chaque ligne « à la demande » contrôlé sur l'ensemble des réponses (le moteur le contrôle appel par appel)
+        if (!saisie.AvertissementsAcceptes.Contains(AvertissementsLigne.DepassementOrigine))
+            foreach (var g in ops.Where(o => o.Bloc is not null).GroupBy(o => (o.Commande, o.Bloc!.LigneDemande)))
+            {
+                var delta = g.Sum(o => o.Type switch { TypeOperation.Creer => o.Quantite, TypeOperation.Modifier => o.Quantite - o.Ancienne, _ => -o.Ancienne });
+                if (g.Count() < 2 || delta <= 0) continue;
+                var reste = (await lignes.NouvelAsync(g.Key.Commande, g.Key.LigneDemande, ct)).ResteOrigine;
+                if (delta > reste)
+                    Ajouter(avertissements, AvertissementsLigne.DepassementOrigine,
+                        $"Commande {g.Key.Commande.Numero}/{g.Key.Commande.Cle} : les réponses ({delta:N0}) dépassent le reste à appeler de la ligne à la demande {g.Key.LigneDemande} ({reste:N0}).");
+            }
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
 
-        // 2e passage : écriture, appel par appel avec son lien EDI105 ; les suppressions d'abord (elles rendent du reste à appeler)
+        // 2e passage : écriture, appel par appel avec son lien EDI105 ; les suppressions d'abord (elles rendent du reste à appeler).
+        // Un échec au milieu (appel modifié entre-temps par un autre poste) laisse les appels déjà écrits avec leur lien : la ligne
+        // EDI est mise à jour sur ce qui a été écrit et l'utilisateur est prévenu.
+        var faites = 0;
+        Exception? echec = null;
         foreach (var op in ops.OrderBy(o => o.Type == TypeOperation.Supprimer ? 0 : 1))
-            await ExecuterAsync(u.Societe, id, t.Ligne, adresse, op, saisie.AvertissementsAcceptes, false, ct);
+        {
+            try { await ExecuterAsync(u.Societe, id, t.Ligne, adresse, op, saisie.AvertissementsAcceptes, false, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { echec = ex; break; }
+            faites++;
+        }
 
         // Statut EDI100 relu sur les appels rattachés après écriture
         var liens = await donnees.LiensAsync(u.Societe, id, ct);
         var total = liens.Sum(x => x.Quantite);
-        var statut = t.Mode == ModeTraitementEdi.Suppression ? "CM" : total == 0 ? "AT" : saisie.AvecEcart ? "VM" : "VA";
+        var statut = t.Mode == ModeTraitementEdi.Suppression && echec is null ? "CM" : total == 0 ? "AT" : saisie.AvecEcart ? "VM" : "VA";
         var reponse = saisie.Reponse.Trim();
         if (t.Mode == ModeTraitementEdi.Suppression && reponse == "") reponse = "Appel(s) NetPrint supprimé(s)";
-        await donnees.MettreAJourAsync(u.Societe, id, statut, total, liens.Where(x => x.Date is not null).Min(x => x.Date), reponse,
-            saisie.AvecEcart, ct);
+        if (echec is null || faites > 0)
+            await donnees.MettreAJourAsync(u.Societe, id, statut, total, liens.Where(x => x.Date is not null).Min(x => x.Date), reponse,
+                saisie.AvecEcart, ct);
+        if (echec is not null)
+            throw new RegleMetierException($"Enregistrement interrompu après {faites} opération(s) sur {ops.Count} : {echec.Message}\nLa réponse a été relue : vérifiez-la.");
         return new(ops.Count(o => o.Type == TypeOperation.Creer), ops.Count(o => o.Type == TypeOperation.Modifier),
             ops.Count(o => o.Type == TypeOperation.Supprimer), statut);
     }
