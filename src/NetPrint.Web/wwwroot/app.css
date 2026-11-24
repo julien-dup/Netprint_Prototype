@@ -1172,6 +1172,10 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .fenetre-papier .zone-defilement { max-height: 340px; }
 .fenetre-papier .grille-papiers tbody tr { cursor: pointer; }
 .fenetre-papier details { margin-top: 10px; }
+/* Récapitulatif papiers (F15 de DEV100, retour de Dennis du 24/11) */
+.saisie-recap-papier .grille-recap-papier input[type=number] { width: 8ch; }
+.saisie-recap-papier .grille-recap-papier input[data-colonne="D60001.DDPA"] { width: 10ch; }
+.saisie-recap-papier .grille-recap-papier td:has(> input[type=checkbox]) { text-align: center; }
 /* Saisie des devis : rubriques d'un élément (lot S3c-2) */
 .barre-fabrication { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 /* Lot S3c-3 : barre de l'élément, texte libre, frais annexes */

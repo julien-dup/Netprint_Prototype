@@ -35,24 +35,27 @@ public static class ExportExcel
         for (var c = 0; c < gardees.Length; c++)
             feuille.Cell(1, c + 1).Value = tableau.Colonnes[gardees[c]].Entete;
 
-        // Valeurs converties puis écrites d'un bloc (InsertData, bien plus rapide que cellule par cellule) ; formats posés
-        // ensuite par plages de cellules consécutives au même format (un style par cellule : plus de 10 s sur 10 000 lignes)
-        var valeurs = new object?[tableau.Lignes.Count][];
+        // Valeurs écrites cellule par cellule (InsertData, essayé le 24/11, était 3 à 5 fois plus lent) ; formats posés ensuite
+        // par plages de cellules consécutives au même format (un style par cellule : plus de 10 s sur 10 000 lignes)
         var formats = new string?[gardees.Length][];
         for (var c = 0; c < gardees.Length; c++) formats[c] = new string?[tableau.Lignes.Count];
         for (var l = 0; l < tableau.Lignes.Count; l++)
         {
-            var ligne = valeurs[l] = new object?[gardees.Length];
             for (var c = 0; c < gardees.Length; c++)
             {
                 var texte = Texte(tableau.Lignes[l], gardees[c]);
                 if (texte.Length == 0) continue;
                 var v = ConversionCellules.Lire(texte, tableau.Colonnes[gardees[c]].Nombre);
-                ligne[c] = v.Valeur is decimal nombre ? (double)nombre : v.Valeur;
+                var cellule = feuille.Cell(l + 2, c + 1);
+                switch (v.Valeur)
+                {
+                    case decimal nombre: cellule.Value = (double)nombre; break;
+                    case DateTime date: cellule.Value = date; break;
+                    default: cellule.Value = (string)v.Valeur; break;
+                }
                 formats[c][l] = v.Format;
             }
         }
-        if (valeurs.Length > 0 && gardees.Length > 0) feuille.Cell(2, 1).InsertData(valeurs);
 
         for (var c = 0; c < gardees.Length; c++)
         {

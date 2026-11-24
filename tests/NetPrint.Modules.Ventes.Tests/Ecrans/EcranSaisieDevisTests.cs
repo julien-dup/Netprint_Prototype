@@ -46,7 +46,7 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     // « preparer » complète le devis et le référentiel avant l'ouverture (machine, lignes de fabrication…)
     internal static SessionSaisieDevis Session(CleDevis? cle = null, ModeSaisie mode = ModeSaisie.Modifier, bool verrou = true,
         string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null, bool complet = true,
-        IReadOnlyList<ContactClient>? contacts = null)
+        IReadOnlyList<ContactClient>? contacts = null, bool enCommande = false)
     {
         var devis = new Devis
         {
@@ -98,7 +98,7 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
             // Fiche du client (copie, création) : mêmes représentant, fabricant et quantité juste que le devis
             new DevisCharge(devis, enregistre, []) { DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N"), Contacts = contacts ?? [] }, referentiel, mode)
         {
-            Societe = 8, Profil = "DLP", Empreinte = "E", VerrouDetenu = verrou, DetenteurVerrou = detenteur,
+            Societe = 8, Profil = "DLP", Empreinte = "E", VerrouDetenu = verrou, DetenteurVerrou = detenteur, EnCommande = enCommande,
         };
     }
 
@@ -526,6 +526,40 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
 
         f.WaitForAssertion(() => Assert.Equal("⚠ Contrôle impossible : SQL0913", f.Find("p.erreur").TextContent.Trim()));
     }
+
+    // ---------- Forçage d'un devis passé en commande (retour de Dennis du 24/11) ----------
+
+    [Fact]
+    public async Task Devis_en_commande_se_modifie_par_forcage_apres_confirmation()
+    {
+        saisie.Ouvrir = (c, m, _) => Session(c, m, verrou: false, enCommande: true);
+        var page = Page();
+        Assert.Contains("modification refusée", page.Find(".alerte-verrou").TextContent);
+
+        Clic(Bouton(page, "Forcer la modification"));
+        await Repondre(page, ok: true);
+
+        page.WaitForAssertion(() => Assert.Contains($"Ouvrir {Cle.Libelle} Modifier forcé", saisie.Appels));
+    }
+
+    [Fact]
+    public async Task Forcage_annule_ne_rouvre_pas_le_devis()
+    {
+        saisie.Ouvrir = (c, m, _) => Session(c, m, verrou: false, enCommande: true);
+        var page = Page();
+
+        Clic(Bouton(page, "Forcer la modification"));
+        await Repondre(page, ok: false);
+
+        Assert.DoesNotContain(saisie.Appels, a => a.EndsWith("forcé", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Devis_ordinaire_sans_bouton_de_forcage()
+    {
+        var page = Page();
+        Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Contains("Forcer la modification"));
+    }
 }
 
 // Service de saisie simulé : ouvre la session d'essai, note les appels ; un enregistrement peut être retenu jusqu'à ce que le
@@ -551,9 +585,10 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
     public List<string> Appels { get; } = [];
 
     public async Task<SessionSaisieDevis?> OuvrirAsync(CleDevis cle, ModeSaisie mode = ModeSaisie.Modifier, DestinationCopie? destination = null,
-        CancellationToken ct = default)
+        bool forcer = false, CancellationToken ct = default)
     {
-        Appels.Add($"Ouvrir {cle.Libelle} {mode}" + (destination is { } d ? $" {d.TypeCout} {d.General}/{d.Client}/{d.Prospect}" : ""));
+        Appels.Add($"Ouvrir {cle.Libelle} {mode}" + (destination is { } d ? $" {d.TypeCout} {d.General}/{d.Client}/{d.Prospect}" : "")
+            + (forcer ? " forcé" : ""));
         await Task.Yield();
         return Ouvrir(cle, mode, destination);
     }
