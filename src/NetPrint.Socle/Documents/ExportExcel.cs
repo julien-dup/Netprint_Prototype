@@ -20,7 +20,7 @@ public static class ExportExcel
 
     private const double LargeurMaximale = 60;
     // Ajustement des largeurs sur les premières lignes seulement : le mesurer sur 10 000 lignes coûte plusieurs secondes
-    private const int LignesMesurees = 500;
+    private const int LignesMesurees = 100;
 
     public static byte[] Fabriquer(TableauAffiche tableau)
     {
@@ -35,22 +35,34 @@ public static class ExportExcel
         for (var c = 0; c < gardees.Length; c++)
             feuille.Cell(1, c + 1).Value = tableau.Colonnes[gardees[c]].Entete;
 
-        for (var l = 0; l < tableau.Lignes.Count; l++)
+        // Valeurs cellule par cellule ; formats posés ensuite par plages de cellules consécutives au même format
+        // (un style par cellule coûte plus de 10 s sur 10 000 lignes avec ClosedXML)
+        var formats = new string?[tableau.Lignes.Count];
+        for (var c = 0; c < gardees.Length; c++)
         {
-            var ligne = tableau.Lignes[l];
-            for (var c = 0; c < gardees.Length; c++)
+            var colonne = tableau.Colonnes[gardees[c]];
+            for (var l = 0; l < tableau.Lignes.Count; l++)
             {
-                var texte = Texte(ligne, gardees[c]);
+                formats[l] = null;
+                var texte = Texte(tableau.Lignes[l], gardees[c]);
                 if (texte.Length == 0) continue;
                 var cellule = feuille.Cell(l + 2, c + 1);
-                var v = ConversionCellules.Lire(texte, tableau.Colonnes[gardees[c]].Nombre);
+                var v = ConversionCellules.Lire(texte, colonne.Nombre);
                 switch (v.Valeur)
                 {
                     case decimal nombre: cellule.Value = (double)nombre; break;
                     case DateTime date: cellule.Value = date; break;
                     default: cellule.Value = (string)v.Valeur; break;
                 }
-                if (v.Format is not null) cellule.Style.NumberFormat.Format = v.Format;
+                formats[l] = v.Format;
+            }
+            for (var debut = 0; debut < formats.Length;)
+            {
+                var fin = debut;
+                while (fin + 1 < formats.Length && formats[fin + 1] == formats[debut]) fin++;
+                if (formats[debut] is { } format)
+                    feuille.Range(debut + 2, c + 1, fin + 2, c + 1).Style.NumberFormat.Format = format;
+                debut = fin + 1;
             }
         }
 

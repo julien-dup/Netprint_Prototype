@@ -1,7 +1,6 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
-using Microsoft.AspNetCore.Components.Web.Virtualization;
 using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Web.Commun;
 
@@ -43,7 +42,9 @@ public sealed class LignesGrilleTests : ContexteEcran
     internal static string Id(IRenderedComponent<HoteGrille> grille) =>
         grille.Find("tr[data-export-grille]").GetAttribute("data-export-grille")!;
 
-    internal static bool Virtualisee(IRenderedComponent<HoteGrille> grille) => grille.FindComponents<Virtualize<int>>().Count == 1;
+    // Virtualisée : les espaces de <Virtualize> (lignes vides avant et après) sont dans le tableau
+    internal static bool Virtualisee(IRenderedComponent<HoteGrille> grille) =>
+        grille.FindAll("tbody > tr:not(.ligne):not([data-export-grille])").Count > 0;
 
     private IRenderedComponent<HoteGrille> Liste() => Grille(this, [.. Enumerable.Range(1, 500)]);
 

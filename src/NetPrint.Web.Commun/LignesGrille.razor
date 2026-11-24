@@ -21,9 +21,7 @@
 }
 else
 {
-    @* Un <Virtualize> par liste chargée (@key) : créé avec ses lignes. Créé vide puis rempli (liste des devis, affichée
-       avant toute recherche), il ne montrait pas les lignes arrivées ensuite. Nouvelle recherche, tri ou filtre = retour en haut. *@
-    <Virtualize @key="Items" Items="Items" ItemContent="ChildContent" ItemSize="ItemSize" OverscanCount="OverscanCount" SpacerElement="tr" />
+    <Virtualize Items="Items" ItemContent="ChildContent" ItemSize="ItemSize" OverscanCount="OverscanCount" SpacerElement="tr" />
 }
 <tr hidden data-export-grille="@id"></tr>
 
