@@ -41,8 +41,9 @@
                 </tfoot>
             </table>
             <p>
-                PV remis par @LibelleUnite : <b>@totaux.PvRemisUv.ToString("N2")</b> ·
-                PV remis mille plus : <b>@totaux.PvRemisMillePlus.ToString("N2")</b> ·
+                @* Retour de Dennis du 24/11 : libellés « PRA au mille » et « mille plus » (et non PV remis) *@
+                PRA @Au(LibelleUnite) : <b>@totaux.PvRemisUv.ToString("N2")</b> ·
+                mille plus : <b>@totaux.PvRemisMillePlus.ToString("N2")</b> ·
                 <span title="Valeur totale / (coût total + majorations du pied)">coefficient moyen : <b>@totaux.CoefMoyen.ToString("0.0000")</b></span>
             </p>
             @if (erreur is not null)
@@ -64,6 +65,16 @@
     // Contrôle et report : null si validé (la fenêtre se ferme), sinon le message
     [Parameter, EditorRequired] public Func<List<LigneMarge>, string?> OnValider { get; set; } = default!;
     [Parameter] public string LibelleUnite { get; set; } = "";
+
+    // « le mille » → « au mille », « la feuille » → « à la feuille », « l'unité » → « à l'unité »
+    private static string Au(string unite) => unite.Trim() switch
+    {
+        var u when u.StartsWith("le ", StringComparison.OrdinalIgnoreCase) => "au " + u[3..],
+        var u when u.StartsWith("les ", StringComparison.OrdinalIgnoreCase) => "aux " + u[4..],
+        var u when u.StartsWith("la ", StringComparison.OrdinalIgnoreCase) || u.StartsWith("l'", StringComparison.OrdinalIgnoreCase) || u.StartsWith("l’", StringComparison.OrdinalIgnoreCase) => "à " + u,
+        "" => "par unité",
+        var u => "par " + u,
+    };
     [Parameter] public EventCallback OnFermer { get; set; }
 
     private ElementReference fenetre;

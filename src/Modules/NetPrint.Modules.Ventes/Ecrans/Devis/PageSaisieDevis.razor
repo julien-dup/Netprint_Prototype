@@ -824,8 +824,8 @@
                             </tr>
                         </tbody>
                     </table>
-                    <p class="aide" title="PV remis / prix de revient">
-                        Coefficient PV remis / prix de revient : <b>@(s.CoefficientVente == 0 ? "—" : s.CoefficientVente.ToString("0.000"))</b>
+                    <p class="aide" title="@(s.CoefficientSurPraTotal ? "PV remis / PRA total (F5COEF de DEV100)" : "PV remis / prix de revient")">
+                        @(s.CoefficientSurPraTotal ? "Coefficient de vente" : "Coefficient PV remis / prix de revient") : <b>@(s.CoefficientVente == 0 ? "—" : s.CoefficientVente.ToString("0.000"))</b>
                     </p>
                 </fieldset>
                 <fieldset class="large">
@@ -854,7 +854,7 @@
                     }
                 </ul>
             }
-            <p class="aide">Le PV remis ne change pas le calcul ; l'unité de vente change le PV mini et le PV conseillé par unité. Date vide : date du jour à l'enregistrement si un PV remis est saisi ; sans PV remis, la date est effacée. Mille plus : calculé et affiché seulement. Les marges par poste reportent le PV remis.</p>
+            <p class="aide">En méthode A, le PV remis ne change pas le calcul (en méthode B, il sert au pied) ; l'unité de vente change le PV mini et le PV conseillé par unité. Date vide : date du jour à l'enregistrement si un PV remis est saisi ; sans PV remis, la date est effacée. Mille plus : calculé et affiché seulement. Les marges par poste reportent le PV remis.</p>
         }
         else if (onglet == "livraison")
         {

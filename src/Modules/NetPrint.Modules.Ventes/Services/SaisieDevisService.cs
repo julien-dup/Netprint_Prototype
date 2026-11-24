@@ -904,7 +904,11 @@ internal sealed class SessionSaisieDevis
             new NetPrint.Noyau.Unites.UniteDeVente((u.Id ?? "").ToUpperInvariant(), u.Designation ?? "", (long)u.DiviseurQuantite)));
     public decimal DiviseurUniteVente => Devis.uniteVente?.DiviseurQuantite ?? 0;
     public decimal PvRemisTotal => RecapDevis.PvRemisTotal(Devis.PVRemisEnUV, Devis.Quantite, DiviseurUniteVente);
-    public decimal CoefficientVente => RecapDevis.Coefficient(PvRemisTotal, Resultat.Pied?.PrixRevient ?? 0);
+    // Coefficient de vente F5COEF de DEV100 (méthode B, DEV10015) : PV remis total / PRA total V(45) (retour de Dennis du 24/11 :
+    // 1,315 dans l'ancien NetPrint) ; sans PRA total (méthode A) : coefficient indicatif PV remis / prix de revient
+    public bool CoefficientSurPraTotal => Resultat.Pied?.Detail is { PraTotal: > 0 };
+    public decimal CoefficientVente => RecapDevis.Coefficient(PvRemisTotal,
+        CoefficientSurPraTotal ? Resultat.Pied!.Detail!.PraTotal : Resultat.Pied?.PrixRevient ?? 0);
     public IReadOnlyList<string> ErreursRecap => RecapDevis.Controler(EtatRecap.De(Devis), referentiel.UnitesVente);
 
     // Montants du pied écrits dans D5000F en NUMERIC(9,2) (DEPRA, DEPR, DEPVM, DEPVC, DEMFG…) : 9 999 999,99 au plus ;
