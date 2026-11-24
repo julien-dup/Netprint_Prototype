@@ -569,11 +569,19 @@ Points du moteur à vérifier avant le lot 2 :
 - Couverture partielle (Q7, à valider par David) : la partie couverte est créée, la ligne reste **NC « Couvert
   partiellement »**, à fabriquer, avec la quantité répondue = quantité créée (le WinDev passait en VA avec la quantité
   demandée, A7).
-- Répartition par bloc (OF / commande à la demande), dans l'ordre des OF : disponible = min(cumul total, cumul à la date) ;
-  deux blocs du même OF se partagent le stock du lot. La couverture « globale » du WinDev (InitStockEcheance : stock hors
-  surplus, achats fournisseur) n'est pas reprise à part : une ligne sans disponible passe NC « Non couvert ».
-- Lignes qui ont déjà des appels rattachés, articles AOPT8 = 'O' : laissés au traitement à la main (le WinDev sautait
-  les seconds, ignorait les premiers).
+- Répartition dans l'ordre des OF, au disponible **du lot** (toutes les commandes servies par l'OF) : stock du lot
+  (dépôts surplus seulement pour la famille 01, comme le WinDev), lignes ouvertes, reste à fabriquer ; disponible = **plus bas
+  cumul à partir de la date de livraison** (le WinDev prenait min(cumul total, cumul à la date) et ne voyait pas un creux
+  avant la prochaine fabrication). Parts arrondies au multiple inférieur de l'emballage quand la demande en est un. Une ligne
+  de commande servie par deux OF compte dans les deux lots (prudent). La couverture « globale » du WinDev
+  (InitStockEcheance, achats fournisseur) n'est pas reprise à part ; la distinction « À fabriquer » / « Couvert
+  partiellement » (InitStockOF) non plus : à valider avec David.
+- Sans disponible : NC « Non couvert », à fabriquer ; la ligne n'est pas réécrite si elle l'est déjà.
+- Pas de doublon : lignes qui ont déjà des appels rattachés (à n'importe quelle version du message) ou des lignes de
+  commande au n° d'appel non rattachées, articles AOPT8 = 'O' : laissés au traitement à la main. Appels rattachés entre la
+  préparation et l'écriture (autre poste) : ligne ignorée.
+- Date passée sans calendrier D200F : à traiter à la main (pas de repli sur demain).
+- Erreur technique sur une ligne : signalée dans le rapport, l'analyse continue.
 - « Prix incorrect » (EDERRPX) : non calculé ici (changement de prix, lot 7).
 
 ## 7. Réponses de David (24/11/2026)

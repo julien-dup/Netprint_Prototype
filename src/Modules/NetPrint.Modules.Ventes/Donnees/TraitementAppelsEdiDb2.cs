@@ -162,6 +162,18 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    // Analyse sans aucun disponible : NC, anomalie, à fabriquer ; quantité et date répondues inchangées ; rien n'est réécrit
+    // (ni la date de statut) si la ligne est déjà dans cet état
+    public async Task MarquerNonCouvertAsync(int societe, long id, string anomalie, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"""
+            UPDATE {Bib}.EDI100 SET EDSTAT = 'NC', EDANOMALIE = ?, EDAFAB = 'O', EDDATCS = CURRENT TIMESTAMP
+            WHERE RSOC = ? AND ID = ? AND NOT (EDSTAT = 'NC' AND EDANOMALIE = ? AND EDAFAB = 'O')
+            """, Tronquer(anomalie, 200), societe, id, Tronquer(anomalie, 200));
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     // Prochain jour travaillé (D200F.CATYPJ = 'T') après une date ; null si le calendrier ne va pas jusque-là
     public async Task<DateOnly?> ProchainJourTravailleAsync(int societe, DateOnly apres, CancellationToken ct)
     {

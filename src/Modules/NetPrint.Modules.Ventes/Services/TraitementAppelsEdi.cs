@@ -109,23 +109,24 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
 {
     public async Task<TraitementAppelEdi?> PreparerAsync(long id, CancellationToken ct = default)
     {
-        var (prep, _) = await PreparerAvecAdresseAsync(id, ct);
+        var (prep, _, _) = await PreparerAvecAdresseAsync(id, ct);
         return prep;
     }
 
-    private async Task<(TraitementAppelEdi? Prep, int Adresse)> PreparerAvecAdresseAsync(long id, CancellationToken ct)
+    // NonRattachees : lignes du client au n° d'appel « commande-poste » rattachées à aucune ligne EDI (appels saisis ailleurs)
+    private async Task<(TraitementAppelEdi? Prep, int Adresse, int NonRattachees)> PreparerAvecAdresseAsync(long id, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
         var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche) return (null, 0);
+        if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche) return (null, 0, 0);
         var l = fiche.Ligne;
         var mode = l.TypeMessage == "3" ? ModeTraitementEdi.Suppression : ModeTraitementEdi.Reponse;
-        if (Refus(l) is { } refus) return (new(l, mode, refus, [], []), 0);
+        if (Refus(l) is { } refus) return (new(l, mode, refus, [], []), 0, fiche.NonRattachees.Count);
 
         var (depots, surplus) = await donnees.DepotsAsync(u.Societe, ct);
         var (blocs, mouvements) = await donnees.LireBlocsAsync(u.Societe, l.CompteGeneral, l.CompteClient, l.Article, l.Indice, depots, surplus, ct);
         var liens = await donnees.LiensAsync(u.Societe, id, ct);
-        return (Composer(l, mode, blocs, mouvements, liens), fiche.NumeroAdresse);
+        return (Composer(l, mode, blocs, mouvements, liens), fiche.NumeroAdresse, fiche.NonRattachees.Count);
     }
 
     internal static string? Refus(LigneEdi l) => l switch
@@ -299,7 +300,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     public async Task<ResultatTraitementEdi> EnregistrerAsync(long id, SaisieTraitementEdi saisie, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var (t, adresse) = await PreparerAvecAdresseAsync(id, ct);
+        var (t, adresse, _) = await PreparerAvecAdresseAsync(id, ct);
         if (t is null) throw new RegleMetierException("Cette ligne EDI n'existe plus.");
         if (t.Refus is { } refus) throw new RegleMetierException(refus);
 
@@ -347,6 +348,10 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
 
+        // Analyse : la ligne ne doit pas avoir reçu d'appels depuis sa préparation (saisie à la main ou autre analyse en même temps)
+        if (statutSelon is not null && (await donnees.LiensAsync(u.Societe, id, ct)).Count > 0)
+            throw new RegleMetierException("Des appels ont été rattachés entre-temps (autre poste) : ligne ignorée.");
+
         // 2e passage : écriture, appel par appel avec son lien EDI105 ; les suppressions d'abord (elles rendent du reste à appeler).
         // Un échec au milieu (appel modifié entre-temps par un autre poste) laisse les appels déjà écrits avec leur lien : la ligne
         // EDI est mise à jour sur ce qui a été écrit et l'utilisateur est prévenu.
@@ -391,85 +396,116 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         if (assistante.Trim() == "") throw new RegleMetierException("Le code assistante doit être renseigné.");
         await ExigerDroitAsync(u, ct);
         var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
-        DateOnly? prochain = null;
         var resultats = new List<ResultatAnalyseEdi>();
         foreach (var id in ids)
         {
-            var (t, adresse) = await PreparerAvecAdresseAsync(id, ct);
-            if (t is null) continue;
-            var l = t.Ligne;
-            ResultatAnalyseEdi R(bool ok, string message) => new(id, l.Commande, l.Poste, PageArticle(l), ok, message);
-            if (!AvertissementsEdi.Analysable(l, assistante)) continue;
-            if (t.Refus is { } refus) { resultats.Add(R(false, refus)); continue; }
-            if (await donnees.TraitementManuelAsync(u.Societe, l.Article, l.Indice, ct))
+            ResultatAnalyseEdi? resultat;
+            try { resultat = await AnalyserLigneAsync(u, assistante, id, aujourdhui, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                resultats.Add(R(false, "Article à traiter à la main (option 8 de l'article)."));
-                continue;
+                // Erreur technique : la ligne est signalée et l'analyse continue avec les suivantes
+                resultat = new(id, "", "", "", false, $"Erreur technique, ligne à vérifier : {ex.Message}");
             }
-            if (t.Blocs.Any(b => b.Reponses.Count > 0) || t.AutresAppels.Count > 0)
-            {
-                resultats.Add(R(false, "Des appels sont déjà rattachés : à traiter à la main."));
-                continue;
-            }
-            if (l.DateLivraison is not { } date) { resultats.Add(R(false, "Date de livraison absente.")); continue; }
-            if (date < aujourdhui)
-                date = prochain ??= await donnees.ProchainJourTravailleAsync(u.Societe, aujourdhui, ct) ?? aujourdhui.AddDays(1);
-
-            var repartition = Repartir(t, date, l.Quantite);
-            if (repartition.Count == 0)
-            {
-                var anomalie = t.Blocs.Count == 0 ? "Non couvert ou ligne à la demande non créée" : "Non couvert";
-                await donnees.MettreAJourAsync(u.Societe, id, "NC", 0, null, l.Reponse, l.AvecEcart, ct, anomalie, true);
-                resultats.Add(R(false, anomalie + "."));
-                continue;
-            }
-            var saisie = new SaisieTraitementEdi
-            {
-                Empreinte = t.Empreinte, Reponse = l.Reponse,
-                Blocs = [.. repartition.Select(x => new SaisieBlocEdi { Cle = x.Bloc.Cle, Reponses = [new() { Quantite = x.Quantite, Date = date }] })],
-            };
-            try
-            {
-                var demande = l.Quantite;
-                var r = await AppliquerAsync(u, id, t, adresse, saisie, total => total >= demande ? ("VA", "", false)
-                    : total == 0 ? ("NC", "Non couvert", true) : ("NC", "Couvert partiellement", true), ct);
-                var cree = repartition.Sum(x => (long)x.Quantite);
-                resultats.Add(R(true, $"{r.Crees} appel{(r.Crees > 1 ? "s" : "")} créé{(r.Crees > 1 ? "s" : "")} pour le {date:dd/MM/yyyy}"
-                    + (cree < demande ? $" : couvert partiellement ({cree:N0} sur {demande:N0})." : ".")));
-            }
-            catch (SaisieInvalideException ex)
-            {
-                resultats.Add(R(false, "À traiter à la main : " + string.Join(" ", ex.Erreurs.Select(e => e.Message.Replace("\n", " ")))));
-            }
-            catch (RegleMetierException ex)
-            {
-                resultats.Add(R(false, ex.Message.Replace("\n", " ")));
-            }
+            resultats.Add(resultat);
         }
         return resultats;
     }
 
+    private async Task<ResultatAnalyseEdi> AnalyserLigneAsync(UtilisateurConnecte u, string assistante, long id, DateOnly aujourdhui,
+        CancellationToken ct)
+    {
+        var (t, adresse, nonRattachees) = await PreparerAvecAdresseAsync(id, ct);
+        if (t is null) return new(id, "", "", "", false, "Ligne EDI introuvable ou inaccessible : ignorée.");
+        var l = t.Ligne;
+        ResultatAnalyseEdi R(bool ok, string message) => new(id, l.Commande, l.Poste, PageArticle(l), ok, message);
+        if (!AvertissementsEdi.Analysable(l, assistante)) return R(false, "Déjà traitée ou modifiée par un autre poste : ignorée.");
+        if (t.Refus is { } refus) return R(false, refus);
+        if (await donnees.TraitementManuelAsync(u.Societe, l.Article, l.Indice, ct)) return R(false, "Article à traiter à la main (option 8 de l'article).");
+        // Pas de doublon : appels déjà rattachés à une version du message, ou saisis ailleurs avec le n° d'appel
+        if (t.Blocs.Any(b => b.Reponses.Count > 0) || t.AutresAppels.Count > 0 || l.LignesLiees > 0)
+            return R(false, "Des appels sont déjà rattachés : à traiter à la main.");
+        if (nonRattachees > 0)
+            return R(false, $"{nonRattachees} ligne(s) de commande portent déjà le n° d'appel {l.NumeroAppel} : à rattacher à la main.");
+        if (l.DateLivraison is not { } date) return R(false, "Date de livraison absente.");
+        if (date < aujourdhui)
+        {
+            if (await donnees.ProchainJourTravailleAsync(u.Societe, aujourdhui, ct) is not { } prochain)
+                return R(false, "Date de livraison passée et calendrier (D200F) absent : à traiter à la main.");
+            date = prochain;
+        }
+
+        var repartition = Repartir(t, date, l.Quantite);
+        if (repartition.Count == 0)
+        {
+            var anomalie = t.Blocs.Count == 0 ? "Non couvert ou ligne à la demande non créée" : "Non couvert";
+            await donnees.MarquerNonCouvertAsync(u.Societe, id, anomalie, ct);
+            return R(false, anomalie + ".");
+        }
+        var saisie = new SaisieTraitementEdi
+        {
+            Empreinte = t.Empreinte, Reponse = l.Reponse,
+            Blocs = [.. repartition.Select(x => new SaisieBlocEdi { Cle = x.Bloc.Cle, Reponses = [new() { Quantite = x.Quantite, Date = date }] })],
+        };
+        try
+        {
+            var demande = l.Quantite;
+            var r = await AppliquerAsync(u, id, t, adresse, saisie, total => total >= demande ? ("VA", "", false)
+                : total == 0 ? ("NC", "Non couvert", true) : ("NC", "Couvert partiellement", true), ct);
+            var cree = repartition.Sum(x => (long)x.Quantite);
+            return R(true, $"{r.Crees} appel{(r.Crees > 1 ? "s" : "")} créé{(r.Crees > 1 ? "s" : "")} pour le {date:dd/MM/yyyy}"
+                + (cree < demande ? $" : couvert partiellement ({cree:N0} sur {demande:N0})." : "."));
+        }
+        catch (SaisieInvalideException ex)
+        {
+            return R(false, "À traiter à la main : " + string.Join(" ", ex.Erreurs.Select(e => e.Message.Replace("\n", " "))));
+        }
+        catch (RegleMetierException ex)
+        {
+            return R(false, ex.Message.Replace("\n", " "));
+        }
+    }
+
     private static string PageArticle(LigneEdi l) => l.Indice != "" ? $"{l.Article} {l.Indice}" : l.Article;
 
-    // Répartition de la quantité demandée sur les blocs, dans leur ordre (OF puis commande), comme l'Analyse du WinDev :
-    // disponible d'un bloc = min(stock + tout son en-cours − toutes ses commandes, même cumul à la date de livraison), diminué
-    // de ce que les blocs précédents du même OF ont déjà pris (même lot)
+    // Répartition de la quantité demandée sur les blocs, dans leur ordre (OF puis commande), comme l'Analyse du WinDev, mais
+    // au disponible du LOT de l'OF (tous ses blocs) : stock du lot (dépôts surplus seulement pour la famille 01, comme le
+    // WinDev), puis lignes ouvertes de toutes les commandes servies et reste à fabriquer, et disponible = plus bas cumul à partir
+    // de la date de livraison (un creux avant la prochaine fabrication compte). Parts arrondies au multiple inférieur de
+    // l'emballage quand la demande en est un. Une même ligne de commande servie par deux OF compte dans les deux lots (prudent).
     internal static List<(BlocAppelEdi Bloc, int Quantite)> Repartir(TraitementAppelEdi t, DateOnly date, long quantite)
     {
-        var pris = new Dictionary<(int, string), long>();
+        var emballage = t.Ligne.EmballagePar;
+        var arrondir = emballage > 0 && quantite % emballage == 0;
+        var surplusCompte = t.Ligne.Famille == "01";
+        var disponibles = new Dictionary<(int, string), long>();
+        foreach (var lot in t.Blocs.GroupBy(b => (b.Of, b.CleOf)))
+        {
+            var premier = lot.First();
+            var stock = premier.Stock - (surplusCompte ? 0 : premier.Surplus);
+            // Reste à fabriquer de l'OF (le même dans chaque bloc) une fois, lignes de chaque commande
+            var mouvements = premier.Mouvements.Where(m => m.Ligne == 0 && m.Quantite > 0)
+                .Concat(lot.SelectMany(b => b.Mouvements.Where(m => !(m.Ligne == 0 && m.Quantite > 0))))
+                .Select(m => (Date: m.Date ?? (m.Quantite > 0 ? DateOnly.MaxValue : DateOnly.MinValue), m.Quantite)).ToList();
+            var cumul = stock + mouvements.Where(m => m.Date <= date).Sum(m => m.Quantite);
+            var plusBas = cumul;
+            foreach (var jour in mouvements.Where(m => m.Date > date).GroupBy(m => m.Date).OrderBy(g => g.Key))
+            {
+                cumul += jour.Sum(m => m.Quantite);
+                plusBas = Math.Min(plusBas, cumul);
+            }
+            disponibles[lot.Key] = Math.Max(0, plusBas);
+        }
+
         var resultat = new List<(BlocAppelEdi, int)>();
         var reste = quantite;
         foreach (var b in t.Blocs)
         {
             if (reste <= 0) break;
-            var mouvements = b.Mouvements.Select(m => (Date: m.Date ?? (m.Quantite > 0 ? DateOnly.MaxValue : DateOnly.MinValue), m.Quantite)).ToList();
-            var total = b.Stock + mouvements.Sum(m => m.Quantite);
-            var aDate = b.Stock + mouvements.Where(m => m.Date <= date).Sum(m => m.Quantite);
-            var deja = pris.GetValueOrDefault((b.Of, b.CleOf));
-            var q = Math.Min(Math.Max(0, Math.Min(total, aDate) - deja), reste);
+            var q = Math.Min(disponibles[(b.Of, b.CleOf)], reste);
+            if (arrondir) q -= q % emballage;
             if (q <= 0) continue;
             resultat.Add((b, (int)q));
-            pris[(b.Of, b.CleOf)] = deja + q;
+            disponibles[(b.Of, b.CleOf)] -= q;
             reste -= q;
         }
         return resultat;

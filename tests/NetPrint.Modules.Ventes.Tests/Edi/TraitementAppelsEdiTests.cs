@@ -176,6 +176,45 @@ public class TraitementAppelsEdiTests
     }
 
     [Fact]
+    public void Deux_commandes_du_meme_OF_les_lignes_existantes_de_l_autre_comptent()
+    {
+        // Lot de 30 ; la commande 101 a déjà une ligne ouverte de 20 : il reste 10 pour tout le lot
+        var t = Traitement(blocs:
+        [
+            BlocOf(1, 101, 30, new MouvementBlocEdi(J, "Commande client", 5, -20, 10, false)),
+            BlocOf(1, 102, 30),
+        ]);
+
+        Assert.Equal(10, Repartir(t, J, 50).Sum(x => x.Quantite));
+    }
+
+    [Fact]
+    public void Creux_avant_la_prochaine_fabrication_limite_le_disponible()
+    {
+        // Stock 50, commande de 50 le 03/12, fabrication de 100 le 06/12 : rien de libre le 01/12
+        var t = Traitement(blocs: [BlocOf(1, 101, 50,
+            new MouvementBlocEdi(J.AddDays(2), "Commande client", 5, -50, 0, false),
+            new MouvementBlocEdi(J.AddDays(5), "Fabrication en cours", 0, 100, 100, false))]);
+
+        Assert.Empty(Repartir(t, J, 30));
+        Assert.Equal(30, Repartir(t, J.AddDays(5), 30).Single().Quantite);
+    }
+
+    [Fact]
+    public void Surplus_compte_seulement_pour_la_famille_01_et_parts_a_l_emballage()
+    {
+        var bloc = BlocOf(1, 101, 100) with { Surplus = 40 };
+        var hors01 = new TraitementAppelEdi(TableauBordEdiTests.Ligne() with { Famille = "02", EmballagePar = 1 }, ModeTraitementEdi.Reponse, null, [bloc], []);
+        var f01 = hors01 with { Ligne = hors01.Ligne with { Famille = "01" } };
+        Assert.Equal(60, Repartir(hors01, J, 500).Single().Quantite);
+        Assert.Equal(100, Repartir(f01, J, 500).Single().Quantite);
+
+        // Emballage par 25, demande de 500 (multiple) : 60 disponibles → 50
+        var emb = hors01 with { Ligne = hors01.Ligne with { EmballagePar = 25 } };
+        Assert.Equal(50, Repartir(emb, J, 500).Single().Quantite);
+    }
+
+    [Fact]
     public void Lignes_prises_par_l_analyse()
     {
         var l = TableauBordEdiTests.Ligne();   // appel, en attente, nouvelle commande, assistante CD
