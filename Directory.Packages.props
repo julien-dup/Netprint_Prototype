@@ -24,7 +24,11 @@
   <ItemGroup Label="Import Excel (commandes)">
     <!-- Lecture des .xlsx et des anciens .xls (licence MIT) -->
     <PackageVersion Include="ExcelDataReader" Version="3.7.0" />
-    <!-- Tests seulement : écriture des classeurs d'essai (licence MIT) -->
+  </ItemGroup>
+
+  <ItemGroup Label="Export Excel (Socle.Documents)">
+    <!-- Dépendance ClosedXML (licence MIT) : fabrication des .xlsx de l'export des grilles (clic droit → « Exporter vers Excel »,
+         décision du 24/11/2026) ; sert aussi aux tests pour écrire les classeurs d'essai de l'import des commandes. -->
     <PackageVersion Include="ClosedXML" Version="0.105.0" />
   </ItemGroup>
 
