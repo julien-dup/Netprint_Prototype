@@ -52,7 +52,7 @@
             var octets = await Task.Run(() => ExportExcel.Fabriquer(tableau));
             await JS.TelechargerAsync(ExportExcel.NomFichier(tableau.Titre, DateOnly.FromDateTime(DateTime.Now)), ExportExcel.TypeMime, octets);
         }
-        catch (Exception ex) when (ex is JsonException or JSException or IOException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is not JSDisconnectedException and not OperationCanceledException)   // lecture, JSON, ClosedXML, téléchargement
         {
             Notifications.Erreur($"L'export Excel a échoué : {ex.Message}");
         }
