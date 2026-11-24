@@ -1,0 +1,62 @@
+@* =====================================================================
+   Lignes d'une liste longue (règle du 24/11/2026 : toute grille est exportable vers Excel). S'utilise À LA PLACE de
+   <Virtualize> dans le <tbody> d'une table.grille :
+       <LignesGrille Items="affichage.Pour(res.Lignes)" Context="c"> <tr>…</tr> </LignesGrille>
+   En temps normal : <Virtualize> (seules les lignes visibles sont rendues, garde-fou de 10 000 lignes).
+   Pour un export (clic droit → « Exporter vers Excel ») : toutes les lignes sont rendues le temps que export.js les lise,
+   puis la liste revient à la virtualisation. La ligne cachée data-export-grille, posée APRÈS les lignes pour ne pas décaler
+   les couleurs alternées, dit à export.js quelle liste préparer.
+   ===================================================================== *@
+@typeparam TLigne
+@implements ILignesExportables
+@implements IDisposable
+@inject ExportGrilles Export
+
+@if (toutAfficher)
+{
+    foreach (var ligne in Items)
+    {
+        @ChildContent(ligne)
+    }
+}
+else
+{
+    <Virtualize Items="Items" ItemContent="ChildContent" ItemSize="ItemSize" OverscanCount="OverscanCount" SpacerElement="tr" />
+}
+<tr hidden data-export-grille="@id"></tr>
+
+@code {
+    [Parameter, EditorRequired] public ICollection<TLigne> Items { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<TLigne> ChildContent { get; set; } = default!;
+    [Parameter] public float ItemSize { get; set; } = 36;
+    [Parameter] public int OverscanCount { get; set; } = 20;
+
+    private readonly string id = Guid.NewGuid().ToString("N")[..12];
+    private bool toutAfficher;
+    private TaskCompletionSource? rendu;
+
+    protected override void OnInitialized() => Export.Inscrire(id, this);
+
+    public Task ToutAfficherAsync() => BasculerAsync(true);
+
+    public Task RevenirAsync() => BasculerAsync(false);
+
+    // Change d'affichage et rend la main une fois le rendu appliqué dans la page (OnAfterRender)
+    private async Task BasculerAsync(bool tout)
+    {
+        if (toutAfficher == tout) return;
+        toutAfficher = tout;
+        rendu = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attente = rendu.Task;
+        await InvokeAsync(StateHasChanged);
+        await attente;
+    }
+
+    protected override void OnAfterRender(bool premierAffichage) => rendu?.TrySetResult();
+
+    public void Dispose()
+    {
+        Export.Desinscrire(id);
+        rendu?.TrySetResult();
+    }
+}

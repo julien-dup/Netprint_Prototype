@@ -24,6 +24,7 @@ public abstract class ContexteEcran : BunitContext
         Services.AddScoped<Dialogues>();
         Services.AddScoped<Notifications>();
         Services.AddScoped<FenetresChoix>();
+        Services.AddScoped<ExportGrilles>();   // listes longues (LignesGrille) exportables vers Excel
     }
 
     // Événements de l'utilisateur. Un événement qui arrive pendant que l'écran finit un traitement asynchrone (suite d'une
