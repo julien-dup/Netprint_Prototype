@@ -146,19 +146,41 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         await Executer(cnx, tx, $"DELETE FROM {Bib}.EDI105 WHERE RSOC = ? AND LEDOSS = ? AND LEDCLE = ? AND LELIGC = ?", ct,
             societe, commande.Numero, commande.Cle, ligne);
 
-    // Statut et réponse de la ligne EDI après traitement (FEN_TraitementNonCouvert :1699-1775)
+    // Statut et réponse de la ligne EDI après traitement (FEN_TraitementNonCouvert :1699-1775, Analyse :1943-1954) ;
+    // aFabriquer : EDAFAB (null : 'N' pour une ligne validée, inchangé sinon)
     public async Task MettreAJourAsync(int societe, long id, string statut, long quantiteRepondue, DateOnly? dateRepondue,
-        string reponse, bool avecEcart, CancellationToken ct)
+        string reponse, bool avecEcart, CancellationToken ct, string anomalie = "", bool? aFabriquer = null)
     {
         await using var cnx = await OuvrirAsync(ct);
-        var afab = statut is "VA" or "VM" ? ", EDAFAB = 'N'" : "";
+        var afab = aFabriquer is { } f ? $", EDAFAB = '{(f ? "O" : "N")}'" : statut is "VA" or "VM" ? ", EDAFAB = 'N'" : "";
         await using var cmd = Commande(cnx, $"""
-            UPDATE {Bib}.EDI100 SET EDSTAT = ?, EDQTER = ?, EDDTLIVR = ?, EDDATCS = CURRENT TIMESTAMP, EDANOMALIE = '',
+            UPDATE {Bib}.EDI100 SET EDSTAT = ?, EDQTER = ?, EDDTLIVR = ?, EDDATCS = CURRENT TIMESTAMP, EDANOMALIE = ?,
                    EDREPONSE = ?, EDECART = ?{afab}
             WHERE RSOC = ? AND ID = ?
-            """, statut, quantiteRepondue, dateRepondue is { } d ? BaseDb2.AAAAMMJJ(d) : 0, Tronquer(reponse, 200),
+            """, statut, quantiteRepondue, dateRepondue is { } d ? BaseDb2.AAAAMMJJ(d) : 0, Tronquer(anomalie, 200), Tronquer(reponse, 200),
             avecEcart ? "O" : "N", societe, id);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    // Prochain jour travaillé (D200F.CATYPJ = 'T') après une date ; null si le calendrier ne va pas jusque-là
+    public async Task<DateOnly?> ProchainJourTravailleAsync(int societe, DateOnly apres, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"""
+            SELECT RAN, RMOIS, RJOUR FROM {Bib}.D200F
+            WHERE RSOC = ? AND CATYPJ = 'T' AND RAN * 10000 + RMOIS * 100 + RJOUR > ? AND RAN >= ?
+            ORDER BY RAN, RMOIS, RJOUR FETCH FIRST 1 ROW ONLY
+            """, societe, BaseDb2.AAAAMMJJ(apres), apres.Year);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        return await rd.ReadAsync(ct) ? BaseDb2.Date(rd.Entier(0), rd.Entier(1), rd.Entier(2)) : null;
+    }
+
+    // Articles à traiter à la main (SPF010.AOPT8 = 'O') : l'Analyse ne les touche pas
+    public async Task<bool> TraitementManuelAsync(int societe, string article, string indice, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"SELECT AOPT8 FROM {Bib}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?", societe, article, indice);
+        return Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() == "O";
     }
 
     internal static string Tronquer(string texte, int longueur) => texte.Length <= longueur ? texte : texte[..longueur];

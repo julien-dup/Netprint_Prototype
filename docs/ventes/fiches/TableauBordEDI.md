@@ -559,6 +559,23 @@ Points du moteur à vérifier avant le lot 2 :
   bloque plus une réponse qui ne l'aggrave pas).
 - Tables EDI100 et EDI105 journalisées (`db/db2/20261124-1900_journalisation_edi.sql`).
 
+### Écarts retenus au lot 3 (Analyse automatique, BTN_Analyse)
+- Date de livraison passée : **prochain jour travaillé** du calendrier D200F (le WinDev mettait demain, sans calendrier).
+- **Aucun forçage** : un avertissement du moteur ou de l'écran (jour de livraison du client, emballage, dépassement du reste à
+  appeler…) ou un refus laisse la ligne **à traiter à la main** ; rien n'est écrit pour elle, le rapport dit pourquoi.
+- Même chemin d'écriture que le lot 2 : toutes les réponses d'une ligne contrôlées avant la première écriture, un appel et
+  son lien EDI105 par transaction (A1, A2, A6 corrigés : plus d'« analyse interrompue » qui continue, plus de lien vers le
+  mauvais appel).
+- Couverture partielle (Q7, à valider par David) : la partie couverte est créée, la ligne reste **NC « Couvert
+  partiellement »**, à fabriquer, avec la quantité répondue = quantité créée (le WinDev passait en VA avec la quantité
+  demandée, A7).
+- Répartition par bloc (OF / commande à la demande), dans l'ordre des OF : disponible = min(cumul total, cumul à la date) ;
+  deux blocs du même OF se partagent le stock du lot. La couverture « globale » du WinDev (InitStockEcheance : stock hors
+  surplus, achats fournisseur) n'est pas reprise à part : une ligne sans disponible passe NC « Non couvert ».
+- Lignes qui ont déjà des appels rattachés, articles AOPT8 = 'O' : laissés au traitement à la main (le WinDev sautait
+  les seconds, ignorait les premiers).
+- « Prix incorrect » (EDERRPX) : non calculé ici (changement de prix, lot 7).
+
 ## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |

@@ -29,7 +29,13 @@ public interface ITraitementAppelsEdi
     // SaisieInvalideException : réponses incorrectes, ou avertissements à accepter (Forcable, codes dans Zone, à ajouter à
     // AvertissementsAcceptes) ; RegleMetierException : ligne qui ne se traite plus
     Task<ResultatTraitementEdi> EnregistrerAsync(long id, SaisieTraitementEdi saisie, CancellationToken ct = default);
+
+    // Analyse automatique (bouton Analyse du WinDev) des lignes EDI données, pour l'assistante : une ligne après l'autre, résultat
+    // ligne par ligne ; une ligne qui ne passe pas (avertissement, refus) n'écrit rien et reste à traiter à la main
+    Task<IReadOnlyList<ResultatAnalyseEdi>> AnalyserAsync(string assistante, IReadOnlyList<long> ids, CancellationToken ct = default);
 }
+
+public sealed record ResultatAnalyseEdi(long Id, string Commande, string Poste, string Article, bool Traitee, string Message);
 
 public enum ModeTraitementEdi { Reponse, Suppression }
 
@@ -88,6 +94,11 @@ public sealed record ResultatTraitementEdi(int Crees, int Modifies, int Supprime
 
 public static class AvertissementsEdi
 {
+    // Lignes que l'Analyse automatique prend : appels de nouvelle commande en attente ou non couverts, de l'assistante
+    public static bool Analysable(LigneEdi l, string assistante) =>
+        l.Statut is "AT" or "NC" && l.EstAppel && l.TypeMessage == "1" && l.Assistante != "" &&
+        string.Equals(l.Assistante, assistante.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public const string Emballage = "edi-emballage";
     public const string Suppression = "edi-suppression";
     public const int ReponsesParBloc = 5;   // règle métier (David, 24/11), rarement atteinte
@@ -294,9 +305,21 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
 
         if (saisie.Empreinte != t.Empreinte)
             throw new RegleMetierException("La situation a changé depuis l'affichage (OF, appels rattachés ou modifiés par un autre poste) : la réponse a été relue, vérifiez-la puis validez de nouveau.");
+        await ExigerDroitAsync(u, ct);
+        return await AppliquerAsync(u, id, t, adresse, saisie, null, ct);
+    }
+
+    private async Task ExigerDroitAsync(UtilisateurConnecte u, CancellationToken ct)
+    {
         if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
             throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+    }
 
+    // Réponses contrôlées puis écrites, statut EDI100 mis à jour ; statutSelon (Analyse) : statut, anomalie et « à fabriquer »
+    // d'après la quantité rattachée, au lieu de la règle de la saisie
+    private async Task<ResultatTraitementEdi> AppliquerAsync(UtilisateurConnecte u, long id, TraitementAppelEdi t, int adresse,
+        SaisieTraitementEdi saisie, Func<long, (string Statut, string Anomalie, bool? AFabriquer)>? statutSelon, CancellationToken ct)
+    {
         var (ops, erreurs, avertissements) = Planifier(t, saisie);
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
@@ -340,15 +363,116 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         var liens = await donnees.LiensAsync(u.Societe, id, ct);
         var total = liens.Sum(x => x.Quantite);
         var statut = t.Mode == ModeTraitementEdi.Suppression && echec is null ? "CM" : total == 0 ? "AT" : saisie.AvecEcart ? "VM" : "VA";
+        var (anomalie, aFabriquer) = ("", (bool?)null);
+        if (statutSelon is not null) (statut, anomalie, aFabriquer) = statutSelon(total);
         var reponse = saisie.Reponse.Trim();
         if (t.Mode == ModeTraitementEdi.Suppression && reponse == "") reponse = "Appel(s) NetPrint supprimé(s)";
         if (echec is null || faites > 0)
             await donnees.MettreAJourAsync(u.Societe, id, statut, total, liens.Where(x => x.Date is not null).Min(x => x.Date), reponse,
-                saisie.AvecEcart, ct);
+                saisie.AvecEcart, ct, anomalie, aFabriquer);
         if (echec is not null)
             throw new RegleMetierException($"Enregistrement interrompu après {faites} opération(s) sur {ops.Count} : {echec.Message}\nLa réponse a été relue : vérifiez-la.");
         return new(ops.Count(o => o.Type == TypeOperation.Creer), ops.Count(o => o.Type == TypeOperation.Modifier),
             ops.Count(o => o.Type == TypeOperation.Supprimer), statut);
+    }
+
+    // ------------------------------------------------------------------
+    // Analyse automatique (BTN_Analyse, fiche §3.1). Écarts avec le WinDev (décisions de David du 24/11) :
+    //   - date de livraison passée : prochain jour travaillé (D200F), et non demain ;
+    //   - aucun forçage : un avertissement (jour de livraison du client, emballage, dépassement…) ou un refus laisse la ligne
+    //     à traiter à la main, rien n'est écrit pour elle ;
+    //   - une transaction par appel avec son lien EDI105, toutes les réponses de la ligne contrôlées avant la première ;
+    //   - couverture partielle : la partie couverte est créée et la ligne reste « Non couvert », anomalie « Couvert
+    //     partiellement », quantité répondue = quantité créée (le WinDev la validait avec la quantité demandée, Q7 à valider) ;
+    //   - lignes qui ont déjà des appels rattachés : laissées au traitement à la main.
+    public async Task<IReadOnlyList<ResultatAnalyseEdi>> AnalyserAsync(string assistante, IReadOnlyList<long> ids, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (assistante.Trim() == "") throw new RegleMetierException("Le code assistante doit être renseigné.");
+        await ExigerDroitAsync(u, ct);
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly? prochain = null;
+        var resultats = new List<ResultatAnalyseEdi>();
+        foreach (var id in ids)
+        {
+            var (t, adresse) = await PreparerAvecAdresseAsync(id, ct);
+            if (t is null) continue;
+            var l = t.Ligne;
+            ResultatAnalyseEdi R(bool ok, string message) => new(id, l.Commande, l.Poste, PageArticle(l), ok, message);
+            if (!AvertissementsEdi.Analysable(l, assistante)) continue;
+            if (t.Refus is { } refus) { resultats.Add(R(false, refus)); continue; }
+            if (await donnees.TraitementManuelAsync(u.Societe, l.Article, l.Indice, ct))
+            {
+                resultats.Add(R(false, "Article à traiter à la main (option 8 de l'article)."));
+                continue;
+            }
+            if (t.Blocs.Any(b => b.Reponses.Count > 0) || t.AutresAppels.Count > 0)
+            {
+                resultats.Add(R(false, "Des appels sont déjà rattachés : à traiter à la main."));
+                continue;
+            }
+            if (l.DateLivraison is not { } date) { resultats.Add(R(false, "Date de livraison absente.")); continue; }
+            if (date < aujourdhui)
+                date = prochain ??= await donnees.ProchainJourTravailleAsync(u.Societe, aujourdhui, ct) ?? aujourdhui.AddDays(1);
+
+            var repartition = Repartir(t, date, l.Quantite);
+            if (repartition.Count == 0)
+            {
+                var anomalie = t.Blocs.Count == 0 ? "Non couvert ou ligne à la demande non créée" : "Non couvert";
+                await donnees.MettreAJourAsync(u.Societe, id, "NC", 0, null, l.Reponse, l.AvecEcart, ct, anomalie, true);
+                resultats.Add(R(false, anomalie + "."));
+                continue;
+            }
+            var saisie = new SaisieTraitementEdi
+            {
+                Empreinte = t.Empreinte, Reponse = l.Reponse,
+                Blocs = [.. repartition.Select(x => new SaisieBlocEdi { Cle = x.Bloc.Cle, Reponses = [new() { Quantite = x.Quantite, Date = date }] })],
+            };
+            try
+            {
+                var demande = l.Quantite;
+                var r = await AppliquerAsync(u, id, t, adresse, saisie, total => total >= demande ? ("VA", "", false)
+                    : total == 0 ? ("NC", "Non couvert", true) : ("NC", "Couvert partiellement", true), ct);
+                var cree = repartition.Sum(x => (long)x.Quantite);
+                resultats.Add(R(true, $"{r.Crees} appel{(r.Crees > 1 ? "s" : "")} créé{(r.Crees > 1 ? "s" : "")} pour le {date:dd/MM/yyyy}"
+                    + (cree < demande ? $" : couvert partiellement ({cree:N0} sur {demande:N0})." : ".")));
+            }
+            catch (SaisieInvalideException ex)
+            {
+                resultats.Add(R(false, "À traiter à la main : " + string.Join(" ", ex.Erreurs.Select(e => e.Message.Replace("\n", " ")))));
+            }
+            catch (RegleMetierException ex)
+            {
+                resultats.Add(R(false, ex.Message.Replace("\n", " ")));
+            }
+        }
+        return resultats;
+    }
+
+    private static string PageArticle(LigneEdi l) => l.Indice != "" ? $"{l.Article} {l.Indice}" : l.Article;
+
+    // Répartition de la quantité demandée sur les blocs, dans leur ordre (OF puis commande), comme l'Analyse du WinDev :
+    // disponible d'un bloc = min(stock + tout son en-cours − toutes ses commandes, même cumul à la date de livraison), diminué
+    // de ce que les blocs précédents du même OF ont déjà pris (même lot)
+    internal static List<(BlocAppelEdi Bloc, int Quantite)> Repartir(TraitementAppelEdi t, DateOnly date, long quantite)
+    {
+        var pris = new Dictionary<(int, string), long>();
+        var resultat = new List<(BlocAppelEdi, int)>();
+        var reste = quantite;
+        foreach (var b in t.Blocs)
+        {
+            if (reste <= 0) break;
+            var mouvements = b.Mouvements.Select(m => (Date: m.Date ?? (m.Quantite > 0 ? DateOnly.MaxValue : DateOnly.MinValue), m.Quantite)).ToList();
+            var total = b.Stock + mouvements.Sum(m => m.Quantite);
+            var aDate = b.Stock + mouvements.Where(m => m.Date <= date).Sum(m => m.Quantite);
+            var deja = pris.GetValueOrDefault((b.Of, b.CleOf));
+            var q = Math.Min(Math.Max(0, Math.Min(total, aDate) - deja), reste);
+            if (q <= 0) continue;
+            resultat.Add((b, (int)q));
+            pris[(b.Of, b.CleOf)] = deja + q;
+            reste -= q;
+        }
+        return resultat;
     }
 
     private async Task ExecuterAsync(int societe, long id, LigneEdi l, int adresse, OperationEdi op, HashSet<string> acceptes, bool simuler,

@@ -4,6 +4,7 @@
    Lignes de commandes reçues par EDI (EDI100) : appels sur contrat et commandes fermes, statut, réponse, anomalie, et
    avancement des lignes NetPrint rattachées (EDI105) ; une ligne entièrement livrée est retirée sauf demande (« Livrées »).
    Couleurs du WinDev : supprimée en rouge clair, livrée en orange, partiellement livrée en bleu clair.
+   Analyse automatique (lot 3) : appels des lignes affichées de l'assistante, rapport ligne par ligne.
    Double-clic : fiche de la ligne EDI (autres messages de la même commande / poste, lignes rattachées, BL).
    Critères par défaut mémorisés par utilisateur (ex-TableauBordEDI.ini du poste).
    Fiche de reprise : docs/ventes/fiches/TableauBordEDI.md.
@@ -11,6 +12,7 @@
 @using NetPrint.Modules.Ventes.Ecrans.Commandes
 @using NetPrint.Modules.Ventes.Services
 @inject ITableauBordEdi TableauBord
+@inject ITraitementAppelsEdi Traitement
 @inject EtatTableauBordEdi Etat
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
@@ -73,6 +75,16 @@
         <label class="case" title="Lignes dont les lignes NetPrint rattachées sont entièrement livrées"><input type="checkbox" @bind="C.Livrees" /> Livrées</label>
     </div>
 </form>
+
+@if (Etat.Resultat is { Lignes.Count: > 0 })
+{
+    <fieldset class="barre-outils" disabled="@analyseEnCours">
+        <button type="button" class="bouton-principal" disabled="@(Analysables.Count == 0)"
+                title="@(C.Assistante.Trim() == "" ? "Saisissez le code assistante" : "Créer automatiquement les appels des lignes affichées en attente ou non couvertes de l'assistante")"
+                @onclick="AnalyserAsync">⚙ Analyse automatique@(Analysables.Count > 0 ? $" ({Analysables.Count})" : "")</button>
+        @if (analyseEnCours) { <span class="chargement"> Analyse en cours…</span> }
+    </fieldset>
+}
 
 <div class="contenu">
     <section class="zone-liste">
@@ -250,6 +262,40 @@
     ];
 
     private CriteresEdi C => Etat.Criteres;
+    private bool analyseEnCours;
+
+    // Lignes affichées que l'Analyse prendra, par ordre de réception (comme le WinDev)
+    private List<LigneEdi> Analysables => [.. affichees.Where(l => AvertissementsEdi.Analysable(l, C.Assistante)).OrderBy(l => l.Reception)];
+
+    private async Task AnalyserAsync()
+    {
+        var lignes = Analysables;
+        if (lignes.Count == 0 || analyseEnCours) return;
+        if (!await Dialogues.ConfirmerAsync($"Créer automatiquement les appels de {lignes.Count} ligne{(lignes.Count > 1 ? "s" : "")} EDI de l'assistante {C.Assistante.Trim().ToUpperInvariant()} ?",
+                "Analyse automatique", "Analyser"))
+            return;
+        analyseEnCours = true;
+        try
+        {
+            var rapport = await Traitement.AnalyserAsync(C.Assistante, [.. lignes.Select(l => l.Id)]);
+            var traitees = rapport.Count(r => r.Traitee);
+            var texte = string.Join("\n", rapport.Select(r => $"{(r.Traitee ? "✓" : "•")} {r.Commande}-{r.Poste} {r.Article} : {r.Message}"));
+            await Dialogues.AlerterAsync(texte == "" ? "Aucune ligne à analyser." : texte, $"Analyse : {traitees} ligne{(traitees > 1 ? "s" : "")} traitée{(traitees > 1 ? "s" : "")} sur {rapport.Count}");
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Analyse impossible : {ex.Message}");
+        }
+        finally
+        {
+            analyseEnCours = false;
+        }
+        await RechercherAsync();
+    }
     private EtatGrille G => Etat.Grille;
     private bool chargement;
     private bool menuColonnes;

@@ -125,6 +125,34 @@ public sealed class EcransEdiTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Contains("n'existe pas", ecran.Find(".avertissement").TextContent));
     }
 
+    [Fact]
+    public void Analyse_automatique_des_lignes_de_l_assistante_avec_rapport()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+        [
+            TableauBordEdiTests.Ligne(1, "AT"),
+            TableauBordEdiTests.Ligne(2, "VA"),
+            TableauBordEdiTests.Ligne(3, "NC"),
+        ], false));
+        IReadOnlyList<long>? ids = null;
+        traitement.AnalyserAsync("CD", Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>()).Returns(x =>
+        {
+            ids = x.Arg<IReadOnlyList<long>>();
+            return (IReadOnlyList<ResultatAnalyseEdi>)[new(1, "4302458036", "00010", "398688", true, "1 appel créé pour le 02/12/2026.")];
+        });
+        var ecran = Render<PageTableauBordEdi>();
+        Changer(ecran.FindAll("input").First(i => i.GetAttribute("title")?.StartsWith("Initiales") == true), "CD");
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.Contains("(2)", ecran.FindAll("button").Single(b => b.TextContent.Contains("Analyse automatique")).TextContent));
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Analyse automatique")));
+        ecran.WaitForAssertion(() => Assert.Contains("2 lignes", Dialogues.Courante?.Message));
+        Dialogues.Repondre(true);
+
+        ecran.WaitForAssertion(() => Assert.Contains("1 appel créé", Dialogues.Courante?.Message));
+        Assert.Equal([1L, 3L], ids);
+    }
+
     // ---------- Réponse à un appel (lot 2) ----------
 
     private static readonly CleCommande Cde = new(90002, "9");

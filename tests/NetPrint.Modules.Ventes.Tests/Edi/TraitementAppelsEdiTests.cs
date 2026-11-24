@@ -146,6 +146,48 @@ public class TraitementAppelsEdiTests
         Assert.Equal(J, ControleStock(Bloc(0, mouvements), [R(0, 30, J)]));
     }
 
+    // ---------- Analyse automatique (lot 3) ----------
+
+    private static BlocAppelEdi BlocOf(int of, int commande, long stock, params MouvementBlocEdi[] m) =>
+        new($"{of}/X/{commande}/9/1", of, "X", new CleCommande(commande, "9"), 1, "DIOR", 10m, "PC", stock, 0, m, []);
+
+    [Fact]
+    public void Repartition_sur_les_blocs_dans_l_ordre_au_disponible_a_date()
+    {
+        // OF 1 : stock 30, une commande de 10 le 03/12 ; OF 2 : stock 0, 100 à fabriquer le 10/12
+        var t = Traitement(blocs:
+        [
+            BlocOf(1, 101, 30, new MouvementBlocEdi(J.AddDays(2), "Commande client", 5, -10, 20, false)),
+            BlocOf(2, 102, 0, new MouvementBlocEdi(J.AddDays(9), "Fabrication en cours", 0, 100, 100, false)),
+        ]);
+
+        Assert.Equal([(1, 20)], Repartir(t, J, 50).Select(x => (x.Bloc.Of, x.Quantite)));             // le 01/12 : 20 au plus
+        Assert.Equal([(1, 20), (2, 30)], Repartir(t, J.AddDays(10), 50).Select(x => (x.Bloc.Of, x.Quantite)));
+        Assert.Equal([(1, 15)], Repartir(t, J.AddDays(10), 15).Select(x => (x.Bloc.Of, x.Quantite)));
+        Assert.Empty(Repartir(Traitement(blocs: [BlocOf(1, 101, 0)]), J, 10));
+    }
+
+    [Fact]
+    public void Deux_blocs_du_meme_OF_se_partagent_le_lot()
+    {
+        var t = Traitement(blocs: [BlocOf(1, 101, 30), BlocOf(1, 102, 30)]);
+
+        Assert.Equal([(101, 30)], Repartir(t, J, 50).Select(x => (x.Bloc.Commande.Numero, x.Quantite)));
+    }
+
+    [Fact]
+    public void Lignes_prises_par_l_analyse()
+    {
+        var l = TableauBordEdiTests.Ligne();   // appel, en attente, nouvelle commande, assistante CD
+        Assert.True(AvertissementsEdi.Analysable(l, "cd"));
+        Assert.True(AvertissementsEdi.Analysable(l with { Statut = "NC" }, "CD"));
+        Assert.False(AvertissementsEdi.Analysable(l, "RM"));
+        Assert.False(AvertissementsEdi.Analysable(l, ""));
+        Assert.False(AvertissementsEdi.Analysable(l with { Statut = "VA" }, "CD"));
+        Assert.False(AvertissementsEdi.Analysable(l with { TypeMessage = "2" }, "CD"));
+        Assert.False(AvertissementsEdi.Analysable(l with { Contrat = "" }, "CD"));
+    }
+
     [Fact]
     public void Blocs_composes_avec_cumul_et_appels_rattaches()
     {
@@ -219,6 +261,9 @@ public class TraitementAppelsEdiDb2Tests(ITestOutputHelper sortie)
 
         var liens = await Donnees.LiensAsync(BaseDeTest.Societe, 9999001, default);
         Assert.Contains(liens, x => (x.Commande, x.Cle, x.Ligne, x.LigneDemande) == (90001, "9", 2, 1));
+        // Calendrier : le vendredi 27/11/2026 est suivi du lundi 30/11 ; options de l'article
+        Assert.Equal(new DateOnly(2026, 11, 30), await Donnees.ProchainJourTravailleAsync(BaseDeTest.Societe, new DateOnly(2026, 11, 27), default));
+        Assert.False(await Donnees.TraitementManuelAsync(BaseDeTest.Societe, "TSTAOT1", "", default));
         // Autre client : aucun bloc
         Assert.Empty((await Donnees.LireBlocsAsync(BaseDeTest.Societe, 411100, 376, "TSTAOT1", "", depots, surplus, default)).Blocs);
     }
