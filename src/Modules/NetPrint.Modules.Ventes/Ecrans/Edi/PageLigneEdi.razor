@@ -1,0 +1,223 @@
+@page "/ventes/edi/{Id:long}"
+@* =====================================================================
+   Fiche d'une ligne EDI (lot 1, lecture seule) : ce que le client a demandé (EDI100), ce qui a été répondu, les autres
+   messages de la même commande / poste (ORDERS, ORDCHG), les lignes NetPrint rattachées (EDI105 → NEG100) et leurs BL, et
+   les lignes qui portent le n° d'appel « commande-poste » sans être rattachées (appels saisis hors du tableau de bord).
+   Lot 2 : réponse à un appel (ReponseAppelEdi) : création, modification en place, suppression des appels.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject ITableauBordEdi TableauBord
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+
+<PageTitle>Ligne EDI @Id · NetPrint</PageTitle>
+<HeadContent>
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" />
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/edi.css" />
+</HeadContent>
+
+<fieldset class="barre-outils">
+    <button type="button" @onclick='() => Navigation.NavigateTo("ventes/edi")'>← Tableau de bord EDI</button>
+</fieldset>
+
+<div class="contenu fiche-edi">
+    @if (chargement)
+    {
+        <p class="chargement">Chargement…</p>
+    }
+    else if (erreur)
+    {
+        <p class="avertissement">La ligne EDI @Id n'a pas pu être lue : réessayez.</p>
+    }
+    else if (fiche is null)
+    {
+        <p class="avertissement">La ligne EDI @Id n'existe pas ou ne vous est pas accessible.</p>
+    }
+    else
+    {
+        var l = fiche.Ligne;
+        <header class="entete-edi">
+            <h1>
+                @(l.EstAppel ? "Appel" : "Commande ferme") @l.Commande · poste @l.Poste
+                <span class="badge statut-edi statut-edi-@l.Statut">@CodesEdi.LibelleStatut(l.Statut)</span>
+                <span class="badge">@CodesEdi.LibelleMessage(l.TypeMessage)</span>
+                @if (l.Livraison == LivraisonEdi.Livree) { <span class="badge edi-badge-livree">Livrée</span> }
+                else if (l.Livraison == LivraisonEdi.PartiellementLivree) { <span class="badge edi-badge-partielle">Partiellement livrée</span> }
+            </h1>
+            <p class="discret">Ligne EDI n° @l.Id · n° d'appel NetPrint <strong>@l.NumeroAppel</strong></p>
+        </header>
+
+        <div class="cartes-edi">
+            <section class="carte">
+                <h2>Demande du client</h2>
+                <dl class="proprietes">
+                    <dt>Client</dt><dd>@(l.CompteClient != 0 ? $"{l.CompteGeneral} {l.CompteClient} {l.NomClient}" : "Non trouvé") <span class="discret">EAN @l.IdentifiantClient</span></dd>
+                    <dt>Commande du</dt><dd>@PageTableauBordEdi.Date(l.DateCommande)</dd>
+                    @if (l.EstAppel) { <dt>Contrat</dt><dd>@l.Contrat</dd> }
+                    <dt>Article</dt><dd>@PageTableauBordEdi.ArticleIndice(l.Article, l.Indice) @l.Designation</dd>
+                    <dt>Réf. imprimée</dt><dd>@l.ReferenceImprimee</dd>
+                    <dt>Quantité</dt><dd>@PageTableauBordEdi.Entier(l.Quantite) @(l.EmballagePar > 0 ? $"(emballage par {l.EmballagePar:N0})" : "")</dd>
+                    <dt>Livraison le</dt><dd>@PageTableauBordEdi.Date(l.DateLivraison)</dd>
+                    <dt>Prix</dt><dd class="@(l.ErreurPrix ? "texte-anomalie" : "")">@(l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}")@(l.ErreurPrix ? " — différent du prix de la ligne à la demande" : "")</dd>
+                    <dt>Lieu</dt><dd>@l.LieuLivraison @(fiche.NumeroAdresse != 0 ? $"(adresse n° {fiche.NumeroAdresse})" : "")</dd>
+                    <dt>Adresse</dt><dd>@foreach (var a in fiche.Adresse) { <span class="ligne-adresse">@a</span> }</dd>
+                    @if (l.Approvisionneur != "") { <dt>Approvisionneur</dt><dd>@l.Approvisionneur</dd> }
+                    @if (l.ObservationAppro != "") { <dt>Observation</dt><dd class="texte-long">@l.ObservationAppro</dd> }
+                </dl>
+            </section>
+            <section class="carte">
+                <h2>Traitement</h2>
+                <dl class="proprietes">
+                    <dt>Assistante</dt><dd>@(l.Assistante != "" ? l.Assistante : "Non attribuée")</dd>
+                    <dt>Reçue le</dt><dd>@PageTableauBordEdi.Horodatage(l.Reception) <span class="discret">émise le @PageTableauBordEdi.Horodatage(l.EmissionMessage)</span></dd>
+                    <dt>Statut du</dt><dd>@PageTableauBordEdi.Horodatage(l.DateStatut)</dd>
+                    @if (l.Confirmation is not null) { <dt>Confirmée le</dt><dd>@PageTableauBordEdi.Horodatage(l.Confirmation)</dd> }
+                    <dt>Réponse</dt><dd>@PageTableauBordEdi.Entier(l.QuantiteRepondue) @(l.DateRepondue is null ? "" : $"pour le {PageTableauBordEdi.Date(l.DateRepondue)}") @(l.AvecEcart ? "· avec écart" : "")</dd>
+                    @if (l.Reponse != "") { <dt>Texte</dt><dd class="texte-long">@l.Reponse</dd> }
+                    @if (l.Anomalie != "") { <dt>Anomalie</dt><dd class="texte-anomalie texte-long">@l.Anomalie</dd> }
+                    @if (l.AFabriquer) { <dt>À fabriquer</dt><dd>Oui</dd> }
+                    <dt>Identifiants</dt><dd class="discret">message @fiche.IdentifiantMessage · fournisseur @fiche.IdentifiantFournisseur · GLN client @fiche.GlnClient · GLN fournisseur @fiche.GlnFournisseur</dd>
+                </dl>
+            </section>
+        </div>
+
+        @if (l.EstAppel)
+        {
+            <ReponseAppelEdi Id="Id" ReponseActuelle="@l.Reponse" AvecEcartActuel="@l.AvecEcart" OnEnregistre="LireAsync" />
+        }
+
+        <section class="section-edi">
+            <h2>Lignes NetPrint rattachées <span class="discret">(@fiche.Rattachees.Count)</span></h2>
+            @if (fiche.Rattachees.Count == 0)
+            {
+                <p class="discret">Aucune ligne de commande n'est rattachée à cette ligne EDI.</p>
+            }
+            else
+            {
+                @TableLignes(fiche.Rattachees, true)
+            }
+        </section>
+
+        @if (fiche.Livraisons.Count > 0)
+        {
+            <section class="section-edi">
+                <h2>Livraisons <span class="discret">(@fiche.Livraisons.Sum(b => b.Quantite).ToString("N0") livrés)</span></h2>
+                <DefilementHorizontal>
+                    <table class="grille grille-detail">
+                        <thead><tr><th>BL</th><th>Expédié le</th><th>Commande</th><th class="nombre">Ligne</th><th class="nombre">Quantité</th></tr></thead>
+                        <tbody>
+                            @foreach (var b in fiche.Livraisons)
+                            {
+                                <tr>
+                                    <td>@b.Bl</td>
+                                    <td>@PageTableauBordEdi.Date(b.Date)</td>
+                                    <td><a href="@UrlsVentes.Commande(b.Commande, b.Cle)">@b.Commande/@b.Cle</a></td>
+                                    <td class="nombre">@b.Ligne</td>
+                                    <td class="nombre">@b.Quantite.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </DefilementHorizontal>
+            </section>
+        }
+
+        @if (fiche.NonRattachees.Count > 0)
+        {
+            <section class="section-edi">
+                <h2>Lignes au n° d'appel @l.NumeroAppel non rattachées <span class="discret">(@fiche.NonRattachees.Count)</span></h2>
+                <p class="discret">Appels saisis hors du tableau de bord avec ce n° d'appel : à rattacher (mode sans Analyse).</p>
+                @TableLignes(fiche.NonRattachees, false)
+            </section>
+        }
+
+        @if (fiche.AutresMessages.Count > 0)
+        {
+            <section class="section-edi">
+                <h2>Autres messages de cette commande / poste <span class="discret">(@fiche.AutresMessages.Count)</span></h2>
+                <DefilementHorizontal>
+                    <table class="grille grille-detail">
+                        <thead><tr><th>N° EDI</th><th>Message</th><th>Reçu le</th><th class="nombre">Quantité</th><th>Livraison</th><th class="nombre">Prix</th><th>Statut</th><th>Réponse</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in fiche.AutresMessages)
+                            {
+                                <tr class="@(m.Statut == "SU" ? "edi-supprimee" : "")" @ondblclick='() => Navigation.NavigateTo($"ventes/edi/{m.Id}")' title="Double-clic : fiche de ce message">
+                                    <td><a href="@($"ventes/edi/{m.Id}")">@m.Id</a></td>
+                                    <td>@CodesEdi.LibelleMessage(m.TypeMessage)</td>
+                                    <td>@PageTableauBordEdi.Horodatage(m.Reception)</td>
+                                    <td class="nombre">@PageTableauBordEdi.Entier(m.Quantite)</td>
+                                    <td>@PageTableauBordEdi.Date(m.DateLivraison)</td>
+                                    <td class="nombre">@(m.Prix == 0 ? "" : $"{m.Prix:N2} {m.UnitePrix}")</td>
+                                    <td>@CodesEdi.LibelleStatut(m.Statut)</td>
+                                    <td>@m.Reponse</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </DefilementHorizontal>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public long Id { get; set; }
+
+    private FicheLigneEdi? fiche;
+    private bool chargement = true;
+    private bool erreur;
+
+    protected override Task OnParametersSetAsync() => LireAsync();
+
+    private async Task LireAsync()
+    {
+        chargement = fiche is null || fiche.Ligne.Id != Id;
+        erreur = false;
+        try
+        {
+            fiche = await TableauBord.LireAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            fiche = null;
+            erreur = true;
+            Notifications.Erreur($"Lecture de la ligne EDI impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+
+    private static RenderFragment TableLignes(IReadOnlyList<LigneRattacheeEdi> lignes, bool rattachees) =>
+        @<DefilementHorizontal>
+            <table class="grille grille-detail">
+                <thead>
+                    <tr>
+                        <th>Commande</th><th class="nombre">Ligne</th><th class="nombre">À la demande</th><th>N° appel</th><th>Article</th>
+                        <th class="nombre">Quantité</th><th class="nombre">Livrée</th><th>Livraison</th><th class="nombre">Prix</th><th class="nombre">Adresse</th><th>Soldée</th>
+                        @if (rattachees) { <th class="nombre">Message EDI</th> }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in lignes)
+                    {
+                        <tr class="@(r.Soldee ? "ligne-soldee" : "")">
+                            <td><a href="@UrlsVentes.Commande(r.Commande, r.Cle)">@r.Commande/@r.Cle</a></td>
+                            <td class="nombre">@r.Ligne</td>
+                            <td class="nombre">@(r.LigneOrigine == 0 ? "" : r.LigneOrigine.ToString())</td>
+                            <td>@r.NumeroAppel</td>
+                            <td>@PageTableauBordEdi.ArticleIndice(r.Article, r.Indice)</td>
+                            <td class="nombre">@PageTableauBordEdi.Entier(r.Quantite)</td>
+                            <td class="nombre">@PageTableauBordEdi.Entier(r.Livree)</td>
+                            <td>@PageTableauBordEdi.Date(r.DateLivraison)</td>
+                            <td class="nombre">@(r.Prix == 0 ? "" : $"{r.Prix:N2} {r.Unite}")</td>
+                            <td class="nombre">@(r.Adresse == 0 ? "" : r.Adresse.ToString())</td>
+                            <td>@(r.Soldee ? "✓" : "")</td>
+                            @if (rattachees) { <td class="nombre">@r.IdEdi</td> }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </DefilementHorizontal>;
+}

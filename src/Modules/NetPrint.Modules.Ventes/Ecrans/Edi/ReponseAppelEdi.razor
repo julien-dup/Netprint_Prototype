@@ -1,0 +1,235 @@
+@* =====================================================================
+   Traiter un appel EDI (reprise de FEN_TraitementNonCouvert) : un bloc par OF de l'article et commande « à la demande »
+   qu'il sert, avec le stock du lot, les lignes ouvertes, le reste à fabriquer et le cumul ; jusqu'à 5 réponses
+   (quantité + date) par bloc. Valider crée, modifie (en place) ou supprime les appels ; avertissements présentés ensemble,
+   à accepter. Message EDI de suppression : les appels encore modifiables sont supprimés, après confirmation.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject ITraitementAppelsEdi Traitement
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<section class="section-edi traitement-edi">
+    <h2>@(prep?.Mode == ModeTraitementEdi.Suppression ? "Supprimer les appels" : "Répondre à l'appel")</h2>
+    @if (lecture)
+    {
+        <p class="chargement">Chargement…</p>
+    }
+    else if (prep is null)
+    {
+        <p class="discret">Les OF de l'article n'ont pas pu être lus.</p>
+    }
+    else if (prep.Refus is { } refus)
+    {
+        <p class="discret">@refus</p>
+    }
+    else
+    {
+        @if (prep.Mode == ModeTraitementEdi.Suppression)
+        {
+            <p class="avertissement">Le client annule cette commande / ce poste : les appels encore modifiables seront supprimés (les appels livrés restent rattachés).</p>
+        }
+        else if (prep.Blocs.Count == 0)
+        {
+            <p class="avertissement">Aucun OF de l'article ne sert une commande « à la demande » de ce client : l'appel ne peut pas être créé ici.</p>
+        }
+        @foreach (var b in prep.Blocs)
+        {
+            var reponses = saisies[b.Cle];
+            <div class="carte bloc-edi">
+                <div class="entete-bloc-edi">
+                    <strong>OF @b.LibelleOf</strong>
+                    <span>commande <a href="@UrlsVentes.Commande(b.Commande.Numero, b.Commande.Cle)">@b.Commande.Numero/@b.Commande.Cle</a> · ligne à la demande @b.LigneDemande</span>
+                    <span class="discret">@b.Client</span>
+                    @if (b.Prix != 0) { <span class="discret">@($"{b.Prix:N2} {b.Unite}")</span> }
+                    <span class="espace"></span>
+                    <span>Stock <strong>@b.Stock.ToString("N0")</strong>@(b.Surplus != 0 ? $" dont surplus {b.Surplus:N0}" : "")</span>
+                </div>
+                @if (b.Mouvements.Count > 0)
+                {
+                    <DefilementHorizontal>
+                        <table class="grille grille-detail">
+                            <thead><tr><th>Date</th><th>Mouvement</th><th class="nombre">Ligne</th><th class="nombre">Quantité</th><th class="nombre">Cumul</th></tr></thead>
+                            <tbody>
+                                @foreach (var m in b.Mouvements)
+                                {
+                                    <tr class="@(m.AppelDeLaLigneEdi ? "mouvement-edi" : "") @(m.Cumul < 0 ? "cumul-negatif" : "")">
+                                        <td>@PageTableauBordEdi.Date(m.Date)</td>
+                                        <td>@m.Libelle</td>
+                                        <td class="nombre">@(m.Ligne == 0 ? "" : m.Ligne.ToString())</td>
+                                        <td class="nombre">@m.Quantite.ToString("N0")</td>
+                                        <td class="nombre">@m.Cumul.ToString("N0")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </DefilementHorizontal>
+                }
+                @if (prep.Mode == ModeTraitementEdi.Reponse)
+                {
+                    <div class="reponses-edi">
+                        @foreach (var r in reponses)
+                        {
+                            var existante = b.Reponses.FirstOrDefault(x => x.NumeroLigne == r.NumeroLigne && r.NumeroLigne != 0);
+                            var fige = existante is { Modifiable: false };
+                            <div class="reponse-edi">
+                                <span class="libelle-reponse">@(r.NumeroLigne == 0 ? "Nouvel appel" : $"Appel ligne {r.NumeroLigne}")</span>
+                                <input type="number" class="num7" min="0" placeholder="Quantité" aria-label="@($"Quantité, OF {b.LibelleOf}, {(r.NumeroLigne == 0 ? "nouvel appel" : $"appel ligne {r.NumeroLigne}")}")" disabled="@(fige || enCours)" @bind="r.Quantite" />
+                                <input type="date" aria-label="@($"Date de livraison, OF {b.LibelleOf}, {(r.NumeroLigne == 0 ? "nouvel appel" : $"appel ligne {r.NumeroLigne}")}")" disabled="@(fige || enCours)" @bind="r.Date" @bind:format="yyyy-MM-dd" />
+                                @if (fige)
+                                {
+                                    <span class="discret">@(existante!.Soldee ? "soldé" : existante.Livree != 0 ? $"livré {existante.Livree:N0}" : $"dans l'OPR {existante.Opr}")</span>
+                                }
+                                else if (r.NumeroLigne != 0)
+                                {
+                                    <span class="discret">quantité vide ou 0 : appel supprimé</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="bouton-lien" title="Retirer cette réponse" aria-label="Retirer cette réponse" disabled="@enCours" @onclick="() => reponses.Remove(r)">✕</button>
+                                }
+                            </div>
+                        }
+                        @if (reponses.Count(x => x.NumeroLigne == 0 || x.Quantite is > 0) < AvertissementsEdi.ReponsesParBloc)
+                        {
+                            <button type="button" class="bouton-lien" disabled="@enCours" @onclick="() => reponses.Add(new())">＋ Ajouter une réponse</button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        @if (prep.AutresAppels.Count > 0)
+        {
+            <p class="discret">
+                Autres appels rattachés, hors des OF affichés :
+                @string.Join(", ", prep.AutresAppels.Select(a => $"{a.Commande.Numero}/{a.Commande.Cle} ligne {a.NumeroLigne} ({a.Quantite:N0})"))
+            </p>
+        }
+        @if (prep.Mode == ModeTraitementEdi.Suppression || prep.Blocs.Count > 0)
+        {
+            <div class="pied-traitement-edi">
+                <label class="champ"><span>Réponse au client</span><textarea rows="2" maxlength="200" disabled="@enCours" @bind="texte"></textarea></label>
+                <label class="champ-case"><input type="checkbox" disabled="@enCours" @bind="avecEcart" /> <span>Avec écart</span></label>
+                <button type="button" class="bouton-principal" disabled="@enCours" @onclick="ValiderAsync">
+                    @(prep.Mode == ModeTraitementEdi.Suppression ? "Supprimer les appels" : "✓ Valider")
+                </button>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public long Id { get; set; }
+    [Parameter] public string ReponseActuelle { get; set; } = "";
+    [Parameter] public bool AvecEcartActuel { get; set; }
+    [Parameter] public EventCallback OnEnregistre { get; set; }
+
+    private TraitementAppelEdi? prep;
+    private Dictionary<string, List<SaisieReponseEdi>> saisies = [];
+    private string texte = "";
+    private bool avecEcart;
+    private bool enCours;
+    private bool lecture;
+    private long? lu;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (lu == Id) return;
+        lu = Id;
+        await ChargerAsync();
+    }
+
+    private async Task ChargerAsync()
+    {
+        prep = null;
+        lecture = true;
+        try
+        {
+            prep = await Traitement.PreparerAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des OF de l'article impossible : {ex.Message}");
+            return;
+        }
+        finally
+        {
+            lecture = false;
+        }
+        if (prep is null) return;
+        (texte, avecEcart) = (ReponseActuelle, AvecEcartActuel);
+        // Réponses existantes, puis une ligne vide pour une nouvelle réponse
+        saisies = prep.Blocs.ToDictionary(b => b.Cle, b =>
+        {
+            var l = b.Reponses.OrderBy(r => r.Date).Select(r => new SaisieReponseEdi { NumeroLigne = r.NumeroLigne, Quantite = (int)r.Quantite, Date = r.Date }).ToList();
+            if (l.Count < AvertissementsEdi.ReponsesParBloc) l.Add(new());
+            return l;
+        });
+    }
+
+    private async Task ValiderAsync(MouseEventArgs _) => await ValiderAsync([]);
+
+    private async Task ValiderAsync(HashSet<string> acceptes)
+    {
+        if (prep is null || (enCours && acceptes.Count == 0)) return;
+        enCours = true;
+        try
+        {
+            var saisie = new SaisieTraitementEdi
+            {
+                Reponse = texte, AvecEcart = avecEcart, AvertissementsAcceptes = acceptes, Empreinte = prep.Empreinte,
+                Blocs = [.. saisies.Select(kv => new SaisieBlocEdi { Cle = kv.Key, Reponses = kv.Value })],
+            };
+            var r = await Traitement.EnregistrerAsync(Id, saisie);
+            Notifications.Succes(Resume(r));
+            enCours = false;
+            lu = null;
+            await OnEnregistre.InvokeAsync();
+        }
+        catch (SaisieInvalideException ex) when (ex.Forcable)
+        {
+            var message = string.Join("\n", ex.Erreurs.Select(a => "• " + a.Message));
+            if (await Dialogues.ConfirmerAsync(message + "\n\nContinuer malgré tout ?", "Avertissements", "Continuer"))
+            {
+                foreach (var a in ex.Erreurs) acceptes.Add(a.Zone);
+                await ValiderAsync(acceptes);
+            }
+        }
+        catch (SaisieInvalideException ex)
+        {
+            await Dialogues.AlerterAsync(string.Join("\n", ex.Erreurs.Select(e => "• " + e.Message)), "Réponse incorrecte");
+        }
+        catch (RegleMetierException ex)
+        {
+            // Situation changée ou enregistrement interrompu : la réponse est relue (appels déjà écrits compris)
+            await Dialogues.AlerterAsync(ex.Message);
+            await RelireAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Enregistrement impossible : {ex.Message}");
+            await RelireAsync();
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    private async Task RelireAsync()
+    {
+        enCours = false;
+        lu = null;
+        await OnEnregistre.InvokeAsync();
+    }
+
+    internal static string Resume(ResultatTraitementEdi r)
+    {
+        var parties = new List<string>();
+        if (r.Crees > 0) parties.Add($"{r.Crees} appel{(r.Crees > 1 ? "s" : "")} créé{(r.Crees > 1 ? "s" : "")}");
+        if (r.Modifies > 0) parties.Add($"{r.Modifies} modifié{(r.Modifies > 1 ? "s" : "")}");
+        if (r.Supprimes > 0) parties.Add($"{r.Supprimes} supprimé{(r.Supprimes > 1 ? "s" : "")}");
+        var statut = CodesEdi.LibelleStatut(r.Statut);
+        return parties.Count == 0 ? $"Ligne EDI enregistrée : {statut}." : $"{string.Join(", ", parties)} · ligne EDI {statut.ToLowerInvariant()}.";
+    }
+}

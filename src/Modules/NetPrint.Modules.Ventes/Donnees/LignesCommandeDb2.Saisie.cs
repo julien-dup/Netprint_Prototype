@@ -8,6 +8,9 @@ using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Ventes.Donnees;
 
+// Écriture d'une autre table liée à une ligne, dans la transaction de la ligne (n° de la ligne écrite ou supprimée)
+internal delegate Task EcritureLiee(OdbcConnection cnx, OdbcTransaction tx, int numeroLigne, CancellationToken ct);
+
 // Commande et paramètres utiles à la saisie d'une ligne
 internal sealed record ContexteLigne(
     string TypeCommande, string TypeFacturation, int CompteGeneral, int CompteClient, string CodeVente, string Enlevement,
@@ -308,8 +311,10 @@ internal sealed partial class LignesCommandeDb2
     // composants : lignes des composants d'une nomenclature écrites dans la même transaction : à la création de l'article
     // composé (ou de son appel), juste après lui, avec son n° de ligne en DNLCOM (NEG520 l. 4727-4830) ; à sa modification,
     // lignes existantes dont la quantité suit la sienne
+    // lien : écriture d'une autre table liée à la ligne (lien EDI105 du tableau de bord EDI), faite dans la même transaction
     public async Task<int> EnregistrerAsync(int societe, string profil, CleCommande cle, ContexteLigne c, LigneSaisie l,
-        long tnum, Func<LigneSaisie, string> empreinte, CancellationToken ct, IReadOnlyList<(LigneSaisie Ligne, long Tnum)>? composants = null)
+        long tnum, Func<LigneSaisie, string> empreinte, CancellationToken ct, IReadOnlyList<(LigneSaisie Ligne, long Tnum)>? composants = null,
+        EcritureLiee? lien = null)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
@@ -327,6 +332,7 @@ internal sealed partial class LignesCommandeDb2
                 // Appel d'un composant : pas de contrôle de dépassement de son origine (NEG520 la soldait à zéro, sans message)
                 await EcrireLigneAsync(cnx, tx, b, societe, profil, cle, c, composant, tnumComposant, empreinte, false, ct);
             }
+            if (lien is not null) await lien(cnx, tx, l.NumeroLigne, ct);
             await RecalculerEnTeteAsync(cnx, tx, b, societe, profil, cle, c, ct);
             await tx.CommitAsync(ct);
             validee = true;
@@ -557,7 +563,7 @@ internal sealed partial class LignesCommandeDb2
     // origine : n° de la ligne « à la demande » quand la ligne supprimée est un appel (son reste est recalculé)
     // composants : lignes des composants de la ligne supprimée (n° et origine d'un appel), supprimées dans la même transaction
     public async Task SupprimerAsync(int societe, string profil, CleCommande cle, ContexteLigne c, int ligne, CancellationToken ct,
-        int origine = 0, IReadOnlyList<(int Ligne, int Origine)>? composants = null)
+        int origine = 0, IReadOnlyList<(int Ligne, int Origine)>? composants = null, EcritureLiee? lien = null)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
@@ -570,6 +576,7 @@ internal sealed partial class LignesCommandeDb2
                 societe, cle.Numero, cle.Cle);
             foreach (var (l, o) in new List<(int, int)> { (ligne, origine) }.Concat(composants ?? []))
                 await SupprimerLigneAsync(cnx, tx, b, societe, profil, cle, c, l, o, ct);
+            if (lien is not null) await lien(cnx, tx, ligne, ct);
             await RecalculerEnTeteAsync(cnx, tx, b, societe, profil, cle, c, ct);
             await tx.CommitAsync(ct);
             validee = true;

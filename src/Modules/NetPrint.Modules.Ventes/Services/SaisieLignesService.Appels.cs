@@ -92,9 +92,32 @@ internal sealed partial class SaisieLignesService : IAppelsLivraison
         return await EnregistrerAppelAsync(u, c, commande, appel, ancienne, canal, ct);
     }
 
-    // ancienne : l'appel tel qu'enregistré (modification), null à la création
+    // Tableau de bord EDI : appel écrit avec son lien EDI105 dans la même transaction (lien), ou seulement contrôlé (simuler :
+    // mêmes refus et avertissements, rien d'écrit), pour contrôler toutes les réponses d'une ligne EDI avant d'en écrire une
+    internal async Task<int> EnregistrerAppelEdiAsync(CleCommande commande, LigneSaisie appel, EcritureLiee lien, bool simuler,
+        CancellationToken ct = default)
+    {
+        var creation = appel.NumeroLigne == 0;
+        var (u, c) = await ContexteAsync(commande, true, ct, soldeeAdmise: creation);
+        LigneSaisie? ancienne = null;
+        if (!creation)
+            ancienne = await donnees.LigneAsync(u.Societe, commande, appel.NumeroLigne, ct) ?? throw new RegleMetierException("Cette ligne n'existe plus.");
+        return await EnregistrerAppelAsync(u, c, commande, appel, ancienne, CanalAppel.Edi, ct, lien, simuler);
+    }
+
+    internal async Task SupprimerAppelEdiAsync(CleCommande commande, int numeroAppel, EcritureLiee lien, bool simuler,
+        CancellationToken ct = default)
+    {
+        var (u, c) = await ContexteAsync(commande, true, ct);
+        var l = await donnees.LigneAsync(u.Societe, commande, numeroAppel, ct) ?? throw new RegleMetierException("Cette ligne n'existe plus.");
+        if (!l.EstAppel) throw new RegleMetierException(MessagesLigne.PasUnAppel);
+        await SupprimerLigneAsync(u, c, commande, l, CanalAppel.Edi, ct, lien, simuler);
+    }
+
+    // ancienne : l'appel tel qu'enregistré (modification), null à la création ; lien : écriture liée dans la transaction ;
+    // simuler : contrôles seulement, renvoie 0
     private async Task<int> EnregistrerAppelAsync(UtilisateurConnecte u, ContexteLigne c, CleCommande commande, LigneSaisie appel,
-        LigneSaisie? ancienne, CanalAppel canal, CancellationToken ct)
+        LigneSaisie? ancienne, CanalAppel canal, CancellationToken ct, EcritureLiee? lien = null, bool simuler = false)
     {
         var l = Normaliser(appel);
         if (ancienne is not null)
@@ -125,7 +148,8 @@ internal sealed partial class SaisieLignesService : IAppelsLivraison
         // Appel d'un article composé : appel de chaque composant sur sa ligne « à la demande » (NEG520 l. 4806-4830)
         var composants = ancienne is null ? await AppelsComposantsAsync(u, c, commande, o, l, ct)
             : await QuantitesComposantsAsync(u, c, commande, l, ancienne, ct);
-        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants);
+        if (simuler) return 0;
+        var numero = await donnees.EnregistrerAsync(u.Societe, u.Profil, commande, c, l, v.TnumUnite ?? 0, EmpreinteEcriture, ct, composants, lien);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
         await RecalculerStocksComposantsAsync(u, c, composants, ct);
         return numero;

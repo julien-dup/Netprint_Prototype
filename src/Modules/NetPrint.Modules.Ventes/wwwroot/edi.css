@@ -1,0 +1,53 @@
+/* Tableau de bord EDI : liste et fiche d'une ligne EDI (couleurs reprises du WinDev : supprimée rouge clair,
+   livrée orange, partiellement livrée bleu clair) */
+.cases-edi { flex-wrap: wrap; align-items: center; }
+.cases-edi .case { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
+.cases-edi .titre-groupe:not(:first-child) { margin-left: 12px; }
+
+.grille-edi tr.edi-supprimee td { background: var(--danger-clair); }
+.grille-edi tr.edi-livree td { background: var(--orange-clair); }
+.grille-edi tr.edi-partielle td { background: #e6f1fb; }
+.grille-edi tr.selection td { background: var(--accent-clair); }
+.texte-anomalie { color: var(--danger); }
+
+.pastille-etat[class*="statut-edi-"]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #9aa3b2; }
+.pastille-etat.statut-edi-AT::before { background: var(--accent); }
+.pastille-etat.statut-edi-VA::before { background: var(--vert); }
+.pastille-etat.statut-edi-CO::before { background: #0f766e; }
+.pastille-etat.statut-edi-AN::before, .pastille-etat.statut-edi-NC::before { background: var(--danger); }
+.pastille-etat.statut-edi-NR::before { background: var(--orange); }
+
+.fiche-edi { display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.entete-edi h1 { margin: 0; font-size: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.entete-edi p { margin: 4px 0 0; }
+.statut-edi { background: #eef0f3; color: #5b6475; }
+.statut-edi-AT { background: #e0edff; color: var(--accent-fonce); }
+.statut-edi-VA, .statut-edi-VM { background: #dcfce7; color: var(--vert); }
+.statut-edi-CO, .statut-edi-CM { background: #ccfbf1; color: #0f766e; }
+.statut-edi-AN, .statut-edi-NC, .statut-edi-SU { background: var(--danger-clair); color: var(--danger); }
+.statut-edi-NR { background: var(--orange-clair); color: var(--orange); }
+.edi-badge-livree { background: var(--orange-clair); color: var(--orange); }
+.edi-badge-partielle { background: #e6f1fb; color: var(--accent-fonce); }
+
+.cartes-edi { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+.cartes-edi .carte { min-width: 0; }
+.cartes-edi h2, .section-edi h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.proprietes { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.proprietes dt { color: var(--texte-2); }
+.proprietes dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.proprietes .ligne-adresse { display: block; }
+.texte-long { white-space: pre-line; }
+.section-edi { min-width: 0; }
+
+/* Réponse à un appel (lot 2) : un bloc par OF / commande à la demande */
+.traitement-edi { display: flex; flex-direction: column; gap: 10px; }
+.bloc-edi { gap: 8px; }
+.entete-bloc-edi { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.entete-bloc-edi .espace { flex: 1; }
+.grille-detail tr.mouvement-edi td { font-weight: 600; }
+.grille-detail tr.cumul-negatif td:last-child { color: var(--danger); }
+.reponses-edi { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.reponse-edi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reponse-edi .libelle-reponse { min-width: 110px; color: var(--texte-2); font-size: 13px; }
+.pied-traitement-edi { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.pied-traitement-edi textarea { width: min(520px, 100%); }

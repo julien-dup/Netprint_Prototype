@@ -222,6 +222,91 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         }
     }
 
+    // Tableau de bord EDI : appel créé, contrôlé sans écriture, modifié en place puis supprimé, son lien EDI105 écrit et retiré dans
+    // la transaction de l'appel ; une écriture liée en échec annule l'appel. N° EDI fictif (aucune ligne EDI100 touchée).
+    [FactDb2Ecriture]
+    public async Task Appel_EDI_et_son_lien_EDI105_dans_la_meme_transaction()
+    {
+        const long idEdi = 999_999_901;
+        await using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
+        await cnx.OpenAsync();
+        var article = await ArticleDuClientAsync(cnx);
+        Assert.NotNull(article);
+        var client = await ValeursAsync(cnx, "SELECT CDDTPC, CDDTDC, CDDDOS, CDDCLE FROM NP11F.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?",
+            BaseDeTest.Societe, BaseDeTest.CompteGeneral, BaseDeTest.CompteClient);
+        var adtcde = await ValeursAsync(cnx, "SELECT ADTCDE FROM NP11F.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
+            BaseDeTest.Societe, article.Value.Article, article.Value.Indice);
+        HashSet<string> tous = [.. typeof(AvertissementsLigne).GetFields().Select(f => (string)f.GetValue(null)!)];
+        var date = NextWorkingDay(DateOnly.FromDateTime(DateTime.Today.AddDays(15)));
+        var edi = new TraitementAppelsEdiDb2(BaseDeTest.Configuration);
+        CleCommande? cle = null;
+        async Task<int> Liens(int ligne) => Convert.ToInt32((await ValeursAsync(cnx,
+            "SELECT COUNT(*) FROM NP11F.EDI105 WHERE RSOC = ? AND ID = ? AND LEDOSS = ? AND LEDCLE = ? AND LELIGC = ? AND LELIGAD = 1",
+            BaseDeTest.Societe, idEdi, cle!.Numero, cle.Cle, ligne))[0]);
+        try
+        {
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var e = await entete.PreparerAsync(new DebutCommande
+            {
+                CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
+            });
+            e.Designation1 = "TEST NETPRINT SAAS APPELS EDI - A SUPPRIMER";
+            e.DateLivraison = DateOnly.FromDateTime(DateTime.Today.AddDays(20));
+            e.Interlocuteur = "TEST SAAS";
+            e.Fabricant = "LEN";
+            cle = await entete.CreerAsync(e);
+            sortie.WriteLine($"Commande {cle.Libelle}");
+            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+
+            var o = await service.NouvelleAsync(cle);
+            (o.Article, o.Indice, o.Statut, o.Quantite, o.PrixBrut, o.PrixSaisi) = (article.Value.Article, article.Value.Indice, StatutsLigne.ALaDemande, 10000, 49, true);
+            o.DateLivraison = date;
+            o.AdresseSiege = true;
+            o = await service.CompleterAsync(cle, o);
+            o.AvertissementsAcceptes = tous;
+            Assert.Equal(1, await service.EnregistrerAsync(cle, o));
+
+            // Contrôle seul : rien d'écrit
+            var a = await service.NouvelAsync(cle, 1);
+            (a.Quantite, a.DateLivraison, a.NumeroAppel, a.AvertissementsAcceptes) = (3000, date, "CDE-EDI-10", tous);
+            Assert.Equal(0, await service.EnregistrerAppelEdiAsync(cle, a, edi.Lier(BaseDeTest.Societe, idEdi, cle, 1), simuler: true));
+            Assert.Null(await service.LireAsync(cle, 2));
+
+            // Écriture liée en échec : l'appel n'est pas écrit non plus
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnregistrerAppelEdiAsync(cle, a,
+                (_, _, _, _) => throw new InvalidOperationException("échec du lien"), simuler: false));
+            Assert.Null(await service.LireAsync(cle, 2));
+
+            // Création avec son lien
+            Assert.Equal(2, await service.EnregistrerAppelEdiAsync(cle, a, edi.Lier(BaseDeTest.Societe, idEdi, cle, 1), simuler: false));
+            Assert.Equal(1, await Liens(2));
+
+            // Modification en place : même ligne, lien remplacé (pas de doublon)
+            var m = (await service.LireAsync(cle, 2))!;
+            (m.Quantite, m.AvertissementsAcceptes) = (3500, tous);
+            Assert.Equal(2, await service.EnregistrerAppelEdiAsync(cle, m, edi.Lier(BaseDeTest.Societe, idEdi, cle, 1), simuler: false));
+            Assert.Equal(3500, (await service.LireAsync(cle, 2))!.Quantite);
+            Assert.Equal(1, await Liens(2));
+
+            // Un appel EDI ne se supprime pas par la saisie ; par l'EDI, son lien part avec lui
+            await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => service.SupprimerAsync(cle, 2));
+            await service.SupprimerAppelEdiAsync(cle, 2, edi.Delier(BaseDeTest.Societe, cle), simuler: false);
+            Assert.Null(await service.LireAsync(cle, 2));
+            Assert.Equal(0, await Liens(2));
+        }
+        finally
+        {
+            await using (var cmd = cnx.CreateCommand())
+            {
+                cmd.CommandText = "DELETE FROM NP11F.EDI105 WHERE RSOC = ? AND ID = ?";
+                cmd.Parameters.AddWithValue("a", BaseDeTest.Societe);
+                cmd.Parameters.AddWithValue("b", idEdi);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            if (cle is not null) await NettoyerAsync(cnx, cle, client, article!.Value, adtcde);
+        }
+    }
+
     // Lecture seule : norme de la ligne cherchée dans NOR010F pour l'enseigne de la commande (CTL520)
     [FactDb2]
     public async Task Norme_controlee_pour_l_enseigne_de_la_commande()

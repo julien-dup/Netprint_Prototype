@@ -1,0 +1,228 @@
+using AngleSharp.Dom;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Ecrans.Edi;
+using NetPrint.Modules.Ventes.Services;
+using NetPrint.Modules.Ventes.Tests.Edi;
+using NetPrint.Web.Commun;
+using NSubstitute;
+
+namespace NetPrint.Modules.Ventes.Tests.Ecrans;
+
+// Tableau de bord EDI (lot 1) : rien chargé à l'ouverture, lignes et couleurs, pastilles de statut, double-clic vers la fiche ;
+// fiche d'une ligne EDI (lignes rattachées, ligne inconnue)
+public sealed class EcransEdiTests : ContexteEcran
+{
+    private readonly ITableauBordEdi tableauBord = Substitute.For<ITableauBordEdi>();
+    private readonly IPreferencesGrilles preferences = Substitute.For<IPreferencesGrilles>();
+    private readonly ITraitementAppelsEdi traitement = Substitute.For<ITraitementAppelsEdi>();
+
+    public EcransEdiTests()
+    {
+        Services.AddSingleton(tableauBord);
+        Services.AddSingleton(preferences);
+        Services.AddSingleton(traitement);
+        Services.AddScoped<EtatTableauBordEdi>();
+        preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
+    }
+
+    private IRenderedComponent<PageTableauBordEdi> Rechercher()
+    {
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.Empty(ecran.FindAll(".chargement")));
+        return ecran;
+    }
+
+    [Fact]
+    public void Rien_n_est_charge_a_l_ouverture()
+    {
+        var ecran = Render<PageTableauBordEdi>();
+
+        Assert.Empty(tableauBord.ReceivedCalls());
+        Assert.Contains("Choisissez les critères", ecran.Find(".compteur").TextContent);
+        Assert.Empty(ecran.FindAll("table"));
+    }
+
+    [Fact]
+    public void Lignes_affichees_avec_couleurs_et_pastilles_de_statut()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+        [
+            TableauBordEdiTests.Ligne(1, "AT"),
+            TableauBordEdiTests.Ligne(2, "SU", contrat: ""),
+            TableauBordEdiTests.Ligne(3, "CO", liees: 1, qteLiee: 500, qteLivree: 200),
+        ], false));
+        var ecran = Rechercher();
+
+        Assert.Contains("3 lignes EDI", Texte(ecran.Find(".compteur")));
+        var lignes = ecran.FindAll("table.grille-edi tbody tr[title]");
+        Assert.Equal(3, lignes.Count);
+        Assert.Contains("En attente", Texte(lignes[0]));
+        Assert.Contains("Appel", Texte(lignes[0]));
+        Assert.Contains("edi-supprimee", lignes[1].ClassName);
+        Assert.Contains("Cde ferme", Texte(lignes[1]));
+        Assert.Contains("edi-partielle", lignes[2].ClassName);
+
+        // Pastille « Confirmée » : seule la ligne confirmée reste
+        Clic(ecran.FindAll(".pastille-etat").Single(b => b.TextContent.Contains("Confirmée")));
+        Assert.Single(ecran.FindAll("table.grille-edi tbody tr[title]"));
+    }
+
+    [Fact]
+    public void Double_clic_ouvre_la_fiche_de_la_ligne()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>())
+            .Returns(new ResultatTableauBordEdi([TableauBordEdiTests.Ligne(8361)], false));
+        var ecran = Rechercher();
+
+        DoubleClic(ecran.Find("table.grille-edi tbody tr[title]"));
+
+        Assert.Equal("ventes/edi/8361", Adresse);
+    }
+
+    [Fact]
+    public void Criteres_incoherents_signales()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>())
+            .Returns<ResultatTableauBordEdi>(_ => throw new NetPrint.Socle.RegleMetierException("Saisissez le compte général du client."));
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+
+        ecran.WaitForAssertion(() => Assert.Equal("Saisissez le compte général du client.", Dialogues.Courante?.Message));
+    }
+
+    [Fact]
+    public void Fiche_avec_lignes_rattachees_et_livraisons()
+    {
+        var ligne = TableauBordEdiTests.Ligne(8361, "CO", liees: 1, qteLiee: 500, qteLivree: 500);
+        tableauBord.LireAsync(8361, Arg.Any<CancellationToken>()).Returns(new FicheLigneEdi(ligne, 3, ["PARFUMS DIOR", "RUE X", "45800 SAINT-JEAN-DE-BRAYE"],
+            "F1", "M1", "G1", "G2", [],
+            [new LigneRattacheeEdi(8361, 96334, "8", 12, 4, "4302458036-10", "398688", "", 500, 500, new DateOnly(2026, 4, 2), true, 979m, "LM", 3)],
+            [new LivraisonLigneEdi(29379, new DateOnly(2026, 4, 2), 96334, "8", 12, 500)], []));
+
+        var ecran = Render<PageLigneEdi>(p => p.Add(x => x.Id, 8361L));
+        ecran.WaitForAssertion(() => Assert.Empty(ecran.FindAll(".chargement")));
+
+        Assert.Contains("Appel 4302458036 · poste 00010", Texte(ecran.Find("h1")));
+        Assert.Contains("Livrée", Texte(ecran.Find("h1")));
+        Assert.Contains("4302458036-10", Texte(ecran.Find(".entete-edi")));
+        var tables = ecran.FindAll("table.grille");
+        Assert.Equal(2, tables.Count);
+        Assert.Contains("96334/8", Texte(tables[0]));
+        Assert.Contains("29379", Texte(tables[1]));
+        Assert.Contains("SAINT-JEAN-DE-BRAYE", Texte(ecran.Find(".cartes-edi")));
+    }
+
+    [Fact]
+    public void Fiche_d_une_ligne_inconnue()
+    {
+        tableauBord.LireAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns((FicheLigneEdi?)null);
+
+        var ecran = Render<PageLigneEdi>(p => p.Add(x => x.Id, 5L));
+        ecran.WaitForAssertion(() => Assert.Contains("n'existe pas", ecran.Find(".avertissement").TextContent));
+    }
+
+    [Fact]
+    public void Analyse_automatique_des_lignes_de_l_assistante_avec_rapport()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+        [
+            TableauBordEdiTests.Ligne(1, "AT"),
+            TableauBordEdiTests.Ligne(2, "VA"),
+            TableauBordEdiTests.Ligne(3, "NC"),
+        ], false));
+        IReadOnlyList<long>? ids = null;
+        traitement.AnalyserAsync("CD", Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>()).Returns(x =>
+        {
+            ids = x.Arg<IReadOnlyList<long>>();
+            return (IReadOnlyList<ResultatAnalyseEdi>)[new(1, "4302458036", "00010", "398688", true, "1 appel créé pour le 02/12/2026.")];
+        });
+        var ecran = Render<PageTableauBordEdi>();
+        Changer(ecran.FindAll("input").First(i => i.GetAttribute("title")?.StartsWith("Initiales") == true), "CD");
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.Contains("(2)", ecran.FindAll("button").Single(b => b.TextContent.Contains("Analyse automatique")).TextContent));
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Analyse automatique")));
+        ecran.WaitForAssertion(() => Assert.Contains("2 lignes", Dialogues.Courante?.Message));
+        Dialogues.Repondre(true);
+
+        ecran.WaitForAssertion(() => Assert.Contains("1 appel créé", Dialogues.Courante?.Message));
+        Assert.Equal([1L, 3L], ids);
+    }
+
+    // ---------- Réponse à un appel (lot 2) ----------
+
+    private static readonly CleCommande Cde = new(90002, "9");
+
+    private static TraitementAppelEdi Preparation(params ReponseEdi[] reponses) => new(TableauBordEdiTests.Ligne(8361), ModeTraitementEdi.Reponse, null,
+        [new BlocAppelEdi("B1", 90002, "X", Cde, 1, "DIOR", 10m, "PC", 100,
+            0, [new MouvementBlocEdi(new DateOnly(2026, 12, 5), "Commande client", 7, -60, 40, false)], reponses)], []);
+
+    private IRenderedComponent<ReponseAppelEdi> Reponse(TraitementAppelEdi prep)
+    {
+        traitement.PreparerAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(prep);
+        var ecran = Render<ReponseAppelEdi>(p => p.Add(x => x.Id, 8361L));
+        ecran.WaitForAssertion(() => Assert.Empty(ecran.FindAll(".chargement")));
+        return ecran;
+    }
+
+    [Fact]
+    public void Reponse_affiche_le_bloc_et_les_appels_existants()
+    {
+        var ecran = Reponse(Preparation(new ReponseEdi(Cde, 3, 20, new DateOnly(2026, 12, 1), 0, false, 0),
+            new ReponseEdi(Cde, 4, 30, new DateOnly(2026, 12, 2), 30, false, 0)));
+
+        Assert.Contains("OF 90002/X", Texte(ecran.Find(".entete-bloc-edi")));
+        Assert.Contains("40", Texte(ecran.Find(".bloc-edi table")));
+        var reponses = ecran.FindAll(".reponse-edi");
+        Assert.Equal(3, reponses.Count);   // 2 appels + une ligne vide
+        Assert.Contains("Appel ligne 3", Texte(reponses[0]));
+        Assert.Equal("20", reponses[0].QuerySelector("input[type=number]")!.GetAttribute("value"));
+        Assert.True(reponses[1].QuerySelector("input[type=number]")!.HasAttribute("disabled"));   // livré
+        Assert.Contains("livré 30", Texte(reponses[1]));
+        Assert.Contains("Nouvel appel", Texte(reponses[2]));
+    }
+
+    [Fact]
+    public void Avertissements_acceptes_puis_enregistrement_relance()
+    {
+        var ecran = Reponse(Preparation());
+        var appels = new List<HashSet<string>>();
+        traitement.EnregistrerAsync(8361, Arg.Any<SaisieTraitementEdi>(), Arg.Any<CancellationToken>()).Returns(x =>
+        {
+            var s = x.Arg<SaisieTraitementEdi>();
+            appels.Add([.. s.AvertissementsAcceptes]);
+            if (!s.AvertissementsAcceptes.Contains("date-passee"))
+                throw new SaisieInvalideException([new ErreurSaisie("date-passee", "La date est passée.")]) { Forcable = true };
+            return new ResultatTraitementEdi(1, 0, 0, "VA");
+        });
+
+        Changer(ecran.Find(".reponse-edi input[type=number]"), "20");
+        Changer(ecran.Find(".reponse-edi input[type=date]"), "2026-12-01");
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Valider")));
+        ecran.WaitForAssertion(() => Assert.Contains("La date est passée.", Dialogues.Courante?.Message));
+        Dialogues.Repondre(true);
+
+        ecran.WaitForAssertion(() => Assert.Equal(2, appels.Count));
+        Assert.Contains("date-passee", appels[1]);
+    }
+
+    [Fact]
+    public void Refus_affiche_sans_formulaire()
+    {
+        var ecran = Reponse(new TraitementAppelEdi(TableauBordEdiTests.Ligne(contrat: ""), ModeTraitementEdi.Reponse, "Commande ferme : …", [], []));
+
+        Assert.Contains("Commande ferme", ecran.Markup);
+        Assert.Empty(ecran.FindAll("input"));
+    }
+
+    [Fact]
+    public void Resume_du_traitement()
+    {
+        Assert.Equal("1 appel créé, 2 modifiés · ligne EDI validée.", ReponseAppelEdi.Resume(new(1, 2, 0, "VA")));
+        Assert.Equal("Ligne EDI enregistrée : En attente.", ReponseAppelEdi.Resume(new(0, 0, 0, "AT")));
+    }
+}
