@@ -14,7 +14,7 @@ internal sealed record ReferencesSage(IReadOnlyDictionary<CompteComptable, strin
 // Fichier d'import des écritures dans Sage Ligne 100 version 14 (reprise de FAC216, FAC010.PTYPEC = 10, société 55) : texte
 // Windows-1252, fins de ligne CR LF ; en-tête « #FLG 000 », « #VER 14 », « #DEV EUR », puis un bloc « #MECG » par écriture (une
 // valeur par ligne, dans l'ordre fixé par Sage) suivi de « #MIVA » et du représentant, et « #FIN ».
-//   - Journal : celui des ventes (PJALV) pour les factures ET les avoirs, comme FAC216 (le journal des avoirs PJALA n'est pas écrit) ;
+//   - Journal : celui de FAC010, PJALV pour une facture, PJALA pour un avoir (David, 24/11 : FAC216 écrivait PJALV pour les deux) ;
 //   - dates JJMMAA ; montants positifs « 000000000123,45 » ; sens 0 = débit, 1 = crédit ;
 //   - tiers : compte 41… avec auxiliaire : n° de tiers Sage du client (auxiliaire sur 7 chiffres s'il n'est pas trouvé) ; compte
 //     43… : auxiliaire sans les zéros de tête ; autres comptes : vide.
@@ -32,10 +32,10 @@ internal static class FichierSage
     // Nom du fichier : nom court de la société (AA0007.SNOMC) + « Ventes-JJMMAA-hhmmss.TXT », comme FAC216
     public static string Nom(string nomCourt, DateTime maintenant) => $"{nomCourt.Trim()}Ventes-{maintenant:ddMMyy}-{maintenant:HHmmss}.TXT";
 
-    public static byte[] Generer(IEnumerable<PieceAEcrire> pieces, string journalVentes, ReferencesSage r) =>
-        Encodage.GetBytes(Contenu(pieces, journalVentes, r));
+    public static byte[] Generer(IEnumerable<PieceAEcrire> pieces, ReferencesSage r) =>
+        Encodage.GetBytes(Contenu(pieces, r));
 
-    public static string Contenu(IEnumerable<PieceAEcrire> pieces, string journalVentes, ReferencesSage r)
+    public static string Contenu(IEnumerable<PieceAEcrire> pieces, ReferencesSage r)
     {
         var sb = new StringBuilder();
         // Une valeur par ligne : un saut de ligne dans une donnée décalerait tous les champs suivants
@@ -49,7 +49,7 @@ internal static class FichierSage
             foreach (var l in e.Ecritures)
             {
                 L("#MECG");
-                L(journalVentes);                                    // code journal
+                L(e.Journal);                                        // code journal
                 L(Date(e.Date));                                     // date
                 L(Date(e.Date));                                     // date de saisie
                 L(e.Piece);                                          // pièce

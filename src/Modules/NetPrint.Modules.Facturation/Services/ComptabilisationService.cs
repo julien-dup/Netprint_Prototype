@@ -59,7 +59,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         {
             // Fichier fait avant la marque : une erreur de lecture ou de format ne laisse aucune facture marquée sans fichier
             var (references, nomCourt) = await donnees.ReferencesSageAsync(u.Societe, lot, ct);
-            var fichier = new DocumentGenere(FichierSage.Nom(nomCourt, maintenant), FichierSage.Generer(lot, lu.Societe.Parametres.JournalVentes, references));
+            var fichier = new DocumentGenere(FichierSage.Nom(nomCourt, maintenant), FichierSage.Generer(lot, references));
             await donnees.MarquerComptabiliseesAsync(u.Societe, lot, criteres.Regeneration, maintenant, ct);
             return new ResultatComptabilisation(lot.Count, lot.Sum(p => p.Piece.Ecritures.Count), lot.Sum(p => p.Piece.Debit), Fichier: fichier);
         }
@@ -188,10 +188,12 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         var anomalies = pieces.Count(p => !p.Piece.Comptabilisable);
         if (anomalies > 0)
             return $"{anomalies} facture{(anomalies > 1 ? "s ont" : " a")} une anomalie : corrigez-la ou écartez-la avec les critères.";
-        // Sage : seul le journal des ventes est écrit (FichierSage) ; sas : celui de chaque pièce, 2 caractères (ANA230)
-        if (societe.Type == FichierSage.Type)
-            return societe.Parametres.JournalVentes.Length == 0 ? "Journal des ventes absent des paramètres de facturation." : null;
-        if (pieces.Select(p => p.Piece.Journal).FirstOrDefault(j => j.Length is 0 or > 2) is { } journal)
+        // Journal de chaque pièce pris dans FAC010 (PJALV pour une facture, PJALA pour un avoir), jamais inventé ; sas : 2 caractères (ANA230)
+        if (pieces.FirstOrDefault(p => p.Piece.Journal.Length == 0) is { } sansJournal)
+            return sansJournal.Facture.Avoir ? "Journal des avoirs (PJALA) absent des paramètres de facturation."
+                : "Journal des ventes (PJALV) absent des paramètres de facturation.";
+        if (societe.Type == FichierSage.Type) return null;
+        if (pieces.Select(p => p.Piece.Journal).FirstOrDefault(j => j.Length > 2) is { } journal)
             return $"Journal « {journal} » des paramètres de facturation invalide pour la comptabilité (2 caractères).";
         return null;
     }

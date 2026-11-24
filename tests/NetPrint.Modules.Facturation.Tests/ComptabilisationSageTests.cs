@@ -19,18 +19,18 @@ public class ComptabilisationSageTests
         new Dictionary<string, string> { ["2"] = "CD55" },
         new Dictionary<string, int>());
 
-    private static PieceAEcrire Piece(int numero, bool avoir = false, int representant = 213)
+    private static PieceAEcrire Piece(int numero, bool avoir = false, int representant = 213, ParametresComptabilisation? p = null)
     {
         var f = new EnteteEcritures(numero, new DateOnly(2023, 7, 21), avoir, new CompteComptable(411000, 1), "GUERLAIN", 100m, 0, 0, 0, 20m,
             new DateOnly(2023, 8, 31), "VR", "N", representant, new CompteComptable(445710, 0), "2", null);
         var lignes = new[] { new LigneEcritures(1, "2", "V", "2", 100m, 0, new CompteComptable(706000, 0), null, 20) };
-        return new PieceAEcrire(f, 1, EcrituresFacture.Calculer(f, lignes, P));
+        return new PieceAEcrire(f, 1, EcrituresFacture.Calculer(f, lignes, p ?? P));
     }
 
     [Fact]
     public void Fichier_au_format_de_FAC216()
     {
-        var contenu = FichierSage.Contenu([Piece(70003)], "VT", References);
+        var contenu = FichierSage.Contenu([Piece(70003)], References);
         var l = contenu.Split("\r\n");
         Assert.Equal(["#FLG 000", "#VER 14", "#DEV EUR", "#MECG"], l[..4]);
         Assert.Equal("#FIN", l[^2]);
@@ -52,10 +52,10 @@ public class ComptabilisationSageTests
     }
 
     [Fact]
-    public void Avoir_au_journal_des_ventes_et_representant_inconnu_vide()
+    public void Avoir_au_journal_des_avoirs_et_representant_inconnu_vide()
     {
-        var l = FichierSage.Contenu([Piece(70005, avoir: true, representant: 99)], "VT", References).Split("\r\n");
-        Assert.Equal(("VT", "1", ""), (l[4], l[20], l[42]));   // journal des ventes, client au crédit, pas de « #MIVA » répété
+        var l = FichierSage.Contenu([Piece(70005, avoir: true, representant: 99)], References).Split("\r\n");
+        Assert.Equal(("AV", "1", ""), (l[4], l[20], l[42]));   // journal des avoirs PJALA (David, 24/11), client au crédit, pas de « #MIVA » répété
     }
 
     [Fact]
@@ -68,10 +68,13 @@ public class ComptabilisationSageTests
         Assert.Equal("", FichierSage.Tiers(new CompteComptable(706000, 12), References));
         Assert.Equal("000012345678,90", FichierSage.Montant(12345678.9m));
         var avecSaut = References with { Representants = new Dictionary<int, string> { [213] = "MAUD\r\nFLEURET" } };
-        Assert.Equal("MAUD FLEURET", FichierSage.Contenu([Piece(1)], "VT", avecSaut).Split("\r\n")[42]);
-        var sageSansJournal = new SocieteComptabilisation(P with { JournalVentes = "" }, FichierSage.Type, 0, false, null);
-        Assert.Contains("Journal des ventes", ComptabilisationService.Refus(sageSansJournal, [Piece(1, avoir: true)], 0, false));
-        Assert.Null(ComptabilisationService.Refus(sageSansJournal with { Parametres = P with { JournalAvoirs = "" } }, [Piece(1, avoir: true)], 0, false));
+        Assert.Equal("MAUD FLEURET", FichierSage.Contenu([Piece(1)], avecSaut).Split("\r\n")[42]);
+        // Journaux de FAC010 jamais inventés : PJALV pour une facture, PJALA pour un avoir
+        var sansVentes = P with { JournalVentes = "" };
+        var sage = new SocieteComptabilisation(sansVentes, FichierSage.Type, 0, false, null);
+        Assert.Contains("(PJALV)", ComptabilisationService.Refus(sage, [Piece(1, p: sansVentes)], 0, false));
+        Assert.Null(ComptabilisationService.Refus(sage, [Piece(1, avoir: true, p: sansVentes)], 0, false));
+        Assert.Contains("(PJALA)", ComptabilisationService.Refus(sage, [Piece(1, avoir: true, p: P with { JournalAvoirs = "" })], 0, false));
         Assert.Equal("NORTIERVentes-031126-091502.TXT", FichierSage.Nom("NORTIER ", new DateTime(2026, 11, 3, 9, 15, 2)));
         Assert.Equal([0xE9], FichierSage.Encodage.GetBytes("é"));
     }
@@ -99,7 +102,7 @@ public class ComptabilisationSageBaseTests(ITestOutputHelper sortie)
         Assert.Equal([60001, 70003, 70004, 100003], pieces.Select(p => p.Facture.Numero).Order());
         var (references, nomCourt) = await donnees.ReferencesSageAsync(Soc, pieces, default);
         Assert.Equal("NORTIER", nomCourt);
-        var contenu = FichierSage.Contenu(pieces, societe.Parametres.JournalVentes, references);
+        var contenu = FichierSage.Contenu(pieces, references);
         sortie.WriteLine(contenu[..Math.Min(contenu.Length, 1500)]);
         Assert.Equal(pieces.Sum(p => p.Piece.Ecritures.Count), contenu.Split("\r\n").Count(x => x == "#MECG"));
         Assert.Contains("\r\nCGUERL\r\n", contenu);
