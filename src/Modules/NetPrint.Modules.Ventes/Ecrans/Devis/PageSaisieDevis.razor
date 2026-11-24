@@ -90,7 +90,17 @@
                            Categorie="@CategorieBandeau" SousCategorie="@SousCategorieBandeau" />
         @if (s.EnCommande || s.SansLivraison)
         {
-            <p class="alerte-verrou" role="status">ℹ @s.RaisonNonEnregistrable.</p>
+            <p class="alerte-verrou" role="status">ℹ @s.RaisonNonEnregistrable.
+                @if (s.EnCommande)
+                {
+                    @* Retour de Dennis du 24/11 : forçage de la modification (CFORCE de DEV100), ouvert à tous après confirmation *@
+                    <button type="button" class="bouton-lien" @onclick="ForcerModificationAsync" title="Modifier ce devis malgré son passage en commande">✏️ Forcer la modification</button>
+                }
+            </p>
+        }
+        else if (s.ModificationForcee)
+        {
+            <p class="alerte-verrou" role="status">⚠ Devis passé en commande : modification forcée. Le dossier de fabrication déjà ouvert n'est pas modifié.</p>
         }
         @if (s.EvenementsDossier.Count > 0)
         {
@@ -724,6 +734,8 @@
                 <button class="@ClasseModifie(s.FraisModifies)" @onclick="() => fenetreFrais = true" title="Frais annexes, hors prix du devis">💶 Frais annexes… (@s.FraisAnnexes.Count)</button>
                 <button class="@ClasseModifie(s.CoefficientsModifies)" @onclick="() => fenetreCoefficients = true" title="Coefficients prix de la version">📐 Coefficients prix…</button>
                 <button class="@ClasseModifie(s.MargesModifiees)" @onclick="OuvrirMarges" title="Coefficients de marge par poste ; reporte le PV remis">📊 Marges par poste…</button>
+                @* Retour de Dennis du 24/11 : récapitulatif papiers (F15 de DEV100), prix du papier selon le tonnage *@
+                <button @onclick="OuvrirRecapPapier" title="Prix, unité d'achat, conditionnement et fournisseur du papier de chaque élément">📄 Récap papier…</button>
                 <span class="aide">Frais annexes : @FraisAnnexesDevis.Total(s.FraisAnnexes).ToString("N2") €, hors prix du devis</span>
             </div>
             @if (cahier is { Count: > 0 })
@@ -1081,6 +1093,11 @@
             <FenetreMargesPostes Lignes="lignesMarges" Totaux="s.CalculerTotauxMarges" OnValider="ValiderMarges" LibelleUnite="@LibelleUnite"
                                  OnFermer="() => lignesMarges = null" />
         }
+        @if (lignesRecapPapier is not null)
+        {
+            <FenetreRecapPapier Lignes="lignesRecapPapier" NomElement="NomElement" Fournisseurs="s.FournisseursPapier"
+                                OnValider="ValiderRecapPapier" OnFermer="() => lignesRecapPapier = null" />
+        }
         @if (fenetrePapier is not null)
         {
             <FenetrePapier Element="fenetrePapier" SousSortes="s.SousSortes" LirePapiers="LirePapiersAsync" OnChoisir="ChoisirPapier"
@@ -1098,6 +1115,8 @@
     // ?mode=version | copie : saisie provisoire d'une nouvelle version ou d'une copie (lot S4b), créée à l'enregistrement
     // Lot S5b : ?mode=renouvellement (nouveau devis créé à l'enregistrement) | reactualisation (le devis lui-même)
     [SupplyParameterFromQuery(Name = "mode")] public string? ModeUrl { get; set; }
+    // Retour de Dennis du 24/11 : modification forcée d'un devis passé en commande (?force=true)
+    [SupplyParameterFromQuery(Name = "force")] public bool? ForceUrl { get; set; }
     // Lot S5b : création depuis une fiche modèle (catégorie et sous-catégorie du modèle)
     [SupplyParameterFromQuery(Name = "modele")] public int? ModeleUrl { get; set; }
 
@@ -1228,6 +1247,7 @@
     private bool fenetreFrais;             // frais annexes (lot S3c-3)
     private bool fenetreCoefficients;      // coefficients prix F14 (lot S5d)
     private List<LigneMarge>? lignesMarges; // marges par poste F17 (lot S5d)
+    private IReadOnlyList<LigneRecapPapier>? lignesRecapPapier;   // récapitulatif papiers F15 (retour de Dennis du 24/11)
 
     protected override async Task OnParametersSetAsync()
     {
@@ -1247,7 +1267,7 @@
             ateliers = null;
             fenetreEtudes = false;
             saisieFabrication = false;
-            s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande);
+            s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande, forcer: ForceUrl == true);
             element = s?.Elements.FirstOrDefault();
             numeroProvisoire = null;
             if (s?.Mode is ModeSaisie.Creation or ModeSaisie.Copie or ModeSaisie.Renouvellement)
@@ -1704,6 +1724,23 @@
     private Task<CoefficientsPrix> RechargerCoefficientsAsync() => Saisie.CoefficientsCategorieAsync(s!);
 
     private string? ValiderCoefficients(string baseCoef, IReadOnlyList<decimal> coefs) => s!.AppliquerCoefficients(baseCoef, coefs);
+
+    private void OuvrirRecapPapier()
+    {
+        var lignes = s!.RecapPapier();
+        if (lignes.Count == 0) Notifications.Info("Aucun élément de ce devis n'a de papier.");
+        else lignesRecapPapier = lignes;
+    }
+
+    private string? ValiderRecapPapier(IReadOnlyList<SaisieRecapPapier> saisies) => s!.AppliquerRecapPapier(saisies);
+
+    // Devis passé en commande : rouvert en modification forcée après confirmation (la page recharge la saisie)
+    private async Task ForcerModificationAsync()
+    {
+        if (!await Dialogues.ConfirmerAsync("Ce devis est déjà passé en commande. Le modifier quand même ? Le dossier de fabrication déjà ouvert ne sera pas modifié.",
+                "Forcer la modification", "Forcer")) return;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("force", true));
+    }
 
     private void OuvrirMarges() => lignesMarges = s!.LignesMarges();
 

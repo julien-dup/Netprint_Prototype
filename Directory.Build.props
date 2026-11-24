@@ -6,6 +6,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <!-- RZ10012 : balise de composant non reconnue (un @using manquant), rendue comme une balise HTML inconnue sans rien
+         afficher. Erreur et non simple avertissement depuis le 24/11 : <Virtualize> sans son @using vidait les listes. -->
+    <WarningsAsErrors>$(WarningsAsErrors);RZ10012</WarningsAsErrors>
     <!-- Le dossier de publication (dotnet publish -o publish) ne fait jamais partie du projet -->
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
   </PropertyGroup>

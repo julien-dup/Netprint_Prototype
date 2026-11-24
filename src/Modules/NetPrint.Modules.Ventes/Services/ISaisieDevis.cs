@@ -14,8 +14,9 @@ internal interface ISaisieDevis
 {
     // null si le devis n'existe pas ou n'est pas accessible ; InvalidOperationException (message à afficher) si la saisie
     // est impossible (nouvelle version, hypothèse, renouvellement…)
+    // forcer : modification d'un devis passé en commande (CFORCE de DEV100)
     Task<SessionSaisieDevis?> OuvrirAsync(CleDevis cle, ModeSaisie mode = ModeSaisie.Modifier, DestinationCopie? destination = null,
-        CancellationToken ct = default);
+        bool forcer = false, CancellationToken ct = default);
 
     // Écran 0 d'un nouveau devis (lot S5a) : erreurs bloquantes et avertissements, puis ouverture de la saisie
     Task<(IReadOnlyList<string> Erreurs, IReadOnlyList<string> Avertissements)> ControlerCreationAsync(DemandeCreation d,

@@ -20,8 +20,10 @@ internal sealed class SaisieDevisService(
     // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,
     // rien n'est créé avant l'enregistrement (comme DEV100 : n° provisoire, écriture dans SPSOR).
     // Lot S5i : destination de la copie (null : même tiers)
+    // forcer : modification d'un devis passé en commande (CFORCE = 'O' de DEV100 ; retour de Dennis du 24/11, ouvert à tous
+    // les utilisateurs, après confirmation dans la page) ; sans effet sur un devis qui n'est pas en commande
     public async Task<SessionSaisieDevis?> OuvrirAsync(CleDevis cle, ModeSaisie mode = ModeSaisie.Modifier, DestinationCopie? destination = null,
-        CancellationToken ct = default)
+        bool forcer = false, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
@@ -31,6 +33,10 @@ internal sealed class SaisieDevisService(
 
         // Devis en commande (DETAG = '*') : simulation seulement, comme DEV100 ; pas de verrou
         var (enCommande, livraisons) = await enregistrement.LireEtatAsync(u.Societe, cle, ct);
+        // Modification forcée (CFORCE de DEV100) : seulement la modification du devis ; version, hypothèse et réactualisation
+        // restent refusées comme dans DEV100 sans forçage. Le devis reste marqué « passé en commande » (DETAG inchangé).
+        var force = forcer && enCommande && mode == ModeSaisie.Modifier;
+        if (force) enCommande = false;
         int? versionPrevue = null;
         if (mode == ModeSaisie.NouvelleVersion)
         {
@@ -132,6 +138,7 @@ internal sealed class SaisieDevisService(
                 Prospect = cible is not null ? cible.Prospect : estClient ? 0 : e.Rprosp,
                 TiersCreation = tiersCopie, EvenementsDossier = evenements,
                 EnCommande = mode == ModeSaisie.Modifier && enCommande,
+                ModificationForcee = force,
                 DossierRenouvele = dossier,
                 SansLivraison = mode == ModeSaisie.Modifier && cle.TypeCout == "C" && livraisons == 0,
             };
@@ -685,6 +692,8 @@ internal sealed class SessionSaisieDevis
     internal object? JetonVerrou { get; init; }   // saisie qui détient le verrou dans l'application (SaisiesDevisOuvertes)
     public bool EstEnregistre { get; internal set; }
     public bool EnCommande { get; init; }
+    // Devis passé en commande ouvert en modification par forçage (CFORCE de DEV100)
+    public bool ModificationForcee { get; init; }
     public bool SansLivraison { get; init; }
 
     // ---------- Livraisons (lot S3b-1b) ----------
@@ -1345,6 +1354,72 @@ internal sealed class SessionSaisieDevis
     // Prix et unité d'achat du papier, modifiables après le choix (la page relance le calcul)
     public void AffecterPrixPapier(ElementDevis e, decimal prix, string unite) =>
         (EtatPapier.De(e) with { PrixAchat = prix, UniteAchat = unite.Trim().ToUpperInvariant() }).Appliquer(e, referentiel);
+
+    // ---------- Récapitulatif papiers (écran D4 de DEV100, F15, SPFPAP ; retour de Dennis du 24/11) ----------
+    // Unités d'achat autorisées (tables UA1 / UA2 de DEV100)
+    public static readonly IReadOnlyList<string> UnitesAchatFeuille = ["M2", "CM", "KG", "UN", "RA", "CK", "LM", "TO"];
+    public static readonly IReadOnlyList<string> UnitesAchatBobine = ["M2", "CM", "KG", "ML", "CK", "TO"];
+
+    // Fournisseurs proposés dans le récapitulatif (B500F actifs, comme la recherche F4 de DEV100)
+    public IReadOnlyList<(int Id, string Nom)> FournisseursPapier =>
+        [.. referentiel.FournisseursSousTraitance.Select(f => (f.Id, (f.RaisonSociale ?? "").Trim()))];
+
+    // Une ligne par élément avec papier (DEV100 : TDE ≠ 9) ; poids (F4PDSP) et quantité à approvisionner
+    // (F4APPR = (E4NTRG + E4NTR) / E4NBFT) du dernier calcul
+    public IReadOnlyList<LigneRecapPapier> RecapPapier()
+    {
+        var lignes = new List<LigneRecapPapier>();
+        foreach (var e in Elements)
+        {
+            var p = EtatPapier.De(e);
+            if (e.SansPapier || p.SansPapier || p.Sorte == "") continue;
+            var q = Resultat.Quantites.GetValueOrDefault(e);
+            var coupeEn = e.NbFeuilles > 1 ? e.NbFeuilles : 1;
+            var quantite = q is null ? 0 : (int)decimal.Truncate((decimal.Truncate(q.Ntrg) + decimal.Truncate(q.Ntr)) / coupeEn);
+            var poids = q is null ? 0 : (int)decimal.Truncate(q.Pdsp);
+            lignes.Add(new LigneRecapPapier(e, p.Sorte, p.SousSorte, p.Grammage, p.Coloris, p.Laize,
+                p.FeuilleOuBobine == "B" ? 0 : p.Hauteur, (e.support?.sousSorte?.CodeNorme ?? "").Trim(), p.CodePapier, poids, quantite,
+                p.PrixAchat, p.UniteAchat, p.ConditionnementNumerique, p.Fournisseur,
+                FournitureClient: ImpositionDevis.Zones(e).Provenance.Trim() == "C",
+                Bobine: p.FeuilleOuBobine == "B" || p.Hauteur == 0));
+        }
+        return lignes;
+    }
+
+    // Validation du récapitulatif (contrôles de SPFPAP, dans l'ordre des lignes) : null si appliqué (nouveau calcul), sinon
+    // le message de la première ligne refusée. Fourniture client : prix, unité, conditionnement et fournisseur à zéro.
+    public string? AppliquerRecapPapier(IReadOnlyList<SaisieRecapPapier> saisies)
+    {
+        var fournisseurs = referentiel.FournisseursSousTraitance.Select(f => f.Id).ToHashSet();
+        foreach (var x in saisies)
+        {
+            var ligne = RecapPapier().FirstOrDefault(l => ReferenceEquals(l.Element, x.Element));
+            if (ligne is null || ligne.FournitureClient) continue;
+            var nom = $"Papier de l'élément {x.Element.Id}";
+            var unite = x.UniteAchat.Trim().ToUpperInvariant();
+            if (x.PrixAchat <= 0) return $"{nom} : le prix est obligatoire";                                        // 23
+            var unites = ligne.Bobine ? UnitesAchatBobine : UnitesAchatFeuille;
+            if (!unites.Contains(unite)) return $"{nom} : unité d'achat « {unite} » refusée ({string.Join(", ", unites)})";   // 22
+            if (!ligne.Bobine && x.Conditionnement <= 0) return $"{nom} : le conditionnement est obligatoire";        // 24
+            if (x.Fournisseur > 0 && !fournisseurs.Contains(x.Fournisseur)) return $"{nom} : fournisseur {x.Fournisseur} inconnu";   // 21
+        }
+        foreach (var x in saisies)
+        {
+            var ligne = RecapPapier().FirstOrDefault(l => ReferenceEquals(l.Element, x.Element));
+            if (ligne is null) continue;
+            var p = EtatPapier.De(x.Element);
+            var nouveau = ligne.FournitureClient
+                ? p with { PrixAchat = 0, UniteAchat = "", ConditionnementNumerique = 0, Fournisseur = 0 }
+                : p with
+                {
+                    PrixAchat = x.PrixAchat, UniteAchat = x.UniteAchat.Trim().ToUpperInvariant(),
+                    ConditionnementNumerique = ligne.Bobine ? p.ConditionnementNumerique : x.Conditionnement, Fournisseur = x.Fournisseur,
+                };
+            nouveau.Appliquer(x.Element, referentiel);
+        }
+        Recalculer();
+        return null;
+    }
 
     // Changement de machine d'impression : null si fait (impression reconstituée, nouveau calcul), sinon le message
     // Lot S3c-4 : « *** » = élément sans impression ; formats de la machine contrôlés (SPMACH)
@@ -2087,3 +2162,12 @@ internal sealed class SessionSaisieDevis
         return (op.TauxHoraireMachine, op.TauxHoraireMO);
     }
 }
+
+// Récapitulatif papiers (écran D4 de DEV100) : une ligne par élément avec papier
+public sealed record LigneRecapPapier(
+    ElementDevis Element, string Sorte, string SousSorte, int Grammage, string Coloris, decimal Laize, decimal Hauteur,
+    string Norme, int CodePapier, int Poids, int Quantite,
+    decimal PrixAchat, string UniteAchat, int Conditionnement, int Fournisseur, bool FournitureClient, bool Bobine);
+
+// Zones modifiables d'une ligne du récapitulatif (F4PA, F4UA, F4CON, F4FRN de DEV100)
+public sealed record SaisieRecapPapier(ElementDevis Element, decimal PrixAchat, string UniteAchat, int Conditionnement, int Fournisseur);

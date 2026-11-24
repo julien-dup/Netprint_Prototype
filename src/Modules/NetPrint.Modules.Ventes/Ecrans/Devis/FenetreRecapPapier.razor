@@ -1,0 +1,192 @@
+@* =====================================================================
+   Récapitulatif papiers (retour de Dennis du 24/11), comme l'écran D4 de DEV100 (F15, SPFPAP) et la fenêtre
+   « Récapitulatif Papiers » de l'ancien NetPrint : une ligne par élément avec papier (sorte, grammage, coloris, format,
+   norme, référence, poids, quantité à approvisionner), prix d'achat, unité d'achat, conditionnement et fournisseur
+   modifiables, poids total. Recopie : cases Origine / Destination et bouton « Copier » (WinDev) ; F11 de DEV100 (première
+   ligne sur toutes les autres) = cocher la première en origine et toutes les autres en destination.
+   Contrôles à la validation (session) : prix obligatoire, unité permise (feuille / bobine), conditionnement en feuille,
+   fournisseur connu. Papier fourni par le client : non modifiable (prix à zéro).
+   ===================================================================== *@
+@using System.Globalization
+@using NetPrint.Modules.Ventes.Moteur.Modele
+@using NetPrint.Modules.Ventes.Services
+
+<div class="voile">
+    <div class="fenetre complement large saisie-recap-papier" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="ClavierAsync">
+        <div class="titre-fenetre">📄 Récapitulatif papiers</div>
+        <div class="corps-fenetre">
+            <p class="aide">Prix d'achat du papier de chaque élément, par exemple selon le tonnage total. Pour recopier une ligne : cochez-la en
+                « Origine », cochez les lignes « Destination », puis « Copier ».</p>
+            <table class="grille grille-recap-papier">
+                <thead>
+                    <tr>
+                        <th>Élément</th><th>Sorte</th><th class="nombre">Gram.</th><th>Col.</th><th>Format</th><th>Norme</th><th class="nombre">Réf.</th>
+                        <th class="nombre">Poids (kg)</th><th class="nombre">Quantité</th><th class="nombre">Prix unitaire</th><th>UA</th>
+                        <th class="nombre">Cdt</th><th class="nombre">Fournisseur</th><th>Origine</th><th>Destination</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in saisies)
+                    {
+                        var ligne = l;
+                        var r = ligne.Ligne;
+                        <tr>
+                            <td>@NomElement(r.Element)</td>
+                            <td>@r.Sorte @r.SousSorte</td>
+                            <td class="nombre">@r.Grammage</td>
+                            <td>@r.Coloris</td>
+                            <td>@(r.Bobine ? $"{r.Laize:0.#} (bobine)" : $"{r.Laize:0.#} × {r.Hauteur:0.#}")</td>
+                            <td>@r.Norme</td>
+                            <td class="nombre">@(r.CodePapier == 999999 ? "non codé" : r.CodePapier.ToString("000000"))</td>
+                            <td class="nombre">@r.Poids.ToString("N0")</td>
+                            <td class="nombre">@r.Quantite.ToString("N0")</td>
+                            @if (r.FournitureClient)
+                            {
+                                <td colspan="4" class="discret">Fourni par le client</td>
+                                <td></td><td></td>
+                            }
+                            else
+                            {
+                                <td><input data-colonne="D60001.DDPA" type="number" class="nombre" min="0" step="0.01" value="@Saisie(ligne.Prix)"
+                                           @onchange="ev => ligne.Prix = Nombre(ev.Value)" title="Prix d'achat dans l'unité d'achat" /></td>
+                                <td>
+                                    <select value="@ligne.Unite" @onchange="ev => ligne.Unite = Texte(ev.Value)" title="Unité d'achat">
+                                        <option value=""></option>
+                                        @foreach (var u in Unites(r, ligne.Unite))
+                                        {
+                                            <option value="@u">@u</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td><input data-colonne="D60001.DDCON" type="number" class="nombre" min="0" step="1" value="@Saisie(ligne.Conditionnement)"
+                                           disabled="@r.Bobine" @onchange="ev => ligne.Conditionnement = (int)Nombre(ev.Value)"
+                                           title="@(r.Bobine ? "Sans objet pour une bobine" : "Conditionnement : 500 rame, 250 demi-rame, 125 quart de rame, 1 feuille, sinon paquets de n")" /></td>
+                                <td><input data-colonne="D60001.DDFRN" type="number" class="nombre" min="0" step="1" value="@Saisie(ligne.Fournisseur)"
+                                           list="fournisseurs-papier" @onchange="ev => ligne.Fournisseur = (int)Nombre(ev.Value)" title="N° du fournisseur" /></td>
+                                <td><input type="checkbox" checked="@ligne.Origine" @onchange="ev => ligne.Origine = ev.Value is true" title="Ligne à recopier" /></td>
+                                <td><input type="checkbox" checked="@ligne.Destination" @onchange="ev => ligne.Destination = ev.Value is true" title="Ligne qui reçoit la copie" /></td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="7" class="nombre"><b>Total</b></td>
+                        <td class="nombre"><b>@saisies.Sum(l => l.Ligne.Poids).ToString("N0")</b></td>
+                        <td colspan="7"></td>
+                    </tr>
+                </tfoot>
+            </table>
+            <datalist id="fournisseurs-papier">
+                @foreach (var f in Fournisseurs)
+                {
+                    <option value="@f.Id">@f.Nom</option>
+                }
+            </datalist>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <button @onclick="Copier" title="Recopie prix, unité, conditionnement et fournisseur de la ligne « Origine » sur les lignes « Destination »">⧉ Copier</button>
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" @onclick="ValiderAsync">Valider</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LigneRecapPapier> Lignes { get; set; } = [];
+    [Parameter, EditorRequired] public Func<ElementDevis, string> NomElement { get; set; } = default!;
+    [Parameter] public IReadOnlyList<(int Id, string Nom)> Fournisseurs { get; set; } = [];
+    // Contrôle et application : null si appliqué (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<IReadOnlyList<SaisieRecapPapier>, string?> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private sealed class LigneSaisie
+    {
+        public required LigneRecapPapier Ligne { get; init; }
+        public decimal Prix { get; set; }
+        public string Unite { get; set; } = "";
+        public int Conditionnement { get; set; }
+        public int Fournisseur { get; set; }
+        public bool Origine { get; set; }
+        public bool Destination { get; set; }
+    }
+
+    private ElementReference fenetre;
+    private List<LigneSaisie> saisies = [];
+    private string? erreur;
+
+    protected override void OnInitialized() =>
+        saisies = [.. Lignes.Select(l => new LigneSaisie
+        {
+            Ligne = l, Prix = l.PrixAchat, Unite = l.UniteAchat.Trim(), Conditionnement = l.Conditionnement, Fournisseur = l.Fournisseur,
+        })];
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    // Unités permises (feuille ou bobine) ; une unité enregistrée hors liste reste proposée pour être vue
+    private static IEnumerable<string> Unites(LigneRecapPapier r, string actuelle)
+    {
+        var permises = r.Bobine ? SessionSaisieDevis.UnitesAchatBobine : SessionSaisieDevis.UnitesAchatFeuille;
+        return actuelle != "" && !permises.Contains(actuelle) ? permises.Prepend(actuelle) : permises;
+    }
+
+    private void Copier()
+    {
+        var modifiables = saisies.Where(l => !l.Ligne.FournitureClient).ToList();
+        var origines = modifiables.Where(l => l.Origine).ToList();
+        if (origines.Count != 1)
+        {
+            erreur = origines.Count == 0 ? "Cochez la ligne à recopier dans la colonne « Origine »." : "Une seule ligne « Origine » à la fois.";
+            return;
+        }
+        var o = origines[0];
+        var destinations = modifiables.Where(l => l.Destination && !ReferenceEquals(l, o)).ToList();
+        if (destinations.Count == 0)
+        {
+            erreur = "Cochez les lignes à remplir dans la colonne « Destination ».";
+            return;
+        }
+        foreach (var d in destinations)
+        {
+            d.Prix = o.Prix;
+            d.Unite = o.Unite;
+            if (!d.Ligne.Bobine) d.Conditionnement = o.Conditionnement;
+            d.Fournisseur = o.Fournisseur;
+            d.Destination = false;
+        }
+        o.Origine = false;
+        erreur = null;
+    }
+
+    private async Task ValiderAsync()
+    {
+        erreur = OnValider([.. saisies.Select(l => new SaisieRecapPapier(l.Ligne.Element, l.Prix, l.Unite, l.Conditionnement, l.Fournisseur))]);
+        if (erreur is null) await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task ClavierAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+
+    private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static decimal Nombre(object? valeur) =>
+        decimal.TryParse(Texte(valeur), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static string Saisie(decimal v) => v == 0 ? string.Empty : v.ToString(CultureInfo.InvariantCulture);
+}
