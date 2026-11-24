@@ -7,6 +7,8 @@
    puis la liste revient à la virtualisation. La ligne cachée data-export-grille, posée APRÈS les lignes pour ne pas décaler
    les couleurs alternées, dit à export.js quelle liste préparer.
    ===================================================================== *@
+@* Sans ce using, <Virtualize> serait écrit comme une balise HTML inconnue (simple avertissement RZ10012) : liste vide *@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
 @typeparam TLigne
 @implements ILignesExportables
 @implements IDisposable
