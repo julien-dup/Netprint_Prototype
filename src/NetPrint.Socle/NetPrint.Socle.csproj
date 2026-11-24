@@ -12,6 +12,8 @@
     <PackageReference Include="Npgsql" />
     <PackageReference Include="QuestPDF" />
     <PackageReference Include="ZXing.Net" />
+    <!-- Dépendance ClosedXML (licence MIT) : fabrication des .xlsx de l'export des grilles (Documents/ExportExcel.cs) -->
+    <PackageReference Include="ClosedXML" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,70 @@
+@* =====================================================================
+   Export Excel des grilles (règle du 24/11/2026 : toute grille est exportable). Placée une fois dans la mise en page.
+   export.js (clic droit sur une table.grille → « 📊 Exporter vers Excel ») lit la grille telle qu'elle est affichée et
+   l'envoie ici en flux (pas de limite de taille des messages à 10 000 lignes) ; le classeur est fabriqué par
+   ExportExcel (Socle, dépendance ClosedXML) et téléchargé par le navigateur.
+   ===================================================================== *@
+@using System.Text.Json
+@using NetPrint.Socle.Documents
+@implements IDisposable
+@inject IJSRuntime JS
+@inject ExportGrilles Export
+@inject Notifications Notifications
+
+@code {
+    // 10 000 lignes × une vingtaine de colonnes de texte tiennent largement dans 50 Mo de JSON
+    private const long TailleMaximale = 50_000_000;
+    private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
+
+    private DotNetObjectReference<ZoneExportExcel>? reference;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!premierAffichage) return;
+        reference = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("netprintExport.activer", reference); }
+        catch (JSException) { /* script absent (tests) : pas d'export au clic droit */ }
+        catch (JSDisconnectedException) { }
+    }
+
+    // Avant la lecture : une liste longue (LignesGrille) affiche toutes ses lignes
+    [JSInvokable]
+    public Task Preparer(string? idGrille)
+    {
+        Notifications.Info("Export en cours…");
+        return Export.PreparerAsync(idGrille);
+    }
+
+    [JSInvokable]
+    public async Task Exporter(IJSStreamReference donnees, string? idGrille)
+    {
+        try
+        {
+            TableauAffiche? tableau;
+            await using (var flux = await donnees.OpenReadStreamAsync(TailleMaximale))
+                tableau = await JsonSerializer.DeserializeAsync<TableauAffiche>(flux, Options);
+            await Export.TerminerAsync(idGrille);   // la page n'est plus lue : la liste reprend son affichage normal
+            if (tableau is null || tableau.Colonnes.Count == 0)
+            {
+                Notifications.Erreur("L'export Excel a échoué : la grille est vide.");
+                return;
+            }
+            var octets = await Task.Run(() => ExportExcel.Fabriquer(tableau));
+            await JS.TelechargerAsync(ExportExcel.NomFichier(tableau.Titre, DateOnly.FromDateTime(DateTime.Now)), ExportExcel.TypeMime, octets);
+        }
+        catch (Exception ex) when (ex is not JSDisconnectedException and not OperationCanceledException)   // lecture, JSON, ClosedXML, téléchargement
+        {
+            Notifications.Erreur($"L'export Excel a échoué : {ex.Message}");
+        }
+        finally
+        {
+            await Export.TerminerAsync(idGrille);
+        }
+    }
+
+    // Lecture abandonnée côté navigateur avant l'envoi
+    [JSInvokable]
+    public Task Terminer(string? idGrille) => Export.TerminerAsync(idGrille);
+
+    public void Dispose() => reference?.Dispose();
+}

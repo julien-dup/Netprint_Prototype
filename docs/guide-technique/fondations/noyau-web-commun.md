@@ -81,8 +81,9 @@ Les listes reprennent le comportement des tables WinDev :
 - **préférences par utilisateur et par société** (colonnes masquées, largeurs, tri, valeurs par défaut de l'écran) :
   `IPreferencesGrilles`, rangées côté serveur dans `App_Data/preferences/<profil>-<société>.json`. Elles remplacent
   les `.ini` du poste WinDev ;
-- **liste virtualisée** : seules les lignes visibles sont dessinées, même avec 10 000 lignes (`<Virtualize>` de
-  Blazor, aidé par `ListeAffichee.cs`).
+- **liste virtualisée** : seules les lignes visibles sont dessinées, même avec 10 000 lignes (`<LignesGrille>`, qui
+  enveloppe le `<Virtualize>` de Blazor, aidé par `ListeAffichee.cs`) ;
+- **export Excel au clic droit** : voir « Export Excel des grilles » ci-dessous.
 
 ### Défilement horizontal : des chevrons, jamais de barre (règle de la charte, 23/11)
 
@@ -120,6 +121,34 @@ Règles pour les nouveaux écrans :
 Limites connues : Firefox ne sait pas masquer seulement la barre horizontale d'un bloc qui défile dans les deux sens
 (elle reste visible, fine) ; dans une grille `DefilementHorizontal` sans `ClasseContenu`, l'en-tête ne reste pas figé
 quand c'est la page qui défile verticalement.
+
+### Export Excel des grilles (règle du 24/11/2026)
+
+**Toute grille est exportable vers Excel.** Un clic droit sur une grille ouvre le menu « 📊 Exporter vers Excel », qui
+télécharge un `.xlsx` (`<titre de l'onglet> <aaaa-mm-jj>.xlsx`) contenant **ce qui est affiché** : colonnes visibles,
+ordre du tri, filtres appliqués, textes de l'écran. Dans Excel, l'en-tête est en gras et figé, avec filtre automatique.
+
+Fonctionnement :
+
+- `wwwroot/export.js` (chargé par `App.razor`) écoute le clic droit sur toute `table.grille`, lit l'en-tête (`rowspan` /
+  `colspan` pris en compte) et les lignes du `tbody` (champ de saisie : sa valeur ; liste : le libellé choisi ; case à
+  cocher : « Oui »), puis envoie le tout **en flux** à `ZoneExportExcel` (posée une fois dans `MainLayout`) ;
+- `ExportExcel` (`NetPrint.Socle/Documents`) fabrique le classeur avec la **dépendance ClosedXML** (licence MIT,
+  version figée dans `Directory.Packages.props`) ; `ConversionCellules` transforme les montants d'une colonne `nombre`
+  (`1 234,56`, `15 %`, `12,00 €`) en vrais nombres et les dates `jj/mm/aaaa` en vraies dates, au même affichage ; un
+  code à zéro de tête (`0041100`) reste du texte. Les colonnes sans titre ni contenu (boutons) sont retirées.
+
+Ce qu'un écran doit respecter (vérifié par `tests/NetPrint.Architecture.Tests/ReglesGrilles.cs`) :
+
+- une grille est un `<table class="grille …">` ;
+- une liste longue utilise `<LignesGrille Items="…" Context="x">…</LignesGrille>` **et jamais `<Virtualize>` en
+  direct** : pour l'export, `LignesGrille` affiche toutes ses lignes le temps de la lecture, puis revient à la
+  virtualisation (sinon seules les lignes visibles seraient exportées) ;
+- un écran qui a son propre menu au clic droit sur les lignes met `data-menu-propre` sur sa table et ajoute à son menu
+  `<li data-export-excel @onclick="() => menu = null">📊 Exporter vers Excel</li>` (le menu commun ne s'ouvre alors
+  que sur l'en-tête).
+
+Les tests d'écran (bUnit) enregistrent le service `ExportGrilles` dans leur `ContexteEcran`.
 
 ### Le glossaire
 

@@ -12,6 +12,7 @@ public static class InterfaceNetPrint
         services.AddScoped<Dialogues>();
         services.AddScoped<Notifications>();
         services.AddScoped<FenetresChoix>();
+        services.AddScoped<ExportGrilles>();   // export Excel des grilles : listes longues à tout afficher le temps d'un export
         services.AddScoped<IPreferencesGrilles, PreferencesGrillesFichier>();
         services.AddSingleton<Glossaire>();   // textes des bulles ⓘ, fournis par les modules (ISourceGlossaire)
         return services;

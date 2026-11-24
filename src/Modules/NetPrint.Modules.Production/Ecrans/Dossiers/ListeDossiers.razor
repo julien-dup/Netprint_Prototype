@@ -120,7 +120,7 @@
                             </td>
                         </tr>
                     }
-                    <Virtualize Items="affichage.Pour(res.Lignes)" Context="d" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                    <LignesGrille Items="affichage.Pour(res.Lignes)" Context="d">
                         <tr class="@(d.Solde ? "dossier-solde" : "")" @ondblclick='() => Navigation.NavigateTo(UrlsProduction.Dossier(d.Numero, d.Cle))'
                             title="Double-clic : fiche du dossier">
                             <td><span class="badge @(d.Type == TypeDossier.Of ? "badge-of" : "badge-simple")">@d.LibelleType</span></td>
@@ -145,7 +145,7 @@
                             <td class="nombre">@(d.Devis > 0 ? d.Devis.ToString() : "")</td>
                             <td>@Date(d.DateSolde)</td>
                         </tr>
-                    </Virtualize>
+                    </LignesGrille>
                 </tbody>
             </table>
         </div>
@@ -165,7 +165,7 @@
 }
 
 @code {
-    // Liste donnée à <Virtualize> : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
+    // Liste donnée à <LignesGrille> (Virtualize exportable vers Excel) : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
     private readonly ListeAffichee affichage = new();
     // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
     [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }

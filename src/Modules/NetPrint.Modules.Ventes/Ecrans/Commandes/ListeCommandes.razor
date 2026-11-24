@@ -269,7 +269,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <Virtualize Items="rangees" Context="rg" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                        <LignesGrille Items="rangees" Context="rg">
                             @if (rg.Ligne is null)
                             {
                                 var cde = rg.Commande;
@@ -296,7 +296,7 @@
                                     <td colspan="@colonnesCommandes.Length">@ResumeLigne(l)</td>
                                 </tr>
                             }
-                        </Virtualize>
+                        </LignesGrille>
                         @LignesVides(colonnesCommandes.Length + 1, rangees.Count)
                     </tbody>
                 </table>
@@ -322,7 +322,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <Virtualize Items="lignesAffichees" Context="la" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                        <LignesGrille Items="lignesAffichees" Context="la">
                             <tr class="@(Etat.Selection == la.Commande.Cle ? "selection" : "") @(la.Ligne.Soldee ? "ligne-soldee" : "") commande-@Classe(la.Commande.Etat)"
                                 @onclick="() => Etat.Selection = la.Commande.Cle" @ondblclick="() => Ouvrir(la.Commande.Cle)">
                                 @foreach (var c in colonnesLignes)
@@ -330,7 +330,7 @@
                                     <td class="@c.Classe" title="@(c.Bulle?.Invoke(la))">@c.Texte(la)</td>
                                 }
                             </tr>
-                        </Virtualize>
+                        </LignesGrille>
                         @LignesVides(colonnesLignes.Length, lignesAffichees.Count)
                     </tbody>
                 </table>

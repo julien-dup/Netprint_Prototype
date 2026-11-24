@@ -68,8 +68,22 @@ public sealed class EcransDevisTests : ContexteEcran
         return Charge(ecran);
     }
 
-    private static IElement LigneDevis(IRenderedComponent<ConsultationDevis> ecran, string numero) =>
-        ecran.FindAll("tbody tr").Single(tr => tr.QuerySelector(".code-devis")?.TextContent == numero);
+    // Les lignes de la liste (<LignesGrille>, virtualisée) arrivent au rendu suivant l'initialisation de <Virtualize>
+    private static IElement LigneDevis(IRenderedComponent<ConsultationDevis> ecran, string numero)
+    {
+        IElement? ligne = null;
+        try
+        {
+            ecran.WaitForAssertion(() => ligne = ecran.FindAll("tbody tr").Single(tr => tr.QuerySelector(".code-devis")?.TextContent == numero),
+                TimeSpan.FromSeconds(3));
+        }
+        catch (Bunit.Extensions.WaitForHelpers.WaitForFailedException)
+        {
+            var corps = ecran.FindAll("table.grille-principale tbody").FirstOrDefault()?.OuterHtml ?? "(pas de tbody)";
+            throw new Xunit.Sdk.XunitException($"Ligne du devis {numero} absente. Contenu de la grille : {corps[..Math.Min(corps.Length, 3000)]}");
+        }
+        return ligne!;
+    }
 
     // ---------- Liste ----------
 

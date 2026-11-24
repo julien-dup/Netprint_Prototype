@@ -316,7 +316,7 @@
         }
 
         <div class="zone-grille">
-            <table @ref="tableGrille" class="grille grille-principale" style="width:@(largeurTable)px">
+            <table data-menu-propre @ref="tableGrille" class="grille grille-principale" style="width:@(largeurTable)px">
                 <colgroup>
                     @foreach (var c in colonnesVisibles)
                     {
@@ -335,7 +335,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <Virtualize Items="lignesAffichees" Context="l" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                    <LignesGrille Items="lignesAffichees" Context="l">
                         <tr class="@(Etat.Selection == l.Cle ? "selection" : "") @(l.EnEchec ? "devis-echec" : l.EnCommande ? "devis-commande" : l.AvecOffre ? "devis-offre" : "")"
                             @onclick="() => Etat.Selection = l.Cle"
                             @ondblclick="() => Ouvrir(l.Cle)"
@@ -372,7 +372,7 @@
                                 }
                             }
                         </tr>
-                    </Virtualize>
+                    </LignesGrille>
                     @if (!chargement && Etat.Lignes is { Count: 0 })
                     {
                         <tr class="ligne-vide"><td colspan="@colonnesVisibles.Length">Aucun devis ne correspond à ces critères.</td></tr>
@@ -439,6 +439,8 @@
         {
             <li class="inactif" title="Module Production">📁 Historique du dossier @menu.Ligne.Dossier</li>
         }
+        <li class="separateur"></li>
+        <li data-export-excel @onclick="() => menu = null">📊 Exporter vers Excel</li>
     </ul>
 }
 

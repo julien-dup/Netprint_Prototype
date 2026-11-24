@@ -25,6 +25,7 @@ public abstract class ContexteEcran : BunitContext
         Services.AddScoped<Dialogues>();
         Services.AddScoped<Notifications>();
         Services.AddScoped<FenetresChoix>();
+        Services.AddScoped<ExportGrilles>();   // listes longues (LignesGrille) exportables vers Excel
         // Éditions PDF : droit accordé par défaut (liens « Éditer » affichés)
         var editions = NSubstitute.Substitute.For<NetPrint.Modules.Production.Services.IEditionsDossier>();
         editions.PeutEditerAsync(Arg.Any<CancellationToken>()).Returns(true);

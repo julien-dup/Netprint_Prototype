@@ -117,7 +117,7 @@
         @if (Etat.Resultat is { Lignes.Count: > 0 })
         {
             <div class="zone-defilement-liste">
-                <table class="grille grille-bl">
+                <table data-menu-propre class="grille grille-bl">
                     <thead>
                         <tr>
                             @Titre("bl", "BL") @Titre("date", "Expédié le") @Titre("type", "Type") @Titre("client", "Client")
@@ -128,7 +128,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <Virtualize Items="Tries" Context="e" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                        <LignesGrille Items="Tries" Context="e">
                             <tr class="@Classe(e)" @onclick="() => Etat.Selection = (e.NumeroBl, e.Element)" @ondblclick="() => Ouvrir(e)"
                                 @oncontextmenu="ev => OuvrirMenu(ev, e)" @oncontextmenu:preventDefault="true">
                                 <td class="nombre"><b>@e.Libelle</b></td>
@@ -147,7 +147,7 @@
                                 <td>@(e.Facture ? $"{e.NumeroFacture} du {e.DateFacture:dd/MM/yyyy}" : e.Facturable ? "à facturer" : "non facturable")</td>
                                 <td>@e.Profil</td>
                             </tr>
-                        </Virtualize>
+                        </LignesGrille>
                     </tbody>
                 </table>
             </div>
@@ -174,6 +174,8 @@
         <li class="li-lien"><a href="@AdressePdf(m.Ligne.NumeroBl)" target="_blank" rel="noopener"
                                @onclick="() => { menu = null; return MarquerEditeAsync(m.Ligne.NumeroBl); }">🖨 Imprimer le BL</a></li>
         <li class="li-lien"><a href="@($"{AdressePdf(m.Ligne.NumeroBl)}?apercu=1")" target="_blank" rel="noopener" @onclick="() => menu = null">👁 Aperçu (sans le marquer édité)</a></li>
+        <li class="separateur"></li>
+        <li data-export-excel @onclick="() => menu = null">📊 Exporter vers Excel</li>
     </ul>
 }
 
@@ -301,7 +303,7 @@
     }
 
     // ---------- Tri par clic sur les titres (tri en mémoire sur la liste chargée) ----------
-    // Liste donnée à <Virtualize> : triée une fois par résultat et par tri, et non à chaque rendu
+    // Liste donnée à <LignesGrille> (Virtualize exportable vers Excel) : triée une fois par résultat et par tri, et non à chaque rendu
     private readonly ListeAffichee affichage = new();
 
     private ICollection<ElementBl> Tries => affichage.Pour(Etat.Resultat?.Lignes, (Etat.Tri, Etat.TriDescendant), Ordonner);
