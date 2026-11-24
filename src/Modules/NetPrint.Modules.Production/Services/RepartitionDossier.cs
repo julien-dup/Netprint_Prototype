@@ -13,7 +13,8 @@ namespace NetPrint.Modules.Production.Services;
 //   - Lignes (R4) : articles du dossier en stock (ASTK = O, sans AOPT6 = O) avec une quantité lancée, regroupés par article +
 //     indice (1re ligne AB0020, quantité = somme des quantités lancées).
 //   - Calculs (R8-R9) : exemplaires de l'article sur une planche = quantité × poses de la planche / poses de l'article, arrondis ;
-//     feuilles = exemplaires de la planche / poses de la planche, tronqués comme DOSREP. ÉCART : les poses de l'article comptent
+//     feuilles = exemplaires de la planche / poses de la planche, arrondies au supérieur (ÉCART, David 24/11 : DOSREP tronquait et
+//     pouvait annoncer une feuille de moins que nécessaire). ÉCART : les poses de l'article comptent
 //     les 15 planches (DOSREP n'en comptait que 10, anomalie 1 ; aucune répartition n'utilise les planches 11 à 15).
 //   - Contrôles (tableau de la fiche), sur les 15 planches (DOSREP ne contrôlait que les 5 affichées, anomalie 4) : poses et code
 //     planche ensemble, codes planche uniques (DOS0055 ; « une forme par code », DOS0072, ne peut donc jamais servir), forme
@@ -266,7 +267,7 @@ internal sealed class RepartitionDossierService(RepartitionDossierDb2 donnees, S
         for (var n = 0; n < Planches; n++)
         {
             var poses = s.Planches[n].Poses ?? 0;
-            if (poses > 0) feuilles[n] = exemplaires[n] / poses;
+            if (poses > 0) feuilles[n] = (exemplaires[n] + poses - 1) / poses;   // arrondi au supérieur
             vides[n] = poses - posesArticles[n];
         }
         return new TotauxRepartition(exemplaires, feuilles, posesArticles, vides);

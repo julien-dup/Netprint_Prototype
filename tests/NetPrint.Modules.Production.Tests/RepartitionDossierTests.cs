@@ -39,8 +39,8 @@ public sealed class RepartitionDossierTests
         var t = RepartitionDossierService.Calculer(Saisie([3, 2], (10_000, [2, 1]), (5_000, [1, 1])));
         Assert.Equal(6_667 + 2_500, t.Exemplaires[0]);         // 10 000 × 2/3 arrondi + 5 000 × 1/2
         Assert.Equal(3_333 + 2_500, t.Exemplaires[1]);
-        Assert.Equal((6_667 + 2_500) / 3, t.Feuilles[0]);      // tronqué
-        Assert.Equal(5_833 / 2, t.Feuilles[1]);
+        Assert.Equal(3_056, t.Feuilles[0]);      // 9 167 / 3 = 3 055,7 : arrondi au supérieur (David, 24/11)
+        Assert.Equal(2_917, t.Feuilles[1]);      // 5 833 / 2 = 2 916,5
         Assert.Equal([3, 2], t.PosesArticles.Take(2));
         Assert.Equal(0, t.Vides[0]);
     }
