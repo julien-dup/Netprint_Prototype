@@ -402,7 +402,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 
     // Suppression physique ; un appel rend sa quantité à sa ligne d'origine (dans la même transaction)
     private async Task SupprimerLigneAsync(UtilisateurConnecte u, ContexteLigne c, CleCommande commande, LigneSaisie l, CanalAppel canal,
-        CancellationToken ct)
+        CancellationToken ct, EcritureLiee? lien = null, bool simuler = false)
     {
         if (l.EstAppel) await RefusEdiAsync(u.Societe, commande, l.NumeroLigne, canal, ct);
         var v = await donnees.VerifierAsync(u.Societe, commande, c, l, null, ct);
@@ -417,8 +417,9 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
                         throw new RegleMetierException($"Composant de la ligne {n} ({k.Article}) : {r}");
                     composants.Add(k);
                 }
+        if (simuler) return;
         await donnees.SupprimerAsync(u.Societe, u.Profil, commande, c, l.NumeroLigne, ct, origine: l.EstAppel ? l.LigneOrigine : 0,
-            composants: [.. composants.Select(k => (k.NumeroLigne, k.EstAppel ? k.LigneOrigine : 0))]);
+            composants: [.. composants.Select(k => (k.NumeroLigne, k.EstAppel ? k.LigneOrigine : 0))], lien: lien);
         var a = await donnees.ArticleAsync(u.Societe, l.Article, l.Indice, ct);
         await RecalculerStocksAsync(u, c, a, l.Article, l.Indice, null, ct);
         foreach (var k in composants)

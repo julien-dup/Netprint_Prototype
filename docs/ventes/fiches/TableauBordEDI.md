@@ -543,6 +543,22 @@ Points du moteur à vérifier avant le lot 2 :
 - À vérifier au lot 6 : `DNAPPE` fait 15 caractères et `EDCOMMANDE` 20 ; un n° d'appel `commande-poste` plus long que
   15 caractères ne peut pas être retrouvé (aucun cas sur NP11F, commandes de 10 caractères). Voir comment le RPG le tronque.
 
+### Écarts retenus au lot 2 (répondre à un appel, FEN_TraitementNonCouvert)
+- Modification **en place** (même n° de ligne, événements PREP gardés) au lieu de « supprimer puis recréer » (A3, A5).
+- Contrôles de NEG300NAV (jour non travaillé, jours de livraison du client, date passée) : **avertissements** à accepter
+  (ceux du moteur des appels), plus de forçage `FRCCTR = 'OOOOO'` (A8).
+- Adresse de l'appel = **n° d'adresse EDI** (EDNUMA, adresse texte vidée) ; sans n° EDI, celle de la ligne à la demande (A9).
+  Date d'appel client (DNDTAC) = date de la commande EDI, et non la date de livraison.
+- Toutes les réponses sont contrôlées par le moteur **avant** d'écrire la première ; chaque appel est écrit **avec son lien
+  EDI105 dans sa transaction** (plus d'appel sans lien ni de lien sans appel, A2, A6) ; EDI100 (statut, quantité et date
+  répondues, réponse, écart) écrit à la fin, recalculé sur les appels rattachés.
+- Suppression d'un appel (réponse vidée, appel retiré, message de suppression) : **toujours confirmée** (décision 10).
+- Blocs limités aux commandes **du client** de la ligne EDI, indice de l'article comparé.
+- Dates d'un bloc : distinctes, l'ordre de saisie n'importe plus (réponses triées).
+- Stock négatif (ControleStock) : bloquant seulement si la réponse crée ou aggrave le déficit (un déficit déjà présent ne
+  bloque plus une réponse qui ne l'aggrave pas).
+- Tables EDI100 et EDI105 journalisées (`db/db2/20261124-1900_journalisation_edi.sql`).
+
 ## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |

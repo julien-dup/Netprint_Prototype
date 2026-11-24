@@ -38,3 +38,16 @@
 .proprietes .ligne-adresse { display: block; }
 .texte-long { white-space: pre-line; }
 .section-edi { min-width: 0; }
+
+/* Réponse à un appel (lot 2) : un bloc par OF / commande à la demande */
+.traitement-edi { display: flex; flex-direction: column; gap: 10px; }
+.bloc-edi { gap: 8px; }
+.entete-bloc-edi { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.entete-bloc-edi .espace { flex: 1; }
+.grille-detail tr.mouvement-edi td { font-weight: 600; }
+.grille-detail tr.cumul-negatif td:last-child { color: var(--danger); }
+.reponses-edi { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.reponse-edi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reponse-edi .libelle-reponse { min-width: 110px; color: var(--texte-2); font-size: 13px; }
+.pied-traitement-edi { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.pied-traitement-edi textarea { width: min(520px, 100%); }

@@ -121,6 +121,8 @@ public static class VentesModule
             Description: "Commandes reçues par EDI : appels de livraison, commandes fermes, réponses"));
         services.AddScoped<ITableauBordEdi, TableauBordEdiService>();
         services.AddScoped<TableauBordEdiDb2>();
+        services.AddScoped<ITraitementAppelsEdi, TraitementAppelsEdiService>();   // appel EDI traité à la main (FEN_TraitementNonCouvert)
+        services.AddScoped<TraitementAppelsEdiDb2>();
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Edi.EtatTableauBordEdi>();
 
         // Clients et prospects (ex-ConsultationClients) : recherche et fiche, tiers du Noyau

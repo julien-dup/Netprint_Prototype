@@ -3,7 +3,7 @@
    Fiche d'une ligne EDI (lot 1, lecture seule) : ce que le client a demandé (EDI100), ce qui a été répondu, les autres
    messages de la même commande / poste (ORDERS, ORDCHG), les lignes NetPrint rattachées (EDI105 → NEG100) et leurs BL, et
    les lignes qui portent le n° d'appel « commande-poste » sans être rattachées (appels saisis hors du tableau de bord).
-   Les traitements (créer, modifier, rattacher, confirmer) viennent avec les lots suivants.
+   Lot 2 : réponse à un appel (ReponseAppelEdi) : création, modification en place, suppression des appels.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @inject ITableauBordEdi TableauBord
@@ -80,6 +80,11 @@
                 </dl>
             </section>
         </div>
+
+        @if (l.EstAppel)
+        {
+            <ReponseAppelEdi Id="Id" ReponseActuelle="@l.Reponse" AvecEcartActuel="@l.AvecEcart" OnEnregistre="LireAsync" />
+        }
 
         <section class="section-edi">
             <h2>Lignes NetPrint rattachées <span class="discret">(@fiche.Rattachees.Count)</span></h2>
@@ -162,9 +167,11 @@
     private bool chargement = true;
     private bool erreur;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LireAsync();
+
+    private async Task LireAsync()
     {
-        chargement = true;
+        chargement = fiche is null || fiche.Ligne.Id != Id;
         erreur = false;
         try
         {
