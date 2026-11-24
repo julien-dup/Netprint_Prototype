@@ -8,7 +8,7 @@
    préparées dans le sas de la comptabilité et les marque comptabilisées, tout ou rien ; il n'est proposé que si aucune facture
    n'a d'anomalie. Une facture dont la pièce est déjà en comptabilité est écartée (signalée, jamais réécrite). Regénération :
    « Regénérer » remplace les pièces encore dans le sas et réécrit les absentes ; les pièces intégrées sont écartées.
-   Comptabilité Sage (société 55) : le fichier d'import des écritures est téléchargé au lieu d'écrire dans le sas (regénération :
+   Comptabilité Sage (Ligne 100, type 10 ; ligne 500, type 18 : écritures et clients) : les fichiers d'import sont téléchargés au lieu d'écrire dans le sas (regénération :
    fichier refait). Factures inter-sociétés (client société du groupe, FACCI1) : un message par société acheteuse (écritures
    d'achat en CSV, PDF des factures) est téléchargé, à envoyer depuis la messagerie. Rien n'est lu à l'ouverture.
    ===================================================================== *@
@@ -205,13 +205,15 @@
             catch (RegleMetierException ex) { await Dialogues.AlerterAsync(ex.Message); return; }
             catch (OperationCanceledException) { Notifications.Erreur("Comptabilisation interrompue : relancez « Préparer » pour voir ce qui a été écrit."); return; }
             catch (Exception ex) { Notifications.Erreur($"Comptabilisation impossible, rien n'a été écrit : {ex.Message}"); return; }
-            if (r.Fichier is { } fichier)
+            if (r.Fichiers is { Count: > 0 } fichiers)
             {
                 try
                 {
-                    await JS.TelechargerAsync(fichier.Nom, "text/plain", fichier.Contenu);
-                    Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : fichier Sage "
-                        + $"{fichier.Nom} téléchargé ({r.Ecritures} écritures, {Montant(r.Debit)}).");
+                    foreach (var fichier in fichiers)
+                        await JS.TelechargerAsync(fichier.Nom, fichier.Nom.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ? "text/csv" : "text/plain", fichier.Contenu);
+                    Notifications.Succes($"{r.Factures} facture(s) et avoir(s) {(criteresJournal.Regeneration ? "regénéré(s)" : "comptabilisé(s)")} : "
+                        + $"{(fichiers.Count > 1 ? "fichiers Sage" : "fichier Sage")} {string.Join(" et ", fichiers.Select(f => f.Nom))} "
+                        + $"téléchargé{(fichiers.Count > 1 ? "s" : "")} ({r.Ecritures} écritures, {Montant(r.Debit)}).");
                 }
                 catch (Exception ex)
                 {
