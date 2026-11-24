@@ -33,7 +33,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         var lot = Lot(pieces, etats, criteres.Regeneration);
         return AvecAcheteuses(journal, pieces, inter) with
         {
-            Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque), VersSage = lu.Societe.Type == FichierSage.Type,
+            Refus = Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque), VersSage = VersFichier(lu.Societe.Type),
         };
     }
 
@@ -55,13 +55,16 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         if ((Refus(lu.Societe, lot, pieces.Count - lot.Count, lu.Tronque) ?? Changees(lot, preparees)) is { } refus)
             throw new RegleMetierException(refus);
         var maintenant = DateTime.Now;
-        if (lu.Societe.Type == FichierSage.Type)
+        if (VersFichier(lu.Societe.Type))
         {
-            // Fichier fait avant la marque : une erreur de lecture ou de format ne laisse aucune facture marquée sans fichier
+            // Fichiers faits avant la marque : une erreur de lecture ou de format ne laisse aucune facture marquée sans fichier
             var (references, nomCourt) = await donnees.ReferencesSageAsync(u.Societe, lot, ct);
-            var fichier = new DocumentGenere(FichierSage.Nom(nomCourt, maintenant), FichierSage.Generer(lot, references));
+            List<DocumentGenere> fichiers = lu.Societe.Type == FichierSage.Type
+                ? [new(FichierSage.Nom(nomCourt, maintenant), FichierSage.Generer(lot, references))]
+                : [new(FichierSage500.NomEcritures(nomCourt, maintenant), FichierSage500.Ecritures(lot, lu.Societe.SocieteComptableForcee, references)),
+                   new(FichierSage500.NomClients(nomCourt, maintenant), FichierSage500.Clients(await donnees.ClientsSage500Async(u.Societe, lot, ct)))];
             await donnees.MarquerComptabiliseesAsync(u.Societe, lot, criteres.Regeneration, maintenant, ct);
-            return new ResultatComptabilisation(lot.Count, lot.Sum(p => p.Piece.Ecritures.Count), lot.Sum(p => p.Piece.Debit), Fichier: fichier);
+            return new ResultatComptabilisation(lot.Count, lot.Sum(p => p.Piece.Ecritures.Count), lot.Sum(p => p.Piece.Debit), Fichiers: fichiers);
         }
         var ecrites = await donnees.EcrireAsync(u.Societe, lot, criteres.Regeneration, maintenant, ct);
         var resultat = new ResultatComptabilisation(ecrites.Count, ecrites.Sum(e => e.Lignes), lot.Sum(p => p.Piece.Debit), ecrites.Count(e => e.Remplacee));
@@ -173,14 +176,17 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         return u;
     }
 
-    // Types repris : comptabilité intégrée (FAC010.PTYPEC = 15, sas ANA230 d'ANA11F) et fichier d'import Sage Ligne 100 (10, société
-    // 55) ; les autres (Sage par FTP 11, inter-sociétés FAC450…) ne le sont pas
+    // Types repris : comptabilité intégrée (FAC010.PTYPEC = 15, sas ANA230 d'ANA11F), fichier d'import Sage Ligne 100 (10, FAC216) et
+    // fichiers Sage ligne 500 (18, FAC217 / FAC217CLI, société 1) ; les autres (Sage par FTP 11, inter-sociétés FAC450…) ne le sont pas
     public const int ComptaIntegree = 15;
+
+    // Comptabilité hors NetPrint : fichiers d'import remis à l'utilisateur au lieu d'écrire dans le sas
+    public static bool VersFichier(int type) => type is FichierSage.Type or FichierSage500.Type;
 
     // Raison pour laquelle le lot (factures non écartées) ne peut pas être comptabilisé (tout ou rien), null s'il peut l'être
     public static string? Refus(SocieteComptabilisation societe, IReadOnlyList<PieceAEcrire> pieces, int ecartees, bool tronque)
     {
-        if (societe.Type is not (ComptaIntegree or FichierSage.Type))
+        if (societe.Type is not (ComptaIntegree or FichierSage.Type or FichierSage500.Type))
             return $"La comptabilisation de cette société (type {societe.Type} dans les paramètres de facturation) n'est pas encore reprise.";
         if (tronque) return $"Plus de {Maxi} factures : affinez les critères.";
         if (pieces.Count == 0)
@@ -192,7 +198,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         if (pieces.FirstOrDefault(p => p.Piece.Journal.Length == 0) is { } sansJournal)
             return sansJournal.Facture.Avoir ? "Journal des avoirs (PJALA) absent des paramètres de facturation."
                 : "Journal des ventes (PJALV) absent des paramètres de facturation.";
-        if (societe.Type == FichierSage.Type) return null;
+        if (VersFichier(societe.Type)) return null;
         if (pieces.Select(p => p.Piece.Journal).FirstOrDefault(j => j.Length > 2) is { } journal)
             return $"Journal « {journal} » des paramètres de facturation invalide pour la comptabilité (2 caractères).";
         return null;

@@ -33,10 +33,11 @@ public interface IComptabilisationFactures
 
 public sealed record FacturePreparee(int Numero, DateOnly Date, decimal Ttc);
 
-// Remplacees : regénération, pièces qui étaient encore dans le sas ; Fichier : comptabilité Sage, fichier d'import des écritures à
-// remettre à l'utilisateur ; Echanges : factures inter-sociétés, un message (.eml non envoyé) par société acheteuse avec ses
-// écritures d'achat et les PDF ; ErreurEchanges : comptabilisation faite mais messages pas préparés
-public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0, DocumentGenere? Fichier = null,
+// Remplacees : regénération, pièces qui étaient encore dans le sas ; Fichiers : comptabilité Sage, fichiers d'import à remettre à
+// l'utilisateur (Sage 100 : les écritures ; Sage 500 : les écritures et les clients) ; Echanges : factures inter-sociétés, un message
+// (.eml non envoyé) par société acheteuse avec ses écritures d'achat et les PDF ; ErreurEchanges : comptabilisation faite mais
+// messages pas préparés
+public sealed record ResultatComptabilisation(int Factures, int Ecritures, decimal Debit, int Remplacees = 0, IReadOnlyList<DocumentGenere>? Fichiers = null,
     IReadOnlyList<DocumentGenere>? Echanges = null, string? ErreurEchanges = null);
 
 public sealed class CriteresComptabilisation

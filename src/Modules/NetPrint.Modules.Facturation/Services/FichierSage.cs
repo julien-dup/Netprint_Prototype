@@ -6,9 +6,10 @@ namespace NetPrint.Modules.Facturation.Services;
 
 // Références de la société pour le fichier Sage : n° de tiers Sage des clients (AA0003.CTIERS, sinon CTELEX, par compte général +
 // auxiliaire), nom des représentants (B000F.INOM), code taxe Sage des codes TVA (FCTVA.TVA03), n° de règlement Sage des modes de
-// règlement (FRGEQU.RQ003) ; tous de la société de facturation, comme FAC216
+// règlement (FRGEQU.RQ003) ; tous de la société de facturation, comme FAC216 ; Taux : taux des codes TVA (FAC025), pour Sage 500
 internal sealed record ReferencesSage(IReadOnlyDictionary<CompteComptable, string> Tiers, IReadOnlyDictionary<int, string> Representants,
-    IReadOnlyDictionary<string, string> CodesTaxe, IReadOnlyDictionary<string, int> Reglements);
+    IReadOnlyDictionary<string, string> CodesTaxe, IReadOnlyDictionary<string, int> Reglements,
+    IReadOnlyDictionary<string, TauxTvaDate>? Taux = null);
 
 // =====================================================================
 // Fichier d'import des écritures dans Sage Ligne 100 version 14 (reprise de FAC216, FAC010.PTYPEC = 10, société 55) : texte
