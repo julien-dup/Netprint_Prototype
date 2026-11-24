@@ -35,32 +35,33 @@ public static class ExportExcel
         for (var c = 0; c < gardees.Length; c++)
             feuille.Cell(1, c + 1).Value = tableau.Colonnes[gardees[c]].Entete;
 
-        // Valeurs cellule par cellule ; formats posés ensuite par plages de cellules consécutives au même format
-        // (un style par cellule coûte plus de 10 s sur 10 000 lignes avec ClosedXML)
-        var formats = new string?[tableau.Lignes.Count];
-        for (var c = 0; c < gardees.Length; c++)
+        // Valeurs converties puis écrites d'un bloc (InsertData, bien plus rapide que cellule par cellule) ; formats posés
+        // ensuite par plages de cellules consécutives au même format (un style par cellule : plus de 10 s sur 10 000 lignes)
+        var valeurs = new object?[tableau.Lignes.Count][];
+        var formats = new string?[gardees.Length][];
+        for (var c = 0; c < gardees.Length; c++) formats[c] = new string?[tableau.Lignes.Count];
+        for (var l = 0; l < tableau.Lignes.Count; l++)
         {
-            var colonne = tableau.Colonnes[gardees[c]];
-            for (var l = 0; l < tableau.Lignes.Count; l++)
+            var ligne = valeurs[l] = new object?[gardees.Length];
+            for (var c = 0; c < gardees.Length; c++)
             {
-                formats[l] = null;
                 var texte = Texte(tableau.Lignes[l], gardees[c]);
                 if (texte.Length == 0) continue;
-                var cellule = feuille.Cell(l + 2, c + 1);
-                var v = ConversionCellules.Lire(texte, colonne.Nombre);
-                switch (v.Valeur)
-                {
-                    case decimal nombre: cellule.Value = (double)nombre; break;
-                    case DateTime date: cellule.Value = date; break;
-                    default: cellule.Value = (string)v.Valeur; break;
-                }
-                formats[l] = v.Format;
+                var v = ConversionCellules.Lire(texte, tableau.Colonnes[gardees[c]].Nombre);
+                ligne[c] = v.Valeur is decimal nombre ? (double)nombre : v.Valeur;
+                formats[c][l] = v.Format;
             }
-            for (var debut = 0; debut < formats.Length;)
+        }
+        if (valeurs.Length > 0 && gardees.Length > 0) feuille.Cell(2, 1).InsertData(valeurs);
+
+        for (var c = 0; c < gardees.Length; c++)
+        {
+            var colonne = formats[c];
+            for (var debut = 0; debut < colonne.Length;)
             {
                 var fin = debut;
-                while (fin + 1 < formats.Length && formats[fin + 1] == formats[debut]) fin++;
-                if (formats[debut] is { } format)
+                while (fin + 1 < colonne.Length && colonne[fin + 1] == colonne[debut]) fin++;
+                if (colonne[debut] is { } format)
                     feuille.Range(debut + 2, c + 1, fin + 2, c + 1).Style.NumberFormat.Format = format;
                 debut = fin + 1;
             }
