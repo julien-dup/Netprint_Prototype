@@ -98,10 +98,10 @@ public class ComptabilisationSage500Tests
     [Fact]
     public void Clients_cas_particuliers()
     {
-        // Tiers : CTELEX sans CTIERS ; pays étranger : code + libellé de la table PY ; pas de banque : 9 champs vides ;
+        // Tiers : CTELEX sans CTIERS ; pays étranger : code sur 3 caractères + libellé de la table PY (« GB -Grande-bretagne » des fichiers réels) ; pas de banque : 9 champs vides ;
         // mode de règlement absent de FRGEQU : le code
         var c = Lignes(FichierSage500.ContenuClients([Client(tiers: "", telex: "411GUER", pays: "BE", banque: 0, reglement: null)]), "\n").Single();
-        Assert.Equal(("411GUER", "BE-BELGIQUE", "BE-BELGIQUE", "VR", "411GUER"), (c[0], c[15], c[28], c[59], c[67]));
+        Assert.Equal(("411GUER", "BE -BELGIQUE", "BE -BELGIQUE", "VR", "411GUER"), (c[0], c[15], c[28], c[59], c[67]));
         Assert.All(c[47..56], x => Assert.Equal("", x));
 
         // Code postal (£CP) : cedex passé devant la ville ; code étranger passé devant la ville, coupé au 5e caractère comme le RPG

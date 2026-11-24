@@ -31,8 +31,7 @@ internal sealed record ClientSage500(CompteComptable Compte, string Tiers, strin
 //     règlement, représentant, encours CSFAFC × 1 000).
 // Écarts (David, 24/11) : journal de chaque pièce, PJALV pour une facture et PJALA pour un avoir (FAC217 écrivait PJALV pour les
 // deux). Corrigé par rapport au RPG : « ; » d'une donnée remplacé par « , » (il décalait les champs suivants) ; représentant
-// inconnu = nom vide (FAC217CLI gardait celui du client précédent) ; code pays sans ses blancs avant le tiret (« BE-… » et non
-// « BE -… ») ; « #FIN » ni dans un fichier ni dans l'autre (FAC217CLI le préparait sans jamais l'écrire). Comme le RPG :
+// inconnu = nom vide (FAC217CLI gardait celui du client précédent) ; « #FIN » ni dans un fichier ni dans l'autre (FAC217CLI le préparait sans jamais l'écrire). Comme le RPG :
 // centralisation (PCENT = O) non reprise ; le fichier est téléchargé au lieu d'être déposé dans /Home/NetPrint/SAGE.
 // =====================================================================
 internal static class FichierSage500
@@ -100,7 +99,7 @@ internal static class FichierSage500
         foreach (var c in clients)
         {
             var tiers = c.Tiers.Trim() is { Length: > 0 } t ? t : c.Telex.Trim();
-            var pays = c.Pays.Trim() is { Length: > 0 } code ? $"{code}-{c.LibellePays.Trim()}" : "FR-France";
+            var pays = c.Pays.Trim().Length > 0 ? $"{c.Pays.TrimEnd().PadRight(3)}-{c.LibellePays.Trim()}" : "FR-France";   // « GB -… » : code sur 3 caractères, comme le RPG
             var (codePostal, ville) = CodePostal(c.CodePostal, c.Ville);
             var nom = c.Nom.Trim();
             string[] banque = c.Banque != 0 && c.Guichet != 0 && c.NumeroCompte.Trim().Length > 0
