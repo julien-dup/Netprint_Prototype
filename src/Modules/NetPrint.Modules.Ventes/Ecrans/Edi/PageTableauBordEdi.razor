@@ -86,13 +86,9 @@
                 {
                     <strong>@affichees.Count.ToString("N0")</strong>
                     <span> ligne@(affichees.Count > 1 ? "s" : "") EDI</span>
-                    @if (r.LivreesRetirees > 0)
-                    {
-                        <span class="discret"> · @r.LivreesRetirees.ToString("N0") livrée@(r.LivreesRetirees > 1 ? "s" : "") non affichée@(r.LivreesRetirees > 1 ? "s" : "") (case « Livrées »)</span>
-                    }
                     @if (r.Tronque)
                     {
-                        <span class="avertissement"> (seules les @LimitesRecherche.Maximum.ToString("N0") premières lignes sont chargées : affinez la recherche)</span>
+                        <span class="avertissement"> (seules les @LimitesRecherche.Maximum.ToString("N0") lignes les plus récentes sont chargées : affinez la recherche)</span>
                     }
                 }
                 @if (chargement)
@@ -177,8 +173,9 @@
                     </thead>
                     <tbody>
                         <LignesGrille Items="affichees" Context="l">
-                            <tr class="@ClasseLigne(l)" title="Double-clic : fiche de la ligne EDI"
-                                @onclick="() => Etat.Selection = l.Id" @ondblclick="() => Ouvrir(l)">
+                            <tr class="@ClasseLigne(l)" title="Double-clic ou Entrée : fiche de la ligne EDI" tabindex="0"
+                                @onclick="() => Etat.Selection = l.Id" @ondblclick="() => Ouvrir(l)"
+                                @onkeydown='e => { if (e.Key == "Enter") Ouvrir(l); }'>
                                 @foreach (var c in colonnes)
                                 {
                                     <td class="@c.Classe" title="@(c.Bulle?.Invoke(l))">@c.Texte(l)</td>
@@ -223,7 +220,7 @@
         new("client", "Client", 110, "", T, l => l.Client, l => l.Client, l => BulleClient(l), Obligatoire: true),
         new("assistante", "Ass.", 50, "centre", T, l => l.Assistante, l => l.Assistante),
         new("message", "Message", 120, "", T, l => l.TypeMessage, l => CodesEdi.LibelleMessage(l.TypeMessage)),
-        new("reception", "Reçue le", 125, "", D, l => Jour(l.Reception), l => Horodatage(l.Reception)),
+        new("reception", "Reçue le", 125, "", T, l => l.Reception, l => Horodatage(l.Reception)),
         new("commande", "Commande", 110, "col-code", T, l => l.Commande, l => l.Commande, Obligatoire: true),
         new("poste", "Poste", 60, "nombre", T, l => l.Poste, l => l.Poste),
         new("type", "Type", 85, "", T, l => l.EstAppel, l => l.EstAppel ? "Appel" : "Cde ferme"),
@@ -241,8 +238,8 @@
         new("daterepondue", "Pour le", 90, "", D, l => l.DateRepondue, l => Date(l.DateRepondue)),
         new("reponse", "Réponse", 200, "", T, l => l.Reponse, l => l.Reponse, l => l.Reponse),
         new("anomalie", "Anomalie", 200, "texte-anomalie", T, l => l.Anomalie, l => l.Anomalie, l => l.Anomalie),
-        new("datestatut", "Statut du", 125, "", D, l => Jour(l.DateStatut), l => Horodatage(l.DateStatut)),
-        new("emission", "Émis le", 125, "", D, l => Jour(l.EmissionMessage), l => Horodatage(l.EmissionMessage)),
+        new("datestatut", "Statut du", 125, "", T, l => l.DateStatut, l => Horodatage(l.DateStatut)),
+        new("emission", "Émis le", 125, "", T, l => l.EmissionMessage, l => Horodatage(l.EmissionMessage)),
         new("obsappro", "Obs. appro.", 160, "", T, l => l.ObservationAppro, l => l.ObservationAppro, l => l.ObservationAppro),
         new("produit", "N° produit", 85, "nombre", N, l => l.Produit, l => l.Produit == 0 ? "" : l.Produit.ToString()),
         new("emballage", "Emb. par", 80, "nombre", N, l => l.EmballagePar, l => Entier(l.EmballagePar)),
@@ -393,5 +390,4 @@
     internal static string Entier(long v) => v == 0 ? "" : v.ToString("N0");
     internal static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
     internal static string Horodatage(DateTime? d) => d?.ToString("dd/MM/yyyy HH:mm") ?? "";
-    private static DateOnly? Jour(DateTime? d) => d is { } x ? DateOnly.FromDateTime(x) : null;
 }

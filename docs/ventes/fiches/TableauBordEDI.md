@@ -532,6 +532,17 @@ Points du moteur à vérifier avant le lot 2 :
 
 ---
 
+### Écarts retenus au lot 1 (lecture)
+- Lignes non attribuées (`EDINIT` vide) ajoutées à celles de l'assistante **avec les mêmes critères** (B5).
+- Versions d'une même commande / poste regroupées par **client NetPrint** (identifiant EDI si le client n'est pas trouvé)
+  et non par `EDIDENTC` : Dior envoie sous deux identifiants (552065187 et 3013489010009), 16 commandes / postes en société 8.
+- Lignes livrées écartées dans la requête, avant le garde-fou de 10 000 lignes, qui garde les **plus récentes**.
+- « Confirmée au » sans date de début : les lignes jamais confirmées (`EDDATC` = 0001-01-01) n'en font plus partie.
+- Lignes « au n° d'appel non rattachées » : celles du même client, présentes dans aucun EDI105.
+- Représentant imposé : seulement les lignes de ses clients.
+- À vérifier au lot 6 : `DNAPPE` fait 15 caractères et `EDCOMMANDE` 20 ; un n° d'appel `commande-poste` plus long que
+  15 caractères ne peut pas être retrouvé (aucun cas sur NP11F, commandes de 10 caractères). Voir comment le RPG le tronque.
+
 ## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |

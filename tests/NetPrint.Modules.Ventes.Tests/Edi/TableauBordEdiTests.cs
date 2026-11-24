@@ -43,18 +43,34 @@ public class TableauBordEdiTests
     }
 
     [Fact]
-    public void Lignes_livrees_retirees_sauf_demande()
+    public void Lignes_livrees_ecartees_dans_le_SQL_sauf_demande()
     {
-        LigneEdi[] lignes = [Ligne(1), Ligne(2, liees: 1, qteLiee: 10, qteLivree: 10), Ligne(3, liees: 1, qteLiee: 10, qteLivree: 4)];
+        var (sans, _) = TableauBordEdiDb2.Filtres(8, new CriteresEdi(), null);
+        Assert.Contains("NOT (COALESCE(LIV.TOTAL, 0) > 0 AND LIV.QTEL >= LIV.QTEC)", sans);
 
-        var sans = TableauBordEdiService.Retenir(lignes, false, avecLivrees: false);
-        Assert.Equal([1L, 3L], sans.Lignes.Select(l => l.Id));
-        Assert.Equal(1, sans.LivreesRetirees);
+        var (avec, _) = TableauBordEdiDb2.Filtres(8, new CriteresEdi { Livrees = true }, null);
+        Assert.DoesNotContain("LIV.", avec);
+    }
 
-        var avec = TableauBordEdiService.Retenir(lignes, true, avecLivrees: true);
-        Assert.Equal(3, avec.Lignes.Count);
-        Assert.True(avec.Tronque);
-        Assert.Equal(0, avec.LivreesRetirees);
+    [Fact]
+    public void Confirmee_au_seule_n_inclut_pas_les_lignes_jamais_confirmees()
+    {
+        var (where, valeurs) = TableauBordEdiDb2.Filtres(8, new CriteresEdi { ConfirmationAu = new DateOnly(2026, 3, 31) }, null);
+        Assert.Contains("A.EDDATC < ?", where);
+        Assert.Contains(new DateTime(1900, 1, 1), valeurs);
+
+        (where, _) = TableauBordEdiDb2.Filtres(8, new CriteresEdi(), null);
+        Assert.DoesNotContain("EDDATC", where);
+    }
+
+    [Fact]
+    public void Cumul_des_livraisons_borne_par_le_client_et_la_commande()
+    {
+        var (sql, valeurs) = TableauBordEdiDb2.RestrictionLivraisons(
+            new CriteresEdi { CompteGeneral = 411100, CompteClient = 20, Commande = "4302352212" });
+        Assert.Equal(" AND E.EDGEN = ? AND E.EDCLI = ? AND E.EDCOMMANDE = ?", sql);
+        Assert.Equal([411100, 20, "4302352212"], valeurs);
+        Assert.Equal("", TableauBordEdiDb2.RestrictionLivraisons(new CriteresEdi()).Sql);
     }
 
     [Fact]
@@ -101,6 +117,8 @@ public class TableauBordEdiTests
         Assert.Contains("C.CREPRE = ?", where);
         Assert.DoesNotContain("'4302458036'", where);
         Assert.Equal(where.Count(ch => ch == '?'), valeurs.Count);
+        var (restriction, valeursLiv) = TableauBordEdiDb2.RestrictionLivraisons(c);
+        Assert.Equal(restriction.Count(ch => ch == '?'), valeursLiv.Count);
         Assert.Contains(new DateTime(2026, 4, 1), valeurs);   // fin de période exclue : lendemain à 0 h
     }
 
@@ -155,6 +173,34 @@ public class TableauBordEdiDb2Tests(ITestOutputHelper sortie)
         Assert.Contains(lignes, l => l.Livraison == LivraisonEdi.Livree);
         Assert.Contains(lignes, l => l.Statut is "CO" or "CM");
         Assert.All(lignes, l => Assert.NotNull(l.Reception));
+        Assert.True(lignes.Zip(lignes.Skip(1)).All(p => p.First.EmissionMessage <= p.Second.EmissionMessage));
+
+        // Sans la case « Livrées » : aucune ligne entièrement livrée
+        c.Livrees = false;
+        var (nonLivrees, _) = await Donnees.RechercherAsync(BaseDeTest.Societe, c, null, default);
+        Assert.NotEmpty(nonLivrees);
+        Assert.DoesNotContain(nonLivrees, l => l.Livraison == LivraisonEdi.Livree);
+        Assert.Equal(lignes.Count(l => l.Livraison != LivraisonEdi.Livree), nonLivrees.Count);
+
+        // Représentant du client (Dior : 4) : mêmes lignes ; un autre : aucune
+        var (representant, _) = await Donnees.RechercherAsync(BaseDeTest.Societe, c, 4, default);
+        Assert.Equal(nonLivrees.Count, representant.Count);
+        Assert.Empty((await Donnees.RechercherAsync(BaseDeTest.Societe, c, 999, default)).Lignes);
+    }
+
+    // Commande Dior 4302352212 / 00010 reçue sous deux identifiants EDI : message 7492 (552065187) rattaché à 66504/9 ligne 11,
+    // message 8351 (3013489010009) rattaché à la ligne 7 (supprimée depuis : lien orphelin) : les deux versions vont ensemble, la
+    // ligne 11 est rattachée et n'est pas proposée « à rattacher »
+    [FactDb2]
+    public async Task Versions_d_une_commande_regroupees_par_client_et_non_par_identifiant_EDI()
+    {
+        var fiche = await Donnees.LireAsync(BaseDeTest.Societe, 8351, 4, default);
+
+        Assert.NotNull(fiche);
+        Assert.Contains(fiche.AutresMessages, m => m.Id == 7492);
+        Assert.Contains(fiche.Rattachees, r => (r.Commande, r.Cle, r.Ligne) == (66504, "9", 11));
+        Assert.DoesNotContain(fiche.NonRattachees, r => (r.Commande, r.Cle, r.Ligne) == (66504, "9", 11));
+        Assert.True(fiche.Ligne.LignesLiees >= 1);
     }
 
     [FactDb2]

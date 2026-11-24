@@ -25,6 +25,10 @@
     {
         <p class="chargement">Chargement…</p>
     }
+    else if (erreur)
+    {
+        <p class="avertissement">La ligne EDI @Id n'a pas pu être lue : réessayez.</p>
+    }
     else if (fiche is null)
     {
         <p class="avertissement">La ligne EDI @Id n'existe pas ou ne vous est pas accessible.</p>
@@ -156,10 +160,12 @@
 
     private FicheLigneEdi? fiche;
     private bool chargement = true;
+    private bool erreur;
 
     protected override async Task OnParametersSetAsync()
     {
         chargement = true;
+        erreur = false;
         try
         {
             fiche = await TableauBord.LireAsync(Id);
@@ -167,6 +173,7 @@
         catch (Exception ex)
         {
             fiche = null;
+            erreur = true;
             Notifications.Erreur($"Lecture de la ligne EDI impossible : {ex.Message}");
         }
         finally

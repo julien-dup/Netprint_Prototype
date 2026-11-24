@@ -13,7 +13,10 @@ namespace NetPrint.Modules.Ventes.Services;
 //   - lignes non attribuées (EDINIT vide) ajoutées à celles de l'assistante avec les mêmes critères ; le WinDev les ajoutait
 //     toutes, sans aucun filtre de statut, de date ni de client (anomalie B5 de la fiche) ;
 //   - critères par défaut mémorisés par utilisateur (préférences de la grille) et non par poste (TableauBordEDI.ini) ;
-//   - représentant imposé : seulement les lignes de ses clients (le WinDev ne filtrait pas).
+//   - représentant imposé : seulement les lignes de ses clients (le WinDev ne filtrait pas) ;
+//   - versions d'une même commande / poste regroupées par client NetPrint (identifiant EDI si le client n'est pas trouvé) :
+//     le WinDev regroupait par identifiant EDI, alors qu'un même client en envoie deux (Dior) ;
+//   - « confirmée au … » sans date de début : les lignes jamais confirmées (EDDATC = 0001-01-01) n'en font plus partie.
 // =====================================================================
 public interface ITableauBordEdi
 {
@@ -56,7 +59,7 @@ public sealed class CriteresEdi
     public bool NonCouvert { get; set; } = true;
     public bool Supprimee { get; set; }
 
-    // Lignes entièrement livrées : retirées de la liste sauf si coché (le WinDev les retirait après lecture)
+    // Lignes entièrement livrées : écartées sauf si coché (le WinDev les retirait de la grille après lecture)
     public bool Livrees { get; set; }
 
     public CriteresEdi Copier() => (CriteresEdi)MemberwiseClone();
@@ -85,7 +88,8 @@ public sealed class CriteresEdi
     }
 }
 
-public sealed record ResultatTableauBordEdi(IReadOnlyList<LigneEdi> Lignes, bool Tronque, int LivreesRetirees);
+// Tronque : plus de lignes que le garde-fou ; ce sont alors les plus récentes qui sont gardées
+public sealed record ResultatTableauBordEdi(IReadOnlyList<LigneEdi> Lignes, bool Tronque);
 
 public enum LivraisonEdi { AucuneLigne, NonLivree, PartiellementLivree, Livree }
 
@@ -175,7 +179,7 @@ internal sealed class TableauBordEdiService(TableauBordEdiDb2 donnees, ISourceCo
         var c = Normaliser(criteres);
         var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
         var (lignes, tronque) = await donnees.RechercherAsync(u.Societe, c, impose, ct);
-        return Retenir(lignes, tronque, c.Livrees);
+        return new(lignes, tronque);
     }
 
     public async Task<FicheLigneEdi?> LireAsync(long id, CancellationToken ct = default)
@@ -200,13 +204,5 @@ internal sealed class TableauBordEdiService(TableauBordEdiDb2 donnees, ISourceCo
         if (c.ConfirmationDu > c.ConfirmationAu)
             throw new RegleMetierException("La date de début de confirmation est postérieure à la date de fin.");
         return c;
-    }
-
-    // Lignes entièrement livrées retirées sauf demande (le WinDev les retirait de la grille après lecture)
-    internal static ResultatTableauBordEdi Retenir(IReadOnlyList<LigneEdi> lignes, bool tronque, bool avecLivrees)
-    {
-        if (avecLivrees) return new(lignes, tronque, 0);
-        var retenues = lignes.Where(l => l.Livraison != LivraisonEdi.Livree).ToList();
-        return new(retenues, tronque, lignes.Count - retenues.Count);
     }
 }

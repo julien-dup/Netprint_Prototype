@@ -51,11 +51,10 @@ public sealed class EcransEdiTests : ContexteEcran
             TableauBordEdiTests.Ligne(1, "AT"),
             TableauBordEdiTests.Ligne(2, "SU", contrat: ""),
             TableauBordEdiTests.Ligne(3, "CO", liees: 1, qteLiee: 500, qteLivree: 200),
-        ], false, 4));
+        ], false));
         var ecran = Rechercher();
 
         Assert.Contains("3 lignes EDI", Texte(ecran.Find(".compteur")));
-        Assert.Contains("4 livrées non affichées", Texte(ecran.Find(".compteur")));
         var lignes = ecran.FindAll("table.grille-edi tbody tr[title]");
         Assert.Equal(3, lignes.Count);
         Assert.Contains("En attente", Texte(lignes[0]));
@@ -73,7 +72,7 @@ public sealed class EcransEdiTests : ContexteEcran
     public void Double_clic_ouvre_la_fiche_de_la_ligne()
     {
         tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>())
-            .Returns(new ResultatTableauBordEdi([TableauBordEdiTests.Ligne(8361)], false, 0));
+            .Returns(new ResultatTableauBordEdi([TableauBordEdiTests.Ligne(8361)], false));
         var ecran = Rechercher();
 
         DoubleClic(ecran.Find("table.grille-edi tbody tr[title]"));

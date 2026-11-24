@@ -16,17 +16,24 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    // Cumul des lignes rattachées : lignes distinctes (une même ligne NEG100 peut être liée à deux versions du message)
-    private static string Livraisons(string b) => $"""
+    // Client d'une ligne EDI pour regrouper ses versions : le client NetPrint quand il est trouvé, sinon l'identifiant EDI reçu.
+    // ÉCART : le WinDev regroupait par identifiant EDI (EDIDENTC) ; un même client arrive sous deux identifiants (Dior :
+    // 552065187 et 3013489010009), ce qui séparait les versions d'une même commande / poste.
+    private static string CleClient(string alias) => $"CASE WHEN {alias}.EDCLI <> 0 THEN '' ELSE {alias}.EDIDENTC END";
+
+    // Cumul des lignes rattachées : lignes distinctes (une même ligne NEG100 peut être liée à deux versions du message) ;
+    // restriction : conditions sur E (EDI100) qui bornent le calcul aux lignes utiles (paramètres après la société)
+    private static string Livraisons(string b, string restriction = "") => $"""
         LIV AS (
-            SELECT X.EDIDENTC, X.EDCOMMANDE, X.EDPOSTE, COUNT(*) AS TOTAL, SUM(CASE WHEN X.DNSOLD = 'O' THEN 1 ELSE 0 END) AS SOLDEES,
-                   SUM(X.DNQTEC) AS QTEC, SUM(X.DNQTEL) AS QTEL
-            FROM (SELECT DISTINCT E.EDIDENTC, E.EDCOMMANDE, E.EDPOSTE, N.RDOSS, N.DNDCLE, N.DNNLIG, N.DNQTEC, N.DNQTEL, N.DNSOLD
+            SELECT X.EDGEN, X.EDCLI, X.CLE, X.EDCOMMANDE, X.EDPOSTE, COUNT(*) AS TOTAL,
+                   SUM(CASE WHEN X.DNSOLD = 'O' THEN 1 ELSE 0 END) AS SOLDEES, SUM(X.DNQTEC) AS QTEC, SUM(X.DNQTEL) AS QTEL
+            FROM (SELECT DISTINCT E.EDGEN, E.EDCLI, {CleClient("E")} AS CLE, E.EDCOMMANDE, E.EDPOSTE,
+                         N.RDOSS, N.DNDCLE, N.DNNLIG, N.DNQTEC, N.DNQTEL, N.DNSOLD
                   FROM {b}.EDI100 E
                   JOIN {b}.EDI105 L ON L.RSOC = E.RSOC AND L.ID = E.ID
                   JOIN {b}.NEG100 N ON N.RSOC = L.RSOC AND N.RDOSS = L.LEDOSS AND N.DNDCLE = L.LEDCLE AND N.DNNLIG = L.LELIGC
-                  WHERE E.RSOC = ?) X
-            GROUP BY X.EDIDENTC, X.EDCOMMANDE, X.EDPOSTE)
+                  WHERE E.RSOC = ?{restriction}) X
+            GROUP BY X.EDGEN, X.EDCLI, X.CLE, X.EDCOMMANDE, X.EDPOSTE)
         """;
 
     private static string Selection(string b) => $"""
@@ -36,34 +43,53 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
                A.EDSTAT, A.EDANOMALIE, A.EDDATO, A.EDOBSA, S.AMODEL, S.AEMBP, S.AFAM, A.EDQTER, A.EDDTLIVR, A.EDECART, A.EDAFAB,
                A.EDDATC, LIV.TOTAL, LIV.SOLDEES, LIV.QTEC, LIV.QTEL,
                A.EDNUMA, A.EDFJ, A.EDRS, A.EDRUE1, A.EDRUE2, A.EDPOST, A.EDVILLE, D.ALFJ, D.ALRS, D.ALRUE1, D.ALRUE2, D.ALPOST,
-               D.ALVILL, A.EDIDENTF, A.EDIDMSG, A.EDGLNC, A.EDGLNF
+               D.ALVILL, A.EDIDENTF, A.EDIDMSG, A.EDGLNC, A.EDGLNF, C.CREPRE
         FROM {b}.EDI100 A
         LEFT OUTER JOIN {b}.SPF010 S ON S.RSOC = A.RSOC AND S.AARTIC = A.EDART AND S.AINDIC = A.EDIND AND A.EDART <> ''
         LEFT OUTER JOIN {b}.AA0003 C ON C.RSOC = A.RSOC AND C.RGEN = A.EDGEN AND C.RCLI = A.EDCLI AND C.CTAG <> '*'
         LEFT OUTER JOIN {b}.A500F D ON D.RSOC = A.RSOC AND D.RGEN = A.EDGEN AND D.RCLI = A.EDCLI AND D.ALNLIG = A.EDNUMA AND A.EDNUMA <> 0
-        LEFT OUTER JOIN LIV ON LIV.EDIDENTC = A.EDIDENTC AND LIV.EDCOMMANDE = A.EDCOMMANDE AND LIV.EDPOSTE = A.EDPOSTE
+        LEFT OUTER JOIN LIV ON LIV.EDGEN = A.EDGEN AND LIV.EDCLI = A.EDCLI AND LIV.CLE = {CleClient("A")}
+                           AND LIV.EDCOMMANDE = A.EDCOMMANDE AND LIV.EDPOSTE = A.EDPOSTE
         """;
 
+    // Ligne entièrement livrée : toutes ses lignes rattachées livrées (Σ livré ≥ Σ commandé)
+    private const string Livree = "COALESCE(LIV.TOTAL, 0) > 0 AND LIV.QTEL >= LIV.QTEC";
+
+    // Les plus récentes d'abord pour le garde-fou (un tableau de bord sert d'abord aux messages récents), puis remises dans
+    // l'ordre d'émission ; les lignes livrées sont écartées dans le SQL, avant le garde-fou
     public async Task<(IReadOnlyList<LigneEdi> Lignes, bool Tronque)> RechercherAsync(int societe, CriteresEdi c, int? impose,
         CancellationToken ct)
     {
         var (where, valeurs) = Filtres(societe, c, impose);
+        var (restriction, valeursLiv) = RestrictionLivraisons(c);
         var b = Bib;
         var sql = $"""
-            WITH {Livraisons(b)}
+            WITH {Livraisons(b, restriction)}
             {Selection(b)}
             WHERE {where}
-            ORDER BY A.EDDATO, A.ID
+            ORDER BY A.EDDATO DESC, A.ID DESC
             FETCH FIRST {LimitesRecherche.Maximum + 1} ROWS ONLY
             """;
         await using var cnx = await OuvrirAsync(ct);
-        await using var cmd = Commande(cnx, sql, [societe, .. valeurs]);
+        await using var cmd = Commande(cnx, sql, [societe, .. valeursLiv, .. valeurs]);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         var lignes = new List<LigneEdi>();
         while (await rd.ReadAsync(ct)) lignes.Add(Ligne(rd));
         var tronque = lignes.Count > LimitesRecherche.Maximum;
         if (tronque) lignes.RemoveAt(lignes.Count - 1);
+        lignes.Reverse();
         return (lignes, tronque);
+    }
+
+    // Bornes du cumul LIV reprises des critères qui portent sur la commande EDI elle-même (client, commande, poste)
+    internal static (string Sql, List<object?> Valeurs) RestrictionLivraisons(CriteresEdi c)
+    {
+        var sql = "";
+        var v = new List<object?>();
+        if (c.CompteClient is > 0) { sql += " AND E.EDGEN = ? AND E.EDCLI = ?"; v.AddRange([c.CompteGeneral, c.CompteClient]); }
+        if (c.Commande != "") { sql += " AND E.EDCOMMANDE = ?"; v.Add(c.Commande); }
+        if (c.Poste != "") { sql += " AND E.EDPOSTE = ?"; v.Add(c.Poste); }
+        return (sql, v);
     }
 
     // Conditions de la recherche (sans le paramètre société de la sous-requête LIV, ajouté devant)
@@ -86,12 +112,15 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
         if (c.ReceptionAu is { } ra) Filtre("A.EDDATR < ?", ra.AddDays(1).ToDateTime(TimeOnly.MinValue));
         if (c.ConfirmationDu is { } cd) Filtre("A.EDDATC >= ?", cd.ToDateTime(TimeOnly.MinValue));
         if (c.ConfirmationAu is { } ca) Filtre("A.EDDATC < ?", ca.AddDays(1).ToDateTime(TimeOnly.MinValue));
+        // ÉCART : une ligne jamais confirmée a EDDATC = 0001-01-01 ; « confirmée au … » seul la faisait remonter dans le WinDev
+        if (c.ConfirmationDu is not null || c.ConfirmationAu is not null) Filtre("A.EDDATC >= ?", new DateTime(1900, 1, 1));
         if (c.Article != "") Filtre("A.EDART = ?", c.Article);
         if (c.ReferenceImprimee != "") Filtre("A.EDRFIMP = ?", c.ReferenceImprimee);
         if (c.Appels != c.CommandesFermes) w.Add(c.Appels ? "A.EDCONTRAT <> ''" : "A.EDCONTRAT = ''");
         if (c.TypesMessage() is { Count: > 0 } types) Filtre($"A.EDTYPM IN ({Marques(types.Count)})", [.. types]);
         if (c.Statuts() is { Count: > 0 } statuts) Filtre($"A.EDSTAT IN ({Marques(statuts.Count)})", [.. statuts]);
         if (impose is { } r) Filtre("C.CREPRE = ?", r);
+        if (!c.Livrees) w.Add($"NOT ({Livree})");
         return (string.Join(" AND ", w), v);
     }
 
@@ -106,15 +135,15 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
         List<string> adresse;
         string identFournisseur, identMessage, glnClient, glnFournisseur;
         await using (var cmd = Commande(cnx, $"""
-            WITH {Livraisons(b)}
+            WITH {Livraisons(b, $" AND E.EDCOMMANDE = (SELECT EDCOMMANDE FROM {b}.EDI100 WHERE RSOC = ? AND ID = ?)")}
             {Selection(b)}
             WHERE A.RSOC = ? AND A.ID = ?
-            """, societe, societe, id))
+            """, societe, societe, id, societe, id))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await rd.ReadAsync(ct)) return null;
-            if (impose is { } r && (rd.IsDBNull(5) || rd.Entier(2) == 0 || !await ClientDuRepresentantAsync(cnx, b, societe, rd.Entier(1), rd.Entier(2), r, ct)))
-                return null;
+            // Représentant imposé : seulement les lignes de ses clients (client trouvé, CTAG <> '*')
+            if (impose is { } r && (rd.IsDBNull(60) || rd.Entier(60) != r)) return null;
             ligne = Ligne(rd);
             numeroAdresse = rd.Entier(43);
             // Adresse : celle du n° d'adresse NetPrint s'il est connu (A500F), sinon celle reçue dans le message
@@ -129,13 +158,14 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
         // Autres messages de la même commande / poste du client (ORDERS, ORDCHG…)
         var autres = new List<LigneEdi>();
         await using (var cmd = Commande(cnx, $"""
-            WITH {Livraisons(b)}
+            WITH {Livraisons(b, " AND E.EDCOMMANDE = ? AND E.EDPOSTE = ?")}
             {Selection(b)}
-            WHERE A.RSOC = ? AND A.EDIDENTC = (SELECT EDIDENTC FROM {b}.EDI100 WHERE RSOC = ? AND ID = ?)
+            WHERE A.RSOC = ? AND A.EDGEN = ? AND A.EDCLI = ? AND {CleClient("A")} = ?
               AND A.EDCOMMANDE = ? AND A.EDPOSTE = ? AND A.ID <> ?
             ORDER BY A.EDDATO, A.ID
             FETCH FIRST 100 ROWS ONLY
-            """, societe, societe, societe, id, ligne.Commande, ligne.Poste, id))
+            """, societe, ligne.Commande, ligne.Poste, societe, ligne.CompteGeneral, ligne.CompteClient,
+            ligne.CompteClient != 0 ? "" : ligne.IdentifiantClient, ligne.Commande, ligne.Poste, id))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct)) autres.Add(Ligne(rd));
 
@@ -159,15 +189,19 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
             }
 
         var nonRattachees = new List<LigneRattacheeEdi>();
-        if (ligne.Commande != "")
+        // Lignes du client (commande AB001) portant le n° d'appel, rattachées à aucune ligne EDI ; client inconnu : aucune
+        if (ligne.Commande != "" && ligne.CompteClient != 0)
             await using (var cmd = Commande(cnx, $"""
                 SELECT 0, N.RDOSS, N.DNDCLE, N.DNNLIG, N.DNLORI, N.DNAPPE, N.DNART, N.DNIND, N.DNQTEC, N.DNQTEL, N.DNDLIV, N.DNSOLD,
                        N.DNPUS, N.DNUV, N.DNLIGA
                 FROM {b}.NEG100 N
-                WHERE N.RSOC = ? AND N.DNAPPE = ? AND N.DNSTAT = '1'
+                JOIN {b}.AB001 K ON K.RSOC = N.RSOC AND K.RDOSS = N.RDOSS AND K.CCDCLE = N.DNDCLE
+                WHERE N.RSOC = ? AND N.DNAPPE = ? AND N.DNSTAT = '1' AND K.RGEN = ? AND K.RCLI = ?
+                  AND NOT EXISTS (SELECT 1 FROM {b}.EDI105 L WHERE L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE
+                                    AND L.LELIGC = N.DNNLIG)
                 ORDER BY N.DNDLIV, N.RDOSS, N.DNNLIG
                 FETCH FIRST 200 ROWS ONLY
-                """, societe, ligne.NumeroAppel))
+                """, societe, ligne.NumeroAppel, ligne.CompteGeneral, ligne.CompteClient))
             await using (var rd = await cmd.ExecuteReaderAsync(ct))
                 while (await rd.ReadAsync(ct))
                 {
@@ -197,14 +231,6 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
 
         return new FicheLigneEdi(ligne, numeroAdresse, adresse, identFournisseur, identMessage, glnClient, glnFournisseur, autres,
             rattachees, [.. livraisons.OrderBy(l => l.Date).ThenBy(l => l.Bl)], nonRattachees);
-    }
-
-    private async Task<bool> ClientDuRepresentantAsync(OdbcConnection cnx, string b, int societe, int general, int client, int representant,
-        CancellationToken ct)
-    {
-        await using var cmd = Commande(cnx, $"SELECT 1 FROM {b}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ? AND CREPRE = ?",
-            societe, general, client, representant);
-        return await cmd.ExecuteScalarAsync(ct) is not null;
     }
 
     private static LigneRattacheeEdi Rattachee(DbDataReader rd, long idEdi, int d) => new(
