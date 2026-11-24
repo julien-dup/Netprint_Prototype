@@ -101,13 +101,13 @@
         @if (Etat.Resultat is { Lignes.Count: > 0 })
         {
             <div class="zone-defilement-liste">
-                <table class="grille grille-factures">
+                <table data-menu-propre class="grille grille-factures">
                     <thead>
                         <tr><th class="nombre">N°</th><th>Date</th><th>Client facturé</th><th>Donneur d'ordre</th><th>Échéance</th>
                             <th class="nombre">HT</th><th class="nombre">TVA</th><th class="nombre">TTC</th><th>Statut</th><th>Envoi</th><th class="nombre">Rep.</th></tr>
                     </thead>
                     <tbody>
-                        <Virtualize Items="affichage.Pour(Etat.Resultat.Lignes)" Context="f" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                        <LignesGrille Items="affichage.Pour(Etat.Resultat.Lignes)" Context="f">
                             <tr class="@(f.Cle == Etat.Selection ? "selection" : "") @(f.Avoir ? "avoir" : "")" @onclick="() => Etat.Selection = f.Cle" @ondblclick="() => Ouvrir(f)"
                                 @oncontextmenu="ev => OuvrirMenu(ev, f)" @oncontextmenu:preventDefault="true">
                                 <td class="nombre"><b>@f.Numero</b>@if (f.Avoir) {<span class="badge badge-bl-r">avoir</span>}</td>
@@ -122,7 +122,7 @@
                                 <td class="discret">@f.Envoi</td>
                                 <td class="nombre">@(f.Representant > 0 ? f.Representant.ToString() : "")</td>
                             </tr>
-                        </Virtualize>
+                        </LignesGrille>
                     </tbody>
                 </table>
             </div>
@@ -137,11 +137,13 @@
     <ul class="menu-contextuel" style="left:@(m.X)px; top:@(m.Y)px" @ref="elementMenu">
         <li @onclick="() => { menu = null; Ouvrir(m.Ligne); }">🔎 Ouvrir la facture</li>
         <li class="li-lien"><a href="@AdressePdf(m.Ligne)" target="_blank" rel="noopener" @onclick="() => menu = null">🖨 Imprimer la facture</a></li>
+        <li class="separateur"></li>
+        <li data-export-excel @onclick="() => menu = null">📊 Exporter vers Excel</li>
     </ul>
 }
 
 @code {
-    // Liste donnée à <Virtualize> : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
+    // Liste donnée à <LignesGrille> (Virtualize exportable vers Excel) : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
     private readonly ListeAffichee affichage = new();
     // ---------- Impression depuis la liste (remarque de David du 13/11), même PDF que la fiche de la facture ----------
     private sealed record MenuLigne(int X, int Y, FactureListe Ligne);

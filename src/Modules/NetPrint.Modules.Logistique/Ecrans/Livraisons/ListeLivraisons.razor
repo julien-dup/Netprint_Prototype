@@ -96,7 +96,7 @@
                         <th>Adresse</th><th class="nombre">UC</th><th class="nombre">Palettes</th><th class="nombre">Poids</th><th class="nombre">À facturer</th></tr>
                 </thead>
                 <tbody>
-                    <Virtualize Items="affichage.Pour(r.Lignes)" Context="l" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                    <LignesGrille Items="affichage.Pour(r.Lignes)" Context="l">
                         @{ var cle = (l.Dossier, l.Cle, l.Ligne); }
                         <tr class="@(l.ClientBloque ? "bl-retour" : "") @(Etat.Cochees.Contains(cle) ? "selection" : "")" @onclick="() => Basculer(cle)">
                             <td><input type="checkbox" checked="@Etat.Cochees.Contains(cle)" @onclick:stopPropagation="true" @onchange="() => Basculer(cle)" /></td>
@@ -117,7 +117,7 @@
                             <td class="nombre">@(l.Poids > 0 ? l.Poids.ToString("N0") : "")</td>
                             <td class="nombre">@(l.MontantAFacturer > 0 ? l.MontantAFacturer.ToString("N2") : "")</td>
                         </tr>
-                    </Virtualize>
+                    </LignesGrille>
                 </tbody>
             </table>
         </div>
@@ -128,7 +128,7 @@
 </div>
 
 @code {
-    // Liste donnée à <Virtualize> : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
+    // Liste donnée à <LignesGrille> (Virtualize exportable vers Excel) : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
     private readonly ListeAffichee affichage = new();
     private CriteresLivraisons C => Etat.Criteres;
     private bool chargement;

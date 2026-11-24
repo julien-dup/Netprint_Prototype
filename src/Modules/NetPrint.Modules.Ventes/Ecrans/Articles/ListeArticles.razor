@@ -162,7 +162,7 @@
                     {
                         <tr class="ligne-vide"><td colspan="11">Aucun article ne correspond à ces critères.</td></tr>
                     }
-                    <Virtualize Items="affichage.Pour(res.Lignes)" Context="a" ItemSize="36" OverscanCount="20" SpacerElement="tr">
+                    <LignesGrille Items="affichage.Pour(res.Lignes)" Context="a">
                         <tr class="@(a.Statut != "" ? "cloture" : "") @(a.GereEnStock ? "" : "non-gere")" @ondblclick="() => Ouvrir(a)"
                             title="Double-clic : fiche de l'article">
                             <td><a href="@Adresse(a)">@a.Article</a></td>
@@ -181,7 +181,7 @@
                             <td>@a.Type</td>
                             <td>@(a.Produit == 0 ? "" : a.Produit)</td>
                         </tr>
-                    </Virtualize>
+                    </LignesGrille>
                 </tbody>
             </table>
         </div>
@@ -189,7 +189,7 @@
 </div>
 
 @code {
-    // Liste donnée à <Virtualize> : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
+    // Liste donnée à <LignesGrille> (Virtualize exportable vers Excel) : seules les lignes visibles sont rendues (garde-fou de 10 000 lignes)
     private readonly ListeAffichee affichage = new();
     private CriteresRechercheArticles C => Etat.Criteres;
     private bool chargement;
