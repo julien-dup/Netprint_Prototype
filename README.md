@@ -74,7 +74,11 @@ Modules prévus (ordre du cadrage) : Noyau · **Ventes** (pilote) · Production 
 6. **Charte d'interface** (CHARTE-INTERFACE.md) : rien n'est chargé à l'ouverture, recherche sans critère = confirmation,
    pas de pagination (garde-fou 10 000 lignes), tout en français, pas de `alert` / `confirm` (services `Dialogues` et `Notifications` de Web.Commun),
    **pas de barre de défilement horizontale** : chevrons « / » sur les côtés (automatiques ; composant `DefilementHorizontal`
-   pour une grille, voir le guide technique, « Le Noyau et Web.Commun »).
+   pour une grille, voir le guide technique, « Le Noyau et Web.Commun »),
+   **toute grille est exportable vers Excel** : clic droit → « 📊 Exporter vers Excel », export de ce qui est affiché
+   (nombres et dates en vraies valeurs Excel). Une grille = un `<table class="grille">` ; une liste longue utilise le
+   composant commun de Web.Commun à la place de `<Virtualize>` ; un écran qui a son propre menu au clic droit y ajoute
+   la ligne d'export (décision du 24/11/2026, conception : `docs/superpowers/specs/2026-11-24-export-excel-grilles-design.md`).
 7. Les règles 1 à 3 sont vérifiées par `tests/NetPrint.Architecture.Tests` : lancer les tests avant chaque commit.
 
 ## Ajouter un module (ex. Production)

@@ -21,6 +21,7 @@ NetPrint (ERP imprimerie : RPG/DDS sur IBM i + DB2, écrans WinDev, MenuNetprint
 - **Connexion : session simple** (profil IBM i + société) derrière `IAuthentificateur` / `IUtilisateurCourant` ; Entra ID plus tard.
   - Menu utilisateur → « ⚙ Paramètres » (`/parametres`) : changer de société, de compte général, de compte client par défaut sans se reconnecter (POST `/compte/parametres`, session rouverte, « Rester connecté » conservé ; changement de société = retour à l'accueil). À faire : droit du profil sur la société (PRT000P1), existence du compte client.
 - **Commande et OF séparés** dans le modèle cible : Commande → Ventes, OF / dossier de fabrication → Production (AB001 aujourd'hui pour les deux).
+- **Toutes les grilles sont exportables vers Excel** (24/11/2026, Julien) : clic droit → « 📊 Exporter vers Excel », export de ce qui est affiché (colonnes, ordre, filtres), nombres et dates en vraies valeurs Excel, codes en texte. Fichier fabriqué côté serveur avec **ClosedXML** (MIT, choisi pour la simplicité de maintenance plutôt qu'OpenXml en direct). Règle valable pour tout nouvel écran. Conception : `docs/superpowers/specs/2026-11-24-export-excel-grilles-design.md`.
 
 ## Modules (d'après carto_modules.csv, validé 28/10/2026)
 | Ordre | Projet | Module | Applis WinDev | Préfixe URL |

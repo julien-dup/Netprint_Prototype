@@ -22,6 +22,10 @@ demandes de fusion.
 5. Charte d'interface : rien chargé à l'ouverture, pas de pagination (garde-fou 10 000 lignes), pas d'`alert`/`confirm`,
    pas de barre de défilement horizontale (chevrons « / » sur les côtés ; grilles : `DefilementHorizontal`, voir
    `docs/guide-technique/fondations/noyau-web-commun.md`, « Défilement horizontal »).
+6. **Toute grille est exportable vers Excel** (clic droit → « Exporter vers Excel », ce qui est affiché, nombres et dates
+   en vraies valeurs) : toujours `<table class="grille">` ; liste longue = composant commun de Web.Commun, pas
+   `<Virtualize>` en direct ; un menu contextuel propre à l'écran reprend la ligne d'export. Fabrication du `.xlsx` :
+   dépendance ClosedXML (Socle). Conception : `docs/superpowers/specs/2026-11-24-export-excel-grilles-design.md`.
 
 ## Base de données
 - Pilote sur **DB2**, bibliothèque **NP11F de l'AS400 de test** (jamais la production), partagée par les deux
