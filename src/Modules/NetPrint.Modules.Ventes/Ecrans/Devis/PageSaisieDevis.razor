@@ -824,9 +824,6 @@
                             </tr>
                         </tbody>
                     </table>
-                    <p class="aide" title="@(s.CoefficientSurPraTotal ? "PV remis / PRA total (F5COEF de DEV100)" : "PV remis / prix de revient")">
-                        @(s.CoefficientSurPraTotal ? "Coefficient de vente" : "Coefficient PV remis / prix de revient") : <b>@(s.CoefficientVente == 0 ? "—" : s.CoefficientVente.ToString("0.000"))</b>
-                    </p>
                 </fieldset>
                 <fieldset class="large">
                     <legend>Prix remis</legend>
@@ -836,6 +833,11 @@
                         <input type="date" value="@DateSaisie(rc.DatePrix)" @onchange="ev => ChangerDatePrix(ev.Value)" />
                     </label>
                     @NombreEntete($"PV remis par {LibelleUnite}", rc.PvRemis, orc.PvRemis, v => s.Devis.PVRemisEnUV = v, "PV remis par unité de vente", colonne: "D5000F.DEPVR")
+                    @* Remarque de Julien du 24/11 : coefficient entre le PV remis par unité et le PV remis pour la quantité *@
+                    <label class="champ-saisie" title="@(s.CoefficientSurPraTotal ? "PV remis / PRA total (F5COEF de DEV100)" : "PV remis / prix de revient")">
+                        <span>@(s.CoefficientSurPraTotal ? "Coefficient de vente" : "Coefficient PV remis / prix de revient")</span>
+                        <span class="valeur-calculee">@(s.CoefficientVente == 0 ? "—" : s.CoefficientVente.ToString("0.000"))</span>
+                    </label>
                     <label class="champ-saisie" title="Saisie du total : le PV par unité de vente est recalculé (total × diviseur / quantité, arrondi au centime)">
                         <span>PV remis pour @s.Devis.Quantite.ToString("N0")</span>
                         <input type="number" min="0" step="any" value="@pvTotalRecap.ToString(System.Globalization.CultureInfo.InvariantCulture)"
