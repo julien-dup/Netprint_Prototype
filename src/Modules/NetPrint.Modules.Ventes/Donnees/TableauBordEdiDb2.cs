@@ -36,14 +36,15 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
             GROUP BY X.EDGEN, X.EDCLI, X.CLE, X.EDCOMMANDE, X.EDPOSTE)
         """;
 
-    private static string Selection(string b) => $"""
+    // supplement : colonnes ajoutées après les 61 de la ligne (éditions)
+    private static string Selection(string b, string supplement = "") => $"""
         SELECT A.ID, A.EDGEN, A.EDCLI, A.EDIDENTC, C.CMODIR, C.CNOM, A.EDINIT, A.EDTYPM, A.EDDATR, A.EDCOMMANDE, A.EDPOSTE,
                A.EDCONTRAT, A.EDDTCDE, A.EDAPPROV, A.EDRFIMP, A.EDART, A.EDIND, S.ADES, A.EDQTEC, A.EDDTLIV, A.EDIDENTL,
                CASE WHEN A.EDNUMA <> 0 THEN D.ALVILL ELSE A.EDVILLE END, A.EDPU, A.EDUP, A.EDERRPX, A.EDREPONSE, A.EDDATCS,
                A.EDSTAT, A.EDANOMALIE, A.EDDATO, A.EDOBSA, S.AMODEL, S.AEMBP, S.AFAM, A.EDQTER, A.EDDTLIVR, A.EDECART, A.EDAFAB,
                A.EDDATC, LIV.TOTAL, LIV.SOLDEES, LIV.QTEC, LIV.QTEL,
                A.EDNUMA, A.EDFJ, A.EDRS, A.EDRUE1, A.EDRUE2, A.EDPOST, A.EDVILLE, D.ALFJ, D.ALRS, D.ALRUE1, D.ALRUE2, D.ALPOST,
-               D.ALVILL, A.EDIDENTF, A.EDIDMSG, A.EDGLNC, A.EDGLNF, C.CREPRE
+               D.ALVILL, A.EDIDENTF, A.EDIDMSG, A.EDGLNC, A.EDGLNF, C.CREPRE{supplement}
         FROM {b}.EDI100 A
         LEFT OUTER JOIN {b}.SPF010 S ON S.RSOC = A.RSOC AND S.AARTIC = A.EDART AND S.AINDIC = A.EDIND AND A.EDART <> ''
         LEFT OUTER JOIN {b}.AA0003 C ON C.RSOC = A.RSOC AND C.RGEN = A.EDGEN AND C.RCLI = A.EDCLI AND C.CTAG <> '*'
@@ -78,6 +79,54 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
         var tronque = lignes.Count > LimitesRecherche.Maximum;
         if (tronque) lignes.RemoveAt(lignes.Count - 1);
         lignes.Reverse();
+        return (lignes, tronque);
+    }
+
+    // Éditions « À fabriquer » / « Commandes fermes » (lot 8, FEN_AFabriquer :98-261, FEN_CommandesFermes :98-204) : mêmes
+    // lectures et filtres que la recherche (client, assistante sans les lignes non attribuées, période de réception,
+    // représentant imposé), plus colorimétrie, statut de l'article, 1er événement de l'article et raison sociale de livraison ;
+    // triées par n° produit puis date de livraison
+    public async Task<(IReadOnlyList<LigneEditionEdi> Lignes, bool Tronque)> EditionAsync(int societe, CriteresEditionEdi e, int? impose,
+        CancellationToken ct)
+    {
+        var afab = e.Type == TypeEditionEdi.AFabriquer;
+        var c = new CriteresEdi
+        {
+            CompteGeneral = e.CompteGeneral, CompteClient = e.CompteClient, Assistante = e.Assistante, ReceptionDu = e.ReceptionDu,
+            ReceptionAu = e.ReceptionAu, Appels = afab, CommandesFermes = !afab, Livrees = true,
+            EnAttente = false, Validee = false, Confirmee = false, Anomalie = false, NouvelleReference = false, NonCouvert = false, Supprimee = false,
+        };
+        var (where, valeurs) = Filtres(societe, c, impose);
+        // À fabriquer : aucune ligne rattachée soldée ; à fabriquer et non couvert, validé ou confirmé, ou nouvelle référence
+        // (les deux modes du WinDev réunis) ; commandes fermes : en attente ou en anomalie
+        where += afab
+            ? " AND COALESCE(LIV.SOLDEES, 0) = 0 AND ((A.EDAFAB = 'O' AND A.EDSTAT IN ('NC', 'VA', 'VM', 'CO', 'CM')) OR A.EDSTAT = 'NR')"
+            : " AND A.EDSTAT IN ('AT', 'AN')";
+        var (restriction, valeursLiv) = RestrictionLivraisons(c);
+        var b = Bib;
+        var supplement = ", " + $"""
+                   S.ARFCOL, S.AREMPL,
+                   (SELECT V.EVTXT1 FROM {b}.EVE100 V
+                    WHERE V.RSOC = A.RSOC AND V.EVART = A.EDART AND V.EVIND = A.EDIND AND V.EVMOD = 0 AND V.EVCDC = 0 AND V.EVDOSS = 0
+                      AND V.EVCDS = 0 AND V.EVCDPA = 0 AND V.EVCDMA = 0
+                    ORDER BY V.EVLIG FETCH FIRST 1 ROW ONLY),
+                   CASE WHEN A.EDNUMA <> 0 THEN D.ALRS ELSE A.EDRS END
+            """;
+        var sql = $"""
+            WITH {Livraisons(b, restriction)}
+            {Selection(b, supplement)}
+            WHERE {where}
+            ORDER BY COALESCE(S.AMODEL, 0), A.EDDTLIV, A.ID
+            FETCH FIRST {LimitesRecherche.Maximum + 1} ROWS ONLY
+            """;
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, sql, [societe, .. valeursLiv, .. valeurs]);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        var lignes = new List<LigneEditionEdi>();
+        while (await rd.ReadAsync(ct))
+            lignes.Add(new(Ligne(rd), rd.Texte(61), RegleEditionsEdi.StatutArticle(rd.Texte(62)), rd.Texte(63), rd.Texte(64)));
+        var tronque = lignes.Count > LimitesRecherche.Maximum;
+        if (tronque) lignes.RemoveAt(lignes.Count - 1);
         return (lignes, tronque);
     }
 

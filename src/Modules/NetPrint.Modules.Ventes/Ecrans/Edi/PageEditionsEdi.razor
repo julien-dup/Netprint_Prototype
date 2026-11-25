@@ -1,0 +1,188 @@
+@page "/ventes/edi/editions"
+@* =====================================================================
+   Éditions du tableau de bord EDI (lot 8) — reprise de FEN_AFabriquer et FEN_CommandesFermes : lignes EDI de l'assistante
+   reçues sur une période, regroupées par n° produit avec un total. « À fabriquer » : appels à fabriquer (quantité demandée −
+   répondue) ; « Commandes fermes » : commandes fermes en attente ou en anomalie. Ouverte depuis le tableau de bord avec son
+   client et son assistante ; rien n'est chargé avant « Afficher ». Export Excel : clic droit sur la grille (le WinDev
+   enregistrait son tableur en .xlsx).
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Services
+@inject IEditionsEdi Editions
+@inject Dialogues Dialogues
+@inject Notifications Notifications
+
+<PageTitle>@Titre(C.Type) · EDI · NetPrint</PageTitle>
+<HeadContent>
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/commandes.css" />
+    <link rel="stylesheet" href="_content/NetPrint.Modules.Ventes/edi.css" />
+</HeadContent>
+
+<form class="panneau-criteres" @onsubmit="AfficherAsync">
+    <div class="champ">
+        <span>Édition</span>
+        <div class="ligne-champs">
+            <label class="case"><input type="radio" name="edition" disabled="@chargement" checked="@(C.Type == TypeEditionEdi.AFabriquer)" @onchange="() => Choisir(TypeEditionEdi.AFabriquer)" /> À fabriquer</label>
+            <label class="case"><input type="radio" name="edition" disabled="@chargement" checked="@(C.Type == TypeEditionEdi.CommandesFermes)" @onchange="() => Choisir(TypeEditionEdi.CommandesFermes)" /> Commandes fermes</label>
+        </div>
+    </div>
+    <div class="champ">
+        <span>Client</span>
+        <div class="ligne-champs">
+            <input type="number" class="num6" title="Compte général" @bind="C.CompteGeneral" />
+            <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="C.CompteClient" />
+            <BoutonRecherche Liste="ListeChoix.Client" Titre="Rechercher un client" OnChoix="ChoisirClient" />
+        </div>
+    </div>
+    <div class="champ">
+        <span>Assistante</span>
+        <div class="ligne-champs">
+            <input class="code" maxlength="3" required @bind="C.Assistante" />
+            <BoutonRecherche Liste="ListeChoix.Fabricant" Titre="Rechercher une assistante" OnChoix="l => C.Assistante = l.Code" />
+        </div>
+    </div>
+    <label class="champ"><span>Reçue du</span><input type="date" required @bind="C.ReceptionDu" @bind:format="yyyy-MM-dd" /></label>
+    <label class="champ"><span>au</span><input type="date" required @bind="C.ReceptionAu" @bind:format="yyyy-MM-dd" /></label>
+    <div class="boutons-criteres">
+        <button type="submit" class="bouton-principal" disabled="@chargement">🔍 Afficher</button>
+        <a class="bouton-lien" href="/ventes/edi">Tableau de bord EDI</a>
+    </div>
+</form>
+
+<div class="contenu">
+    <section class="zone-liste">
+        <p class="compteur">
+            @if (resultat is not { } r)
+            {
+                <span>Choisissez l'édition et les critères puis cliquez sur Afficher. Clic droit sur la grille : export Excel.</span>
+            }
+            else
+            {
+                <strong>@r.Groupes.Sum(g => g.Lignes.Count).ToString("N0")</strong>
+                <span> ligne@(r.Groupes.Sum(g => g.Lignes.Count) > 1 ? "s" : "") · @Titre(r.Type).ToLowerInvariant()</span>
+                @if (r.Tronque)
+                {
+                    <span class="avertissement"> (limité à @LimitesRecherche.Maximum.ToString("N0") lignes : réduisez la période)</span>
+                }
+            }
+            @if (chargement) { <span class="chargement"> Chargement…</span> }
+        </p>
+        @if (resultat is { Groupes.Count: > 0 } res)
+        {
+            <DefilementHorizontal>
+                <table class="grille grille-detail edition-edi">
+                    @if (res.Type == TypeEditionEdi.AFabriquer)
+                    {
+                        <thead><tr><th>Référence client</th><th>Code article</th><th>Date livraison demandée</th><th class="nombre">Quantité demandée</th><th class="nombre">Prix</th><th class="nombre">Réponse quantité</th><th class="nombre">Quantité à fabriquer</th><th class="nombre">N° produit</th><th>Réponse date livraison</th><th>Désignation article</th><th>N° commande EDI</th><th>Référence colorimétrie</th><th>Statut</th><th>Événement</th><th>RS livraison</th><th>Ville livraison</th><th>Observation approvisionneur</th><th>Contrat</th><th>Approvisionneur</th></tr></thead>
+                        <tbody>
+                            @foreach (var g in res.Groupes)
+                            {
+                                @foreach (var e in g.Lignes)
+                                {
+                                    var l = e.Ligne;
+                                    <tr>
+                                        <td>@l.ReferenceImprimee</td><td class="code">@Article(l)</td><td>@PageTableauBordEdi.Date(l.DateLivraison)</td>
+                                        <td class="nombre">@l.Quantite.ToString("N0")</td><td class="nombre">@Prix(l)</td>
+                                        <td class="nombre">@l.QuantiteRepondue.ToString("N0")</td>
+                                        <td class="nombre">@RegleEditionsEdi.Quantite(res.Type, l).ToString("N0")</td>
+                                        <td class="nombre">@Produit(l)</td><td>@PageTableauBordEdi.Date(l.DateRepondue)</td><td>@l.Designation</td>
+                                        <td><a href="/ventes/edi/@l.Id">@l.NumeroAppel</a></td><td>@e.ReferenceColorimetrie</td><td>@e.StatutArticle</td>
+                                        <td>@e.Evenement</td><td>@e.RaisonSocialeLivraison</td><td>@l.VilleLivraison</td><td>@l.ObservationAppro</td>
+                                        <td>@l.Contrat</td><td>@l.Approvisionneur</td>
+                                    </tr>
+                                }
+                                <tr class="ligne-total"><td></td><td></td><td></td><td></td><td></td><td>Total</td><td class="nombre">@g.Total.ToString("N0")</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+                            }
+                        </tbody>
+                    }
+                    else
+                    {
+                        <thead><tr><th>Référence client</th><th>Code article</th><th class="nombre">Qté à fabriquer</th><th class="nombre">N° produit</th><th>Date livraison</th><th>Désignation article</th><th>N° commande EDI</th><th>Référence colorimétrie</th><th>Statut</th><th>Événement</th><th>RS livraison</th><th>Ville livraison</th><th>Observation approvisionneur</th><th class="nombre">Prix</th><th>Approvisionneur</th></tr></thead>
+                        <tbody>
+                            @foreach (var g in res.Groupes)
+                            {
+                                @foreach (var e in g.Lignes)
+                                {
+                                    var l = e.Ligne;
+                                    <tr>
+                                        <td>@l.ReferenceImprimee</td><td class="code">@Article(l)</td><td class="nombre">@l.Quantite.ToString("N0")</td>
+                                        <td class="nombre">@Produit(l)</td><td>@PageTableauBordEdi.Date(l.DateLivraison)</td><td>@l.Designation</td>
+                                        <td><a href="/ventes/edi/@l.Id">@l.NumeroAppel</a></td><td>@e.ReferenceColorimetrie</td><td>@e.StatutArticle</td>
+                                        <td>@e.Evenement</td><td>@e.RaisonSocialeLivraison</td><td>@l.VilleLivraison</td><td>@l.ObservationAppro</td>
+                                        <td class="nombre">@Prix(l)</td><td>@l.Approvisionneur</td>
+                                    </tr>
+                                }
+                                <tr class="ligne-total"><td></td><td>Total</td><td class="nombre">@g.Total.ToString("N0")</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+                            }
+                        </tbody>
+                    }
+                </table>
+            </DefilementHorizontal>
+        }
+        else if (resultat is not null)
+        {
+            <p class="discret">Aucune ligne EDI pour ces critères.</p>
+        }
+    </section>
+</div>
+
+@code {
+    // Ouverture depuis le tableau de bord : édition, client et assistante de ses critères ; période par défaut : le jour
+    [SupplyParameterFromQuery(Name = "edition")] public string? Edition { get; set; }
+    [SupplyParameterFromQuery(Name = "gen")] public int? General { get; set; }
+    [SupplyParameterFromQuery(Name = "cli")] public int? Client { get; set; }
+    [SupplyParameterFromQuery(Name = "assistante")] public string? Assistante { get; set; }
+
+    private CriteresEditionEdi C = new();
+    private ResultatEditionEdi? resultat;
+    private bool chargement;
+
+    protected override void OnInitialized()
+    {
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+        C = new()
+        {
+            Type = Edition == "fermes" ? TypeEditionEdi.CommandesFermes : TypeEditionEdi.AFabriquer,
+            CompteGeneral = General, CompteClient = Client, Assistante = Assistante ?? "", ReceptionDu = aujourdhui, ReceptionAu = aujourdhui,
+        };
+    }
+
+    internal static string Titre(TypeEditionEdi t) => t == TypeEditionEdi.AFabriquer ? "À fabriquer" : "Commandes fermes";
+
+    private static string Article(LigneEdi l) => l.Indice != "" ? $"{l.Article} {l.Indice}" : l.Article;
+    private static string Prix(LigneEdi l) => l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}";
+    private static string Produit(LigneEdi l) => l.Produit == 0 ? "" : l.Produit.ToString();
+
+    private void Choisir(TypeEditionEdi t)
+    {
+        C.Type = t;
+        resultat = null;   // les colonnes changent : l'édition est à relancer
+    }
+
+    private void ChoisirClient(LigneChoix l)
+    {
+        C.CompteGeneral = int.TryParse(l.Codes[0], out var g) ? g : null;
+        C.CompteClient = l.Codes.Count > 1 && int.TryParse(l.Codes[1], out var a) ? a : null;
+    }
+
+    private async Task AfficherAsync()
+    {
+        if (chargement) return;
+        chargement = true;
+        try
+        {
+            resultat = await Editions.LireAsync(C);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message, Titre(C.Type));
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture impossible : {ex.Message}");
+        }
+        finally
+        {
+            chargement = false;
+        }
+    }
+}

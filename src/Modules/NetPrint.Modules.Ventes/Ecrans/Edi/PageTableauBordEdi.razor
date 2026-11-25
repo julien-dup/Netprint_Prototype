@@ -59,6 +59,9 @@
             <img src="gomme.png" alt="" /> Effacer
         </button>
         <button type="button" class="bouton-lien" title="Retrouver ces cases et cette assistante à chaque ouverture" @onclick="MemoriserAsync">Mémoriser par défaut</button>
+        <span class="separateur"></span>
+        <button type="button" class="bouton-lien" @onclick='() => Navigation.NavigateTo(UrlEdition("afabriquer"))' title="Appels à fabriquer de l'assistante, par n° produit (export Excel)">Édition À fabriquer</button>
+        <button type="button" class="bouton-lien" @onclick='() => Navigation.NavigateTo(UrlEdition("fermes"))' title="Commandes fermes en attente ou en anomalie de l'assistante, par n° produit (export Excel)">Édition Cdes fermes</button>
     </div>
     <div class="groupe-criteres cases-edi">
         <span class="titre-groupe">Type</span>
@@ -547,6 +550,15 @@
 
     internal static string ArticleIndice(string article, string indice) => indice != "" ? $"{article} {indice}" : article;
     internal static string Entier(long v) => v == 0 ? "" : v.ToString("N0");
+    // Éditions (lot 8) : ouvertes avec le client et l'assistante des critères, comme le WinDev
+    private string UrlEdition(string edition)
+    {
+        var p = new List<string> { $"edition={edition}" };
+        if (C.CompteClient is > 0 && C.CompteGeneral is > 0) p.AddRange([$"gen={C.CompteGeneral}", $"cli={C.CompteClient}"]);
+        if (C.Assistante.Trim() != "") p.Add($"assistante={Uri.EscapeDataString(C.Assistante.Trim())}");
+        return "/ventes/edi/editions?" + string.Join("&", p);
+    }
+
     internal static string Date(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
     internal static string Horodatage(DateTime? d) => d?.ToString("dd/MM/yyyy HH:mm") ?? "";
 }
