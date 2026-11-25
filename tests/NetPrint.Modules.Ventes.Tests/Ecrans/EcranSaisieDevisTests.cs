@@ -46,7 +46,7 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     // « preparer » complète le devis et le référentiel avant l'ouverture (machine, lignes de fabrication…)
     internal static SessionSaisieDevis Session(CleDevis? cle = null, ModeSaisie mode = ModeSaisie.Modifier, bool verrou = true,
         string? detenteur = null, int elements = 0, Action<Devis, ReferentielDevis>? preparer = null, bool complet = true,
-        IReadOnlyList<ContactClient>? contacts = null, bool enCommande = false)
+        IReadOnlyList<ContactClient>? contacts = null, bool enCommande = false, bool avecElementVierge = false)
     {
         var devis = new Devis
         {
@@ -96,7 +96,15 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         var c = cle ?? Cle;
         return new SessionSaisieDevis(c, new EnteteComplement(c, true, "411100 376", "CLARINS", "Dépliant", ""),
             // Fiche du client (copie, création) : mêmes représentant, fabricant et quantité juste que le devis
-            new DevisCharge(devis, enregistre, []) { DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N"), Contacts = contacts ?? [] }, referentiel, mode)
+            new DevisCharge(devis, enregistre, [])
+            {
+                DefautsClient = new DefautsEnteteClient(false, 12, 0, "LE", "N"), Contacts = contacts ?? [],
+                // Élément vierge du type de produit (ajout d'un élément, F6 de DEV100) : sans papier ni machine
+                DefautsTypeProduit = avecElementVierge ? new DefautsTypeProduit() : null,
+                ElementVierge = avecElementVierge
+                    ? new ElementDevis(devis, 0, "") { ElementsIdentiques = 1, Pages = 4, FondPerdu = "N", formatFini = new FormatFini(210, 297) }
+                    : null,
+            }, referentiel, mode)
         {
             Societe = 8, Profil = "DLP", Empreinte = "E", VerrouDetenu = verrou, DetenteurVerrou = detenteur, EnCommande = enCommande,
         };

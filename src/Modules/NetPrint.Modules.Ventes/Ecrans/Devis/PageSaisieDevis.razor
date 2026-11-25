@@ -146,11 +146,11 @@
 
         <nav class="onglets" role="tablist">
             <button role="tab" class="@(onglet == "entete" ? "actif" : "") @(s.ErreursEntete.Count > 0 ? "avec-erreur" : "")"
-                    @onclick='() => onglet = "entete"'>En-tête @(s.ErreursEntete.Count > 0 ? "⚠" : "")</button>
+                    @onclick='() => AllerA("entete")'>En-tête @(s.ErreursEntete.Count > 0 ? "⚠" : "")</button>
             <button role="tab" class="@(onglet == "elements" ? "actif" : "") @(s.ErreursElements.Count > 0 ? "avec-erreur" : "")" @onclick="AllerAuxElements">Éléments @(s.ErreursElements.Count > 0 ? "⚠" : "")</button>
-            <button role="tab" class="@(onglet == "fabrication" ? "actif" : "")" @onclick='() => onglet = "fabrication"'>Fabrication</button>
+            <button role="tab" class="@(onglet == "fabrication" ? "actif" : "")" @onclick='() => AllerA("fabrication")'>Fabrication</button>
             <button role="tab" class="@(onglet == "livraison" ? "actif" : "") @(s.ErreursLivraison.Count > 0 ? "avec-erreur" : "")"
-                    @onclick='() => onglet = "livraison"'>Livraison @(s.ErreursLivraison.Count > 0 ? "⚠" : "")</button>
+                    @onclick='() => AllerA("livraison")'>Livraison @(s.ErreursLivraison.Count > 0 ? "⚠" : "")</button>
             <button role="tab" class="@(onglet == "recap" ? "actif" : "") @(s.ErreursRecap.Count > 0 ? "avec-erreur" : "")"
                     @onclick="OuvrirRecapAsync">Récap @(s.ErreursRecap.Count > 0 ? "⚠" : "")</button>
         </nav>
@@ -160,7 +160,7 @@
             <div class="selecteur-elements">
                 @foreach (var e in ElementsSelecteur)
                 {
-                    <button class="@(e == element ? "actif" : "") @(Modifie(e) ? "avec-modification" : "")" @onclick="() => element = e">
+                    <button class="@(e == element ? "actif" : "") @(Modifie(e) ? "avec-modification" : "")" @onclick="() => ChoisirElement(e)">
                         @NomElement(e)
                     </button>
                 }
@@ -316,7 +316,7 @@
                     }
                     <div class="champ-saisie papier-element @ClasseModifie(!papierActuel.MemePapier(papierOrigine))" title="@TitrePapier(papierOrigine, papierActuel)">
                         <span>@LibellePapier(papierActuel)</span>
-                        <button @onclick="() => fenetrePapier = e">Choisir…</button>
+                        <button @onclick="() => { fenetrePapierNonCode = false; fenetrePapier = e; }">Choisir…</button>
                     </div>
                     @if (s.AvertissementNorme(e) is { } horsNorme)
                     {
@@ -441,6 +441,11 @@
                 <label class="interrupteur" title="Afficher les réponses des rubriques et modifier les boîtes et les commentaires des lignes">
                     <input type="checkbox" checked="@saisieFabrication" @onchange="ev => saisieFabrication = ev.Value is true" /> Modifier les lignes
                 </label>
+                @if (e.Id < 31)
+                {
+                    @* Recette du 25/11 (Dennis) : « Px pap/gâche fixe » du détail de fabrication de l'ancien NetPrint *@
+                    <button @onclick="() => prixPapierGache = e" title="Prix du papier, unité d'achat et tours de gâche fixe de l'élément">💶 Prix papier / gâche fixe…</button>
+                }
                 @if (s.RubriquesModifiees(e) > 0)
                 {
                     <span class="aide">@s.RubriquesModifiees(e) rubrique(s) ajoutée(s) ou retirée(s) : lignes de l'élément réécrites à l'enregistrement</span>
@@ -485,6 +490,27 @@
                         </tr>
                     </thead>
                     <tbody>
+                        @if (!saisieFabrication)
+                        {
+                            @* Recette du 25/11 (Dennis), comme le « Détail de fabrication » de l'ancien NetPrint : en lecture, matières
+                               puis opérations (puis sous-traitance), sans les rubriques, et seulement les lignes qui ont une valeur.
+                               « Modifier les lignes » garde la présentation par rubrique, avec toutes les lignes et les questions. *@
+                            var lignesLues = LignesElement(e).Where(LigneValorisee).ToList();
+                            @foreach (var groupe in lignesLues.GroupBy(RangType).OrderBy(g => g.Key))
+                            {
+                                <tr class="ligne-groupe"><td colspan="13">@TitreType(groupe.Key)</td></tr>
+                                @foreach (var l in groupe)
+                                {
+                                    @LigneFab(l, null)
+                                }
+                            }
+                            @if (lignesLues.Count == 0)
+                            {
+                                <tr class="ligne-vide"><td colspan="13">Aucune ligne valorisée pour cet élément.</td></tr>
+                            }
+                        }
+                        else
+                        {
                         @if (e.LignesImpression.Count > 0)
                         {
                             <tr class="ligne-groupe"><td colspan="13">Impression</td></tr>
@@ -537,6 +563,7 @@
                                     @LigneFab(l, rubc)
                                 }
                             }
+                        }
                         }
                     </tbody>
                 </table>
@@ -1095,6 +1122,14 @@
             <FenetreMargesPostes Lignes="lignesMarges" Totaux="s.CalculerTotauxMarges" OnValider="ValiderMarges" LibelleUnite="@LibelleUnite"
                                  OnFermer="() => lignesMarges = null" />
         }
+        @if (prixPapierGache is { } epg)
+        {
+            var ppg = EtatPapier.De(epg);
+            <FenetrePrixPapierGache Titre="@NomElement(epg)" AvecPrix="@(s.RaisonSansPrixPapier(epg) is null)" RaisonSansPrix="@(s.RaisonSansPrixPapier(epg) ?? "")"
+                                    Prix="ppg.PrixAchat" Unite="@ppg.UniteAchat" Unites="s.UnitesAchat(epg)" GacheFixe="epg.ToursGacheFixe"
+                                    OnValider="(prix, unite, gache) => s.AppliquerPrixPapierGache(epg, prix, unite, gache)"
+                                    OnFermer="() => prixPapierGache = null" />
+        }
         @if (lignesRecapPapier is not null)
         {
             <FenetreRecapPapier Lignes="lignesRecapPapier" NomElement="NomElement" Fournisseurs="s.FournisseursPapier"
@@ -1103,7 +1138,7 @@
         @if (fenetrePapier is not null)
         {
             <FenetrePapier Element="fenetrePapier" SousSortes="s.SousSortes" LirePapiers="LirePapiersAsync" OnChoisir="ChoisirPapier"
-                           OnFermer="() => fenetrePapier = null" />
+                           NonCode="fenetrePapierNonCode" OnFermer="() => fenetrePapier = null" />
         }
     }
 </div>
@@ -1249,7 +1284,8 @@
     private bool fenetreFrais;             // frais annexes (lot S3c-3)
     private bool fenetreCoefficients;      // coefficients prix F14 (lot S5d)
     private List<LigneMarge>? lignesMarges; // marges par poste F17 (lot S5d)
-    private IReadOnlyList<LigneRecapPapier>? lignesRecapPapier;   // récapitulatif papiers F15 (retour de Dennis du 24/11)
+    private IReadOnlyList<LigneRecapPapier>? lignesRecapPapier;
+    private ElementDevis? prixPapierGache;   // prix papier / gâche fixe de l'élément (recette du 25/11)   // récapitulatif papiers F15 (retour de Dennis du 24/11)
 
     protected override async Task OnParametersSetAsync()
     {
@@ -1303,6 +1339,7 @@
     // Recette du 13/11 : le récap affiche le cahier des charges du client (lu une fois, à la première ouverture de l'onglet)
     private async Task OuvrirRecapAsync()
     {
+        if (!PeutQuitterElement("recap")) return;
         onglet = "recap";
         if (s is null) return;
         // Les deux lectures sont indépendantes : lancées ensemble
@@ -1328,6 +1365,25 @@
             erreurCahier = $"Cahier des charges du client illisible : {ex.Message}";
             Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(Journal, ex, "Lecture du cahier des charges du client impossible");
         }
+    }
+
+    // Recette du 25/11 (Dennis) : on ne quitte pas un élément (autre élément, autre onglet) sans lui avoir donné un papier
+    private bool PeutQuitterElement(string ongletVise, ElementDevis? elementVise = null)
+    {
+        if (onglet != "elements" || element is not { } e || s is null || !s.PapierManquant(e)) return true;
+        if (ongletVise == "elements" && (elementVise is null || elementVise == e)) return true;
+        Notifications.Erreur($"Élément {NomElement(e)} : renseignez son papier (code, papier non codé ou « Sans papier ») avant de le quitter.");
+        return false;
+    }
+
+    private void AllerA(string nouvelOnglet)
+    {
+        if (PeutQuitterElement(nouvelOnglet)) onglet = nouvelOnglet;
+    }
+
+    private void ChoisirElement(ElementDevis e)
+    {
+        if (PeutQuitterElement(onglet, e)) element = e;
     }
 
     // Pré-presse et Façonnage n'ont pas de données d'élément : retour au premier élément
@@ -1531,6 +1587,30 @@
         : onglet == "fabrication" ? s.Elements.OrderBy(x => x.Id == 31 ? 0 : x.Id == 32 ? 2 : 1)
         : s.Elements.Where(x => x.Id < 31);
 
+    // Lignes de l'élément dans l'ordre de la saisie : impression, puis rubriques par étape
+    private static IEnumerable<LigneFabrication> LignesElement(ElementDevis e) =>
+        e.LignesImpression.Concat(e.EtapesProcess.OrderBy(x => x.Ordre).SelectMany(x => x.RubriquesChoisies).SelectMany(x => x.LignesFabrication));
+
+    // Ligne qui a une valeur, ou ajoutée à la main pendant la saisie (pas encore complétée)
+    private bool LigneValorisee(LigneFabrication l) =>
+        s!.LigneAjoutee(l) || (s.Resultat.Lignes.GetValueOrDefault(l)?.Valeur ?? 0) != 0;
+
+    private static int RangType(LigneFabrication l) => l switch
+    {
+        LigneFabricationMatiere => 0,
+        LigneFabricationOperation => 1,
+        LigneFabricationSousTraitance => 2,
+        _ => 3,
+    };
+
+    private static string TitreType(int rang) => rang switch
+    {
+        0 => "Matières",
+        1 => "Opérations",
+        2 => "Sous-traitance",
+        _ => "Autres lignes",
+    };
+
     private static string TypeLigne(LigneFabrication l) => l switch
     {
         LigneFabricationOperation => "Opération",
@@ -1605,12 +1685,19 @@
 
     private Task<List<PapierCatalogue>> LirePapiersAsync(string sorte, string sousSorte) => Saisie.PapiersAsync(s!, sorte, sousSorte);
 
+    // Recette du 25/11 (Dennis) : un papier non codé affiche son code 999999
     private static string CodePapierSaisi(EtatPapier p) =>
-        p.SansPapier || p.CodePapier is 0 or EtatPapier.NonCode ? "" : p.CodePapier.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        p.SansPapier || p.CodePapier is 0 ? "" : p.CodePapier.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task SaisirCodePapierAsync(ElementDevis e, string? texte)
     {
         if (!int.TryParse((texte ?? "").Trim(), out var code) || code <= 0) return;
+        // 999999 : papier hors fichier, saisi dans la fenêtre du papier (zones du papier non codé)
+        if (code == EtatPapier.NonCode)
+        {
+            if (EtatPapier.De(e).CodePapier != EtatPapier.NonCode) OuvrirPapierNonCode(e);
+            return;
+        }
         PapierCatalogue? papier;
         try { papier = await Saisie.PapierParCodeAsync(s!, code); }
         catch (Exception ex)
@@ -1625,6 +1712,14 @@
         }
         if (s!.ChoisirPapier(e, new ChoixPapier(Code: papier)) is { } refus) Notifications.Erreur(refus);
         else if (papier.Utilisable == "N") Notifications.Info($"Papier {code} marqué non utilisable au devis (choix accepté, comme dans la fenêtre du papier)");
+    }
+
+    private bool fenetrePapierNonCode;   // fenêtre du papier ouverte sur le papier non codé (code 999999 saisi)
+
+    private void OuvrirPapierNonCode(ElementDevis e)
+    {
+        fenetrePapierNonCode = true;
+        fenetrePapier = e;
     }
 
     private string? ChoisirPapier(ChoixPapier choix) => fenetrePapier is null ? null : s!.ChoisirPapier(fenetrePapier, choix);

@@ -225,6 +225,20 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.All(ecrites.Where(l => l.Ligne != 1), l => Assert.Null(l.Commentaire));   // lignes inchangées : DDCOMF non réécrit
     }
 
+    // Recette du 25/11 (Dennis) : en lecture, lignes classées par type (matières, opérations, sous-traitance) sans les rubriques,
+    // et seulement celles qui ont une valeur (la ligne dont l'opération n'existe plus vaut 0 : masquée)
+    [Fact]
+    public void Fabrication_en_lecture_par_type_sans_les_lignes_a_zero()
+    {
+        var page = Page("Fabrication", saisieLignes: false);
+
+        Assert.Equal(["Opérations"], page.FindAll("tr.ligne-groupe").Select(g => g.TextContent.Trim()));
+        Assert.Equal(["P1001", "PEL002"], Lignes(page).Select(l => l.QuerySelectorAll("td")[1].TextContent.Trim()));
+
+        Changer(page.Find(".barre-fabrication label.interrupteur input"), true);
+        Assert.Equal(3, Lignes(page).Count);   // en saisie : toutes les lignes, par rubrique
+    }
+
     [Fact]
     public void Fabrication_lignes_d_impression_puis_rubriques_avec_leurs_questions()
     {

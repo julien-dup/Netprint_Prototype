@@ -94,8 +94,14 @@
                 }
             }
 
-            <details class="details-controle" open="@nonCodeOuvert">
-                <summary>Papier non codé (999999)</summary>
+            @* Recette du 25/11 (Dennis) : on ne devinait pas que le titre « Papier non codé » était cliquable : vrai bouton *@
+            <button type="button" class="@(nonCodeOuvert ? "actif" : "")" @onclick="() => nonCodeOuvert = !nonCodeOuvert"
+                    aria-expanded="@(nonCodeOuvert ? "true" : "false")" title="Papier hors fichier : sorte, sous-sorte, grammage, format, épaisseur et prix saisis">
+                📝 Papier non codé (999999) @(nonCodeOuvert ? "▴" : "▾")
+            </button>
+            @if (nonCodeOuvert)
+            {
+            <div class="papier-non-code">
                 <div class="grille-saisie">
                     <fieldset>
                         <legend>Papier</legend>
@@ -104,6 +110,10 @@
                             <input data-colonne="D60001.DDGRAM" type="number" min="0" step="1" value="@ncGrammage" @onchange="ev => ncGrammage = Entier(ev.Value)" /></label>
                         <label class="champ-saisie"><span>Coloris</span>
                             <input data-colonne="D60001.DDCOUL" maxlength="3" value="@ncColoris" @onchange="ev => ncColoris = ev.Value as string ?? string.Empty" /></label>
+                        <label class="champ-saisie"><span>Épaisseur</span>
+                            <input data-colonne="D60001.DDEPAIS" type="number" min="0" step="1" value="@ncEpaisseur" @onchange="ev => ncEpaisseur = Decimal(ev.Value)" /></label>
+                        <label class="champ-saisie" title="Unité de l'épaisseur, comme dans le fichier papier (/10, µ…)"><span>Unité d'épaisseur</span>
+                            <input data-colonne="D60001.DDUNEPAI" value="@ncUniteEpaisseur" @onchange="ev => ncUniteEpaisseur = ev.Value as string ?? string.Empty" /></label>
                     </fieldset>
                     <fieldset>
                         <legend>Format (mm)</legend>
@@ -120,8 +130,9 @@
                             <input data-colonne="D60001.DDUA" maxlength="2" value="@ncUnite" @onchange="ev => ncUnite = ev.Value as string ?? string.Empty" /></label>
                     </fieldset>
                 </div>
-                <button @onclick="ValiderNonCodeAsync">Prendre ce papier non codé</button>
-            </details>
+                <button class="bouton-principal" @onclick="ValiderNonCodeAsync">Prendre ce papier non codé</button>
+            </div>
+            }
             @if (erreur is not null)
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
@@ -145,6 +156,8 @@
     // Application du choix : null si accepté (la fenêtre se ferme), sinon le message
     [Parameter, EditorRequired] public Func<ChoixPapier, string?> OnChoisir { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
+    // Recette du 25/11 : code 999999 saisi dans le cadre Papier : fenêtre ouverte directement sur le papier non codé
+    [Parameter] public bool NonCode { get; set; }
 
     private ElementReference fenetre;
     private string sorte = string.Empty;
@@ -158,6 +171,8 @@
     private string ncColoris = string.Empty;
     private decimal ncLaize, ncHauteur, ncPrix;
     private string ncUnite = string.Empty;
+    private decimal ncEpaisseur;
+    private string ncUniteEpaisseur = string.Empty;
 
     private IEnumerable<Sorte> Sortes => SousSortes.Where(x => x.sorte.code != "*").Select(x => x.sorte).DistinctBy(x => x.code);
     private IEnumerable<SousSorte> SousSortesDeLaSorte => SousSortes.Where(x => x.sorte.code == sorte);
@@ -175,6 +190,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (NonCode) nonCodeOuvert = true;
         var p = EtatPapier.De(Element);
         if (!p.SansPapier && p.Sorte != "")
         {
@@ -187,6 +203,8 @@
             ncHauteur = p.Hauteur;
             ncPrix = p.PrixAchat;
             ncUnite = p.UniteAchat;
+            ncEpaisseur = p.Epaisseur;
+            ncUniteEpaisseur = p.UniteEpaisseur;
             nonCodeOuvert = p.CodePapier == EtatPapier.NonCode;
             if (SousSortesDeLaSorte.Any(x => x.code == sousSorte)) await ChargerAsync();
         }
@@ -276,7 +294,7 @@
     }
 
     private Task ValiderNonCodeAsync() =>
-        ChoisirAsync(new ChoixPapier(NonCode: new PapierNonCodeSaisi(sorte, sousSorte, ncGrammage, ncColoris, ncLaize, ncHauteur, ncPrix, ncUnite)));
+        ChoisirAsync(new ChoixPapier(NonCode: new PapierNonCodeSaisi(sorte, sousSorte, ncGrammage, ncColoris, ncLaize, ncHauteur, ncPrix, ncUnite, ncEpaisseur, ncUniteEpaisseur)));
 
     private string ClasseLigne(PapierCatalogue p) =>
         string.Join(" ", new[] { p.Code == Element.CodePapier ? "selection" : "", p.Utilisable == "N" ? "ligne-inactive" : "" }.Where(x => x != ""));

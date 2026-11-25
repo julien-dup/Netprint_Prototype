@@ -1,0 +1,103 @@
+@* =====================================================================
+   Prix du papier et gâche fixe d'un élément (recette du 25/11, Dennis), comme le bouton « Px pap/gâche fixe » du
+   « Détail de fabrication » de l'ancien NetPrint (fenêtre « Modification papier/gâche fixe ») : prix du papier dans son
+   unité d'achat, unité d'achat, tours de gâche fixe. Mêmes zones que le cadre Papier et la gâche de l'onglet Éléments
+   (DDPA, DDUA, DDNTRG). Élément sans papier ou papier fourni par le client : seule la gâche fixe se modifie.
+   ===================================================================== *@
+@using System.Globalization
+
+<div class="voile">
+    <div class="fenetre complement saisie-prix-papier-gache" role="dialog" aria-modal="true" tabindex="-1" @ref="fenetre"
+         @onclick:stopPropagation="true" @onkeydown="ClavierAsync">
+        <div class="titre-fenetre">💶 Prix papier / gâche fixe · @Titre</div>
+        <div class="corps-fenetre">
+            @if (AvecPrix)
+            {
+                <label class="champ-saisie"><span>Prix du papier</span>
+                    <input data-colonne="D60001.DDPA" type="number" class="nombre" min="0" step="0.01" value="@Saisie(prix)"
+                           @onchange="ev => prix = Nombre(ev.Value)" title="Prix dans l'unité d'achat" /></label>
+                <label class="champ-saisie"><span>Unité d'achat</span>
+                    <select value="@unite" @onchange="ev => unite = Texte(ev.Value)">
+                        <option value=""></option>
+                        @foreach (var u in UnitesProposees)
+                        {
+                            <option value="@u">@u</option>
+                        }
+                    </select></label>
+            }
+            else
+            {
+                <p class="aide">@RaisonSansPrix : pas de prix de papier.</p>
+            }
+            <label class="champ-saisie"><span>Tours de gâche fixe</span>
+                <input data-colonne="D60001.DDNTRG" type="number" class="nombre" min="0" step="1" value="@gacheFixe"
+                       @onchange="ev => gacheFixe = (int)Nombre(ev.Value)" /></label>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <span class="espace"></span>
+            <button @onclick="FermerAsync">Annuler</button>
+            <button class="bouton-principal" @onclick="ValiderAsync">Valider</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Titre { get; set; } = "";
+    [Parameter] public bool AvecPrix { get; set; } = true;
+    [Parameter] public string RaisonSansPrix { get; set; } = "";
+    [Parameter] public decimal Prix { get; set; }
+    [Parameter] public string Unite { get; set; } = "";
+    [Parameter] public IReadOnlyList<string> Unites { get; set; } = [];
+    [Parameter] public int GacheFixe { get; set; }
+    // Contrôle et application (prix, unité, gâche fixe) : null si appliqué (la fenêtre se ferme), sinon le message
+    [Parameter, EditorRequired] public Func<decimal, string, int, string?> OnValider { get; set; } = default!;
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private ElementReference fenetre;
+    private decimal prix;
+    private string unite = "";
+    private int gacheFixe;
+    private string? erreur;
+
+    // Unité enregistrée hors liste : gardée et proposée, pour être vue
+    private IEnumerable<string> UnitesProposees => unite != "" && !Unites.Contains(unite) ? Unites.Prepend(unite) : Unites;
+
+    protected override void OnInitialized()
+    {
+        prix = Prix;
+        unite = Unite.Trim();
+        gacheFixe = GacheFixe;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+        {
+            try { await fenetre.FocusAsync(); } catch (JSException) { } catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task ValiderAsync()
+    {
+        erreur = OnValider(prix, unite, gacheFixe);
+        if (erreur is null) await FermerAsync();
+    }
+
+    private Task FermerAsync() => OnFermer.InvokeAsync();
+
+    private async Task ClavierAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await FermerAsync();
+    }
+
+    private static string Texte(object? valeur) => Convert.ToString(valeur, CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static decimal Nombre(object? valeur) =>
+        decimal.TryParse(Texte(valeur), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static string Saisie(decimal v) => v == 0 ? string.Empty : v.ToString(CultureInfo.InvariantCulture);
+}
