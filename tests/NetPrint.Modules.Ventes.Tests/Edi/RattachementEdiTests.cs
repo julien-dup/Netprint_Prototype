@@ -86,22 +86,24 @@ public class RattachementEdiTests
             var candidats = await donnees.CandidatsAsync(s, l, default);
             var c = Assert.Single(candidats, x => x.Identifiant == "2/Z/1");
             Assert.False(c.Rattachee);
+            Assert.True(c.Prix > 0 && c.Unite != "");   // prix net et unité de la ligne (« Prix incorrect »)
             Assert.False(RegleRattachementEdi.Ecart(l, [c]));
 
-            Assert.True(await donnees.EnregistrerAsync(s, l, [], [c], "VA", c.QuantiteReponse, c.Date, "OK", false, null, default));
+            Assert.True(await donnees.EnregistrerAsync(s, l, [], [c], "VA", c.QuantiteReponse, c.Date, "OK", false, null, true, default));
             Assert.Equal("VA", await Texte(cnx, $"SELECT EDSTAT FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
+            Assert.Equal("O", await Texte(cnx, $"SELECT EDERRPX FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
             Assert.Equal("8000", await Texte(cnx, $"SELECT EDQTER FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
             Assert.Equal("1", await Texte(cnx, $"SELECT COUNT(*) FROM NP11F.EDI105 WHERE RSOC = {s} AND ID = {IdEssai}"));
             // Simple rattachement (sans ligne « à la demande ») : pas un appel créé par l'EDI, il reste modifiable hors EDI
             Assert.False(await new LignesCommandeDb2(BaseDeTest.Configuration).AppelEdiAsync(s, new(2, "Z"), 1, default));
             // Statut changé entre-temps : refusé
-            Assert.False(await donnees.EnregistrerAsync(s, l, [], [c], "VA", 1, null, "", false, null, default));
+            Assert.False(await donnees.EnregistrerAsync(s, l, [], [c], "VA", 1, null, "", false, null, false, default));
 
             // Relue : la ligne est rattachée ; la décocher retire le lien
             var va = l with { Statut = "VA" };
             var relue = Assert.Single(await donnees.CandidatsAsync(s, va, default), x => x.Identifiant == "2/Z/1");
             Assert.True(relue.Rattachee);
-            Assert.True(await donnees.EnregistrerAsync(s, va, [relue], [], "VA", 0, null, "", false, null, default));
+            Assert.True(await donnees.EnregistrerAsync(s, va, [relue], [], "VA", 0, null, "", false, null, false, default));
             Assert.Equal("0", await Texte(cnx, $"SELECT COUNT(*) FROM NP11F.EDI105 WHERE RSOC = {s} AND ID = {IdEssai}"));
         }
         finally

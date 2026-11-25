@@ -22,9 +22,11 @@ public interface IRattachementEdi
 }
 
 // Ligne NetPrint proposée : déjà rattachée à cette ligne EDI, ou portant le n° d'appel sans être rattachée à une ligne EDI
-// active ; CreeParEdi : appel créé par le tableau de bord (lots 2 et 3), toujours gardé (on ne le détache pas d'ici)
+// active ; CreeParEdi : appel créé par le tableau de bord (lots 2 et 3), toujours gardé (on ne le détache pas d'ici) ; Prix, Unite,
+// Tnum : prix net de la ligne et TNUM de son unité ; PrixDifferent : différent du prix EDI (« Prix incorrect », lot 7)
 public sealed record CandidatRattachementEdi(int Commande, string Cle, int Ligne, int LigneOrigine, string Article, string Indice,
-    long Quantite, long Livree, DateOnly? Date, bool Soldee, bool Rattachee, bool CreeParEdi = false)
+    long Quantite, long Livree, DateOnly? Date, bool Soldee, bool Rattachee, bool CreeParEdi = false, decimal Prix = 0, string Unite = "",
+    long Tnum = 0, bool PrixDifferent = false)
 {
     public string Identifiant => $"{Commande}/{Cle}/{Ligne}";
     // Quantité répondue au client : la livrée pour une ligne soldée, sinon la commandée (comme l'ORDRSP)
@@ -73,8 +75,8 @@ public static class RegleRattachementEdi
     }
 }
 
-internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, RattachementEdiDb2 donnees, ISourceCommandes commandes,
-    IUtilisateurCourant utilisateur) : IRattachementEdi
+internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, RattachementEdiDb2 donnees, TraitementAppelsEdiDb2 appels,
+    ISourceCommandes commandes, IUtilisateurCourant utilisateur) : IRattachementEdi
 {
     public async Task<PreparationRattachementEdi?> PreparerAsync(long id, CancellationToken ct = default)
     {
@@ -83,7 +85,11 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
         if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche) return null;
         var l = fiche.Ligne;
         var refus = RegleRattachementEdi.Refus(l);
-        return new(l, refus, refus is null ? await donnees.CandidatsAsync(u.Societe, l, ct) : []);
+        if (refus is not null) return new(l, refus, []);
+        // « Prix incorrect » : prix de chaque ligne comparé au prix EDI (FEN_TraitementsCdeFerme :1453)
+        var tnumEdi = l.UnitePrix != "" ? await appels.TnumAsync(u.Societe, l.UnitePrix, ct) : 0;
+        var candidats = await donnees.CandidatsAsync(u.Societe, l, ct);
+        return new(l, null, [.. candidats.Select(c => c with { PrixDifferent = PrixEdi.Different(l.Prix, l.UnitePrix, tnumEdi, c.Prix, c.Unite, c.Tnum) })]);
     }
 
     public async Task<ResultatRattachementEdi> EnregistrerAsync(long id, SaisieRattachementEdi saisie, CancellationToken ct = default)
@@ -100,14 +106,18 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
             throw new RegleMetierException("Les lignes au n° d'appel ont changé entre-temps (autre poste) : relisez la fiche.");
         // Les appels créés par le tableau de bord restent toujours rattachés
         var choisies = p.Candidats.Where(c => c.CreeParEdi || saisie.Lignes.Contains(c.Identifiant)).ToList();
-        if (RegleRattachementEdi.Controler(p.Ligne, choisies, saisie) is { Count: > 0 } erreurs) throw new SaisieInvalideException(erreurs);
+        var erreurPrix = choisies.Any(c => c.PrixDifferent);
+        var erreurs = RegleRattachementEdi.Controler(p.Ligne, choisies, saisie).ToList();
+        if (PrixEdi.TropLongue(saisie.Reponse, erreurPrix) && erreurs.All(e => e.Zone != "reponse"))
+            erreurs.Add(new("reponse", PrixEdi.MessageTropLongue(erreurPrix)));
+        if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         var quantite = choisies.Sum(c => c.QuantiteReponse);
         var date = choisies.Min(c => c.Date);
         var avecEcart = saisie.AvecEcart || RegleRattachementEdi.Ecart(p.Ligne, choisies);
         var statut = avecEcart ? "VM" : "VA";
         var detachees = p.Candidats.Where(c => c.Rattachee && !c.CreeParEdi && !choisies.Contains(c)).ToList();
         if (!await donnees.EnregistrerAsync(u.Societe, p.Ligne, detachees, choisies, statut, quantite, date,
-                saisie.Reponse.Trim(), avecEcart, p.Ligne.EstAppel ? saisie.AFabriquer : null, ct))
+                PrixEdi.Reponse(saisie.Reponse, erreurPrix), avecEcart, p.Ligne.EstAppel ? saisie.AFabriquer : null, erreurPrix, ct))
             throw new RegleMetierException("La ligne EDI a été modifiée entre-temps (autre poste) : relisez-la.");
         return new(choisies.Count, statut, quantite, date);
     }

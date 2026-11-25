@@ -29,7 +29,7 @@
             <fieldset disabled="@enCours">
                 <DefilementHorizontal>
                     <table class="grille grille-detail">
-                        <thead><tr><th></th><th>Commande</th><th class="nombre">Ligne</th><th>Article</th><th class="nombre">Quantité</th><th class="nombre">Livrée</th><th>Livraison</th><th>Soldée</th><th>État</th></tr></thead>
+                        <thead><tr><th></th><th>Commande</th><th class="nombre">Ligne</th><th>Article</th><th class="nombre">Quantité</th><th class="nombre">Livrée</th><th class="nombre">Prix</th><th>Livraison</th><th>Soldée</th><th>État</th></tr></thead>
                         <tbody>
                             @foreach (var c in p.Candidats)
                             {
@@ -42,6 +42,7 @@
                                     <td>@c.Article @c.Indice</td>
                                     <td class="nombre">@c.Quantite.ToString("N0")</td>
                                     <td class="nombre">@(c.Livree == 0 ? "" : c.Livree.ToString("N0"))</td>
+                                    <td class="nombre @(c.PrixDifferent ? "texte-anomalie" : "")" title="@(c.PrixDifferent ? "Différent du prix EDI" : null)">@(c.Prix == 0 ? "" : $"{c.Prix:N2} {c.Unite}")</td>
                                     <td>@c.Date?.ToString("dd/MM/yyyy")</td>
                                     <td>@(c.Soldee ? "✓" : "")</td>
                                     <td>@(c.CreeParEdi ? "appel créé par l'EDI" : c.Rattachee ? "rattachée" : "à rattacher")</td>
@@ -56,6 +57,10 @@
                     rattaché : @sel.Sum(c => c.QuantiteReponse).ToString("N0")@(sel.Count > 0 ? $" à partir du {sel.Min(c => c.Date):dd/MM/yyyy}" : "")
                     @(ecart ? " : écart avec la demande" : "")
                 </p>
+                @if (sel.Any(c => c.PrixDifferent))
+                {
+                    <p class="texte-anomalie">Prix différent du prix EDI (@($"{p.Ligne.Prix:N2} {p.Ligne.UnitePrix}")) : « @PrixEdi.Mention » sera ajouté à la réponse au client.</p>
+                }
                 <label class="champ-saisie">
                     <span>Réponse au client</span>
                     <textarea rows="2" maxlength="200" value="@reponse" @oninput="SaisirReponse"></textarea>
@@ -127,7 +132,7 @@
         // Comme le WinDev : toutes les lignes au n° d'appel sont prises (rattachées et à rattacher)
         choisies.Clear();
         choisies.UnionWith(p.Candidats.Select(c => c.Identifiant));
-        reponse = p.Ligne.Reponse;
+        reponse = PrixEdi.SansMention(p.Ligne.Reponse);   // la mention « Prix incorrect » est remise ou retirée à l'enregistrement
         aFabriquer = p.Ligne.AFabriquer;
         avecEcart = p.Ligne.AvecEcart;
         erreurs = [];

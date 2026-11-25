@@ -3,9 +3,14 @@
    qu'il sert, avec le stock du lot, les lignes ouvertes, le reste à fabriquer et le cumul ; jusqu'à 5 réponses
    (quantité + date) par bloc. Valider crée, modifie (en place) ou supprime les appels ; avertissements présentés ensemble,
    à accepter. Message EDI de suppression : les appels encore modifiables sont supprimés, après confirmation.
+   Changement de prix (lot 7, décision 6 de David) : « Modifier le prix » ouvre la ligne « à la demande » du bloc dans la
+   fenêtre de ligne de la saisie de commande, qui propose ensuite de reporter le prix sur ses appels ni soldés ni facturés
+   (NEG520B) ; « Prix incorrect » est alors recalculé.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
+@using NetPrint.Modules.Ventes.Ecrans.Commandes
 @inject ITraitementAppelsEdi Traitement
+@inject ISaisieCommandes Saisie
 @inject Dialogues Dialogues
 @inject Notifications Notifications
 
@@ -41,7 +46,15 @@
                     <strong>OF @b.LibelleOf</strong>
                     <span>commande <a href="@UrlsVentes.Commande(b.Commande.Numero, b.Commande.Cle)">@b.Commande.Numero/@b.Commande.Cle</a> · ligne à la demande @b.LigneDemande</span>
                     <span class="discret">@b.Client</span>
-                    @if (b.Prix != 0) { <span class="discret">@($"{b.Prix:N2} {b.Unite}")</span> }
+                    @if (b.Prix != 0)
+                    {
+                        <span class="@(b.PrixDifferent ? "texte-anomalie" : "discret")" title="@(b.PrixDifferent ? $"Différent du prix EDI ({prep.Ligne.Prix:N2} {prep.Ligne.UnitePrix})" : null)">@($"{b.Prix:N2} {b.Unite}")</span>
+                    }
+                    @if (prep.Mode == ModeTraitementEdi.Reponse)
+                    {
+                        <button type="button" class="bouton-lien" disabled="@enCours" @onclick="() => OuvrirPrixAsync(b)"
+                                title="Prix de la ligne à la demande, puis report sur ses appels ni soldés ni facturés">Modifier le prix…</button>
+                    }
                     <span class="espace"></span>
                     <span>Stock <strong>@b.Stock.ToString("N0")</strong>@(b.Surplus != 0 ? $" dont surplus {b.Surplus:N0}" : "")</span>
                 </div>
@@ -105,6 +118,10 @@
                 @string.Join(", ", prep.AutresAppels.Select(a => $"{a.Commande.Numero}/{a.Commande.Cle} ligne {a.NumeroLigne} ({a.Quantite:N0})"))
             </p>
         }
+        @if (prep.Mode == ModeTraitementEdi.Reponse && prep.Blocs.Any(b => b.PrixDifferent))
+        {
+            <p class="texte-anomalie">Prix de la ligne à la demande différent du prix EDI (@($"{prep.Ligne.Prix:N2} {prep.Ligne.UnitePrix}")) : « @PrixEdi.Mention » sera ajouté à la réponse si ce bloc reçoit un appel.</p>
+        }
         @if (prep.Mode == ModeTraitementEdi.Suppression || prep.Blocs.Count > 0)
         {
             <div class="pied-traitement-edi">
@@ -117,6 +134,11 @@
         }
     }
 </section>
+
+@if (prixOuvert is { } bp)
+{
+    <FenetreLigne Commande="bp.Commande" NumeroLigne="bp.LigneDemande" CodesVente="codesVente" Unites="unites" OnFermer="FermerPrixAsync" />
+}
 
 @code {
     [Parameter] public long Id { get; set; }
@@ -157,7 +179,7 @@
             lecture = false;
         }
         if (prep is null) return;
-        (texte, avecEcart) = (ReponseActuelle, AvecEcartActuel);
+        (texte, avecEcart) = (PrixEdi.SansMention(ReponseActuelle), AvecEcartActuel);   // mention « Prix incorrect » remise à l'enregistrement
         // Réponses existantes, puis une ligne vide pour une nouvelle réponse
         saisies = prep.Blocs.ToDictionary(b => b.Cle, b =>
         {
@@ -221,6 +243,57 @@
         enCours = false;
         lu = null;
         await OnEnregistre.InvokeAsync();
+    }
+
+    // Changement de prix : ligne « à la demande » du bloc ouverte dans la fenêtre de ligne (codes de vente et unités lus une fois)
+    private BlocAppelEdi? prixOuvert;
+    private IReadOnlyList<CodeLibelle> codesVente = [], unites = [];
+
+    private async Task OuvrirPrixAsync(BlocAppelEdi b)
+    {
+        if (codesVente.Count == 0)
+            try { var contexte = await Saisie.LireContexteAsync(); (codesVente, unites) = (contexte.CodesVente, contexte.Unites); }
+            catch (Exception ex)
+            {
+                Notifications.Erreur($"Ouverture de la ligne impossible : {ex.Message}");
+                return;
+            }
+        prixOuvert = b;
+    }
+
+    // Ligne enregistrée (prix changé et reporté ou non) : « Prix incorrect » recalculé, puis la fiche est relue ; les réponses en
+    // cours de saisie sont gardées si les blocs et les appels n'ont pas changé (seuls les prix ont bougé)
+    private async Task FermerPrixAsync(int? numero)
+    {
+        prixOuvert = null;
+        if (numero is null) return;
+        try
+        {
+            var erreur = await Traitement.ControlerPrixAsync(Id);
+            if (erreur is { } e) Notifications.Succes(e ? $"Le prix reste différent du prix EDI : « {PrixEdi.Mention} » est indiqué dans la réponse." : "Le prix correspond au prix EDI.");
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Contrôle du prix impossible : {ex.Message}");
+        }
+        try
+        {
+            if (prep is { } avant && await Traitement.PreparerAsync(Id) is { } apres && apres.Empreinte == avant.Empreinte && apres.Refus == avant.Refus)
+            {
+                prep = apres;
+                await OnEnregistre.InvokeAsync();   // la fiche (prix, « Prix incorrect ») est relue ; lu inchangé : la saisie reste
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des OF de l'article impossible : {ex.Message}");
+        }
+        await RelireAsync();
     }
 
     internal static string Resume(ResultatTraitementEdi r)

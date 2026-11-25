@@ -582,7 +582,7 @@ Points du moteur à vérifier avant le lot 2 :
   préparation et l'écriture (autre poste) : ligne ignorée.
 - Date passée sans calendrier D200F : à traiter à la main (pas de repli sur demain).
 - Erreur technique sur une ligne : signalée dans le rapport, l'analyse continue.
-- « Prix incorrect » (EDERRPX) : non calculé ici (changement de prix, lot 7).
+- « Prix incorrect » (EDERRPX) : calculé depuis le lot 7 (voir ses écarts).
 
 ### Écarts retenus au lot 4 (Confirmation / réémission ORDRSP, FEN_Confirmation)
 - Message ORDRSP **identique** à celui du WinDev, segment pour segment (test sur le fichier Dior
@@ -643,7 +643,7 @@ Points du moteur à vérifier avant le lot 2 :
   (B6 : le WinDev ne comptait que la première date). Écart = total ou première date différents de la demande : « Avec
   écart » proposé, modifiable, et alors la réponse est exigée ; statut VM avec écart, sinon VA (comme lots 2 et 4).
 - Non repris : la grille stock / échéance de l'article (la fiche montre les lignes et leurs BL), les textes types RTF du
-  poste (FEN_TexteType), « Prix incorrect » (lot 7).
+  poste (FEN_TexteType). « Prix incorrect » : ajouté au lot 7.
 - Revue du lot 6 (corrigé après fusion) :
   - « appel créé par l'EDI » = lien EDI105 **avec** ligne « à la demande » (LELIGAD <> 0) : une ligne saisie dans le
     navigateur puis seulement rattachée reste modifiable hors EDI (moteur des appels), n'est jamais supprimée par
@@ -657,7 +657,38 @@ Points du moteur à vérifier avant le lot 2 :
   - refusé : ligne livrée (le double-clic du WinDev l'ignorait), n° d'appel de plus de 15 caractères (il ne distingue plus
     les postes) ; sur une ligne confirmée, « Rattacher et valider » attend une modification (elle repasse en VA/VM) ;
   - **stock négatif** (`CumulNeg` grisait Valider) : non repris ici, rattacher ne crée ni ne déplace de quantité ; à
-    confirmer par David (sa décision du 25/11 vise les réponses qui créent des appels).## 7. Réponses de David (24/11/2026)
+    confirmer par David (sa décision du 25/11 vise les réponses qui créent des appels).
+
+### Écarts retenus au lot 7 (changement de prix, « Prix incorrect »)
+- **« Prix incorrect »** (EDERRPX) calculé comme ComparePrix : même prix et même unité, sinon prix EDI ramené à l'unité
+  NetPrint par les TNUM (AA00083 « UV ») et **arrondi aux 2 décimales** des prix (le WinDev comparait des réels : 12,35 le
+  mille contre 1,24 le cent restait signalé à jamais) ; une unité EDI sans TNUM (« PC » sur NP11F) ou un prix EDI absent
+  donnent un prix différent, comme le WinDev.
+- Prix comparé : prix net (DNPUS) des **lignes rattachées** à la ligne EDI (EDI105) après l'écriture, c'est-à-dire le prix
+  réellement commandé. Un appel porte le prix de sa ligne « à la demande » ; un appel resté à l'ancien prix (facturé, soldé,
+  report refusé) garde la ligne signalée. Le WinDev comparait le prix de la ligne « à la demande » au moment de créer un
+  appel. Pas d'appel ou message de suppression : EDERRPX = N, comme le WinDev. Le bloc affiche en rouge le prix « à la
+  demande » différent avant toute réponse.
+- Commande ferme (rattachement sans Analyse) : **nouveau**, EDERRPX et la mention sont écrits ; FEN_TraitementsCdeFerme ne
+  faisait que colorer le prix en rouge.
+- Mention « Prix incorrect » en dernière ligne de la réponse au client (transmise dans l'ORDRSP comme le [RC] du WinDev,
+  sauts de ligne enregistrés en LF), une seule fois ; **retirée** quand le prix redevient bon, y compris au milieu d'une ligne
+  écrite par le WinDev (qui ne la retirait jamais). La zone de réponse l'affiche sans la mention ; une réponse qui ne tient
+  pas dans les 200 caractères avec la mention est refusée (185 au plus quand elle s'ajoute).
+- **Changement de prix** (décision 6) : « Modifier le prix… » sur le bloc ouvre la ligne « à la demande » dans la fenêtre de
+  ligne de la saisie de commande (mêmes contrôles, journal NEG100E et total de la commande que la saisie), qui propose ensuite
+  le report sur **tous** ses appels ni soldés ni facturés (ReporterPrixAsync, NEG520B), y compris ceux d'autres lignes EDI.
+  Le WinDev (Update_neg100 / Update_AB001, B1) écrivait le prix saisi sur toutes les lignes liées à la ligne EDI, même
+  livrées ou facturées, sans toucher la ligne « à la demande », avec un montant calculé sur le prix non remisé et LM/LC en dur.
+  La fenêtre de ligne permet aussi de changer le reste de la ligne « à la demande » (comme depuis la commande).
+- Après le changement de prix, « Prix incorrect » est recalculé sur les lignes rattachées : indicateur et mention seulement,
+  **sans changer le statut** (refusé si le statut ou l'indicateur ont changé entre-temps sur un autre poste ; les réponses en
+  cours de saisie sont gardées) (une ligne confirmée le reste ; le WinDev gardait l'indicateur d'avant le changement).
+  Si le prix a changé sur une ligne confirmée, la réémission de l'ORDRSP reste à faire par l'assistante.
+- Commande ferme (rattachement sans Analyse) : pas de changement de prix ici (pas de ligne « à la demande ») ; le prix des
+  lignes se corrige dans la commande.
+
+## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |
 |---|---|---|
