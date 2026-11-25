@@ -12,7 +12,8 @@ namespace NetPrint.Modules.Ventes.Services;
 // - À fabriquer : appels (contrat renseigné) dont aucune ligne rattachée (toutes versions de la commande / poste) n'est
 //   soldée, à fabriquer (EDAFAB = 'O') et non couverts, validés ou confirmés, ou en « nouvelle référence » ; quantité à
 //   fabriquer = demandée − répondue.
-// - Commandes fermes : lignes sans contrat en attente ou en anomalie ; quantité = demandée.
+// - Commandes fermes : lignes sans contrat en attente ou en anomalie, hors messages de suppression (David, 25/11) ; quantité =
+//   demandée.
 // Écarts avec le WinDev :
 //   - les deux modes du WinDev (« Utilisation Analyse » par poste : NC / CM / VM ou NR ; sinon VA / VM / CO / CM) sont réunis,
 //     la réponse aux appels et le rattachement coexistant (lot 6) ;

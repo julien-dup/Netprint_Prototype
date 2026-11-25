@@ -101,7 +101,7 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
         // (les deux modes du WinDev réunis) ; commandes fermes : en attente ou en anomalie
         where += afab
             ? " AND COALESCE(LIV.SOLDEES, 0) = 0 AND ((A.EDAFAB = 'O' AND A.EDSTAT IN ('NC', 'VA', 'VM', 'CO', 'CM')) OR A.EDSTAT = 'NR')"
-            : " AND A.EDSTAT IN ('AT', 'AN')";
+            : " AND A.EDSTAT IN ('AT', 'AN') AND A.EDTYPM <> '3'";   // sans les messages de suppression (David, 25/11)
         var (restriction, valeursLiv) = RestrictionLivraisons(c);
         var b = Bib;
         var supplement = ", " + $"""

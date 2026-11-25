@@ -66,7 +66,7 @@ public class EditionsEdiTests
             Type = TypeEditionEdi.CommandesFermes, Assistante = "CD", ReceptionDu = new DateOnly(2026, 3, 19), ReceptionAu = new DateOnly(2026, 3, 19),
         }, null, default);
         Assert.NotEmpty(fermes);
-        Assert.All(fermes, e => Assert.True(e.Ligne.Contrat == "" && e.Ligne.Statut is "AT" or "AN" && e.Ligne.Assistante == "CD"));
+        Assert.All(fermes, e => Assert.True(e.Ligne.Contrat == "" && e.Ligne.Statut is "AT" or "AN" && e.Ligne.Assistante == "CD" && e.Ligne.TypeMessage != "3"));
         Assert.Equal(fermes.Select(e => e.Ligne.Produit).Order(), fermes.Select(e => e.Ligne.Produit));   // triées par n° produit
 
         // À fabriquer de CD en 2023 (confirmées à fabriquer)
