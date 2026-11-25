@@ -628,6 +628,22 @@ Points du moteur à vérifier avant le lot 2 :
   par Transformer, ces appels-là appartiennent aussi à la commande validée et restent (le rapport les compte). Un simple
   rattachement de commande ferme (sans ligne « à la demande ») n'est jamais supprimé. Un échec au milieu est signalé.- **Changer d'assistante** : code contrôlé dans AI00F (`ACFAB = 'O'`) comme le WinDev, puis EDINIT des lignes cochées.
 - Droit : modification des commandes (DOS500C), comme les lots 2 à 4.
+### Écarts retenus au lot 6 (rattachement sans Analyse, FEN_TraitementsCdeFerme + FEN_Reponse)
+- Dans la fiche de la ligne EDI : pour une **commande ferme** toujours, pour un **appel** seulement s'il reste des lignes au
+  n° d'appel non rattachées (appels saisis hors du tableau de bord) ; lignes en attente, validées ou confirmées, hors
+  message de suppression (comme le double-clic du WinDev). Pas de mode « Utilisation Analyse » par poste : la réponse aux
+  appels (lot 2) et le rattachement coexistent.
+- Lignes proposées : déjà rattachées à cette ligne EDI, puis lignes **de l'article** du client portant le n° d'appel et
+  rattachées à aucune ligne EDI ; toutes cochées au départ (le WinDev les prenait toutes). N° d'appel coupé aux 15
+  caractères de DNAPPE (la fiche ne trouvait rien pour une commande longue).
+- Liens réécrits **ligne à ligne** dans une transaction (le WinDev effaçait tout puis réinsérait une ligne par ligne de
+  grille : B7) ; les liens gardés conservent leur ligne « à la demande » ; une ligne prise entre-temps par une autre ligne
+  EDI est refusée ; statut écrit sous condition du statut lu.
+- Quantité et date répondues = **toutes** les lignes rattachées (livrée si soldée, sinon commandée) et la première date
+  (B6 : le WinDev ne comptait que la première date). Écart = total ou première date différents de la demande : « Avec
+  écart » proposé, modifiable, et alors la réponse est exigée ; statut VM avec écart, sinon VA (comme lots 2 et 4).
+- Non repris : la grille stock / échéance de l'article (la fiche montre les lignes et leurs BL), les textes types RTF du
+  poste (FEN_TexteType), « Prix incorrect » (lot 7).
 ## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |

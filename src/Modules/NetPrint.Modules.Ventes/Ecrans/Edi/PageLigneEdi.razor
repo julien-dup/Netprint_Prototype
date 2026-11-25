@@ -4,6 +4,7 @@
    messages de la même commande / poste (ORDERS, ORDCHG), les lignes NetPrint rattachées (EDI105 → NEG100) et leurs BL, et
    les lignes qui portent le n° d'appel « commande-poste » sans être rattachées (appels saisis hors du tableau de bord).
    Lot 2 : réponse à un appel (ReponseAppelEdi) : création, modification en place, suppression des appels.
+   Lot 6 : rattacher les lignes saisies avec le n° d'appel (commande ferme, appel créé ailleurs) : RattachementLignesEdi.
    Lot 5 : Rafraîchir (recontrôle) et Transformer une modification (ORDCHG) en nouvelle commande, comme le clic droit du WinDev.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
@@ -98,6 +99,7 @@
         {
             <ReponseAppelEdi Id="Id" ReponseActuelle="@l.Reponse" AvecEcartActuel="@l.AvecEcart" OnEnregistre="LireAsync" />
         }
+        <RattachementLignesEdi Id="Id" OnEnregistre="LireAsync" />
 
         <section class="section-edi">
             <h2>Lignes NetPrint rattachées <span class="discret">(@fiche.Rattachees.Count)</span></h2>

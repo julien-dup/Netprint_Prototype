@@ -1,0 +1,155 @@
+@* =====================================================================
+   Rattachement sans Analyse (lot 6, ex-FEN_TraitementsCdeFerme + FEN_Reponse) dans la fiche d'une ligne EDI : lignes
+   NetPrint saisies avec le n° d'appel « commande-poste » (commande ferme, ou appel créé hors du tableau de bord), cochées
+   pour être rattachées ; total et première date comparés à la demande (écart), réponse au client, « Avec écart »,
+   « À fabriquer » (appels). Valider : liens EDI105 réécrits et ligne Validée (VA, VM avec écart).
+   Affiché pour une commande ferme, ou pour un appel qui a des lignes au n° d'appel non rattachées.
+   ===================================================================== *@
+@using NetPrint.Modules.Ventes.Contrats
+@using NetPrint.Modules.Ventes.Services
+@inject IRattachementEdi Rattachement
+@inject Notifications Notifications
+@inject Dialogues Dialogues
+
+@if (prep is { } p && Visible(p))
+{
+    <section class="bloc-fiche rattachement-edi">
+        <h2>@(p.Ligne.EstAppel ? "Rattacher des lignes saisies hors du tableau de bord" : "Rattacher les lignes de la commande ferme")
+            <span class="discret">(n° d'appel @p.Ligne.NumeroAppel)</span></h2>
+        @if (p.Refus is { } refus)
+        {
+            <p class="aide">@refus</p>
+        }
+        else if (p.Candidats.Count == 0)
+        {
+            <p class="aide">Aucune ligne NetPrint de l'article @p.Ligne.Article ne porte le n° d'appel @p.Ligne.NumeroAppel pour ce client.</p>
+        }
+        else
+        {
+            <fieldset disabled="@enCours">
+                <DefilementHorizontal>
+                    <table class="grille grille-detail">
+                        <thead><tr><th></th><th>Commande</th><th class="nombre">Ligne</th><th>Article</th><th class="nombre">Quantité</th><th class="nombre">Livrée</th><th>Livraison</th><th>Soldée</th><th>État</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in p.Candidats)
+                            {
+                                var cle = c.Identifiant;
+                                <tr title="@cle">
+                                    <td><input type="checkbox" checked="@choisies.Contains(cle)" aria-label="@($"Rattacher {c.Commande}/{c.Cle} ligne {c.Ligne}")"
+                                               @onchange="ev => Cocher(cle, ev.Value is true)" /></td>
+                                    <td class="code">@c.Commande/@c.Cle</td>
+                                    <td class="nombre">@c.Ligne</td>
+                                    <td>@c.Article @c.Indice</td>
+                                    <td class="nombre">@c.Quantite.ToString("N0")</td>
+                                    <td class="nombre">@(c.Livree == 0 ? "" : c.Livree.ToString("N0"))</td>
+                                    <td>@c.Date?.ToString("dd/MM/yyyy")</td>
+                                    <td>@(c.Soldee ? "✓" : "")</td>
+                                    <td>@(c.Rattachee ? "rattachée" : "à rattacher")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </DefilementHorizontal>
+                @{ var sel = Choisies(p); var ecart = RegleRattachementEdi.Ecart(p.Ligne, sel); }
+                <p class="@(ecart ? "texte-anomalie" : "")">
+                    Demandé : @p.Ligne.Quantite.ToString("N0") pour le @p.Ligne.DateLivraison?.ToString("dd/MM/yyyy") —
+                    rattaché : @sel.Sum(c => c.QuantiteReponse).ToString("N0")@(sel.Count > 0 ? $" à partir du {sel.Min(c => c.Date):dd/MM/yyyy}" : "")
+                    @(ecart ? " : écart avec la demande" : "")
+                </p>
+                <label class="champ-saisie">
+                    <span>Réponse au client</span>
+                    <textarea rows="2" maxlength="200" value="@reponse" @oninput="ev => reponse = ev.Value as string ?? string.Empty"></textarea>
+                </label>
+                <label><input type="checkbox" checked="@avecEcart" @onchange="ev => avecEcart = ev.Value is true" /> Avec écart (Validée avec modification)</label>
+                @if (p.Ligne.EstAppel)
+                {
+                    <label><input type="checkbox" checked="@aFabriquer" @onchange="ev => aFabriquer = ev.Value is true" /> À fabriquer</label>
+                }
+                @foreach (var e in erreurs)
+                {
+                    <p class="erreur" role="alert">⚠ @e</p>
+                }
+                <div class="pied-traitement-edi">
+                    <button type="button" class="bouton-principal" disabled="@(sel.Count == 0)" @onclick="ValiderAsync">Rattacher et valider</button>
+                    @if (enCours) { <span class="chargement"> Enregistrement…</span> }
+                </div>
+            </fieldset>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public long Id { get; set; }
+    [Parameter] public EventCallback OnEnregistre { get; set; }
+
+    private PreparationRattachementEdi? prep;
+    private readonly HashSet<string> choisies = [];
+    private string reponse = "";
+    private bool avecEcart, aFabriquer, enCours;
+    private List<string> erreurs = [];
+
+    // Commande ferme : toujours ; appel : seulement s'il reste des lignes au n° d'appel à rattacher
+    private static bool Visible(PreparationRattachementEdi p) => !p.Ligne.EstAppel || p.Candidats.Any(c => !c.Rattachee);
+
+    private List<CandidatRattachementEdi> Choisies(PreparationRattachementEdi p) => [.. p.Candidats.Where(c => choisies.Contains(c.Identifiant))];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            prep = await Rattachement.PreparerAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            prep = null;
+            Notifications.Erreur($"Lecture des lignes à rattacher impossible : {ex.Message}");
+            return;
+        }
+        if (prep is not { } p) return;
+        // Comme le WinDev : toutes les lignes au n° d'appel sont prises ; déjà rattachées seulement s'il y en a
+        choisies.Clear();
+        choisies.UnionWith(p.Candidats.Where(c => c.Rattachee || !p.Candidats.Any(x => x.Rattachee)).Select(c => c.Identifiant));
+        reponse = p.Ligne.Reponse;
+        aFabriquer = p.Ligne.AFabriquer;
+        avecEcart = p.Ligne.AvecEcart || RegleRattachementEdi.Ecart(p.Ligne, Choisies(p));
+        erreurs = [];
+    }
+
+    private void Cocher(string cle, bool coche)
+    {
+        if (coche) choisies.Add(cle); else choisies.Remove(cle);
+        if (prep is { } p) avecEcart = RegleRattachementEdi.Ecart(p.Ligne, Choisies(p));   // proposé, modifiable
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (enCours || prep is null) return;
+        enCours = true;
+        erreurs = [];
+        try
+        {
+            var r = await Rattachement.EnregistrerAsync(Id, new SaisieRattachementEdi
+            {
+                Lignes = [.. choisies], Reponse = reponse, AvecEcart = avecEcart, AFabriquer = aFabriquer,
+            });
+            Notifications.Succes($"{r.Rattachees} ligne{(r.Rattachees > 1 ? "s" : "")} rattachée{(r.Rattachees > 1 ? "s" : "")} : {CodesEdi.LibelleStatut(r.Statut).ToLowerInvariant()}, {r.Quantite:N0}{(r.Date is { } d ? $" à partir du {d:dd/MM/yyyy}" : "")}.");
+            await OnEnregistre.InvokeAsync();
+        }
+        catch (SaisieInvalideException ex)
+        {
+            erreurs = [.. ex.Erreurs.Select(e => e.Message)];
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message, "Rattachement");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Rattachement impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+}

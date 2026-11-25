@@ -161,12 +161,16 @@ public static class CodesEdi
     };
 
     // N° d'appel porté par les lignes NEG100 (DNAPPE) : « commande EDI - poste en nombre » (« 4302458036-10 » pour le poste
-    // « 00010 »), comme Val() du WinDev : un poste non numérique donne 0
+    // « 00010 »), comme Val() du WinDev : un poste non numérique donne 0 ; coupé aux 15 caractères de DNAPPE (sinon la
+    // recherche des lignes au n° d'appel ne trouverait rien pour une commande longue)
+    public const int LongueurNumeroAppel = 15;
+
     public static string NumeroAppel(string commande, string poste)
     {
         var chiffres = new string(poste.Trim().TakeWhile(char.IsAsciiDigit).ToArray());
         var n = chiffres.Length > 0 && long.TryParse(chiffres, out var v) ? v : 0;
-        return $"{commande.Trim()}-{n}";
+        var numero = $"{commande.Trim()}-{n}";
+        return numero.Length <= LongueurNumeroAppel ? numero : numero[..LongueurNumeroAppel];
     }
 }
 
