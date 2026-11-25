@@ -126,6 +126,8 @@ public static class VentesModule
         services.AddScoped<IConfirmationEdi, ConfirmationEdiService>();   // confirmation / réémission ORDRSP (FEN_Confirmation)
         services.AddScoped<ConfirmationEdiDb2>();
         services.AddScoped<DepotOrdrsp>();
+        services.AddScoped<IActionsEdi, ActionsEdiService>();   // Rafraîchir, Transformer, Supprimer, changer d'assistante
+        services.AddScoped<ActionsEdiDb2>();
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Edi.EtatTableauBordEdi>();
 
         // Clients et prospects (ex-ConsultationClients) : recherche et fiche, tiers du Noyau

@@ -1,28 +1,31 @@
 @* =====================================================================
-   Confirmation / réémission des lignes EDI au client (ex-FEN_Confirmation, fiche §2.4) : liste des lignes affichées qui
-   peuvent l'être (confirmation : validées VA/VM ; réémission : confirmées CO/CM, hors suppression et hors livrées),
-   aucune cochée au départ (« Tout cocher »), comme la colonne de choix du WinDev. Envoyer : un fichier ORDRSP par ligne,
-   déposé pour le script d'envoi ; le rapport dit ligne par ligne ce qui est parti.
+   Choix des lignes EDI d'une action groupée du tableau de bord (ex-colonne COL_Choix du WinDev) : confirmation / réémission
+   ORDRSP (lot 4), Rafraîchir, Supprimer, Changer d'assistante (lot 5). Seules les lignes affichées qui peuvent l'être sont
+   listées, aucune cochée au départ (« Tout cocher »). La page lance l'action sur les lignes cochées et affiche le rapport.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 
 <div class="voile">
-    <div class="fenetre fenetre-confirmation-edi" role="dialog" aria-modal="true" aria-label="@Titre" tabindex="-1" @ref="fenetre"
+    <div class="fenetre fenetre-selection-edi" role="dialog" aria-modal="true" aria-label="@Titre" tabindex="-1" @ref="fenetre"
          @onclick:stopPropagation="true" @onkeydown="Clavier">
         <div class="titre-fenetre">@Titre</div>
         <div class="corps-fenetre">
-            <p class="aide">
-                @(Reemission
-                    ? "Le fichier ORDRSP des lignes cochées est refait et redéposé pour l'envoi au client ; leur statut ne change pas."
-                    : "Un fichier ORDRSP par ligne cochée est déposé pour l'envoi au client ; la ligne passe « Confirmée » (avec modification si la réponse a un écart).")
-            </p>
+            <p class="aide">@Aide</p>
+            @if (AvecAssistante)
+            {
+                <label class="champ-saisie">
+                    <span>Nouvelle assistante</span>
+                    <input class="code" maxlength="3" value="@assistante" disabled="@enCours" title="Code de l'assistante (profil assistante de fabrication)"
+                           @oninput="SaisirAssistante" />
+                </label>
+            }
             <label class="case-tous">
                 <input type="checkbox" checked="@(cochees.Count == Lignes.Count && Lignes.Count > 0)" disabled="@enCours"
                        @onchange="ev => ToutCocher(ev.Value is true)" />Tout cocher
             </label>
             <div class="zone-defilement">
                 <table class="grille">
-                    <thead><tr><th></th><th>Client</th><th>Commande</th><th>Poste</th><th>Réf. imprimée</th><th>Statut</th><th class="nombre">Qté répondue</th><th>Réponse</th></tr></thead>
+                    <thead><tr><th></th><th>Client</th><th>Commande</th><th>Poste</th><th>Réf. imprimée</th><th>Statut</th><th>Assist.</th><th class="nombre">Qté demandée</th><th>Anomalie / réponse</th></tr></thead>
                     <tbody>
                         @foreach (var l in Lignes)
                         {
@@ -35,8 +38,9 @@
                                 <td class="code">@l.Poste</td>
                                 <td>@l.ReferenceImprimee</td>
                                 <td>@CodesEdi.LibelleStatut(l.Statut)</td>
-                                <td class="nombre">@l.QuantiteRepondue.ToString("N0")</td>
-                                <td>@l.Reponse</td>
+                                <td class="code">@l.Assistante</td>
+                                <td class="nombre">@l.Quantite.ToString("N0")</td>
+                                <td>@(l.Anomalie != "" ? l.Anomalie : l.Reponse)</td>
                             </tr>
                         }
                     </tbody>
@@ -48,11 +52,11 @@
             }
         </div>
         <div class="pied-fenetre">
-            @if (enCours) { <span class="chargement">Envoi en cours…</span> }
+            @if (enCours) { <span class="chargement">En cours…</span> }
             <span class="espace"></span>
             <button disabled="@enCours" @onclick="FermerAsync">Annuler</button>
-            <button class="bouton-principal" disabled="@(enCours || cochees.Count == 0)" @onclick="EnvoyerAsync">
-                @(Reemission ? "Réémettre" : "Confirmer") @(cochees.Count > 0 ? $"({cochees.Count})" : "")
+            <button class="bouton-principal" disabled="@(enCours || cochees.Count == 0 || (AvecAssistante && assistante.Trim() == ""))" @onclick="EnvoyerAsync">
+                @Bouton @(cochees.Count > 0 ? $"({cochees.Count})" : "")
             </button>
         </div>
     </div>
@@ -60,16 +64,21 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<LigneEdi> Lignes { get; set; } = [];
-    [Parameter] public bool Reemission { get; set; }
-    // Lignes cochées : la page envoie et affiche le rapport (la fenêtre reste ouverte pendant l'envoi)
-    [Parameter, EditorRequired] public Func<IReadOnlyList<long>, Task> OnEnvoyer { get; set; } = default!;
+    [Parameter, EditorRequired] public string Titre { get; set; } = "";
+    [Parameter] public string Aide { get; set; } = "";
+    [Parameter, EditorRequired] public string Bouton { get; set; } = "";
+    // Zone « Nouvelle assistante » (changement d'assistante)
+    [Parameter] public bool AvecAssistante { get; set; }
+    // Lignes cochées (ordre de la liste) et assistante saisie : la page lance l'action (la fenêtre reste ouverte pendant)
+    [Parameter, EditorRequired] public Func<IReadOnlyList<long>, string, Task> OnEnvoyer { get; set; } = default!;
     [Parameter] public EventCallback OnFermer { get; set; }
 
     private ElementReference fenetre;
     private readonly HashSet<long> cochees = [];
+    private string assistante = "";
     private bool enCours;
 
-    private string Titre => Reemission ? "Réémission des confirmations EDI" : "Confirmation des lignes EDI au client";
+    private void SaisirAssistante(ChangeEventArgs ev) => assistante = (ev.Value as string ?? "").ToUpperInvariant();
 
     private void ToutCocher(bool coche)
     {
@@ -101,8 +110,7 @@
         enCours = true;
         try
         {
-            // Ordre d'affichage de la liste
-            await OnEnvoyer([.. Lignes.Where(l => cochees.Contains(l.Id)).Select(l => l.Id)]);
+            await OnEnvoyer([.. Lignes.Where(l => cochees.Contains(l.Id)).Select(l => l.Id)], assistante.Trim());
         }
         finally
         {
