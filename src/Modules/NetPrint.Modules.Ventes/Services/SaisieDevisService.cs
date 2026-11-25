@@ -1345,7 +1345,7 @@ internal sealed class SessionSaisieDevis
         else if (choix.NonCode is { } n)
         {
             var (papier, erreur) = PapierMachineDevis.PapierNonCode(actuel, referentiel, n.Sorte, n.SousSorte, n.Grammage, n.Coloris,
-                n.Laize, n.Hauteur, n.Prix, n.Unite, provenance);
+                n.Laize, n.Hauteur, n.Prix, n.Unite, provenance, n.Epaisseur, n.UniteEpaisseur);
             if (papier is null) return erreur;
             nouveau = papier;
         }
@@ -1358,6 +1358,32 @@ internal sealed class SessionSaisieDevis
     // Prix et unité d'achat du papier, modifiables après le choix (la page relance le calcul)
     public void AffecterPrixPapier(ElementDevis e, decimal prix, string unite) =>
         (EtatPapier.De(e) with { PrixAchat = prix, UniteAchat = unite.Trim().ToUpperInvariant() }).Appliquer(e, referentiel);
+
+    // ---------- Prix du papier et gâche fixe d'un élément (« Px pap/gâche fixe » de l'ancien NetPrint, recette du 25/11) ----------
+    // Papier modifiable : ni « sans papier », ni fourni par le client
+    public string? RaisonSansPrixPapier(ElementDevis e) =>
+        e.SansPapier || EtatPapier.De(e).SansPapier || EtatPapier.De(e).Sorte == "" ? "Élément sans papier"
+        : ImpositionDevis.Zones(e).Provenance.Trim() == "C" ? "Papier fourni par le client" : null;
+
+    public IReadOnlyList<string> UnitesAchat(ElementDevis e) =>
+        EtatPapier.De(e) is { } p && (p.FeuilleOuBobine == "B" || p.Hauteur == 0) ? UnitesAchatBobine : UnitesAchatFeuille;
+
+    // null si appliqué (nouveau calcul), sinon le message ; contrôles du récapitulatif papiers (SPFPAP)
+    public string? AppliquerPrixPapierGache(ElementDevis e, decimal prix, string unite, int gacheFixe)
+    {
+        if (gacheFixe < 0) return "Tours de gâche fixe : valeur négative";
+        if (gacheFixe > 999_999) return "Tours de gâche fixe : 6 chiffres au plus (DDNTRG)";
+        if (RaisonSansPrixPapier(e) is null)
+        {
+            unite = unite.Trim().ToUpperInvariant();
+            if (prix <= 0) return "Le prix du papier est obligatoire";
+            if (!UnitesAchat(e).Contains(unite)) return $"Unité d'achat « {unite} » refusée ({string.Join(", ", UnitesAchat(e))})";
+            AffecterPrixPapier(e, prix, unite);
+        }
+        e.ToursGacheFixe = gacheFixe;
+        Recalculer();
+        return null;
+    }
 
     // ---------- Récapitulatif papiers (écran D4 de DEV100, F15, SPFPAP ; retour de Dennis du 24/11) ----------
     // Unités d'achat autorisées (tables UA1 / UA2 de DEV100)
@@ -1640,8 +1666,14 @@ internal sealed class SessionSaisieDevis
             : $"le papier utilisé n'est pas à la norme du devis ({norme}) (2407)";
     }
 
+    // Recette du 25/11 (Dennis) : un élément ajouté (ou d'un nouveau devis) doit recevoir un papier : code, non codé (999999)
+    // ou « Sans papier » ; tant qu'il n'en a pas, on ne quitte pas l'élément et le devis ne s'enregistre pas
+    public bool PapierManquant(ElementDevis e) =>
+        e.Id < 31 && EstVierge(e) && !e.SansPapier && EtatPapier.De(e).Sorte == "";
+
     public IReadOnlyList<string> ErreursElements =>
         [.. Devis.Elements.Where(x => x.Id < 31).Select(x => ErreurImpression(x) is { } m ? $"élément {x.Id} : {m}" : null).OfType<string>(),
+         .. Devis.Elements.Where(PapierManquant).Select(x => $"élément {x.Id} : papier non renseigné"),
          .. AucunElementComplete ? [ElementCompleteManquant] : Array.Empty<string>()];
 
     // Règle de David (recette du 13/11) : un devis n'est enregistrable qu'avec au moins un élément complété (descriptif,

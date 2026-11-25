@@ -139,7 +139,8 @@ public static class PapierMachineDevis
 
     // Papier non codé (999999) : zones saisies, contrôlées comme SPCTR4 ; null + message si refusé
     public static (EtatPapier? Papier, string? Erreur) PapierNonCode(EtatPapier actuel, ReferentielDevis r, string sorte, string sousSorte,
-        int grammage, string coloris, decimal laize, decimal hauteur, decimal prix, string unite, string provenance)
+        int grammage, string coloris, decimal laize, decimal hauteur, decimal prix, string unite, string provenance,
+        decimal epaisseur = 0, string uniteEpaisseur = "")
     {
         sorte = sorte.Trim().ToUpperInvariant();
         sousSorte = sousSorte.Trim().ToUpperInvariant();
@@ -154,6 +155,8 @@ public static class PapierMachineDevis
             Sorte = sorte, SousSorte = sousSorte, Grammage = grammage, Coloris = coloris.Trim().ToUpperInvariant(),
             Bck = coloris.Trim() == "" ? "B" : "C", FeuilleOuBobine = aRechercher || hauteur > 0 ? "F" : "B",
             CodePapier = aRechercher ? 0 : EtatPapier.NonCode, Laize = aRechercher ? 0 : laize, Hauteur = aRechercher ? 0 : hauteur,
+            // Recette du 25/11 (Dennis) : épaisseur saisie avec le papier non codé (DDEPAIS, DDUNEPAI)
+            Epaisseur = Math.Max(0, epaisseur), UniteEpaisseur = uniteEpaisseur.Trim(),
         };
         if (provenance.Trim() != "C") nouveau = nouveau with { PrixAchat = prix, UniteAchat = unite.Trim().ToUpperInvariant() };
         return (nouveau, null);
@@ -336,6 +339,6 @@ public static class PapierMachineDevis
 
 // Choix fait dans la fenêtre du papier (lot S3c-1) : papier codé, papier non codé saisi, ou élément sans papier
 public sealed record PapierNonCodeSaisi(string Sorte, string SousSorte, int Grammage, string Coloris, decimal Laize, decimal Hauteur,
-    decimal Prix, string Unite);
+    decimal Prix, string Unite, decimal Epaisseur = 0, string UniteEpaisseur = "");
 
 public sealed record ChoixPapier(PapierCatalogue? Code = null, PapierNonCodeSaisi? NonCode = null, bool SansPapier = false);

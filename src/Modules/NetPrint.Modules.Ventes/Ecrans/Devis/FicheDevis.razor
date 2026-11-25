@@ -260,7 +260,10 @@ else if (complement is not null)
             if (detail is null) return liste;
             if (Etat.VueDetail == "A")
             {
-                for (var i = 0; i < detail.Ateliers.Count; i++) liste.Add(new Onglet($"at{i}", detail.Ateliers[i].Libelle));
+                // Recette du 25/11 (Dennis) : un seul atelier : onglet « Atelier » (et non son libellé, « Étiquettes adhésives »…),
+                // libellé en bulle ; plusieurs ateliers : un onglet par atelier, à son nom
+                if (detail.Ateliers.Count == 1) liste.Add(new Onglet("at0", "Atelier", detail.Ateliers[0].Libelle));
+                else for (var i = 0; i < detail.Ateliers.Count; i++) liste.Add(new Onglet($"at{i}", detail.Ateliers[i].Libelle));
                 liste.Add(new Onglet("papier", "Papier"));
                 liste.Add(new Onglet("matieres", "Matières"));
                 if (detail.SousTraitances.Count > 0) liste.Add(new Onglet("st", "Sous-traitance"));

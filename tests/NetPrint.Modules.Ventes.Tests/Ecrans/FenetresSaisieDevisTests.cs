@@ -207,15 +207,19 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         var choix = new List<ChoixPapier>();
         var f = FenetrePapier(Element(), Catalogue, c => { choix.Add(c); return null; });
 
-        var nonCode = f.Find("details.details-controle");
-        Changer(nonCode.QuerySelectorAll("input[type=number]")[0], "150");
-        Changer(nonCode.QuerySelectorAll("input[type=number]")[1], "700");
-        Changer(nonCode.QuerySelectorAll("input[type=number]")[3], "2.1");
+        // Recette du 25/11 : « Papier non codé » est un bouton qui ouvre les zones ; épaisseur saisie
+        Assert.Empty(f.FindAll("div.papier-non-code"));
+        Clic(f.FindAll("button").Single(b => b.TextContent.Contains("Papier non codé (999999)")));
+        IElement NonCode(int i) => f.Find("div.papier-non-code").QuerySelectorAll("input[type=number]")[i];
+        Changer(NonCode(0), "150");    // grammage
+        Changer(NonCode(1), "14");     // épaisseur
+        Changer(NonCode(2), "700");    // laize
+        Changer(NonCode(4), "2.1");    // prix
         Clic(Bouton(f, "Prendre ce papier non codé"));
         Clic(Bouton(f, "Sans papier"));
 
         var nc = choix[0].NonCode!;
-        Assert.Equal(("CO", "BR", 150, 700m, 2.1m), (nc.Sorte, nc.SousSorte, nc.Grammage, nc.Laize, nc.Prix));
+        Assert.Equal(("CO", "BR", 150, 700m, 2.1m, 14m), (nc.Sorte, nc.SousSorte, nc.Grammage, nc.Laize, nc.Prix, nc.Epaisseur));
         Assert.True(choix[1].SansPapier);
     }
 
