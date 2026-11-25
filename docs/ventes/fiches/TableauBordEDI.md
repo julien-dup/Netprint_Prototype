@@ -661,21 +661,29 @@ Points du moteur à vérifier avant le lot 2 :
 
 ### Écarts retenus au lot 7 (changement de prix, « Prix incorrect »)
 - **« Prix incorrect »** (EDERRPX) calculé comme ComparePrix : même prix et même unité, sinon prix EDI ramené à l'unité
-  NetPrint par les TNUM (AA00083 « UV ») ; une unité EDI sans TNUM (« PC » sur NP11F) ou un prix EDI absent donnent un prix
-  différent, comme le WinDev. Prix comparé : prix net (DNPUS) de la ligne « à la demande » des blocs **qui reçoivent une
-  réponse** (réponse à l'appel et Analyse ; le WinDev ne le calculait qu'à la création d'un appel), de chaque ligne rattachée
-  pour le rattachement sans Analyse ; jamais pour un message de suppression (EDERRPX = N, comme le WinDev).
-- Mention « Prix incorrect » en dernière ligne de la réponse au client (transmise dans l'ORDRSP comme le [RC] du WinDev),
-  une seule fois, sa place gardée dans les 200 caractères ; **retirée** quand le prix redevient bon (le WinDev ne la retirait
-  jamais). La zone de réponse l'affiche sans la mention ; prix en rouge dans le bloc et dans la grille du rattachement.
+  NetPrint par les TNUM (AA00083 « UV ») et **arrondi aux 2 décimales** des prix (le WinDev comparait des réels : 12,35 le
+  mille contre 1,24 le cent restait signalé à jamais) ; une unité EDI sans TNUM (« PC » sur NP11F) ou un prix EDI absent
+  donnent un prix différent, comme le WinDev.
+- Prix comparé : prix net (DNPUS) des **lignes rattachées** à la ligne EDI (EDI105) après l'écriture, c'est-à-dire le prix
+  réellement commandé. Un appel porte le prix de sa ligne « à la demande » ; un appel resté à l'ancien prix (facturé, soldé,
+  report refusé) garde la ligne signalée. Le WinDev comparait le prix de la ligne « à la demande » au moment de créer un
+  appel. Pas d'appel ou message de suppression : EDERRPX = N, comme le WinDev. Le bloc affiche en rouge le prix « à la
+  demande » différent avant toute réponse.
+- Commande ferme (rattachement sans Analyse) : **nouveau**, EDERRPX et la mention sont écrits ; FEN_TraitementsCdeFerme ne
+  faisait que colorer le prix en rouge.
+- Mention « Prix incorrect » en dernière ligne de la réponse au client (transmise dans l'ORDRSP comme le [RC] du WinDev,
+  sauts de ligne enregistrés en LF), une seule fois ; **retirée** quand le prix redevient bon, y compris au milieu d'une ligne
+  écrite par le WinDev (qui ne la retirait jamais). La zone de réponse l'affiche sans la mention ; une réponse qui ne tient
+  pas dans les 200 caractères avec la mention est refusée (185 au plus quand elle s'ajoute).
 - **Changement de prix** (décision 6) : « Modifier le prix… » sur le bloc ouvre la ligne « à la demande » dans la fenêtre de
   ligne de la saisie de commande (mêmes contrôles, journal NEG100E et total de la commande que la saisie), qui propose ensuite
   le report sur **tous** ses appels ni soldés ni facturés (ReporterPrixAsync, NEG520B), y compris ceux d'autres lignes EDI.
   Le WinDev (Update_neg100 / Update_AB001, B1) écrivait le prix saisi sur toutes les lignes liées à la ligne EDI, même
   livrées ou facturées, sans toucher la ligne « à la demande », avec un montant calculé sur le prix non remisé et LM/LC en dur.
   La fenêtre de ligne permet aussi de changer le reste de la ligne « à la demande » (comme depuis la commande).
-- Après le changement de prix, « Prix incorrect » est recalculé sur les blocs qui ont des appels : indicateur et mention
-  seulement, **sans changer le statut** (une ligne confirmée le reste ; le WinDev gardait l'indicateur d'avant le changement).
+- Après le changement de prix, « Prix incorrect » est recalculé sur les lignes rattachées : indicateur et mention seulement,
+  **sans changer le statut** (refusé si le statut ou l'indicateur ont changé entre-temps sur un autre poste ; les réponses en
+  cours de saisie sont gardées) (une ligne confirmée le reste ; le WinDev gardait l'indicateur d'avant le changement).
   Si le prix a changé sur une ligne confirmée, la réémission de l'ORDRSP reste à faire par l'assistante.
 - Commande ferme (rattachement sans Analyse) : pas de changement de prix ici (pas de ligne « à la demande ») ; le prix des
   lignes se corrige dans la commande.

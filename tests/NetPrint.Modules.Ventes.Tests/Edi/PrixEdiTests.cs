@@ -23,20 +23,39 @@ public class PrixEdiTests
         Assert.True(PrixEdi.Different(10m, "PC", 0, 10m, "LM", 1000));
         Assert.False(PrixEdi.Different(10m, "PC", 0, 0m, "LM", 1000));
         Assert.True(PrixEdi.Different(0m, "LM", 1000, 3.6m, "LM", 1000));
+        // Converti arrondi aux 2 décimales des prix : 12,35 le mille = 1,24 le cent (1,235 ne peut pas être saisi)
+        Assert.False(PrixEdi.Different(12.35m, "LM", 1000, 1.24m, "LC", 100));
+    }
+
+    [Fact]
+    public void Erreur_sur_le_prix_des_lignes_rattachees()
+    {
+        var l = TableauBordEdiTests.Ligne();   // 979 le mille
+        LienEdiBrut Lien(decimal prix, string unite, long tnum) => new(90001, "9", 2, 1, 10, 0, null, false, 0, true, prix, unite, tnum);
+        Assert.False(ErreurPrix(l, 1000, [Lien(979m, "LM", 1000), Lien(97.9m, "LC", 100)]));
+        // Un appel resté à l'ancien prix (facturé, ou report refusé) garde la ligne en « Prix incorrect »
+        Assert.True(ErreurPrix(l, 1000, [Lien(979m, "LM", 1000), Lien(900m, "LM", 1000)]));
+        Assert.False(ErreurPrix(l, 1000, []));
     }
 
     [Fact]
     public void Mention_ajoutee_une_fois_et_retiree_quand_le_prix_est_bon()
     {
-        Assert.Equal("Livré en deux fois\r\nPrix incorrect", PrixEdi.Reponse("Livré en deux fois", true));
-        Assert.Equal("Livré en deux fois\r\nPrix incorrect", PrixEdi.Reponse("Livré en deux fois\nPrix incorrect", true));
+        Assert.Equal("Livré en deux fois\nPrix incorrect", PrixEdi.Reponse("Livré en deux fois", true));
+        Assert.Equal("Livré en deux fois\nPrix incorrect", PrixEdi.Reponse("Livré en deux fois\r\nPrix incorrect", true));
         Assert.Equal("Prix incorrect", PrixEdi.Reponse("", true));
+        // Réponses du WinDev : mention précédée d'un CR LF, ou au milieu d'une ligne
+        Assert.Equal("", PrixEdi.SansMention("\r\nPrix incorrect"));
         Assert.Equal("Livré en deux fois", PrixEdi.Reponse("Livré en deux fois\r\nPrix incorrect", false));
-        Assert.Equal("", PrixEdi.SansMention("Prix incorrect"));
-        // La mention garde sa place dans les 200 caractères de EDREPONSE
+        Assert.Equal("Livré en deux fois.", PrixEdi.SansMention("Livré en deux fois. Prix incorrect"));
+        // La mention garde sa place dans les 200 caractères de EDREPONSE ; une saisie trop longue est refusée avant
         var longue = PrixEdi.Reponse(new string('x', 200), true);
         Assert.Equal(200, longue.Length);
-        Assert.EndsWith("\r\nPrix incorrect", longue);
+        Assert.EndsWith("\nPrix incorrect", longue);
+        Assert.False(PrixEdi.TropLongue(new string('x', 185), true));
+        Assert.True(PrixEdi.TropLongue(new string('x', 186), true));
+        Assert.False(PrixEdi.TropLongue(new string('x', 200), false));
+        Assert.False(PrixEdi.TropLongue(string.Join("\r\n", Enumerable.Repeat(new string('x', 49), 4)), false));   // sauts de ligne comptés pour 1
     }
 
     [Fact]
@@ -73,12 +92,13 @@ public class PrixEdiTests
             await Executer(cnx, $"DELETE FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}");
             await Executer(cnx, $"INSERT INTO NP11F.EDI100 (RSOC, ID, EDCOMMANDE, EDPOSTE, EDTYPM, EDSTAT, EDREPONSE, EDERRPX) VALUES ({s}, {IdEssai}, 'TST-PRIX', '00010', '1', 'CO', 'OK', 'N')");
 
-            Assert.True(await donnees.MarquerPrixAsync(s, IdEssai, true, "OK", PrixEdi.Reponse("OK", true), default));
+            Assert.True(await donnees.MarquerPrixAsync(s, IdEssai, true, PrixEdi.Reponse("OK", true), "CO", false, default));
             Assert.Equal("O", await Texte(cnx, $"SELECT EDERRPX FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
             Assert.Equal("CO", await Texte(cnx, $"SELECT EDSTAT FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
             Assert.EndsWith(PrixEdi.Mention, await Texte(cnx, $"SELECT EDREPONSE FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
-            // Réponse changée entre-temps (autre poste) : rien n'est écrit
-            Assert.False(await donnees.MarquerPrixAsync(s, IdEssai, false, "OK", "OK", default));
+            // Indicateur ou statut changés entre-temps (autre poste) : rien n'est écrit
+            Assert.False(await donnees.MarquerPrixAsync(s, IdEssai, false, "OK", "CO", false, default));
+            Assert.False(await donnees.MarquerPrixAsync(s, IdEssai, false, "OK", "VA", true, default));
 
             // Traitement : EDERRPX écrit avec le statut ; null le laisse tel quel
             await donnees.MettreAJourAsync(s, IdEssai, "VA", 10, null, "OK", false, default, erreurPrix: false);

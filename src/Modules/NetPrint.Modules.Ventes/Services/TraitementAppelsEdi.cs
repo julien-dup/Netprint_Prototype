@@ -34,8 +34,8 @@ public interface ITraitementAppelsEdi
     // ligne par ligne ; une ligne qui ne passe pas (avertissement, refus) n'écrit rien et reste à traiter à la main
     Task<IReadOnlyList<ResultatAnalyseEdi>> AnalyserAsync(string assistante, IReadOnlyList<long> ids, CancellationToken ct = default);
 
-    // « Prix incorrect » recalculé après un changement du prix d'une ligne « à la demande » (lot 7) : prix des lignes « à la
-    // demande » qui ont des appels rattachés comparés au prix EDI ; EDERRPX et mention de la réponse mis à jour, statut inchangé.
+    // « Prix incorrect » recalculé après un changement du prix d'une ligne « à la demande » (lot 7) : prix des lignes rattachées
+    // (EDI105, appels ou lignes saisies ailleurs) comparés au prix EDI ; EDERRPX et mention de la réponse mis à jour, statut inchangé.
     // null : rien à comparer (aucun appel rattaché) ; RegleMetierException : ligne modifiée entre-temps
     Task<bool?> ControlerPrixAsync(long id, CancellationToken ct = default);
 }
@@ -44,8 +44,9 @@ public sealed record ResultatAnalyseEdi(long Id, string Commande, string Poste, 
 
 public enum ModeTraitementEdi { Reponse, Suppression }
 
+// TnumEdi : TNUM de l'unité du prix EDI (« Prix incorrect »)
 public sealed record TraitementAppelEdi(LigneEdi Ligne, ModeTraitementEdi Mode, string? Refus, IReadOnlyList<BlocAppelEdi> Blocs,
-    IReadOnlyList<ReponseEdi> AutresAppels)
+    IReadOnlyList<ReponseEdi> AutresAppels, long TnumEdi = 0)
 {
     // Blocs et appels rattachés tels qu'affichés : renvoyée avec la saisie, l'enregistrement est refusé si la situation a changé
     // entre-temps (OF soldé, appel rattaché ou modifié par un autre poste)
@@ -178,8 +179,14 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
                 b.Prix, b.Unite, b.Stock, b.Surplus, lignesBloc, [.. reponses.Select(Reponse)],
                 PrixEdi.Different(l.Prix, l.UnitePrix, tnumEdi, b.Prix, b.Unite, b.Tnum)));
         }
-        return new(l, mode, null, resultat, [.. restants.Select(Reponse)]);
+        return new(l, mode, null, resultat, [.. restants.Select(Reponse)], tnumEdi);
     }
+
+    // « Prix incorrect » : une ligne rattachée (appel, qui porte le prix de sa ligne « à la demande », ou ligne saisie ailleurs)
+    // a un prix différent du prix EDI ; c'est le prix réellement commandé qui compte (un appel qui n'a pas reçu le report d'un
+    // nouveau prix, parce qu'il est facturé, soldé ou que le report a été refusé, reste signalé)
+    internal static bool ErreurPrix(LigneEdi l, long tnumEdi, IEnumerable<LienEdiBrut> liens) =>
+        liens.Any(x => PrixEdi.Different(l.Prix, l.UnitePrix, tnumEdi, x.Prix, x.Unite, x.Tnum));
 
     private static ReponseEdi Reponse(LienEdiBrut x) => new(new CleCommande(x.Commande, x.Cle), x.Ligne, x.Quantite, x.Date, x.Livree, x.Soldee, x.Opr, x.CreeParEdi);
 
@@ -333,6 +340,11 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         SaisieTraitementEdi saisie, Func<long, (string Statut, string Anomalie, bool? AFabriquer)>? statutSelon, CancellationToken ct)
     {
         var (ops, erreurs, avertissements) = Planifier(t, saisie);
+        // Réponse au client : la place de la mention « Prix incorrect » est réservée si elle risque d'être ajoutée (saisie à la main)
+        var erreurPossible = t.Mode == ModeTraitementEdi.Reponse
+                             && (t.Ligne.ErreurPrix || t.Blocs.Any(b => b.PrixDifferent && saisie.Blocs.Any(s => s.Cle == b.Cle && s.Reponses.Any(r => r.Quantite > 0))));
+        if (statutSelon is null && PrixEdi.TropLongue(saisie.Reponse, erreurPossible))
+            erreurs.Add(new("reponse", PrixEdi.MessageTropLongue(erreurPossible)));
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
 
@@ -383,10 +395,9 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         if (statutSelon is not null) (statut, anomalie, aFabriquer) = statutSelon(total);
         var reponse = PrixEdi.SansMention(saisie.Reponse);
         if (t.Mode == ModeTraitementEdi.Suppression && reponse == "") reponse = "Appel(s) NetPrint supprimé(s)";
-        // « Prix incorrect » (FEN_TraitementNonCouvert :2267, Analyse :2574) : un bloc qui reçoit une réponse a un prix « à la
-        // demande » différent du prix EDI ; jamais pour une suppression (le WinDev écrivait alors 'N')
-        var erreurPrix = t.Mode == ModeTraitementEdi.Reponse
-                         && t.Blocs.Any(b => b.PrixDifferent && saisie.Blocs.Any(s => s.Cle == b.Cle && s.Reponses.Any(r => r.Quantite > 0)));
+        // « Prix incorrect » (FEN_TraitementNonCouvert :2267, Analyse :2574) : sur les lignes rattachées après écriture (ce qui
+        // a vraiment été écrit) ; jamais pour une suppression ni sans appel (le WinDev écrivait alors 'N')
+        var erreurPrix = t.Mode == ModeTraitementEdi.Reponse && total > 0 && ErreurPrix(t.Ligne, t.TnumEdi, liens);
         reponse = PrixEdi.Reponse(reponse, erreurPrix);
         if (echec is null || faites > 0)
             await donnees.MettreAJourAsync(u.Societe, id, statut, total, liens.Where(x => x.Date is not null).Min(x => x.Date), reponse,
@@ -402,14 +413,15 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     {
         var u = await utilisateur.ExigerAsync();
         await ExigerDroitAsync(u, ct);
-        var (t, _, _) = await PreparerAvecAdresseAsync(id, ct);
-        if (t is null || t.Refus is not null || t.Mode != ModeTraitementEdi.Reponse) return null;
-        var avecAppels = t.Blocs.Where(b => b.Reponses.Count > 0).ToList();
-        if (avecAppels.Count == 0) return null;
-        var erreur = avecAppels.Any(b => b.PrixDifferent);
-        var reponse = PrixEdi.Reponse(t.Ligne.Reponse, erreur);
-        if (erreur == t.Ligne.ErreurPrix && reponse == t.Ligne.Reponse.Trim()) return erreur;
-        if (!await donnees.MarquerPrixAsync(u.Societe, id, erreur, t.Ligne.Reponse, reponse, ct))
+        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { Ligne: var l } || l.TypeMessage == "3" || l.Statut == "SU") return null;
+        var liens = await donnees.LiensAsync(u.Societe, id, ct);
+        if (liens.Count == 0) return null;
+        var tnumEdi = l.UnitePrix != "" ? await donnees.TnumAsync(u.Societe, l.UnitePrix, ct) : 0;
+        var erreur = ErreurPrix(l, tnumEdi, liens);
+        var reponse = PrixEdi.Reponse(l.Reponse, erreur);
+        if (erreur == l.ErreurPrix && reponse == l.Reponse.ReplaceLineEndings("\n").Trim()) return erreur;
+        if (!await donnees.MarquerPrixAsync(u.Societe, id, erreur, reponse, l.Statut, l.ErreurPrix, ct))
             throw new RegleMetierException("La ligne EDI a été modifiée entre-temps (autre poste) : relisez-la.");
         return erreur;
     }

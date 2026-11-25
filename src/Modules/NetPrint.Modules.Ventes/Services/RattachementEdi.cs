@@ -106,13 +106,16 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
             throw new RegleMetierException("Les lignes au n° d'appel ont changé entre-temps (autre poste) : relisez la fiche.");
         // Les appels créés par le tableau de bord restent toujours rattachés
         var choisies = p.Candidats.Where(c => c.CreeParEdi || saisie.Lignes.Contains(c.Identifiant)).ToList();
-        if (RegleRattachementEdi.Controler(p.Ligne, choisies, saisie) is { Count: > 0 } erreurs) throw new SaisieInvalideException(erreurs);
+        var erreurPrix = choisies.Any(c => c.PrixDifferent);
+        var erreurs = RegleRattachementEdi.Controler(p.Ligne, choisies, saisie).ToList();
+        if (PrixEdi.TropLongue(saisie.Reponse, erreurPrix) && erreurs.All(e => e.Zone != "reponse"))
+            erreurs.Add(new("reponse", PrixEdi.MessageTropLongue(erreurPrix)));
+        if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs);
         var quantite = choisies.Sum(c => c.QuantiteReponse);
         var date = choisies.Min(c => c.Date);
         var avecEcart = saisie.AvecEcart || RegleRattachementEdi.Ecart(p.Ligne, choisies);
         var statut = avecEcart ? "VM" : "VA";
         var detachees = p.Candidats.Where(c => c.Rattachee && !c.CreeParEdi && !choisies.Contains(c)).ToList();
-        var erreurPrix = choisies.Any(c => c.PrixDifferent);
         if (!await donnees.EnregistrerAsync(u.Societe, p.Ligne, detachees, choisies, statut, quantite, date,
                 PrixEdi.Reponse(saisie.Reponse, erreurPrix), avecEcart, p.Ligne.EstAppel ? saisie.AFabriquer : null, erreurPrix, ct))
             throw new RegleMetierException("La ligne EDI a été modifiée entre-temps (autre poste) : relisez-la.");

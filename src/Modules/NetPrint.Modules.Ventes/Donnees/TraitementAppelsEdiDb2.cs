@@ -19,9 +19,10 @@ internal sealed record MouvementEdiBrut(int Of, string CleOf, int Commande, stri
     long Quantite, DateOnly? Date, string NumeroAppel);
 
 // Ligne NEG100 rattachée à la ligne EDI (EDI105) : appel et ligne « à la demande » d'origine ; CreeParEdi : appel créé par le
-// tableau de bord (EDI105.LELIGAD <> 0), et non simple rattachement d'une ligne saisie ailleurs (lot 6, LELIGAD = 0)
+// tableau de bord (EDI105.LELIGAD <> 0), et non simple rattachement d'une ligne saisie ailleurs (lot 6, LELIGAD = 0) ; Prix, Unite,
+// Tnum : prix net de la ligne, son unité et le TNUM de l'unité (« Prix incorrect », lot 7)
 internal sealed record LienEdiBrut(int Commande, string Cle, int Ligne, int LigneDemande, long Quantite, long Livree, DateOnly? Date,
-    bool Soldee, int Opr, bool CreeParEdi = true);
+    bool Soldee, int Opr, bool CreeParEdi = true, decimal Prix = 0, string Unite = "", long Tnum = 0);
 
 // =====================================================================
 // Traitement manuel d'un appel EDI (FEN_TraitementNonCouvert, fiche §2.2 et §3.2 à §3.4) : lecture des blocs et écriture
@@ -120,7 +121,9 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         await using var cmd = Commande(cnx, $"""
             SELECT N.RDOSS, N.DNDCLE, N.DNNLIG, CASE WHEN L.LELIGAD <> 0 THEN L.LELIGAD ELSE N.DNLORI END, N.DNQTEC, N.DNQTEL, N.DNDLIV, N.DNSOLD,
                    COALESCE((SELECT MIN(O.ODNUM) FROM {b}.OPR015 O WHERE O.RSOC = N.RSOC AND O.ODNCDE = N.RDOSS AND O.ODNCLE = N.DNDCLE
-                             AND O.ODDLIG = N.DNNLIG AND O.ODLIVR <> 'O'), 0), L.LELIGAD
+                             AND O.ODDLIG = N.DNNLIG AND O.ODLIVR <> 'O'), 0), L.LELIGAD,
+                   N.DNPUS, N.DNUV, COALESCE((SELECT MAX(U.TNUM) FROM {b}.AA00083 U
+                                             WHERE U.RSOC = N.RSOC AND U.RTABLE = 'UV' AND U.RARG = N.DNUV AND U.TTAG <> '*'), 0)
             FROM {b}.EDI105 L
             JOIN {b}.NEG100 N ON N.RSOC = L.RSOC AND N.RDOSS = L.LEDOSS AND N.DNDCLE = L.LEDCLE AND N.DNNLIG = L.LELIGC
             WHERE L.RSOC = ? AND L.ID = ?
@@ -131,7 +134,8 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         while (await rd.ReadAsync(ct))
             if (!liens.Any(x => (x.Commande, x.Cle, x.Ligne) == (rd.Entier(0), rd.Texte(1), rd.Entier(2))))
                 liens.Add(new(rd.Entier(0), rd.Texte(1), rd.Entier(2), rd.Entier(3), (long)rd.Nombre(4), (long)rd.Nombre(5),
-                    BaseDb2.DateAAAAMMJJ(rd.Entier(6)), rd.Texte(7) == "O", rd.Entier(8), rd.Entier(9) != 0));
+                    BaseDb2.DateAAAAMMJJ(rd.Entier(6)), rd.Texte(7) == "O", rd.Entier(8), rd.Entier(9) != 0, rd.Nombre(10), rd.Texte(11),
+                    (long)rd.Nombre(12)));
         return liens;
     }
 
@@ -168,14 +172,16 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
     }
 
     // « Prix incorrect » recalculé après un changement de prix (lot 7) : indicateur et mention de la réponse seulement, ni le
-    // statut ni la date de statut (une ligne confirmée le reste) ; false si la réponse a changé entre-temps
-    public async Task<bool> MarquerPrixAsync(int societe, long id, bool erreur, string ancienneReponse, string reponse, CancellationToken ct)
+    // statut ni la date de statut (une ligne confirmée le reste) ; false si le statut ou l'indicateur lus ont changé entre-temps
+    // (autre poste ; la réponse n'est pas comparée : celle du WinDev peut commencer ou finir par un saut de ligne)
+    public async Task<bool> MarquerPrixAsync(int societe, long id, bool erreur, string reponse, string ancienStatut, bool ancienneErreur,
+        CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
         await using var cmd = Commande(cnx, $"""
             UPDATE {Bib}.EDI100 SET EDERRPX = ?, EDREPONSE = ?
-            WHERE RSOC = ? AND ID = ? AND TRIM(EDREPONSE) = ?
-            """, erreur ? "O" : "N", Tronquer(reponse, 200), societe, id, ancienneReponse.Trim());
+            WHERE RSOC = ? AND ID = ? AND EDSTAT = ? AND EDERRPX = ?
+            """, erreur ? "O" : "N", Tronquer(reponse, 200), societe, id, ancienStatut, ancienneErreur ? "O" : "N");
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
 

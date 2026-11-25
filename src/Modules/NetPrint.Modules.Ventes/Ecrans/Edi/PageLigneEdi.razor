@@ -72,7 +72,7 @@
                     <dt>Réf. imprimée</dt><dd>@l.ReferenceImprimee</dd>
                     <dt>Quantité</dt><dd>@PageTableauBordEdi.Entier(l.Quantite) @(l.EmballagePar > 0 ? $"(emballage par {l.EmballagePar:N0})" : "")</dd>
                     <dt>Livraison le</dt><dd>@PageTableauBordEdi.Date(l.DateLivraison)</dd>
-                    <dt>Prix</dt><dd class="@(l.ErreurPrix ? "texte-anomalie" : "")">@(l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}")@(l.ErreurPrix ? " — différent du prix de la ligne à la demande" : "")</dd>
+                    <dt>Prix</dt><dd class="@(l.ErreurPrix ? "texte-anomalie" : "")">@(l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}")@(l.ErreurPrix ? " — différent du prix NetPrint (« Prix incorrect »)" : "")</dd>
                     <dt>Lieu</dt><dd>@l.LieuLivraison @(fiche.NumeroAdresse != 0 ? $"(adresse n° {fiche.NumeroAdresse})" : "")</dd>
                     <dt>Adresse</dt><dd>@foreach (var a in fiche.Adresse) { <span class="ligne-adresse">@a</span> }</dd>
                     @if (l.Approvisionneur != "") { <dt>Approvisionneur</dt><dd>@l.Approvisionneur</dd> }

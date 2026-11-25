@@ -262,7 +262,7 @@
         new("quantite", "Quantité", 85, "nombre", N, l => l.Quantite, l => Entier(l.Quantite)),
         new("livraison", "Livraison", 90, "", D, l => l.DateLivraison, l => Date(l.DateLivraison)),
         new("lieu", "Lieu", 120, "", T, l => l.LieuLivraison, l => l.LieuLivraison, l => l.VilleLivraison),
-        new("prix", "Prix", 95, "nombre", N, l => l.Prix, l => l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}", l => l.ErreurPrix ? "Prix différent de celui de la ligne à la demande" : null),
+        new("prix", "Prix", 95, "nombre", N, l => l.Prix, l => l.Prix == 0 ? "" : $"{l.Prix:N2} {l.UnitePrix}", l => l.ErreurPrix ? "Prix incorrect : différent du prix NetPrint" : null),
         new("contrat", "Contrat", 110, "", T, l => l.Contrat, l => l.Contrat),
         new("statut", "Statut", 150, "", T, l => l.Statut, l => CodesEdi.LibelleStatut(l.Statut)),
         new("repondu", "Qté répondue", 95, "nombre", N, l => l.QuantiteRepondue, l => Entier(l.QuantiteRepondue)),

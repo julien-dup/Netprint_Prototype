@@ -261,7 +261,8 @@
         prixOuvert = b;
     }
 
-    // Ligne enregistrée (prix changé et reporté ou non) : « Prix incorrect » recalculé, puis la fiche est relue
+    // Ligne enregistrée (prix changé et reporté ou non) : « Prix incorrect » recalculé, puis la fiche est relue ; les réponses en
+    // cours de saisie sont gardées si les blocs et les appels n'ont pas changé (seuls les prix ont bougé)
     private async Task FermerPrixAsync(int? numero)
     {
         prixOuvert = null;
@@ -278,6 +279,19 @@
         catch (Exception ex)
         {
             Notifications.Erreur($"Contrôle du prix impossible : {ex.Message}");
+        }
+        try
+        {
+            if (prep is { } avant && await Traitement.PreparerAsync(Id) is { } apres && apres.Empreinte == avant.Empreinte && apres.Refus == avant.Refus)
+            {
+                prep = apres;
+                await OnEnregistre.InvokeAsync();   // la fiche (prix, « Prix incorrect ») est relue ; lu inchangé : la saisie reste
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Lecture des OF de l'article impossible : {ex.Message}");
         }
         await RelireAsync();
     }
