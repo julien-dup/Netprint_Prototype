@@ -21,9 +21,10 @@ public interface IRattachementEdi
     Task<ResultatRattachementEdi> EnregistrerAsync(long id, SaisieRattachementEdi saisie, CancellationToken ct = default);
 }
 
-// Ligne NetPrint proposée : déjà rattachée à cette ligne EDI, ou portant le n° d'appel sans être rattachée nulle part
+// Ligne NetPrint proposée : déjà rattachée à cette ligne EDI, ou portant le n° d'appel sans être rattachée à une ligne EDI
+// active ; CreeParEdi : appel créé par le tableau de bord (lots 2 et 3), toujours gardé (on ne le détache pas d'ici)
 public sealed record CandidatRattachementEdi(int Commande, string Cle, int Ligne, int LigneOrigine, string Article, string Indice,
-    long Quantite, long Livree, DateOnly? Date, bool Soldee, bool Rattachee)
+    long Quantite, long Livree, DateOnly? Date, bool Soldee, bool Rattachee, bool CreeParEdi = false)
 {
     public string Identifiant => $"{Commande}/{Cle}/{Ligne}";
     // Quantité répondue au client : la livrée pour une ligne soldée, sinon la commandée (comme l'ORDRSP)
@@ -34,7 +35,8 @@ public sealed record PreparationRattachementEdi(LigneEdi Ligne, string? Refus, I
 
 public sealed class SaisieRattachementEdi
 {
-    public List<string> Lignes { get; set; } = [];   // CandidatRattachementEdi.Identifiant
+    public List<string> Lignes { get; set; } = [];       // cochées (CandidatRattachementEdi.Identifiant)
+    public List<string> Affichees { get; set; } = [];    // toutes les lignes montrées : seules celles-là peuvent être détachées
     public string Reponse { get; set; } = "";
     public bool AvecEcart { get; set; }
     public bool AFabriquer { get; set; }
@@ -44,22 +46,28 @@ public sealed record ResultatRattachementEdi(int Rattachees, string Statut, long
 
 public static class RegleRattachementEdi
 {
-    // Comme le double-clic du WinDev (commande ferme, ou appel sans Analyse) : en attente, validée ou confirmée ; pas un
-    // message de suppression
+    // Comme le double-clic du WinDev (commande ferme, ou appel sans Analyse) : en attente, validée ou confirmée, pas livrée ;
+    // pas un message de suppression ; n° d'appel tenant dans DNAPPE (sinon des postes différents se confondraient)
     public static string? Refus(LigneEdi l) =>
         l.TypeMessage == "3" ? "message de suppression : il se traite par la réponse à l'appel."
-        : l.Statut is "AT" or "VA" or "VM" or "CO" or "CM" ? null
-        : $"ligne {CodesEdi.LibelleStatut(l.Statut).ToLowerInvariant()} : seules les lignes en attente, validées ou confirmées se rattachent (rafraîchissez-la d'abord).";
+        : l.Statut is not ("AT" or "VA" or "VM" or "CO" or "CM")
+            ? $"ligne {CodesEdi.LibelleStatut(l.Statut).ToLowerInvariant()} : seules les lignes en attente, validées ou confirmées se rattachent (rafraîchissez-la d'abord)."
+        : l.Livraison == LivraisonEdi.Livree ? "ligne livrée : plus rien à rattacher."
+        : CodesEdi.NumeroAppelAmbigu(l.Commande, l.Poste)
+            ? $"le n° d'appel « {l.Commande.Trim()}-… » dépasse les {CodesEdi.LongueurNumeroAppel} caractères du n° d'appel NetPrint : les lignes ne peuvent pas être retrouvées sans risque."
+        : null;
 
     // Écart avec la demande (FEN_Reponse) : quantité totale ou première date différentes
     public static bool Ecart(LigneEdi l, IReadOnlyCollection<CandidatRattachementEdi> choisies) =>
         choisies.Count > 0 && (choisies.Sum(c => c.QuantiteReponse) != l.Quantite || choisies.Min(c => c.Date) != l.DateLivraison);
 
+    // L'écart est imposé quand il existe (le WinDev passait en VM dès que FEN_Reponse le voyait) : la réponse l'explique
     public static IReadOnlyList<ErreurSaisie> Controler(LigneEdi l, IReadOnlyCollection<CandidatRattachementEdi> choisies, SaisieRattachementEdi s)
     {
         var erreurs = new List<ErreurSaisie>();
         if (choisies.Count == 0) erreurs.Add(new("lignes", "Cochez au moins une ligne NetPrint à rattacher."));
-        if (s.AvecEcart && s.Reponse.Trim() == "") erreurs.Add(new("reponse", "Une réponse avec écart doit être expliquée au client : saisissez la réponse."));
+        if ((s.AvecEcart || Ecart(l, choisies)) && s.Reponse.Trim() == "")
+            erreurs.Add(new("reponse", "Les lignes rattachées diffèrent de la demande (quantité ou date) : expliquez l'écart au client dans la réponse."));
         if (s.Reponse.Length > 200) erreurs.Add(new("reponse", "La réponse fait 200 caractères au plus."));
         return erreurs;
     }
@@ -74,8 +82,8 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
         var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
         if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche) return null;
         var l = fiche.Ligne;
-        var candidats = await donnees.CandidatsAsync(u.Societe, l, ct);
-        return new(l, RegleRattachementEdi.Refus(l), candidats);
+        var refus = RegleRattachementEdi.Refus(l);
+        return new(l, refus, refus is null ? await donnees.CandidatsAsync(u.Societe, l, ct) : []);
     }
 
     public async Task<ResultatRattachementEdi> EnregistrerAsync(long id, SaisieRattachementEdi saisie, CancellationToken ct = default)
@@ -85,14 +93,21 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
             throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
         if (await PreparerAsync(id, ct) is not { } p) throw new RegleMetierException("Ligne EDI introuvable.");
         if (p.Refus is { } refus) throw new RegleMetierException($"Rattachement impossible : {refus}");
-        var choisies = p.Candidats.Where(c => saisie.Lignes.Contains(c.Identifiant)).ToList();
+        // Relecture : une ligne cochée qui n'est plus proposée (rattachée ailleurs, supprimée…) ou une ligne rattachée qui n'était
+        // pas affichée (autre poste) : la saisie ne correspond plus, on fait relire
+        var connues = p.Candidats.Select(c => c.Identifiant).ToHashSet();
+        if (saisie.Lignes.Any(x => !connues.Contains(x)) || p.Candidats.Any(c => c.Rattachee && !saisie.Affichees.Contains(c.Identifiant)))
+            throw new RegleMetierException("Les lignes au n° d'appel ont changé entre-temps (autre poste) : relisez la fiche.");
+        // Les appels créés par le tableau de bord restent toujours rattachés
+        var choisies = p.Candidats.Where(c => c.CreeParEdi || saisie.Lignes.Contains(c.Identifiant)).ToList();
         if (RegleRattachementEdi.Controler(p.Ligne, choisies, saisie) is { Count: > 0 } erreurs) throw new SaisieInvalideException(erreurs);
         var quantite = choisies.Sum(c => c.QuantiteReponse);
         var date = choisies.Min(c => c.Date);
-        var statut = saisie.AvecEcart ? "VM" : "VA";
-        var appel = p.Ligne.EstAppel;
-        if (!await donnees.EnregistrerAsync(u.Societe, p.Ligne, p.Candidats.Where(c => c.Rattachee).ToList(), choisies, statut, quantite, date,
-                saisie.Reponse.Trim(), saisie.AvecEcart, appel ? saisie.AFabriquer : null, ct))
+        var avecEcart = saisie.AvecEcart || RegleRattachementEdi.Ecart(p.Ligne, choisies);
+        var statut = avecEcart ? "VM" : "VA";
+        var detachees = p.Candidats.Where(c => c.Rattachee && !c.CreeParEdi && !choisies.Contains(c)).ToList();
+        if (!await donnees.EnregistrerAsync(u.Societe, p.Ligne, detachees, choisies, statut, quantite, date,
+                saisie.Reponse.Trim(), avecEcart, p.Ligne.EstAppel ? saisie.AFabriquer : null, ct))
             throw new RegleMetierException("La ligne EDI a été modifiée entre-temps (autre poste) : relisez-la.");
         return new(choisies.Count, statut, quantite, date);
     }

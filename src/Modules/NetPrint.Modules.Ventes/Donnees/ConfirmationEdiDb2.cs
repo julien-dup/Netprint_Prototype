@@ -99,9 +99,8 @@ internal sealed class ConfirmationEdiDb2(IConfiguration config)
         var livraisons = new List<(DateOnly?, long)>();
         await using (var cmd = Commande(cnx, tx, $"""
             SELECT N.DNDLIV, SUM(CASE WHEN N.DNQTEL > 0 AND N.DNSOLD = 'O' THEN N.DNQTEL ELSE N.DNQTEC END)
-            FROM {b}.EDI105 L
+            FROM (SELECT DISTINCT RSOC, LEDOSS, LEDCLE, LELIGC FROM {b}.EDI105 WHERE RSOC = ? AND ID = ?) L
             JOIN {b}.NEG100 N ON N.RSOC = L.RSOC AND N.RDOSS = L.LEDOSS AND N.DNDCLE = L.LEDCLE AND N.DNNLIG = L.LELIGC
-            WHERE L.RSOC = ? AND L.ID = ?
             GROUP BY N.DNDLIV
             ORDER BY N.DNDLIV
             """, societe, id))

@@ -167,10 +167,18 @@ public static class CodesEdi
 
     public static string NumeroAppel(string commande, string poste)
     {
+        var numero = NumeroAppelComplet(commande, poste);
+        return numero.Length <= LongueurNumeroAppel ? numero : numero[..LongueurNumeroAppel];
+    }
+
+    // N° d'appel coupé : deux postes de la commande peuvent alors donner le même (aucun cas sur NP11F, au plus 16 caractères)
+    public static bool NumeroAppelAmbigu(string commande, string poste) => NumeroAppelComplet(commande, poste).Length > LongueurNumeroAppel;
+
+    private static string NumeroAppelComplet(string commande, string poste)
+    {
         var chiffres = new string(poste.Trim().TakeWhile(char.IsAsciiDigit).ToArray());
         var n = chiffres.Length > 0 && long.TryParse(chiffres, out var v) ? v : 0;
-        var numero = $"{commande.Trim()}-{n}";
-        return numero.Length <= LongueurNumeroAppel ? numero : numero[..LongueurNumeroAppel];
+        return $"{commande.Trim()}-{n}";
     }
 }
 

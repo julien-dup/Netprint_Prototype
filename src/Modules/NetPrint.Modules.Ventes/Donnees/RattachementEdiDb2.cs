@@ -15,7 +15,8 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
     private string Bib => BaseDb2.Bibliotheque(config);
 
     // Lignes déjà rattachées à cette ligne EDI, puis lignes de l'article du client (commande AB001) portant le n° d'appel
-    // « commande-poste » et rattachées à aucune ligne EDI (comme la grille du WinDev, limitée à l'article)
+    // « commande-poste » et rattachées à aucune ligne EDI active (les liens d'une ligne supprimée ne bloquent pas ; comme la grille du WinDev,
+    // limitée à l'article)
     public async Task<IReadOnlyList<CandidatRattachementEdi>> CandidatsAsync(int societe, LigneEdi l, CancellationToken ct)
     {
         var b = Bib;
@@ -24,14 +25,14 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
         var candidats = new List<CandidatRattachementEdi>();
         await using (var cmd = Commande(cnx, null, $"""
             SELECT N.RDOSS, N.DNDCLE, N.DNNLIG, CASE WHEN L.LELIGAD <> 0 THEN L.LELIGAD ELSE N.DNLORI END, N.DNART, N.DNIND,
-                   N.DNQTEC, N.DNQTEL, N.DNDLIV, N.DNSOLD
+                   N.DNQTEC, N.DNQTEL, N.DNDLIV, N.DNSOLD, L.LELIGAD
             FROM {b}.EDI105 L
             JOIN {b}.NEG100 N ON N.RSOC = L.RSOC AND N.RDOSS = L.LEDOSS AND N.DNDCLE = L.LEDCLE AND N.DNNLIG = L.LELIGC
             WHERE L.RSOC = ? AND L.ID = ?
             ORDER BY N.DNDLIV, N.RDOSS, N.DNNLIG
             """, societe, l.Id))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            while (await rd.ReadAsync(ct)) Ajouter(candidats, rd, true);
+            while (await rd.ReadAsync(ct)) Ajouter(candidats, rd, true, rd.Entier(10) != 0);
 
         if (l.CompteClient != 0 && l.Article != "")
             await using (var cmd = Commande(cnx, null, $"""
@@ -39,8 +40,9 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
                 FROM {b}.NEG100 N
                 JOIN {b}.AB001 K ON K.RSOC = N.RSOC AND K.RDOSS = N.RDOSS AND K.CCDCLE = N.DNDCLE
                 WHERE N.RSOC = ? AND N.DNAPPE = ? AND N.DNSTAT = '1' AND N.DNART = ? AND N.DNIND = ? AND K.RGEN = ? AND K.RCLI = ?
-                  AND NOT EXISTS (SELECT 1 FROM {b}.EDI105 L WHERE L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE
-                                    AND L.LELIGC = N.DNNLIG)
+                  AND NOT EXISTS (SELECT 1 FROM {b}.EDI105 L JOIN {b}.EDI100 E ON E.RSOC = L.RSOC AND E.ID = L.ID
+                                  WHERE L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE AND L.LELIGC = N.DNNLIG
+                                    AND E.EDSTAT <> 'SU')
                 ORDER BY N.DNDLIV, N.RDOSS, N.DNNLIG
                 FETCH FIRST 200 ROWS ONLY
                 """, societe, l.NumeroAppel, l.Article, l.Indice, l.CompteGeneral, l.CompteClient))
@@ -49,17 +51,17 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
         return candidats;
     }
 
-    private static void Ajouter(List<CandidatRattachementEdi> candidats, System.Data.Common.DbDataReader rd, bool rattachee)
+    private static void Ajouter(List<CandidatRattachementEdi> candidats, System.Data.Common.DbDataReader rd, bool rattachee, bool creeParEdi = false)
     {
         var c = new CandidatRattachementEdi(rd.Entier(0), rd.Texte(1), rd.Entier(2), rd.Entier(3), rd.Texte(4), rd.Texte(5),
-            (long)rd.Nombre(6), (long)rd.Nombre(7), BaseDb2.DateAAAAMMJJ(rd.Entier(8)), rd.Texte(9) == "O", rattachee);
+            (long)rd.Nombre(6), (long)rd.Nombre(7), BaseDb2.DateAAAAMMJJ(rd.Entier(8)), rd.Texte(9) == "O", rattachee, creeParEdi);
         if (!candidats.Any(x => x.Identifiant == c.Identifiant)) candidats.Add(c);   // un lien par ligne (B7)
     }
 
-    // Liens réécrits (retirés : les anciens non choisis ; ajoutés : les choisis pas encore rattachés, à condition qu'aucune
+    // Liens réécrits (retirés : les lignes détachées, jamais un appel créé par le tableau de bord ; ajoutés : les choisis pas encore rattachés, à condition qu'aucune
     // autre ligne EDI ne les ait pris entre-temps) et statut, réponse, quantité / date répondues, écart, à fabriquer ; false si
     // la ligne EDI a changé de statut entre-temps
-    public async Task<bool> EnregistrerAsync(int societe, LigneEdi l, IReadOnlyList<CandidatRattachementEdi> anciennes,
+    public async Task<bool> EnregistrerAsync(int societe, LigneEdi l, IReadOnlyList<CandidatRattachementEdi> detachees,
         IReadOnlyList<CandidatRattachementEdi> choisies, string statut, long quantite, DateOnly? date, string reponse, bool avecEcart,
         bool? aFabriquer, CancellationToken ct)
     {
@@ -78,7 +80,7 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
                 await tx.RollbackAsync(ct);
                 return false;
             }
-            foreach (var a in anciennes.Where(a => !choisies.Any(c => c.Identifiant == a.Identifiant)))
+            foreach (var a in detachees)
                 await Executer(cnx, tx, $"DELETE FROM {b}.EDI105 WHERE RSOC = ? AND ID = ? AND LEDOSS = ? AND LEDCLE = ? AND LELIGC = ?", ct,
                     societe, l.Id, a.Commande, a.Cle, a.Ligne);
             foreach (var c in choisies.Where(c => !c.Rattachee))
@@ -87,7 +89,8 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
                         SELECT CAST(? AS NUMERIC(4, 0)), CAST(? AS NUMERIC(9, 0)), CAST(? AS NUMERIC(5, 0)), CAST(? AS CHAR(1)),
                                CAST(? AS NUMERIC(3, 0)), 0
                         FROM SYSIBM.SYSDUMMY1
-                        WHERE NOT EXISTS (SELECT 1 FROM {b}.EDI105 L WHERE L.RSOC = ? AND L.LEDOSS = ? AND L.LEDCLE = ? AND L.LELIGC = ?)
+                        WHERE NOT EXISTS (SELECT 1 FROM {b}.EDI105 L JOIN {b}.EDI100 E ON E.RSOC = L.RSOC AND E.ID = L.ID
+                                          WHERE L.RSOC = ? AND L.LEDOSS = ? AND L.LEDCLE = ? AND L.LELIGC = ? AND E.EDSTAT <> 'SU')
                         """, ct, societe, l.Id, c.Commande, c.Cle, c.Ligne, societe, c.Commande, c.Cle, c.Ligne) == 0)
                     throw new RegleMetierException($"La ligne {c.Commande}/{c.Cle} ligne {c.Ligne} a été rattachée entre-temps à une autre ligne EDI : relisez.");
             await tx.CommitAsync(ct);
