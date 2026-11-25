@@ -707,26 +707,35 @@ Points du moteur à vérifier avant le lot 2 :
 - **Événements PREP** : 💬 sur chaque appel existant de la réponse à l'appel ouvre ses événements de ligne de commande, ceux
   du Noyau (déjà utilisés par la disponibilité articles) : liste, création, modification, suppression, rappel, agenda,
   profils prévenus, en lecture sans le droit de modifier les commandes. Types proposés : ceux « apparaît ligne cde » de
-  DOS030, dont **PREP** (TEALCC = 'O' dans toutes les sociétés de NP11F). Écarts avec FEN_ConsEvtPREP / FEN_AjoutEvtPREP :
-  événements **de la ligne d'appel** (le WinDev listait ceux de toute la commande pour l'article, B9) ; type choisi dans
-  DOS030 et réellement écrit (le WinDev écrivait « PREP » en dur) ; n° d'événement sans collision (MAX + 1 du WinDev) ;
-  comme les commentaires de ligne du navigateur, l'événement est « affiché dans le navigateur » (EVNAVI = O) et compté dans
-  la ligne (DNCCOM) ; le WinDev mettait EVNAVI = TEAAUT (N pour PREP) et tenait SPF010.ACTCOM. Les PREP d'un appel modifié
-  restent (modification en place, A3 corrigé) ; supprimés avec l'appel (moteur des lignes).
+  DOS030 (PREP, 9014, 9110 en société 8), **PREP présélectionné** (l'observation de préparation de l'OPR ne lit que lui).
+  Écarts avec FEN_ConsEvtPREP / FEN_AjoutEvtPREP : événements **de la ligne d'appel** (le WinDev listait ceux de toute la
+  commande pour l'article, B9 ; les PREP de commande sans n° de ligne, 17 en société 29, ne sont plus montrés ici) ; type
+  choisi réellement écrit (le WinDev écrivait « PREP » en dur) ; n° d'événement sans collision (MAX + 1 du WinDev) ;
+  événement « affiché dans le navigateur » (EVNAVI = O, comme le WinDev qui prenait le TEAAUT d'un autre type, 9120) et compté
+  dans la ligne (DNCCOM, comme les commentaires du navigateur) ; SPF010.ACTCOM n'est plus incrémenté. Les PREP d'un appel
+  modifié restent (modification en place, A3 corrigé) ; supprimés avec l'appel (moteur des lignes). À noter : les PREP
+  écrits par le WinDev n'étaient pas comptés dans DNCCOM ; en supprimer un ici décompte la ligne (compteur du Noyau en ±1).
+  Pas de 💬 sur les autres appels rattachés hors blocs ni pour un message de suppression.
 - **Articles AOPT8 = 'O'** (traitement à la main, jamais par l'Analyse) : les affectations LATYPE = 'S' de l'article sont
-  reprises dans les blocs comme le WinDev (:2552-2757) : une affectation sans commande destinataire, dont le lot est vide
-  (AL00F, PLQENT − PLQSOR) ou dont la commande n'a pas de bloc est ignorée ; sinon sa quantité quitte le stock du **premier**
-  bloc de l'OF source (surplus d'abord, dans la limite du surplus du lot) et entre, cumulée par commande, dans le premier bloc
-  de la commande destinataire, en ligne « Affectation » datée du jour (après les mouvements du jour) ; cumuls et contrôle de
-  stock (bloquant) en tiennent compte. Comme le WinDev, un OF qui sert plusieurs commandes ne perd le stock affecté que
-  dans son premier bloc.
+  reprises dans les blocs comme le WinDev (:2552-2757) : une affectation sans commande destinataire ou dont le lot est
+  vide (AL00F, PLQENT − PLQSOR) est ignorée ; sinon sa quantité quitte le stock du **premier** bloc de l'OF source (surplus
+  d'abord) et entre, cumulée par commande, dans le premier bloc de la commande destinataire, en ligne « Affectation » datée
+  du jour (après les mouvements du jour) ; cumuls et contrôle de stock (bloquant) en tiennent compte. Comme le WinDev, un OF
+  qui sert plusieurs commandes ne perd le stock affecté que dans son premier bloc. Écarts :
+  - commande destinataire d'un **autre client** (non affichée, les blocs sont ceux du client de la ligne EDI) : le stock
+    quitte quand même la source, si la commande a une ligne « à la demande » de l'article (le WinDev, qui montrait tous les
+    clients, la retirait aussi) ;
+  - surplus d'un lot décompté une seule fois pour plusieurs affectations ; sans dépôt surplus déclaré, les affectations
+    sont appliquées (le SQL du WinDev échouait) ;
+  - **affectations soldées (LASOLD = 'O') écartées** : le WinDev les retirait encore du stock (26 581 en société 8, dont
+    1 558 dont le lot a du stock), ce qui pouvait bloquer toute réponse. **À confirmer par David.**
 
 ### Bilan de la reprise (lots 1 à 9)
 Repris : tableau de bord et fiche, réponse aux appels, Analyse, confirmation ORDRSP, Rafraîchir / Transformer / Supprimer /
 Changer d'assistante, rattachement sans Analyse, prix, éditions, événements PREP et affectations. Non repris : les textes
 types RTF personnels du poste (FEN_TexteType) ; la grille stock / échéance dans le rattachement des commandes fermes ; le
 lien vers Historiquedossiers.exe (remplacé par le lien vers la commande) ; le menu Paramétrage (FEN_Paramétrage, non
-fourni). Question ouverte : stock négatif au rattachement (voir §7, 13).
+fourni). Questions ouvertes : stock négatif au rattachement des commandes fermes ; affectations soldées écartées (lot 9).
 - 1er événement de l'article : le premier événement d'article (la sous-requête du WinDev mélangeait les conditions et ne
   trouvait rien quand le plus petit n° d'événement n'était pas un événement d'article) ; raison sociale de livraison reçue
   par EDI quand le n° d'adresse n'est pas connu (vide dans le WinDev) ; représentant imposé limité à ses clients.

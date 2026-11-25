@@ -151,7 +151,7 @@
         <div class="fenetre fenetre-commentaires" role="dialog" aria-modal="true">
             <div class="titre-fenetre">💬 Événements · @ev.Libelle</div>
             <div class="corps-fenetre">
-                <Evenements Objet="ev" Modifiable="@(prep?.Modifiable == true)" />
+                <Evenements Objet="ev" Modifiable="@(prep?.Modifiable == true)" TypeParDefaut="PREP" />
             </div>
             <div class="pied-fenetre">
                 <button type="button" @onclick="() => evenements = null">Fermer</button>

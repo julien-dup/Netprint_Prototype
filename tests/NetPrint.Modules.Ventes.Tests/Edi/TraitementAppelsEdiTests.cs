@@ -265,28 +265,35 @@ public class TraitementAppelsEdiTests
         var (stocks, surplus, affectees) = Affecter(BlocsAffectation,
             [new(90002, "X", 40, 90012, "9", 25, 75), new(90002, "X", 5, 90012, "9", 25, 75)]);
         Assert.Equal([55L, 50L], stocks);
-        Assert.Equal([0L, 0L], surplus);        // surplus d'abord : 30 − 25 − 5
+        Assert.Equal([5L, 0L], surplus);        // surplus d'abord, une fois par lot : 30 − 25 (le lot n'a que 25 de surplus)
         Assert.Equal([0L, 45L], affectees);
-        // Ignorées : commande destinataire sans bloc (la source garde son stock), lot vide, sans destinataire
+        // Ignorées : commande destinataire sans ligne « à la demande », lot vide, sans destinataire (même avec un bloc destinataire)
         var (s2, _, a2) = Affecter(BlocsAffectation,
-            [new(90002, "X", 40, 90099, "9", 25, 75), new(90002, "X", 40, 90012, "9", 0, 0), new(90002, "X", 40, 0, "", 25, 75)]);
+            [new(90002, "X", 40, 90012, "9", 25, 75, DestinationValide: false), new(90002, "X", 40, 90012, "9", 0, 0),
+             new(90002, "X", 40, 0, "", 25, 75)]);
         Assert.Equal([100L, 50L], s2);
         Assert.Equal([0L, 0L], a2);
+        // Commande destinataire d'un autre client (pas de bloc ici) : le stock quitte quand même la source ; source sans bloc :
+        // seule la destination reçoit
+        var (s3, _, a3) = Affecter(BlocsAffectation, [new(90002, "X", 40, 90099, "9", 25, 75), new(90077, "X", 7, 90012, "9", 0, 7)]);
+        Assert.Equal([60L, 50L], s3);
+        Assert.Equal([0L, 7L], a3);
     }
 
     [Fact]
     public void Ligne_Affectation_du_jour_dans_le_cumul_et_le_controle_de_stock()
     {
         var jour = new DateOnly(2026, 12, 1);
-        MouvementEdiBrut[] mouvements = [new(90012, "X", 90012, "9", 2, 1, 80, jour.AddDays(3), "APP")];
+        MouvementEdiBrut[] mouvements = [new(90012, "X", 90012, "9", 3, 1, 5, jour, "DU JOUR"), new(90012, "X", 90012, "9", 2, 1, 75, jour.AddDays(3), "APP")];
         var t = Composer(TableauBordEdiTests.Ligne(), ModeTraitementEdi.Reponse, BlocsAffectation, mouvements, [], 0,
             [new(90002, "X", 40, 90012, "9", 25, 75)], jour);
 
         var source = t.Blocs[0];
         Assert.Equal((60L, 5L), (source.Stock, source.Surplus));
         var destination = t.Blocs[1];
-        Assert.Equal([("Affectation", 40L, 90L), ("APP", -80L, 10L)], destination.Mouvements.Select(m => (m.Libelle, m.Quantite, m.Cumul)));
-        Assert.Equal(jour, destination.Mouvements[0].Date);
+        // Affectation après les mouvements du jour
+        Assert.Equal([("DU JOUR", -5L, 45L), ("Affectation", 40L, 85L), ("APP", -75L, 10L)], destination.Mouvements.Select(m => (m.Libelle, m.Quantite, m.Cumul)));
+        Assert.True(destination.Mouvements[1].Affectation && destination.Mouvements[1].Date == jour);
         // Sans l'affectation, 50 − 80 serait négatif ; avec elle, 20 de plus restent appelables, pas 21
         Assert.Null(ControleStock(destination, [R(0, 10, jour.AddDays(5))]));
         Assert.Equal(jour.AddDays(5), ControleStock(destination, [R(0, 11, jour.AddDays(5))]));
@@ -349,6 +356,9 @@ public class TraitementAppelsEdiDb2Tests(ITestOutputHelper sortie)
         var a = Assert.Single(affectations, x => (x.Of, x.CleOf, x.Commande, x.CleCommande) == (90002, "X", 90012, "9"));
         Assert.Equal(10, a.Quantite);
         Assert.Equal(10, a.LotSurplus + a.LotNormal);
+        // Lot 90003X : 3 sur le dépôt surplus, 7 sur les autres
+        var a3 = Assert.Single(await Donnees.AffectationsAsync(BaseDeTest.Societe, "TSTAOT3", "", surplus, default));
+        Assert.Equal((3L, 7L), (a3.LotSurplus, a3.LotNormal));
         // Autre client : aucun bloc
         Assert.Empty((await Donnees.LireBlocsAsync(BaseDeTest.Societe, 411100, 376, "TSTAOT1", "", depots, surplus, default)).Blocs);
     }

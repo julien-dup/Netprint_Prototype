@@ -351,8 +351,11 @@ public sealed class EcransEdiTests : ContexteEcran
         Assert.Empty(reponses[2].QuerySelectorAll("button[title^='Événements']"));   // pas d'événements avant l'appel
 
         // 💬 d'un appel : ses événements (PREP…) de ligne de commande, en lecture sans le droit de modifier
+        evenements.ListerAsync(Arg.Any<NetPrint.Noyau.Evenements.ObjetEvenements>(), Arg.Any<CancellationToken>())
+            .Returns(new NetPrint.Socle.ResultatRecherche<NetPrint.Noyau.Evenements.Evenement>([], false));
         Clic(reponses[0].QuerySelector("button[title^='Événements']")!);
         ecran.WaitForAssertion(() => Assert.Contains("Ligne 3 de la commande 90002/9", ecran.Find(".fenetre-commentaires .titre-fenetre").TextContent));
+        Assert.DoesNotContain(ecran.FindAll(".fenetre-commentaires button"), x => x.TextContent.Contains("Nouvel"));
         evenements.Received().ListerAsync(Arg.Is<NetPrint.Noyau.Evenements.ObjetEvenements>(o => o.LigneCommande == 3 && o.Commande == 90002), Arg.Any<CancellationToken>());
     }
 
