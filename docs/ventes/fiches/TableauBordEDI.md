@@ -584,6 +584,24 @@ Points du moteur à vérifier avant le lot 2 :
 - Erreur technique sur une ligne : signalée dans le rapport, l'analyse continue.
 - « Prix incorrect » (EDERRPX) : non calculé ici (changement de prix, lot 7).
 
+### Écarts retenus au lot 4 (Confirmation / réémission ORDRSP, FEN_Confirmation)
+- Message ORDRSP **identique** à celui du WinDev, segment pour segment (test sur le fichier Dior
+  `ordrsp-DIOR-20251118-13481676.edi` de l'AS400 de test), y compris l'indicateur d'essai « 1 » de l'UNB, le n° de message
+  reçu (EDIDMSG) repris dans UNH, l'adresse découpée en éléments de 35 caractères et la réponse en éléments de 70.
+- Caractères réservés (`? ' + :`) **échappés partout** ; le WinDev ne le faisait pas dans RFF+ON, NAD et pour « : » dans la
+  réponse, et remplaçait l'apostrophe des adresses par « ? » (qui mange la lettre suivante chez le client).
+- Fichier en ISO 8859-1 (UNOC), fins de segment CR LF, dans `<PECHEM400>/ordrsp` par le partage de l'AS400
+  (`\\<hôte>\home\EDI-PPG\ordrsp`, hôte = `Edi:HoteIfs`, sinon celui de la chaîne Db2 ; `Edi:DossierOrdrsp` le remplace
+  pour les essais). Écrit sous un nom provisoire `.part` puis renommé : le script PHP (`EDIFTP_connect.php`, qui prend les
+  `.edi` / `.txt` du dossier et les range dans `envoyes`) ne voit jamais un fichier partiel.
+- Nom `ordrsp-<client>-<AAAAMMJJ>-<HHMMSScc>-<n° d'échange>.edi` : le n° d'échange rend le nom unique (le WinDev supprimait
+  puis réécrivait le fichier quand deux lignes tombaient dans la même centième de seconde).
+- Compteur AA00082 « ED », statut CO/CM + EDDATC/EDDATCS et fichier provisoire dans **une transaction** (B8 corrigé) : un
+  échec du dépôt annule le statut et le n° ; une ligne déjà confirmée par un autre poste est refusée sans consommer de n°.
+- Ligne sans ligne NetPrint rattachée : refusée (le WinDev envoyait un ORDRSP sans LIN).
+- Lignes proposées comme le WinDev : confirmation des VA/VM, réémission des CO/CM hors type 3 et hors livrées ; aucune
+  cochée au départ (« Tout cocher ») ; rapport ligne par ligne. Droit : modification des commandes (DOS500C), comme le lot 2.
+
 ## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |

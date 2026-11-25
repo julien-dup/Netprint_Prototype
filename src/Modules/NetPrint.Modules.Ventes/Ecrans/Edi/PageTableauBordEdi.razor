@@ -5,6 +5,7 @@
    avancement des lignes NetPrint rattachées (EDI105) ; une ligne entièrement livrée est retirée sauf demande (« Livrées »).
    Couleurs du WinDev : supprimée en rouge clair, livrée en orange, partiellement livrée en bleu clair.
    Analyse automatique (lot 3) : appels des lignes affichées de l'assistante, rapport ligne par ligne.
+   Confirmer / Réémettre (lot 4) : fichier ORDRSP des lignes cochées, déposé pour le script d'envoi au client.
    Double-clic : fiche de la ligne EDI (autres messages de la même commande / poste, lignes rattachées, BL).
    Critères par défaut mémorisés par utilisateur (ex-TableauBordEDI.ini du poste).
    Fiche de reprise : docs/ventes/fiches/TableauBordEDI.md.
@@ -13,6 +14,7 @@
 @using NetPrint.Modules.Ventes.Services
 @inject ITableauBordEdi TableauBord
 @inject ITraitementAppelsEdi Traitement
+@inject IConfirmationEdi Confirmation
 @inject EtatTableauBordEdi Etat
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
@@ -83,7 +85,17 @@
                 title="@(C.Assistante.Trim() == "" ? "Saisissez le code assistante" : "Créer automatiquement les appels des lignes affichées en attente ou non couvertes de l'assistante")"
                 @onclick="AnalyserAsync">⚙ Analyse automatique@(Analysables.Count > 0 ? $" ({Analysables.Count})" : "")</button>
         @if (analyseEnCours) { <span class="chargement"> Analyse en cours…</span> }
+        <button type="button" disabled="@(AConfirmer(false).Count == 0)" title="Envoyer au client la confirmation (ORDRSP) des lignes validées affichées"
+                @onclick="() => fenetreConfirmation = false">✉ Confirmer…@(AConfirmer(false).Count > 0 ? $" ({AConfirmer(false).Count})" : "")</button>
+        <button type="button" disabled="@(AConfirmer(true).Count == 0)" title="Renvoyer la confirmation (ORDRSP) des lignes déjà confirmées affichées"
+                @onclick="() => fenetreConfirmation = true">↻ Réémettre…</button>
     </fieldset>
+}
+
+@if (fenetreConfirmation is { } reemission)
+{
+    <FenetreConfirmationEdi Lignes="AConfirmer(reemission)" Reemission="reemission" OnEnvoyer="lignes => ConfirmerAsync(lignes, reemission)"
+                            OnFermer="() => fenetreConfirmation = null" />
 }
 
 <div class="contenu">
@@ -296,6 +308,36 @@
         }
         await RechercherAsync();
     }
+
+    // Confirmation / réémission (lot 4) : null = fenêtre fermée, sinon true pour la réémission
+    private bool? fenetreConfirmation;
+
+    private List<LigneEdi> AConfirmer(bool reemission) => [.. affichees.Where(l => RegleConfirmationEdi.Eligible(l, reemission))];
+
+    private async Task ConfirmerAsync(IReadOnlyList<long> ids, bool reemission)
+    {
+        try
+        {
+            var rapport = await Confirmation.ConfirmerAsync(ids, reemission);
+            var envoyees = rapport.Count(r => r.Envoyee);
+            fenetreConfirmation = null;   // fermée avant le rapport
+            StateHasChanged();
+            var texte = string.Join("\n", rapport.Select(r => $"{(r.Envoyee ? "✓" : "•")} {r.Commande}-{r.Poste} : {r.Message}"));
+            await Dialogues.AlerterAsync(texte, $"{(reemission ? "Réémission" : "Confirmation")} : {envoyees} ligne{(envoyees > 1 ? "s" : "")} envoyée{(envoyees > 1 ? "s" : "")} sur {rapport.Count}");
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message);
+            return;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"Confirmation impossible : {ex.Message}");
+            return;
+        }
+        await RechercherAsync();
+    }
+
     private EtatGrille G => Etat.Grille;
     private bool chargement;
     private bool menuColonnes;
