@@ -61,10 +61,12 @@ public sealed record BlocAppelEdi(string Cle, int Of, string CleOf, CleCommande 
 // Ligne de commande ouverte (quantité négative : reste à livrer) ou reste à fabriquer de l'OF (positive) ; Cumul : stock après
 public sealed record MouvementBlocEdi(DateOnly? Date, string Libelle, int Ligne, long Quantite, long Cumul, bool AppelDeLaLigneEdi);
 
-// Appel rattaché : modifiable s'il n'est ni soldé, ni livré, ni dans un OPR non livré
-public sealed record ReponseEdi(CleCommande Commande, int NumeroLigne, long Quantite, DateOnly? Date, long Livree, bool Soldee, int Opr)
+// Appel rattaché : modifiable s'il n'est ni soldé, ni livré, ni dans un OPR non livré, et s'il a été créé par le tableau de
+// bord (une ligne saisie ailleurs puis seulement rattachée, lot 6, se modifie là où elle a été saisie)
+public sealed record ReponseEdi(CleCommande Commande, int NumeroLigne, long Quantite, DateOnly? Date, long Livree, bool Soldee, int Opr,
+    bool CreeParEdi = true)
 {
-    public bool Modifiable => !Soldee && Livree == 0 && Opr == 0;
+    public bool Modifiable => CreeParEdi && !Soldee && Livree == 0 && Opr == 0;
 }
 
 public sealed class SaisieTraitementEdi
@@ -170,7 +172,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         return new(l, mode, null, resultat, [.. restants.Select(Reponse)]);
     }
 
-    private static ReponseEdi Reponse(LienEdiBrut x) => new(new CleCommande(x.Commande, x.Cle), x.Ligne, x.Quantite, x.Date, x.Livree, x.Soldee, x.Opr);
+    private static ReponseEdi Reponse(LienEdiBrut x) => new(new CleCommande(x.Commande, x.Cle), x.Ligne, x.Quantite, x.Date, x.Livree, x.Soldee, x.Opr, x.CreeParEdi);
 
     // ------------------------------------------------------------------
     internal enum TypeOperation { Creer, Modifier, Supprimer }

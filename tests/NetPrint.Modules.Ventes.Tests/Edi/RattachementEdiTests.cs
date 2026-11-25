@@ -1,3 +1,4 @@
+using NetPrint.Modules.Ventes.Contrats;
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Donnees;
@@ -18,6 +19,10 @@ public class RattachementEdiTests
     {
         Assert.Equal("4302458036-10", CodesEdi.NumeroAppel("4302458036", "00010"));
         Assert.Equal("1234567890123-4", CodesEdi.NumeroAppel("1234567890123", "00456"));
+        // Coupé, il ne distingue plus les postes : signalé comme ambigu (le rattachement est alors refusé)
+        Assert.True(CodesEdi.NumeroAppelAmbigu("1234567890123", "00456"));
+        Assert.False(CodesEdi.NumeroAppelAmbigu("4302458036", "00010"));
+        Assert.NotNull(RegleRattachementEdi.Refus(TableauBordEdiTests.Ligne(contrat: "") with { Commande = "1234567890123", Poste = "00456" }));
     }
 
     [Fact]
@@ -29,6 +34,7 @@ public class RattachementEdiTests
         Assert.NotNull(RegleRattachementEdi.Refus(l with { Statut = "AN" }));
         Assert.NotNull(RegleRattachementEdi.Refus(l with { Statut = "SU" }));
         Assert.NotNull(RegleRattachementEdi.Refus(l with { TypeMessage = "3" }));
+        Assert.Contains("livrée", RegleRattachementEdi.Refus(TableauBordEdiTests.Ligne(statut: "CO", contrat: "", liees: 1, qteLiee: 500, qteLivree: 500)));
     }
 
     [Fact]
@@ -49,6 +55,8 @@ public class RattachementEdiTests
         var l = TableauBordEdiTests.Ligne();
         Assert.Contains(RegleRattachementEdi.Controler(l, [], new()), e => e.Zone == "lignes");
         Assert.Contains(RegleRattachementEdi.Controler(l, [C(1, 500, J)], new() { AvecEcart = true }), e => e.Zone == "reponse");
+        // Écart réel (300 au lieu de 500) : la réponse est exigée même si « Avec écart » n'est pas coché
+        Assert.Contains(RegleRattachementEdi.Controler(l, [C(1, 300, J)], new()), e => e.Zone == "reponse");
         Assert.Empty(RegleRattachementEdi.Controler(l, [C(1, 500, J)], new() { AvecEcart = true, Reponse = "Livré en une fois" }));
     }
 
@@ -84,6 +92,8 @@ public class RattachementEdiTests
             Assert.Equal("VA", await Texte(cnx, $"SELECT EDSTAT FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
             Assert.Equal("8000", await Texte(cnx, $"SELECT EDQTER FROM NP11F.EDI100 WHERE RSOC = {s} AND ID = {IdEssai}"));
             Assert.Equal("1", await Texte(cnx, $"SELECT COUNT(*) FROM NP11F.EDI105 WHERE RSOC = {s} AND ID = {IdEssai}"));
+            // Simple rattachement (sans ligne « à la demande ») : pas un appel créé par l'EDI, il reste modifiable hors EDI
+            Assert.False(await new LignesCommandeDb2(BaseDeTest.Configuration).AppelEdiAsync(s, new(2, "Z"), 1, default));
             // Statut changé entre-temps : refusé
             Assert.False(await donnees.EnregistrerAsync(s, l, [], [c], "VA", 1, null, "", false, null, default));
 

@@ -17,9 +17,10 @@ internal sealed record BlocEdiBrut(int Of, string CleOf, int Commande, string Cl
 internal sealed record MouvementEdiBrut(int Of, string CleOf, int Commande, string CleCommande, int Ligne, int LigneOrigine,
     long Quantite, DateOnly? Date, string NumeroAppel);
 
-// Ligne NEG100 rattachée à la ligne EDI (EDI105) : appel et ligne « à la demande » d'origine
+// Ligne NEG100 rattachée à la ligne EDI (EDI105) : appel et ligne « à la demande » d'origine ; CreeParEdi : appel créé par le
+// tableau de bord (EDI105.LELIGAD <> 0), et non simple rattachement d'une ligne saisie ailleurs (lot 6, LELIGAD = 0)
 internal sealed record LienEdiBrut(int Commande, string Cle, int Ligne, int LigneDemande, long Quantite, long Livree, DateOnly? Date,
-    bool Soldee, int Opr);
+    bool Soldee, int Opr, bool CreeParEdi = true);
 
 // =====================================================================
 // Traitement manuel d'un appel EDI (FEN_TraitementNonCouvert, fiche §2.2 et §3.2 à §3.4) : lecture des blocs et écriture
@@ -116,7 +117,7 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         await using var cmd = Commande(cnx, $"""
             SELECT N.RDOSS, N.DNDCLE, N.DNNLIG, CASE WHEN L.LELIGAD <> 0 THEN L.LELIGAD ELSE N.DNLORI END, N.DNQTEC, N.DNQTEL, N.DNDLIV, N.DNSOLD,
                    COALESCE((SELECT MIN(O.ODNUM) FROM {b}.OPR015 O WHERE O.RSOC = N.RSOC AND O.ODNCDE = N.RDOSS AND O.ODNCLE = N.DNDCLE
-                             AND O.ODDLIG = N.DNNLIG AND O.ODLIVR <> 'O'), 0)
+                             AND O.ODDLIG = N.DNNLIG AND O.ODLIVR <> 'O'), 0), L.LELIGAD
             FROM {b}.EDI105 L
             JOIN {b}.NEG100 N ON N.RSOC = L.RSOC AND N.RDOSS = L.LEDOSS AND N.DNDCLE = L.LEDCLE AND N.DNNLIG = L.LELIGC
             WHERE L.RSOC = ? AND L.ID = ?
@@ -127,7 +128,7 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         while (await rd.ReadAsync(ct))
             if (!liens.Any(x => (x.Commande, x.Cle, x.Ligne) == (rd.Entier(0), rd.Texte(1), rd.Entier(2))))
                 liens.Add(new(rd.Entier(0), rd.Texte(1), rd.Entier(2), rd.Entier(3), (long)rd.Nombre(4), (long)rd.Nombre(5),
-                    BaseDb2.DateAAAAMMJJ(rd.Entier(6)), rd.Texte(7) == "O", rd.Entier(8)));
+                    BaseDb2.DateAAAAMMJJ(rd.Entier(6)), rd.Texte(7) == "O", rd.Entier(8), rd.Entier(9) != 0));
         return liens;
     }
 

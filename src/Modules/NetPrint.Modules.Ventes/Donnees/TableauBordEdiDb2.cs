@@ -197,8 +197,9 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
                 FROM {b}.NEG100 N
                 JOIN {b}.AB001 K ON K.RSOC = N.RSOC AND K.RDOSS = N.RDOSS AND K.CCDCLE = N.DNDCLE
                 WHERE N.RSOC = ? AND N.DNAPPE = ? AND N.DNSTAT = '1' AND K.RGEN = ? AND K.RCLI = ?
-                  AND NOT EXISTS (SELECT 1 FROM {b}.EDI105 L WHERE L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE
-                                    AND L.LELIGC = N.DNNLIG)
+                  AND NOT EXISTS (SELECT 1 FROM {b}.EDI105 L JOIN {b}.EDI100 E ON E.RSOC = L.RSOC AND E.ID = L.ID
+                                  WHERE L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE AND L.LELIGC = N.DNNLIG
+                                    AND E.EDSTAT <> 'SU')
                 ORDER BY N.DNDLIV, N.RDOSS, N.DNNLIG
                 FETCH FIRST 200 ROWS ONLY
                 """, societe, ligne.NumeroAppel, ligne.CompteGeneral, ligne.CompteClient))

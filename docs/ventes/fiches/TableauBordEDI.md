@@ -644,7 +644,20 @@ Points du moteur à vérifier avant le lot 2 :
   écart » proposé, modifiable, et alors la réponse est exigée ; statut VM avec écart, sinon VA (comme lots 2 et 4).
 - Non repris : la grille stock / échéance de l'article (la fiche montre les lignes et leurs BL), les textes types RTF du
   poste (FEN_TexteType), « Prix incorrect » (lot 7).
-## 7. Réponses de David (24/11/2026)
+- Revue du lot 6 (corrigé après fusion) :
+  - « appel créé par l'EDI » = lien EDI105 **avec** ligne « à la demande » (LELIGAD <> 0) : une ligne saisie dans le
+    navigateur puis seulement rattachée reste modifiable hors EDI (moteur des appels), n'est jamais supprimée par
+    « Supprimer » (lot 5) ni modifiée par la réponse aux appels (lot 2) ;
+  - les appels créés par l'EDI sont affichés mais jamais détachés d'ici ; seules les lignes affichées peuvent être
+    détachées, et une ligne cochée qui a disparu entre-temps fait relire ;
+  - **écart imposé** : si le total ou la première date diffèrent de la demande, la ligne part en VM avec écart et la
+    réponse est exigée (le WinDev passait en VM dès que FEN_Reponse voyait l'écart) ;
+  - les liens d'une ligne EDI supprimée (SU) ne bloquent plus les lignes (rattachement, lignes « non rattachées » de la
+    fiche) ; l'ORDRSP compte une seule fois une ligne liée deux fois ;
+  - refusé : ligne livrée (le double-clic du WinDev l'ignorait), n° d'appel de plus de 15 caractères (il ne distingue plus
+    les postes) ; sur une ligne confirmée, « Rattacher et valider » attend une modification (elle repasse en VA/VM) ;
+  - **stock négatif** (`CumulNeg` grisait Valider) : non repris ici, rattacher ne crée ni ne déplace de quantité ; à
+    confirmer par David (sa décision du 25/11 vise les réponses qui créent des appels).## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |
 |---|---|---|

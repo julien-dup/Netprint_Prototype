@@ -177,7 +177,8 @@ internal sealed partial class LignesCommandeDb2
         return await rd.ReadAsync(ct) ? (rd.Entier(0), rd.Entier(1), rd.Entier(2)) : (0, 0, 0);
     }
 
-    // Appel créé par le tableau de bord EDI (lien EDI105 commande → appel)
+    // Appel créé par le tableau de bord EDI (lien EDI105 avec ligne « à la demande ») ; une ligne saisie ailleurs puis seulement
+    // rattachée (LELIGAD = 0, rattachement sans Analyse) reste modifiable hors EDI
     public async Task<bool> AppelEdiAsync(int societe, CleCommande cle, int ligne, CancellationToken ct)
     {
         var b = Bib;
@@ -185,7 +186,7 @@ internal sealed partial class LignesCommandeDb2
         try
         {
             await using var rd = await Lire(cnx, $"""
-                SELECT 1 FROM {b}.EDI105 WHERE RSOC = ? AND LEDOSS = ? AND LEDCLE = ? AND LELIGC = ? FETCH FIRST 1 ROW ONLY
+                SELECT 1 FROM {b}.EDI105 WHERE RSOC = ? AND LEDOSS = ? AND LEDCLE = ? AND LELIGC = ? AND LELIGAD <> 0 FETCH FIRST 1 ROW ONLY
                 """, ct, societe, cle.Numero, cle.Cle, ligne);
             return await rd.ReadAsync(ct);
         }

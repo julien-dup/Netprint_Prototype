@@ -167,9 +167,9 @@ internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2
         return (propres, appels.Count - propres.Count);
     }
 
-    // Lien vers un appel : ligne rattachée qui a une ligne « à la demande » d'origine (un simple rattachement de commande
-    // ferme n'en a pas et n'est jamais supprimé)
-    private static bool EstAppel(LienEdiBrut l) => l.LigneDemande != 0;
+    // Appel créé par le tableau de bord (lien avec ligne « à la demande ») : un simple rattachement d'une ligne saisie ailleurs
+    // (commande ferme, appel saisi dans le navigateur) n'est jamais supprimé
+    private static bool EstAppel(LienEdiBrut l) => l.CreeParEdi;
     private static bool Supprimable(LienEdiBrut l) => !l.Soldee && l.Livree == 0 && l.Opr == 0;
 
     // La ligne passe d'abord SU (à condition d'être encore AN/AT/NC/NR : un autre poste qui vient de la traiter n'est pas

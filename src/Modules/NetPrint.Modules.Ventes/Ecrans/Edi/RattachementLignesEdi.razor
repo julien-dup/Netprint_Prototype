@@ -35,7 +35,7 @@
                             {
                                 var cle = c.Identifiant;
                                 <tr title="@cle">
-                                    <td><input type="checkbox" checked="@choisies.Contains(cle)" aria-label="@($"Rattacher {c.Commande}/{c.Cle} ligne {c.Ligne}")"
+                                    <td><input type="checkbox" checked="@(c.CreeParEdi || choisies.Contains(cle))" disabled="@c.CreeParEdi" aria-label="@($"Rattacher {c.Commande}/{c.Cle} ligne {c.Ligne}")"
                                                @onchange="ev => Cocher(cle, ev.Value is true)" /></td>
                                     <td class="code">@c.Commande/@c.Cle</td>
                                     <td class="nombre">@c.Ligne</td>
@@ -44,13 +44,13 @@
                                     <td class="nombre">@(c.Livree == 0 ? "" : c.Livree.ToString("N0"))</td>
                                     <td>@c.Date?.ToString("dd/MM/yyyy")</td>
                                     <td>@(c.Soldee ? "✓" : "")</td>
-                                    <td>@(c.Rattachee ? "rattachée" : "à rattacher")</td>
+                                    <td>@(c.CreeParEdi ? "appel créé par l'EDI" : c.Rattachee ? "rattachée" : "à rattacher")</td>
                                 </tr>
                             }
                         </tbody>
                     </table>
                 </DefilementHorizontal>
-                @{ var sel = Choisies(p); var ecart = RegleRattachementEdi.Ecart(p.Ligne, sel); }
+                @{ var sel = Choisies(p); var ecart = RegleRattachementEdi.Ecart(p.Ligne, sel); }   @* écart : « Avec écart » imposé *@
                 <p class="@(ecart ? "texte-anomalie" : "")">
                     Demandé : @p.Ligne.Quantite.ToString("N0") pour le @p.Ligne.DateLivraison?.ToString("dd/MM/yyyy") —
                     rattaché : @sel.Sum(c => c.QuantiteReponse).ToString("N0")@(sel.Count > 0 ? $" à partir du {sel.Min(c => c.Date):dd/MM/yyyy}" : "")
@@ -58,19 +58,20 @@
                 </p>
                 <label class="champ-saisie">
                     <span>Réponse au client</span>
-                    <textarea rows="2" maxlength="200" value="@reponse" @oninput="ev => reponse = ev.Value as string ?? string.Empty"></textarea>
+                    <textarea rows="2" maxlength="200" value="@reponse" @oninput="SaisirReponse"></textarea>
                 </label>
-                <label><input type="checkbox" checked="@avecEcart" @onchange="ev => avecEcart = ev.Value is true" /> Avec écart (Validée avec modification)</label>
+                <label><input type="checkbox" checked="@(avecEcart || ecart)" disabled="@ecart" @onchange="ev => { avecEcart = ev.Value is true; modifie = true; }" /> Avec écart (Validée avec modification)</label>
                 @if (p.Ligne.EstAppel)
                 {
-                    <label><input type="checkbox" checked="@aFabriquer" @onchange="ev => aFabriquer = ev.Value is true" /> À fabriquer</label>
+                    <label><input type="checkbox" checked="@aFabriquer" @onchange="ev => { aFabriquer = ev.Value is true; modifie = true; }" /> À fabriquer</label>
                 }
                 @foreach (var e in erreurs)
                 {
                     <p class="erreur" role="alert">⚠ @e</p>
                 }
                 <div class="pied-traitement-edi">
-                    <button type="button" class="bouton-principal" disabled="@(sel.Count == 0)" @onclick="ValiderAsync">Rattacher et valider</button>
+                    <button type="button" class="bouton-principal" disabled="@(sel.Count == 0 || (Confirmee(p) && !modifie))" @onclick="ValiderAsync"
+                            title="@(Confirmee(p) && !modifie ? "Ligne déjà confirmée : modifiez les lignes ou la réponse (il faudra renvoyer la confirmation)" : null)">Rattacher et valider</button>
                     @if (enCours) { <span class="chargement"> Enregistrement…</span> }
                 </div>
             </fieldset>
@@ -83,6 +84,8 @@
     [Parameter] public EventCallback OnEnregistre { get; set; }
 
     private PreparationRattachementEdi? prep;
+    private long lu;            // ligne EDI lue : un nouveau rendu de la fiche ne relit pas (la saisie en cours est gardée)
+    private bool modifie;
     private readonly HashSet<string> choisies = [];
     private string reponse = "";
     private bool avecEcart, aFabriquer, enCours;
@@ -91,10 +94,25 @@
     // Commande ferme : toujours ; appel : seulement s'il reste des lignes au n° d'appel à rattacher
     private static bool Visible(PreparationRattachementEdi p) => !p.Ligne.EstAppel || p.Candidats.Any(c => !c.Rattachee);
 
-    private List<CandidatRattachementEdi> Choisies(PreparationRattachementEdi p) => [.. p.Candidats.Where(c => choisies.Contains(c.Identifiant))];
+    private List<CandidatRattachementEdi> Choisies(PreparationRattachementEdi p) => [.. p.Candidats.Where(c => c.CreeParEdi || choisies.Contains(c.Identifiant))];
+
+    private static bool Confirmee(PreparationRattachementEdi p) => p.Ligne.Statut is "CO" or "CM";
+
+    private void SaisirReponse(ChangeEventArgs ev)
+    {
+        reponse = ev.Value as string ?? string.Empty;
+        modifie = true;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
+        if (lu != Id) await LireAsync();
+    }
+
+    private async Task LireAsync()
+    {
+        lu = Id;
+        modifie = false;
         try
         {
             prep = await Rattachement.PreparerAsync(Id);
@@ -106,19 +124,19 @@
             return;
         }
         if (prep is not { } p) return;
-        // Comme le WinDev : toutes les lignes au n° d'appel sont prises ; déjà rattachées seulement s'il y en a
+        // Comme le WinDev : toutes les lignes au n° d'appel sont prises (rattachées et à rattacher)
         choisies.Clear();
-        choisies.UnionWith(p.Candidats.Where(c => c.Rattachee || !p.Candidats.Any(x => x.Rattachee)).Select(c => c.Identifiant));
+        choisies.UnionWith(p.Candidats.Select(c => c.Identifiant));
         reponse = p.Ligne.Reponse;
         aFabriquer = p.Ligne.AFabriquer;
-        avecEcart = p.Ligne.AvecEcart || RegleRattachementEdi.Ecart(p.Ligne, Choisies(p));
+        avecEcart = p.Ligne.AvecEcart;
         erreurs = [];
     }
 
     private void Cocher(string cle, bool coche)
     {
         if (coche) choisies.Add(cle); else choisies.Remove(cle);
-        if (prep is { } p) avecEcart = RegleRattachementEdi.Ecart(p.Ligne, Choisies(p));   // proposé, modifiable
+        modifie = true;
     }
 
     private async Task ValiderAsync()
@@ -130,9 +148,11 @@
         {
             var r = await Rattachement.EnregistrerAsync(Id, new SaisieRattachementEdi
             {
-                Lignes = [.. choisies], Reponse = reponse, AvecEcart = avecEcart, AFabriquer = aFabriquer,
+                Lignes = [.. choisies], Affichees = [.. prep.Candidats.Select(c => c.Identifiant)], Reponse = reponse,
+                AvecEcart = avecEcart || RegleRattachementEdi.Ecart(prep.Ligne, Choisies(prep)), AFabriquer = aFabriquer,
             });
             Notifications.Succes($"{r.Rattachees} ligne{(r.Rattachees > 1 ? "s" : "")} rattachée{(r.Rattachees > 1 ? "s" : "")} : {CodesEdi.LibelleStatut(r.Statut).ToLowerInvariant()}, {r.Quantite:N0}{(r.Date is { } d ? $" à partir du {d:dd/MM/yyyy}" : "")}.");
+            await LireAsync();
             await OnEnregistre.InvokeAsync();
         }
         catch (SaisieInvalideException ex)
