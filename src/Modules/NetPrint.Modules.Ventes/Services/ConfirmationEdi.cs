@@ -124,8 +124,8 @@ public static class Ordrsp
     // pris (fichier en attente, provisoire ou déjà envoyé), la centième de seconde suivante (le WinDev écrasait le fichier)
     public static string NomFichier(string client, DateTime maintenant, Func<string, bool> pris)
     {
-        var invalides = Path.GetInvalidFileNameChars();
-        var propre = new string([.. client.Trim().Select(c => invalides.Contains(c) ? '_' : c)]);
+        // Caractères interdits par le partage Windows / l'IFS, quel que soit le système où tourne l'application
+        var propre = new string([.. client.Trim().Select(c => c < ' ' || c is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|' ? '_' : c)]);
         for (var essai = 0; ; essai++)
         {
             var t = maintenant.AddMilliseconds(10 * essai);
