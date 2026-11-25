@@ -19,6 +19,7 @@ public sealed class EcransEdiTests : ContexteEcran
     private readonly IPreferencesGrilles preferences = Substitute.For<IPreferencesGrilles>();
     private readonly ITraitementAppelsEdi traitement = Substitute.For<ITraitementAppelsEdi>();
     private readonly IConfirmationEdi confirmation = Substitute.For<IConfirmationEdi>();
+    private readonly IActionsEdi actions = Substitute.For<IActionsEdi>();
 
     public EcransEdiTests()
     {
@@ -26,6 +27,7 @@ public sealed class EcransEdiTests : ContexteEcran
         Services.AddSingleton(preferences);
         Services.AddSingleton(traitement);
         Services.AddSingleton(confirmation);
+        Services.AddSingleton(actions);
         Services.AddScoped<EtatTableauBordEdi>();
         preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
     }
@@ -177,16 +179,16 @@ public sealed class EcransEdiTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Contains("(2)", ecran.FindAll("button").Single(b => b.TextContent.Contains("Confirmer")).TextContent));
 
         Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Confirmer")));
-        var fenetre = ecran.Find(".fenetre-confirmation-edi");
+        var fenetre = ecran.Find(".fenetre-selection-edi");
         Assert.Equal(2, fenetre.QuerySelectorAll("tbody tr").Length);   // seulement les lignes validées
         Assert.True(fenetre.QuerySelectorAll("button").Single(b => b.TextContent.Trim().StartsWith("Confirmer")).HasAttribute("disabled"));   // rien de coché au départ
 
         ecran.Find("input[aria-label='Choisir 4302458099-00010']").Change(true);
-        Clic(ecran.Find(".fenetre-confirmation-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Confirmer (1)")));
+        Clic(ecran.Find(".fenetre-selection-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Confirmer (1)")));
 
         ecran.WaitForAssertion(() => Assert.Contains("confirmée avec modification", Dialogues.Courante?.Message));
         Assert.Equal([3L], ids);
-        Assert.Empty(ecran.FindAll(".fenetre-confirmation-edi"));
+        Assert.Empty(ecran.FindAll(".fenetre-selection-edi"));
     }
 
     [Fact]
@@ -203,7 +205,76 @@ public sealed class EcransEdiTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll("button").Where(b => b.TextContent.Contains("Réémettre"))));
 
         Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Réémettre")));
-        Assert.Single(ecran.Find(".fenetre-confirmation-edi").QuerySelectorAll("tbody tr"));
+        Assert.Single(ecran.Find(".fenetre-selection-edi").QuerySelectorAll("tbody tr"));
+    }
+
+    [Fact]
+    public void Suppression_demande_s_il_faut_aussi_supprimer_les_appels()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+        [
+            TableauBordEdiTests.Ligne(1, "NC"),
+            TableauBordEdiTests.Ligne(2, "VA"),
+        ], false));
+        actions.AppelsAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<AppelsLigneEdi>)[new(1, 2, 1)]);
+        actions.SupprimerAsync(Arg.Any<IReadOnlyList<long>>(), true, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<ResultatActionEdi>)[new(1, "4302458036", "00010", true, "supprimée avec 2 appels NetPrint.")]);
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.Contains("(1)", ecran.FindAll("button").Single(b => b.TextContent.Contains("Supprimer…")).TextContent));
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Supprimer…")));
+        ecran.Find("input[aria-label='Choisir 4302458036-00010']").Change(true);
+        Clic(ecran.Find(".fenetre-selection-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Supprimer (1)")));
+
+        ecran.WaitForAssertion(() => Assert.Contains("Supprimer 1 ligne EDI. Ces lignes ont 2 appels NetPrint qui peuvent être supprimés avec elles (1 autre reste", Dialogues.Courante?.Message));
+        Dialogues.Repondre(true);
+
+        ecran.WaitForAssertion(() => Assert.Contains("supprimée avec 2 appels", Dialogues.Courante?.Message));
+        actions.Received(1).SupprimerAsync(Arg.Is<IReadOnlyList<long>>(x => x.SequenceEqual(new long[] { 1 })), true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Changement_d_assistante_des_lignes_cochees()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+            [TableauBordEdiTests.Ligne(1, "VA")], false));
+        actions.ChangerAssistanteAsync(Arg.Any<IReadOnlyList<long>>(), "ADR", Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<ResultatActionEdi>)[new(1, "4302458036", "00010", true, "attribuée à ADR.")]);
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll("button").Where(b => b.TextContent.Contains("Changer d'assistante"))));
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Changer d'assistante")));
+        ecran.Find("input[aria-label='Choisir 4302458036-00010']").Change(true);
+        var attribuer = () => ecran.Find(".fenetre-selection-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Attribuer"));
+        Assert.True(attribuer().HasAttribute("disabled"));   // assistante pas encore saisie
+        ecran.Find(".fenetre-selection-edi input.code").Input("adr");
+        Clic(attribuer());
+
+        ecran.WaitForAssertion(() => Assert.Contains("attribuée à ADR", Dialogues.Courante?.Message));
+    }
+
+    [Fact]
+    public void Suppression_abandonnee_a_la_question_des_appels()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+            [TableauBordEdiTests.Ligne(1, "NC")], false));
+        actions.AppelsAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<AppelsLigneEdi>)[new(1, 1, 0)]);
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll("button").Where(b => b.TextContent.Contains("Supprimer…"))));
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Supprimer…")));
+        ecran.Find("input[aria-label='Choisir 4302458036-00010']").Change(true);
+        Clic(ecran.Find(".fenetre-selection-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Supprimer (1)")));
+
+        ecran.WaitForAssertion(() => Assert.Contains("Supprimer aussi ces appels", Dialogues.Courante?.Message));
+        Dialogues.Repondre(false);
+        ecran.WaitForAssertion(() => Assert.Contains("en gardant les appels", Dialogues.Courante?.Message));
+        Dialogues.Repondre(false);   // abandon : rien n'est supprimé
+
+        actions.DidNotReceive().SupprimerAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     // ---------- Réponse à un appel (lot 2) ----------

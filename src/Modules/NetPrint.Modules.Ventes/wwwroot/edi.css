@@ -52,7 +52,8 @@
 .pied-traitement-edi { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .pied-traitement-edi textarea { width: min(520px, 100%); }
 
-/* Fenêtre de confirmation / réémission ORDRSP (lot 4) */
-.fenetre-confirmation-edi { width: min(960px, calc(100vw - 32px)); }
-.fenetre-confirmation-edi .zone-defilement { max-height: 55vh; overflow-y: auto; }
-.fenetre-confirmation-edi .case-tous { display: inline-flex; gap: 6px; align-items: center; margin: 4px 0 8px; }
+
+/* Fenêtre de choix des actions groupées (lots 4 et 5) */
+.fenetre-selection-edi { width: min(1040px, calc(100vw - 32px)); }
+.fenetre-selection-edi .zone-defilement { max-height: 55vh; overflow-y: auto; }
+.fenetre-selection-edi .case-tous { display: inline-flex; gap: 6px; align-items: center; margin: 4px 0 8px; }

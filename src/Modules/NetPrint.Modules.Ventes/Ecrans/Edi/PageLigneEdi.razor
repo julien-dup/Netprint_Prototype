@@ -4,11 +4,14 @@
    messages de la même commande / poste (ORDERS, ORDCHG), les lignes NetPrint rattachées (EDI105 → NEG100) et leurs BL, et
    les lignes qui portent le n° d'appel « commande-poste » sans être rattachées (appels saisis hors du tableau de bord).
    Lot 2 : réponse à un appel (ReponseAppelEdi) : création, modification en place, suppression des appels.
+   Lot 5 : Rafraîchir (recontrôle) et Transformer une modification (ORDCHG) en nouvelle commande, comme le clic droit du WinDev.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services
 @inject ITableauBordEdi TableauBord
 @inject NavigationManager Navigation
 @inject Notifications Notifications
+@inject IActionsEdi Actions
+@inject Dialogues Dialogues
 
 <PageTitle>Ligne EDI @Id · NetPrint</PageTitle>
 <HeadContent>
@@ -18,6 +21,16 @@
 
 <fieldset class="barre-outils">
     <button type="button" @onclick='() => Navigation.NavigateTo("ventes/edi")'>← Tableau de bord EDI</button>
+    @if (fiche?.Ligne is { } la)
+    {
+        <button type="button" disabled="@(enCours || !RegleActionsEdi.Rafraichissable(la))" @onclick="RafraichirAsync"
+                title="Recontrôler la ligne (client, adresse, jours de livraison, fournisseur, article, appel, doublon) : lignes en attente, en anomalie, nouvelle référence ou non couvertes">⟳ Rafraîchir</button>
+        @if (RegleActionsEdi.Transformable(la))
+        {
+            <button type="button" disabled="@enCours" @onclick="TransformerAsync"
+                    title="Traiter cette modification (ORDCHG) comme une nouvelle commande, en reprenant les lignes NetPrint de la version validée">Transformer en nouvelle commande</button>
+        }
+    }
 </fieldset>
 
 <div class="contenu fiche-edi">
@@ -166,6 +179,40 @@
     private FicheLigneEdi? fiche;
     private bool chargement = true;
     private bool erreur;
+    private bool enCours;
+
+    private async Task RafraichirAsync() => await ActionAsync(() => Actions.RafraichirAsync(Id), "Rafraîchir");
+
+    private async Task TransformerAsync()
+    {
+        if (!await Dialogues.ConfirmerAsync("Confirmez-vous la transformation de cette ligne en nouvelle commande (ORDER) ?", "Transformer", "Transformer")) return;
+        await ActionAsync(() => Actions.TransformerAsync(Id), "Transformer");
+    }
+
+    private async Task ActionAsync(Func<Task<ResultatActionEdi>> action, string titre)
+    {
+        if (enCours) return;
+        enCours = true;
+        try
+        {
+            var r = await action();
+            if (r.Fait) Notifications.Succes($"{titre} : {r.Message}");
+            else await Dialogues.AlerterAsync(r.Message, titre);
+        }
+        catch (RegleMetierException ex)
+        {
+            await Dialogues.AlerterAsync(ex.Message, titre);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Erreur($"{titre} impossible : {ex.Message}");
+        }
+        finally
+        {
+            enCours = false;
+        }
+        await LireAsync();
+    }
 
     protected override Task OnParametersSetAsync() => LireAsync();
 

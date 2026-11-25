@@ -6,6 +6,7 @@
    Couleurs du WinDev : supprimée en rouge clair, livrée en orange, partiellement livrée en bleu clair.
    Analyse automatique (lot 3) : appels des lignes affichées de l'assistante, rapport ligne par ligne.
    Confirmer / Réémettre (lot 4) : fichier ORDRSP des lignes cochées, déposé pour le script d'envoi au client.
+   Rafraîchir / Supprimer / Changer d'assistante (lot 5) : lignes cochées ; Transformer : depuis la fiche de la ligne.
    Double-clic : fiche de la ligne EDI (autres messages de la même commande / poste, lignes rattachées, BL).
    Critères par défaut mémorisés par utilisateur (ex-TableauBordEDI.ini du poste).
    Fiche de reprise : docs/ventes/fiches/TableauBordEDI.md.
@@ -15,6 +16,7 @@
 @inject ITableauBordEdi TableauBord
 @inject ITraitementAppelsEdi Traitement
 @inject IConfirmationEdi Confirmation
+@inject IActionsEdi Actions
 @inject EtatTableauBordEdi Etat
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
@@ -85,19 +87,24 @@
                 title="@(C.Assistante.Trim() == "" ? "Saisissez le code assistante" : "Créer automatiquement les appels des lignes affichées en attente ou non couvertes de l'assistante")"
                 @onclick="AnalyserAsync">⚙ Analyse automatique@(Analysables.Count > 0 ? $" ({Analysables.Count})" : "")</button>
         @if (analyseEnCours) { <span class="chargement"> Analyse en cours…</span> }
-        <button type="button" disabled="@(AConfirmer(false).Count == 0)" title="Envoyer au client la confirmation (ORDRSP) des lignes validées affichées"
-                @onclick="() => fenetreConfirmation = false">✉ Confirmer…@(AConfirmer(false).Count > 0 ? $" ({AConfirmer(false).Count})" : "")</button>
-        <button type="button" disabled="@(AConfirmer(true).Count == 0)" title="Renvoyer la confirmation (ORDRSP) des lignes déjà confirmées affichées"
-                @onclick="() => fenetreConfirmation = true">↻ Réémettre…</button>
+        <span class="separateur"></span>
+        @foreach (var a in Enum.GetValues<ActionGroupee>())
+        {
+            var action = a;
+            var n = Eligibles(action).Count;
+            <button type="button" disabled="@(n == 0)" title="@Infos(action).Aide" @onclick="() => actionOuverte = action">
+                @Infos(action).Libelle@(n > 0 && action != ActionGroupee.Assistante ? $" ({n})" : "")
+            </button>
+        }
     </fieldset>
 }
 
-@if (fenetreConfirmation is { } reemission)
+@if (actionOuverte is { } ouverte)
 {
-    <FenetreConfirmationEdi Lignes="AConfirmer(reemission)" Reemission="reemission" OnEnvoyer="lignes => ConfirmerAsync(lignes, reemission)"
-                            OnFermer="() => fenetreConfirmation = null" />
+    <FenetreSelectionEdi Lignes="Eligibles(ouverte)" Titre="@Infos(ouverte).Titre" Aide="@Infos(ouverte).Aide" Bouton="@Infos(ouverte).Bouton"
+                         AvecAssistante="@(ouverte == ActionGroupee.Assistante)" OnEnvoyer="(ids, code) => ExecuterAsync(ouverte, ids, code)"
+                         OnFermer="() => actionOuverte = null" />
 }
-
 <div class="contenu">
     <section class="zone-liste">
         <div class="ligne-infos">
@@ -309,21 +316,86 @@
         await RechercherAsync();
     }
 
-    // Confirmation / réémission (lot 4) : null = fenêtre fermée, sinon true pour la réémission
-    private bool? fenetreConfirmation;
+    // Actions groupées sur les lignes cochées (lots 4 et 5) : fenêtre de choix ouverte pour une action, puis rapport
+    private enum ActionGroupee { Confirmer, Reemettre, Rafraichir, Supprimer, Assistante }
+    private ActionGroupee? actionOuverte;
 
-    private List<LigneEdi> AConfirmer(bool reemission) => [.. affichees.Where(l => RegleConfirmationEdi.Eligible(l, reemission))];
+    private sealed record InfosAction(string Libelle, string Titre, string Aide, string Bouton);
 
-    private async Task ConfirmerAsync(IReadOnlyList<long> ids, bool reemission)
+    private static InfosAction Infos(ActionGroupee a) => a switch
+    {
+        ActionGroupee.Confirmer => new("✉ Confirmer…", "Confirmation des lignes EDI au client",
+            "Un fichier ORDRSP par ligne cochée est déposé pour l'envoi au client ; la ligne passe « Confirmée » (avec modification si la réponse a un écart).", "Confirmer"),
+        ActionGroupee.Reemettre => new("↻ Réémettre…", "Réémission des confirmations EDI",
+            "Le fichier ORDRSP des lignes cochées est refait et redéposé pour l'envoi au client ; leur statut ne change pas.", "Réémettre"),
+        ActionGroupee.Rafraichir => new("⟳ Rafraîchir…", "Rafraîchir des lignes EDI",
+            "Recontrôle des lignes cochées (client, adresse, jours de livraison, fournisseur, article, appel, doublon) : statut et anomalie réécrits.", "Rafraîchir"),
+        ActionGroupee.Supprimer => new("✕ Supprimer…", "Suppression de lignes EDI",
+            "Les lignes cochées passent « Supprimée ». Si des appels NetPrint ont été créés pour elles, la question de les supprimer aussi est posée.", "Supprimer"),
+        _ => new("👤 Changer d'assistante…", "Changement d'assistante",
+            "Les lignes cochées sont attribuées à l'assistante saisie.", "Attribuer"),
+    };
+
+    private List<LigneEdi> Eligibles(ActionGroupee a) => [.. affichees.Where(l => a switch
+    {
+        ActionGroupee.Confirmer => RegleConfirmationEdi.Eligible(l, false),
+        ActionGroupee.Reemettre => RegleConfirmationEdi.Eligible(l, true),
+        ActionGroupee.Rafraichir => RegleActionsEdi.Rafraichissable(l),
+        ActionGroupee.Supprimer => RegleActionsEdi.Supprimable(l),
+        _ => true,
+    })];
+
+    private async Task ExecuterAsync(ActionGroupee a, IReadOnlyList<long> ids, string assistante)
     {
         try
         {
-            var rapport = await Confirmation.ConfirmerAsync(ids, reemission);
-            var envoyees = rapport.Count(r => r.Envoyee);
-            fenetreConfirmation = null;   // fermée avant le rapport
+            List<(bool Fait, string Commande, string Poste, string Message)> rapport;
+            switch (a)
+            {
+                case ActionGroupee.Confirmer or ActionGroupee.Reemettre:
+                    rapport = [.. (await Confirmation.ConfirmerAsync(ids, a == ActionGroupee.Reemettre)).Select(r => (r.Envoyee, r.Commande, r.Poste, r.Message))];
+                    break;
+                case ActionGroupee.Rafraichir:
+                    rapport = [];
+                    foreach (var id in ids)
+                    {
+                        // Une erreur sur une ligne n'arrête pas les suivantes
+                        try { var r = await Actions.RafraichirAsync(id); rapport.Add((r.Fait, r.Commande, r.Poste, r.Message)); }
+                        catch (Exception ex) { rapport.Add((false, $"ligne {id}", "", ex is RegleMetierException ? ex.Message : $"erreur : {ex.Message}")); }
+                    }
+                    break;
+                case ActionGroupee.Supprimer:
+                    // Décision 10 : s'il y a des appels créés pour ces lignes, on demande s'il faut les supprimer aussi ;
+                    // « Annuler » à la seconde question abandonne tout
+                    bool avecAppels;
+                    var appels = await Actions.AppelsAsync(ids);
+                    var lignesEdi = $"{ids.Count} ligne{(ids.Count > 1 ? "s" : "")} EDI";
+                    if (appels.Sum(x => x.Supprimables) is var n and > 0)
+                    {
+                        var gardes = appels.Sum(x => x.Gardes);
+                        avecAppels = await Dialogues.ConfirmerAsync(
+                            $"Supprimer {lignesEdi}. Ces lignes ont {n} appel{(n > 1 ? "s" : "")} NetPrint qui peu{(n > 1 ? "vent" : "t")} être supprimé{(n > 1 ? "s" : "")} avec elles"
+                            + (gardes > 0 ? $" ({gardes} autre{(gardes > 1 ? "s" : "")} rest{(gardes > 1 ? "ent" : "e")} : soldé, livré, en OPR ou rattaché à une autre ligne EDI)" : "")
+                            + ".\nSupprimer aussi ces appels ?",
+                            "Appels NetPrint", "Supprimer avec les appels");
+                        if (!avecAppels && !await Dialogues.ConfirmerAsync($"Supprimer {lignesEdi} en gardant les appels NetPrint ?", "Suppression", "Supprimer sans les appels"))
+                            return;
+                    }
+                    else
+                    {
+                        if (!await Dialogues.ConfirmerAsync($"Supprimer {lignesEdi} ?", "Suppression", "Supprimer")) return;
+                        avecAppels = false;
+                    }                    rapport = [.. (await Actions.SupprimerAsync(ids, avecAppels)).Select(r => (r.Fait, r.Commande, r.Poste, r.Message))];
+                    break;
+                default:
+                    rapport = [.. (await Actions.ChangerAssistanteAsync(ids, assistante)).Select(r => (r.Fait, r.Commande, r.Poste, r.Message))];
+                    break;
+            }
+            var faites = rapport.Count(r => r.Fait);
+            actionOuverte = null;   // fermée avant le rapport
             StateHasChanged();
-            var texte = string.Join("\n", rapport.Select(r => $"{(r.Envoyee ? "✓" : "•")} {r.Commande}-{r.Poste} : {r.Message}"));
-            await Dialogues.AlerterAsync(texte, $"{(reemission ? "Réémission" : "Confirmation")} : {envoyees} ligne{(envoyees > 1 ? "s" : "")} envoyée{(envoyees > 1 ? "s" : "")} sur {rapport.Count}");
+            var texte = string.Join("\n", rapport.Select(r => r.Commande == "" ? $"• {r.Message}" : $"{(r.Fait ? "✓" : "•")} {r.Commande}-{r.Poste} : {r.Message}"));
+            await Dialogues.AlerterAsync(texte, $"{Infos(a).Bouton} : {faites} ligne{(faites > 1 ? "s" : "")} sur {rapport.Count(r => r.Commande != "")}");
         }
         catch (RegleMetierException ex)
         {
@@ -332,12 +404,11 @@
         }
         catch (Exception ex)
         {
-            Notifications.Erreur($"Confirmation impossible : {ex.Message}");
+            Notifications.Erreur($"{Infos(a).Bouton} impossible : {ex.Message}");
             return;
         }
         await RechercherAsync();
     }
-
     private EtatGrille G => Etat.Grille;
     private bool chargement;
     private bool menuColonnes;
