@@ -73,11 +73,12 @@ public static class Ordrsp
         return s.ToString();
     }
 
-    // Caractère d'échappement « ? » devant les séparateurs de l'UNA (: + ' ?)
-    public static string Echapper(string texte)
+    // Caractère d'échappement « ? » devant les séparateurs de l'UNA (: + ' ?), après remise au jeu UNOC (ISO 8859-1
+    // imprimable) : un caractère hors jeu ne doit pas devenir « ? » à l'écriture (il échapperait le caractère suivant)
+    public static string Echapper(string texte, bool rogner = true)
     {
         var s = new StringBuilder();
-        foreach (var c in texte.Trim())
+        foreach (var c in Unoc(rogner ? texte.Trim() : texte))
         {
             if (c is '?' or '\'' or '+' or ':') s.Append('?');
             s.Append(c);
@@ -85,39 +86,70 @@ public static class Ordrsp
         return s.ToString();
     }
 
-    // Texte découpé en éléments de n caractères séparés par « : » (comme le WinDev), sans couper un échappement
+    private static string Unoc(string texte)
+    {
+        var s = new StringBuilder(texte.Length);
+        foreach (var c in texte)
+            s.Append(c switch
+            {
+                '’' or '‘' or '‚' or '′' => "'",
+                '“' or '”' or '„' or '″' => "\"",
+                '–' or '—' or '‐' or '‑' or '−' => "-",
+                '…' => "...",
+                'œ' => "oe",
+                'Œ' => "OE",
+                '€' => "EUR",
+                _ when c < ' ' || c is > '~' and < '\u00A0' || c > 'ÿ' => " ",
+                _ => c.ToString(),
+            });
+        return s.ToString();
+    }
+
+    // Texte découpé en éléments de n caractères séparés par « : » (comme le WinDev : le texte est rogné une fois, pas les
+    // morceaux), sans couper un échappement
     public static string Elements(string texte, int n)
     {
         var morceaux = new List<string>();
-        var reste = texte.Trim();
+        var reste = Unoc(texte).Trim();
         while (reste.Length > 0)
         {
             var t = reste.Length <= n ? reste : reste[..n];
-            morceaux.Add(Echapper(t));
+            morceaux.Add(Echapper(t, rogner: false));
             reste = reste[t.Length..];
         }
         return string.Join(":", morceaux);
     }
 
-    // ordrsp-<client>-<AAAAMMJJ>-<HHMMSScc>-<n° d'échange>.edi (le n° d'échange rend le nom unique : le WinDev écrasait le
-    // fichier précédent quand deux lignes tombaient dans la même centième de seconde)
-    public static string NomFichier(string client, DateTime maintenant, int numeroEchange)
+    // Nom du WinDev : ordrsp-<client>-<AAAAMMJJ>-<HHMMSScc>.edi (le script PHP l'envoie tel quel au client) ; s'il est déjà
+    // pris (fichier en attente, provisoire ou déjà envoyé), la centième de seconde suivante (le WinDev écrasait le fichier)
+    public static string NomFichier(string client, DateTime maintenant, Func<string, bool> pris)
     {
-        var propre = new string([.. client.Trim().Select(c => char.IsLetterOrDigit(c) || c is '_' or '.' ? c : '_')]);
-        return $"ordrsp-{(propre == "" ? "client" : propre)}-{maintenant:yyyyMMdd}-{maintenant:HHmmssff}-{numeroEchange}.edi";
+        var invalides = Path.GetInvalidFileNameChars();
+        var propre = new string([.. client.Trim().Select(c => invalides.Contains(c) ? '_' : c)]);
+        for (var essai = 0; ; essai++)
+        {
+            var t = maintenant.AddMilliseconds(10 * essai);
+            var nom = $"ordrsp-{propre}-{t:yyyyMMdd}-{t:HHmmssff}.edi";
+            if (!pris(nom)) return nom;
+        }
     }
+
+    // Client du nom de fichier (COL_Client du WinDev) : mot directeur du client NetPrint, sinon l'identifiant EDI reçu
+    public static string ClientFichier(LigneEdi l) => l.CompteClient != 0 ? l.MotDirecteur : l.IdentifiantClient;
 }
 
 public static class RegleConfirmationEdi
 {
-    // Lignes proposées par le bouton (comme BTN_Confirmation / BTN_Reemission)
+    // Lignes proposées par le bouton (comme BTN_Confirmation / BTN_Reemission) ; une ligne sans ligne NetPrint rattachée n'a
+    // rien à confirmer
     public static bool Eligible(LigneEdi l, bool reemission) => reemission
         ? l.Statut is "CO" or "CM" && l.TypeMessage != "3" && l.Livraison != LivraisonEdi.Livree
-        : l.Statut is "VA" or "VM";
+        : l.Statut is "VA" or "VM" && l.LignesLiees > 0;
 
     public static string? Refus(LigneEdi l, bool reemission) =>
         Eligible(l, reemission) ? null
         : reemission ? (l.Livraison == LivraisonEdi.Livree ? "ligne livrée : pas de réémission." : $"ligne {CodesEdi.LibelleStatut(l.Statut).ToLowerInvariant()} : seules les lignes confirmées (hors suppression) se réémettent.")
+        : l.Statut is "VA" or "VM" ? "aucune ligne NetPrint rattachée : rien à confirmer."
         : $"ligne {CodesEdi.LibelleStatut(l.Statut).ToLowerInvariant()} : seules les lignes validées se confirment.";
 }
 
@@ -129,6 +161,8 @@ internal sealed class ConfirmationEdiService(TableauBordEdiDb2 tableau, Confirma
         var u = await utilisateur.ExigerAsync();
         if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
             throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+        // Dossier vérifié avant toute transaction : un partage injoignable ne garde pas de verrou sur le compteur
+        var dossier = depot.Verifier(await donnees.CheminIfsAsync(u.Societe, ct));
         var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
         var resultats = new List<ResultatConfirmationEdi>();
         foreach (var id in ids.Distinct())
@@ -142,33 +176,43 @@ internal sealed class ConfirmationEdiService(TableauBordEdiDb2 tableau, Confirma
             var l = fiche.Ligne;
             try
             {
-                resultats.Add(new(id, l.Commande, l.Poste, true, await ConfirmerLigneAsync(u.Societe, l, reemission, ct)));
+                resultats.Add(new(id, l.Commande, l.Poste, true, await ConfirmerLigneAsync(u.Societe, dossier, l, reemission, ct)));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 resultats.Add(new(id, l.Commande, l.Poste, false, ex is RegleMetierException ? ex.Message : $"erreur : {ex.Message}"));
             }
         }
+        // Fichiers provisoires restés en plan (arrêt entre la validation et le renommage, validation incertaine) : signalés
+        foreach (var f in depot.Orphelins(dossier, TimeSpan.FromMinutes(5)))
+            resultats.Add(new(0, "", "", false, $"fichier provisoire non déposé, à vérifier : {f}"));
         return resultats;
     }
 
-    private async Task<string> ConfirmerLigneAsync(int societe, LigneEdi l, bool reemission, CancellationToken ct)
+    private async Task<string> ConfirmerLigneAsync(int societe, string dossier, LigneEdi l, bool reemission, CancellationToken ct)
     {
         if (RegleConfirmationEdi.Refus(l, reemission) is { } refus) throw new RegleMetierException(refus);
         string? provisoire = null;
-        string nom = "";
+        var nom = "";
+        var avecEcart = false;
         try
         {
             // Compteur d'échange, statut et fichier provisoire dans la même transaction : un fichier n'est publié que si le
             // statut est écrit, et un statut n'est écrit que si le fichier l'est
-            await donnees.ConfirmerAsync(societe, l.Id, reemission, async (d, numero, chemin400) =>
+            await donnees.ConfirmerAsync(societe, l.Id, reemission, async (d, numero, _) =>
             {
                 if (d.Livraisons.Count == 0)
                     throw new RegleMetierException("aucune ligne NetPrint rattachée : rien à confirmer.");
                 var maintenant = DateTime.Now;
-                nom = Ordrsp.NomFichier(l.Client, maintenant, numero);
-                provisoire = await depot.EcrireAsync(chemin400, nom, Ordrsp.Composer(d, numero, maintenant), ct);
+                avecEcart = d.AvecEcart;
+                nom = Ordrsp.NomFichier(Ordrsp.ClientFichier(l), maintenant, n => depot.Pris(dossier, n));
+                provisoire = await depot.EcrireAsync(dossier, nom, Ordrsp.Composer(d, numero, maintenant), ct);
             }, ct);
+        }
+        catch (ValidationIncertaineException ex)
+        {
+            // Le commit a pu passer : le fichier provisoire est gardé, à publier ou supprimer après vérification du statut
+            throw new RegleMetierException($"validation incertaine ({ex.InnerException?.Message}) : vérifiez le statut de la ligne ; fichier provisoire gardé : {provisoire}.");
         }
         catch
         {
@@ -183,16 +227,18 @@ internal sealed class ConfirmationEdiService(TableauBordEdiDb2 tableau, Confirma
         {
             throw new RegleMetierException($"{(reemission ? "réémission" : "confirmation")} enregistrée mais le fichier n'a pas pu être déposé ({ex.Message}) : fichier provisoire {provisoire}.");
         }
-        return reemission ? $"réémise ({nom})." : $"confirmée {(l.AvecEcart ? "avec modification" : "")} ({nom}).".Replace("  ", " ");
+        return reemission ? $"réémise ({nom})." : avecEcart ? $"confirmée avec modification ({nom})." : $"confirmée ({nom}).";
     }
 }
 
 // Dépôt des fichiers ORDRSP : dossier <PECHEM400>/ordrsp de l'IFS, par le partage réseau de l'AS400 comme le WinDev
 // (\\<hôte>\<PECHEM400>\ordrsp, hôte = Edi:HoteIfs, sinon le System de la chaîne Db2) ; Edi:DossierOrdrsp remplace le tout
 // (essais, poste de développement). Écriture sous un nom provisoire (.part, ignoré par le script PHP qui ne prend que les
-// .edi / .txt), puis renommage : le script ne voit jamais un fichier partiel.
+// .edi / .txt), sans jamais écraser un fichier, puis renommage : le script ne voit jamais un fichier partiel.
 internal sealed class DepotOrdrsp(IConfiguration config)
 {
+    public const string Provisoire = ".part";
+
     public string Dossier(string chemin400)
     {
         if (config["Edi:DossierOrdrsp"] is { Length: > 0 } impose) return impose;
@@ -203,25 +249,48 @@ internal sealed class DepotOrdrsp(IConfiguration config)
         return $@"\\{hote}\{chemin}\ordrsp";
     }
 
+    // Dossier de dépôt, qui doit exister
+    public string Verifier(string chemin400)
+    {
+        var dossier = Dossier(chemin400);
+        if (!Directory.Exists(dossier)) throw new RegleMetierException($"Dossier de dépôt des confirmations introuvable : {dossier}.");
+        return dossier;
+    }
+
     private string HoteDb2()
     {
         var b = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = config.GetConnectionString(BaseDb2.NomChaine) ?? "" };
         return b.TryGetValue("System", out var s) ? Convert.ToString(s) ?? "" : "";
     }
 
-    public async Task<string> EcrireAsync(string chemin400, string nom, string contenu, CancellationToken ct)
+    // Nom déjà pris : en attente d'envoi, provisoire, ou déjà envoyé (sous-dossier « envoyes » du script)
+    public bool Pris(string dossier, string nom) =>
+        File.Exists(Path.Combine(dossier, nom)) || File.Exists(Path.Combine(dossier, nom + Provisoire))
+        || File.Exists(Path.Combine(dossier, "envoyes", nom));
+
+    public async Task<string> EcrireAsync(string dossier, string nom, string contenu, CancellationToken ct)
     {
-        var dossier = Dossier(chemin400);
-        if (!Directory.Exists(dossier)) throw new RegleMetierException($"Dossier de dépôt des confirmations introuvable : {dossier}.");
-        var provisoire = Path.Combine(dossier, nom + ".part");
-        await File.WriteAllTextAsync(provisoire, contenu, Encoding.Latin1, ct);
+        var provisoire = Path.Combine(dossier, nom + Provisoire);
+        await using var f = new FileStream(provisoire, FileMode.CreateNew, FileAccess.Write);
+        var octets = Encoding.Latin1.GetBytes(contenu);
+        await f.WriteAsync(octets, ct);
         return provisoire;
     }
 
-    public void Publier(string provisoire) => File.Move(provisoire, provisoire[..^".part".Length]);
+    public void Publier(string provisoire) => File.Move(provisoire, provisoire[..^Provisoire.Length]);
 
     public void Abandonner(string provisoire)
     {
         try { File.Delete(provisoire); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    public IEnumerable<string> Orphelins(string dossier, TimeSpan age)
+    {
+        try
+        {
+            return [.. Directory.GetFiles(dossier, "*" + Provisoire).Where(f => File.GetLastWriteTime(f) < DateTime.Now - age)];
+        }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
     }
 }

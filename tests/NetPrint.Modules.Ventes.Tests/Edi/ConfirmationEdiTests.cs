@@ -68,24 +68,35 @@ public class ConfirmationEdiTests
         // Un découpage ne sépare jamais « ? » du caractère qu'il échappe
         Assert.Equal("ab?':cd", Ordrsp.Elements("ab'cd", 3));
         Assert.Equal(70 + 1 + 5, Ordrsp.Elements(new string('x', 75), 70).Length);
+        // Les morceaux ne sont pas rognés : l'espace en 3e position reste
+        Assert.Equal("ab :cd", Ordrsp.Elements("ab cd", 3));
+        // Hors jeu UNOC : jamais un « ? » qui échapperait la lettre suivante
+        Assert.Equal("l?'article coeur ?? 5 EUR - ok", Ordrsp.Echapper("l’article cœur ? 5 € – ok"));
+        Assert.Equal("a b", Ordrsp.Echapper("a\tb"));
     }
 
     [Fact]
     public void Nom_du_fichier_unique_et_sans_caractere_interdit()
     {
         var t = new DateTime(2025, 11, 18, 13, 48, 16, 760);
-        Assert.Equal("ordrsp-DIOR-20251118-13481676-1857.edi", Ordrsp.NomFichier("DIOR", t, 1857));
-        Assert.Equal("ordrsp-A_B_C-20251118-13481676-2.edi", Ordrsp.NomFichier("A/B:C", t, 2));
+        Assert.Equal("ordrsp-DIOR-20251118-13481676.edi", Ordrsp.NomFichier("DIOR", t, _ => false));
+        Assert.Equal("ordrsp-GUERL PPG-20251118-13481676.edi", Ordrsp.NomFichier("GUERL PPG", t, _ => false));   // comme le WinDev
+        Assert.Equal("ordrsp-A_B_C-20251118-13481676.edi", Ordrsp.NomFichier("A/B:C", t, _ => false));
+        // Nom déjà pris : centième suivante
+        Assert.Equal("ordrsp-DIOR-20251118-13481677.edi", Ordrsp.NomFichier("DIOR", t, n => n.EndsWith("76.edi")));
+        Assert.Equal("DIOR", Ordrsp.ClientFichier(TableauBordEdiTests.Ligne()));
+        Assert.Equal("3013489010009", Ordrsp.ClientFichier(TableauBordEdiTests.Ligne() with { CompteClient = 0 }));
     }
 
     [Fact]
     public void Lignes_proposees_a_la_confirmation_et_a_la_reemission()
     {
-        var l = TableauBordEdiTests.Ligne(statut: "VA");
+        var l = TableauBordEdiTests.Ligne(statut: "VA", liees: 1, qteLiee: 500);
         Assert.True(RegleConfirmationEdi.Eligible(l, false));
         Assert.True(RegleConfirmationEdi.Eligible(l with { Statut = "VM" }, false));
         Assert.False(RegleConfirmationEdi.Eligible(l with { Statut = "AT" }, false));
         Assert.False(RegleConfirmationEdi.Eligible(l with { Statut = "CO" }, false));
+        Assert.Contains("aucune ligne NetPrint", RegleConfirmationEdi.Refus(l with { LignesLiees = 0 }, false));
 
         var co = TableauBordEdiTests.Ligne(statut: "CO", liees: 1, qteLiee: 500, qteLivree: 100);
         Assert.True(RegleConfirmationEdi.Eligible(co, true));
@@ -104,7 +115,9 @@ public class ConfirmationEdiTests
         try
         {
             var depot = new DepotOrdrsp(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Edi:DossierOrdrsp"] = dossier }).Build());
-            var provisoire = await depot.EcrireAsync("/home/EDI-PPG", "ordrsp-X-1.edi", "UNA:+.? 'é", default);
+                        var provisoire = await depot.EcrireAsync(depot.Verifier("/home/EDI-PPG"), "ordrsp-X-1.edi", "UNA:+.? 'é", default);
+            Assert.True(depot.Pris(dossier, "ordrsp-X-1.edi"));
+            await Assert.ThrowsAsync<IOException>(() => depot.EcrireAsync(dossier, "ordrsp-X-1.edi", "x", default));   // jamais écrasé
             Assert.EndsWith(".edi.part", provisoire);
             Assert.Empty(Directory.GetFiles(dossier, "*.edi"));   // le script PHP ne prend que les .edi / .txt
             depot.Publier(provisoire);
@@ -162,7 +175,7 @@ public class ConfirmationEdiTests
             {
                 Assert.Equal(compteur + 1, n);
                 Assert.Equal(BaseDb2Date(date), Assert.Single(d.Livraisons).Date);
-                provisoire = await depot.EcrireAsync(chemin, Ordrsp.NomFichier("TST", DateTime.Now, n), Ordrsp.Composer(d, n, DateTime.Now), default);
+                provisoire = await depot.EcrireAsync(depot.Verifier(chemin), Ordrsp.NomFichier("TST", DateTime.Now, x => depot.Pris(dossier, x)), Ordrsp.Composer(d, n, DateTime.Now), default);
             }, default);
             depot.Publier(provisoire!);
             Assert.Equal("CM", await Statut(cnx));

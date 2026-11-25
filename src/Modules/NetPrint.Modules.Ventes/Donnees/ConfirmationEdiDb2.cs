@@ -37,21 +37,37 @@ internal sealed class ConfirmationEdiDb2(IConfiguration config)
                     """, ct, societe, id) == 0)
                 throw new RegleMetierException("la ligne n'est plus validée (modifiée entre-temps) : rien n'est envoyé.");
 
-            if (await Executer(cnx, tx, $"UPDATE {b}.AA00082 SET TNUM = TNUM + 1 WHERE RSOC = ? AND RTABLE = 'ED' AND RARG = ' ' AND TTAG <> '*'", ct, societe) == 0)
+            if (await Executer(cnx, tx, $"UPDATE {b}.AA00082 SET TNUM = TNUM + 1 WHERE RSOC = ? AND RTABLE = 'ED' AND RARG = ' '", ct, societe) == 0)
                 await Executer(cnx, tx, $"INSERT INTO {b}.AA00082 (RSOC, RTABLE, RARG, TNUM, TTAG) VALUES (?, 'ED', ' ', 1, ' ')", ct, societe);
             int numero;
-            await using (var cmd = Commande(cnx, tx, $"SELECT TNUM FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = 'ED' AND RARG = ' ' AND TTAG <> '*'", societe))
+            await using (var cmd = Commande(cnx, tx, $"SELECT TNUM FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = 'ED' AND RARG = ' '", societe))
                 numero = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
 
             var (donnees, chemin400) = await LireAsync(cnx, tx, societe, id, ct);
             await deposer(donnees, numero, chemin400);
-            await tx.CommitAsync(ct);
+            try { await tx.CommitAsync(ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Erreur au retour du commit : il a pu être fait côté serveur ; l'appelant garde le fichier provisoire
+                throw new ValidationIncertaineException(ex);
+            }
         }
-        catch
+        catch (Exception ex) when (ex is not ValidationIncertaineException)
         {
-            await tx.RollbackAsync(CancellationToken.None);
+            try { await tx.RollbackAsync(CancellationToken.None); } catch (OdbcException) { }
             throw;
         }
+    }
+
+    // Chemin IFS du dépôt des ORDRSP (EDI005.PECHEM400)
+    public async Task<string> CheminIfsAsync(int societe, CancellationToken ct)
+    {
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync(ct);
+        await using var cmd = cnx.CreateCommand();
+        cmd.CommandText = $"SELECT PECHEM400 FROM {Bib}.EDI005 WHERE RSOC = ?";
+        cmd.Parameters.Valeur(societe);
+        return Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
     }
 
     // Ligne EDI100, adresse de livraison (A500F si le n° d'adresse est connu, sinon celle reçue), chemin IFS (EDI005.PECHEM400)
@@ -91,7 +107,7 @@ internal sealed class ConfirmationEdiDb2(IConfiguration config)
             """, societe, id))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct))
-                livraisons.Add((BaseDb2.DateAAAAMMJJ(rd.Entier(0)), Convert.ToInt64(rd.Nombre(1))));
+                livraisons.Add((BaseDb2.DateAAAAMMJJ(rd.Entier(0)), (long)decimal.Truncate(rd.Nombre(1))));
         return (d with { Livraisons = livraisons }, chemin400);
     }
 
@@ -110,3 +126,6 @@ internal sealed class ConfirmationEdiDb2(IConfiguration config)
         return cmd;
     }
 }
+
+// Le commit a échoué au retour : la transaction a pu être validée côté serveur (statut et compteur écrits)
+internal sealed class ValidationIncertaineException(Exception interne) : Exception("Validation incertaine : " + interne.Message, interne);

@@ -160,9 +160,10 @@ public sealed class EcransEdiTests : ContexteEcran
     {
         tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
         [
-            TableauBordEdiTests.Ligne(1, "VA"),
+            TableauBordEdiTests.Ligne(1, "VA", liees: 1, qteLiee: 500),
             TableauBordEdiTests.Ligne(2, "AT"),
-            TableauBordEdiTests.Ligne(3, "VM") with { Commande = "4302458099" },
+            TableauBordEdiTests.Ligne(3, "VM", liees: 1, qteLiee: 500) with { Commande = "4302458099" },
+            TableauBordEdiTests.Ligne(5, "VA"),   // sans ligne rattachée : pas proposée
             TableauBordEdiTests.Ligne(4, "CO"),
         ], false));
         IReadOnlyList<long>? ids = null;

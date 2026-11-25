@@ -594,11 +594,17 @@ Points du moteur à vérifier avant le lot 2 :
   (`\\<hôte>\home\EDI-PPG\ordrsp`, hôte = `Edi:HoteIfs`, sinon celui de la chaîne Db2 ; `Edi:DossierOrdrsp` le remplace
   pour les essais). Écrit sous un nom provisoire `.part` puis renommé : le script PHP (`EDIFTP_connect.php`, qui prend les
   `.edi` / `.txt` du dossier et les range dans `envoyes`) ne voit jamais un fichier partiel.
-- Nom `ordrsp-<client>-<AAAAMMJJ>-<HHMMSScc>-<n° d'échange>.edi` : le n° d'échange rend le nom unique (le WinDev supprimait
-  puis réécrivait le fichier quand deux lignes tombaient dans la même centième de seconde).
+- Nom du WinDev `ordrsp-<client>-<AAAAMMJJ>-<HHMMSScc>.edi` (le script l'envoie tel quel au client ; client = mot
+  directeur, sinon identifiant EDI) ; s'il est déjà pris (en attente, provisoire ou dans `envoyes`), centième suivante (le
+  WinDev supprimait puis réécrivait le fichier). Un fichier n'est jamais écrasé.
+- Texte remis au jeu UNOC avant l'échappement (apostrophes et guillemets typographiques, tirets, œ, €, tabulations…) :
+  aucun caractère ne devient « ? » à l'écriture. Morceaux de 35 / 70 caractères non rognés, comme le WinDev.
 - Compteur AA00082 « ED », statut CO/CM + EDDATC/EDDATCS et fichier provisoire dans **une transaction** (B8 corrigé) : un
   échec du dépôt annule le statut et le n° ; une ligne déjà confirmée par un autre poste est refusée sans consommer de n°.
-- Ligne sans ligne NetPrint rattachée : refusée (le WinDev envoyait un ORDRSP sans LIN).
+  Dossier de dépôt vérifié avant la transaction (un partage injoignable ne bloque pas le compteur).
+- Erreur au retour du commit (validation incertaine) ou arrêt entre la validation et le renommage : le fichier provisoire
+  est gardé et signalé dans le rapport (fichiers `.part` de plus de 5 minutes), à vérifier.
+- Ligne sans ligne NetPrint rattachée : pas proposée, et refusée (le WinDev envoyait un ORDRSP sans LIN).
 - Lignes proposées comme le WinDev : confirmation des VA/VM, réémission des CO/CM hors type 3 et hors livrées ; aucune
   cochée au départ (« Tout cocher ») ; rapport ligne par ligne. Droit : modification des commandes (DOS500C), comme le lot 2.
 
