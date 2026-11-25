@@ -556,7 +556,7 @@ Points du moteur à vérifier avant le lot 2 :
 - Blocs limités aux commandes **du client** de la ligne EDI, indice de l'article comparé.
 - Dates d'un bloc : distinctes, l'ordre de saisie n'importe plus (réponses triées).
 - Stock négatif (ControleStock) : bloquant seulement si la réponse crée ou aggrave le déficit (un déficit déjà présent ne
-  bloque plus une réponse qui ne l'aggrave pas).
+  bloque plus une réponse qui ne l'aggrave pas). Confirmé par David le 25/11 : reste un refus, jamais un avertissement.
 - Tables EDI100 et EDI105 journalisées (`db/db2/20261124-1900_journalisation_edi.sql`).
 
 ### Écarts retenus au lot 3 (Analyse automatique, BTN_Analyse)
@@ -600,6 +600,7 @@ Points du moteur à vérifier avant le lot 2 :
 | 10 | Supprimer une ligne EDI (SU) | **Poser la question** avant de supprimer ses appels |
 | 11 | 5 réponses par dossier | Règle métier, rarement atteinte |
 | 12 | Données d'essai | Société 8 (NP11F) : 1 815 lignes EDI100, clients 411100 20 et EAN non résolus |
+| 13 | Stock négatif (ControleStock) : avertissement ou refus ? (25/11) | **Reste bloquant**, comme dans le WinDev : pas de forçage, ni à la main ni à l'Analyse |
 
 ## 8. Questions posées (pour mémoire)
 
