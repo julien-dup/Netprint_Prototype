@@ -9,9 +9,10 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Ventes.Donnees;
 
 // Bloc de FEN_TraitementNonCouvert : un OF (AB0020, hors affectations LATYPE = 'S') de l'article, la commande qu'il sert et sa
-// ligne « à la demande » de l'article ; stock du lot sur les dépôts EDI005 (surplus compris) et part des dépôts surplus
+// ligne « à la demande » de l'article ; stock du lot sur les dépôts EDI005 (surplus compris) et part des dépôts surplus ; Tnum :
+// TNUM de l'unité de prix (AA00083 « UV », 0 si absente)
 internal sealed record BlocEdiBrut(int Of, string CleOf, int Commande, string CleCommande, int LigneDemande, string Client,
-    decimal Prix, string Unite, long Stock, long Surplus);
+    decimal Prix, string Unite, long Stock, long Surplus, long Tnum = 0);
 
 // Ligne ouverte (statut 1) d'une commande servie par un OF, ou reste à fabriquer de l'OF (Commande = 0)
 internal sealed record MouvementEdiBrut(int Of, string CleOf, int Commande, string CleCommande, int Ligne, int LigneOrigine,
@@ -66,7 +67,9 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         await using var cnx = await OuvrirAsync(ct);
         await using (var cmd = Commande(cnx, $"""
             SELECT DISTINCT A.RDOSS, A.LADCLE, A.LADOSC, A.LACLDC, DEM.DNNLIG, K.CMODIR, DEM.DNPUS, DEM.DNUV,
-                   {Stock(b, depots.Count)}, {Stock(b, surplus.Count)}
+                   {Stock(b, depots.Count)}, {Stock(b, surplus.Count)},
+                   COALESCE((SELECT MAX(U.TNUM) FROM {b}.AA00083 U
+                             WHERE U.RSOC = DEM.RSOC AND U.RTABLE = 'UV' AND U.RARG = DEM.DNUV AND U.TTAG <> '*'), 0)
             FROM {b}.AB0020 A
             JOIN {b}.NEG100 DEM ON DEM.RSOC = A.RSOC AND DEM.RDOSS = A.LADOSC AND DEM.DNDCLE = A.LACLDC AND DEM.DNART = A.LAART
                                AND DEM.DNIND = A.LAIND AND DEM.DNSTAT = '3'
@@ -79,7 +82,7 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             while (await rd.ReadAsync(ct))
                 blocs.Add(new(rd.Entier(0), rd.Texte(1), rd.Entier(2), rd.Texte(3), rd.Entier(4), rd.Texte(5), rd.Nombre(6), rd.Texte(7),
-                    (long)rd.Nombre(8), (long)rd.Nombre(9)));
+                    (long)rd.Nombre(8), (long)rd.Nombre(9), (long)rd.Nombre(10)));
 
         var mouvements = new List<MouvementEdiBrut>();
         if (blocs.Count == 0) return (blocs, mouvements);
@@ -148,12 +151,13 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
             societe, commande.Numero, commande.Cle, ligne);
 
     // Statut et réponse de la ligne EDI après traitement (FEN_TraitementNonCouvert :1699-1775, Analyse :1943-1954) ;
-    // aFabriquer : EDAFAB (null : 'N' pour une ligne validée, inchangé sinon)
+    // aFabriquer : EDAFAB (null : 'N' pour une ligne validée, inchangé sinon) ; erreurPrix : EDERRPX (null : inchangé)
     public async Task MettreAJourAsync(int societe, long id, string statut, long quantiteRepondue, DateOnly? dateRepondue,
-        string reponse, bool avecEcart, CancellationToken ct, string anomalie = "", bool? aFabriquer = null)
+        string reponse, bool avecEcart, CancellationToken ct, string anomalie = "", bool? aFabriquer = null, bool? erreurPrix = null)
     {
         await using var cnx = await OuvrirAsync(ct);
         var afab = aFabriquer is { } f ? $", EDAFAB = '{(f ? "O" : "N")}'" : statut is "VA" or "VM" ? ", EDAFAB = 'N'" : "";
+        if (erreurPrix is { } e) afab += $", EDERRPX = '{(e ? "O" : "N")}'";
         await using var cmd = Commande(cnx, $"""
             UPDATE {Bib}.EDI100 SET EDSTAT = ?, EDQTER = ?, EDDTLIVR = ?, EDDATCS = CURRENT TIMESTAMP, EDANOMALIE = ?,
                    EDREPONSE = ?, EDECART = ?{afab}
@@ -161,6 +165,27 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
             """, statut, quantiteRepondue, dateRepondue is { } d ? BaseDb2.AAAAMMJJ(d) : 0, Tronquer(anomalie, 200), Tronquer(reponse, 200),
             avecEcart ? "O" : "N", societe, id);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    // « Prix incorrect » recalculé après un changement de prix (lot 7) : indicateur et mention de la réponse seulement, ni le
+    // statut ni la date de statut (une ligne confirmée le reste) ; false si la réponse a changé entre-temps
+    public async Task<bool> MarquerPrixAsync(int societe, long id, bool erreur, string ancienneReponse, string reponse, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"""
+            UPDATE {Bib}.EDI100 SET EDERRPX = ?, EDREPONSE = ?
+            WHERE RSOC = ? AND ID = ? AND TRIM(EDREPONSE) = ?
+            """, erreur ? "O" : "N", Tronquer(reponse, 200), societe, id, ancienneReponse.Trim());
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    // TNUM d'une unité de prix (AA00083 « UV ») ; 0 si l'unité n'y est pas
+    public async Task<long> TnumAsync(int societe, string unite, CancellationToken ct)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"SELECT MAX(TNUM) FROM {Bib}.AA00083 WHERE RSOC = ? AND RTABLE = 'UV' AND RARG = ? AND TTAG <> '*'",
+            societe, unite);
+        return await cmd.ExecuteScalarAsync(ct) is { } v and not DBNull ? Convert.ToInt64(v) : 0;
     }
 
     // Analyse sans aucun disponible : NC, anomalie, à fabriquer ; quantité et date répondues inchangées ; rien n'est réécrit

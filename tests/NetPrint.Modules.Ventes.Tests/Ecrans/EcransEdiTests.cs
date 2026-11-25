@@ -30,6 +30,7 @@ public sealed class EcransEdiTests : ContexteEcran
         Services.AddSingleton(confirmation);
         Services.AddSingleton(actions);
         Services.AddSingleton(rattachement);
+        Services.AddSingleton(Substitute.For<ISaisieCommandes>());
         Services.AddScoped<EtatTableauBordEdi>();
         preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
     }
@@ -367,6 +368,18 @@ public sealed class EcransEdiTests : ContexteEcran
 
         ecran.WaitForAssertion(() => Assert.Equal(2, appels.Count));
         Assert.Contains("date-passee", appels[1]);
+    }
+
+    [Fact]
+    public void Prix_de_la_ligne_a_la_demande_different_du_prix_EDI()
+    {
+        var prep = Preparation();
+        prep = prep with { Blocs = [prep.Blocs[0] with { PrixDifferent = true }] };
+        var ecran = Reponse(prep);
+
+        Assert.Contains("texte-anomalie", ecran.Find(".entete-bloc-edi span[title]").ClassName);
+        Assert.Contains("« Prix incorrect » sera ajouté", ecran.Markup);
+        Assert.Single(ecran.FindAll("button"), b => b.TextContent.Contains("Modifier le prix"));
     }
 
     [Fact]
