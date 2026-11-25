@@ -20,6 +20,7 @@ public sealed class EcransEdiTests : ContexteEcran
     private readonly ITraitementAppelsEdi traitement = Substitute.For<ITraitementAppelsEdi>();
     private readonly IConfirmationEdi confirmation = Substitute.For<IConfirmationEdi>();
     private readonly IActionsEdi actions = Substitute.For<IActionsEdi>();
+    private readonly IRattachementEdi rattachement = Substitute.For<IRattachementEdi>();
 
     public EcransEdiTests()
     {
@@ -28,6 +29,7 @@ public sealed class EcransEdiTests : ContexteEcran
         Services.AddSingleton(traitement);
         Services.AddSingleton(confirmation);
         Services.AddSingleton(actions);
+        Services.AddSingleton(rattachement);
         Services.AddScoped<EtatTableauBordEdi>();
         preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
     }
@@ -275,6 +277,39 @@ public sealed class EcransEdiTests : ContexteEcran
         Dialogues.Repondre(false);   // abandon : rien n'est supprimé
 
         actions.DidNotReceive().SupprimerAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    // ---------- Rattachement sans Analyse (lot 6) ----------
+
+    [Fact]
+    public void Rattachement_des_lignes_d_une_commande_ferme()
+    {
+        var l = TableauBordEdiTests.Ligne(7, "AT", contrat: "");   // 500 pour le 02/04/2026
+        rattachement.PreparerAsync(7, Arg.Any<CancellationToken>()).Returns(new PreparationRattachementEdi(l, null,
+        [
+            new(90001, "9", 1, 0, "398688", "", 300, 0, new DateOnly(2026, 4, 2), false, false),
+            new(90001, "9", 2, 0, "398688", "", 200, 0, new DateOnly(2026, 4, 9), false, false),
+        ]));
+        SaisieRattachementEdi? saisie = null;
+        rattachement.EnregistrerAsync(7, Arg.Any<SaisieRattachementEdi>(), Arg.Any<CancellationToken>()).Returns(x =>
+        {
+            saisie = x.Arg<SaisieRattachementEdi>();
+            return new ResultatRattachementEdi(2, "VA", 500, new DateOnly(2026, 4, 2));
+        });
+        var ecran = Render<RattachementLignesEdi>(p => p.Add(x => x.Id, 7L));
+
+        // Toutes les lignes au n° d'appel cochées au départ (comme le WinDev) : 500 à partir du 02/04, pas d'écart
+        ecran.WaitForAssertion(() => Assert.Equal(2, ecran.FindAll("tbody input[type=checkbox][checked]").Count));
+        Assert.DoesNotContain("écart avec la demande", ecran.Markup);
+        // En décocher une : écart signalé, « Avec écart » coché, réponse exigée par le service
+        ecran.Find("input[aria-label='Rattacher 90001/9 ligne 2']").Change(false);
+        Assert.Contains("écart avec la demande", ecran.Markup);
+        ecran.Find("input[aria-label='Rattacher 90001/9 ligne 2']").Change(true);
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Rattacher et valider")));
+        ecran.WaitForAssertion(() => Assert.NotNull(saisie));
+        Assert.Equal(["90001/9/1", "90001/9/2"], saisie!.Lignes.Order());
+        Assert.False(saisie.AvecEcart);
     }
 
     // ---------- Réponse à un appel (lot 2) ----------
