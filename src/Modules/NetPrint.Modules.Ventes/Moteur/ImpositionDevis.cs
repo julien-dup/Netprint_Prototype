@@ -137,6 +137,9 @@ public static class ImpositionDevis
         var k = new Calcul(z, avant, c);
         var papierAvant = z.CodePapier;
         var code = k.Executer();
+        // Recette du 25/11 (Dennis) : un papier non codé (999999) choisi reste non codé, même si un papier du fichier a le
+        // même format (il était remplacé par ce papier codé et sa fiche : code et prix d'achat changés)
+        if (papierAvant == NonCode && z.CodePapier != NonCode && z.Sorte.Trim() != "*") z.CodePapier = NonCode;
         // Papier codé trouvé par l'imposition (E9PAPI à 0 au départ) : fiche à reprendre (SPRPAP)
         var papier = z.CodePapier != papierAvant && z.CodePapier is not (0 or NonCode)
             ? k.PapierDeCode(z.CodePapier) : null;

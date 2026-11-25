@@ -105,11 +105,21 @@
                 <div class="grille-saisie">
                     <fieldset>
                         <legend>Papier</legend>
-                        <p class="aide">Sorte et sous-sorte choisies ci-dessus.</p>
+                        @* Recette du 25/11 : élément sans papier (sorte « * ») avec son grammage et son format, comme l'ancien écran *@
+                        <label class="interrupteur" title="Élément sans papier (sorte « * ») : grammage et format obligatoires">
+                            <input type="checkbox" checked="@ncSansPapier" @onchange="ev => ncSansPapier = ev.Value is true" /> Élément sans papier
+                        </label>
+                        @if (!ncSansPapier)
+                        {
+                            <p class="aide">Sorte et sous-sorte choisies ci-dessus.</p>
+                        }
                         <label class="champ-saisie"><span>Grammage</span>
                             <input data-colonne="D60001.DDGRAM" type="number" min="0" step="1" value="@ncGrammage" @onchange="ev => ncGrammage = Entier(ev.Value)" /></label>
-                        <label class="champ-saisie"><span>Coloris</span>
-                            <input data-colonne="D60001.DDCOUL" maxlength="3" value="@ncColoris" @onchange="ev => ncColoris = ev.Value as string ?? string.Empty" /></label>
+                        @if (!ncSansPapier)
+                        {
+                            <label class="champ-saisie"><span>Coloris</span>
+                                <input data-colonne="D60001.DDCOUL" maxlength="3" value="@ncColoris" @onchange="ev => ncColoris = ev.Value as string ?? string.Empty" /></label>
+                        }
                         <label class="champ-saisie"><span>Épaisseur</span>
                             <input data-colonne="D60001.DDEPAIS" type="number" min="0" step="1" value="@ncEpaisseur" @onchange="ev => ncEpaisseur = Decimal(ev.Value)" /></label>
                         <label class="champ-saisie" title="Unité de l'épaisseur, comme dans le fichier papier (/10, µ…)"><span>Unité d'épaisseur</span>
@@ -122,6 +132,8 @@
                         <label class="champ-saisie" title="0 = bobine"><span>Hauteur</span>
                             <input data-colonne="D60001.DDHAFP" type="number" min="0" step="any" value="@ncHauteur" @onchange="ev => ncHauteur = Decimal(ev.Value)" /></label>
                     </fieldset>
+                    @if (!ncSansPapier)
+                    {
                     <fieldset>
                         <legend>Prix</legend>
                         <label class="champ-saisie"><span>Prix d'achat</span>
@@ -129,8 +141,9 @@
                         <label class="champ-saisie"><span>Unité d'achat</span>
                             <input data-colonne="D60001.DDUA" maxlength="2" value="@ncUnite" @onchange="ev => ncUnite = ev.Value as string ?? string.Empty" /></label>
                     </fieldset>
+                    }
                 </div>
-                <button class="bouton-principal" @onclick="ValiderNonCodeAsync">Prendre ce papier non codé</button>
+                <button class="bouton-principal" @onclick="ValiderNonCodeAsync">@(ncSansPapier ? "Valider l'élément sans papier" : "Prendre ce papier non codé")</button>
             </div>
             }
             @if (erreur is not null)
@@ -172,6 +185,7 @@
     private decimal ncLaize, ncHauteur, ncPrix;
     private string ncUnite = string.Empty;
     private decimal ncEpaisseur;
+    private bool ncSansPapier;
     private string ncUniteEpaisseur = string.Empty;
 
     private IEnumerable<Sorte> Sortes => SousSortes.Where(x => x.sorte.code != "*").Select(x => x.sorte).DistinctBy(x => x.code);
@@ -192,6 +206,16 @@
     {
         if (NonCode) nonCodeOuvert = true;
         var p = EtatPapier.De(Element);
+        if (p.SansPapier)
+        {
+            // Élément déjà sans papier : case cochée, grammage et format repris
+            ncSansPapier = true;
+            ncGrammage = p.Grammage;
+            ncLaize = p.Laize;
+            ncHauteur = p.Hauteur;
+            ncEpaisseur = p.Epaisseur;
+            ncUniteEpaisseur = p.UniteEpaisseur;
+        }
         if (!p.SansPapier && p.Sorte != "")
         {
             sorte = p.Sorte;
@@ -293,8 +317,21 @@
         if (erreur is null) await FermerAsync();
     }
 
-    private Task ValiderNonCodeAsync() =>
-        ChoisirAsync(new ChoixPapier(NonCode: new PapierNonCodeSaisi(sorte, sousSorte, ncGrammage, ncColoris, ncLaize, ncHauteur, ncPrix, ncUnite, ncEpaisseur, ncUniteEpaisseur)));
+    private Task ValiderNonCodeAsync()
+    {
+        if (ncSansPapier)
+        {
+            // Élément sans papier : grammage et format (laize) obligatoires
+            if (ncGrammage <= 0 || ncLaize <= 0)
+            {
+                erreur = "Élément sans papier : saisissez le grammage et le format (laize).";
+                return Task.CompletedTask;
+            }
+            return ChoisirAsync(new ChoixPapier(SansPapier: true,
+                NonCode: new PapierNonCodeSaisi("*", "", ncGrammage, "", ncLaize, ncHauteur, 0, "", ncEpaisseur, ncUniteEpaisseur)));
+        }
+        return ChoisirAsync(new ChoixPapier(NonCode: new PapierNonCodeSaisi(sorte, sousSorte, ncGrammage, ncColoris, ncLaize, ncHauteur, ncPrix, ncUnite, ncEpaisseur, ncUniteEpaisseur)));
+    }
 
     private string ClasseLigne(PapierCatalogue p) =>
         string.Join(" ", new[] { p.Code == Element.CodePapier ? "selection" : "", p.Utilisable == "N" ? "ligne-inactive" : "" }.Where(x => x != ""));

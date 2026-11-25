@@ -67,6 +67,19 @@ public class ImpositionDevisS3c7Tests
         Assert.Equal((3, 3, 1, "L"), (z.Poses, z.PosesLargeur, z.PosesHauteur, z.Sens));
     }
 
+    // Recette du 25/11 (Dennis) : un papier non codé choisi reste non codé, même si le fichier a un papier du même format
+    [Fact]
+    public void Papier_non_code_garde_meme_si_un_papier_code_a_le_meme_format()
+    {
+        var z = Zones();
+        z.CodePapier = EtatPapier.NonCode;
+        var r = Imposer(z, Contexte(" ", Papier(2, 650, 460)));
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal(EtatPapier.NonCode, z.CodePapier);
+        Assert.Null(r.Papier);
+        Assert.Equal((650m, 460m), (z.LargeurPapier, z.HauteurPapier));
+    }
+
     [Fact]
     public void Recherche_du_papier_le_plus_adequat()
     {
