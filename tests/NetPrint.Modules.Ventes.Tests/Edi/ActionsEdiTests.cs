@@ -117,9 +117,18 @@ public class ActionsEdiTests
 
             // Rafraîchir : client et article inconnus → anomalie ; refusé si le statut a changé entre-temps
             var at = l with { TypeMessage = "1", Statut = "AT" };
+            // La version validée partage ses liens avec la ligne transformée : même commande, pas un doublon ; sans lien
+            // commun, c'est une « nouvelle commande » reçue avant pour la même commande / poste : doublon
+            Assert.Equal((dossier, cle, ligne), Assert.Single(await Donnees.LiensPartagesAsync(s, Modification, default)));
+            Assert.False((await Donnees.FaitsAsync(s, at, default)).Doublon);
+            Assert.Single(await Donnees.LiensPartagesAsync(s, Validee, default));
+            await Executer(cnx, $"DELETE FROM NP11F.EDI105 WHERE RSOC = {s} AND ID = {Modification}");
+            Assert.Empty(await Donnees.LiensPartagesAsync(s, Modification, default));
             var f = await Donnees.FaitsAsync(s, at, default);
             Assert.Null(f.Client);
-            Assert.True(f.Doublon);   // la version validée est une autre « nouvelle commande » de la même commande / poste
+            Assert.True(f.Doublon);
+            // La ligne la plus ancienne n'est pas un doublon de la plus récente
+            Assert.False((await Donnees.FaitsAsync(s, at with { Id = Validee }, default)).Doublon);
             var (statut, anomalie) = RegleActionsEdi.Conclure(at, f);
             Assert.True(await Donnees.RafraichirAsync(s, at, statut, anomalie, f, default));
             Assert.Equal(("1", "AN"), await TypeStatut(cnx, Modification));

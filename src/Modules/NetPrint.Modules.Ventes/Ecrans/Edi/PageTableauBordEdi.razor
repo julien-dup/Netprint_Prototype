@@ -357,22 +357,35 @@
                     break;
                 case ActionGroupee.Rafraichir:
                     rapport = [];
-                    foreach (var id in ids) { var r = await Actions.RafraichirAsync(id); rapport.Add((r.Fait, r.Commande, r.Poste, r.Message)); }
+                    foreach (var id in ids)
+                    {
+                        // Une erreur sur une ligne n'arrête pas les suivantes
+                        try { var r = await Actions.RafraichirAsync(id); rapport.Add((r.Fait, r.Commande, r.Poste, r.Message)); }
+                        catch (Exception ex) { rapport.Add((false, $"ligne {id}", "", ex is RegleMetierException ? ex.Message : $"erreur : {ex.Message}")); }
+                    }
                     break;
                 case ActionGroupee.Supprimer:
-                    if (!await Dialogues.ConfirmerAsync($"Supprimer {ids.Count} ligne{(ids.Count > 1 ? "s" : "")} EDI ?", "Suppression", "Supprimer")) return;
-                    var avecAppels = false;
+                    // Décision 10 : s'il y a des appels créés pour ces lignes, on demande s'il faut les supprimer aussi ;
+                    // « Annuler » à la seconde question abandonne tout
+                    bool avecAppels;
                     var appels = await Actions.AppelsAsync(ids);
+                    var lignesEdi = $"{ids.Count} ligne{(ids.Count > 1 ? "s" : "")} EDI";
                     if (appels.Sum(x => x.Supprimables) is var n and > 0)
                     {
                         var gardes = appels.Sum(x => x.Gardes);
                         avecAppels = await Dialogues.ConfirmerAsync(
-                            $"{appels.Count} de ces lignes ont {n} appel{(n > 1 ? "s" : "")} NetPrint qui peu{(n > 1 ? "vent" : "t")} encore être supprimé{(n > 1 ? "s" : "")}"
-                            + (gardes > 0 ? $" ({gardes} autre{(gardes > 1 ? "s" : "")}, soldé{(gardes > 1 ? "s" : "")}, livré{(gardes > 1 ? "s" : "")} ou en OPR, rest{(gardes > 1 ? "ent" : "e")})" : "")
-                            + ".\nSupprimer aussi ces appels ? (Annuler : les lignes EDI sont supprimées, les appels restent.)",
-                            "Appels NetPrint", "Supprimer aussi les appels");
+                            $"Supprimer {lignesEdi}. Ces lignes ont {n} appel{(n > 1 ? "s" : "")} NetPrint qui peu{(n > 1 ? "vent" : "t")} être supprimé{(n > 1 ? "s" : "")} avec elles"
+                            + (gardes > 0 ? $" ({gardes} autre{(gardes > 1 ? "s" : "")} rest{(gardes > 1 ? "ent" : "e")} : soldé, livré, en OPR ou rattaché à une autre ligne EDI)" : "")
+                            + ".\nSupprimer aussi ces appels ?",
+                            "Appels NetPrint", "Supprimer avec les appels");
+                        if (!avecAppels && !await Dialogues.ConfirmerAsync($"Supprimer {lignesEdi} en gardant les appels NetPrint ?", "Suppression", "Supprimer sans les appels"))
+                            return;
                     }
-                    rapport = [.. (await Actions.SupprimerAsync(ids, avecAppels)).Select(r => (r.Fait, r.Commande, r.Poste, r.Message))];
+                    else
+                    {
+                        if (!await Dialogues.ConfirmerAsync($"Supprimer {lignesEdi} ?", "Suppression", "Supprimer")) return;
+                        avecAppels = false;
+                    }                    rapport = [.. (await Actions.SupprimerAsync(ids, avecAppels)).Select(r => (r.Fait, r.Commande, r.Poste, r.Message))];
                     break;
                 default:
                     rapport = [.. (await Actions.ChangerAssistanteAsync(ids, assistante)).Select(r => (r.Fait, r.Commande, r.Poste, r.Message))];

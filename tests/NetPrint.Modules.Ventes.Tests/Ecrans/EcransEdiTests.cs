@@ -228,9 +228,7 @@ public sealed class EcransEdiTests : ContexteEcran
         ecran.Find("input[aria-label='Choisir 4302458036-00010']").Change(true);
         Clic(ecran.Find(".fenetre-selection-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Supprimer (1)")));
 
-        ecran.WaitForAssertion(() => Assert.Contains("Supprimer 1 ligne EDI", Dialogues.Courante?.Message));
-        Dialogues.Repondre(true);
-        ecran.WaitForAssertion(() => Assert.Contains("2 appels NetPrint qui peuvent encore être supprimés (1 autre", Dialogues.Courante?.Message));
+        ecran.WaitForAssertion(() => Assert.Contains("Supprimer 1 ligne EDI. Ces lignes ont 2 appels NetPrint qui peuvent être supprimés avec elles (1 autre reste", Dialogues.Courante?.Message));
         Dialogues.Repondre(true);
 
         ecran.WaitForAssertion(() => Assert.Contains("supprimée avec 2 appels", Dialogues.Courante?.Message));
@@ -256,6 +254,27 @@ public sealed class EcransEdiTests : ContexteEcran
         Clic(attribuer());
 
         ecran.WaitForAssertion(() => Assert.Contains("attribuée à ADR", Dialogues.Courante?.Message));
+    }
+
+    [Fact]
+    public void Suppression_abandonnee_a_la_question_des_appels()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+            [TableauBordEdiTests.Ligne(1, "NC")], false));
+        actions.AppelsAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<AppelsLigneEdi>)[new(1, 1, 0)]);
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll("button").Where(b => b.TextContent.Contains("Supprimer…"))));
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Supprimer…")));
+        ecran.Find("input[aria-label='Choisir 4302458036-00010']").Change(true);
+        Clic(ecran.Find(".fenetre-selection-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Supprimer (1)")));
+
+        ecran.WaitForAssertion(() => Assert.Contains("Supprimer aussi ces appels", Dialogues.Courante?.Message));
+        Dialogues.Repondre(false);
+        ecran.WaitForAssertion(() => Assert.Contains("en gardant les appels", Dialogues.Courante?.Message));
+        Dialogues.Repondre(false);   // abandon : rien n'est supprimé
+
+        actions.DidNotReceive().SupprimerAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     // ---------- Réponse à un appel (lot 2) ----------

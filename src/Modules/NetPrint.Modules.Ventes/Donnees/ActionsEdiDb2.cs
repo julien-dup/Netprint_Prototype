@@ -71,27 +71,33 @@ internal sealed class ActionsEdiDb2(IConfiguration config)
                 """, ct, societe, refImprimee, client?.Item1 ?? 0, client?.Item2 ?? 0))
                 if (await rd.ReadAsync(ct)) article = (rd.Texte(0), rd.Texte(1), rd.Texte(2));
 
-        // Appel au n° « commande-poste » sur l'article ; « non rattaché » : rattaché à aucune ligne EDI (sinon une ligne non
-        // couverte qui a déjà ses appels passerait en « Ligne de commande déjà créée »)
+        // Appel au n° « commande-poste » sur l'article ; « non rattaché » : rattaché à aucune ligne EDI non supprimée (sinon
+        // une ligne non couverte qui a déjà ses appels passerait en « Ligne de commande déjà créée »)
         var (existe, nonRattache) = (false, false);
         if (article is var (art, ind, _))
             await using (var rd = await Lire(cnx, $"""
-                SELECT COUNT(*), COUNT(L.ID)
+                SELECT COUNT(*),
+                       SUM(CASE WHEN (SELECT COUNT(*) FROM {b}.EDI105 L JOIN {b}.EDI100 E ON E.RSOC = L.RSOC AND E.ID = L.ID
+                                      WHERE L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE AND L.LELIGC = N.DNNLIG
+                                        AND E.EDSTAT <> 'SU') = 0 THEN 1 ELSE 0 END)
                 FROM {b}.NEG100 N
-                LEFT OUTER JOIN (SELECT DISTINCT RSOC, LEDOSS, LEDCLE, LELIGC, 1 AS ID FROM {b}.EDI105) L
-                  ON L.RSOC = N.RSOC AND L.LEDOSS = N.RDOSS AND L.LEDCLE = N.DNDCLE AND L.LELIGC = N.DNNLIG
                 WHERE N.RSOC = ? AND N.DNAPPE = ? AND N.DNART = ? AND N.DNIND = ?
                 """, ct, societe, TraitementAppelsEdiDb2.Tronquer(CodesEdi.NumeroAppel(commande, poste), 15), art, ind))
-                if (await rd.ReadAsync(ct)) (existe, nonRattache) = (rd.Entier(0) > 0, rd.Entier(0) > rd.Entier(1));
+                if (await rd.ReadAsync(ct)) (existe, nonRattache) = (rd.Entier(0) > 0, rd.Entier(1) > 0);
 
-        // Doublon : autre ligne « nouvelle commande » de la même commande / poste du même client (le WinDev avait une requête
-        // invalide, B3 ; les lignes supprimées ne comptent pas)
+        // Doublon : ligne « nouvelle commande » **reçue avant** celle-ci pour la même commande / poste du même client, comme
+        // le décodeur PHP (controleNonPresenceEDI100) ; le WinDev avait une requête invalide (B3). Ne comptent pas : les
+        // lignes supprimées, et la version dont cette ligne a repris les liens (ORDCHG transformé : même commande, pas un
+        // doublon)
         bool doublon;
         await using (var rd = await Lire(cnx, $"""
-            SELECT 1 FROM {b}.EDI100 WHERE RSOC = ? AND TRIM(EDCOMMANDE) = ? AND TRIM(EDPOSTE) = ? AND EDTYPM = '1' AND ID <> ?
-              AND EDSTAT <> 'SU' AND EDIDENTC = ?
+            SELECT 1 FROM {b}.EDI100 D WHERE D.RSOC = ? AND TRIM(D.EDCOMMANDE) = ? AND TRIM(D.EDPOSTE) = ? AND D.EDTYPM = '1'
+              AND D.ID < ? AND D.EDSTAT <> 'SU' AND D.EDIDENTC = ?
+              AND NOT EXISTS (SELECT 1 FROM {b}.EDI105 A JOIN {b}.EDI105 B ON B.RSOC = A.RSOC AND B.LEDOSS = A.LEDOSS
+                                AND B.LEDCLE = A.LEDCLE AND B.LELIGC = A.LELIGC
+                              WHERE A.RSOC = D.RSOC AND A.ID = D.ID AND B.ID = ?)
             FETCH FIRST 1 ROW ONLY
-            """, ct, societe, commande, poste, l.Id, identC))
+            """, ct, societe, commande, poste, l.Id, identC, l.Id))
             doublon = await rd.ReadAsync(ct);
 
         return new(jourTravaille, client, adresse, jours, fournisseur, article, nonRattache, existe, doublon);
@@ -134,7 +140,7 @@ internal sealed class ActionsEdiDb2(IConfiguration config)
         try
         {
             if (await Executer(cnx, tx, $"""
-                    UPDATE {b}.EDI100 SET EDTYPM = '1', EDSTAT = 'AT', EDDATCS = CURRENT TIMESTAMP
+                    UPDATE {b}.EDI100 SET EDTYPM = '1', EDSTAT = 'AT', EDANOMALIE = '', EDDATCS = CURRENT TIMESTAMP
                     WHERE RSOC = ? AND ID = ? AND EDTYPM = '2' AND EDSTAT IN ('AT', 'AN')
                     """, ct, societe, l.Id) == 0)
             {
@@ -159,6 +165,23 @@ internal sealed class ActionsEdiDb2(IConfiguration config)
             await tx.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    // Lignes NetPrint de cette ligne EDI aussi rattachées à une autre ligne EDI non supprimée (versions d'une même commande)
+    public async Task<HashSet<(int Commande, string Cle, int Ligne)>> LiensPartagesAsync(int societe, long id, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        await using var rd = await Lire(cnx, $"""
+            SELECT L.LEDOSS, L.LEDCLE, L.LELIGC FROM {b}.EDI105 L
+            WHERE L.RSOC = ? AND L.ID = ?
+              AND EXISTS (SELECT 1 FROM {b}.EDI105 A JOIN {b}.EDI100 E ON E.RSOC = A.RSOC AND E.ID = A.ID
+                          WHERE A.RSOC = L.RSOC AND A.LEDOSS = L.LEDOSS AND A.LEDCLE = L.LEDCLE AND A.LELIGC = L.LELIGC
+                            AND A.ID <> L.ID AND E.EDSTAT <> 'SU')
+            """, ct, societe, id);
+        var partages = new HashSet<(int, string, int)>();
+        while (await rd.ReadAsync(ct)) partages.Add((rd.Entier(0), rd.Texte(1), rd.Entier(2)));
+        return partages;
     }
 
     // Statut SU (BTN_Suivant cas SUPPR : la ligne n'est pas effacée) ; false si elle a changé de statut entre-temps

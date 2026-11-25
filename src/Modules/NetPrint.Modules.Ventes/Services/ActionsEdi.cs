@@ -145,14 +145,26 @@ internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2
 
     public async Task<IReadOnlyList<AppelsLigneEdi>> AppelsAsync(IReadOnlyList<long> ids, CancellationToken ct = default)
     {
-        var u = await utilisateur.ExigerAsync();
+        var (u, impose) = await ContexteAsync(ct);
         var resultat = new List<AppelsLigneEdi>();
         foreach (var id in ids.Distinct())
         {
-            var appels = (await traitement.LiensAsync(u.Societe, id, ct)).Where(EstAppel).ToList();
-            if (appels.Count > 0) resultat.Add(new(id, appels.Count(Supprimable), appels.Count(a => !Supprimable(a))));
+            if (await tableau.LireAsync(u.Societe, id, impose, ct) is null) continue;
+            var (propres, gardes) = await AppelsDeLaLigneAsync(u.Societe, id, ct);
+            if (propres.Count + gardes > 0) resultat.Add(new(id, propres.Count, gardes));
         }
         return resultat;
+    }
+
+    // Appels de la ligne qui peuvent être supprimés avec elle : rattachés à elle seule (les liens d'une version validée sont
+    // recopiés sur les ORDCHG et par Transformer : ces appels-là appartiennent aussi à une autre ligne EDI et restent), ni
+    // soldés, ni livrés, ni en OPR ; Gardes = les autres appels de la ligne
+    private async Task<(List<LienEdiBrut> Propres, int Gardes)> AppelsDeLaLigneAsync(int societe, long id, CancellationToken ct)
+    {
+        var appels = (await traitement.LiensAsync(societe, id, ct)).Where(EstAppel).ToList();
+        var partages = appels.Count == 0 ? [] : await donnees.LiensPartagesAsync(societe, id, ct);
+        var propres = appels.Where(a => Supprimable(a) && !partages.Contains((a.Commande, a.Cle, a.Ligne))).ToList();
+        return (propres, appels.Count - propres.Count);
     }
 
     // Lien vers un appel : ligne rattachée qui a une ligne « à la demande » d'origine (un simple rattachement de commande
@@ -160,6 +172,8 @@ internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2
     private static bool EstAppel(LienEdiBrut l) => l.LigneDemande != 0;
     private static bool Supprimable(LienEdiBrut l) => !l.Soldee && l.Livree == 0 && l.Opr == 0;
 
+    // La ligne passe d'abord SU (à condition d'être encore AN/AT/NC/NR : un autre poste qui vient de la traiter n'est pas
+    // écrasé), puis ses appels sont supprimés si demandé ; un appel qui ne peut pas l'être est signalé
     public async Task<IReadOnlyList<ResultatActionEdi>> SupprimerAsync(IReadOnlyList<long> ids, bool avecAppels, CancellationToken ct = default)
     {
         var (u, impose) = await ContexteAsync(ct);
@@ -167,37 +181,48 @@ internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2
         foreach (var id in ids.Distinct())
         {
             ct.ThrowIfCancellationRequested();
-            if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche)
-            {
-                resultats.Add(new(id, "", "", false, "ligne introuvable."));
-                continue;
-            }
-            var l = fiche.Ligne;
-            if (!RegleActionsEdi.Supprimable(l))
-            {
-                resultats.Add(new(id, l.Commande, l.Poste, false, $"ligne {CodesEdi.LibelleStatut(l.Statut).ToLowerInvariant()} : seules les lignes en attente, en anomalie, nouvelle référence ou non couvertes se suppriment."));
-                continue;
-            }
+            var (commande, poste) = ("", "");
             var supprimes = 0;
             try
             {
+                if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche)
+                {
+                    resultats.Add(new(id, "", "", false, "ligne introuvable."));
+                    continue;
+                }
+                var l = fiche.Ligne;
+                (commande, poste) = (l.Commande, l.Poste);
+                if (!RegleActionsEdi.Supprimable(l))
+                {
+                    resultats.Add(new(id, commande, poste, false, $"ligne {CodesEdi.LibelleStatut(l.Statut).ToLowerInvariant()} : seules les lignes en attente, en anomalie, nouvelle référence ou non couvertes se suppriment."));
+                    continue;
+                }
+                if (!await donnees.SupprimerAsync(u.Societe, id, ct))
+                {
+                    resultats.Add(new(id, commande, poste, false, "ligne modifiée entre-temps (autre poste) : non supprimée."));
+                    continue;
+                }
+                var gardes = 0;
                 if (avecAppels)
-                    foreach (var a in (await traitement.LiensAsync(u.Societe, id, ct)).Where(a => EstAppel(a) && Supprimable(a)))
+                {
+                    (var propres, gardes) = await AppelsDeLaLigneAsync(u.Societe, id, ct);
+                    foreach (var a in propres)
                     {
                         var cde = new CleCommande(a.Commande, a.Cle);
                         await lignes.SupprimerAppelEdiAsync(cde, a.Ligne, traitement.Delier(u.Societe, cde), false, ct);
                         supprimes++;
                     }
+                }
+                resultats.Add(new(id, commande, poste, true, (supprimes == 0 ? "supprimée." : $"supprimée avec {supprimes} appel{(supprimes > 1 ? "s" : "")} NetPrint.")
+                    + (gardes > 0 ? $" {gardes} appel{(gardes > 1 ? "s" : "")} gardé{(gardes > 1 ? "s" : "")} (soldé, livré, en OPR ou rattaché à une autre ligne EDI)." : "")));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                resultats.Add(new(id, l.Commande, l.Poste, false,
-                    $"arrêt après {supprimes} appel{(supprimes > 1 ? "s" : "")} supprimé{(supprimes > 1 ? "s" : "")} : {(ex is RegleMetierException or SaisieInvalideException ? ex.Message : $"erreur : {ex.Message}")} La ligne EDI n'est pas supprimée."));
-                continue;
+                var cause = ex is RegleMetierException or SaisieInvalideException ? ex.Message : $"erreur : {ex.Message}";
+                resultats.Add(new(id, commande, poste, false, supprimes > 0
+                    ? $"{cause} (après {supprimes} appel{(supprimes > 1 ? "s" : "")} supprimé{(supprimes > 1 ? "s" : "")} ; vérifiez la ligne et ses appels)."
+                    : cause));
             }
-            var ok = await donnees.SupprimerAsync(u.Societe, id, ct);
-            resultats.Add(new(id, l.Commande, l.Poste, ok, !ok ? "ligne modifiée entre-temps (autre poste) : non supprimée."
-                : supprimes == 0 ? "supprimée." : $"supprimée avec {supprimes} appel{(supprimes > 1 ? "s" : "")} NetPrint."));
         }
         return resultats;
     }
@@ -211,17 +236,23 @@ internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2
         var resultats = new List<ResultatActionEdi>();
         foreach (var id in ids.Distinct())
         {
-            if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche)
+            try
             {
-                resultats.Add(new(id, "", "", false, "ligne introuvable."));
-                continue;
+                if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche)
+                {
+                    resultats.Add(new(id, "", "", false, "ligne introuvable."));
+                    continue;
+                }
+                await donnees.ChangerAssistanteAsync(u.Societe, id, code, ct);
+                resultats.Add(new(id, fiche.Ligne.Commande, fiche.Ligne.Poste, true, $"attribuée à {code}."));
             }
-            await donnees.ChangerAssistanteAsync(u.Societe, id, code, ct);
-            resultats.Add(new(id, fiche.Ligne.Commande, fiche.Ligne.Poste, true, $"attribuée à {code}."));
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                resultats.Add(new(id, "", "", false, $"ligne {id} : erreur : {ex.Message}"));
+            }
         }
         return resultats;
     }
-
     private async Task<(UtilisateurConnecte U, int? Impose)> ContexteAsync(CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();

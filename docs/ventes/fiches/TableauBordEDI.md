@@ -611,20 +611,22 @@ Points du moteur à vérifier avant le lot 2 :
 ### Écarts retenus au lot 5 (Rafraîchir, Transformer, Supprimer, Changer d'assistante)
 - **Rafraîchir** : mêmes contrôles et même ordre que `Rafraichir()`, sur des lignes cochées (plusieurs à la fois) ou depuis la
   fiche. Corrigés : article par la référence imprimée **du client d'abord** (B4 : `SPF010.AGEN/ACLI`), puis actif, remplacé,
-  clôturé ; doublon de commande / poste recherché pour de vrai (B3), sur le même client, hors la ligne elle-même et hors
-  lignes supprimées ; « Ligne de commande déjà créée » seulement pour un appel au n° « commande-poste » **rattaché à aucune
-  ligne EDI** (sinon une ligne non couverte qui a déjà ses appels passait en anomalie) ; « Jour non travaillé » seulement si
+  clôturé ; doublon de commande / poste recherché pour de vrai (B3), comme le décodeur PHP : une « nouvelle commande »
+  **reçue avant** pour le même client (la plus ancienne n'est pas en doublon), hors lignes supprimées et hors version dont
+  la ligne a repris les liens (ORDCHG transformé) ; « Ligne de commande déjà créée » seulement pour un appel au n° « commande-poste » **rattaché à aucune
+  ligne EDI** non supprimée (sinon une ligne non couverte qui a déjà ses appels passait en anomalie) ; « Jour non travaillé » seulement si
   le calendrier D200F a le jour (le WinDev le signalait aussi sans calendrier). Écriture refusée si la ligne a changé de
   statut entre-temps.
 - **Transformer** (fiche de la ligne, ORDCHG en attente ou en anomalie) : type 1, en attente, et liens EDI105 de la dernière
-  version validée (VA/VM/CO/CM) de la même commande / poste / article **du même client** recopiés **sur cette ligne** (B2 :
+  version validée (VA/VM/CO/CM) de la même commande / poste / article **du même client** recopiés **sur cette ligne**, anomalie vidée (B2 :
   le WinDev avait une requête invalide, et dans le mauvais sens), sans doublon de lien, dans une transaction.
-- **Supprimer** (AN/AT/NC/NR) : statut SU (date de statut mise à jour). Décision 10 : si des appels NetPrint ont été créés
-  pour ces lignes, question « Supprimer aussi ces appels ? » ; oui : suppression par le moteur des appels (canal EDI, lien
-  EDI105 retiré dans la même transaction), seulement les appels ni soldés, ni livrés, ni en OPR (les autres restent, le
-  message le dit) ; un simple rattachement de commande ferme (sans ligne « à la demande ») n'est jamais supprimé. Un échec
-  arrête la ligne : elle n'est pas passée SU.
-- **Changer d'assistante** : code contrôlé dans AI00F (`ACFAB = 'O'`) comme le WinDev, puis EDINIT des lignes cochées.
+- **Supprimer** (AN/AT/NC/NR) : statut SU d'abord (à condition que la ligne n'ait pas changé entre-temps), date de statut
+  mise à jour. Décision 10 : si des appels NetPrint ont été créés pour ces lignes, question « Supprimer aussi ces appels ? »
+  (oui : avec ; non : seconde question « sans les appels ? », dont l'abandon annule tout). Ne sont supprimés (moteur des
+  appels, canal EDI, lien EDI105 retiré dans la même transaction) que les appels ni soldés, ni livrés, ni en OPR, et
+  **rattachés à cette seule ligne EDI** : les liens d'une version validée sont recopiés sur les ORDCHG (décodeur PHP) et
+  par Transformer, ces appels-là appartiennent aussi à la commande validée et restent (le rapport les compte). Un simple
+  rattachement de commande ferme (sans ligne « à la demande ») n'est jamais supprimé. Un échec au milieu est signalé.- **Changer d'assistante** : code contrôlé dans AI00F (`ACFAB = 'O'`) comme le WinDev, puis EDINIT des lignes cochées.
 - Droit : modification des commandes (DOS500C), comme les lots 2 à 4.
 ## 7. Réponses de David (24/11/2026)
 
