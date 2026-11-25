@@ -60,8 +60,8 @@
         </button>
         <button type="button" class="bouton-lien" title="Retrouver ces cases et cette assistante à chaque ouverture" @onclick="MemoriserAsync">Mémoriser par défaut</button>
         <span class="separateur"></span>
-        <a class="bouton-lien" href="@UrlEdition("afabriquer")" title="Appels à fabriquer de l'assistante, par n° produit (export Excel)">Édition À fabriquer</a>
-        <a class="bouton-lien" href="@UrlEdition("fermes")" title="Commandes fermes en attente ou en anomalie de l'assistante, par n° produit (export Excel)">Édition Cdes fermes</a>
+        <button type="button" class="bouton-lien" @onclick='() => Navigation.NavigateTo(UrlEdition("afabriquer"))' title="Appels à fabriquer de l'assistante, par n° produit (export Excel)">Édition À fabriquer</button>
+        <button type="button" class="bouton-lien" @onclick='() => Navigation.NavigateTo(UrlEdition("fermes"))' title="Commandes fermes en attente ou en anomalie de l'assistante, par n° produit (export Excel)">Édition Cdes fermes</button>
     </div>
     <div class="groupe-criteres cases-edi">
         <span class="titre-groupe">Type</span>

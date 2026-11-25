@@ -31,6 +31,14 @@ public class EditionsEdiTests
     }
 
     [Fact]
+    public void Message_recu_deux_fois_compte_une_fois_a_fabriquer()
+    {
+        LigneEditionEdi[] deux = [E(123, 15000) with { Ligne = E(123, 15000).Ligne with { Id = 1 } }, E(123, 15000) with { Ligne = E(123, 15000).Ligne with { Id = 2 } }];
+        Assert.Single(RegleEditionsEdi.SansDoublons(TypeEditionEdi.AFabriquer, deux));
+        Assert.Equal(2, RegleEditionsEdi.SansDoublons(TypeEditionEdi.CommandesFermes, deux).Count);   // chaque version, comme le WinDev
+    }
+
+    [Fact]
     public void Periode_et_assistante_obligatoires()
     {
         var j = new DateOnly(2026, 3, 19);
@@ -66,6 +74,8 @@ public class EditionsEdiTests
         {
             Type = TypeEditionEdi.AFabriquer, Assistante = "CD", ReceptionDu = new DateOnly(2023, 1, 1), ReceptionAu = new DateOnly(2023, 12, 31),
         }, null, default);
+        Assert.NotEmpty(afab);
+        Assert.Equal(afab.Select(e => e.Ligne.Produit).Order(), afab.Select(e => e.Ligne.Produit));
         Assert.All(afab, e => Assert.True(e.Ligne.EstAppel && e.Ligne.LignesSoldees == 0
                                           && ((e.Ligne.AFabriquer && e.Ligne.Statut is "NC" or "VA" or "VM" or "CO" or "CM") || e.Ligne.Statut == "NR")));
     }

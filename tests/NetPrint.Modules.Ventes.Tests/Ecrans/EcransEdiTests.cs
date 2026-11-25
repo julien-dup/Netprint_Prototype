@@ -402,7 +402,7 @@ public sealed class EcransEdiTests : ContexteEcran
         Assert.Equal(TypeEditionEdi.AFabriquer, lus!.Type);
         var ligne = Texte(ecran.Find("table.grille tbody tr"));
         Assert.Contains("4302458036-10", ligne);
-        Assert.Contains("300", ligne);
+        Assert.Equal("300", ecran.Find("table.grille tbody tr td:nth-child(7)").TextContent.Trim());   // à fabriquer = 500 − 200
         Assert.Contains("Remplacé", ligne);
         Assert.Contains("300", Texte(ecran.Find("tr.ligne-total")));
     }

@@ -696,8 +696,12 @@ Points du moteur à vérifier avant le lot 2 :
   dans AI00F, comme le WinDev ; garde-fou de 10 000 lignes.
 - **À fabriquer** : les deux modes du WinDev réunis (Analyse : à fabriquer et NC / CM / VM, ou NR ; sans Analyse : à
   fabriquer et VA / VM / CO / CM), la réponse aux appels et le rattachement coexistant ; appels dont aucune ligne
-  rattachée (toutes versions) n'est soldée ; quantité à fabriquer = demandée − répondue, **jamais négative**.
-- **Commandes fermes** : sans contrat, en attente ou en anomalie ; total de la quantité demandée.
+  rattachée (toutes versions) n'est soldée ; quantité à fabriquer = demandée − répondue, **jamais négative** ; un message
+  reçu plusieurs fois à l'identique ne compte qu'une fois (SELECT DISTINCT du WinDev, sur les colonnes affichées).
+- **Commandes fermes** : sans contrat, en attente ou en anomalie ; total de la quantité demandée. Comme le WinDev, chaque
+  version (ORDERS, ORDCHG) d'un même poste est comptée et les messages de suppression aussi : sur NP11F, 56 lignes AN pour
+  21 postes. **À trancher par David** : ne garder que la dernière version du poste, hors suppressions ?
+- Grille sans virtualisation (au plus 10 000 lignes, avec ses totaux) : l'édition est bornée par l'assistante et la période.
 - 1er événement de l'article : le premier événement d'article (la sous-requête du WinDev mélangeait les conditions et ne
   trouvait rien quand le plus petit n° d'événement n'était pas un événement d'article) ; raison sociale de livraison reçue
   par EDI quand le n° d'adresse n'est pas connu (vide dans le WinDev) ; représentant imposé limité à ses clients.

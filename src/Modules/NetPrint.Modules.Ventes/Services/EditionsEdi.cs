@@ -16,6 +16,8 @@ namespace NetPrint.Modules.Ventes.Services;
 // Écarts avec le WinDev :
 //   - les deux modes du WinDev (« Utilisation Analyse » par poste : NC / CM / VM ou NR ; sinon VA / VM / CO / CM) sont réunis,
 //     la réponse aux appels et le rattachement coexistant (lot 6) ;
+//   - À fabriquer : messages reçus plusieurs fois à l'identique comptés une fois (SELECT DISTINCT du WinDev, sur les colonnes
+//     affichées) ; Commandes fermes : chaque version comptée, comme le WinDev ;
 //   - quantité à fabriquer jamais négative (réponse supérieure à la demande : 0) ;
 //   - 1er événement de l'article : vraiment le premier (la sous-requête du WinDev prenait le plus petit n° d'événement de
 //     l'article tous dossiers confondus, et ne trouvait rien s'il n'était pas un événement d'article) ;
@@ -59,6 +61,15 @@ public static class RegleEditionsEdi
     // AREMPL de l'article : O = remplacé, C = clôturé
     public static string StatutArticle(string arempl) => arempl switch { "O" => "Remplacé", "C" => "Clôturé", _ => "" };
 
+    // À fabriquer : une ligne par contenu affiché (le WinDev lisait en SELECT DISTINCT : un message reçu plusieurs fois à
+    // l'identique ne compte qu'une fois dans le total)
+    public static IReadOnlyList<LigneEditionEdi> SansDoublons(TypeEditionEdi type, IReadOnlyList<LigneEditionEdi> lignes) =>
+        type != TypeEditionEdi.AFabriquer ? lignes
+        : [.. lignes.DistinctBy(e => (e.Ligne.ReferenceImprimee, e.Ligne.Article, e.Ligne.Indice, e.Ligne.Produit, e.Ligne.DateLivraison,
+            e.Ligne.Designation, e.Ligne.Commande, e.Ligne.Poste, e.Ligne.Quantite, e.Ligne.QuantiteRepondue, e.Ligne.DateRepondue,
+            e.Ligne.Prix, e.Ligne.UnitePrix, e.Ligne.Contrat, e.Ligne.Approvisionneur, e.Ligne.ObservationAppro, e.Ligne.VilleLivraison,
+            e.ReferenceColorimetrie, e.StatutArticle, e.Evenement, e.RaisonSocialeLivraison))];
+
     // Groupes par n° produit, dans l'ordre lu (n° produit puis date de livraison), avec le total de la quantité de l'édition
     public static IReadOnlyList<GroupeEditionEdi> Grouper(TypeEditionEdi type, IReadOnlyList<LigneEditionEdi> lignes)
     {
@@ -94,6 +105,6 @@ internal sealed class EditionsEdiService(TableauBordEdiDb2 donnees, ActionsEdiDb
         if (!await actions.AssistanteExisteAsync(c.Assistante, ct)) throw new RegleMetierException("Le code assistante n'existe pas.");
         var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
         var (lignes, tronque) = await donnees.EditionAsync(u.Societe, c, impose, ct);
-        return new(c.Type, RegleEditionsEdi.Grouper(c.Type, lignes), tronque);
+        return new(c.Type, RegleEditionsEdi.Grouper(c.Type, RegleEditionsEdi.SansDoublons(c.Type, lignes)), tronque);
     }
 }

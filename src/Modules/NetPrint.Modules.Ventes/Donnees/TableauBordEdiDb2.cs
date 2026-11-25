@@ -116,7 +116,7 @@ internal sealed class TableauBordEdiDb2(IConfiguration config)
             WITH {Livraisons(b, restriction)}
             {Selection(b, supplement)}
             WHERE {where}
-            ORDER BY S.AMODEL, A.EDDTLIV, A.ID
+            ORDER BY COALESCE(S.AMODEL, 0), A.EDDTLIV, A.ID
             FETCH FIRST {LimitesRecherche.Maximum + 1} ROWS ONLY
             """;
         await using var cnx = await OuvrirAsync(ct);

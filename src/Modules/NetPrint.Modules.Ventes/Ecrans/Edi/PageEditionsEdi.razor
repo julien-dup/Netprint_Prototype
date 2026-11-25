@@ -21,8 +21,8 @@
     <div class="champ">
         <span>Édition</span>
         <div class="ligne-champs">
-            <label class="case"><input type="radio" name="edition" checked="@(C.Type == TypeEditionEdi.AFabriquer)" @onchange="() => Choisir(TypeEditionEdi.AFabriquer)" /> À fabriquer</label>
-            <label class="case"><input type="radio" name="edition" checked="@(C.Type == TypeEditionEdi.CommandesFermes)" @onchange="() => Choisir(TypeEditionEdi.CommandesFermes)" /> Commandes fermes</label>
+            <label class="case"><input type="radio" name="edition" disabled="@chargement" checked="@(C.Type == TypeEditionEdi.AFabriquer)" @onchange="() => Choisir(TypeEditionEdi.AFabriquer)" /> À fabriquer</label>
+            <label class="case"><input type="radio" name="edition" disabled="@chargement" checked="@(C.Type == TypeEditionEdi.CommandesFermes)" @onchange="() => Choisir(TypeEditionEdi.CommandesFermes)" /> Commandes fermes</label>
         </div>
     </div>
     <div class="champ">
@@ -90,7 +90,7 @@
                                         <td>@l.Contrat</td><td>@l.Approvisionneur</td>
                                     </tr>
                                 }
-                                <tr class="ligne-total"><td></td><td></td><td></td><td></td><td></td><td>Total</td><td class="nombre">@g.Total.ToString("N0")</td><td class="nombre">@(g.Produit == 0 ? "" : g.Produit.ToString())</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+                                <tr class="ligne-total"><td></td><td></td><td></td><td></td><td></td><td>Total</td><td class="nombre">@g.Total.ToString("N0")</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
                             }
                         </tbody>
                     }
@@ -111,7 +111,7 @@
                                         <td class="nombre">@Prix(l)</td><td>@l.Approvisionneur</td>
                                     </tr>
                                 }
-                                <tr class="ligne-total"><td></td><td>Total</td><td class="nombre">@g.Total.ToString("N0")</td><td class="nombre">@(g.Produit == 0 ? "" : g.Produit.ToString())</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+                                <tr class="ligne-total"><td></td><td>Total</td><td class="nombre">@g.Total.ToString("N0")</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
                             }
                         </tbody>
                     }
