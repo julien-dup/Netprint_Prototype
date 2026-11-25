@@ -44,9 +44,9 @@ public sealed record ResultatAnalyseEdi(long Id, string Commande, string Poste, 
 
 public enum ModeTraitementEdi { Reponse, Suppression }
 
-// TnumEdi : TNUM de l'unité du prix EDI (« Prix incorrect »)
+// TnumEdi : TNUM de l'unité du prix EDI (« Prix incorrect ») ; Modifiable : droit de modifier les commandes (événements PREP)
 public sealed record TraitementAppelEdi(LigneEdi Ligne, ModeTraitementEdi Mode, string? Refus, IReadOnlyList<BlocAppelEdi> Blocs,
-    IReadOnlyList<ReponseEdi> AutresAppels, long TnumEdi = 0)
+    IReadOnlyList<ReponseEdi> AutresAppels, long TnumEdi = 0, bool Modifiable = false)
 {
     // Blocs et appels rattachés tels qu'affichés : renvoyée avec la saisie, l'enregistrement est refusé si la situation a changé
     // entre-temps (OF soldé, appel rattaché ou modifié par un autre poste)
@@ -67,7 +67,9 @@ public sealed record BlocAppelEdi(string Cle, int Of, string CleOf, CleCommande 
 }
 
 // Ligne de commande ouverte (quantité négative : reste à livrer) ou reste à fabriquer de l'OF (positive) ; Cumul : stock après
-public sealed record MouvementBlocEdi(DateOnly? Date, string Libelle, int Ligne, long Quantite, long Cumul, bool AppelDeLaLigneEdi);
+// Affectation : quantité d'un autre lot affectée à la commande du bloc (LATYPE = 'S', articles AOPT8)
+public sealed record MouvementBlocEdi(DateOnly? Date, string Libelle, int Ligne, long Quantite, long Cumul, bool AppelDeLaLigneEdi,
+    bool Affectation = false);
 
 // Appel rattaché : modifiable s'il n'est ni soldé, ni livré, ni dans un OPR non livré, et s'il a été créé par le tableau de
 // bord (une ligne saisie ailleurs puis seulement rattachée, lot 6, se modifie là où elle a été saisie)
@@ -124,7 +126,9 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     }
 
     // NonRattachees : lignes du client au n° d'appel « commande-poste » rattachées à aucune ligne EDI (appels saisis ailleurs)
-    private async Task<(TraitementAppelEdi? Prep, int Adresse, int NonRattachees)> PreparerAvecAdresseAsync(long id, CancellationToken ct)
+    // complet : affectations (articles AOPT8) et droit de modifier ; l'Analyse s'en passe (elle laisse les articles AOPT8)
+    private async Task<(TraitementAppelEdi? Prep, int Adresse, int NonRattachees)> PreparerAvecAdresseAsync(long id, CancellationToken ct,
+        bool complet = true)
     {
         var u = await utilisateur.ExigerAsync();
         var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
@@ -137,7 +141,12 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         var (blocs, mouvements) = await donnees.LireBlocsAsync(u.Societe, l.CompteGeneral, l.CompteClient, l.Article, l.Indice, depots, surplus, ct);
         var liens = await donnees.LiensAsync(u.Societe, id, ct);
         var tnumEdi = l.UnitePrix != "" ? await donnees.TnumAsync(u.Societe, l.UnitePrix, ct) : 0;
-        return (Composer(l, mode, blocs, mouvements, liens, tnumEdi), fiche.NumeroAdresse, fiche.NonRattachees.Count);
+        // Articles à traiter à la main (AOPT8) : affectations LATYPE = 'S' entre les blocs
+        var affectations = complet && blocs.Count > 0 && await donnees.TraitementManuelAsync(u.Societe, l.Article, l.Indice, ct)
+            ? await donnees.AffectationsAsync(u.Societe, l.Article, l.Indice, surplus, ct) : [];
+        var modifiable = complet && ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier;
+        return (Composer(l, mode, blocs, mouvements, liens, tnumEdi, affectations, DateOnly.FromDateTime(DateTime.Today)) with { Modifiable = modifiable },
+            fiche.NumeroAdresse, fiche.NonRattachees.Count);
     }
 
     internal static string? Refus(LigneEdi l) => l switch
@@ -153,24 +162,32 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     // Blocs avec leurs mouvements triés par date (reste à fabriquer avant les lignes du même jour, comme le WinDev) et le cumul
     // depuis le stock du lot ; appels rattachés répartis dans le premier bloc de leur ligne « à la demande »
     internal static TraitementAppelEdi Composer(LigneEdi l, ModeTraitementEdi mode, IReadOnlyList<BlocEdiBrut> blocs,
-        IReadOnlyList<MouvementEdiBrut> mouvements, IReadOnlyList<LienEdiBrut> liens, long tnumEdi = 0)
+        IReadOnlyList<MouvementEdiBrut> mouvements, IReadOnlyList<LienEdiBrut> liens, long tnumEdi = 0,
+        IReadOnlyList<AffectationEdiBrut>? affectations = null, DateOnly? aujourdhui = null)
     {
         var restants = liens.ToList();
         var resultat = new List<BlocAppelEdi>();
         var appelsEdi = liens.Select(x => (x.Commande, x.Cle, x.Ligne)).ToHashSet();
-        foreach (var b in blocs)
+        var (stocks, surplus, affectees) = Affecter(blocs, affectations ?? []);
+        for (var i = 0; i < blocs.Count; i++)
         {
+            var b = blocs[i] with { Stock = stocks[i], Surplus = surplus[i] };
             var cumul = b.Stock;
-            var lignesBloc = mouvements
+            // Ordre : date, puis reste à fabriquer, lignes de commande, affectation (insérée après les mouvements du jour)
+            var bruts = mouvements
                 .Where(m => m.Of == b.Of && m.CleOf == b.CleOf
                             && (m.Commande == 0 || (m.Commande == b.Commande && m.CleCommande == b.CleCommande)))
-                .OrderBy(m => m.Date ?? DateOnly.MinValue).ThenBy(m => m.Commande == 0 ? 0 : 1).ThenBy(m => m.Ligne)
+                .Select(m => (m.Date, Ordre: m.Commande == 0 ? 0 : 1, m.Ligne, Quantite: m.Commande == 0 ? m.Quantite : -m.Quantite,
+                    Libelle: m.Commande == 0 ? "Fabrication en cours" : m.NumeroAppel != "" ? m.NumeroAppel : "Commande client",
+                    Appel: appelsEdi.Contains((m.Commande, m.CleCommande, m.Ligne))))
+                .ToList();
+            if (affectees[i] != 0) bruts.Add((aujourdhui ?? DateOnly.FromDateTime(DateTime.Today), 2, 0, affectees[i], "Affectation", false));
+            var lignesBloc = bruts
+                .OrderBy(m => m.Date ?? DateOnly.MinValue).ThenBy(m => m.Ordre).ThenBy(m => m.Ligne)
                 .Select(m =>
                 {
-                    var q = m.Commande == 0 ? m.Quantite : -m.Quantite;
-                    cumul += q;
-                    var libelle = m.Commande == 0 ? "Fabrication en cours" : m.NumeroAppel != "" ? m.NumeroAppel : "Commande client";
-                    return new MouvementBlocEdi(m.Date, libelle, m.Ligne, q, cumul, appelsEdi.Contains((m.Commande, m.CleCommande, m.Ligne)));
+                    cumul += m.Quantite;
+                    return new MouvementBlocEdi(m.Date, m.Libelle, m.Ligne, m.Quantite, cumul, m.Appel, m.Ordre == 2);
                 }).ToList();
             var cle = new CleCommande(b.Commande, b.CleCommande);
             var reponses = restants.Where(x => x.Commande == b.Commande && x.Cle == b.CleCommande && x.LigneDemande == b.LigneDemande).ToList();
@@ -180,6 +197,37 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
                 PrixEdi.Different(l.Prix, l.UnitePrix, tnumEdi, b.Prix, b.Unite, b.Tnum)));
         }
         return new(l, mode, null, resultat, [.. restants.Select(Reponse)], tnumEdi);
+    }
+
+    // Affectations LATYPE = 'S' d'un article AOPT8 = 'O' (FEN_TraitementNonCouvert :2552-2757) : une affectation sans commande
+    // destinataire, sans lot en stock ou dont la commande n'a pas de ligne « à la demande » de l'article est ignorée ; sinon sa
+    // quantité quitte le stock du premier bloc de l'OF source (le surplus d'abord, dans la limite du surplus restant du lot) et
+    // entre, cumulée par commande, dans le premier bloc de la commande destinataire si elle est affichée (ligne « Affectation » du
+    // jour). ÉCARTS : une commande destinataire d'un autre client (non affichée ici) retire quand même le stock de la source ; le
+    // surplus d'un lot n'est décompté qu'une fois pour plusieurs affectations (le WinDev le retirait à chacune)
+    internal static (long[] Stocks, long[] Surplus, long[] Affectees) Affecter(IReadOnlyList<BlocEdiBrut> blocs, IReadOnlyList<AffectationEdiBrut> affectations)
+    {
+        var stocks = blocs.Select(b => b.Stock).ToArray();
+        var surplus = blocs.Select(b => b.Surplus).ToArray();
+        var affectees = new long[blocs.Count];
+        var surplusLots = new Dictionary<(int, string), long>();
+        var liste = blocs.ToList();
+        foreach (var a in affectations)
+        {
+            if (a.Commande == 0 || a.CleCommande.Trim() == "" || (a.LotSurplus == 0 && a.LotNormal == 0) || !a.DestinationValide) continue;
+            var source = liste.FindIndex(b => b.Of == a.Of && b.CleOf == a.CleOf);
+            if (source >= 0)
+            {
+                var restant = surplusLots.TryGetValue((a.Of, a.CleOf), out var r) ? r : a.LotSurplus;
+                var pris = Math.Max(0, Math.Min(restant, a.Quantite));
+                surplusLots[(a.Of, a.CleOf)] = restant - pris;
+                surplus[source] -= pris;
+                stocks[source] -= a.Quantite;
+            }
+            var destination = liste.FindIndex(b => b.Commande == a.Commande && b.CleCommande == a.CleCommande);
+            if (destination >= 0) affectees[destination] += a.Quantite;
+        }
+        return (stocks, surplus, affectees);
     }
 
     // « Prix incorrect » : une ligne rattachée (appel, qui porte le prix de sa ligne « à la demande », ou ligne saisie ailleurs)
@@ -459,7 +507,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     private async Task<ResultatAnalyseEdi> AnalyserLigneAsync(UtilisateurConnecte u, string assistante, long id, DateOnly aujourdhui,
         CancellationToken ct)
     {
-        var (t, adresse, nonRattachees) = await PreparerAvecAdresseAsync(id, ct);
+        var (t, adresse, nonRattachees) = await PreparerAvecAdresseAsync(id, ct, complet: false);
         if (t is null) return new(id, "", "", "", false, "Ligne EDI introuvable ou inaccessible : ignorée.");
         var l = t.Ligne;
         ResultatAnalyseEdi R(bool ok, string message) => new(id, l.Commande, l.Poste, PageArticle(l), ok, message);
@@ -528,8 +576,8 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
             var premier = lot.First();
             var stock = premier.Stock - (surplusCompte ? 0 : premier.Surplus);
             // Reste à fabriquer de l'OF (le même dans chaque bloc) une fois, lignes de chaque commande
-            var mouvements = premier.Mouvements.Where(m => m.Ligne == 0 && m.Quantite > 0)
-                .Concat(lot.SelectMany(b => b.Mouvements.Where(m => !(m.Ligne == 0 && m.Quantite > 0))))
+            var mouvements = premier.Mouvements.Where(m => m.Ligne == 0 && m.Quantite > 0 && !m.Affectation)
+                .Concat(lot.SelectMany(b => b.Mouvements.Where(m => m.Affectation || !(m.Ligne == 0 && m.Quantite > 0))))
                 .Select(m => (Date: m.Date ?? (m.Quantite > 0 ? DateOnly.MaxValue : DateOnly.MinValue), m.Quantite)).ToList();
             var cumul = stock + mouvements.Where(m => m.Date <= date).Sum(m => m.Quantite);
             var plusBas = cumul;

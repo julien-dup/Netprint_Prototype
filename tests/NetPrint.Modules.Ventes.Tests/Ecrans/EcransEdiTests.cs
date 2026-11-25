@@ -22,6 +22,7 @@ public sealed class EcransEdiTests : ContexteEcran
     private readonly IActionsEdi actions = Substitute.For<IActionsEdi>();
     private readonly IRattachementEdi rattachement = Substitute.For<IRattachementEdi>();
     private readonly IEditionsEdi editions = Substitute.For<IEditionsEdi>();
+    private readonly NetPrint.Noyau.Evenements.IEvenements evenements = Substitute.For<NetPrint.Noyau.Evenements.IEvenements>();
 
     public EcransEdiTests()
     {
@@ -32,6 +33,7 @@ public sealed class EcransEdiTests : ContexteEcran
         Services.AddSingleton(actions);
         Services.AddSingleton(rattachement);
         Services.AddSingleton(editions);
+        Services.AddSingleton(evenements);
         Services.AddSingleton(Substitute.For<ISaisieCommandes>());
         Services.AddScoped<EtatTableauBordEdi>();
         preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
@@ -346,6 +348,15 @@ public sealed class EcransEdiTests : ContexteEcran
         Assert.True(reponses[1].QuerySelector("input[type=number]")!.HasAttribute("disabled"));   // livré
         Assert.Contains("livré 30", Texte(reponses[1]));
         Assert.Contains("Nouvel appel", Texte(reponses[2]));
+        Assert.Empty(reponses[2].QuerySelectorAll("button[title^='Événements']"));   // pas d'événements avant l'appel
+
+        // 💬 d'un appel : ses événements (PREP…) de ligne de commande, en lecture sans le droit de modifier
+        evenements.ListerAsync(Arg.Any<NetPrint.Noyau.Evenements.ObjetEvenements>(), Arg.Any<CancellationToken>())
+            .Returns(new NetPrint.Socle.ResultatRecherche<NetPrint.Noyau.Evenements.Evenement>([], false));
+        Clic(reponses[0].QuerySelector("button[title^='Événements']")!);
+        ecran.WaitForAssertion(() => Assert.Contains("Ligne 3 de la commande 90002/9", ecran.Find(".fenetre-commentaires .titre-fenetre").TextContent));
+        Assert.DoesNotContain(ecran.FindAll(".fenetre-commentaires button"), x => x.TextContent.Contains("Nouvel"));
+        evenements.Received().ListerAsync(Arg.Is<NetPrint.Noyau.Evenements.ObjetEvenements>(o => o.LigneCommande == 3 && o.Commande == 90002), Arg.Any<CancellationToken>());
     }
 
     [Fact]

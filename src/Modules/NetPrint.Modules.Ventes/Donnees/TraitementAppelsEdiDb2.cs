@@ -18,6 +18,12 @@ internal sealed record BlocEdiBrut(int Of, string CleOf, int Commande, string Cl
 internal sealed record MouvementEdiBrut(int Of, string CleOf, int Commande, string CleCommande, int Ligne, int LigneOrigine,
     long Quantite, DateOnly? Date, string NumeroAppel);
 
+// Affectation LATYPE = 'S' (AB0020) d'un article AOPT8 : quantité LAQTEA du lot de l'OF source réservée à une commande
+// destinataire (LADOSC / LACLDC) ; LotSurplus / LotNormal : stock restant du lot (PLQENT − PLQSOR) sur les dépôts surplus / les autres ;
+// DestinationValide : la commande destinataire a une ligne « à la demande » de l'article (quel que soit son client)
+internal sealed record AffectationEdiBrut(int Of, string CleOf, long Quantite, int Commande, string CleCommande, long LotSurplus, long LotNormal,
+    bool DestinationValide = true);
+
 // Ligne NEG100 rattachée à la ligne EDI (EDI105) : appel et ligne « à la demande » d'origine ; CreeParEdi : appel créé par le
 // tableau de bord (EDI105.LELIGAD <> 0), et non simple rattachement d'une ligne saisie ailleurs (lot 6, LELIGAD = 0) ; Prix, Unite,
 // Tnum : prix net de la ligne, son unité et le TNUM de l'unité (« Prix incorrect », lot 7)
@@ -217,6 +223,34 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
             """, societe, BaseDb2.AAAAMMJJ(apres), apres.Year);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         return await rd.ReadAsync(ct) ? BaseDb2.Date(rd.Entier(0), rd.Entier(1), rd.Entier(2)) : null;
+    }
+
+    // Affectations LATYPE = 'S' de l'article (FEN_TraitementNonCouvert :2567-2586), avec le stock restant de leur lot. ÉCART :
+    // les affectations soldées (LASOLD = 'O') sont écartées (le WinDev les retirait encore du stock, à faire confirmer par David)
+    public async Task<IReadOnlyList<AffectationEdiBrut>> AffectationsAsync(int societe, string article, string indice, IReadOnlyList<int> surplus,
+        CancellationToken ct)
+    {
+        var b = Bib;
+        var dansSurplus = surplus.Count == 0 ? "1 = 0" : $"P.PLDEP IN ({Marques(surplus.Count)})";
+        await using var cnx = await OuvrirAsync(ct);
+        await using var cmd = Commande(cnx, $"""
+            SELECT A.RDOSS, A.LADCLE, A.LAQTEA, A.LADOSC, A.LACLDC,
+                   COALESCE((SELECT SUM(P.PLQENT - P.PLQSOR) FROM {b}.AL00F P WHERE P.RSOC = A.RSOC AND P.PLREF = A.LAART AND P.PLIND = A.LAIND
+                             AND P.PLLOT = DIGITS(A.RDOSS) CONCAT A.LADCLE AND {dansSurplus}), 0),
+                   COALESCE((SELECT SUM(P.PLQENT - P.PLQSOR) FROM {b}.AL00F P WHERE P.RSOC = A.RSOC AND P.PLREF = A.LAART AND P.PLIND = A.LAIND
+                             AND P.PLLOT = DIGITS(A.RDOSS) CONCAT A.LADCLE AND NOT ({dansSurplus})), 0),
+                   (SELECT COUNT(*) FROM {b}.NEG100 N WHERE N.RSOC = A.RSOC AND N.RDOSS = A.LADOSC AND N.DNDCLE = A.LACLDC
+                     AND N.DNART = A.LAART AND N.DNIND = A.LAIND AND N.DNSTAT = '3')
+            FROM {b}.AB0020 A
+            WHERE A.RSOC = ? AND A.LAART = ? AND A.LAIND = ? AND A.LATYPE = 'S' AND A.LASOLD <> 'O'
+            ORDER BY A.RDOSS, A.LADCLE, A.LALIG
+            """, [.. surplus.Cast<object?>(), .. surplus.Cast<object?>(), societe, article, indice]);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        var affectations = new List<AffectationEdiBrut>();
+        while (await rd.ReadAsync(ct))
+            affectations.Add(new(rd.Entier(0), rd.Texte(1), (long)rd.Nombre(2), rd.Entier(3), rd.Texte(4), (long)rd.Nombre(5), (long)rd.Nombre(6),
+                rd.Entier(7) > 0));
+        return affectations;
     }
 
     // Articles à traiter à la main (SPF010.AOPT8 = 'O') : l'Analyse ne les touche pas

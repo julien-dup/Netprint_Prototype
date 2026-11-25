@@ -699,9 +699,43 @@ Points du moteur à vérifier avant le lot 2 :
   rattachée (toutes versions) n'est soldée ; quantité à fabriquer = demandée − répondue, **jamais négative** ; un message
   reçu plusieurs fois à l'identique ne compte qu'une fois (SELECT DISTINCT du WinDev, sur les colonnes affichées).
 - **Commandes fermes** : sans contrat, en attente ou en anomalie ; total de la quantité demandée. Comme le WinDev, chaque
-  version (ORDERS, ORDCHG) d'un même poste est comptée et les messages de suppression aussi : sur NP11F, 56 lignes AN pour
-  21 postes. **À trancher par David** : ne garder que la dernière version du poste, hors suppressions ?
+  version (ORDERS, ORDCHG) d'un même poste est comptée ; les **messages de suppression sont écartés** (David, 25/11 ; le
+  WinDev les comptait).
 - Grille sans virtualisation (au plus 10 000 lignes, avec ses totaux) : l'édition est bornée par l'assistante et la période.
+
+### Écarts retenus au lot 9 (événements PREP, articles AOPT8, affectations LATYPE S)
+- **Événements PREP** : 💬 sur chaque appel existant de la réponse à l'appel ouvre ses événements de ligne de commande, ceux
+  du Noyau (déjà utilisés par la disponibilité articles) : liste, création, modification, suppression, rappel, agenda,
+  profils prévenus, en lecture sans le droit de modifier les commandes. Types proposés : ceux « apparaît ligne cde » de
+  DOS030 (PREP, 9014, 9110 en société 8), **PREP présélectionné** (l'observation de préparation de l'OPR ne lit que lui).
+  Écarts avec FEN_ConsEvtPREP / FEN_AjoutEvtPREP : événements **de la ligne d'appel** (le WinDev listait ceux de toute la
+  commande pour l'article, B9 ; les PREP de commande sans n° de ligne, 17 en société 29, ne sont plus montrés ici) ; type
+  choisi réellement écrit (le WinDev écrivait « PREP » en dur) ; n° d'événement sans collision (MAX + 1 du WinDev) ;
+  événement « affiché dans le navigateur » (EVNAVI = O, comme le WinDev qui prenait le TEAAUT d'un autre type, 9120) et compté
+  dans la ligne (DNCCOM, comme les commentaires du navigateur) ; SPF010.ACTCOM n'est plus incrémenté. Les PREP d'un appel
+  modifié restent (modification en place, A3 corrigé) ; supprimés avec l'appel (moteur des lignes). À noter : les PREP
+  écrits par le WinDev n'étaient pas comptés dans DNCCOM ; en supprimer un ici décompte la ligne (compteur du Noyau en ±1).
+  Pas de 💬 sur les autres appels rattachés hors blocs ni pour un message de suppression.
+- **Articles AOPT8 = 'O'** (traitement à la main, jamais par l'Analyse) : les affectations LATYPE = 'S' de l'article sont
+  reprises dans les blocs comme le WinDev (:2552-2757) : une affectation sans commande destinataire ou dont le lot est
+  vide (AL00F, PLQENT − PLQSOR) est ignorée ; sinon sa quantité quitte le stock du **premier** bloc de l'OF source (surplus
+  d'abord) et entre, cumulée par commande, dans le premier bloc de la commande destinataire, en ligne « Affectation » datée
+  du jour (après les mouvements du jour) ; cumuls et contrôle de stock (bloquant) en tiennent compte. Comme le WinDev, un OF
+  qui sert plusieurs commandes ne perd le stock affecté que dans son premier bloc. Écarts :
+  - commande destinataire d'un **autre client** (non affichée, les blocs sont ceux du client de la ligne EDI) : le stock
+    quitte quand même la source, si la commande a une ligne « à la demande » de l'article (le WinDev, qui montrait tous les
+    clients, la retirait aussi) ;
+  - surplus d'un lot décompté une seule fois pour plusieurs affectations ; sans dépôt surplus déclaré, les affectations
+    sont appliquées (le SQL du WinDev échouait) ;
+  - **affectations soldées (LASOLD = 'O') écartées** : le WinDev les retirait encore du stock (26 581 en société 8, dont
+    1 558 dont le lot a du stock), ce qui pouvait bloquer toute réponse. **À confirmer par David.**
+
+### Bilan de la reprise (lots 1 à 9)
+Repris : tableau de bord et fiche, réponse aux appels, Analyse, confirmation ORDRSP, Rafraîchir / Transformer / Supprimer /
+Changer d'assistante, rattachement sans Analyse, prix, éditions, événements PREP et affectations. Non repris : les textes
+types RTF personnels du poste (FEN_TexteType) ; la grille stock / échéance dans le rattachement des commandes fermes ; le
+lien vers Historiquedossiers.exe (remplacé par le lien vers la commande) ; le menu Paramétrage (FEN_Paramétrage, non
+fourni). Questions ouvertes : stock négatif au rattachement des commandes fermes ; affectations soldées écartées (lot 9).
 - 1er événement de l'article : le premier événement d'article (la sous-requête du WinDev mélangeait les conditions et ne
   trouvait rien quand le plus petit n° d'événement n'était pas un événement d'article) ; raison sociale de livraison reçue
   par EDI quand le n° d'adresse n'est pas connu (vide dans le WinDev) ; représentant imposé limité à ses clients.
@@ -716,13 +750,16 @@ Points du moteur à vérifier avant le lot 2 :
 | 4 | Forçage total de NEG300NAV | Remplacé par des **avertissements** |
 | 5 | Date de livraison passée | **Prochain jour travaillé** (et non demain) |
 | 6 | Nouveau prix saisi dans la fenêtre d'appel | Report du prix de la ligne à la demande sur ses appels non facturés (`ReporterPrixAsync`) |
-| 7 | Couverture partielle | Pas tranché : la ligne reste « Non couvert — couvert partiellement » (écart signalé, à valider) |
+| 7 | Couverture partielle | Tranché le 25/11 (voir plus bas) |
 | 8 | AOPT8 = 'O', LATYPE = 'S' | Servent encore : à reprendre |
 | 9 | Adresse de l'appel | **N° d'adresse de l'EDI** (EDNUMA) |
 | 10 | Supprimer une ligne EDI (SU) | **Poser la question** avant de supprimer ses appels |
 | 11 | 5 réponses par dossier | Règle métier, rarement atteinte |
 | 12 | Données d'essai | Société 8 (NP11F) : 1 815 lignes EDI100, clients 411100 20 et EAN non résolus |
 | 13 | Stock négatif (ControleStock) : avertissement ou refus ? (25/11) | **Reste bloquant**, comme dans le WinDev : pas de forçage, ni à la main ni à l'Analyse |
+| 7 (25/11) | Couverture partielle | L'Analyse **détecte** la couverture partielle (la ligne reste « Non couvert — couvert partiellement ») ; l'assistante complète à la main et valide : VA, ou VM avec « Avec écart » si la demande n'est pas satisfaite en date et quantité. C'est le fonctionnement repris |
+| 14 | Ligne EDI reçue sans prix (25/11) | **Prix incorrect** (comme le WinDev) |
+| 15 | Édition « Commandes fermes » (25/11) | Sans les messages de suppression |
 
 ## 8. Questions posées (pour mémoire)
 

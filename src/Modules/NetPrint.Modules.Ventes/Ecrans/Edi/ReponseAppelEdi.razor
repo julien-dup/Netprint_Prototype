@@ -6,7 +6,11 @@
    Changement de prix (lot 7, décision 6 de David) : « Modifier le prix » ouvre la ligne « à la demande » du bloc dans la
    fenêtre de ligne de la saisie de commande, qui propose ensuite de reporter le prix sur ses appels ni soldés ni facturés
    (NEG520B) ; « Prix incorrect » est alors recalculé.
+   Événements de préparation (lot 9, FEN_ConsEvtPREP / FEN_AjoutEvtPREP) : 💬 sur un appel existant ouvre ses événements de
+   ligne de commande (types « apparaît ligne cde » de DOS030, dont PREP), ceux du Noyau.
+   Articles AOPT8 : affectations LATYPE = 'S' entre blocs (ligne « Affectation »).
    ===================================================================== *@
+@using NetPrint.Noyau.Evenements
 @using NetPrint.Modules.Ventes.Services
 @using NetPrint.Modules.Ventes.Ecrans.Commandes
 @inject ITraitementAppelsEdi Traitement
@@ -87,6 +91,12 @@
                             var fige = existante is { Modifiable: false };
                             <div class="reponse-edi">
                                 <span class="libelle-reponse">@(r.NumeroLigne == 0 ? "Nouvel appel" : $"Appel ligne {r.NumeroLigne}")</span>
+                                @if (r.NumeroLigne != 0)
+                                {
+                                    var ligneAppel = r.NumeroLigne;
+                                    <button type="button" class="bouton-lien" title="Événements de préparation (PREP) et commentaires de l'appel" aria-label="@($"Événements de l'appel ligne {ligneAppel}")"
+                                            @onclick="() => evenements = ObjetEvenements.DeLigneCommande(b.Commande.Numero, b.Commande.Cle, ligneAppel, prep.Ligne.Article, prep.Ligne.Indice)">💬</button>
+                                }
                                 <input type="number" class="num7" min="0" placeholder="Quantité" aria-label="@($"Quantité, OF {b.LibelleOf}, {(r.NumeroLigne == 0 ? "nouvel appel" : $"appel ligne {r.NumeroLigne}")}")" disabled="@(fige || enCours)" @bind="r.Quantite" />
                                 <input type="date" aria-label="@($"Date de livraison, OF {b.LibelleOf}, {(r.NumeroLigne == 0 ? "nouvel appel" : $"appel ligne {r.NumeroLigne}")}")" disabled="@(fige || enCours)" @bind="r.Date" @bind:format="yyyy-MM-dd" />
                                 @if (fige)
@@ -134,6 +144,21 @@
         }
     }
 </section>
+
+@if (evenements is { } ev)
+{
+    <div class="voile">
+        <div class="fenetre fenetre-commentaires" role="dialog" aria-modal="true">
+            <div class="titre-fenetre">💬 Événements · @ev.Libelle</div>
+            <div class="corps-fenetre">
+                <Evenements Objet="ev" Modifiable="@(prep?.Modifiable == true)" TypeParDefaut="PREP" />
+            </div>
+            <div class="pied-fenetre">
+                <button type="button" @onclick="() => evenements = null">Fermer</button>
+            </div>
+        </div>
+    </div>
+}
 
 @if (prixOuvert is { } bp)
 {
@@ -247,6 +272,7 @@
 
     // Changement de prix : ligne « à la demande » du bloc ouverte dans la fenêtre de ligne (codes de vente et unités lus une fois)
     private BlocAppelEdi? prixOuvert;
+    private ObjetEvenements? evenements;   // événements de l'appel ouverts (lot 9) ; la saisie en cours n'est pas relue
     private IReadOnlyList<CodeLibelle> codesVente = [], unites = [];
 
     private async Task OuvrirPrixAsync(BlocAppelEdi b)

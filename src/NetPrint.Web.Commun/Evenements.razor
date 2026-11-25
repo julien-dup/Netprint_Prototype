@@ -164,6 +164,8 @@
 @code {
     [Parameter, EditorRequired] public ObjetEvenements Objet { get; set; } = default!;
     [Parameter] public bool Modifiable { get; set; } = true;
+    // Type proposé en création quand il est saisissable ici (PREP pour les appels EDI : l'OPR ne lit que lui)
+    [Parameter] public string? TypeParDefaut { get; set; }
     // Nombre d'événements, après chaque chargement (titre d'onglet)
     [Parameter] public EventCallback<int> OnNombre { get; set; }
 
@@ -214,6 +216,11 @@
             }
             erreurs = [];
             s = await Service.NouveauAsync(Objet);
+            if (s.Type == "" && TypeParDefaut is { } t && types.Any(x => x.Code == t))
+            {
+                s.Type = t;
+                s = await Service.AppliquerTypeAsync(Objet, s);
+            }
         });
     }
 
