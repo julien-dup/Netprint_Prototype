@@ -71,6 +71,20 @@ public sealed class Recette2511Tests : ContexteEcran
         Assert.Contains(Notifications.Liste, n => n.Genre == "erreur" && n.Message.Contains("renseignez son papier"));
     }
 
+    [Fact]
+    public void Element_sans_papier_garde_grammage_et_format_saisis()
+    {
+        var s = EcranSaisieDevisTests.Session(Cle, elements: 1);
+        var e = s.Devis.Elements[0];
+
+        Assert.Null(s.ChoisirPapier(e, new ChoixPapier(SansPapier: true,
+            NonCode: new PapierNonCodeSaisi("*", "", 160, "", 200, 0, 0, "", 141, "µ"))));
+
+        var p = EtatPapier.De(e);
+        Assert.Equal(("*", 160, 200m, 0m, "B", 141m), (p.Sorte, p.Grammage, p.Laize, p.Hauteur, p.FeuilleOuBobine, p.Epaisseur));
+        Assert.True(e.SansPapier);
+    }
+
     // ---------- Prix du papier et gâche fixe ----------
 
     [Fact]

@@ -1340,7 +1340,18 @@ internal sealed class SessionSaisieDevis
         var actuel = EtatPapier.De(e);
         var provenance = e.support?.Provenance ?? "";
         EtatPapier nouveau;
-        if (choix.SansPapier) nouveau = PapierMachineDevis.SansPapier(actuel);
+        if (choix.SansPapier)
+        {
+            nouveau = PapierMachineDevis.SansPapier(actuel);
+            // Recette du 25/11 : « Élément sans papier » coché dans le papier non codé : grammage, format et épaisseur saisis
+            // (DEV100 les exige pour une sorte « * » : SPCTR4)
+            if (choix.NonCode is { } z)
+                nouveau = nouveau with
+                {
+                    Grammage = z.Grammage, Laize = z.Laize, Hauteur = z.Hauteur, FeuilleOuBobine = z.Hauteur > 0 ? "F" : "B",
+                    Epaisseur = Math.Max(0, z.Epaisseur), UniteEpaisseur = z.UniteEpaisseur.Trim(),
+                };
+        }
         else if (choix.Code is { } p) nouveau = PapierMachineDevis.PapierCode(actuel, p, provenance);
         else if (choix.NonCode is { } n)
         {

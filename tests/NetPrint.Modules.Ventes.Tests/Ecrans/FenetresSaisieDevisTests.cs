@@ -223,6 +223,30 @@ public sealed class FenetresSaisieDevisTests : ContexteEcran
         Assert.True(choix[1].SansPapier);
     }
 
+    // Recette du 25/11 (Dennis) : « Élément sans papier » dans le papier non codé : grammage et format obligatoires, sorte « * »
+    [Fact]
+    public void Papier_element_sans_papier_avec_grammage_et_format()
+    {
+        var choix = new List<ChoixPapier>();
+        var f = FenetrePapier(Element(), Catalogue, c => { choix.Add(c); return null; });
+        Clic(f.FindAll("button").Single(b => b.TextContent.Contains("Papier non codé (999999)")));
+
+        Changer(f.Find("div.papier-non-code input[type=checkbox]"), true);
+        Assert.DoesNotContain("Sorte et sous-sorte choisies", f.Find("div.papier-non-code").TextContent);
+        IElement Zone(int i) => f.Find("div.papier-non-code").QuerySelectorAll("input[type=number]")[i];
+        Changer(Zone(0), "0");                                  // grammage absent : refusé
+        Clic(Bouton(f, "Valider l'élément sans papier"));
+        Assert.Contains("grammage et le format", f.Find("p.erreur").TextContent);
+        Assert.Empty(choix);
+
+        Changer(Zone(0), "160");    // grammage
+        Changer(Zone(2), "200");    // laize (hauteur vide : bobine)
+        Clic(Bouton(f, "Valider l'élément sans papier"));
+
+        Assert.True(choix.Single().SansPapier);
+        Assert.Equal((160, 200m), (choix[0].NonCode!.Grammage, choix[0].NonCode!.Laize));
+    }
+
     // ---------- Rubriques ----------
 
     private static Rubrique Rubrique(int code, string nom, params QuestionDefinition[] questions) => new()
