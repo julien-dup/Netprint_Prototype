@@ -21,6 +21,7 @@ public sealed class EcransEdiTests : ContexteEcran
     private readonly IConfirmationEdi confirmation = Substitute.For<IConfirmationEdi>();
     private readonly IActionsEdi actions = Substitute.For<IActionsEdi>();
     private readonly IRattachementEdi rattachement = Substitute.For<IRattachementEdi>();
+    private readonly IEditionsEdi editions = Substitute.For<IEditionsEdi>();
 
     public EcransEdiTests()
     {
@@ -30,6 +31,7 @@ public sealed class EcransEdiTests : ContexteEcran
         Services.AddSingleton(confirmation);
         Services.AddSingleton(actions);
         Services.AddSingleton(rattachement);
+        Services.AddSingleton(editions);
         Services.AddSingleton(Substitute.For<ISaisieCommandes>());
         Services.AddScoped<EtatTableauBordEdi>();
         preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
@@ -380,6 +382,29 @@ public sealed class EcransEdiTests : ContexteEcran
         Assert.Contains("texte-anomalie", ecran.Find(".entete-bloc-edi span[title]").ClassName);
         Assert.Contains("« Prix incorrect » sera ajouté", ecran.Markup);
         Assert.Single(ecran.FindAll("button"), b => b.TextContent.Contains("Modifier le prix"));
+    }
+
+    // ---------- Éditions (lot 8) ----------
+
+    [Fact]
+    public void Edition_a_fabriquer_par_produit_avec_total()
+    {
+        var l = TableauBordEdiTests.Ligne(8361) with { Produit = 123, Quantite = 500, QuantiteRepondue = 200 };
+        CriteresEditionEdi? lus = null;
+        editions.LireAsync(Arg.Do<CriteresEditionEdi>(c => lus = c), Arg.Any<CancellationToken>()).Returns(new ResultatEditionEdi(TypeEditionEdi.AFabriquer,
+            [new GroupeEditionEdi(123, [new LigneEditionEdi(l, "COL-1", "Remplacé", "Nouvelle maquette", "DIOR ORLEANS")], 300)], false));
+        var ecran = Render<PageEditionsEdi>();
+        Assert.Empty(ecran.FindAll("table"));   // rien chargé à l'ouverture
+
+        Soumettre(ecran.Find("form"));
+
+        ecran.WaitForAssertion(() => Assert.Single(ecran.FindAll("tr.ligne-total")));
+        Assert.Equal(TypeEditionEdi.AFabriquer, lus!.Type);
+        var ligne = Texte(ecran.Find("table.grille tbody tr"));
+        Assert.Contains("4302458036-10", ligne);
+        Assert.Contains("300", ligne);
+        Assert.Contains("Remplacé", ligne);
+        Assert.Contains("300", Texte(ecran.Find("tr.ligne-total")));
     }
 
     [Fact]

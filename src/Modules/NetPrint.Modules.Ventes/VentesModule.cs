@@ -128,6 +128,7 @@ public static class VentesModule
         services.AddScoped<DepotOrdrsp>();
         services.AddScoped<IActionsEdi, ActionsEdiService>();   // Rafraîchir, Transformer, Supprimer, changer d'assistante
         services.AddScoped<ActionsEdiDb2>();
+        services.AddScoped<IEditionsEdi, EditionsEdiService>();   // éditions « À fabriquer » / « Commandes fermes »
         services.AddScoped<IRattachementEdi, RattachementEdiService>();   // rattachement sans Analyse (FEN_TraitementsCdeFerme)
         services.AddScoped<RattachementEdiDb2>();
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Edi.EtatTableauBordEdi>();
