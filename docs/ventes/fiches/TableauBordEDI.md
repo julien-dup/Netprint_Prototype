@@ -556,7 +556,7 @@ Points du moteur à vérifier avant le lot 2 :
 - Blocs limités aux commandes **du client** de la ligne EDI, indice de l'article comparé.
 - Dates d'un bloc : distinctes, l'ordre de saisie n'importe plus (réponses triées).
 - Stock négatif (ControleStock) : bloquant seulement si la réponse crée ou aggrave le déficit (un déficit déjà présent ne
-  bloque plus une réponse qui ne l'aggrave pas).
+  bloque plus une réponse qui ne l'aggrave pas). Confirmé par David le 25/11 : reste un refus, jamais un avertissement.
 - Tables EDI100 et EDI105 journalisées (`db/db2/20261124-1900_journalisation_edi.sql`).
 
 ### Écarts retenus au lot 3 (Analyse automatique, BTN_Analyse)
@@ -584,6 +584,30 @@ Points du moteur à vérifier avant le lot 2 :
 - Erreur technique sur une ligne : signalée dans le rapport, l'analyse continue.
 - « Prix incorrect » (EDERRPX) : non calculé ici (changement de prix, lot 7).
 
+### Écarts retenus au lot 4 (Confirmation / réémission ORDRSP, FEN_Confirmation)
+- Message ORDRSP **identique** à celui du WinDev, segment pour segment (test sur le fichier Dior
+  `ordrsp-DIOR-20251118-13481676.edi` de l'AS400 de test), y compris l'indicateur d'essai « 1 » de l'UNB, le n° de message
+  reçu (EDIDMSG) repris dans UNH, l'adresse découpée en éléments de 35 caractères et la réponse en éléments de 70.
+- Caractères réservés (`? ' + :`) **échappés partout** ; le WinDev ne le faisait pas dans RFF+ON, NAD et pour « : » dans la
+  réponse, et remplaçait l'apostrophe des adresses par « ? » (qui mange la lettre suivante chez le client).
+- Fichier en ISO 8859-1 (UNOC), fins de segment CR LF, dans `<PECHEM400>/ordrsp` par le partage de l'AS400
+  (`\\<hôte>\home\EDI-PPG\ordrsp`, hôte = `Edi:HoteIfs`, sinon celui de la chaîne Db2 ; `Edi:DossierOrdrsp` le remplace
+  pour les essais). Écrit sous un nom provisoire `.part` puis renommé : le script PHP (`EDIFTP_connect.php`, qui prend les
+  `.edi` / `.txt` du dossier et les range dans `envoyes`) ne voit jamais un fichier partiel.
+- Nom du WinDev `ordrsp-<client>-<AAAAMMJJ>-<HHMMSScc>.edi` (le script l'envoie tel quel au client ; client = mot
+  directeur, sinon identifiant EDI) ; s'il est déjà pris (en attente, provisoire ou dans `envoyes`), centième suivante (le
+  WinDev supprimait puis réécrivait le fichier). Un fichier n'est jamais écrasé.
+- Texte remis au jeu UNOC avant l'échappement (apostrophes et guillemets typographiques, tirets, œ, €, tabulations…) :
+  aucun caractère ne devient « ? » à l'écriture. Morceaux de 35 / 70 caractères non rognés, comme le WinDev.
+- Compteur AA00082 « ED », statut CO/CM + EDDATC/EDDATCS et fichier provisoire dans **une transaction** (B8 corrigé) : un
+  échec du dépôt annule le statut et le n° ; une ligne déjà confirmée par un autre poste est refusée sans consommer de n°.
+  Dossier de dépôt vérifié avant la transaction (un partage injoignable ne bloque pas le compteur).
+- Erreur au retour du commit (validation incertaine) ou arrêt entre la validation et le renommage : le fichier provisoire
+  est gardé et signalé dans le rapport (fichiers `.part` de plus de 5 minutes), à vérifier.
+- Ligne sans ligne NetPrint rattachée : pas proposée, et refusée (le WinDev envoyait un ORDRSP sans LIN).
+- Lignes proposées comme le WinDev : confirmation des VA/VM, réémission des CO/CM hors type 3 et hors livrées ; aucune
+  cochée au départ (« Tout cocher ») ; rapport ligne par ligne. Droit : modification des commandes (DOS500C), comme le lot 2.
+
 ## 7. Réponses de David (24/11/2026)
 
 | # | Question | Réponse |
@@ -600,6 +624,7 @@ Points du moteur à vérifier avant le lot 2 :
 | 10 | Supprimer une ligne EDI (SU) | **Poser la question** avant de supprimer ses appels |
 | 11 | 5 réponses par dossier | Règle métier, rarement atteinte |
 | 12 | Données d'essai | Société 8 (NP11F) : 1 815 lignes EDI100, clients 411100 20 et EAN non résolus |
+| 13 | Stock négatif (ControleStock) : avertissement ou refus ? (25/11) | **Reste bloquant**, comme dans le WinDev : pas de forçage, ni à la main ni à l'Analyse |
 
 ## 8. Questions posées (pour mémoire)
 

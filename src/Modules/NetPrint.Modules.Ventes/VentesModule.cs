@@ -123,6 +123,9 @@ public static class VentesModule
         services.AddScoped<TableauBordEdiDb2>();
         services.AddScoped<ITraitementAppelsEdi, TraitementAppelsEdiService>();   // appel EDI traité à la main (FEN_TraitementNonCouvert)
         services.AddScoped<TraitementAppelsEdiDb2>();
+        services.AddScoped<IConfirmationEdi, ConfirmationEdiService>();   // confirmation / réémission ORDRSP (FEN_Confirmation)
+        services.AddScoped<ConfirmationEdiDb2>();
+        services.AddScoped<DepotOrdrsp>();
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Edi.EtatTableauBordEdi>();
 
         // Clients et prospects (ex-ConsultationClients) : recherche et fiche, tiers du Noyau

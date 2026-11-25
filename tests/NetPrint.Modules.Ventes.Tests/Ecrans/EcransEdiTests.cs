@@ -18,12 +18,14 @@ public sealed class EcransEdiTests : ContexteEcran
     private readonly ITableauBordEdi tableauBord = Substitute.For<ITableauBordEdi>();
     private readonly IPreferencesGrilles preferences = Substitute.For<IPreferencesGrilles>();
     private readonly ITraitementAppelsEdi traitement = Substitute.For<ITraitementAppelsEdi>();
+    private readonly IConfirmationEdi confirmation = Substitute.For<IConfirmationEdi>();
 
     public EcransEdiTests()
     {
         Services.AddSingleton(tableauBord);
         Services.AddSingleton(preferences);
         Services.AddSingleton(traitement);
+        Services.AddSingleton(confirmation);
         Services.AddScoped<EtatTableauBordEdi>();
         preferences.LireAsync(Arg.Any<string>()).Returns(_ => new PreferencesGrille());
     }
@@ -151,6 +153,57 @@ public sealed class EcransEdiTests : ContexteEcran
 
         ecran.WaitForAssertion(() => Assert.Contains("1 appel créé", Dialogues.Courante?.Message));
         Assert.Equal([1L, 3L], ids);
+    }
+
+    [Fact]
+    public void Confirmation_des_lignes_validees_cochees_avec_rapport()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+        [
+            TableauBordEdiTests.Ligne(1, "VA", liees: 1, qteLiee: 500),
+            TableauBordEdiTests.Ligne(2, "AT"),
+            TableauBordEdiTests.Ligne(3, "VM", liees: 1, qteLiee: 500) with { Commande = "4302458099" },
+            TableauBordEdiTests.Ligne(5, "VA"),   // sans ligne rattachée : pas proposée
+            TableauBordEdiTests.Ligne(4, "CO"),
+        ], false));
+        IReadOnlyList<long>? ids = null;
+        confirmation.ConfirmerAsync(Arg.Any<IReadOnlyList<long>>(), false, Arg.Any<CancellationToken>()).Returns(x =>
+        {
+            ids = x.Arg<IReadOnlyList<long>>();
+            return (IReadOnlyList<ResultatConfirmationEdi>)[new(3, "4302458099", "00010", true, "confirmée avec modification (ordrsp-DIOR.edi).")];
+        });
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.Contains("(2)", ecran.FindAll("button").Single(b => b.TextContent.Contains("Confirmer")).TextContent));
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Confirmer")));
+        var fenetre = ecran.Find(".fenetre-confirmation-edi");
+        Assert.Equal(2, fenetre.QuerySelectorAll("tbody tr").Length);   // seulement les lignes validées
+        Assert.True(fenetre.QuerySelectorAll("button").Single(b => b.TextContent.Trim().StartsWith("Confirmer")).HasAttribute("disabled"));   // rien de coché au départ
+
+        ecran.Find("input[aria-label='Choisir 4302458099-00010']").Change(true);
+        Clic(ecran.Find(".fenetre-confirmation-edi").QuerySelectorAll("button").Single(b => b.TextContent.Contains("Confirmer (1)")));
+
+        ecran.WaitForAssertion(() => Assert.Contains("confirmée avec modification", Dialogues.Courante?.Message));
+        Assert.Equal([3L], ids);
+        Assert.Empty(ecran.FindAll(".fenetre-confirmation-edi"));
+    }
+
+    [Fact]
+    public void Reemission_proposee_pour_les_lignes_confirmees_non_livrees()
+    {
+        tableauBord.RechercherAsync(Arg.Any<CriteresEdi>(), Arg.Any<CancellationToken>()).Returns(new ResultatTableauBordEdi(
+        [
+            TableauBordEdiTests.Ligne(1, "CO", liees: 1, qteLiee: 500),
+            TableauBordEdiTests.Ligne(2, "CM", liees: 1, qteLiee: 500, qteLivree: 500),
+            TableauBordEdiTests.Ligne(3, "VA"),
+        ], false));
+        var ecran = Render<PageTableauBordEdi>();
+        Soumettre(ecran.Find("form"));
+        ecran.WaitForAssertion(() => Assert.NotEmpty(ecran.FindAll("button").Where(b => b.TextContent.Contains("Réémettre"))));
+
+        Clic(ecran.FindAll("button").Single(b => b.TextContent.Contains("Réémettre")));
+        Assert.Single(ecran.Find(".fenetre-confirmation-edi").QuerySelectorAll("tbody tr"));
     }
 
     // ---------- Réponse à un appel (lot 2) ----------
