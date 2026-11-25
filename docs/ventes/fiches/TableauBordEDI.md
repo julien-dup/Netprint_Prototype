@@ -702,6 +702,32 @@ Points du moteur à vérifier avant le lot 2 :
   version (ORDERS, ORDCHG) d'un même poste est comptée et les messages de suppression aussi : sur NP11F, 56 lignes AN pour
   21 postes. **À trancher par David** : ne garder que la dernière version du poste, hors suppressions ?
 - Grille sans virtualisation (au plus 10 000 lignes, avec ses totaux) : l'édition est bornée par l'assistante et la période.
+
+### Écarts retenus au lot 9 (événements PREP, articles AOPT8, affectations LATYPE S)
+- **Événements PREP** : 💬 sur chaque appel existant de la réponse à l'appel ouvre ses événements de ligne de commande, ceux
+  du Noyau (déjà utilisés par la disponibilité articles) : liste, création, modification, suppression, rappel, agenda,
+  profils prévenus, en lecture sans le droit de modifier les commandes. Types proposés : ceux « apparaît ligne cde » de
+  DOS030, dont **PREP** (TEALCC = 'O' dans toutes les sociétés de NP11F). Écarts avec FEN_ConsEvtPREP / FEN_AjoutEvtPREP :
+  événements **de la ligne d'appel** (le WinDev listait ceux de toute la commande pour l'article, B9) ; type choisi dans
+  DOS030 et réellement écrit (le WinDev écrivait « PREP » en dur) ; n° d'événement sans collision (MAX + 1 du WinDev) ;
+  comme les commentaires de ligne du navigateur, l'événement est « affiché dans le navigateur » (EVNAVI = O) et compté dans
+  la ligne (DNCCOM) ; le WinDev mettait EVNAVI = TEAAUT (N pour PREP) et tenait SPF010.ACTCOM. Les PREP d'un appel modifié
+  restent (modification en place, A3 corrigé) ; supprimés avec l'appel (moteur des lignes).
+- **Articles AOPT8 = 'O'** (traitement à la main, jamais par l'Analyse) : les affectations LATYPE = 'S' de l'article sont
+  reprises dans les blocs comme le WinDev (:2552-2757) : une affectation sans commande destinataire, dont le lot est vide
+  (AL00F, PLQENT − PLQSOR) ou dont la commande n'a pas de bloc est ignorée ; sinon sa quantité quitte le stock du **premier**
+  bloc de l'OF source (surplus d'abord, dans la limite du surplus du lot) et entre, cumulée par commande, dans le premier bloc
+  de la commande destinataire, en ligne « Affectation » datée du jour (après les mouvements du jour) ; cumuls et contrôle de
+  stock (bloquant) en tiennent compte. Comme le WinDev, un OF qui sert plusieurs commandes ne perd le stock affecté que
+  dans son premier bloc.
+
+### Bilan de la reprise (lots 1 à 9)
+Repris : tableau de bord et fiche, réponse aux appels, Analyse, confirmation ORDRSP, Rafraîchir / Transformer / Supprimer /
+Changer d'assistante, rattachement sans Analyse, prix, éditions, événements PREP et affectations. Non repris : les textes
+types RTF personnels du poste (FEN_TexteType) ; la grille stock / échéance dans le rattachement des commandes fermes ; le
+lien vers Historiquedossiers.exe (remplacé par le lien vers la commande) ; le menu Paramétrage (FEN_Paramétrage, non
+fourni). Questions ouvertes : couverture partielle (Q7), stock négatif au rattachement, ligne EDI reçue sans prix,
+versions des commandes fermes dans l'édition.
 - 1er événement de l'article : le premier événement d'article (la sous-requête du WinDev mélangeait les conditions et ne
   trouvait rien quand le plus petit n° d'événement n'était pas un événement d'article) ; raison sociale de livraison reçue
   par EDI quand le n° d'adresse n'est pas connu (vide dans le WinDev) ; représentant imposé limité à ses clients.
