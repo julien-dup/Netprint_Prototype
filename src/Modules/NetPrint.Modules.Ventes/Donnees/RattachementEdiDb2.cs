@@ -56,6 +56,67 @@ internal sealed class RattachementEdiDb2(IConfiguration config)
         return candidats;
     }
 
+    // Projection du stock de l'article (procédure globale InitStockEcheance) : stock AK00F du type de stock STO005.PSTSP1 sur les
+    // dépôts donnés (EDI005 hors surplus) ; entrées : restes à fabriquer des OF (AB0020 non soldés) et des commandes
+    // fournisseurs (A1002 non soldées) sur les dépôts où l'article a du stock AK00F, tous dépôts s'il n'en a aucun (comme le
+    // WinDev) ; sorties : restes à livrer des lignes de commande ouvertes (NEG100 statut 1, tous clients). Quantités en
+    // décimal ; une date invalide est remplacée comme dans le WinDev (DNDATB, date de l'en-tête de commande fournisseur).
+    public async Task<(decimal Stock, IReadOnlyList<MouvementStockEdi> Mouvements)> ProjectionStockAsync(int societe, string article, string indice,
+        IReadOnlyList<int> depots, CancellationToken ct)
+    {
+        var b = Bib;
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync(ct);
+        string typeStock;
+        await using (var cmd = Commande(cnx, null, $"SELECT PSTSP1 FROM {b}.STO005 WHERE RSOC = ? FETCH FIRST 1 ROW ONLY", societe))
+            typeStock = Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
+        static string Marques(int n) => string.Join(", ", Enumerable.Repeat("?", n));
+        decimal stock = 0;
+        var depotsArticle = new List<int>();   // TmpDepots du WinDev
+        if (depots.Count > 0)
+            await using (var cmd = Commande(cnx, null, $"""
+                SELECT PRDEP, SUM(PRQENT) FROM {b}.AK00F
+                WHERE RSOC = ? AND PRTSTO = ? AND PRREF = ? AND PRIND = ? AND PRDEP IN ({Marques(depots.Count)})
+                GROUP BY PRDEP
+                """, [societe, typeStock, article, indice, .. depots.Cast<object?>()]))
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (await rd.ReadAsync(ct))
+                {
+                    depotsArticle.Add(rd.Entier(0));
+                    stock += rd.Nombre(1);
+                }
+
+        static DateOnly? Date(int principale, int secours) => BaseDb2.DateAAAAMMJJ(principale) ?? BaseDb2.DateAAAAMMJJ(secours);
+        var mouvements = new List<MouvementStockEdi>();
+        async Task LireAsync(string sql, int signe, params object?[] valeurs)
+        {
+            await using var cmd = Commande(cnx, null, sql, valeurs);
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct)) mouvements.Add(new(Date(rd.Entier(1), rd.Entier(2)), signe * rd.Nombre(0)));
+        }
+        await LireAsync($"""
+            SELECT N.DNQTEC - N.DNQTEL, N.DNDLIV, N.DNDATB
+            FROM {b}.NEG100 N
+            JOIN {b}.AB001 K ON K.RSOC = N.RSOC AND K.RDOSS = N.RDOSS AND K.CCDCLE = N.DNDCLE
+            WHERE N.RSOC = ? AND N.DNART = ? AND N.DNIND = ? AND N.DNSOLD <> 'O' AND N.DNQTEC > N.DNQTEL AND N.DNSTAT = '1'
+            """, -1, societe, article, indice);
+        await LireAsync($"""
+            SELECT A.LAQTEC - A.LAQTEF, A.LADTFF, 0
+            FROM {b}.AB0020 A
+            JOIN {b}.AB001 K ON K.RSOC = A.RSOC AND K.RDOSS = A.RDOSS AND K.CCDCLE = A.LADCLE
+            WHERE A.RSOC = ? AND A.LAART = ? AND A.LAIND = ? AND A.LASOLD <> 'O' AND A.LAQTEC > A.LAQTEF
+            """, 1, societe, article, indice);
+        await LireAsync($"""
+            SELECT D.CDQCD2 - D.CDQLI2, D.CDAALI * 10000 + D.CDMMLI * 100 + D.CDJJLI, E.CEAALI * 10000 + E.CEMMLI * 100 + E.CEJJLI
+            FROM {b}.A1002 D
+            JOIN {b}.A1001 E ON E.RSOC = D.RSOC AND E.CECDE = D.CDCDE
+            JOIN {b}.B500F F ON F.RSOC = E.RSOC AND F.RFOURN = E.CEFOU
+            WHERE D.RSOC = ? AND D.CDREF = ? AND D.CDIND = ? AND D.CDTSTO = ? AND D.CDSOLD <> 'S' AND D.CDQCD2 > D.CDQLI2
+            {(depotsArticle.Count > 0 ? $"AND D.CDDEP IN ({Marques(depotsArticle.Count)})" : "")}
+            """, 1, [societe, article, indice, typeStock, .. depotsArticle.Cast<object?>()]);
+        return (stock, mouvements);
+    }
+
     // p : position de la colonne du prix net (suivie de l'unité et de son TNUM)
     private static void Ajouter(List<CandidatRattachementEdi> candidats, System.Data.Common.DbDataReader rd, int p, bool rattachee, bool creeParEdi = false)
     {

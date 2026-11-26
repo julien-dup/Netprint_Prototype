@@ -2,7 +2,8 @@
    Rattachement sans Analyse (lot 6, ex-FEN_TraitementsCdeFerme + FEN_Reponse) dans la fiche d'une ligne EDI : lignes
    NetPrint saisies avec le n° d'appel « commande-poste » (commande ferme, ou appel créé hors du tableau de bord), cochées
    pour être rattachées ; total et première date comparés à la demande (écart), réponse au client, « Avec écart »,
-   « À fabriquer » (appels). Valider : liens EDI105 réécrits et ligne Validée (VA, VM avec écart).
+   « À fabriquer » (appels). Valider : liens EDI105 réécrits et ligne Validée (VA, VM avec écart). Bloqué, comme le WinDev,
+   si la projection du stock de l'article passe sous zéro.
    Affiché pour une commande ferme, ou pour un appel qui a des lignes au n° d'appel non rattachées.
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Contrats
@@ -74,9 +75,13 @@
                 {
                     <p class="erreur" role="alert">⚠ @e</p>
                 }
+                @if (p.StockNegatif is { } negatif)
+                {
+                    <p class="erreur stock-negatif" role="alert">⚠ @negatif</p>
+                }
                 <div class="pied-traitement-edi">
-                    <button type="button" class="bouton-principal" disabled="@(sel.Count == 0 || (Confirmee(p) && !modifie))" @onclick="ValiderAsync"
-                            title="@(Confirmee(p) && !modifie ? "Ligne déjà confirmée : modifiez les lignes ou la réponse (il faudra renvoyer la confirmation)" : null)">Rattacher et valider</button>
+                    <button type="button" class="bouton-principal" disabled="@(sel.Count == 0 || p.StockNegatif is not null || (Confirmee(p) && !modifie))" @onclick="ValiderAsync"
+                            title="@(p.StockNegatif is not null ? "Stock négatif : rattachement bloqué" : Confirmee(p) && !modifie ? "Ligne déjà confirmée : modifiez les lignes ou la réponse (il faudra renvoyer la confirmation)" : null)">Rattacher et valider</button>
                     @if (enCours) { <span class="chargement"> Enregistrement…</span> }
                 </div>
             </fieldset>
