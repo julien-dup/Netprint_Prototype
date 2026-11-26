@@ -1063,7 +1063,7 @@ internal sealed class SessionSaisieDevis
                 var res = r.Lignes.GetValueOrDefault(l);
                 lignes.Add(new EcritureLigne(e.Id, l.NumeroLigne, l.Nombre, l.TempsUnitaire, l.Cadence, l.Quantite, l.Diviseur,
                     reponses.GetValueOrDefault(l), taux?.Machine, taux?.MainOeuvre, res?.Base, res?.Resultat, res?.ResultatMp, res?.Valeur)
-                    { Commentaire = CommentaireModifie(l) ? Commentaire(l) : null });
+                    { Commentaire = CommentaireModifie(l) ? Commentaire(l) : null, Forcee = LigneForcee(l) });
             }
         }
         // Livraisons (SPSOR de DEV100) : seules celles d'un devis « à livrer » avec quantité, barème et département sont
@@ -1811,6 +1811,11 @@ internal sealed class SessionSaisieDevis
 
     public bool LigneAjoutee(LigneFabrication l) => lignesAjoutees.Contains(l);
 
+    // Recette du 26/11 : ligne modifiée à la main (boîte saisie, prix ou commentaire) : DDMDIF = '*', comme TNMDIF de DEV100
+    // (option M, DSFAB différent). À la réouverture, ses tableaux ne remplacent plus les valeurs saisies (MoteurDevis)
+    public bool LigneForcee(LigneFabrication l) =>
+        l.Forcee || boitesSaisies.Any(x => x.Ligne == l) || originePrix.ContainsKey(l) || CommentaireModifie(l);
+
     // ---------- Modification d'une ligne par double clic (recette du 18/11 après-midi : option 2 de DEV100) ----------
     // Prix et libellé d'origine des lignes dont ils ont été modifiés (restaurés à l'abandon ; l'élément est noté dans
     // origineStructures : ses lignes sont réécrites, avec ces colonnes, à l'enregistrement)
@@ -1929,6 +1934,7 @@ internal sealed class SessionSaisieDevis
                     },
                     PrixProportionnel = l is LigneFabricationSousTraitance s2 ? s2.PrixProp : 0,
                     PrixModifies = originePrix.ContainsKey(l),   // recette du 18/11 : prix / libellé modifiés par double clic
+                    Forcee = LigneForcee(l),
                     QuantiteProportionnelle = l is LigneFabricationSousTraitance s3 ? s3.QuantiteProp : 0,
                     Coefficient = l is LigneFabricationMatiere m2 ? m2.Coefficient : 1,
                     SequenceGache = ap == "I" ? ri?.SequenceGache : liens.GetValueOrDefault(l)?.SequenceGache,

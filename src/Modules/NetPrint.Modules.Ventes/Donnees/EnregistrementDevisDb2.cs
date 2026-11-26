@@ -86,6 +86,7 @@ internal sealed record EcritureLigneComplete(
     public bool PrixModifies { get; init; }           // recette du 18/11 : ligne gardée dont prix et libellé sont réécrits
     public int? SequenceGache { get; init; }          // DDNSEQ (impression : LINSEQ)
     public decimal? GacheProgressive { get; init; }   // DDPGAV (impression : LIPGAV)
+    public bool Forcee { get; init; }                 // DDMDIF = '*' : ligne modifiée à la main (TNMDIF de DEV100)
 }
 
 internal sealed record ReecritureLignes(int Element, IReadOnlyList<EcritureLigneComplete> Lignes);
@@ -99,6 +100,9 @@ internal sealed record EcritureLigne(
     decimal? Base, decimal? Resultat, decimal? ResultatMp, decimal? Valeur)
 {
     public string? Commentaire { get; init; }   // DDCOMF, null = inchangé (recette du 13/11)
+    // DDMDIF = '*' (TNMDIF de DEV100) : ligne modifiée à la main ; à la réouverture, ses tableaux ne remplacent plus les
+    // valeurs saisies (recette du 26/11). Jamais remis à blanc, comme DEV100
+    public bool Forcee { get; init; }
 }
 
 // Livraison D50001 (lots S3b-1) : port recalculé, adresse et critères saisis ; Rrn = n° d'enregistrement relatif dans le
@@ -519,6 +523,11 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 colonnes.Add("DDCOMF = ?");
                 valeurs.Add(Zone(commentaire, 10));
             }
+            if (l.Forcee)
+            {
+                colonnes.Add("DDMDIF = ?");   // recette du 26/11 : ligne modifiée à la main (TNMDIF de DEV100)
+                valeurs.Add("*");
+            }
             if (l.Resultat is not null)
             {
                 colonnes.AddRange(["DDBASE = ?", "DDRSQT = ?", "DDRSMP = ?", "DDVALO = ?"]);
@@ -821,6 +830,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                 ordreProcess += 10;
             }
             v["DDORDP"] = l.Rubrique > 0 && l.Ap != "I" ? ordreProcess : 0;
+            if (l.Forcee) v["DDMDIF"] = "*";   // recette du 26/11 : ligne modifiée à la main (TNMDIF de DEV100)
             v["DDNBR"] = l.Nombre;
             v["DDTPS"] = l.Temps;
             v["DDCADH"] = l.Cadence;
