@@ -82,6 +82,11 @@ public class RecapitulatifDevisTests
     public void Mille_plus_d_une_matiere_04201_thermocollants() =>
         Assert.Equal(11.44m, RecapitulatifDevis.MillePlusLigne(68.64m, 3432, 57200));   // DDRSMP 572,00 → DDRSM2 = 5,72 × 100
 
+    // Recette du 26/11 (devis 15458, WS6800 roulage roto) : 0,249 h pour 20 000 ex., mille plus 0,01245 h → DDRSMP 1,245 ; 151,23 €/h
+    [Fact]
+    public void Mille_plus_d_une_operation_roulage_15458() =>
+        Assert.Equal(1.88m, RecapitulatifDevis.MillePlusLigne(37.65m, 0.249m, 1.245m));
+
     [Fact]
     public void Matieres_regroupees_par_reference()
     {

@@ -522,7 +522,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
             if (l.Resultat is not null)
             {
                 colonnes.AddRange(["DDBASE = ?", "DDRSQT = ?", "DDRSMP = ?", "DDVALO = ?"]);
-                valeurs.AddRange([l.Base, l.Resultat, l.ResultatMp, l.Valeur]);
+                valeurs.AddRange([l.Base, l.Resultat, l.ResultatMp * 100, l.Valeur]);   // DDRSMP = TNRSM2 × 100 (même zone, 3 décimales au lieu de 5)
             }
             if (!await ExecuterAsync(cnx, tx,
                     $"UPDATE {b}.D60002 SET {string.Join(", ", colonnes)} WHERE {CleDevisSql} AND RELMT = ? AND DDLIG = ?",
@@ -839,7 +839,7 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
             {
                 v["DDBASE"] = l.Base;
                 v["DDRSQT"] = l.Resultat;
-                v["DDRSMP"] = l.ResultatMp;
+                v["DDRSMP"] = l.ResultatMp * 100;   // DDRSMP = TNRSM2 × 100 (même zone, 3 décimales au lieu de 5)
                 v["DDVALO"] = l.Valeur;
             }
             if (!await ExecuterAsync(cnx, tx, sql, [.. colonnes.Select(c => v.GetValueOrDefault(c.Nom))], ct)) return false;

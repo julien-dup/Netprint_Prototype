@@ -874,7 +874,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                         ligne.Diviseur = read.GetDecimal(8);
                         ligne.Commentaire = read.GetString(9);
                         ligne.Resultat = read.GetDecimal(16);
-                        ligne.ResultatMP = read.GetDecimal(17);
+                        ligne.ResultatMP = read.GetDecimal(17) / 100;   // DDRSMP = TNRSM2 × 100
                         ligne.regle = r.GetRegle(read.GetString(3));
                         if (ligne.regle == null)
                         {

@@ -334,3 +334,12 @@ Source : mail de Dennis du 25/11 (11 h 27), réponses de Julien du 25/11. Branch
 | ✅ | ~~Prix papier / gâche fixe par élément~~ | Fait le 25/11 : bouton « 💶 Prix papier / gâche fixe… » de l'onglet Fabrication (« Px pap/gâche fixe » de l'ancien NetPrint) : prix du papier, unité d'achat (liste feuille / bobine), tours de gâche fixe ; prix obligatoire et unité permise ; élément sans papier ou papier fourni par le client : seule la gâche fixe |
 | ✅ | ~~Coefficients du PV mini / conseillé (1,250 / 1,330) alors que les marges de la société sont vides~~ | Résolu le 25/11 (vu avec David) : coefficient = PV / prix de revient ; DEV100 et le portail prennent les marges dans AA000Z.CKMA1 / CKMA2 (TFM(6) / TFM(7), zones 6 et 7 de « Mise à jour des coefficients »), relues à chaque calcul. La base de test NP11F avait 25 / 33 pour la société 8 (vides en production) : **données corrigées**, pas de changement de code |
 | ✅ | ~~Consultation par atelier : « Étiquettes adhésives » au lieu de « Atelier »~~ | Fait le 25/11 : un seul atelier : onglet « Atelier » (libellé de l'atelier en bulle) ; plusieurs ateliers : un onglet par atelier, à son nom |
+
+### 1.15 Devis : recette de Dennis du 26/11 (devis 15458, société 8)
+
+Source : mail de Dennis du 26/11 (10 h 50) : récapitulatif du portail comparé à celui de l'ancien NetPrint. Branche `ventes/mille-plus`.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Colonne « Mille + » du récapitulatif quasi vide (0,01 au lieu de 0,96, 1,88…)~~ | Fait le 26/11 : dans DEV100, DDRSMP (10,3) partage les octets de TNRSM2 (10,5) : la base contient le temps du mille plus × 100, et le récapitulatif divise par 100. Le portail écrivait le temps tel quel (mille plus des lignes 100 fois trop petit) : DDRSMP est maintenant écrit × 100 et relu ÷ 100 au chargement. Le moteur tronquait aussi TNRSM2 à 3 décimales au lieu de 5 (roulage : 0,012 h au lieu de 0,01245 h, 1,81 € au lieu de 1,88 €), ce qui sous-estimait les mille plus du pied (PRA, frais généraux, PR). Les devis déjà enregistrés par le portail se corrigent au prochain enregistrement |
+| ✅ | ~~Écarts de valeurs (roulage WS6800 0h33 / 0h24, calage primer, primer, prix du vernis 8,42 / 6,42, frais généraux)~~ | Pas un défaut : le récapitulatif de l'ancien NetPrint vient de la base de production, le portail de la base de recette (données différentes) |

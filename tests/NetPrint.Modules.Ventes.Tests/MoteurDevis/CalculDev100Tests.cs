@@ -57,6 +57,7 @@ public class CalculDev100Tests
         Assert.Equal(1312m, r.Base);
         Assert.Equal(0.328m, r.Resultat);          // 1312 / 4000 = 0,328
         Assert.Equal(82.65m, r.Valeur);            // 0,328 × 252 = 82,656 → 82,65 (tronqué)
+        Assert.Equal(0.1312m, r.ResultatMp);       // 0,328 × 1000 / 2500 : TNRSM2 a 5 décimales (0,131 avant la recette du 26/11)
     }
 
     [Fact]

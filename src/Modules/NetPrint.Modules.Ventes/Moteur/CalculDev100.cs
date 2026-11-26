@@ -34,6 +34,8 @@ public sealed class QuantitesElement
 }
 
 // ValeurMp (lot S5d) : valeur mille plus d'une matière ou d'une sous-traitance (cumul VM(5) / VM(6) de SPPIED)
+// ResultatMp : résultat du mille plus (TNRSM2, 5 décimales). En base, DDRSMP (10,3) partage les octets de TNRSM2 (10,5) :
+// DDRSMP = TNRSM2 × 100 (voir EnregistrementDevisDb2 et ChargementDevisDb2, recette du 26/11, devis 15458)
 public sealed record ResultatLigne(decimal Base, decimal BaseMp, decimal Resultat, decimal ResultatMp, decimal Valeur, decimal ValeurMp = 0);
 
 // Papier d'un élément (SPPIED) : poids avec gâche (R1), sans gâche (R2), acheté (R3), valeur utilisée (V1) et achetée (V2).
@@ -717,8 +719,8 @@ public static class CalculDev100
         decimal rsm2;
         if (op.TypeFrais == OperationMachine.FraisProportionnel)
         {
-            if (rsqt > 0 && rsqt < op.TempsMini) { rsqt = op.TempsMini; rsm2 = H(bm * z, 3); }
-            else rsm2 = T(rsqt * T(Div(1000, e.devis?.Quantite ?? 0), 6), 3);
+            if (rsqt > 0 && rsqt < op.TempsMini) { rsqt = op.TempsMini; rsm2 = H(bm * z, 5); }
+            else rsm2 = T(rsqt * T(Div(1000, e.devis?.Quantite ?? 0), 6), 5);
         }
         else rsm2 = 0;
         return new ResultatLigne(b, bm, rsqt, rsm2, T(rsqt * tauxHoraire, 2));
@@ -741,7 +743,7 @@ public static class CalculDev100
 
         var (b, bm) = Spprop(l, e, q, e9, "M", horsGache, "", false);
         var rsqt = H(b * z, 3);
-        var rsm2 = H(bm * z, 3);
+        var rsm2 = H(bm * z, 5);
         decimal coeff = b > 0 ? T(bm / b, 6) : 0;
 
         // Arrondi à l'unité supérieure (GCAL ≠ 'N')
@@ -751,7 +753,7 @@ public static class CalculDev100
             if (fraction >= 0.001m)
             {
                 rsqt = rsqt - fraction + 1;
-                if (rsm2 > 0) rsm2 = T(coeff * rsqt, 3);
+                if (rsm2 > 0) rsm2 = T(coeff * rsqt, 5);
             }
         }
         var valeur = H(T(rsqt * kf, 6) * l.PrixAchat, 2);
@@ -793,7 +795,7 @@ public static class CalculDev100
             var z206 = T(b * z, 6);
             var s206 = T(bm * z, 6);
             rsqt = qp > 0 ? T(z206 / qp, 3) : T(z206, 3);
-            rsm2 = qp > 0 ? T(s206 / qp, 3) : (pxfp > 0 ? T(s206, 3) : H(s206, 3));
+            rsm2 = qp > 0 ? T(s206 / qp, 5) : (pxfp > 0 ? T(s206, 5) : H(s206, 5));
             valeur = T(rsqt * pxf, 2) + (pxfp > 0 ? pxfp : 0);
         }
         // Lot S5d : mille plus (SPPIED : TNRSM2 MULT(H) TNPXF)
