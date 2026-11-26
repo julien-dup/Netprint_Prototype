@@ -741,13 +741,12 @@ fourni).
 - **Affectations LATYPE = 'S'** : comptées même soldées (le filtre LASOLD du lot 9 est retiré), comme le WinDev.
 - **Rattachement sans Analyse bloqué par un stock négatif** (CumulNeg de FEN_TraitementsCdeFerme, procédure globale
   InitStockEcheance) : stock AK00F du type de stock STO005.PSTSP1 sur les dépôts EDI005 hors surplus, plus les restes à
-  fabriquer des OF (AB0020 non soldés, affectations comprises) et des commandes fournisseurs (A1002 non soldées), moins les
+  fabriquer des OF (AB0020 non soldés, affectations comprises) et des commandes fournisseurs (A1002 non soldées, sur les
+  dépôts où l'article a du stock AK00F, tous dépôts s'il n'en a aucun, comme le WinDev), moins les
   restes à livrer des lignes de commande ouvertes (NEG100 statut 1, tous clients), par date (entrées avant sorties d'un même
   jour) ; si le cumul passe sous zéro après un mouvement, « Rattacher et valider » est grisé avec le premier jour en déficit,
   et le service refuse l'enregistrement. Comme le WinDev, le stock seul n'est pas contrôlé. Écarts : mouvements sans date
-  placés en premier (le tri du WinDev les mettait avant la ligne de stock et faussait le stock de départ) ; sans dépôt
-  EDI005, stock nul et commandes fournisseurs de tous les dépôts (le WinDev filtrait sur les dépôts de l'article trouvés
-  dans AK00F) ; restes à fabriquer et commandes fournisseurs lus séparément (l'UNION du WinDev fusionnait deux lignes
+  placés en premier (le tri du WinDev les mettait avant la ligne de stock et faussait le stock de départ) ; restes à fabriquer et commandes fournisseurs lus séparément (l'UNION du WinDev fusionnait deux lignes
   identiques). Sur NP11F, 1 article sur 16 des commandes fermes de la société 8 est concerné.
 - 1er événement de l'article : le premier événement d'article (la sous-requête du WinDev mélangeait les conditions et ne
   trouvait rien quand le plus petit n° d'événement n'était pas un événement d'article) ; raison sociale de livraison reçue

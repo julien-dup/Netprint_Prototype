@@ -63,18 +63,20 @@ public class RattachementEdiTests
     [Fact]
     public void Stock_negatif_comme_CumulNeg_du_WinDev()
     {
-        static MouvementStockEdi M(int jour, long q) => new(jour == 0 ? null : J.AddDays(jour), q);
+        static MouvementStockEdi M(int jour, decimal q) => new(jour == 0 ? null : J.AddDays(jour), q);
         // 100 en stock, 150 à livrer le J+2, 80 fabriqués le J+1 : jamais négatif
         Assert.Null(RegleRattachementEdi.PremierDeficit(100, [M(2, -150), M(1, 80)]));
         // Fabrication le même jour que la livraison : l'entrée passe avant la sortie
         Assert.Null(RegleRattachementEdi.PremierDeficit(100, [M(2, -150), M(2, 80)]));
         // Fabrication après la livraison : négatif au J+2
-        Assert.Equal((J.AddDays(2), -50L), RegleRattachementEdi.PremierDeficit(100, [M(2, -150), M(3, 80)]));
+        Assert.Equal(((DateOnly?)J.AddDays(2), -50m), RegleRattachementEdi.PremierDeficit(100, [M(2, -150), M(3, 80)]));
         // Sans date : en premier
-        Assert.Equal(((DateOnly?)null, -20L), RegleRattachementEdi.PremierDeficit(10, [M(0, -30), M(1, 500)]));
+        Assert.Equal(((DateOnly?)null, -20m), RegleRattachementEdi.PremierDeficit(10, [M(0, -30), M(1, 500)]));
         // Le stock seul n'est pas contrôlé (comme le WinDev) ; il l'est dès qu'un mouvement le laisse négatif
         Assert.Null(RegleRattachementEdi.PremierDeficit(-5, []));
         Assert.Null(RegleRattachementEdi.PremierDeficit(-5, [M(1, 10)]));
+        // Quantités décimales (PRQENT, CDQCD2 en NUMERIC(…, 3)) : 99,6 en stock ne couvre pas 99,7
+        Assert.Equal(((DateOnly?)J.AddDays(1), -0.1m), RegleRattachementEdi.PremierDeficit(99.6m, [M(1, -99.7m)]));
         var l = TableauBordEdiTests.Ligne(contrat: "");
         Assert.Null(RegleRattachementEdi.MessageStockNegatif(l, null));
         Assert.Contains($"au {J.AddDays(2):dd/MM/yyyy}", RegleRattachementEdi.MessageStockNegatif(l, (J.AddDays(2), -50)));

@@ -40,7 +40,7 @@ public sealed record PreparationRattachementEdi(LigneEdi Ligne, string? Refus, I
 
 // Mouvement prévu du stock de l'article (InitStockEcheance) : entrée (fabrication en cours, commande fournisseur) positive,
 // sortie (reste à livrer d'une ligne de commande) négative ; Date null : sans date
-public sealed record MouvementStockEdi(DateOnly? Date, long Quantite);
+public sealed record MouvementStockEdi(DateOnly? Date, decimal Quantite);
 
 public sealed class SaisieRattachementEdi
 {
@@ -84,7 +84,7 @@ public static class RegleRattachementEdi
     // Projection du stock (FEN_TraitementsCdeFerme :960-1003, CumulNeg) : stock des dépôts hors surplus, puis les mouvements
     // par date, les entrées avant les sorties d'un même jour, les mouvements sans date en premier ; premier mouvement qui fait
     // laisse le cumul sous zéro (null : jamais ; comme le WinDev, le stock seul n'est pas contrôlé, seulement après chaque mouvement)
-    public static (DateOnly? Jour, long Cumul)? PremierDeficit(long stock, IEnumerable<MouvementStockEdi> mouvements)
+    public static (DateOnly? Jour, decimal Cumul)? PremierDeficit(decimal stock, IEnumerable<MouvementStockEdi> mouvements)
     {
         var cumul = stock;
         foreach (var m in mouvements.OrderBy(m => m.Date.HasValue).ThenBy(m => m.Date).ThenBy(m => m.Quantite < 0))
@@ -95,9 +95,9 @@ public static class RegleRattachementEdi
         return null;
     }
 
-    public static string? MessageStockNegatif(LigneEdi l, (DateOnly? Jour, long Cumul)? deficit) =>
+    public static string? MessageStockNegatif(LigneEdi l, (DateOnly? Jour, decimal Cumul)? deficit) =>
         deficit is not { } d ? null
-        : $"Stock négatif {(d.Jour is { } j ? $"au {j:dd/MM/yyyy}" : "dès maintenant")} pour l'article {l.Article} ({d.Cumul:N0}) : stock, fabrications et "
+        : $"Stock négatif {(d.Jour is { } j ? $"au {j:dd/MM/yyyy}" : "dès maintenant")} pour l'article {l.Article} ({d.Cumul:#,##0.###}) : stock, fabrications et "
           + "commandes fournisseurs en cours ne couvrent pas les restes à livrer. Le rattachement est bloqué tant que la situation "
           + "du stock n'est pas régularisée.";
 }

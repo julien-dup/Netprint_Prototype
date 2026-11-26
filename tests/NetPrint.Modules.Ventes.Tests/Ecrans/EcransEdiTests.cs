@@ -323,7 +323,7 @@ public sealed class EcransEdiTests : ContexteEcran
         var l = TableauBordEdiTests.Ligne(8, "AT", contrat: "");
         rattachement.PreparerAsync(8, Arg.Any<CancellationToken>()).Returns(new PreparationRattachementEdi(l, null,
             [new(90001, "9", 1, 0, "398688", "", 500, 0, new DateOnly(2026, 4, 2), false, false)],
-            RegleRattachementEdi.MessageStockNegatif(l, (new DateOnly(2026, 4, 9), -50))));
+            RegleRattachementEdi.MessageStockNegatif(l, (new DateOnly(2026, 4, 9), -50m))));
         var ecran = Render<RattachementLignesEdi>(p => p.Add(x => x.Id, 8L));
 
         ecran.WaitForAssertion(() => Assert.Contains("Stock négatif au 09/04/2026", ecran.Markup));
