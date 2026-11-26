@@ -1310,7 +1310,9 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
    (Chrome / Edge ; Firefox garde les deux barres, fines) ; chevrons centrés sur la hauteur du bloc */
 .defilement-h.chevrons-centres[data-deborde="1"] > .chevron-defilement { display: flex; align-items: center; justify-content: center; }
 .defilement-h.chevrons-centres > .chevron-defilement > span { position: static; }
-.defilement-h-contenu.zone-defilement { scrollbar-width: thin; }
+/* scrollbar-width pour Firefox seulement : dans Chrome et Edge (version 121 et plus), il fait ignorer les
+   ::-webkit-scrollbar et la barre horizontale réapparaît (vue par les parcours Playwright, 26/11) */
+@supports not selector(::-webkit-scrollbar) { .defilement-h-contenu.zone-defilement { scrollbar-width: thin; } }
 .defilement-h-contenu.zone-defilement::-webkit-scrollbar { display: block; width: 10px; height: 0; }
 .defilement-h-contenu.zone-defilement::-webkit-scrollbar-thumb { background: #c3cad6; border-radius: 5px; }
 
@@ -1321,7 +1323,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 [data-np-chevrons] { padding-left: 28px !important; padding-right: 28px !important; }
 [data-np-chevrons="h"] { scrollbar-width: none; }
 [data-np-chevrons="h"]::-webkit-scrollbar { display: none; }
-[data-np-chevrons="hv"] { scrollbar-width: thin; }
+@supports not selector(::-webkit-scrollbar) { [data-np-chevrons="hv"] { scrollbar-width: thin; } }   /* idem */
 [data-np-chevrons="hv"]::-webkit-scrollbar { width: 10px; height: 0; }
 [data-np-chevrons="hv"]::-webkit-scrollbar-thumb { background: #c3cad6; border-radius: 5px; }
 #np-chevrons { position: fixed; inset: 0; pointer-events: none; z-index: 250; }
