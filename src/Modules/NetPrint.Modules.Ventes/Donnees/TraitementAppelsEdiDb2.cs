@@ -225,8 +225,8 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
         return await rd.ReadAsync(ct) ? BaseDb2.Date(rd.Entier(0), rd.Entier(1), rd.Entier(2)) : null;
     }
 
-    // Affectations LATYPE = 'S' de l'article (FEN_TraitementNonCouvert :2567-2586), avec le stock restant de leur lot. ÉCART :
-    // les affectations soldées (LASOLD = 'O') sont écartées (le WinDev les retirait encore du stock, à faire confirmer par David)
+    // Affectations LATYPE = 'S' de l'article (FEN_TraitementNonCouvert :2567-2586), avec le stock restant de leur lot. Soldées
+    // comprises, comme le WinDev : une affectation est toujours soldée, c'est une réservation du stock du lot (David, 26/11)
     public async Task<IReadOnlyList<AffectationEdiBrut>> AffectationsAsync(int societe, string article, string indice, IReadOnlyList<int> surplus,
         CancellationToken ct)
     {
@@ -242,7 +242,7 @@ internal sealed class TraitementAppelsEdiDb2(IConfiguration config)
                    (SELECT COUNT(*) FROM {b}.NEG100 N WHERE N.RSOC = A.RSOC AND N.RDOSS = A.LADOSC AND N.DNDCLE = A.LACLDC
                      AND N.DNART = A.LAART AND N.DNIND = A.LAIND AND N.DNSTAT = '3')
             FROM {b}.AB0020 A
-            WHERE A.RSOC = ? AND A.LAART = ? AND A.LAIND = ? AND A.LATYPE = 'S' AND A.LASOLD <> 'O'
+            WHERE A.RSOC = ? AND A.LAART = ? AND A.LAIND = ? AND A.LATYPE = 'S'
             ORDER BY A.RDOSS, A.LADCLE, A.LALIG
             """, [.. surplus.Cast<object?>(), .. surplus.Cast<object?>(), societe, article, indice]);
         await using var rd = await cmd.ExecuteReaderAsync(ct);

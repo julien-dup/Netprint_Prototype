@@ -656,8 +656,8 @@ Points du moteur à vérifier avant le lot 2 :
     fiche) ; l'ORDRSP compte une seule fois une ligne liée deux fois ;
   - refusé : ligne livrée (le double-clic du WinDev l'ignorait), n° d'appel de plus de 15 caractères (il ne distingue plus
     les postes) ; sur une ligne confirmée, « Rattacher et valider » attend une modification (elle repasse en VA/VM) ;
-  - **stock négatif** (`CumulNeg` grisait Valider) : non repris ici, rattacher ne crée ni ne déplace de quantité ; à
-    confirmer par David (sa décision du 25/11 vise les réponses qui créent des appels).
+  - **stock négatif** (`CumulNeg` grisait Valider) : repris (David, 26/11 : « comme le programme WinDev »), voir les
+    décisions du 26/11.
 
 ### Écarts retenus au lot 7 (changement de prix, « Prix incorrect »)
 - **« Prix incorrect »** (EDERRPX) calculé comme ComparePrix : même prix et même unité, sinon prix EDI ramené à l'unité
@@ -727,15 +727,28 @@ Points du moteur à vérifier avant le lot 2 :
     clients, la retirait aussi) ;
   - surplus d'un lot décompté une seule fois pour plusieurs affectations ; sans dépôt surplus déclaré, les affectations
     sont appliquées (le SQL du WinDev échouait) ;
-  - **affectations soldées (LASOLD = 'O') écartées** : le WinDev les retirait encore du stock (26 581 en société 8, dont
-    1 558 dont le lot a du stock), ce qui pouvait bloquer toute réponse. **À confirmer par David.**
+  - affectations soldées (LASOLD = 'O') **comptées**, comme le WinDev (David, 26/11 : une affectation est toujours soldée,
+    c'est une réservation du stock du lot, qui ne peut pas être pris deux fois).
 
 ### Bilan de la reprise (lots 1 à 9)
 Repris : tableau de bord et fiche, réponse aux appels, Analyse, confirmation ORDRSP, Rafraîchir / Transformer / Supprimer /
 Changer d'assistante, rattachement sans Analyse, prix, éditions, événements PREP et affectations. Non repris : les textes
 types RTF personnels du poste (FEN_TexteType) ; la grille stock / échéance dans le rattachement des commandes fermes ; le
 lien vers Historiquedossiers.exe (remplacé par le lien vers la commande) ; le menu Paramétrage (FEN_Paramétrage, non
-fourni). Questions ouvertes : stock négatif au rattachement des commandes fermes ; affectations soldées écartées (lot 9).
+fourni).
+
+### Décisions du 26/11
+- **Affectations LATYPE = 'S'** : comptées même soldées (le filtre LASOLD du lot 9 est retiré), comme le WinDev.
+- **Rattachement sans Analyse bloqué par un stock négatif** (CumulNeg de FEN_TraitementsCdeFerme, procédure globale
+  InitStockEcheance) : stock AK00F du type de stock STO005.PSTSP1 sur les dépôts EDI005 hors surplus, plus les restes à
+  fabriquer des OF (AB0020 non soldés, affectations comprises) et des commandes fournisseurs (A1002 non soldées), moins les
+  restes à livrer des lignes de commande ouvertes (NEG100 statut 1, tous clients), par date (entrées avant sorties d'un même
+  jour) ; si le cumul passe sous zéro après un mouvement, « Rattacher et valider » est grisé avec le premier jour en déficit,
+  et le service refuse l'enregistrement. Comme le WinDev, le stock seul n'est pas contrôlé. Écarts : mouvements sans date
+  placés en premier (le tri du WinDev les mettait avant la ligne de stock et faussait le stock de départ) ; sans dépôt
+  EDI005, stock nul et commandes fournisseurs de tous les dépôts (le WinDev filtrait sur les dépôts de l'article trouvés
+  dans AK00F) ; restes à fabriquer et commandes fournisseurs lus séparément (l'UNION du WinDev fusionnait deux lignes
+  identiques). Sur NP11F, 1 article sur 16 des commandes fermes de la société 8 est concerné.
 - 1er événement de l'article : le premier événement d'article (la sous-requête du WinDev mélangeait les conditions et ne
   trouvait rien quand le plus petit n° d'événement n'était pas un événement d'article) ; raison sociale de livraison reçue
   par EDI quand le n° d'adresse n'est pas connu (vide dans le WinDev) ; représentant imposé limité à ses clients.

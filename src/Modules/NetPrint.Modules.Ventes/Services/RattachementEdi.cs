@@ -14,6 +14,7 @@ namespace NetPrint.Modules.Ventes.Services;
 //   « à la demande »), dans une transaction, sous condition du statut lu ;
 // - quantité et date répondues = toutes les lignes rattachées (B6 : le WinDev ne prenait que la première date) ;
 // - une ligne rattachée entre-temps à une autre ligne EDI n'est pas reprise (refus).
+// Comme le WinDev (David, 26/11) : rien ne s'enregistre si la projection du stock de l'article passe sous zéro (CumulNeg).
 // =====================================================================
 public interface IRattachementEdi
 {
@@ -33,7 +34,13 @@ public sealed record CandidatRattachementEdi(int Commande, string Cle, int Ligne
     public long QuantiteReponse => Soldee && Livree > 0 ? Livree : Quantite;
 }
 
-public sealed record PreparationRattachementEdi(LigneEdi Ligne, string? Refus, IReadOnlyList<CandidatRattachementEdi> Candidats);
+// StockNegatif : la projection du stock de l'article passe sous zéro (le WinDev grisait Valider, David 26/11) : rien ne s'enregistre
+public sealed record PreparationRattachementEdi(LigneEdi Ligne, string? Refus, IReadOnlyList<CandidatRattachementEdi> Candidats,
+    string? StockNegatif = null);
+
+// Mouvement prévu du stock de l'article (InitStockEcheance) : entrée (fabrication en cours, commande fournisseur) positive,
+// sortie (reste à livrer d'une ligne de commande) négative ; Date null : sans date
+public sealed record MouvementStockEdi(DateOnly? Date, long Quantite);
 
 public sealed class SaisieRattachementEdi
 {
@@ -73,6 +80,26 @@ public static class RegleRattachementEdi
         if (s.Reponse.Length > 200) erreurs.Add(new("reponse", "La réponse fait 200 caractères au plus."));
         return erreurs;
     }
+
+    // Projection du stock (FEN_TraitementsCdeFerme :960-1003, CumulNeg) : stock des dépôts hors surplus, puis les mouvements
+    // par date, les entrées avant les sorties d'un même jour, les mouvements sans date en premier ; premier mouvement qui fait
+    // laisse le cumul sous zéro (null : jamais ; comme le WinDev, le stock seul n'est pas contrôlé, seulement après chaque mouvement)
+    public static (DateOnly? Jour, long Cumul)? PremierDeficit(long stock, IEnumerable<MouvementStockEdi> mouvements)
+    {
+        var cumul = stock;
+        foreach (var m in mouvements.OrderBy(m => m.Date.HasValue).ThenBy(m => m.Date).ThenBy(m => m.Quantite < 0))
+        {
+            cumul += m.Quantite;
+            if (cumul < 0) return (m.Date, cumul);
+        }
+        return null;
+    }
+
+    public static string? MessageStockNegatif(LigneEdi l, (DateOnly? Jour, long Cumul)? deficit) =>
+        deficit is not { } d ? null
+        : $"Stock négatif {(d.Jour is { } j ? $"au {j:dd/MM/yyyy}" : "dès maintenant")} pour l'article {l.Article} ({d.Cumul:N0}) : stock, fabrications et "
+          + "commandes fournisseurs en cours ne couvrent pas les restes à livrer. Le rattachement est bloqué tant que la situation "
+          + "du stock n'est pas régularisée.";
 }
 
 internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, RattachementEdiDb2 donnees, TraitementAppelsEdiDb2 appels,
@@ -89,7 +116,16 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
         // « Prix incorrect » : prix de chaque ligne comparé au prix EDI (FEN_TraitementsCdeFerme :1453)
         var tnumEdi = l.UnitePrix != "" ? await appels.TnumAsync(u.Societe, l.UnitePrix, ct) : 0;
         var candidats = await donnees.CandidatsAsync(u.Societe, l, ct);
-        return new(l, null, [.. candidats.Select(c => c with { PrixDifferent = PrixEdi.Different(l.Prix, l.UnitePrix, tnumEdi, c.Prix, c.Unite, c.Tnum) })]);
+        // Stock négatif (CumulNeg du WinDev, David 26/11 : « comme le programme WinDev »)
+        string? stockNegatif = null;
+        if (candidats.Count > 0 && l.Article != "")
+        {
+            var (depots, surplus) = await appels.DepotsAsync(u.Societe, ct);
+            var (stock, mouvements) = await donnees.ProjectionStockAsync(u.Societe, l.Article, l.Indice, [.. depots.Except(surplus)], ct);
+            stockNegatif = RegleRattachementEdi.MessageStockNegatif(l, RegleRattachementEdi.PremierDeficit(stock, mouvements));
+        }
+        return new(l, null, [.. candidats.Select(c => c with { PrixDifferent = PrixEdi.Different(l.Prix, l.UnitePrix, tnumEdi, c.Prix, c.Unite, c.Tnum) })],
+            stockNegatif);
     }
 
     public async Task<ResultatRattachementEdi> EnregistrerAsync(long id, SaisieRattachementEdi saisie, CancellationToken ct = default)
@@ -99,6 +135,7 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
             throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
         if (await PreparerAsync(id, ct) is not { } p) throw new RegleMetierException("Ligne EDI introuvable.");
         if (p.Refus is { } refus) throw new RegleMetierException($"Rattachement impossible : {refus}");
+        if (p.StockNegatif is { } negatif) throw new RegleMetierException(negatif);
         // Relecture : une ligne cochée qui n'est plus proposée (rattachée ailleurs, supprimée…) ou une ligne rattachée qui n'était
         // pas affichée (autre poste) : la saisie ne correspond plus, on fait relire
         var connues = p.Candidats.Select(c => c.Identifiant).ToHashSet();

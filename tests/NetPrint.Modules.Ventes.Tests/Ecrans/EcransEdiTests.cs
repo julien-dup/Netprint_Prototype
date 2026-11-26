@@ -317,6 +317,19 @@ public sealed class EcransEdiTests : ContexteEcran
         Assert.False(saisie.AvecEcart);
     }
 
+    [Fact]
+    public void Rattachement_bloque_par_un_stock_negatif()
+    {
+        var l = TableauBordEdiTests.Ligne(8, "AT", contrat: "");
+        rattachement.PreparerAsync(8, Arg.Any<CancellationToken>()).Returns(new PreparationRattachementEdi(l, null,
+            [new(90001, "9", 1, 0, "398688", "", 500, 0, new DateOnly(2026, 4, 2), false, false)],
+            RegleRattachementEdi.MessageStockNegatif(l, (new DateOnly(2026, 4, 9), -50))));
+        var ecran = Render<RattachementLignesEdi>(p => p.Add(x => x.Id, 8L));
+
+        ecran.WaitForAssertion(() => Assert.Contains("Stock négatif au 09/04/2026", ecran.Markup));
+        Assert.True(ecran.FindAll("button").Single(b => b.TextContent.Contains("Rattacher et valider")).HasAttribute("disabled"));
+    }
+
     // ---------- Réponse à un appel (lot 2) ----------
 
     private static readonly CleCommande Cde = new(90002, "9");
