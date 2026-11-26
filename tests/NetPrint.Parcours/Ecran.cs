@@ -6,19 +6,34 @@ namespace NetPrint.Parcours;
 public sealed class Ecran : IAsyncDisposable
 {
     private readonly IBrowserContext contexte;
+    private readonly List<string> incidents = [];   // alimentée par les événements de Playwright, sur un autre fil
 
     public IPage Page { get; }
-    public List<string> Incidents { get; } = [];
+
+    public IReadOnlyList<string> Incidents
+    {
+        get { lock (incidents) return [.. incidents]; }
+    }
+
+    public void ViderIncidents()
+    {
+        lock (incidents) incidents.Clear();
+    }
+
+    private void Noter(string incident)
+    {
+        lock (incidents) incidents.Add(incident);
+    }
 
     public Ecran(IBrowserContext contexte, IPage page)
     {
         this.contexte = contexte;
         Page = page;
         page.SetDefaultTimeout(30_000);
-        page.PageError += (_, erreur) => Incidents.Add("erreur JavaScript : " + Premiere(erreur));
+        page.PageError += (_, erreur) => Noter("erreur JavaScript : " + Premiere(erreur));
         page.Dialog += async (_, boite) =>
         {
-            Incidents.Add($"boîte « {boite.Type} » du navigateur (interdite par la charte) : {boite.Message}");
+            Noter($"boîte « {boite.Type} » du navigateur (interdite par la charte) : {boite.Message}");
             await boite.DismissAsync();
         };
     }
@@ -29,19 +44,33 @@ public sealed class Ecran : IAsyncDisposable
         if (Page.Url == "about:blank")
         {
             await Page.GotoAsync(chemin.TrimStart('/'));
-            await Page.WaitForFunctionAsync("() => window.Blazor && typeof window.Blazor.navigateTo === 'function'");
+            // Pas de prérendu : avant la connexion du circuit, la page est vide et déjà « calme ». Attendre la mise en page
+            // rendue par le circuit (ou le renvoi vers la connexion, session perdue)
+            await Page.WaitForFunctionAsync(
+                "() => document.querySelector('.ecran-corps') || location.pathname.replace(/\\/$/, '').endsWith('/connexion')");
+            if (new Uri(Page.Url).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Session perdue : l'application renvoie vers la page de connexion.");
             await AttendreAsync();
             return;
         }
         await AgirAsync(() => Page.EvaluateAsync("c => Blazor.navigateTo(c)", chemin));
     }
 
-    // Geste puis attente de la fin du changement : au moins une modification, plus d'indicateur « Chargement… », 400 ms de calme
+    // Geste puis attente de la fin du changement : une modification de la page (ou une page rechargée), plus d'indicateur
+    // « Chargement… », 400 ms de calme. Un geste qui ne change rien n'attend la modification que 10 s.
     public async Task AgirAsync(Func<Task> geste)
     {
-        var avant = await Page.EvaluateAsync<double>("() => window.__netprintModif");
+        var avant = await Page.EvaluateAsync<double[]>("() => [window.__netprintModif, window.__netprintDocument]");
         await geste();
-        await Page.WaitForFunctionAsync("a => window.__netprintModif > a", avant);
+        try
+        {
+            await Page.WaitForFunctionAsync("([m, d]) => window.__netprintDocument !== d || window.__netprintModif > m", avant,
+                new() { Timeout = 10_000 });
+        }
+        catch (TimeoutException)
+        {
+            // Rien n'a changé : l'écran est déjà dans son état final
+        }
         await AttendreAsync();
     }
 
@@ -89,8 +118,10 @@ public sealed class Ecran : IAsyncDisposable
                 (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '');
             const barres = [];
             const d = document.documentElement;
-            if (d.scrollWidth > d.clientWidth + 1) barres.push(`page (${d.scrollWidth} px pour ${d.clientWidth})`);
-            for (const e of document.body.querySelectorAll('*')) {
+            const masquee = e => getComputedStyle(e).overflowX === 'hidden' || getComputedStyle(e).overflowX === 'clip';
+            if (d.scrollWidth > d.clientWidth + 1 && !masquee(d) && !masquee(document.body))
+                barres.push(`page (${d.scrollWidth} px pour ${d.clientWidth})`);
+            for (const e of document.querySelectorAll('body, body *')) {
                 const s = getComputedStyle(e);
                 if (s.overflowX !== 'auto' && s.overflowX !== 'scroll') continue;
                 const barre = e.offsetHeight - e.clientHeight - parseFloat(s.borderTopWidth) - parseFloat(s.borderBottomWidth);

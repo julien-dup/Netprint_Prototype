@@ -11,7 +11,7 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 
 | Test | Contrôle |
 |---|---|
-| `EcransTests.Chaque_ecran_du_menu_s_ouvre_sans_erreur_et_respecte_la_charte` | tous les modules de l'accueil, domaine par domaine (un écran nouveau est couvert dès qu'il est déclaré) : pas d'écran d'erreur ni d'erreur JavaScript, pas de `alert`/`confirm`, pas de barre de défilement horizontale, rien chargé à l'ouverture (exceptions décidées : liste `ChargesALOuverture`) |
+| `EcransTests.Chaque_ecran_du_menu_s_ouvre_sans_erreur_et_respecte_la_charte` | l'écran d'entrée de chaque module de l'accueil, domaine par domaine (un module nouveau est couvert dès qu'il est déclaré ; fiches et fenêtres : parcours à écrire) : pas d'écran d'erreur ni d'erreur JavaScript, pas de `alert`/`confirm`, pas de barre de défilement horizontale, rien chargé à l'ouverture (exceptions décidées : liste `ChargesALOuverture`) |
 | `EcransTests.Les_controles_de_la_charte_voient_un_ecart` | les contrôles ci-dessus détectent bien une barre réaffichée et un `alert` (sinon un contrôle aveugle passerait toujours) |
 | `ExportExcelTests.Export_des_factures_en_vraies_valeurs` | factures des deux dernières années, clic droit → « Exporter vers Excel » : le classeur téléchargé a ses en-têtes, des nombres et des dates en vraies valeurs |
 
@@ -45,7 +45,8 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
 |---|---|
 | `NETPRINT_PARCOURS_URL` | adresse de l'application ; absente = parcours ignorés |
 | `NETPRINT_PARCOURS_PROFIL`, `NETPRINT_PARCOURS_SOCIETE` | session ouverte une fois pour tous les tests |
-| `NETPRINT_PARCOURS_MDP`, `NETPRINT_PARCOURS_COMPTE` | mot de passe, compte général de la page de connexion (facultatif) |
+| `NETPRINT_PARCOURS_MDP` | mot de passe (obligatoire ; en mode démo, n'importe lequel) |
+| `NETPRINT_PARCOURS_COMPTE` | compte général de la page de connexion (facultatif) |
 | `NETPRINT_PARCOURS_VISIBLE` | `1` : affiche le navigateur (mise au point) |
 
 ## Écrire un parcours
@@ -54,7 +55,7 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
 - `Ecran.AllerAsync(chemin)` : navigation dans le circuit, comme un clic du menu ; `Ecran.AgirAsync(geste)` : un geste
   puis l'attente de la fin du changement (plus d'indicateur « Chargement… », 400 ms sans modification de la page).
 - `Ecran.DefautsAsync()` : écarts à la charte de l'écran affiché ; `Ecran.Incidents` : erreurs JavaScript et boîtes du
-  navigateur rencontrées.
+  navigateur rencontrées (`ViderIncidents()` entre deux écrans).
 - Chercher par ce que voit l'utilisateur (texte, classes de la charte : `form.panneau-criteres`, `table.grille`,
   `.menu-contextuel`) ; une ligne de grille visible : `table.grille tbody tr:not(.ligne-vide):has(td):visible`.
 - Les barres de défilement sont dessinées comme chez l'utilisateur : Playwright les masque d'ordinaire sans affichage

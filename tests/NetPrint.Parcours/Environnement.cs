@@ -14,7 +14,8 @@ public static class Environnement
     // Raison d'ignorer les parcours, ou null s'ils peuvent être joués
     public static string? Absent =>
         Url is null ? "Parcours Playwright : lancer avec NETPRINT_PARCOURS_URL (voir tests/NetPrint.Parcours/LISEZMOI.md)."
-        : Profil == "" || Societe == "" ? "Parcours Playwright : NETPRINT_PARCOURS_PROFIL et NETPRINT_PARCOURS_SOCIETE sont obligatoires."
+        : Profil == "" || Societe == "" || MotDePasse == ""
+            ? "Parcours Playwright : NETPRINT_PARCOURS_PROFIL, NETPRINT_PARCOURS_SOCIETE et NETPRINT_PARCOURS_MDP sont obligatoires (mode démo : n'importe quel mot de passe)."
         : null;
 
     private static string? Lire(string nom) => Environment.GetEnvironmentVariable(nom) is { Length: > 0 } v ? v : null;

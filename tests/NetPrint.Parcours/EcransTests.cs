@@ -1,7 +1,10 @@
+using Microsoft.Playwright;
+
 namespace NetPrint.Parcours;
 
-// Tour de tous les écrans du menu : chacun s'ouvre sans erreur et respecte la charte (pas de barre horizontale, rien chargé
-// à l'ouverture, pas de alert/confirm). Un écran nouveau est couvert dès qu'il est déclaré dans son module.
+// Tour des écrans du menu (l'écran d'entrée de chaque module de l'accueil ; un module nouveau est couvert dès qu'il est
+// déclaré) : chacun s'ouvre sans erreur et respecte la charte (pas de barre horizontale, rien chargé à l'ouverture, pas de
+// alert/confirm). Les fiches et fenêtres demandent leurs propres parcours.
 [Collection(CollectionNavigateur.Nom)]
 public class EcransTests(Navigateur navigateur)
 {
@@ -21,7 +24,7 @@ public class EcransTests(Navigateur navigateur)
         var defauts = new List<string>();
         foreach (var (nom, chemin) in modules)
         {
-            ecran.Incidents.Clear();
+            ecran.ViderIncidents();
             try
             {
                 await ecran.AllerAsync(chemin);
@@ -29,6 +32,12 @@ public class EcransTests(Navigateur navigateur)
             catch (TimeoutException)
             {
                 defauts.Add($"{nom} ({chemin}) : écran non stabilisé en 30 s");
+                continue;
+            }
+            catch (PlaywrightException ex)
+            {
+                // Rechargement complet pendant la navigation (session perdue, forceLoad…)
+                defauts.Add($"{nom} ({chemin}) : {ex.Message.Split('\n')[0]}");
                 continue;
             }
             defauts.AddRange((await ecran.DefautsAsync())

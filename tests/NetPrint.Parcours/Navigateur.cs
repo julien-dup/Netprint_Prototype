@@ -12,10 +12,16 @@ public sealed class CollectionNavigateur : ICollectionFixture<Navigateur>
 public sealed class Navigateur : IAsyncLifetime
 {
     // Heure de la dernière modification de la page, posée par un observateur avant tout script de l'application :
-    // un écran est « stable » quand plus rien ne bouge (voir Ecran.AttendreAsync)
+    // un écran est « stable » quand plus rien ne bouge (voir Ecran.AttendreAsync). La couche des chevrons (#np-chevrons,
+    // repositionnée chaque seconde par saisie.js) ne compte pas. __netprintDocument change à chaque chargement complet.
     private const string Observateur = """
         window.__netprintModif = performance.now();
-        new MutationObserver(() => window.__netprintModif = performance.now())
+        window.__netprintDocument = Math.random();
+        const horsChevrons = m => {
+            const e = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+            return !(e && e.closest('#np-chevrons'));
+        };
+        new MutationObserver(ms => { if (ms.some(horsChevrons)) window.__netprintModif = performance.now(); })
             .observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
         """;
 
@@ -38,7 +44,15 @@ public sealed class Navigateur : IAsyncLifetime
         await page.FillAsync("input[name=societe]", Environnement.Societe);
         if (Environnement.CompteGeneral != "") await page.FillAsync("input[name=compteGeneral]", Environnement.CompteGeneral);
         await page.ClickAsync("button[type=submit]");
-        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+        try
+        {
+            await page.WaitForURLAsync(u => !new Uri(u).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase),
+                new() { Timeout = 30_000 });
+        }
+        catch (TimeoutException)
+        {
+            // Refusée : message de la page ci-dessous
+        }
         if (new Uri(page.Url).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Connexion refusée : " +
                 (await page.Locator(".erreur").CountAsync() > 0 ? (await page.InnerTextAsync(".erreur")).Trim() : "retour à la page de connexion"));
@@ -49,8 +63,16 @@ public sealed class Navigateur : IAsyncLifetime
     public async Task<Ecran> OuvrirAsync()
     {
         var contexte = await NouveauContexteAsync(session);
-        await contexte.AddInitScriptAsync(Observateur);
-        return new Ecran(contexte, await contexte.NewPageAsync());
+        try
+        {
+            await contexte.AddInitScriptAsync(Observateur);
+            return new Ecran(contexte, await contexte.NewPageAsync());
+        }
+        catch
+        {
+            await contexte.DisposeAsync();
+            throw;
+        }
     }
 
     private Task<IBrowserContext> NouveauContexteAsync(string? etat) =>
