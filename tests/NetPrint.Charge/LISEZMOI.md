@@ -52,7 +52,6 @@ Le certificat du serveur n'est pas contrôlé : une adresse `https://` avec un c
 | `--sortie` | `charge-<date>.csv` | mesures détaillées |
 | `--visible` | non | affiche les navigateurs (mise au point, peu d'utilisateurs) |
 | `--renouveler` | `0` (jamais) | recharge l'application (comme un F5, nouveau circuit) toutes les N boucles du parcours ; mesuré comme « Rechargement de l'application » |
-| `--processus` | `0` (Chromium décide) | plafond de processus d'affichage partagés par les onglets (par ex. `8`) : beaucoup moins de mémoire, mais les durées mesurées s'allongent un peu côté poste |
 | `--postes`, `--poste`, `--depart` | `1`, `1`, aucun | essai réparti sur plusieurs postes (voir plus bas) |
 | `--fusionner` | | bilan de plusieurs fichiers de mesures réunis (voir plus bas) |
 
@@ -68,8 +67,8 @@ du poste, taille moyenne et maximale des pages (tas JavaScript, nombre d'éléme
 des 30 s ; sous 1 Go libre, un avertissement signale que les durées mesurées sont faussées.
 
 Lecture :
-- la mémoire des navigateurs monte à chaque nouvel utilisateur puis reste stable : coût fixe par utilisateur. Réduire avec
-  `--processus 8`, fermer les autres applications, ou répartir l'essai sur deux postes ;
+- la mémoire des navigateurs monte à chaque nouvel utilisateur puis reste stable : coût fixe par utilisateur (environ 200 Mo
+  mesurés le 26/11). Fermer les autres applications, ou répartir l'essai sur deux postes ;
 - elle grossit avec le temps à nombre d'utilisateurs constant, et la taille des pages aussi : les pages enflent. `--renouveler 10`
   recharge l'application régulièrement (et c'est à signaler : un utilisateur réel garde son onglet ouvert toute la journée) ;
 - elle reste stable mais la mémoire libre fond : un autre programme du poste (application locale, Visual Studio).
@@ -77,7 +76,8 @@ Lecture :
 ## Essai réparti sur plusieurs postes
 
 Quand un poste ne suffit pas : chaque poste lance l'outil avec les mêmes options, la même heure de départ, et son numéro.
-Les paliers restent comptés sur l'ensemble : `--paliers 10,25,50 --postes 2` fait 5, 13 puis 25 navigateurs par poste.
+Les paliers restent comptés sur l'ensemble : `--paliers 10,25,50 --postes 2` fait 5, 13 puis 25 navigateurs
+sur le poste 1 et 5, 12 puis 25 sur le poste 2.
 
 ```powershell
 # poste 1                                                    # poste 2
@@ -85,7 +85,8 @@ Les paliers restent comptés sur l'ensemble : `--paliers 10,25,50 --postes 2` fa
 ```
 
 Les horloges des postes du domaine sont synchronisées : la montée (un utilisateur par seconde, en alternance) et les paliers
-restent alignés. Les fichiers portent le numéro du poste (`charge-<date>-poste1.csv`). Bilan d'ensemble :
+restent alignés ; un poste parti en retard le signale. Les fichiers portent l'heure de départ et le numéro du poste
+(`charge-<date>-<heure de départ>-poste1.csv`). Bilan d'ensemble :
 
 ```powershell
 dotnet run --project tests/NetPrint.Charge -- --fusionner charge-20261127-1430-poste1.csv charge-20261127-1430-poste2.csv
