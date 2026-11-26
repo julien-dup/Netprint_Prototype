@@ -290,7 +290,8 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         var entrees = EntreesMenu(page);
         Assert.Contains("inactif", entrees[0].ClassName);
         Assert.Contains("inactif", entrees[1].ClassName);
-        Clic(entrees[1]);
+        // Entrées grisées : sans action (bUnit refuse un clic sur un élément sans gestionnaire)
+        Assert.Throws<MissingEventHandlerException>(() => entrees[1].Click());
         Assert.Single(Element.LignesImpression);
 
         Clic(page.Find(".fond-menu"));
