@@ -10,9 +10,24 @@ using Microsoft.Playwright;
 
 var o = Options.Lire(args);
 if (o is null) return 2;
+if (o.Fusion.Count > 0)
+{
+    // Essai réparti sur plusieurs postes : bilan des fichiers de mesures réunis
+    var reunies = o.Fusion.SelectMany(Bilan.Lire).ToList();
+    Bilan.Ecrire(reunies, null);
+    return reunies.Any(m => m.Erreur is not null) ? 1 : 0;
+}
 
 using var playwright = await Playwright.CreateAsync();
-await using var navigateur = await playwright.Chromium.LaunchAsync(new() { Headless = !o.Visible });
+// Chromium plus sobre : pas de carte graphique ni d'images (l'essai ne regarde pas l'écran). --processus plafonne le nombre de
+// processus d'affichage : les onglets se les partagent (beaucoup moins de mémoire, mais les pages d'un même processus se
+// disputent son fil d'exécution : durées un peu plus longues côté poste).
+string[] argumentsChromium =
+[
+    "--disable-gpu", "--blink-settings=imagesEnabled=false", "--disable-extensions", "--mute-audio",
+    .. o.Processus > 0 ? [$"--renderer-process-limit={o.Processus}"] : Array.Empty<string>(),
+];
+await using var navigateur = await playwright.Chromium.LaunchAsync(new() { Headless = !o.Visible, Args = argumentsChromium });
 var mesures = new ConcurrentBag<Mesure>();
 // Les mesures sont écrites au fil de l'eau : un essai interrompu garde ce qu'il a mesuré
 using var fichier = new StreamWriter(o.Sortie, append: false, new System.Text.UTF8Encoding(true)) { AutoFlush = true };
@@ -28,16 +43,41 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; arret.Cancel(); };
 
 Console.WriteLine($"Cible {o.Url}, société {o.Societe}, paliers {string.Join(", ", o.Paliers)} utilisateurs, {o.Minutes} min par palier, " +
     $"pause de {o.PauseMin} à {o.PauseMax} s. Ctrl+C arrête et affiche le bilan.");
+if (o.Postes > 1)
+    Console.WriteLine($"Poste {o.Poste} sur {o.Postes} : ce poste simule les utilisateurs {o.Poste}, {o.Poste + o.Postes}, {o.Poste + 2 * o.Postes}… " +
+        "(paliers comptés sur l'ensemble des postes)");
+if (o.Depart is { } depart)
+{
+    // Les postes d'un essai réparti démarrent ensemble : leurs paliers restent alignés
+    var attente = depart - DateTime.Now;
+    if (attente > TimeSpan.Zero)
+    {
+        Console.WriteLine($"Départ à {depart:HH:mm:ss} (dans {attente:hh\\:mm\\:ss}).");
+        try { await Task.Delay(attente, arret.Token); } catch (OperationCanceledException) { return 0; }
+    }
+    debut.Restart();
+}
+
+// Mémoire du poste et taille des pages : relevé toutes les 30 s (fichier <sortie>-memoire.csv)
+var taillePages = new ConcurrentDictionary<int, (double TasMo, double Noeuds)>();
+Memoire.Releve? dernierReleve = null;
+var enCours = 0;   // utilisateurs de ce poste en train de jouer le parcours
+var suiviMemoire = Task.Run(SuivreMemoireAsync);
 
 var utilisateurs = new List<Task>();
-var actifs = 0;
+var actifs = 0;   // utilisateurs lancés, tous postes confondus
 foreach (var palier in o.Paliers)
 {
-    // Montée progressive : un nouvel utilisateur par seconde
+    // Montée progressive : un nouvel utilisateur par seconde (sur l'ensemble des postes)
     while (actifs < palier && !arret.IsCancellationRequested)
     {
         var numero = ++actifs;
-        utilisateurs.Add(Task.Run(() => UtilisateurAsync(numero)));
+        if ((numero - 1) % o.Postes == o.Poste - 1) utilisateurs.Add(Task.Run(async () =>
+        {
+            Interlocked.Increment(ref enCours);
+            try { await UtilisateurAsync(numero); }
+            finally { Interlocked.Decrement(ref enCours); }
+        }));
         await Attendre(TimeSpan.FromSeconds(1));
     }
     Console.WriteLine($"[{debut.Elapsed:hh\\:mm\\:ss}] Palier {palier} utilisateurs");
@@ -46,17 +86,45 @@ foreach (var palier in o.Paliers)
     {
         var reste = finPalier - debut.Elapsed;
         await Attendre(reste < TimeSpan.FromSeconds(30) ? reste : TimeSpan.FromSeconds(30));
-        if (utilisateurs.All(u => u.IsCompleted)) { Console.WriteLine("Plus aucun utilisateur actif : arrêt de l'essai."); arret.Cancel(); break; }
+        if (utilisateurs.Count > 0 && utilisateurs.All(u => u.IsCompleted)) { Console.WriteLine("Plus aucun utilisateur actif : arrêt de l'essai."); arret.Cancel(); break; }
         var recentes = mesures.Where(m => m.Instant > debut.Elapsed - TimeSpan.FromSeconds(30)).ToList();
         Console.WriteLine($"[{debut.Elapsed:hh\\:mm\\:ss}] 30 s : {recentes.Count} actions, {recentes.Count(m => m.Erreur is not null)} erreurs, " +
-            $"médiane {Centile(recentes, 50):N0} ms, 95e centile {Centile(recentes, 95):N0} ms");
+            $"médiane {Centile(recentes, 50):N0} ms, 95e centile {Centile(recentes, 95):N0} ms" + TexteMemoire());
     }
 }
 arret.Cancel();
-await Task.WhenAll(utilisateurs);
+await Task.WhenAll([.. utilisateurs, suiviMemoire]);
 
-Bilan.Ecrire(o, [.. mesures]);
+Bilan.Ecrire([.. mesures], o.Sortie);
+Console.WriteLine($"Mémoire du poste : {Path.GetFullPath(FichierMemoire())}");
 return mesures.Any(m => m.Erreur is not null) ? 1 : 0;
+
+string FichierMemoire() => Path.ChangeExtension(o.Sortie, null) + "-memoire.csv";
+
+string TexteMemoire()
+{
+    if (dernierReleve is not { } r) return "";
+    var alerte = r.LibreMo is > 0 and < 1024 ? " ⚠ poste à court de mémoire : durées faussées" : "";
+    return $" | Chromium {r.ChromiumMo / 1024:N1} Go ({r.Processus} proc.), libre {r.LibreMo / 1024:N1} Go{alerte}";
+}
+
+async Task SuivreMemoireAsync()
+{
+    using var f = new StreamWriter(FichierMemoire(), append: false, new System.Text.UTF8Encoding(true)) { AutoFlush = true };
+    f.WriteLine("seconde;utilisateurs;chromium_mo;processus;outil_mo;libre_mo;tas_js_moyen_mo;tas_js_maxi_mo;elements_moyen;elements_maxi");
+    static string N0(double v) => v.ToString("F0", CultureInfo.InvariantCulture);
+    static string N1(double v) => v.ToString("F1", CultureInfo.InvariantCulture);
+    while (!arret.IsCancellationRequested)
+    {
+        var r = dernierReleve = Memoire.Relever();
+        var pages = taillePages.Values.ToList();
+        double Moy(Func<(double TasMo, double Noeuds), double> v) => pages.Count == 0 ? 0 : pages.Average(v);
+        double Max(Func<(double TasMo, double Noeuds), double> v) => pages.Count == 0 ? 0 : pages.Max(v);
+        f.WriteLine(string.Join(';', N0(debut.Elapsed.TotalSeconds), Volatile.Read(ref enCours), N0(r.ChromiumMo), r.Processus,
+            N0(r.OutilMo), N0(r.LibreMo), N1(Moy(p => p.TasMo)), N1(Max(p => p.TasMo)), N0(Moy(p => p.Noeuds)), N0(Max(p => p.Noeuds))));
+        await Attendre(TimeSpan.FromSeconds(30));
+    }
+}
 
 async Task Attendre(TimeSpan duree)
 {
@@ -101,7 +169,16 @@ async Task UtilisateurAsync(int numero)
     await Mesurer("Connexion", async () => { var ms = await parcours.ConnexionAsync(); connecte = true; return ms; });
     if (!connecte) return;
 
+    var boucles = 0;
     while (!arret.IsCancellationRequested)
+    {
+        // Rechargement de l'application toutes les N boucles (comme un F5) : repart d'une page neuve si elle enfle avec le temps
+        if (o.Renouveler > 0 && boucles > 0 && boucles % o.Renouveler == 0)
+        {
+            await Mesurer("Rechargement de l'application", parcours.RechargerAsync);
+            await Pause();
+        }
+        boucles++;
         foreach (var ecran in o.Ecrans)
         {
             if (arret.IsCancellationRequested) break;
@@ -119,7 +196,19 @@ async Task UtilisateurAsync(int numero)
                 await Mesurer($"{ecran.Nom} : ouverture d'une fiche", parcours.OuvrirPremiereFicheAsync);
                 await Pause();
             }
+            // Taille de la page : tas JavaScript (Chromium) et nombre d'éléments
+            try
+            {
+                var t = await page.EvaluateAsync<double[]>(
+                    "() => [performance.memory ? performance.memory.usedJSHeapSize / 1048576 : 0, document.getElementsByTagName('*').length]");
+                taillePages[numero] = (t[0], t[1]);
+            }
+            catch (Exception)
+            {
+                // Page fermée par l'arrêt de l'essai : pas de relevé
+            }
         }
+    }
 }
 
 record Mesure(TimeSpan Instant, int Palier, int Utilisateur, string Action, double Millisecondes, string? Erreur);
@@ -143,9 +232,17 @@ sealed class Parcours(IPage page, Options o)
     private const string AttendreStabilite = """
         ([geste, delai]) => new Promise((ok, echec) => {
             const debut = performance.now();
-            let derniere = 0, minuterie = 0;
-            const obs = new MutationObserver(() => {
+            let derniere = 0, minuterie = 0, cible = null;
+            // Ce qui bloque, dit dans l'erreur : indicateur toujours affiché, ou élément modifié sans arrêt
+            const decrire = e => {
+                if (!e) return '?';
+                if (e.nodeType !== 1) e = e.parentElement;
+                return e ? e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).trim().replace(/\s+/g, '.') : '') +
+                    ' « ' + (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60) + ' »' : '?';
+            };
+            const obs = new MutationObserver(m => {
                 derniere = performance.now();
+                cible = m[m.length - 1].target;
                 clearTimeout(minuterie);
                 minuterie = setTimeout(verifier, 300);
             });
@@ -154,13 +251,33 @@ sealed class Parcours(IPage page, Options o)
                 if (document.querySelector('.chargement')) { minuterie = setTimeout(verifier, 100); return; }
                 finir(ok, derniere - debut);
             };
-            const limite = setTimeout(() => finir(echec, new Error('écran non stabilisé après ' + delai + ' s')), delai * 1000);
+            const limite = setTimeout(() => {
+                const ch = document.querySelector('.chargement');
+                const cause = ch ? 'indicateur toujours affiché : ' + decrire(ch)
+                    : derniere === 0 ? 'aucune modification de la page' : 'page modifiée sans arrêt : ' + decrire(cible);
+                finir(echec, new Error('écran non stabilisé après ' + delai + ' s (' + cause + ')'));
+            }, delai * 1000);
             obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
             new Function(geste)();
         })
         """;
 
+    // Lignes de résultat d'une liste ; « Aucune … ne correspond » (ligne-vide) n'en est pas une : sur un mois sans données,
+    // l'outil double-cliquait dessus et attendait une fiche qui ne venait pas (« écran non stabilisé »)
+    private const string LignesResultat = ".zone-liste tbody tr[class]:not(.ligne-vide), .zone-liste tbody tr[title]:not(.ligne-vide)";
+
     private Task<double> GesteAsync(string geste) => page.EvaluateAsync<double>(AttendreStabilite, new object[] { geste, o.DelaiSecondes });
+
+    // Rechargement complet sur l'accueil, la session (cookie) restant ouverte : nouveau circuit, page neuve
+    public async Task<double> RechargerAsync()
+    {
+        var chrono = Stopwatch.StartNew();
+        await page.GotoAsync("");
+        if (new Uri(page.Url).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("session perdue : retour à la page de connexion");
+        await page.WaitForFunctionAsync("() => window.Blazor && typeof window.Blazor.navigateTo === 'function'");
+        return chrono.Elapsed.TotalMilliseconds;
+    }
 
     public async Task<double> ConnexionAsync()
     {
@@ -196,15 +313,15 @@ sealed class Parcours(IPage page, Options o)
         var ms = await GesteAsync("document.querySelector('form.panneau-criteres button[type=submit]').click()");
         if (await page.Locator(".erreur, .blazor-error-boundary").CountAsync() > 0)
             throw new InvalidOperationException("erreur affichée : " + (await page.Locator(".erreur, .blazor-error-boundary").First.InnerTextAsync()).Trim());
-        return (ms, await page.Locator(".zone-liste tbody tr[class], .zone-liste tbody tr[title]").CountAsync());
+        return (ms, await page.Locator(LignesResultat).CountAsync());
     }
 
     // Double-clic sur la première ligne, puis retour à la liste
     public async Task<double> OuvrirPremiereFicheAsync()
     {
         var avant = page.Url;
-        var ms = await GesteAsync("""
-            const l = document.querySelector('.zone-liste tbody tr[class], .zone-liste tbody tr[title]');
+        var ms = await GesteAsync($$"""
+            const l = document.querySelector('{{LignesResultat}}');
             l.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
             """);
         if (page.Url == avant) throw new InvalidOperationException("la fiche ne s'est pas ouverte");
@@ -219,7 +336,9 @@ sealed class Options
     public int[] Paliers = [10, 25, 50];
     public Ecran[] Ecrans = Parcours.Ecrans;
     public double Minutes = 15, PauseMin = 5, PauseMax = 15;
-    public int DelaiSecondes = 60;
+    public int DelaiSecondes = 60, Renouveler, Processus, Postes = 1, Poste = 1;
+    public DateTime? Depart;
+    public List<string> Fusion = [];
     public bool Visible;
 
     public static Options? Lire(string[] args)
@@ -247,13 +366,35 @@ sealed class Options
                     case "--delai": o.DelaiSecondes = (int)Nombre(); break;
                     case "--sortie": o.Sortie = Valeur(); break;
                     case "--visible": o.Visible = true; break;
+                    case "--renouveler": o.Renouveler = (int)Nombre(); break;
+                    case "--processus": o.Processus = (int)Nombre(); break;
+                    case "--postes": o.Postes = (int)Nombre(); break;
+                    case "--poste": o.Poste = (int)Nombre(); break;
+                    case "--depart":
+                        var heure = TimeOnly.ParseExact(Valeur(), ["HH:mm", "HH:mm:ss"], CultureInfo.InvariantCulture);
+                        o.Depart = DateTime.Today.Add(heure.ToTimeSpan());
+                        if (o.Depart < DateTime.Now) throw new ArgumentException($"--depart {heure:HH:mm} est déjà passé");
+                        break;
+                    case "--fusionner":
+                        while (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) o.Fusion.Add(args[++i]);
+                        if (o.Fusion.Count == 0) throw new ArgumentException("--fusionner attend un ou plusieurs fichiers de mesures");
+                        break;
                     default: throw new ArgumentException($"option inconnue : {args[i]}");
                 }
             }
+            if (o.Fusion.Count > 0)
+            {
+                foreach (var f in o.Fusion) if (!File.Exists(f)) throw new ArgumentException($"fichier introuvable : {f}");
+                return o;
+            }
+            if (o.Postes < 1 || o.Poste < 1 || o.Poste > o.Postes) throw new ArgumentException("--poste doit aller de 1 à --postes");
+            if (o.Postes > 1 && o.Depart is null) throw new ArgumentException("essai réparti (--postes) : donner la même heure --depart à tous les postes");
+            if (o.Postes > o.Paliers[0]) throw new ArgumentException("le premier palier doit compter au moins un utilisateur par poste");
+            if (o.Renouveler < 0 || o.Processus < 0) throw new ArgumentException("--renouveler et --processus : 0 ou plus");
             if (o.Url == "" || o.Profil == "" || o.Societe == "") throw new ArgumentException("--url, --profil et --societe sont obligatoires");
             if (o.MotDePasse == "") throw new ArgumentException("mot de passe absent : variable d'environnement NETPRINT_CHARGE_MDP");
             if (o.Paliers.Length == 0 || o.Paliers[0] < 1 || o.PauseMax < o.PauseMin) throw new ArgumentException("paliers ou pause incorrects");
-            if (o.Sortie == "") o.Sortie = $"charge-{DateTime.Now:yyyyMMdd-HHmm}.csv";
+            if (o.Sortie == "") o.Sortie = $"charge-{DateTime.Now:yyyyMMdd-HHmm}" + (o.Postes > 1 ? $"-poste{o.Poste}" : "") + ".csv";
             return o;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException)
@@ -262,6 +403,8 @@ sealed class Options
             Console.Error.WriteLine("""
                 Usage : dotnet run --project tests/NetPrint.Charge -- --url http://serveur:5100 --profil PROFIL --societe 8
                         [--compte 411100] [--paliers 10,25,50] [--ecrans Commandes,Devis,Factures,Dossiers] [--minutes 15] [--pause 5-15] [--delai 60] [--sortie mesures.csv] [--visible]
+                        [--renouveler 10] [--processus 8] [--postes 2 --poste 1 --depart 14:30]
+                Bilan d'un essai réparti : dotnet run --project tests/NetPrint.Charge -- --fusionner poste1.csv poste2.csv
                 Le mot de passe se donne par la variable d'environnement NETPRINT_CHARGE_MDP, jamais sur la ligne de commande.
                 """);
             return null;
@@ -278,7 +421,42 @@ static class Bilan
             m.Millisecondes.ToString("F0", CultureInfo.InvariantCulture), Csv(m.Erreur ?? ""));
     }
 
-    public static void Ecrire(Options o, List<Mesure> mesures)
+    // Relit un fichier de mesures (format de Ligne)
+    public static IEnumerable<Mesure> Lire(string fichier)
+    {
+        foreach (var ligne in File.ReadLines(fichier).Skip(1))
+        {
+            var c = Champs(ligne);
+            if (c.Count < 6) continue;
+            yield return new(TimeSpan.FromSeconds(double.Parse(c[0], CultureInfo.InvariantCulture)), int.Parse(c[1], CultureInfo.InvariantCulture),
+                int.Parse(c[2], CultureInfo.InvariantCulture), c[3], double.Parse(c[4], CultureInfo.InvariantCulture), c[5] == "" ? null : c[5]);
+        }
+    }
+
+    // Champs séparés par « ; », entre guillemets doublés au besoin
+    private static List<string> Champs(string ligne)
+    {
+        var champs = new List<string>();
+        var courant = new System.Text.StringBuilder();
+        var guillemets = false;
+        for (var i = 0; i < ligne.Length; i++)
+        {
+            var ch = ligne[i];
+            if (guillemets)
+            {
+                if (ch != '"') courant.Append(ch);
+                else if (i + 1 < ligne.Length && ligne[i + 1] == '"') { courant.Append('"'); i++; }
+                else guillemets = false;
+            }
+            else if (ch == '"') guillemets = true;
+            else if (ch == ';') { champs.Add(courant.ToString()); courant.Clear(); }
+            else courant.Append(ch);
+        }
+        champs.Add(courant.ToString());
+        return champs;
+    }
+
+    public static void Ecrire(List<Mesure> mesures, string? fichier)
     {
         Console.WriteLine();
         Console.WriteLine($"{"Palier",6}  {"Action",-36} {"Nb",5} {"Err.",5} {"Médiane",8} {"95e c.",8} {"Maxi",8}   (ms)");
@@ -296,6 +474,6 @@ static class Bilan
             foreach (var e in erreurs) Console.WriteLine($"  {e.Count(),5} × {e.Key[..Math.Min(160, e.Key.Length)]}");
         }
         Console.WriteLine();
-        Console.WriteLine($"Mesures détaillées : {Path.GetFullPath(o.Sortie)}");
+        if (fichier is not null) Console.WriteLine($"Mesures détaillées : {Path.GetFullPath(fichier)}");
     }
 }
