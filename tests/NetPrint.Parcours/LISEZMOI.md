@@ -1,0 +1,61 @@
+# Parcours de bout en bout (Playwright)
+
+L'application réelle, lancée à part, jouée dans Chromium. Les tests bUnit affichent les composants en mémoire avec des
+services simulés ; les parcours voient ce qu'ils ne voient pas : JavaScript (menus du clic droit, téléchargements,
+chevrons), CSS (mise en page réelle à 1366 × 768), circuit SignalR, injection de `Program.cs`, SQL réel sur NP11F.
+
+Ils sont **ignorés sans `NETPRINT_PARCOURS_URL`** : la CI GitHub n'a ni application lancée ni IBM i. À lancer à la
+demande, par exemple avant une recette ou après un changement de mise en page.
+
+## Ce qui est contrôlé
+
+| Test | Contrôle |
+|---|---|
+| `EcransTests.Chaque_ecran_du_menu_s_ouvre_sans_erreur_et_respecte_la_charte` | tous les modules de l'accueil, domaine par domaine (un écran nouveau est couvert dès qu'il est déclaré) : pas d'écran d'erreur ni d'erreur JavaScript, pas de `alert`/`confirm`, pas de barre de défilement horizontale, rien chargé à l'ouverture (exceptions décidées : liste `ChargesALOuverture`) |
+| `EcransTests.Les_controles_de_la_charte_voient_un_ecart` | les contrôles ci-dessus détectent bien une barre réaffichée et un `alert` (sinon un contrôle aveugle passerait toujours) |
+| `ExportExcelTests.Export_des_factures_en_vraies_valeurs` | factures des deux dernières années, clic droit → « Exporter vers Excel » : le classeur téléchargé a ses en-têtes, des nombres et des dates en vraies valeurs |
+
+Les parcours ne font que lire : aucun enregistrement.
+
+## Lancer
+
+Une fois par poste, installer Chromium :
+
+```powershell
+dotnet build tests/NetPrint.Parcours
+powershell -ExecutionPolicy Bypass -File tests\NetPrint.Parcours\bin\Debug\net10.0\playwright.ps1 install chromium
+```
+
+Sur l'application locale en mode démo (aucun mot de passe vérifié, développement uniquement) :
+
+```powershell
+# terminal 1
+$env:Authentification__ModeDemo = "true"
+dotnet run --project src/NetPrint.Web --urls http://localhost:5199
+# terminal 2
+$env:NETPRINT_PARCOURS_URL = "http://localhost:5199"; $env:NETPRINT_PARCOURS_PROFIL = "NP11"
+$env:NETPRINT_PARCOURS_SOCIETE = "8"; $env:NETPRINT_PARCOURS_MDP = "demo"
+dotnet test tests/NetPrint.Parcours
+```
+
+Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NETPRINT_PARCOURS_MDP = Read-Host "Mot de passe"`
+(jamais sur la ligne de commande ni dans le dépôt).
+
+| Variable | Rôle |
+|---|---|
+| `NETPRINT_PARCOURS_URL` | adresse de l'application ; absente = parcours ignorés |
+| `NETPRINT_PARCOURS_PROFIL`, `NETPRINT_PARCOURS_SOCIETE` | session ouverte une fois pour tous les tests |
+| `NETPRINT_PARCOURS_MDP`, `NETPRINT_PARCOURS_COMPTE` | mot de passe, compte général de la page de connexion (facultatif) |
+| `NETPRINT_PARCOURS_VISIBLE` | `1` : affiche le navigateur (mise au point) |
+
+## Écrire un parcours
+
+- `Navigateur.OuvrirAsync()` : onglet neuf, session ouverte, 1366 × 768.
+- `Ecran.AllerAsync(chemin)` : navigation dans le circuit, comme un clic du menu ; `Ecran.AgirAsync(geste)` : un geste
+  puis l'attente de la fin du changement (plus d'indicateur « Chargement… », 400 ms sans modification de la page).
+- `Ecran.DefautsAsync()` : écarts à la charte de l'écran affiché ; `Ecran.Incidents` : erreurs JavaScript et boîtes du
+  navigateur rencontrées.
+- Chercher par ce que voit l'utilisateur (texte, classes de la charte : `form.panneau-criteres`, `table.grille`,
+  `.menu-contextuel`) ; une ligne de grille visible : `table.grille tbody tr:not(.ligne-vide):has(td):visible`.
+- Les barres de défilement sont dessinées comme chez l'utilisateur : Playwright les masque d'ordinaire sans affichage
+  (`--hide-scrollbars`, retiré ici).
