@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Parcours de bout en bout : l'application réelle (lancée à part) jouée dans Chromium par Playwright. Ce que les tests
+       bUnit ne voient pas : JavaScript, CSS, circuit SignalR, injection de Program.cs, SQL réel. Ignorés sans
+       NETPRINT_PARCOURS_URL (CI GitHub : ni application ni IBM i). Mode d'emploi : LISEZMOI.md. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <!-- Relecture du classeur téléchargé par l'export Excel -->
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
