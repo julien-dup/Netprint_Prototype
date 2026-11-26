@@ -51,8 +51,46 @@ Le certificat du serveur n'est pas contrôlé : une adresse `https://` avec un c
 | `--delai` | `60` | au-delà, le geste compte comme une erreur |
 | `--sortie` | `charge-<date>.csv` | mesures détaillées |
 | `--visible` | non | affiche les navigateurs (mise au point, peu d'utilisateurs) |
+| `--renouveler` | `0` (jamais) | recharge l'application (comme un F5, nouveau circuit) toutes les N boucles du parcours ; mesuré comme « Rechargement de l'application » |
+| `--postes`, `--poste`, `--depart` | `1`, `1`, aucun | essai réparti sur plusieurs postes (voir plus bas) |
+| `--fusionner` | | bilan de plusieurs fichiers de mesures réunis (voir plus bas) |
 
 Commencer par `--paliers 1 --minutes 1 --visible` pour vérifier le parcours. Ctrl+C arrête l'essai et affiche le bilan.
+
+Chromium est lancé sans carte graphique ni images : l'essai ne regarde pas l'écran.
+
+## Mémoire du poste qui lance l'essai
+
+L'essai du 15/11 s'est arrêté faute de mémoire sur le poste (16 Go). Toutes les 30 s, l'outil relève dans
+`<sortie>-memoire.csv` : mémoire des navigateurs Chromium (et nombre de processus), de l'outil et de son pilote, mémoire libre
+du poste, taille moyenne et maximale des pages (tas JavaScript, nombre d'éléments). Le relevé est aussi affiché dans la ligne
+des 30 s ; sous 1 Go libre, un avertissement signale que les durées mesurées sont faussées.
+
+Lecture :
+- la mémoire des navigateurs monte à chaque nouvel utilisateur puis reste stable : coût fixe par utilisateur (environ 200 Mo
+  mesurés le 26/11). Fermer les autres applications, ou répartir l'essai sur deux postes ;
+- elle grossit avec le temps à nombre d'utilisateurs constant, et la taille des pages aussi : les pages enflent. `--renouveler 10`
+  recharge l'application régulièrement (et c'est à signaler : un utilisateur réel garde son onglet ouvert toute la journée) ;
+- elle reste stable mais la mémoire libre fond : un autre programme du poste (application locale, Visual Studio).
+
+## Essai réparti sur plusieurs postes
+
+Quand un poste ne suffit pas : chaque poste lance l'outil avec les mêmes options, la même heure de départ, et son numéro.
+Les paliers restent comptés sur l'ensemble : `--paliers 10,25,50 --postes 2` fait 5, 13 puis 25 navigateurs
+sur le poste 1 et 5, 12 puis 25 sur le poste 2.
+
+```powershell
+# poste 1                                                    # poste 2
+... --paliers 10,25,50 --postes 2 --poste 1 --depart 14:30   ... --paliers 10,25,50 --postes 2 --poste 2 --depart 14:30
+```
+
+Les horloges des postes du domaine sont synchronisées : la montée (un utilisateur par seconde, en alternance) et les paliers
+restent alignés ; un poste parti en retard le signale. Les fichiers portent l'heure de départ et le numéro du poste
+(`charge-<date>-<heure de départ>-poste1.csv`). Bilan d'ensemble :
+
+```powershell
+dotnet run --project tests/NetPrint.Charge -- --fusionner charge-20261127-1430-poste1.csv charge-20261127-1430-poste2.csv
+```
 
 ## Ce qu'il faut relever pendant l'essai
 
@@ -80,8 +118,8 @@ Dans les journaux de l'application : les avertissements d'attente d'une connexio
 
 ## Limites
 
-- Les 50 navigateurs tournent sur le poste qui lance l'essai : surveiller son processeur et sa mémoire. S'il sature, les
-  durées mesurées sont celles du poste, pas du serveur.
+- Les navigateurs tournent sur le ou les postes qui lancent l'essai : surveiller leur processeur et leur mémoire (relevé
+  ci-dessus). S'ils saturent, les durées mesurées sont celles des postes, pas du serveur.
 - Tous les utilisateurs ont le même profil et la même société.
 - Le parcours ne couvre que la consultation ; les enregistrements (commandes, BL, factures) demandent un essai à part, sur des
   données d'essai.
