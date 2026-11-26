@@ -54,6 +54,20 @@ Deux présentations, au choix (bouton **Par élément / Par atelier**) :
 
 La présentation par défaut se règle dans les **valeurs par défaut** de l'écran.
 
+### Les lignes de fabrication (saisie du devis)
+
+Onglet **Fabrication** de la saisie : les lignes de l'élément (opérations, matières, sous-traitance), en lecture par
+défaut ; **Modifier les lignes** affiche les rubriques et leurs questions, et rend les boîtes et commentaires saisissables.
+
+- **double-clic** sur une ligne : la fenêtre de modification de la ligne ;
+- **clic droit** sur une ligne : **✏ Modifier la ligne…** (comme le double-clic), **✕ Supprimer la ligne**,
+  **📊 Exporter vers Excel**.
+
+Les lignes d'impression suivent la machine de l'élément : elles ne se modifient ni ne se suppriment à la main.
+Une suppression ne devient effective qu'à l'enregistrement du devis.
+Une ligne modifiée à la main est marquée « forcée », comme dans l'ancien NetPrint : à la réouverture du devis, les
+tableaux de calcul ne remplacent plus ses valeurs, sauf si l'un de leurs critères change.
+
 ### Les offres de prix
 
 Depuis un devis : aperçu de l'offre en PDF, ou offre générée en `.docx` à retoucher dans Word. **Envoi groupé** : les

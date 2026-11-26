@@ -239,6 +239,65 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.Equal(3, Lignes(page).Count);   // en saisie : toutes les lignes, par rubrique
     }
 
+    // Recette du 26/11 (Dennis) : clic droit sur une ligne de fabrication : menu Modifier (comme le double clic), Supprimer,
+    // Exporter vers Excel ; en lecture comme en saisie. Ligne d'impression : ni modifiable ni supprimable (elle suit la machine)
+    private void MenuLigne(IRenderedComponent<PageSaisieDevis> page, int ligne)
+    {
+        Lignes(page)[ligne].ContextMenu();
+        Traiter();
+    }
+
+    private static IReadOnlyList<IElement> EntreesMenu(IRenderedComponent<PageSaisieDevis> page) => page.FindAll("ul.menu-contextuel li");
+
+    [Fact]
+    public void Clic_droit_menu_de_la_ligne_supprimer()
+    {
+        var page = Page("Fabrication", saisieLignes: false);
+        Assert.NotNull(page.Find("table.tableau-fabrication").GetAttribute("data-menu-propre"));
+
+        MenuLigne(page, 1);   // PEL002
+
+        Assert.Equal(["✏ Modifier la ligne…", "✕ Supprimer la ligne", "📊 Exporter vers Excel"],
+            EntreesMenu(page).Select(li => li.TextContent.Trim()));
+        Assert.NotNull(EntreesMenu(page)[2].GetAttribute("data-export-excel"));
+        Clic(EntreesMenu(page)[1]);
+
+        Assert.Empty(page.FindAll("ul.menu-contextuel"));
+        Assert.Equal(["P1001"], Lignes(page).Select(l => l.QuerySelectorAll("td")[1].TextContent.Trim()));
+        Assert.Equal(2, Element.EtapesProcess[0].RubriquesChoisies[0].LignesFabrication.Count + Element.LignesImpression.Count);
+        Assert.Contains(page.FindAll(".barre-fabrication"), b => b.TextContent.Contains("1 ligne(s) ajoutée(s) ou supprimée(s)"));
+    }
+
+    [Fact]
+    public void Clic_droit_menu_de_la_ligne_modifier_comme_le_double_clic()
+    {
+        var page = Page("Fabrication", saisieLignes: false);
+
+        MenuLigne(page, 1);
+        Clic(EntreesMenu(page)[0]);
+
+        Assert.Empty(page.FindAll("ul.menu-contextuel"));
+        Assert.Contains("✎ Ligne de fabrication", page.Find(".fenetre-ligne-fabrication .titre-fenetre").TextContent);
+    }
+
+    [Fact]
+    public void Clic_droit_ligne_d_impression_ni_modifiable_ni_supprimable()
+    {
+        var page = Page("Fabrication");
+
+        MenuLigne(page, 0);   // roulage P1 (ligne d'impression)
+
+        var entrees = EntreesMenu(page);
+        Assert.Contains("inactif", entrees[0].ClassName);
+        Assert.Contains("inactif", entrees[1].ClassName);
+        // Entrées grisées : sans action (bUnit refuse un clic sur un élément sans gestionnaire)
+        Assert.Throws<MissingEventHandlerException>(() => entrees[1].Click());
+        Assert.Single(Element.LignesImpression);
+
+        Clic(page.Find(".fond-menu"));
+        Assert.Empty(page.FindAll("ul.menu-contextuel"));
+    }
+
     [Fact]
     public void Fabrication_lignes_d_impression_puis_rubriques_avec_leurs_questions()
     {
@@ -279,6 +338,20 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.Equal("?", Cellule(page, 2, 1).TextContent.Trim());
         Assert.Equal("(non codée)", Cellule(page, 2, 2).TextContent.Trim());
         Assert.Contains(session!.Resultat.Anomalies, a => a.Contains("ligne 3") && a.Contains("sans référence au paramétrage"));
+    }
+
+    // Recette du 26/11 : une ligne modifiée à la main est écrite « forcée » (DDMDIF = '*', TNMDIF de DEV100) : à la réouverture,
+    // ses tableaux ne remplacent plus la valeur saisie (sinon la modification semblait perdue après l'enregistrement)
+    [Fact]
+    public void Ligne_modifiee_a_la_main_ecrite_forcee()
+    {
+        var page = Page("Fabrication");
+
+        Changer(Cellule(page, 0, C).QuerySelector("input")!, "4000");
+
+        var ecrites = session!.Ecriture().Lignes;
+        Assert.True(ecrites.Single(l => l.Ligne == 1).Forcee);
+        Assert.All(ecrites.Where(l => l.Ligne != 1), l => Assert.False(l.Forcee));
     }
 
     [Fact]
