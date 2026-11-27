@@ -35,6 +35,7 @@ public static class EndpointsCompte
         [FromForm] FormulaireConnexion f,
         IAuthentificateur authentificateur,
         ISocietes societes,
+        IDroitsSocietes droits,
         ILogger<FormulaireConnexion> log,
         CancellationToken ct)
     {
@@ -65,12 +66,13 @@ public static class EndpointsCompte
                 return Echec("Le serveur IBM i ne répond pas. Réessayez dans quelques instants.");
         }
 
-        // 2. La société doit exister (AA0007).
-        //    À faire : contrôler que le profil a accès à cette société (options PRT000P1, code STE).
+        // 2. La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss », PRT810 de NP11)
         string? nomSociete;
+        bool autorise;
         try
         {
             nomSociete = await societes.LireNomAsync(societe, ct);
+            autorise = nomSociete is not null && await droits.ProfilAutoriseAsync(societe, profil, ct);
         }
         catch (Exception ex)
         {
@@ -78,6 +80,11 @@ public static class EndpointsCompte
             return Echec("Lecture de la société impossible : " + ex.Message);
         }
         if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
+        if (!autorise)
+        {
+            log.LogWarning("Société {Societe} refusée au profil {Profil} (STE à « ** » dans PRT000P1)", societe, profil);
+            return Echec($"Votre profil n'est pas autorisé sur la société {societe}.");
+        }
 
         // 3. Ouverture de la session
         await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe, nomSociete, compteGeneral), f.ResterConnecte);
@@ -89,6 +96,7 @@ public static class EndpointsCompte
         HttpContext http,
         [FromForm] FormulaireParametres f,
         ISocietes societes,
+        IDroitsSocietes droits,
         ILogger<FormulaireParametres> log,
         CancellationToken ct)
     {
@@ -111,12 +119,14 @@ public static class EndpointsCompte
             && (!int.TryParse(f.CompteClient, out compteClient) || compteClient is < 0 or > 9999999))
             return Echec("Le compte client est invalide.");
 
-        // La société doit exister (AA0007). À faire, comme à la connexion : droit du profil sur la société (PRT000P1).
+        // La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss », comme à la connexion).
         // À faire : contrôler que le compte client existe dans la société.
         string? nomSociete;
+        bool autorise;
         try
         {
             nomSociete = await societes.LireNomAsync(societe, ct);
+            autorise = nomSociete is not null && await droits.ProfilAutoriseAsync(societe, actuel.Profil, ct);
         }
         catch (Exception ex)
         {
@@ -124,6 +134,11 @@ public static class EndpointsCompte
             return Echec("Lecture de la société impossible : " + ex.Message);
         }
         if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
+        if (!autorise)
+        {
+            log.LogWarning("Société {Societe} refusée au profil {Profil} (STE à « ** » dans PRT000P1)", societe, actuel.Profil);
+            return Echec($"Votre profil n'est pas autorisé sur la société {societe}.");
+        }
 
         // Nouvelle session pour le même profil, en gardant le choix « Rester connecté »
         var authentification = await http.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);

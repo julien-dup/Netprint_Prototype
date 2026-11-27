@@ -15,6 +15,8 @@
 @inject Notifications Notifications
 @inject Dialogues Dialogues
 @inject IVerrouDossier Verrous
+@inject NetPrint.Socle.Session.JetonsAdresses Jetons
+@inject TableRoutes Ecrans
 @implements IAsyncDisposable
 
 <PageTitle>Dossier @Numero@(string.IsNullOrEmpty(Cle) || Cle == UrlsProduction.CleBlanche ? "" : $"/{Cle}") · NetPrint</PageTitle>
@@ -468,7 +470,11 @@
     private async Task AvantNavigationAsync(LocationChangingContext contexte)
     {
         if (!AModifications || fiche is not { } f) return;
-        var cible = Navigation.ToBaseRelativePath(Navigation.ToAbsoluteUri(contexte.TargetLocation).ToString());
+        var relative = Navigation.ToBaseRelativePath(Navigation.ToAbsoluteUri(contexte.TargetLocation).ToString());
+        // Adresses protégées (27/11) : une adresse claire à identifiant est convertie en jeton puis redemandée ; la
+        // confirmation se fait à ce second passage, sur l'adresse claire du jeton
+        if (!NetPrint.Socle.Session.JetonsAdresses.EstProtegee(relative) && Ecrans.EstIdentifiee(relative)) return;
+        var cible = Jetons.Lisible(relative);
         var dossier = UrlsProduction.Dossier(f.Entete.Numero, f.Entete.Cle);
         if (cible == dossier || cible.StartsWith(dossier + "?", StringComparison.Ordinal)) return;
         var onglets = string.Join(", ", chapitres.Where(c => Modifie(c.Code)).Select(c => c.Libelle));

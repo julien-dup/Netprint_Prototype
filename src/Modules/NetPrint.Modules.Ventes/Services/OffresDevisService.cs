@@ -21,7 +21,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class OffresDevisService(
     OffresDb2 donnees, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur, IConvertisseurPdf convertisseur,
-    IParametresSaas parametres, IConfiguration config, IHostEnvironment env) : IOffresDevis
+    IParametresSaas parametres, IConfiguration config, IHostEnvironment env, DroitsDevis droits) : IOffresDevis
 {
     public async Task<IReadOnlyList<OffreDevis>> ListerAsync(int numero, int version, CancellationToken ct = default)
     {
@@ -203,6 +203,7 @@ internal sealed class OffresDevisService(
     private async Task<(int Societe, OffreDevisBrut? Devis)> DevisAsync(int numero, int version, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Edition) return (u.Societe, null);   // DEV100 : Total ou Édition interdits (27/11)
         var devis = await donnees.LireDevisAsync(u.Societe, numero, version, ct);
         if (devis is null) return (u.Societe, null);
         var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);

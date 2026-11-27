@@ -103,15 +103,16 @@ public sealed class EcransDevisTests : ContexteEcran
     }
 
     [Fact]
-    public void Representant_impose_est_fixe_et_non_modifiable()
+    // 27/11 (Julien) : représentant imposé prépositionné, zone laissée saisissable (le service refuse un autre représentant)
+    public void Representant_impose_prepositionne_et_saisissable()
     {
         consultation.LireContexteAsync(Arg.Any<CancellationToken>()).Returns(new ContexteConsultationDevis(12));
 
         var ecran = Render<ConsultationDevis>();
 
         ecran.WaitForAssertion(() => Assert.Equal(12, Etat.Criteres.Representant));
-        var zone = ecran.FindAll("input[type=number]").Single(i => i.GetAttribute("title") == "Vous ne voyez que vos devis");
-        Assert.True(zone.HasAttribute("disabled"));
+        var zone = ecran.FindAll("input[type=number]").Single(i => i.GetAttribute("title") == "Votre profil ne voit que les devis du représentant 12");
+        Assert.False(zone.HasAttribute("disabled"));
 
         // La gomme garde le représentant imposé et le compte général
         Etat.Criteres.Numero = 14119;

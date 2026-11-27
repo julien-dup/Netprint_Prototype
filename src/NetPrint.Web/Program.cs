@@ -20,6 +20,7 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddInterfaceNetPrint();   // dialogues, notifications
 builder.Services.AddScoped<NetPrint.Socle.Modules.ModulesOuverts>();   // bandeau « Modules ouverts » (session)
+builder.Services.AddScoped<ModulesAutorises>();   // modules du menu selon les droits PRT000P1 (27/11)
 
 // ---------- Socle (session, utilisateur courant) et Noyau ----------
 builder.AjouterSocle();
@@ -30,6 +31,10 @@ builder.Services.AddModuleVentes();
 builder.Services.AddModuleProduction();
 builder.Services.AddModuleLogistique();
 builder.Services.AddModuleFacturation();
+
+// Écrans à identifiant (adresses protégées par jeton, 27/11) : ceux de NetPrint.Web et des modules
+builder.Services.AddSingleton(sp => new TableRoutes(
+    [typeof(Program).Assembly, .. sp.GetServices<DescriptionModule>().Select(m => m.Assemblage)]));
 
 var app = builder.Build();
 
@@ -42,6 +47,9 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
+// Adresses protégées (27/11) : « api/j/<jeton> » déchiffré, adresses claires à identifiant redirigées ou refusées.
+// Contient l'UseRouting (la réécriture de l'API doit le précéder).
+app.UseAdressesProtegees();
 app.UseAuthorization();
 app.UseAntiforgery();
 

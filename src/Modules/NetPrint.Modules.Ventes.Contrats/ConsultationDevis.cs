@@ -24,6 +24,14 @@ public sealed record ContexteConsultationDevis(int? RepresentantImpose)
     // Recette du 18/11 : « Devis utilisateur » : utilisateurs (AI00F, tous les profils) et profil connecté
     public IReadOnlyList<ProfilUtilisateur> Profils { get; init; } = [];
     public string ProfilConnecte { get; init; } = "";
+    // Recette du 27/11 : droits PRT000P1 du programme DEV100 (boutons masqués ; les services refusent aussi)
+    public DroitsEcranDevis Droits { get; init; } = DroitsEcranDevis.Tous;
+}
+
+// Droits du profil sur les devis (PRT000P1, programme DEV100) : Acces = option Total non interdite
+public sealed record DroitsEcranDevis(bool Acces, bool Creation, bool Modification, bool Visualisation, bool Edition)
+{
+    public static readonly DroitsEcranDevis Tous = new(true, true, true, true, true);
 }
 
 public sealed record ProfilUtilisateur(string Profil, string Nom);

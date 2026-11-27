@@ -9,6 +9,9 @@
 @inject NetPrint.Socle.Incidents.FilActions Fil
 @inject NetPrint.Socle.Incidents.ReglagesJournal ReglagesJournal
 @inject Microsoft.JSInterop.IJSRuntime JS
+@inject JetonsAdresses Jetons
+@inject TableRoutes Ecrans
+@inject ModulesAutorises ModulesAutorises
 
 <div class="ecran">
     <header class="barre-appli">
@@ -139,7 +142,24 @@
                continuent de répondre. L'incident est écrit dans le journal des incidents par LimiteErreurNetPrint,
                avec son numéro (affiché ici) et le contexte de la session. *@
             <LimiteErreurNetPrint @ref="limiteErreur">
-                <ChildContent>@Body</ChildContent>
+                <ChildContent>
+                    @if (!droitsLus)
+                    {
+                        @* Droits PRT000P1 pas encore lus : rien n'est affiché (l'écran ne charge rien) *@
+                    }
+                    else if (moduleCourant is not null && !modulesVisibles.Contains(moduleCourant))
+                    {
+                        @* Règle 7 (27/11) : programme PRT000P1 du module interdit au profil (option Total à « ** ») *@
+                        <div class="message-erreur">
+                            <p><b>⚠ Votre profil n'a pas accès au module « @moduleCourant.Nom » (@moduleCourant.Programme, PRT000P1).</b></p>
+                            <p><a href="">Retour à l'accueil</a></p>
+                        </div>
+                    }
+                    else
+                    {
+                        @Body
+                    }
+                </ChildContent>
                 <ErrorContent>
                     <div class="erreur-ecran" role="alert">
                         <h1>Cet écran a rencontré une erreur</h1>
@@ -180,6 +200,8 @@
     private bool rapportCopie;
     private DescriptionModule? moduleCourant;
     private IReadOnlyList<GroupeModules> groupesMenu = [];
+    private IReadOnlyList<DescriptionModule> modulesVisibles = [];
+    private bool droitsLus;
     private bool menuOuvert;
     private string saisieRecherche = "";
     private bool suggestionsVisibles;
@@ -190,10 +212,36 @@
     {
         utilisateur = await UtilisateurCourant.LireAsync();
 		var modulesFiltres = Modules.Where(m => m.Domaine != "Logistique" && m.Code != "CODE_MODULE_A_EXCLURE");
-        groupesMenu = DomainesModule.Regrouper(Modules);
+        modulesVisibles = await ModulesAutorises.LireAsync();   // droits PRT000P1 (27/11)
+        droitsLus = true;
+        groupesMenu = DomainesModule.Regrouper(modulesVisibles);
         Navigation.LocationChanged += Changement;
-        Fil.Noter("ouvre /" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        Fil.Noter("ouvre /" + Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)));
         TrouverModule();
+    }
+
+    // Adresses protégées (27/11) : toute navigation interne vers un écran à identifiant (lien, NavigateTo) est remplacée
+    // par celle de son jeton (« j/<jeton> ») ; les pages et leurs liens n'ont rien à faire
+    private IDisposable? conversionAdresses;
+
+    protected override void OnAfterRender(bool premierAffichage)
+    {
+        if (premierAffichage) conversionAdresses = Navigation.RegisterLocationChangingHandler(ConvertirAdresse);
+    }
+
+    private ValueTask ConvertirAdresse(LocationChangingContext contexte)
+    {
+        var relative = Navigation.ToBaseRelativePath(Navigation.ToAbsoluteUri(contexte.TargetLocation).ToString());
+        if (!utilisateur.EstConnecte || JetonsAdresses.EstProtegee(relative) || !Ecrans.EstIdentifiee(relative))
+            return ValueTask.CompletedTask;
+        contexte.PreventNavigation();
+        var cible = Jetons.Proteger(utilisateur, relative);
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Yield();
+            Navigation.NavigateTo(cible);
+        });
+        return ValueTask.CompletedTask;
     }
 
     private void Changement(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
@@ -203,7 +251,7 @@
         {
             limiteErreur?.Recover();   // un écran en erreur ne doit pas masquer l'écran suivant
             rapportCopie = false;
-            Fil.Noter("ouvre /" + Navigation.ToBaseRelativePath(e.Location));
+            Fil.Noter("ouvre /" + Jetons.Lisible(Navigation.ToBaseRelativePath(e.Location)));
             TrouverModule();
             StateHasChanged();
         });
@@ -213,11 +261,7 @@
     // plusieurs, ex. « /ventes/devis » et « /ventes/commandes »), sinon la première du même premier segment (« /ventes »)
     private void TrouverModule()
     {
-        var chemin = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
-        static bool Prefixe(string chemin, string url) =>
-            chemin.Equals(url, StringComparison.OrdinalIgnoreCase) || chemin.StartsWith(url + "/", StringComparison.OrdinalIgnoreCase);
-        moduleCourant = Modules.Where(m => Prefixe(chemin, "/" + m.Url.Trim('/'))).MaxBy(m => m.Url.Length)
-            ?? Modules.FirstOrDefault(m => Prefixe(chemin, "/" + m.Url.Trim('/').Split('/')[0]));
+        moduleCourant = DescriptionModule.DeLAdresse(Modules, Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)));
         if (moduleCourant is not null) ModulesOuverts.Ouvrir(moduleCourant, Navigation.ToBaseRelativePath(Navigation.Uri));
         Fil.Ecran = moduleCourant?.Nom ?? "";
     }
@@ -243,7 +287,7 @@
 
     private void SaisieChangee()
     {
-        modulesTrouves = RechercheGlobale.RechercherModules(Modules, saisieRecherche);
+        modulesTrouves = RechercheGlobale.RechercherModules(modulesVisibles, saisieRecherche);
         suggestionActive = -1;
         suggestionsVisibles = true;
     }
@@ -311,5 +355,9 @@
 
     private Task AfficherAide() => Dialogues.AlerterAsync(Aide, "Raccourcis clavier");
 
-    public void Dispose() => Navigation.LocationChanged -= Changement;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= Changement;
+        conversionAdresses?.Dispose();
+    }
 }
