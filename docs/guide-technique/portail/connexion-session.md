@@ -129,7 +129,8 @@ mot de passe est bon.
 
 - Le mot de passe n'est **ni stocké ni gardé** : il sert à cet essai, puis disparaît.
 - Une erreur SQLSTATE `28xxx` veut dire « autorisation refusée » ; toute autre erreur veut dire « IBM i injoignable ».
-- En **mode démo** (développement seulement), toute connexion est acceptée.
+- En **mode démo** (développement seulement), le mot de passe n'est pas vérifié. Avec une chaîne DB2, AI00F et le droit
+  sur la société restent contrôlés : le profil doit exister dans AI00F. Sans chaîne DB2, rien n'est contrôlé.
 
 Ensuite, l'application travaille avec **son propre compte de service** (`ConnectionStrings:Db2`), pas avec le profil
 de l'utilisateur.
@@ -143,7 +144,8 @@ if (!await utilisateurs.ExisteAsync(profil, ct))
 
 Comme MenuNetprint : un profil IBM i valide mais **absent d'AI00F** n'entre pas. Sans ce contrôle, il entrerait sans
 groupe (`AI00F.AGROUP`) ni ligne PRT000P1, donc avec tous les droits (« aucune ligne = tout permis », comme le 5250).
-Ajouté le 27/11 ; parcours Playwright `ConnexionTests`.
+Ajouté le 27/11 ; parcours Playwright `ConnexionTests`. Contrôlé à la connexion seulement : un profil retiré d'AI00F
+garde sa session jusqu'à son expiration (10 h, ou 30 jours avec « Rester connecté »).
 
 ### d. La société doit exister, et le profil y avoir droit
 

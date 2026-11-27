@@ -65,8 +65,13 @@ public sealed class Navigateur : IAsyncLifetime
         return await page.Locator(".erreur").CountAsync() > 0 ? (await page.InnerTextAsync(".erreur")).Trim() : "retour à la page de connexion";
     }
 
-    private static bool SurConnexion(string url) =>
-        new Uri(url).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase);
+    // Page /connexion de l'application (pas le point d'envoi /compte/connexion : une erreur 400 ou 500 y reste affichée)
+    private static bool SurConnexion(string url)
+    {
+        var chemin = new Uri(url).AbsolutePath.TrimEnd('/');
+        return chemin.EndsWith("/connexion", StringComparison.OrdinalIgnoreCase)
+               && !chemin.EndsWith("/compte/connexion", StringComparison.OrdinalIgnoreCase);
+    }
 
     // Onglet neuf, sans session (parcours de la connexion elle-même)
     public Task<IBrowserContext> OuvrirSansSessionAsync() => NouveauContexteAsync(null);

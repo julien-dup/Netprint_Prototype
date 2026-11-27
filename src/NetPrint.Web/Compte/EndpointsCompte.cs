@@ -80,7 +80,7 @@ public static class EndpointsCompte
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture du profil {Profil} impossible", profil);
-            return Echec("Lecture du profil impossible : " + ex.Message);
+            return Echec("Lecture du profil impossible. Réessayez dans quelques instants.");
         }
 
         // 3. La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss », PRT810 de NP11)
@@ -94,7 +94,7 @@ public static class EndpointsCompte
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture de la société {Societe} impossible", societe);
-            return Echec("Lecture de la société impossible : " + ex.Message);
+            return Echec("Lecture de la société impossible. Réessayez dans quelques instants.");
         }
         if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
         if (!autorise)
@@ -148,7 +148,7 @@ public static class EndpointsCompte
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture de la société {Societe} impossible", societe);
-            return Echec("Lecture de la société impossible : " + ex.Message);
+            return Echec("Lecture de la société impossible. Réessayez dans quelques instants.");
         }
         if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
         if (!autorise)
