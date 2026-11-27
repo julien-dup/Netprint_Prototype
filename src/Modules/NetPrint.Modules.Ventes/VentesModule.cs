@@ -56,6 +56,7 @@ public static class VentesModule
         services.AddSingleton<EnregistrementDevisDb2>(); // enregistrement de la saisie : verrou PRTLCK, empreinte, UPDATE ciblé (S4a)
         services.AddSingleton<CreationDevisDb2>();      // nouvelle version et copie d'un devis (S4b)
         services.AddScoped<IImpositionElements, ImpositionElementsService>();   // imposition d'un élément pour les dossiers (P3b)
+        services.AddScoped<OutilsDevisDb2>();   // outils de l'élément (FOU001P, FDD010), recette du 27/11
         services.AddScoped<ISaisieDevis, SaisieDevisService>();       // saisie d'un devis (S3a), enregistrement (S4a)
         services.AddSingleton<SaisiesDevisOuvertes>();  // saisies qui détiennent le verrou PRTLCK (une par devis)
         services.AddSingleton<NetPrint.Web.Commun.ISourceGlossaire, GlossaireDevis>();   // textes des bulles ⓘ du devis

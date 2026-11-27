@@ -343,3 +343,14 @@ Source : mail de Dennis du 26/11 (10 h 50) : récapitulatif du portail comparé 
 |---|---|---|
 | ✅ | ~~Colonne « Mille + » du récapitulatif quasi vide (0,01 au lieu de 0,96, 1,88…)~~ | Fait le 26/11 : dans DEV100, DDRSMP (10,3) partage les octets de TNRSM2 (10,5) : la base contient le temps du mille plus × 100, et le récapitulatif divise par 100. Le portail écrivait le temps tel quel (mille plus des lignes 100 fois trop petit) : DDRSMP est maintenant écrit × 100 et relu ÷ 100 au chargement. Le moteur tronquait aussi TNRSM2 à 3 décimales au lieu de 5 (roulage : 0,012 h au lieu de 0,01245 h, 1,81 € au lieu de 1,88 €), ce qui sous-estimait les mille plus du pied (PRA, frais généraux, PR). Les devis déjà enregistrés par le portail se corrigent au prochain enregistrement |
 | ✅ | ~~Écarts de valeurs (roulage WS6800 0h33 / 0h24, calage primer, primer, prix du vernis 8,42 / 6,42, frais généraux)~~ | Pas un défaut : le récapitulatif de l'ancien NetPrint vient de la base de production, le portail de la base de recette (données différentes) |
+
+### 1.16 Devis : recette de Dennis du 27/11 (devis 13239 et 13200, société 25)
+
+Source : mail de Dennis du 27/11 (14 h 09). Branche `ventes/recette-27-11`.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Total « Mille + » du PRA devisé différent de la somme des lignes (232,20 au lieu de 232,45)~~ | Fait le 27/11 : les lignes du récapitulatif sont arrondies, le pied de DEV100 cumulait des valeurs tronquées. Décision de Julien : le mille plus du PRA est la somme des lignes affichées ; l'écart est reporté sur le PrM (frais généraux, PR et prix suivent). Les valeurs enregistrées ne changent pas |
+| ✅ | ~~Texte technique absent de la saisie~~ | Fait le 27/11 : En-tête, cadre « Texte technique » (6 lignes de 40, D50002.DETXT1 à 6), lu au chargement, écrit à l'enregistrement (UPDATE, ou INSERT si la ligne D50002 n'existe pas), compris dans le contrôle « devis modifié ailleurs » |
+| ✅ | ~~Outil n° (et outils supplémentaires) absents de l'élément~~ | Fait le 27/11 : Éléments, cadre « Outils » (D6001C.DDNOUT, DDNOU1, DDNOU2) avec recherche. Contrôle de DEV100 (FCTR40) selon le type de produit (AA0002.TPOPT1, 10e car.) : « 1 » outil de FOU001P utilisable sur la machine (FOU005P), « 2 » forme de découpe FDD010 (999999 = sans forme), sinon libre ; outils supplémentaires toujours contrôlés sur FOU001P. Messages 9059 / 9060. Pas de recalcul (DEV100 ne recalcule depuis l'outil qu'à la création par modèle). ÉCART : la recherche liste les outils du client et les outils sans client (POU100 : ceux du client) |
+| — | Bouton « dup desc » | Hors périmètre (décision de Julien du 27/11) |

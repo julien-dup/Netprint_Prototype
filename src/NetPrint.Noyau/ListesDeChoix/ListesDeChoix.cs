@@ -21,7 +21,7 @@ public enum ListeChoix
     Papier, Sorte, SousSorte, Coloris, MachineTirage, Section, Operation, Matiere, Fournisseur,
     OperationSousTraitance, MotifEchec, Article, AdresseArc, AdresseLivraison, Modele, CheminFaconnage, Transporteur,
     CodeStatistique, NatureSousTraitance, Process, Emplacement, ModeleEtiquette, FormeDecoupe, OutilDorure, OutilGaufrage, Devis, Contact,
-    MatiereRecherche, EtudeImposition,
+    MatiereRecherche, EtudeImposition, OutilForme,
 }
 
 public interface IListesDeChoix
@@ -163,6 +163,16 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
         [ListeChoix.FormeDecoupe] = new("Choix d'une forme de découpe", [new("Forme", true), new("Réf. usuelle"), new("Désignation"), new("Poses", true)],
             true, b => new($"SELECT FDFORME, FDREFUS, FDDES, FDPOSES FROM {b}.FDD010 WHERE RSOC = ? AND FDDATD = 0"),
             ["FDREFUS", "FDDES"], "FDFORME", "FDFORME"),
+        // Recette du 27/11 : outil d'un élément du devis (POU100, appelé par F4 de DEV100) : outils de FOU001P ; parent
+        // « compte client » : outils du client et outils sans client (ÉCART : POU100 ne gardait que ceux du client)
+        [ListeChoix.OutilForme] = new("Choix d'un outil",
+            [new("Outil", true), new("Machine"), new("Largeur", true), new("Hauteur", true), new("Poses", true), new("Client"), new("Observations")],
+            false, b => new($"""
+                SELECT a.ONOUT, a.OMAC, a.OFMTLA, a.OFMTHA, a.OPOLZE * a.OPODVL,
+                       CASE WHEN a.OCLI <> 0 THEN TRIM(CHAR(a.OGEN)) || ' ' || TRIM(CHAR(a.OCLI)) ELSE '' END, a.OOBSE
+                FROM {b}.FOU001P a WHERE a.RSOC = ?
+                """),
+            ["a.OOBSE", "a.ONCLAS", "a.OMAC"], "a.ONOUT", "a.ONOUT"),
         // Répartition d'un dossier (DOSREP F4 sur l'étude, ETU010R ; revue du 17/11) : études d'imposition non soldées, les plus
         // récentes d'abord ; la colonne Dossier montre celles déjà rattachées (refusées à l'enregistrement si c'est un autre dossier)
         [ListeChoix.EtudeImposition] = new("Choix d'une étude d'imposition",
@@ -305,11 +315,13 @@ internal sealed class ListesDeChoixDb2(IConfiguration config, IUtilisateurCouran
             cmd.Parameters.Valeur(d.ParentNumerique ? int.Parse(parent) : parent.Trim().ToUpperInvariant());
         }
         // Articles d'un client : compte général et compte client (« 411100 376 ») ; sans client, tous les articles
-        if ((liste is ListeChoix.Article or ListeChoix.Devis or ListeChoix.Contact || EstAdresse(liste)) && Client(parent) is var (compteGeneral, compteClient))
+        if ((liste is ListeChoix.Article or ListeChoix.Devis or ListeChoix.Contact or ListeChoix.OutilForme || EstAdresse(liste))
+            && Client(parent) is var (compteGeneral, compteClient))
         {
             sql.Append(liste switch
             {
                 ListeChoix.Article => " AND a.AGEN = ? AND a.ACLI = ?",
+                ListeChoix.OutilForme => " AND (a.OCLI = 0 OR a.OGEN = ? AND a.OCLI = ?)",
                 ListeChoix.Devis or ListeChoix.Contact => " AND a.RGEN = ? AND a.RCLI = ?",
                 _ => " AND RGEN = ? AND RCLI = ?",
             });

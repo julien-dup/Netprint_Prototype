@@ -68,6 +68,15 @@ Une suppression ne devient effective qu'à l'enregistrement du devis.
 Une ligne modifiée à la main est marquée « forcée », comme dans l'ancien NetPrint : à la réouverture du devis, les
 tableaux de calcul ne remplacent plus ses valeurs, sauf si l'un de leurs critères change.
 
+### Texte technique et outils (saisie du devis)
+
+- onglet **En-tête**, cadre **Texte technique** : 6 lignes de 40 caractères, enregistrées avec le devis ;
+- onglet **Éléments**, cadre **Outils** : l'outil de l'élément (ou la forme de découpe, selon le type de produit) et
+  deux outils supplémentaires, avec une recherche (🔍). Le numéro est contrôlé comme dans l'ancien NetPrint : outil
+  inconnu, ou non utilisable sur la machine de l'élément. Changer l'outil ne recalcule pas le devis.
+
+Dans le récapitulatif, le total « Mille + » du PRA devisé est la somme des lignes affichées.
+
 ### Les offres de prix
 
 Depuis un devis : aperçu de l'offre en PDF, ou offre générée en `.docx` à retoucher dans Word. **Envoi groupé** : les

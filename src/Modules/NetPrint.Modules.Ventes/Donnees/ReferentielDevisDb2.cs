@@ -301,7 +301,8 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    VDFFXM, TPMILL,
                    TPMACU, TPLBFF, TPLBNC, substr(tpopt1, 2, 1), substr(tpopt1, 1, 1), ONCODH, VDCODH, ONNCAH, ONNCAR, substr(tpopt1, 3, 1),
                    vdidem, vaidem, vdnbpa, vanbpa, vdtypl, vatypl, vdprov, vdclal, vdport, vdlieu, vdfrac, vdmois, ongach, vdfoub,
-                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1), TPELMT, TPFGPA, ONNCAS, trim(TPLBCA)
+                   onexpl, oncaro, onnlc, trim(tplbnl), substr(tpopt1, 7, 1), TPELMT, TPFGPA, ONNCAS, trim(TPLBCA),
+                   substr(tpopt1, 10, 1)
             FROM {Bib}.aa0002
             WHERE rsoc = ?
             ORDER BY Rtypd, RCAT
@@ -353,6 +354,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             tp.AfficheLiassesCarnet = read.GetString(35) != "N";
             tp.libelleLiasses = read.GetString(36);
             tp.SansControleElements = read.GetString(37) == "7";
+            tp.ControleOutil = read.GetString(42).Trim();   // recette du 27/11 : TPTOUT (10e car. de TPOPT1)
             tp.FondPerduDansBord = read.GetString(38).Trim() == "O";   // lot S3c-7 : TPELMT
             tp.FraisGenerauxPapierClient = read.GetString(39).Trim() != "N";   // TPFGPA (revue du 09/11)
             // Recette du 19/11 (Dennis) : zone « cahiers à assembler » du façonnage (DENRCA) : masquée si ONNCAS = 'N' (*IN88),

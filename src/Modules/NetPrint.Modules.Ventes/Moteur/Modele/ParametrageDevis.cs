@@ -110,6 +110,8 @@ namespace NetPrint.Modules.Ventes.Moteur.Modele
         public bool AfficheCahiersAssembler { get; set; } = true;   // ONNCAS (*IN88 si 'N') : zone DENRCA du façonnage
         public String libelleCahiersAssembler { get; set; } = "";  // TPLBCA
         public bool SansControleElements { get; set; }   // TPPROD (7e car. de TPOPT1) = '7'
+        // TPTOUT (10e car. de TPOPT1) : « 1 » outil de FOU001P (POU100), « 2 » forme de découpe de FDD010, sinon pas de contrôle
+        public string ControleOutil { get; set; } = "";
         public bool FondPerduDansBord { get; set; }      // TPELMT = 'O' : fond perdu pris dans le bord de feuille (lot S3c-7)
 
         public String FeuilleOuBobineDefaut { get; set; }  // VDFOUB : "F" ou "B"

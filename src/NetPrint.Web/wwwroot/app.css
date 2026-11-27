@@ -1337,3 +1337,6 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .np-chevron:hover { background: var(--accent); color: #fff; }
 .np-chevron.inactif { opacity: .25; pointer-events: none; }
 @media print { #np-chevrons { display: none; } }
+/* Recette du 27/11 : cadre « Outils » de l'élément (une colonne, zones courtes) ; le cadre « Calcul » repart à la ligne */
+.grille-saisie fieldset.outils-element .champ-saisie input { width: 9ch; }
+.grille-saisie fieldset.calcul-element { grid-column-start: 1; }

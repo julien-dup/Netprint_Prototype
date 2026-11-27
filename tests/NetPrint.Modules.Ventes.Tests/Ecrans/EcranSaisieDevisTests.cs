@@ -292,6 +292,27 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         Assert.Equal("1000", page.Find(".prix-quantite input").GetAttribute("value"));
     }
 
+    // Recette du 27/11 : outil de l'élément (D6001C) et texte technique du devis (D50002) saisis, puis annulés
+    [Fact]
+    public async Task Outil_et_texte_technique_modifies_puis_annules()
+    {
+        var page = Page();
+
+        Changer(page.Find("input[data-colonne='D6001C.DDNOUT']"), "1234");
+        Assert.Equal("1234", page.Find("input[data-colonne='D6001C.DDNOUT']").GetAttribute("value"));
+        Assert.Contains("modifie", page.Find("input[data-colonne='D6001C.DDNOUT']").ParentElement!.ClassName);
+
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("En-tête", StringComparison.Ordinal)));
+        Changer(page.Find("input[data-colonne='D50002.DETXT1']"), "VERNIS SELECTIF");
+        Assert.Contains("modifie", page.Find("input[data-colonne='D50002.DETXT1']").ParentElement!.ClassName);
+        Assert.Equal("2 modification(s)", Modifications(page));
+
+        Clic(Bouton(page, "Annuler les modifications"));
+        await Repondre(page, true);
+        Assert.Equal("Aucune modification", Modifications(page));
+        Assert.Equal("", page.Find("input[data-colonne='D50002.DETXT1']").GetAttribute("value"));
+    }
+
     // ---------- Enregistrement ----------
 
     [Fact]
@@ -652,6 +673,11 @@ internal sealed class SaisieDevisSimulee : ISaisieDevis
 
     public Task<List<PapierCatalogue>> PapiersAsync(SessionSaisieDevis s, string sorte, string sousSorte) => throw new NotSupportedException();
     public Task<PapierCatalogue?> PapierParCodeAsync(SessionSaisieDevis s, int code) => throw new NotSupportedException();
+    public Task<string?> SaisirOutilAsync(SessionSaisieDevis s, ElementDevis e, int rang, int outil)
+    {
+        s.SaisirOutil(e, rang, outil);
+        return Task.FromResult<string?>(null);
+    }
 
     public async Task<CoefficientsPrix> CoefficientsCategorieAsync(SessionSaisieDevis s)
     {

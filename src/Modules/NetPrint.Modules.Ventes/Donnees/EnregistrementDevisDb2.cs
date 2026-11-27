@@ -45,6 +45,8 @@ internal sealed record EcritureElement(
     public string? Designation { get; init; }  // lot S3c-3 : DDDESI, écrite si saisie ou pour une copie
     public EcritureImposition? Imposition { get; init; }   // lot S3c-7 : zones de l'imposition, écrites si changées
     public string? Provenance { get; init; }   // recette du 18/11 : DDPROV, écrite si changée
+    // Recette du 27/11 : outils D6001C (DDNOUT, DDNOU1, DDNOU2), écrits s'ils ont changé (ligne créée si absente)
+    public (int Outil, int Supplementaire1, int Supplementaire2)? Outils { get; init; }
 }
 
 // Lot S3c-7 : zones de l'imposition (DDPOSL, DDPOSH, DDLOUH, DDTYBA, DDNBFT, DDLRFO, DDHAFO, DDBOFL, DDPRPI, DDFIPR) ;
@@ -158,6 +160,8 @@ internal sealed record EcritureDevis(EcriturePied Pied, IReadOnlyList<EcritureEl
     public IReadOnlyList<ElementCopie> Copies { get; init; } = [];
     public IReadOnlyList<int> ElementsSupprimes { get; init; } = [];
     public IReadOnlyList<EcritureTexte> Textes { get; init; } = [];
+    // Recette du 27/11 : texte technique du devis (D50002, DETXT1 à DETXT6) ; null : inchangé
+    public IReadOnlyList<string>? TexteTechnique { get; init; }
     public IReadOnlyList<LigneFrais>? Frais { get; init; }
     // Lot S5d : coefficients prix (D50009, par version) et marges par poste (D50003) ; null : inchangés
     public CoefficientsPrix? CoefficientsPrix { get; init; }
@@ -295,6 +299,8 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
                      ($"SELECT {ColonnesLigne} FROM {b}.D60002 WHERE {CleDevisSql} ORDER BY RELMT, DDLIG", cleDevis),
                      ($"SELECT {ColonnesLivraison} FROM {b}.D50001 a WHERE {CleDevisSql} ORDER BY RRN(a)", cleDevis),
                      ($"SELECT F14LIG, F14TXT, F14DB FROM {b}.D50004 WHERE {CleDevisSql} ORDER BY F14LIG", cleDevis),
+                     // Recette du 27/11 : texte technique (D50002), écrit par l'en-tête
+                     ($"SELECT DETXT1, DETXT2, DETXT3, DETXT4, DETXT5, DETXT6 FROM {b}.D50002 WHERE {CleDevisSql}", cleDevis),
                      ($"SELECT RELMT, F24LIG, F24TXT, F24DB FROM {b}.D60004 WHERE {CleDevisSql} ORDER BY RELMT, F24LIG", cleDevis),
                      ($"SELECT F15LIG, F15ART, F15DES, F15QTE, F15PRU, F15PMA, F15PVT FROM {b}.D50005 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = ? ORDER BY F15LIG", version),
                      // Lot S5d : coefficients prix et marges par poste
@@ -501,6 +507,13 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
             if (e.Designation is { } designation && !await ExecuterAsync(cnx, tx,
                     $"UPDATE {b}.D60001 SET DDDESI = ? WHERE {CleDevisSql} AND RELMT = ?", [Zone(designation, 25), .. devis, e.Element], ct))
                 return false;
+            if (e.Outils is { } outils
+                && !await ExecuterAsync(cnx, tx, $"UPDATE {b}.D6001C SET DDNOUT = ?, DDNOU1 = ?, DDNOU2 = ? WHERE {CleDevisSql} AND RELMT = ?",
+                    [outils.Outil, outils.Supplementaire1, outils.Supplementaire2, .. devis, e.Element], ct)
+                && !await ExecuterAsync(cnx, tx,
+                    $"INSERT INTO {b}.D6001C (RSOC, RCOUT, RDEV, RVERS, RHYPO, RELMT, DDNOUT, DDNOU1, DDNOU2) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [.. devis, e.Element, outils.Outil, outils.Supplementaire1, outils.Supplementaire2], ct))
+                return false;
         }
 
         // 4. Lignes : boîtes, réponses, taux et résultats
@@ -571,6 +584,19 @@ internal sealed class EnregistrementDevisDb2(IConfiguration config, ILogger<Enre
         // 6. Texte libre du devis (D50004) et des éléments (D60004), frais annexes (D50005, par version), lot S3c-3
         foreach (var t in ecriture.Textes)
             await EcrireTexteAsync(cnx, tx, devis, t, ct);
+        // Recette du 27/11 : texte technique (D50002) : UPDATE, sinon WRITE (comme DEV100, DETXT inchangé ou à blanc)
+        if (ecriture.TexteTechnique is { Count: 6 } tt)
+        {
+            object[] lignes = [.. tt.Select(l => (object)Zone(l, 40))];
+            if (!await ExecuterAsync(cnx, tx, $"""
+                    UPDATE {b}.D50002 SET DETXT1 = ?, DETXT2 = ?, DETXT3 = ?, DETXT4 = ?, DETXT5 = ?, DETXT6 = ? WHERE {CleDevisSql}
+                    """, [.. lignes, .. devis], ct)
+                && !await ExecuterAsync(cnx, tx, $"""
+                    INSERT INTO {b}.D50002 (RSOC, RCOUT, RDEV, RVERS, RHYPO, DETXT1, DETXT2, DETXT3, DETXT4, DETXT5, DETXT6, DETXT)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' ')
+                    """, [.. devis, .. lignes], ct))
+                return false;
+        }
         if (ecriture.Frais is { } frais)
             await EcrireFraisAsync(cnx, tx, devis, frais, ct);
         // Lot S5d : coefficients prix (F14) et marges par poste (F17)
