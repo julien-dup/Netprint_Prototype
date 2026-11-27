@@ -106,5 +106,22 @@ public class RecapitulatifDevisR3Tests
         Assert.Equal(8m, r[2].MillePlus);
     }
 
+    // Recette du 27/11 (Dennis, 13239) : PRA devisé mille plus = somme des mille plus affichés (232,45 et non 232,20) ;
+    // l'écart passe sur le prix de revient total, les prix de vente ne bougent pas
+    [Fact]
+    public void Mille_plus_du_PRA_egal_a_la_somme_des_lignes_affichees()
+    {
+        var brut = Pied(75000, "Le Mille", 1000, (0, 22509.90m), (1, 232.20m), (2, 722.72m), (3, 7.44m), (20, 23232.62m), (21, 239.64m),
+            (23, 254.04m));
+
+        var p = RecapitulatifDevis.Pied(RecapitulatifDevis.AvecPraMilleAffiche(brut, 232.45m), achats: 0, 0, []);
+
+        Assert.Equal(232.45m, p.Lignes[0].MillePlus);
+        Assert.Equal(7.44m, p.Lignes[1].MillePlus);
+        Assert.Equal(239.89m, p.PrixRevient.MillePlus);
+        Assert.Equal(254.04m, p.Prix[0].UniteSuivante);
+        Assert.Equal(232.20m, brut.PraM);   // le brut lu n'est pas modifié
+    }
+
     private static decimal D(string v) => decimal.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
 }

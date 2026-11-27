@@ -81,6 +81,7 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
         }
 
         devis.TexteLibre = LireTexteLibre(cnx, societe, cle, null);
+        devis.texteTechniqueDetail = LireTexteTechnique(cnx, societe, cle);   // recette du 27/11 : saisi dans l'en-tête
 
         // Éléments (hors pseudo-éléments 31 / 32)
         var elementsEnregistres = new List<ValeursEnregistreesElement>();
@@ -1221,6 +1222,20 @@ internal sealed class ChargementDevisDb2(IConfiguration config)
                 read.GetString(5), read.GetInt32(6), read.GetInt32(7), read.GetString(8), read.GetInt32(9), read.GetString(10),
                 read.GetString(11).Trim() == "O"));
         return liste;
+    }
+
+    // ---------- Texte technique du devis (D50002, 6 lignes de 40, écran 2 de DEV100) ; ligne absente : texte vide ----------
+    private TexteTechnique LireTexteTechnique(OdbcConnection cnx, int societe, CleDevis cle)
+    {
+        var t = new TexteTechnique();
+        using var read = Lire(cnx, $"""
+            SELECT trim(DETXT1), trim(DETXT2), trim(DETXT3), trim(DETXT4), trim(DETXT5), trim(DETXT6)
+            FROM {Bib}.D50002 a WHERE {CleDevisSql}
+            """, Cle(societe, cle));
+        if (read.Read())
+            (t.Ligne1, t.Ligne2, t.Ligne3, t.Ligne4, t.Ligne5, t.Ligne6) =
+                (read.GetString(0), read.GetString(1), read.GetString(2), read.GetString(3), read.GetString(4), read.GetString(5));
+        return t;
     }
 
     // ---------- Texte libre : devis (D50004) ou élément (D60004) ----------

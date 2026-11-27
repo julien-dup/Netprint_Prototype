@@ -310,6 +310,17 @@ internal static class RecapitulatifDevis
     internal static (decimal Montant, decimal Pourcent) ValeurAjoutee(decimal prix, decimal achats) =>
         prix > 0 ? (prix - achats, T(T((prix - achats) / prix, 6) * 100, 2)) : (0, 0);
 
+    // Mille plus du PRA devisé remplacé par la somme des mille plus affichés ; l'écart est reporté sur le prix de revient
+    // total (DEPRM), pour que ses lignes restent cohérentes (recette du 27/11). Les prix de vente (mille plus) ne changent pas.
+    internal static RecapPiedBrut AvecPraMilleAffiche(RecapPiedBrut p, decimal praMille)
+    {
+        var m = (decimal[])p.M.Clone();
+        var ecart = praMille - m[1];
+        m[1] = praMille;
+        m[21] += ecart;
+        return p with { M = m };
+    }
+
     internal static PiedRecap Pied(RecapPiedBrut p, decimal achats, decimal coefficientQuantiteJuste,
         IReadOnlyList<LigneRecapTotal> recapTotal)
     {
@@ -634,6 +645,11 @@ internal static class RecapitulatifDevis
         var matieres = Matieres(b.Matieres);
         var sousTraitances = SousTraitances(suite.SousTraitances);
         var livraison = Livraison(suite.ConditionsLivraison, suite.Livraisons);
+        var ateliers = Ateliers(suite.Operations, options[5] == 'O');
+        // Recette du 27/11 (Dennis, devis 13239 : 232,20 au lieu de 232,45) : le mille plus du PRA devisé est la somme des
+        // mille plus affichés (papier, matières, ateliers, sous-traitance, livraison), décision de Julien
+        var praMilleAffiche = totalPapierM + matieres.Sum(m => m.CoutMillePlus) + ateliers.Sum(a => a.CoutMillePlus)
+                              + sousTraitances.Sum(l => l.CoutMillePlus) + (livraison?.TransportMillePlus ?? 0);
 
         // Achats déduits pour la valeur ajoutée (WTDETF) : papier, matières, sous-traitance, transport
         var achats = totalPapier + matieres.Sum(m => m.Cout) + sousTraitances.Sum(l => l.Cout) + (livraison?.Transport ?? 0);
@@ -651,8 +667,9 @@ internal static class RecapitulatifDevis
             b.TexteTechnique.Where(t => t != "").ToList(), outils, Textes(b.Textes),
             papiers, avecEpaisseur, plaquesDifferentes, legendeSortes, poidsUnitaire, poidsPapier, totalPapier, totalPapierM,
             matieres, matieres.Sum(m => m.Cout), matieres.Sum(m => m.CoutMillePlus),
-            options[5] == 'O', Ateliers(suite.Operations, options[5] == 'O'), sousTraitances, livraison,
-            pied is null ? null : Pied(pied, achats, coefficientQuantiteJuste, pied.RecapTotal == "O" ? recapTotal : []),
+            options[5] == 'O', ateliers, sousTraitances, livraison,
+            pied is null ? null : Pied(AvecPraMilleAffiche(pied, praMilleAffiche), achats, coefficientQuantiteJuste,
+                pied.RecapTotal == "O" ? recapTotal : []),
             DossiersPrecedents(fin.DossiersPrecedents), fin.FraisAnnexes,
             pied is not null && pied.OptionsEdition.PadRight(8)[4] == 'O' ? fin.Dorure.Select(Dorure).ToList() : null);
     }

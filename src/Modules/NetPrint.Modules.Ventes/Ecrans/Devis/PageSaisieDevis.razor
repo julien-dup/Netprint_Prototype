@@ -310,7 +310,27 @@
                     @Champ("Gâche variable (%)", e.GacheVariable, oe.GacheVariable, v => e.GacheVariable = v, "0 = taux de gâche du devis", colonne: "D60001.DDGACV")
                     @Champ("Gâche fixe (tours)", e.ToursGacheFixe, oe.ToursGacheFixe, v => e.ToursGacheFixe = (int)v, colonne: "D60001.DDNTRG")
                 </fieldset>
-                <fieldset>
+                <fieldset class="outils-element">
+                    <legend>Outils</legend>
+                    @for (var rang = 0; rang < 3; rang++)
+                    {
+                        var ro = rang;
+                        var forme = ro == 0 && s.ControleOutil == "2";
+                        var actuel = s.Outil(e, ro);
+                        var origine = s.OutilOrigine(e, ro);
+                        <label class="champ-saisie avec-recherche @ClasseModifie(actuel != origine)"
+                               title="@(actuel != origine ? $"Valeur d'origine : {origine}" : TitreOutil(ro))">
+                            <span>@(ro == 0 ? (forme ? "Forme n°" : "Outil n°") : $"Outil suppl. {ro}")</span>
+                            <input type="number" min="0" max="999999" data-colonne="D6001C.@(ro switch { 0 => "DDNOUT", 1 => "DDNOU1", _ => "DDNOU2" })" value="@(actuel == 0 ? "" : actuel.ToString())" @key="(e, ro, cleOutils)"
+                                   @onchange="ev => SaisirOutil(e, ro, ev.Value as string)" />
+                            <BoutonRecherche Liste="@(forme ? ListeChoix.FormeDecoupe : ListeChoix.OutilForme)"
+                                             Parent="@(forme ? null : $"{s.CompteClientDevis.General} {s.CompteClientDevis.Client}")"
+                                             Titre="@(forme ? "Formes de découpe" : "Outils (du client et sans client)")"
+                                             OnChoix="l => SaisirOutil(e, ro, l.Code)" />
+                        </label>
+                    }
+                </fieldset>
+                <fieldset class="large">
                     <legend>Papier</legend>
                     @{
                         var papierActuel = EtatPapier.De(e);
@@ -382,7 +402,7 @@
                         }
                     </fieldset>
                 }
-                <fieldset class="resultats-element">
+                <fieldset class="resultats-element calcul-element">
                     <legend>Calcul</legend>
                     @if (q is not null)
                     {
@@ -632,6 +652,16 @@
                         <dt>Chemin de façonnage</dt><dd>@s.Devis.CheminFaconnage</dd>
                     </dl>
                     <p class="aide">Choisis à la création du devis, non modifiables ensuite.</p>
+                </fieldset>
+                @* Recette du 27/11 (Dennis) : texte technique du devis (D50002, écran 2 de l'en-tête de DEV100), 6 lignes de 40 *@
+                <fieldset class="large">
+                    <legend>Texte technique</legend>
+                    @for (var i = 0; i < SessionSaisieDevis.LignesTexteTechniqueMax; i++)
+                    {
+                        var n = i;
+                        @TexteEntete($"Ligne {n + 1}", s.LignesTexteTechniqueSaisies[n], s.TexteTechniqueOrigine(n),
+                            SessionSaisieDevis.LongueurTexteTechnique, v => s.SaisirTexteTechnique(n, v), colonne: $"D50002.DETXT{n + 1}")
+                    }
                 </fieldset>
                 <fieldset class="large">
                     @* Revue du 16/11 : libellé du format fini repris du type de produit (AA0002.TPLBFF), format sur une ligne ; formats et
@@ -1719,6 +1749,33 @@
         if (erreurMachine is null) return;
         Notifications.Erreur(erreurMachine);
         cleMachine++;
+    }
+
+    // ---------- Outils de l'élément (recette du 27/11) : contrôle de DEV100 (FCTR40), sans recalcul ----------
+    private int cleOutils;                 // relance l'affichage des outils après un refus
+
+    private string TitreOutil(int rang) => rang > 0 ? "Outil supplémentaire (fichier des outils)"
+        : s!.ControleOutil switch
+        {
+            "1" => "Outil du fichier des outils, utilisable sur la machine de l'élément",
+            "2" => "Forme de découpe (999999 : sans forme)",
+            _ => "Non contrôlé pour ce type de produit",
+        };
+
+    private async Task SaisirOutil(ElementDevis e, int rang, string? valeur)
+    {
+        valeur = (valeur ?? "").Trim();
+        if (!int.TryParse(valeur == "" ? "0" : valeur, out var outil))
+        {
+            Notifications.Erreur("Le n° d'outil doit être numérique.");
+            cleOutils++;
+            return;
+        }
+        if (await Saisie.SaisirOutilAsync(s!, e, rang, outil) is { } erreur)
+        {
+            Notifications.Erreur(erreur);
+            cleOutils++;
+        }
     }
 
     private void ChangerUnitePapier(ElementDevis e, string? unite)

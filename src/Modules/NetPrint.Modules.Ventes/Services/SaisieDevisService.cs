@@ -15,7 +15,7 @@ internal sealed class SaisieDevisService(
     ChargementDevisDb2 chargement, ReferentielsDevis referentiels,
     ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation, EnregistrementDevisDb2 enregistrement,
     CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes,
-    DroitsDevis droits) : ISaisieDevis
+    OutilsDevisDb2 outils, DroitsDevis droits) : ISaisieDevis
 {
     // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; InvalidOperationException (message à
     // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,
@@ -282,6 +282,17 @@ internal sealed class SaisieDevisService(
         return papier;
     }
 
+    // Recette du 27/11 : outil de l'élément contrôlé comme DEV100 (FCTR40 : TPTOUT du type de produit, FOU001P / FOU005P, FDD010)
+    public async Task<string?> SaisirOutilAsync(SessionSaisieDevis s, ElementDevis e, int rang, int outil)
+    {
+        if (outil < 0 || outil > 999_999) return "Le n° d'outil doit être compris entre 0 et 999999.";
+        var machine = e.SansImpression ? "" : (e.machineImpression?.Id ?? "").Trim();
+        var code = await outils.ControlerAsync(s.Societe, s.ControleOutil, outil, machine, supplementaire: rang > 0, default);
+        if (OutilsDevisDb2.Message(code) is { } message) return message;
+        s.SaisirOutil(e, rang, outil);
+        return null;
+    }
+
     // Abandon de la saisie (retour, fermeture de la page ou du circuit) : libère le verrou s'il est détenu
     public async Task LibererAsync(SessionSaisieDevis s)
     {
@@ -435,9 +446,12 @@ internal sealed record EtatElement(
         e.SansImpression ? PapierMachineDevis.SansImpression : (e.machineImpression?.Id ?? "").Trim(), EtatPapier.De(e))
     {
         Imposition = ImpositionDevis.Zones(e),
+        Outils = (e.codeOutil, e.codeOutil1, e.codeOutil2),
     };
 
     public ZonesImposition Imposition { get; init; } = new();   // lot S3c-7
+    // Recette du 27/11 : outil et outils supplémentaires de l'élément (D6001C : DDNOUT, DDNOU1, DDNOU2)
+    public (int Outil, int Supplementaire1, int Supplementaire2) Outils { get; init; }
 
     // Données lues par les précalculs (PRECALC) : leur modification les fait recalculer (indicateur *IN31 de DEV100)
     public bool PrecalculsAModifier(EtatElement autre) =>
@@ -552,6 +566,7 @@ internal sealed class SessionSaisieDevis
     private readonly EtatEntete sourceEnteteDevis;      // en-tête tel qu'enregistré (commission du pied, précalculs)
     private readonly EtatRecap origineRecap;           // récap : unité de vente, prix remis (lot S3b-3)
     private readonly EtatEntete origineEnteteDevis;     // valeurs de départ de la saisie (copie : valeurs par défaut du client)
+    private readonly string[] origineTexteTechnique;    // texte technique D50002 de départ (recette du 27/11)
     private readonly Dictionary<int, EtudeDevis?> etudes = [];
     // Lot S3c-1 : éléments dont la machine a changé (lignes recréées) et leur impression d'origine (pour Annuler)
     private readonly Dictionary<ElementDevis, StructureImpression> origineStructures = [];
@@ -607,6 +622,8 @@ internal sealed class SessionSaisieDevis
                 referentiel.Parametre?.MethodeCoefficient?.Trim() ?? "", referentiel.Sop13, fabricantProfil, representantImpose,
                 autreTiers, destination?.DevisType == true).Appliquer(charge.Devis);
         origineEnteteDevis = EtatEntete.De(charge.Devis);
+        charge.Devis.texteTechniqueDetail ??= new TexteTechnique();
+        origineTexteTechnique = [.. LignesTexteTechnique(charge.Devis.texteTechniqueDetail)];   // recette du 27/11
         // Récap (lot S3b-3) : nouvelle version, hypothèse, copie : PV remis et date du prix remis à zéro (SPCHVE, SPCHHY, SPCHCO)
         // Lot S5b : la réactualisation garde le prix remis (SPCHGD seul) ; le renouvellement le remet à zéro
         if (mode is not (ModeSaisie.Modifier or ModeSaisie.Reactualisation))
@@ -1044,6 +1061,8 @@ internal sealed class SessionSaisieDevis
                 // Lot S3c-7 : zones de l'imposition écrites si changées (toujours pour une copie)
                 Imposition = copie || oe is not null && ImpositionEcrite(oe.Imposition) != ImpositionEcrite(o.Imposition)
                     ? ImpositionEcrite(o.Imposition) : null,
+                // Recette du 27/11 : outils (D6001C) écrits s'ils ont changé ; élément nouveau : s'il en a
+                Outils = oe is not null ? (oe.Outils != o.Outils ? o.Outils : null) : (o.Outils != (0, 0, 0) ? o.Outils : null),
                 // Recette du 18/11 : provenance du papier (DDPROV), écrite si changée (toujours pour une copie, sauf à blanc)
                 Provenance = o.Imposition.Provenance != "" && (copie || oe is not null && oe.Imposition.Provenance != o.Imposition.Provenance)
                     ? o.Imposition.Provenance : null,
@@ -1120,6 +1139,8 @@ internal sealed class SessionSaisieDevis
             ElementsSupprimes = Supprimes.Select(x => x.Id).ToList(),
             TauxPied = Mode is ModeSaisie.Creation or ModeSaisie.Copie ? TauxPiedEcrits : null,    // lots S5a / S5i : taux de SPRECA
             Textes = textes,
+            // Recette du 27/11 : texte technique ; copie et nouvelle version : réécrit s'il a changé (la recopie garde l'origine)
+            TexteTechnique = TexteTechniqueModifie || Mode is ModeSaisie.Creation ? [.. LignesTexteTechniqueSaisies] : null,
             Frais = FraisModifies ? FraisAnnexes : null,
             CoefficientsPrix = CoefficientsModifies ? CoefficientsPrix : null,         // lot S5d
             Marges = MargesModifiees ? new Dictionary<string, decimal>(coefsPostes) : null,
@@ -1196,8 +1217,52 @@ internal sealed class SessionSaisieDevis
         l.Commentaire = c.Length > LongueurCommentaire ? c[..LongueurCommentaire] : c;
     }
 
+    // ---------- Texte technique du devis (D50002, écran 2 de DEV100 : 6 lignes de 40), recette du 27/11 ----------
+    public const int LignesTexteTechniqueMax = 6;
+    public const int LongueurTexteTechnique = 40;
+
+    private static string[] LignesTexteTechnique(TexteTechnique t) =>
+        [t.Ligne1 ?? "", t.Ligne2 ?? "", t.Ligne3 ?? "", t.Ligne4 ?? "", t.Ligne5 ?? "", t.Ligne6 ?? ""];
+
+    public IReadOnlyList<string> LignesTexteTechniqueSaisies => LignesTexteTechnique(Devis.texteTechniqueDetail ??= new TexteTechnique());
+    public string TexteTechniqueOrigine(int i) => origineTexteTechnique[i];
+    public bool TexteTechniqueModifie => !LignesTexteTechniqueSaisies.SequenceEqual(origineTexteTechnique);
+
+    // ---------- Outils de l'élément (D6001C), recette du 27/11 ----------
+    // TPTOUT du type de produit du devis : « 1 » outils (FOU001P), « 2 » formes de découpe (FDD010), sinon libre
+    public string ControleOutil => Devis.typeProduit?.ControleOutil ?? "";
+
+    public int Outil(ElementDevis e, int rang) => rang switch { 0 => e.codeOutil, 1 => e.codeOutil1, _ => e.codeOutil2 };
+
+    public int OutilOrigine(ElementDevis e, int rang) => origineElements.TryGetValue(e, out var o)
+        ? rang switch { 0 => o.Outils.Outil, 1 => o.Outils.Supplementaire1, _ => o.Outils.Supplementaire2 } : 0;
+
+    public void SaisirOutil(ElementDevis e, int rang, int outil)
+    {
+        switch (rang)
+        {
+            case 0: e.codeOutil = outil; break;
+            case 1: e.codeOutil1 = outil; break;
+            default: e.codeOutil2 = outil; break;
+        }
+    }
+
+    public void SaisirTexteTechnique(int i, string texte)
+    {
+        var v = (texte ?? "").TrimEnd();
+        if (v.Length > LongueurTexteTechnique) v = v[..LongueurTexteTechnique];
+        AppliquerTexteTechnique(LignesTexteTechniqueSaisies.Select((l, k) => k == i ? v : l).ToArray());
+    }
+
+    private void AppliquerTexteTechnique(string[] l)
+    {
+        var t = Devis.texteTechniqueDetail ??= new TexteTechnique();
+        (t.Ligne1, t.Ligne2, t.Ligne3, t.Ligne4, t.Ligne5, t.Ligne6) = (l[0], l[1], l[2], l[3], l[4], l[5]);
+    }
+
     public int NombreModifications =>
         (QuantiteModifiee ? 1 : 0) + ModificationsLivraison + EtatEntete.De(Devis).Differences(origineEnteteDevis)
+        + (TexteTechniqueModifie ? 1 : 0)
         + origineElements.Count(x => x.Value != EtatElement.De(x.Key))
         + boitesSaisies.Count
         + origineCommentaires.Count(x => x.Value != Commentaire(x.Key))   // recette du 13/11 : commentaire des lignes (DDCOMF)
@@ -1314,6 +1379,7 @@ internal sealed class SessionSaisieDevis
             e.GacheVariable = o.GacheVariable; e.ToursGacheFixe = o.ToursGacheFixe;
             if (EtatPapier.De(e) != o.Papier) o.Papier.Appliquer(e, referentiel);
             ImpositionDevis.Appliquer(o.Imposition, e);   // lot S3c-7
+            (e.codeOutil, e.codeOutil1, e.codeOutil2) = o.Outils;   // recette du 27/11
         }
         // Lot S3c-1 : machine et lignes d'origine (impression et rubriques liées à la machine)
         machinesEnAttente.Clear();
@@ -1331,6 +1397,7 @@ internal sealed class SessionSaisieDevis
         boitesSaisies.Clear();
         origineEntete.Appliquer(Devis);
         origineEnteteDevis.Appliquer(Devis);
+        AppliquerTexteTechnique(origineTexteTechnique);
         origineRecap.Appliquer(Devis, referentiel.UnitesVente);
         ForcerElements = false;
         NoterImpression();
