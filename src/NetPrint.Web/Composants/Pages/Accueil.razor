@@ -13,6 +13,7 @@
    les autres se réduisent à l'icône et au nom. La carte est un div : un lien ne peut pas être placé dans un bouton. *@
 @inject IUtilisateurCourant UtilisateurCourant
 @inject IEnumerable<DescriptionModule> Modules
+@inject ModulesAutorises ModulesAutorises
 @using Microsoft.Extensions.Configuration
 @inject IConfiguration Configuration
 @inject NavigationManager Navigation
@@ -121,7 +122,7 @@
         }
         utilisateur = await UtilisateurCourant.LireAsync();
         // Domaines connus (même sans module), puis ceux des modules et des applications externes
-        var groupes = DomainesModule.Regrouper(Modules);
+        var groupes = DomainesModule.Regrouper(await ModulesAutorises.LireAsync());   // droits PRT000P1 (27/11)
         var applicationsExternes = Configuration.GetSection("ApplicationsExternes").Get<List<ApplicationExterne>>() ?? [];
         var noms = new List<string>(DomainesModule.Connus);
         foreach (var nom in groupes.Select(g => g.Domaine).Concat(applicationsExternes.Select(DomaineApplication)))

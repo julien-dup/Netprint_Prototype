@@ -17,7 +17,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class ComplementsDevisService(
     ComplementsDevisDb2 donnees, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur,
-    RecapitulatifDevisService recapitulatif) : IComplementsDevis
+    RecapitulatifDevisService recapitulatif, DroitsDevis droits) : IComplementsDevis
 {
     private const int TnumLeTout = 999999999;   // unité de vente « Le tout » (prix forfaitaire)
 
@@ -223,6 +223,7 @@ internal sealed class ComplementsDevisService(
     public async Task<FichierDocument?> LireFichierAsync(int id, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return null;   // DEV100 : Total interdit
         if (await donnees.LireFichierAsync(u.Societe, id, ct) is not { } f) return null;
         var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
         if (impose is { } rep && !await donnees.DevisDuRepresentantAsync(u.Societe, f.Devis, rep, ct)) return null;
@@ -396,6 +397,8 @@ internal sealed class ComplementsDevisService(
             return null;
         var (societe, entete) = await EnteteAsync(cle, ct);
         if (entete is null) return null;
+        if (!(await droits.LireAsync((await utilisateur.ExigerAsync()).Profil, ct)).Edition)   // DEV100 : Édition interdite
+            throw new RegleMetierException(DroitsDevis.Message("d'éditer les devis"));
         return await recapitulatif.EditerAsync(societe, cle, ct);
     }
 
@@ -405,6 +408,7 @@ internal sealed class ComplementsDevisService(
     private async Task<(int Societe, EnteteComplement? Entete)> EnteteAsync(CleDevis cle, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return (u.Societe, null);   // DEV100 : Total interdit (27/11)
         var e = await donnees.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return (u.Societe, null);
 

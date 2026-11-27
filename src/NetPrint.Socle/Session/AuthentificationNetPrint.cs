@@ -55,6 +55,7 @@ public static class AuthentificationNetPrint
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<IUtilisateurCourant, UtilisateurCourant>();
+        builder.Services.AddSingleton<JetonsAdresses>();   // adresses protégées « j/<jeton> » (27/11)
         builder.Services.AddSingleton<IAuthentificateur, AuthentificateurIbmi>();
 
         // Clés de chiffrement du cookie : à fixer sur un dossier en production (sinon les sessions sont perdues

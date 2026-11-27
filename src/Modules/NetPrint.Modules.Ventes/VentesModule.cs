@@ -32,9 +32,11 @@ public static class VentesModule
             Ordre: 1,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Consultation, saisie et contrôle du calcul des devis"));
+            Description: "Consultation, saisie et contrôle du calcul des devis",
+            Programme: "DEV100,PCCONSDEVI"));   // droits PRT000P1 (recette du 27/11)
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
+        services.AddScoped<DroitsDevis>();   // droits PRT000P1 du programme DEV100 (recette du 27/11)
         services.AddScoped<ConsultationDevisDb2>();
         services.AddScoped<IComplementsDevis, ComplementsDevisService>();   // texte libre, sous-totaux, coefficients…
         services.AddScoped<ComplementsDevisDb2>();
@@ -71,7 +73,8 @@ public static class VentesModule
             Ordre: 2,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Commandes de négoce et de produit fini : lignes, livraisons"));
+            Description: "Commandes de négoce et de produit fini : lignes, livraisons",
+            Programme: "DOS500,DOSMEN"));
         services.AddScoped<IConsultationCommandes, ConsultationCommandesService>();
         services.AddScoped<IRechercheModule, RechercheVentes>();   // recherche unique de la barre d'application (Portail-b)
         services.AddScoped<ISourceCommandes, ConsultationCommandesDb2>();
@@ -106,7 +109,8 @@ public static class VentesModule
             Ordre: 3,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Stock par lot et par dépôt, OF, commandes et appels de livraison"));
+            Description: "Stock par lot et par dépôt, OF, commandes et appels de livraison",
+            Programme: "PCNAVIG"));
         services.AddScoped<IDisponibiliteArticles, DisponibiliteArticlesService>();
         services.AddScoped<ISourceDisponibilite, DisponibiliteArticlesDb2>();
 
@@ -119,7 +123,8 @@ public static class VentesModule
             Ordre: 4,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Commandes reçues par EDI : appels de livraison, commandes fermes, réponses"));
+            Description: "Commandes reçues par EDI : appels de livraison, commandes fermes, réponses",
+            Programme: "PCTABBORDE"));
         services.AddScoped<ITableauBordEdi, TableauBordEdiService>();
         services.AddScoped<TableauBordEdiDb2>();
         services.AddScoped<ITraitementAppelsEdi, TraitementAppelsEdiService>();   // appel EDI traité à la main (FEN_TraitementNonCouvert)
@@ -156,7 +161,8 @@ public static class VentesModule
             Ordre: 6,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Fiche article : stock, tarifs, nomenclature, références client"));
+            Description: "Fiche article : stock, tarifs, nomenclature, références client",
+            Programme: "PCCONSART"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Articles.EtatListeArticles>();
         services.AddScoped<AnnexesArticleDb2>();
 
@@ -169,7 +175,8 @@ public static class VentesModule
             Ordre: 7,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Fiche produit : tarifs quantités, prix devis, indices"));
+            Description: "Fiche produit : tarifs quantités, prix devis, indices",
+            Programme: "MOD500"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Produits.EtatListeProduits>();
 
         // Proformas (ex-projet Proforma, PRO200) : recherche et consultation
@@ -181,7 +188,8 @@ public static class VentesModule
             Ordre: 8,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Factures proforma des clients et des prospects"));
+            Description: "Factures proforma des clients et des prospects",
+            Programme: "PCPROFORMA"));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Proformas.EtatListeProformas>();
         services.AddScoped<ProformasDb2>();
         services.AddScoped<IProformas, ProformasService>();

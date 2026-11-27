@@ -296,21 +296,21 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     [Fact]
     public async Task Outil_et_texte_technique_modifies_puis_annules()
     {
-        var page = Page();
+        var page = Page();   // ouverte sur l'onglet En-tête
 
+        Changer(page.Find("input[data-colonne='D50002.DETXT1']"), "VERNIS SELECTIF");
+        Assert.Contains("modifie", page.Find("input[data-colonne='D50002.DETXT1']").ParentElement!.ClassName);
+
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("Éléments", StringComparison.Ordinal)));
         Changer(page.Find("input[data-colonne='D6001C.DDNOUT']"), "1234");
         Assert.Equal("1234", page.Find("input[data-colonne='D6001C.DDNOUT']").GetAttribute("value"));
         Assert.Contains("modifie", page.Find("input[data-colonne='D6001C.DDNOUT']").ParentElement!.ClassName);
-
-        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("En-tête", StringComparison.Ordinal)));
-        Changer(page.Find("input[data-colonne='D50002.DETXT1']"), "VERNIS SELECTIF");
-        Assert.Contains("modifie", page.Find("input[data-colonne='D50002.DETXT1']").ParentElement!.ClassName);
         Assert.Equal("2 modification(s)", Modifications(page));
 
         Clic(Bouton(page, "Annuler les modifications"));
         await Repondre(page, true);
         Assert.Equal("Aucune modification", Modifications(page));
-        Assert.Equal("", page.Find("input[data-colonne='D50002.DETXT1']").GetAttribute("value"));
+        Assert.Equal("", page.Find("input[data-colonne='D6001C.DDNOUT']").GetAttribute("value"));
     }
 
     // ---------- Enregistrement ----------

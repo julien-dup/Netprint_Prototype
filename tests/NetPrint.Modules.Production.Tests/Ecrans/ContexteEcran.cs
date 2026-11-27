@@ -26,6 +26,9 @@ public abstract class ContexteEcran : BunitContext
         Services.AddScoped<Notifications>();
         Services.AddScoped<FenetresChoix>();
         Services.AddScoped<ExportGrilles>();   // listes longues (LignesGrille) exportables vers Excel
+        // Adresses protégées (27/11) : jetons avec une clé éphémère ; aucun écran à identifiant connu (adresses claires gardées)
+        Services.AddSingleton(new NetPrint.Socle.Session.JetonsAdresses(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()));
+        Services.AddSingleton(new TableRoutes([]));
         // Éditions PDF : droit accordé par défaut (liens « Éditer » affichés)
         var editions = NSubstitute.Substitute.For<NetPrint.Modules.Production.Services.IEditionsDossier>();
         editions.PeutEditerAsync(Arg.Any<CancellationToken>()).Returns(true);

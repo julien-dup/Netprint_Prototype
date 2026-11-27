@@ -26,7 +26,8 @@ public static class ProductionModule
             Ordre: 1,
             Domaine: DomainesModule.Fabrication,
             Assemblage: typeof(ProductionModule).Assembly,
-            Description: "OF et commandes simples : liste, fiche du dossier et de ses chapitres, articles à fabriquer"));
+            Description: "OF et commandes simples : liste, fiche du dossier et de ses chapitres, articles à fabriquer",
+            Programme: "DOSMEN"));
 
         services.AddScoped<ConsultationDossiersDb2>();
         services.AddScoped<ChapitresDossierDb2>();

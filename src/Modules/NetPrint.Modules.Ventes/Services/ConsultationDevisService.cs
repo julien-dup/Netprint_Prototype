@@ -11,7 +11,8 @@ namespace NetPrint.Modules.Ventes.Services;
 // et mise en forme du détail de FEN_DetailDevis (onglets par atelier / par élément, sous-totaux de section,
 // gâche, papier en bobine). Le SQL est dans Donnees/ConsultationDevisDb2, l'affichage dans Ecrans/.
 // =====================================================================
-internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUtilisateurCourant utilisateur) : IConsultationDevis
+internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUtilisateurCourant utilisateur, DroitsDevis droits)
+    : IConsultationDevis
 {
     public const int Prepresse = 31;
     public const int Faconnage = 32;
@@ -28,6 +29,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
         {
             Profils = [.. profils.OrderBy(x => x.Profil, StringComparer.Ordinal)],
             ProfilConnecte = profil,
+            Droits = await droits.LireAsync(profil, ct),
         };
     }
 
@@ -37,6 +39,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
     public async Task<ResultatRecherche<LigneListeDevis>> RechercherAsync(CriteresDevis criteres, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) throw new RegleMetierException(DroitsDevis.Message("d'accéder aux devis"));
         var c = criteres.Copier();
 
         Restreindre(c, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct));
@@ -48,11 +51,17 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
         return new(brut.Lignes.Select(VersLigneListe).ToList(), brut.Tronque);
     }
 
-    // Restriction commerciale (R6) : le représentant imposé remplace toujours la saisie. Avec un n° de devis, seul le
-    // représentant imposé filtre (FEN_ConsultationDevis et R1) : un représentant tapé est ignoré.
+    // Restriction commerciale (R6) : profil limité à son représentant (B000F.ILIMIT = O). Décision de Julien du 27/11 : le
+    // filtre reste saisissable, mais un autre représentant est refusé (message) ; vide, il prend le représentant imposé.
+    // Avec un n° de devis, seul le représentant imposé filtre (FEN_ConsultationDevis et R1) : un représentant tapé est ignoré.
     internal static void Restreindre(CriteresDevis c, int? impose)
     {
-        if (impose is not null) c.Representant = impose;
+        if (impose is { } rep)
+        {
+            if (c.Numero is null or 0 && c.Representant is > 0 && c.Representant != rep)
+                throw new RegleMetierException($"Votre profil ne peut consulter que les devis du représentant {rep}.");
+            c.Representant = rep;
+        }
         else if (c.Numero is > 0) c.Representant = null;
     }
 
@@ -133,6 +142,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
     public async Task<DetailDevis?> LireDetailAsync(CleDevis cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Visualisation) return null;   // DEV100 : Total ou Visualisation interdits
         var brut = await donnees.LireDetailAsync(u.Societe, cle, ct);
         if (brut is null) return null;
 

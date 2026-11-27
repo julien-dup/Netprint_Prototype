@@ -1,0 +1,39 @@
+@page "/j/{Jeton}"
+@* Écran d'une adresse protégée (décision de Julien du 27/11) : « j/<jeton> » est déchiffré (société, profil, chemin clair),
+   contrôlé (société et profil de la session), puis l'écran du chemin clair est affiché avec ses paramètres, comme le
+   ferait le routeur. Les paramètres après le « ? » restent dans l'adresse ([SupplyParameterFromQuery] des écrans). *@
+@inject JetonsAdresses Jetons
+@inject TableRoutes Routes
+@inject IUtilisateurCourant UtilisateurCourant
+@inject NavigationManager Navigation
+
+@if (ecran is not null)
+{
+    <DynamicComponent Type="ecran.Ecran" Parameters="ecran.Parametres" />
+}
+else if (refus is not null)
+{
+    <PageTitle>Adresse non autorisée · NetPrint</PageTitle>
+    <div class="message-erreur">
+        <p><b>⚠ @refus</b></p>
+        <p><a href="">Retour à l'accueil</a></p>
+    </div>
+}
+
+@code {
+    [Parameter] public string Jeton { get; set; } = "";
+
+    private TableRoutes.EcranTrouve? ecran;
+    private string? refus;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var u = await UtilisateurCourant.LireAsync();
+        var relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+        var clair = u.EstConnecte ? Jetons.Clair(u, relative) : null;
+        ecran = clair is null ? null : Routes.Trouver(clair);
+        refus = ecran is not null ? null
+            : clair is null ? "Ce lien n'est pas valide, ou il a été ouvert par un autre utilisateur ou dans une autre société."
+            : "Cette adresse ne correspond à aucun écran.";
+    }
+}

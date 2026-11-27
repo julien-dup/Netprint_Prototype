@@ -19,7 +19,8 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class DecompositionDevisService(
     DecompositionDevisDb2 donnees, ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation,
-    EnregistrementDevisDb2 enregistrement, SaisiesDevisOuvertes saisiesOuvertes, IUtilisateurCourant utilisateur) : IDecompositionDevis
+    EnregistrementDevisDb2 enregistrement, SaisiesDevisOuvertes saisiesOuvertes, IUtilisateurCourant utilisateur,
+    DroitsDevis droits) : IDecompositionDevis
 {
     private const int LeTout = LimitesDecomposition.TnumLeTout;
     private const int Chapitres = LimitesDecomposition.Chapitres;
@@ -413,6 +414,7 @@ internal sealed class DecompositionDevisService(
     private async Task<(int Societe, EnteteComplement? Entete)> EnteteAsync(CleDevis cle, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return (u.Societe, null);   // DEV100 : Total interdit (27/11)
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return (u.Societe, null);
 

@@ -13,6 +13,7 @@
 @using System.Globalization
 @using NetPrint.Modules.Facturation.Services
 @inject ISaisieFactures Saisie
+@inject NetPrint.Socle.Session.JetonsAdresses Jetons
 @inject NavigationManager Navigation
 @inject Dialogues Dialogues
 @inject Notifications Notifications
@@ -368,7 +369,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        ajout = new Uri(Navigation.Uri).AbsolutePath.EndsWith("/ajouter", StringComparison.Ordinal);
+        // Adresse protégée (27/11) : « /ajouter » se lit sur l'adresse claire du jeton
+        ajout = Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)).Split('?', '#')[0].EndsWith("/ajouter", StringComparison.Ordinal);
         if (EnAjout)
         {
             await ChercherAjoutAsync();

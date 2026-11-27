@@ -79,7 +79,12 @@ Modules prévus (ordre du cadrage) : Noyau · **Ventes** (pilote) · Production 
    (nombres et dates en vraies valeurs Excel). Une grille = un `<table class="grille">` ; une liste longue utilise le
    composant commun de Web.Commun à la place de `<Virtualize>` ; un écran qui a son propre menu au clic droit y ajoute
    la ligne d'export (décision du 24/11/2026, conception : `docs/superpowers/specs/2026-11-24-export-excel-grilles-design.md`).
-7. Les règles 1 à 3 sont vérifiées par `tests/NetPrint.Architecture.Tests` : lancer les tests avant chaque commit.
+7. **Adresses protégées et droits d'accès** (décision du 27/11/2026) : la connexion refuse une société interdite au
+   profil (ligne `PRT000P1` au programme `STEssss` avec `**` en option Total) ; une adresse qui porte un identifiant (devis, commande, BL, facture,
+   dossier…) ne circule qu'en jeton chiffré (`j/<jeton>`, `api/j/<jeton>`), lisible par son seul utilisateur, et une
+   adresse claire tapée dans la barre est refusée ; chaque service contrôle quand même la société et le représentant
+   limité. Voir le guide technique, « Adresses protégées et droits d'accès ».
+8. Les règles 1 à 3 et 6 et 7 sont vérifiées par `tests/NetPrint.Architecture.Tests` : lancer les tests avant chaque commit.
 
 ## Ajouter un module (ex. Production)
 

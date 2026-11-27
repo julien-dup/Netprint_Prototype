@@ -18,12 +18,18 @@
 
 <PageTitle>Devis · NetPrint</PageTitle>
 
-<fieldset class="barre-outils">
-    <button title="Créer un nouveau devis" @onclick="NouveauDevis">＋ Nouveau devis</button>
-    <button disabled="@(Selection is null)" title="Modifier, nouvelle version, copier ou renouveler le devis sélectionné"
+@if (!Droits.Acces)
+{
+    @* Recette du 27/11 : option Total du programme DEV100 interdite au profil (PRT000P1) *@
+    <div class="message-erreur">⚠ Votre profil n'a pas accès aux devis (programme DEV100, PRT000P1).</div>
+}
+<fieldset class="barre-outils" disabled="@(!Droits.Acces)">
+    <button title="@(Droits.Creation ? "Créer un nouveau devis" : "Création de devis interdite à votre profil (DEV100)")"
+            disabled="@(!Droits.Creation)" @onclick="NouveauDevis">＋ Nouveau devis</button>
+    <button disabled="@(Selection is null || !Droits.Modification && !Droits.Creation)" title="Modifier, nouvelle version, copier ou renouveler le devis sélectionné"
             @onclick="() => OuvrirSaisie(Selection)">✏️ Saisie…</button>
     <span class="separateur-vertical"></span>
-    <button class="bouton-principal" disabled="@(Selection is null)" @onclick="() => Ouvrir(Selection)"
+    <button class="bouton-principal" disabled="@(Selection is null || !Droits.Visualisation)" @onclick="() => Ouvrir(Selection)"
             title="Détail du devis sélectionné (double-clic)">🔎 Détail du devis</button>
     <span class="separateur-vertical"></span>
     <button disabled="@(Selection is null)" title="Documents du devis sélectionné"
@@ -107,9 +113,10 @@
     <div class="champ">
         <span>Représentant <Explication Terme="devis.representant" /></span>
         <div class="ligne-champs">
-            <input type="number" class="num6" @bind="C.Representant" disabled="@(contexte?.RepresentantImpose is not null)"
-                   title="@(contexte?.RepresentantImpose is not null ? "Vous ne voyez que vos devis" : null)" />
-            <BoutonRecherche Liste="ListeChoix.Representant" Disabled="@(contexte?.RepresentantImpose is not null)" OnChoix='l => C.Representant = Entier(l.Code)' />
+            @* 27/11 (Julien) : filtre laissé au représentant limité ; un autre représentant est refusé au chargement *@
+            <input type="number" class="num6" @bind="C.Representant"
+                   title="@(contexte?.RepresentantImpose is { } ri ? $"Votre profil ne voit que les devis du représentant {ri}" : null)" />
+            <BoutonRecherche Liste="ListeChoix.Representant" OnChoix='l => C.Representant = Entier(l.Code)' />
         </div>
     </div>
     <div class="champ">
@@ -543,6 +550,7 @@ else if (complement is not null)
 
     private CriteresDevis C => Etat.Criteres;
     private ContexteConsultationDevis? contexte;
+    private DroitsEcranDevis Droits => contexte?.Droits ?? DroitsEcranDevis.Tous;   // PRT000P1, programme DEV100 (27/11)
 
     // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
     [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }

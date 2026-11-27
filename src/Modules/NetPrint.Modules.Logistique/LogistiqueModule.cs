@@ -24,7 +24,8 @@ public static class LogistiqueModule
             Ordre: 6,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "Saisie, édition et envoi des BL, retours de marchandises"));
+            Description: "Saisie, édition et envoi des BL, retours de marchandises",
+            Programme: "PCCONSBL,EXP010"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-LIVRAISONS",
@@ -34,7 +35,8 @@ public static class LogistiqueModule
             Ordre: 3,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "Lignes à livrer : stock, en-cours, OPR, pré-BL, création du BL"));
+            Description: "Lignes à livrer : stock, en-cours, OPR, pré-BL, création du BL",
+            Programme: "PCLIVREFF"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-OPR",
@@ -44,7 +46,8 @@ public static class LogistiqueModule
             Ordre: 4,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "OPR : lignes à préparer par client, adresse, date et transporteur"));
+            Description: "OPR : lignes à préparer par client, adresse, date et transporteur",
+            Programme: "OPR100"));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-PREBL",

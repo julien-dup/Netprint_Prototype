@@ -61,6 +61,7 @@ nav:
           - "Fil rouge : une recherche de devis": guide-technique/fondations/fil-rouge-recherche-devis.md
           - Le Socle: guide-technique/fondations/socle.md
           - Le Noyau et Web.Commun: guide-technique/fondations/noyau-web-commun.md
+          - Adresses protégées et droits d'accès: guide-technique/fondations/adresses-protegees.md
           - Les tests: guide-technique/fondations/tests.md
           - Produire un PDF: editions-pdf.md
           - Déploiement en recette: deploiement-recette.md
