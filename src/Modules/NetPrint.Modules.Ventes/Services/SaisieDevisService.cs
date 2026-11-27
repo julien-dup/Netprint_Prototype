@@ -14,7 +14,8 @@ namespace NetPrint.Modules.Ventes.Services;
 internal sealed class SaisieDevisService(
     ChargementDevisDb2 chargement, ReferentielsDevis referentiels,
     ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation, EnregistrementDevisDb2 enregistrement,
-    CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes) : ISaisieDevis
+    CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes,
+    DroitsDevis droits) : ISaisieDevis
 {
     // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; InvalidOperationException (message à
     // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,
@@ -26,6 +27,11 @@ internal sealed class SaisieDevisService(
         bool forcer = false, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        // Recette du 27/11 : droits DEV100 (modification d'un devis ; création pour une copie, une version, une hypothèse…)
+        var d = await droits.LireAsync(u.Profil, ct);
+        if (mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation ? !d.Modification : !d.Creation)
+            throw new InvalidOperationException(DroitsDevis.Message(
+                mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation ? "de modifier les devis" : "de créer des devis"));
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return null;
         var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
@@ -177,6 +183,8 @@ internal sealed class SaisieDevisService(
         CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Creation)   // recette du 27/11 : droits DEV100
+            return (new List<string> { DroitsDevis.Message("de créer des devis") }, new List<string>());
         // Lot S5b : fiche modèle : catégorie et sous-catégorie du modèle, client obligatoire
         if (d.Modele != 0)
         {
@@ -194,6 +202,8 @@ internal sealed class SaisieDevisService(
     public async Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
+        if (!(await droits.LireAsync(u.Profil, ct)).Creation)   // recette du 27/11 : droits DEV100
+            throw new InvalidOperationException(DroitsDevis.Message("de créer des devis"));
         // Lot S5b : création depuis une fiche modèle (SPCREmod)
         ModeleDevis? modele = null;
         if (d.Modele != 0)

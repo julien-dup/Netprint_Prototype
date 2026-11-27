@@ -27,6 +27,30 @@ public sealed class ConsultationDevisReglesTests
         Assert.Equal(7, c.Representant);
     }
 
+    // 27/11 (Julien) : profil limité : filtre saisissable, autre représentant refusé, vide = le sien
+    [Fact]
+    public void Representant_limite_un_autre_representant_est_refuse()
+    {
+        var c = new CriteresDevis { Representant = 12 };
+
+        var ex = Assert.Throws<NetPrint.Socle.RegleMetierException>(() => ConsultationDevisService.Restreindre(c, impose: 7));
+
+        Assert.Equal("Votre profil ne peut consulter que les devis du représentant 7.", ex.Message);
+    }
+
+    [Fact]
+    public void Representant_limite_filtre_vide_ou_le_sien()
+    {
+        var vide = new CriteresDevis { Profil = "NP11" };
+        var sien = new CriteresDevis { Representant = 7 };
+
+        ConsultationDevisService.Restreindre(vide, impose: 7);
+        ConsultationDevisService.Restreindre(sien, impose: 7);
+
+        Assert.Equal(7, vide.Representant);
+        Assert.Equal(7, sien.Representant);
+    }
+
     [Fact]
     public void Sans_numero_le_representant_tape_filtre()
     {

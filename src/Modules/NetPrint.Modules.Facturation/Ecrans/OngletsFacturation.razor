@@ -4,6 +4,7 @@
    d'une facture et sur la saisie. Les droits restent vérifiés par chaque écran (FAC210, PCFACAUTO, édition définitive).
    ===================================================================== *@
 @inject NavigationManager Navigation
+@inject NetPrint.Socle.Session.JetonsAdresses Jetons
 
 <nav class="onglets onglets-facturation" aria-label="Facturation">
     @foreach (var o in Liste)
@@ -29,7 +30,7 @@
 
     private bool Actif(Onglet o)
     {
-        var chemin = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+        var chemin = Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)).Split('?', '#')[0].TrimEnd('/');   // adresse protégée (27/11)
         return o.Prefixes.Any(p => chemin.Equals(p, StringComparison.OrdinalIgnoreCase)
                                    || chemin.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase));
     }

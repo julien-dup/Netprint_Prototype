@@ -20,6 +20,7 @@ public sealed class LimiteErreurNetPrint : ErrorBoundary
     [Inject] private FilActions Fil { get; set; } = default!;
     [Inject] private IUtilisateurCourant UtilisateurCourant { get; set; } = default!;
     [Inject] private NavigationManager Navigation { get; set; } = default!;
+    [Inject] private JetonsAdresses Jetons { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private IEnumerable<ISourceAnomalies> SourcesAnomalies { get; set; } = default!;
     [Inject] private ILoggerFactory Journaux { get; set; } = default!;
@@ -39,7 +40,7 @@ public sealed class LimiteErreurNetPrint : ErrorBoundary
         incident.Categorie = typeof(ErrorBoundary).FullName ?? "";
         incident.Niveau = "Error";
         incident.Ecran = Fil.Ecran;
-        incident.Adresse = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        incident.Adresse = "/" + Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri));   // adresse claire si protégée
         try
         {
             var u = await UtilisateurCourant.LireAsync();

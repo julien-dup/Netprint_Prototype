@@ -26,6 +26,11 @@ demandes de fusion.
    en vraies valeurs) : toujours `<table class="grille">` ; liste longue = composant commun de Web.Commun, pas
    `<Virtualize>` en direct ; un menu contextuel propre à l'écran reprend la ligne d'export. Fabrication du `.xlsx` :
    dépendance ClosedXML (Socle). Conception : `docs/superpowers/specs/2026-11-24-export-excel-grilles-design.md`.
+7. **Adresses protégées** (27/11/2026) : une adresse à identifiant (écran `@page` avec paramètre, API avec paramètre)
+   ne circule qu'en jeton (`j/<jeton>`, `api/j/<jeton>` : société + profil + chemin chiffrés), tapée en clair elle est
+   refusée. Automatique pour les écrans et API ; identifiants dans le chemin, pas après le `?` ; chaque service
+   contrôle quand même société et représentant limité ; un écran ne lit jamais `Navigation.Uri` brute
+   (`JetonsAdresses.Lisible`). Détail : `docs/guide-technique/fondations/adresses-protegees.md`.
 
 ## Base de données
 - Pilote sur **DB2**, bibliothèque **NP11F de l'AS400 de test** (jamais la production), partagée par les deux

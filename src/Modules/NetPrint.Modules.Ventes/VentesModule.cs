@@ -32,9 +32,11 @@ public static class VentesModule
             Ordre: 1,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Consultation, saisie et contrôle du calcul des devis"));
+            Description: "Consultation, saisie et contrôle du calcul des devis",
+            Programme: "DEV100"));   // droits PRT000P1 (recette du 27/11)
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
+        services.AddScoped<DroitsDevis>();   // droits PRT000P1 du programme DEV100 (recette du 27/11)
         services.AddScoped<ConsultationDevisDb2>();
         services.AddScoped<IComplementsDevis, ComplementsDevisService>();   // texte libre, sous-totaux, coefficients…
         services.AddScoped<ComplementsDevisDb2>();
