@@ -12,7 +12,8 @@ sequenceDiagram
     participant P as Connexion.razor<br/>(page statique)
     participant C as EndpointsCompte<br/>POST /compte/connexion
     participant A as AuthentificateurIbmi
-    participant S as ISocietes
+    participant N as IUtilisateurs
+    participant S as ISocietes / IDroitsSocietes
     participant DB as IBM i / DB2
 
     U->>R: ouvre /ventes/devis, sans session
@@ -22,8 +23,10 @@ sequenceDiagram
     C->>A: VerifierAsync(profil, mot de passe)
     A->>DB: connexion ODBC d'essai avec ce profil
     DB-->>A: acceptée (ou SQLSTATE 28xxx : refusée)
-    C->>S: LireNomAsync(société)
-    S->>DB: SELECT SRS FROM AA0007 WHERE RSOC = ?
+    C->>N: ExisteAsync(profil)
+    N->>DB: SELECT 1 FROM AI00F WHERE RPRF = ?
+    C->>S: LireNomAsync(société), ProfilAutoriseAsync(société, profil)
+    S->>DB: AA0007, puis PRT000P1 « STEssss » (profil, sinon groupe AI00F)
     C->>C: SessionNetPrint.OuvrirAsync : cookie chiffré
     C-->>U: redirection vers /ventes/devis
 ```
@@ -88,7 +91,9 @@ private static async Task<IResult> ConnexionAsync(
     HttpContext http,
     [FromForm] FormulaireConnexion f,
     IAuthentificateur authentificateur,
+    IUtilisateurs utilisateurs,
     ISocietes societes,
+    IDroitsSocietes droits,
     ILogger<FormulaireConnexion> log,
     CancellationToken ct)
 ```
@@ -124,24 +129,41 @@ mot de passe est bon.
 
 - Le mot de passe n'est **ni stocké ni gardé** : il sert à cet essai, puis disparaît.
 - Une erreur SQLSTATE `28xxx` veut dire « autorisation refusée » ; toute autre erreur veut dire « IBM i injoignable ».
-- En **mode démo** (développement seulement), toute connexion est acceptée.
+- En **mode démo** (développement seulement), le mot de passe n'est pas vérifié. Avec une chaîne DB2, AI00F et le droit
+  sur la société restent contrôlés : le profil doit exister dans AI00F. Sans chaîne DB2, rien n'est contrôlé.
 
 Ensuite, l'application travaille avec **son propre compte de service** (`ConnectionStrings:Db2`), pas avec le profil
 de l'utilisateur.
 
-### c. La société doit exister
+### c. Le profil doit être déclaré dans NetPrint (AI00F)
+
+```csharp
+if (!await utilisateurs.ExisteAsync(profil, ct))
+    return Echec("Votre profil n'est pas déclaré dans NetPrint. Demandez sa création à votre administrateur.");
+```
+
+Comme MenuNetprint : un profil IBM i valide mais **absent d'AI00F** n'entre pas. Sans ce contrôle, il entrerait sans
+groupe (`AI00F.AGROUP`) ni ligne PRT000P1, donc avec tous les droits (« aucune ligne = tout permis », comme le 5250).
+Ajouté le 27/11 ; parcours Playwright `ConnexionTests`. Contrôlé à la connexion seulement : un profil retiré d'AI00F
+garde sa session jusqu'à son expiration (10 h, ou 30 jours avec « Rester connecté »).
+
+### d. La société doit exister, et le profil y avoir droit
 
 ```csharp
 nomSociete = await societes.LireNomAsync(societe, ct);
+autorise = nomSociete is not null && await droits.ProfilAutoriseAsync(societe, profil, ct);
 // …
 if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
+if (!autorise) return Echec($"Votre profil n'est pas autorisé sur la société {societe}.");
 ```
 
-!!! warning "À faire"
-    Le contrôle que le profil a le **droit** d'utiliser cette société (PRT000P1, code STE) n'est pas encore fait.
-    Un commentaire `À faire` le signale dans le code, ici et dans le traitement de la page Paramètres.
+`IDroitsSocietes` (Noyau, `Societes/DroitsSocietes.cs`, 27/11) lit dans PRT000P1 la ligne du programme `STE` + n° de
+société sur 4 chiffres (`STE0008`) : celle du profil, sinon celle de son groupe AI00F, comme PRT810 de NP11. La société
+est interdite quand l'option Total (AOPT01) vaut `**` ; pas de ligne : autorisée. Même contrôle dans la page Paramètres
+(changement de société). Il n'est pas refait pendant la session : une société retirée à un profil le reste jusqu'à sa
+prochaine connexion.
 
-### d. Ouverture de la session
+### e. Ouverture de la session
 
 ```csharp
 await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe, nomSociete, compteGeneral), f.ResterConnecte);

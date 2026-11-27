@@ -69,6 +69,7 @@ public class EditionArcDb2Tests(ITestOutputHelper sortie)
     private sealed class Utilisateurs : NetPrint.Noyau.Utilisateurs.IUtilisateurs
     {
         public Task<string> EmailAsync(string profil, CancellationToken ct = default) => Task.FromResult("commercial@exemple.fr");
+        public Task<bool> ExisteAsync(string profil, CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private static EditionArcService Service(Messagerie? messagerie = null, Journal? journal = null) =>

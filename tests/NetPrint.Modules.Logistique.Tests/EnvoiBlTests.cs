@@ -87,6 +87,7 @@ public class EnvoiBlTests
     internal sealed class Utilisateurs : IUtilisateurs
     {
         public Task<string> EmailAsync(string profil, CancellationToken ct = default) => Task.FromResult("np11@exemple.fr");
+        public Task<bool> ExisteAsync(string profil, CancellationToken ct = default) => Task.FromResult(true);
     }
 
     internal sealed class Societes : ISocietes
