@@ -13,6 +13,7 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 |---|---|
 | `EcransTests.Chaque_ecran_du_menu_s_ouvre_sans_erreur_et_respecte_la_charte` | l'écran d'entrée de chaque module de l'accueil, domaine par domaine (un module nouveau est couvert dès qu'il est déclaré ; fiches et fenêtres : parcours à écrire) : pas d'écran d'erreur ni d'erreur JavaScript, pas de `alert`/`confirm`, pas de barre de défilement horizontale, rien chargé à l'ouverture (exceptions décidées : liste `ChargesALOuverture`) |
 | `EcransTests.Les_controles_de_la_charte_voient_un_ecart` | les contrôles ci-dessus détectent bien une barre réaffichée et un `alert` (sinon un contrôle aveugle passerait toujours) |
+| `ConnexionTests.Un_profil_absent_d_AI00F_est_refuse` | un profil fictif (`ZZPARCOURS`) n'ouvre pas de session : refusé par AI00F en mode démo, par l'IBM i sinon (demande une base DB2 configurée) |
 | `ExportExcelTests.Export_des_factures_en_vraies_valeurs` | factures des deux dernières années, clic droit → « Exporter vers Excel » : le classeur téléchargé a ses en-têtes, des nombres et des dates en vraies valeurs |
 
 Les parcours ne font que lire : aucun enregistrement.

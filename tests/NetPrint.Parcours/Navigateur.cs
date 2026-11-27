@@ -38,26 +38,38 @@ public sealed class Navigateur : IAsyncLifetime
 
         await using var contexte = await NouveauContexteAsync(null);
         var page = await contexte.NewPageAsync();
+        if (await ConnecterAsync(page, Environnement.Profil, Environnement.MotDePasse, Environnement.Societe) is { } refus)
+            throw new InvalidOperationException("Connexion refusée : " + refus);
+        session = await contexte.StorageStateAsync();
+    }
+
+    // Remplit et envoie la page de connexion : null si la session est ouverte, sinon le message de refus affiché
+    public static async Task<string?> ConnecterAsync(IPage page, string profil, string motDePasse, string societe)
+    {
         await page.GotoAsync("connexion");
-        await page.FillAsync("input[name=profil]", Environnement.Profil);
-        await page.FillAsync("input[name=motDePasse]", Environnement.MotDePasse);
-        await page.FillAsync("input[name=societe]", Environnement.Societe);
+        await page.FillAsync("input[name=profil]", profil);
+        await page.FillAsync("input[name=motDePasse]", motDePasse);
+        await page.FillAsync("input[name=societe]", societe);
         if (Environnement.CompteGeneral != "") await page.FillAsync("input[name=compteGeneral]", Environnement.CompteGeneral);
         await page.ClickAsync("button[type=submit]");
         try
         {
-            await page.WaitForURLAsync(u => !new Uri(u).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase),
-                new() { Timeout = 30_000 });
+            // Acceptée : on quitte la page de connexion ; refusée : on y revient avec « ?erreur=… »
+            await page.WaitForURLAsync(u => !SurConnexion(u) || u.Contains("erreur="), new() { Timeout = 30_000 });
         }
         catch (TimeoutException)
         {
             // Refusée : message de la page ci-dessous
         }
-        if (new Uri(page.Url).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Connexion refusée : " +
-                (await page.Locator(".erreur").CountAsync() > 0 ? (await page.InnerTextAsync(".erreur")).Trim() : "retour à la page de connexion"));
-        session = await contexte.StorageStateAsync();
+        if (!SurConnexion(page.Url)) return null;
+        return await page.Locator(".erreur").CountAsync() > 0 ? (await page.InnerTextAsync(".erreur")).Trim() : "retour à la page de connexion";
     }
+
+    private static bool SurConnexion(string url) =>
+        new Uri(url).AbsolutePath.TrimEnd('/').EndsWith("/connexion", StringComparison.OrdinalIgnoreCase);
+
+    // Onglet neuf, sans session (parcours de la connexion elle-même)
+    public Task<IBrowserContext> OuvrirSansSessionAsync() => NouveauContexteAsync(null);
 
     // Onglet neuf, session ouverte, 1366 × 768 (le plus petit écran de bureau visé par la charte)
     public async Task<Ecran> OuvrirAsync()

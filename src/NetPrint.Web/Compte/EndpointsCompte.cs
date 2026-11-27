@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using NetPrint.Noyau.Societes;
+using NetPrint.Noyau.Utilisateurs;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Web.Compte;
@@ -34,6 +35,7 @@ public static class EndpointsCompte
         HttpContext http,
         [FromForm] FormulaireConnexion f,
         IAuthentificateur authentificateur,
+        IUtilisateurs utilisateurs,
         ISocietes societes,
         IDroitsSocietes droits,
         ILogger<FormulaireConnexion> log,
@@ -66,7 +68,22 @@ public static class EndpointsCompte
                 return Echec("Le serveur IBM i ne répond pas. Réessayez dans quelques instants.");
         }
 
-        // 2. La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss », PRT810 de NP11)
+        // 2. Le profil doit être déclaré dans NetPrint (AI00F), comme dans MenuNetprint
+        try
+        {
+            if (!await utilisateurs.ExisteAsync(profil, ct))
+            {
+                log.LogWarning("Profil {Profil} refusé : absent d'AI00F", profil);
+                return Echec("Votre profil n'est pas déclaré dans NetPrint. Demandez sa création à votre administrateur.");
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Lecture du profil {Profil} impossible", profil);
+            return Echec("Lecture du profil impossible : " + ex.Message);
+        }
+
+        // 3. La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss », PRT810 de NP11)
         string? nomSociete;
         bool autorise;
         try
@@ -86,7 +103,7 @@ public static class EndpointsCompte
             return Echec($"Votre profil n'est pas autorisé sur la société {societe}.");
         }
 
-        // 3. Ouverture de la session
+        // 4. Ouverture de la session
         await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe, nomSociete, compteGeneral), f.ResterConnecte);
         log.LogInformation("Connexion du profil {Profil}, société {Societe}", profil, societe);
         return Results.LocalRedirect("~" + retour);
