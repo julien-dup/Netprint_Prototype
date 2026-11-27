@@ -168,10 +168,14 @@ async Task UtilisateurAsync(int numero)
     int PalierCourant() => o.Paliers.LastOrDefault(p => p <= Volatile.Read(ref actifs), o.Paliers[0]);
     async Task Mesurer(string action, Func<Task<double>> faire)
     {
+        // Après l'arrêt, les pauses ne durent plus : les utilisateurs finiraient leur écran sans pause, tous ensemble, et ces
+        // rafales fausseraient le bilan (essai du 27/11 : 2 à 4 s mesurées dans la dernière seconde). Ni mesure ni erreur.
+        if (arret.IsCancellationRequested) return;
         var palier = PalierCourant();
         try
         {
-            Noter(new(debut.Elapsed, palier, numero, action, await faire(), null));
+            var ms = await faire();
+            if (!arret.IsCancellationRequested) Noter(new(debut.Elapsed, palier, numero, action, ms, null));
         }
         catch (Exception ex) when (!arret.IsCancellationRequested)
         {
