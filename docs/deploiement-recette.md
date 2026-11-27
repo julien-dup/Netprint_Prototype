@@ -68,6 +68,13 @@ Contrôle : le dossier contient `NetPrint.Web.dll`, `web.config`, `appsettings.j
    - Le droit **Modifier** sur `C:\SAAS\ClesSession` existe déjà pour ce pool.
    - créer `C:\SAAS\Journal` et donner **Modifier** au même pool : journal des incidents (`Journal:Dossier` de appsettings.Production.json), fichiers gardés 90 jours.
 6. **Démarrer** le pool `NetPrintPortail`.
+7. **Clés de chiffrement** (sessions et adresses protégées `j/…`, règle 7 du 27/11) :
+   - `appsettings.Production.json` : `"DataProtection": { "Dossier": "C:\\SAAS\\ClesSession" }` renseigné (vide = clés
+     dans un dossier temporaire du pool, perdues au recyclage : déconnexions et liens invalides) ;
+   - le dossier contient au moins un `key-….xml` après la première connexion ; droit **Modifier** du pool dessus ;
+   - essai : se connecter, recycler le pool, F5 sur un écran `j/…` : la session et l'écran doivent rester ;
+   - **sauvegarder ce dossier** avec `appsettings.Production.json` et `Logos` : s'il est perdu, tous les liens et favoris
+     deviennent invalides et tout le monde est déconnecté.
 
 ## 5. Recette
 

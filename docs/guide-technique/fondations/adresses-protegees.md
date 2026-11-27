@@ -14,7 +14,7 @@ et un représentant limité ne voit que ses devis, même par la barre d'adresse.
 | Société | `EndpointsCompte` (connexion, changement de société) | Ligne `PRT000P1` au programme `STE` + n° de société sur 4 chiffres (`STE0008`), celle du profil (`AGROUP` à blanc), sinon celle de son groupe (`AI00F.AGROUP`, `AUSR` à blanc) : société **interdite si l'option Total (`AOPT01`) vaut `**`**, comme pour tout programme. Sans ligne ou sans `**` : autorisée. Recette du 27/11 : la réactivation garde la ligne et vide ses options (PRT810, lui, refuse dès que la ligne existe). `IDroitsSocietes` du Noyau. |
 | Société des données | chaque `Donnees/` | Toujours la société de la session (`IUtilisateurCourant`), jamais celle de l'adresse (règle 4). |
 | Représentant limité | services des modules | `B000F.ILIMIT = 'O'` pour le profil : il ne voit que les documents de son représentant (`RREPR`). |
-| Programme du module | services du module ; menu, accueil, recherche (`ModulesAutorises`) | Options `PRT000P1` du programme (`IDroitsProgrammes` du Noyau ; dans le 5250, contrôlées par le menu, PRTAUTO). Devis : programme `DEV100` (`DroitsDevis`) : Total `**` = module masqué et refusé ; Création `**` = ni nouveau devis, ni copie, ni version, ni hypothèse, ni renouvellement ; Modification `**` = saisie refusée ; Visualisation `**` = fiche refusée ; Édition `**` = récapitulatif et offre refusés. Un module déclare son programme dans `DescriptionModule.Programme`. |
+| Programme du module | `ModulesAutorises` : menu, accueil, recherche ; écrans (`MainLayout`) ; API (`AdressesProtegeesWeb`) | Chaque module déclare son ou ses programmes `PRT000P1` dans `DescriptionModule.Programme` (programme 5250 et/ou code `PCxxx` de l'application WinDev remplacée) : option Total `**` sur l'un d'eux = module masqué, écrans et API refusés. Lecture : `IDroitsProgrammes` du Noyau (profil, sinon groupe ; dans le 5250, contrôlé par le menu, PRTAUTO). Options fines dans les services : devis `DroitsDevis` (DEV100 : Création, Modification, Visualisation, Édition), OPR (`ReglesOpr`, OPR100), facturation (FAC150, FAC200, FAC210, PCFACAUTO…). |
 
 Représentant limité dans les devis :
 
@@ -64,6 +64,24 @@ le même que celui du cookie de session (`DataProtection:Dossier`).
 | `NetPrint.Web/Composants/Layout/MainLayout.razor` | convertit la navigation interne en jeton |
 | `NetPrint.Web/Compte/AdressesProtegeesWeb.cs` | requêtes HTTP : `api/j/` déchiffré, adresse claire redirigée ou refusée |
 
+### Programmes des modules (27/11, liste PRT000P1 relue avec Julien)
+
+| Module | Programmes PRT000P1 |
+| --- | --- |
+| Devis | `DEV100`, `PCCONSDEVI` |
+| Commandes clients | `DOS500`, `DOSMEN` |
+| Disponibilité articles | `PCNAVIG` |
+| Tableau de bord EDI | `PCTABBORDE` |
+| Articles | `PCCONSART` |
+| Produits | `MOD500` |
+| Proformas | `PCPROFORMA` |
+| Bons de livraison | `PCCONSBL`, `EXP010` |
+| Livraisons à effectuer | `PCLIVREFF` |
+| Ordres de préparation | `OPR100` |
+| Facturation | `PCCONSFACT`, `FAC080` |
+| Dossiers de fabrication | `DOSMEN` (menu « Commandes Clients / Fabrications ») |
+| Clients, Pré-BL palettes | aucun code identifié (exceptions de `ReglesAdresses`) |
+
 ## Règles pour les développements
 
 1. **Un nouvel écran ou une nouvelle API à identifiant est protégé tout seul** : rien à ajouter. Mettre les identifiants
@@ -76,7 +94,11 @@ le même que celui du cookie de session (`DataProtection:Dossier`).
    aussitôt sous forme de jeton) et compare l'adresse lisible : voir `PageDossier` (Production).
 5. **Pas de lien construit à la main vers un autre hôte**, ni de `window.open` d'une adresse à identifiant hors
    d'un clic de l'utilisateur.
-6. Un gabarit d'adresse nouveau (autre contrainte que `int`, `long`, texte, facultatif) : l'ajouter à `TableRoutes`
+6. **Tout nouveau module déclare son ou ses programmes PRT000P1** (`DescriptionModule.Programme`) : le menu, les écrans
+   et les API du module suivent alors l'option Total sans rien coder ; les options fines (Création, Modification,
+   Visualisation, Édition…) se contrôlent dans ses services. Sans code identifié : l'ajouter aux exceptions de
+   `ReglesAdresses` avec la raison (le test `Chaque_module_declare_son_programme_PRT000P1` échoue sinon).
+7. Un gabarit d'adresse nouveau (autre contrainte que `int`, `long`, texte, facultatif) : l'ajouter à `TableRoutes`
    (le test `Chaque_ecran_a_identifiant_est_retrouve_depuis_son_adresse_claire` échoue sinon).
 
 Tests : `tests/NetPrint.Architecture.Tests/ReglesAdresses.cs`.
@@ -91,7 +113,7 @@ Adresses à identifiant (toutes protégées par jeton) : 45 écrans et 26 API.
 | Ventes, commandes, EDI, proformas, produits, clients | fiches, saisie, lancement, passage en commande | ARC, envois, proformas, documents | contrôlé (services Commandes, EDI, Proformas, Produits, Vue client) |
 | Logistique | BL, pré-BL, OPR | PDF, préparation, envois | contrôlé à la lecture (BL, OPR, préparation) |
 | Facturation | facture, saisie | PDF | contrôlé à la lecture (consultation des factures) |
-| Production | dossier et ses onglets | outils, formes, ARC, éditions | **à décider** (Julien) |
+| Production | dossier et ses onglets | outils, formes, ARC, éditions | contrôlé (liste, fiche, onglets, éditions ; copie et renouvellement depuis le 27/11) |
 
 Les documents joints (`api/…/documents/{id}`) sont lus par leur identifiant : à vérifier module par module que le
 document appartient à la société et, si besoin, au représentant.

@@ -28,7 +28,8 @@ public static class FacturationModule
             Ordre: 7,
             Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
-            Description: "Factures et avoirs, facturation automatique, envoi, comptabilisation"));
+            Description: "Factures et avoirs, facturation automatique, envoi, comptabilisation",
+            Programme: "PCCONSFACT,FAC080"));
 
         services.AddScoped<FacturationAutoDb2>();
         services.AddScoped<ICompteursFactures, CompteursFacturesService>();       // FAC040 (compteur manquant, créé sur place)

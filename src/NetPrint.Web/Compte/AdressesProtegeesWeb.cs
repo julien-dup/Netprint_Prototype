@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Routing;
+using NetPrint.Socle.Modules;
 using NetPrint.Socle.Session;
+using NetPrint.Web.Composants;
 
 namespace NetPrint.Web.Compte;
 
@@ -12,7 +14,9 @@ namespace NetPrint.Web.Compte;
 //      - venue de NetPrint (lien ouvert dans un nouvel onglet, clic du milieu, retour de connexion : Sec-Fetch-Site
 //        « same-origin ») : redirigée vers son jeton ;
 //      - tapée dans la barre d'adresse, favori, lien collé ou venu d'ailleurs (« none », « cross-site »…) : refusée.
-//   La navigation interne de Blazor ne passe pas par ici : MainLayout la convertit en jeton.
+//   3. API d'un module dont un programme PRT000P1 est interdit au profil (option Total à « ** », ModulesAutorises) : 403.
+//   La navigation interne de Blazor ne passe pas par ici : MainLayout la convertit en jeton (et refuse les écrans d'un
+//   module interdit).
 // =====================================================================
 public static class AdressesProtegeesWeb
 {
@@ -63,9 +67,27 @@ public static class AdressesProtegeesWeb
                 }
                 // Session absente : la connexion reprend la main (retour sur cette adresse, alors venue de NetPrint)
             }
+            if (await ModuleInterditAsync(http) is { } module)
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                http.Response.ContentType = "text/plain; charset=utf-8";
+                await http.Response.WriteAsync($"Votre profil n'a pas accès au module « {module.Nom} » ({module.Programme}, PRT000P1).");
+                return;
+            }
             await suite(http);
         });
         return app;
+    }
+
+    // API d'un module interdit au profil (programme PRT000P1 à « ** » en Total) : le module, sinon null
+    private static async Task<DescriptionModule?> ModuleInterditAsync(HttpContext http)
+    {
+        var chemin = (http.Request.Path.Value ?? "").TrimStart('/');
+        if (!chemin.StartsWith("api/", StringComparison.OrdinalIgnoreCase) || !http.User.Utilisateur().EstConnecte) return null;
+        var modules = http.RequestServices.GetServices<DescriptionModule>();
+        if (DescriptionModule.DeLAdresse(modules, chemin["api/".Length..]) is not { Programmes.Count: > 0 } module) return null;
+        var autorises = await http.RequestServices.GetRequiredService<ModulesAutorises>().LireAsync();
+        return autorises.Contains(module) ? null : module;
     }
 
     // Écran ou API à identifiant demandé en clair : null si l'adresse n'est pas à protéger ; sinon vrai pour une API

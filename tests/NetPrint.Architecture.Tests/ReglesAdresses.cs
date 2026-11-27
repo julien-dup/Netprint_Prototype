@@ -2,6 +2,12 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
+using NetPrint.Modules.Facturation;
+using NetPrint.Modules.Logistique;
+using NetPrint.Modules.Production;
+using NetPrint.Modules.Ventes;
+using NetPrint.Socle.Modules;
 using NetPrint.Socle.Session;
 using NetPrint.Web.Commun;
 
@@ -11,7 +17,8 @@ namespace NetPrint.Architecture.Tests;
 // un identifiant ne circule qu'en jeton (« j/<jeton> », « api/j/<jeton> »), lisible seulement par son utilisateur.
 //   - tout écran à identifiant (@page avec paramètre) doit être retrouvé depuis son adresse claire (TableRoutes) ;
 //   - le jeton ne se lit que pour la même société et le même profil ;
-//   - un écran des modules ne lit jamais Navigation.Uri brute : l'adresse peut être un jeton (JetonsAdresses.Lisible).
+//   - un écran des modules ne lit jamais Navigation.Uri brute : l'adresse peut être un jeton (JetonsAdresses.Lisible) ;
+//   - chaque module déclare son ou ses programmes PRT000P1 (DescriptionModule.Programme), sauf exception justifiée.
 public partial class ReglesAdresses
 {
     // À compléter à chaque nouveau module (comme ReglesArchitecture)
@@ -40,7 +47,15 @@ public partial class ReglesAdresses
                 ecrans++;
                 var exemple = Parametre().Replace(route.Template.Trim('/'),
                     m => m.Groups["contrainte"].Value is "int" or "long" ? "123" : "A1");
-                if (table.Trouver(exemple)?.Ecran != type) fautifs.Add($"{type.Name} ({route.Template}) : {exemple}");
+                var trouve = table.Trouver(exemple);
+                if (trouve?.Ecran != type) { fautifs.Add($"{type.Name} ({route.Template}) : {exemple}"); continue; }
+                // Valeurs du type exact du paramètre de l'écran (incident du 27/11 : n° passé en long à un int)
+                foreach (var (nom, valeur) in trouve.Parametres)
+                {
+                    var attendu = type.GetProperty(nom)!.PropertyType;
+                    if (valeur.GetType() != (Nullable.GetUnderlyingType(attendu) ?? attendu))
+                        fautifs.Add($"{type.Name}.{nom} : {valeur.GetType().Name} au lieu de {attendu.Name}");
+                }
             }
         Assert.True(ecrans > 30, $"Écrans à identifiant trouvés : {ecrans}");
         Assert.True(fautifs.Count == 0,
@@ -96,5 +111,41 @@ public partial class ReglesAdresses
         Assert.True(fautifs.Count == 0,
             "L'adresse d'un écran peut être un jeton : la lire par JetonsAdresses.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)) :"
             + Environment.NewLine + string.Join(Environment.NewLine, fautifs));
+    }
+
+    // Modules sans programme PRT000P1 identifié (27/11, liste de PRT000P1 relue avec Julien) : à compléter dès qu'un code existe
+    private static readonly Dictionary<string, string> ModulesSansProgramme = new()
+    {
+        ["VENTES-CLIENTS"] = "aucun code PCxxx ni programme 5250 de consultation des clients dans PRT000P1",
+        ["LOGISTIQUE-PREBL"] = "aucun code PCxxx ni programme 5250 des pré-BL palettes dans PRT000P1",
+    };
+
+    [Fact]
+    public void Chaque_module_declare_son_programme_PRT000P1()
+    {
+        var services = new ServiceCollection().AddModuleVentes().AddModuleProduction().AddModuleLogistique().AddModuleFacturation();
+        var modules = services.Where(d => d.ServiceType == typeof(DescriptionModule))
+            .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().ToList();
+        Assert.NotEmpty(modules);
+        var fautifs = modules.Where(m => m.Programmes.Count == 0 && !ModulesSansProgramme.ContainsKey(m.Code))
+            .Select(m => $"{m.Code} ({m.Nom})").ToList();
+        Assert.True(fautifs.Count == 0,
+            "Déclarer le programme PRT000P1 du module (DescriptionModule.Programme : programme 5250 et/ou code PCxxx de l'application "
+            + "WinDev remplacée), ou l'ajouter à ModulesSansProgramme avec la raison : " + string.Join(", ", fautifs));
+        Assert.All(ModulesSansProgramme.Keys, code => Assert.Contains(modules, m => m.Code == code && m.Programmes.Count == 0));
+    }
+
+    [Theory]
+    [InlineData("ventes/devis/14119/0/1/C/saisie", "VENTES")]
+    [InlineData("ventes/offres/envoi", "VENTES")]
+    [InlineData("ventes/commandes/1234/A", "VENTES-COMMANDES")]
+    [InlineData("production/dossiers/1234/A/entete", "PRODUCTION-DOSSIERS")]
+    [InlineData("facturation/automatique", "FACTURATION")]
+    [InlineData("logistique/bl/3412/pdf", "LOGISTIQUE-BL")]
+    public void Module_d_une_adresse(string adresse, string code)
+    {
+        var services = new ServiceCollection().AddModuleVentes().AddModuleProduction().AddModuleLogistique().AddModuleFacturation();
+        var modules = services.Select(d => d.ImplementationInstance).OfType<DescriptionModule>().ToList();
+        Assert.Equal(code, DescriptionModule.DeLAdresse(modules, adresse)?.Code);
     }
 }

@@ -23,7 +23,8 @@ public interface ICopieDossier
 public sealed record ParametresCopie(bool Renouvellement, int? CompteGeneral = null, int? CompteClient = null, long? Quantite = null,
     DateOnly? Date = null);
 
-internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteDossierDb2 droits, IUtilisateurCourant utilisateur) : ICopieDossier
+internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteDossierDb2 droits, IUtilisateurCourant utilisateur,
+    IConsultationDossiers dossiers) : ICopieDossier
 {
     public async Task<bool> PeutCopierAsync(CancellationToken ct = default)
     {
@@ -37,6 +38,9 @@ internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteD
         var action = p.Renouvellement ? "renouveler" : "copier";
         if (!await PeutCopierAsync(ct)) throw new RegleMetierException($"Vous n'êtes pas autorisé à {action} des dossiers de fabrication.");
         source = source with { Cle = UrlsProduction.CleLue(source.Cle) };
+        // Règle 7 (27/11) : dossier source accessible au profil (société, représentant limité), comme sa fiche
+        if (await dossiers.LireAsync(source.Numero, source.Cle, ct) is null)
+            throw new RegleMetierException($"Le dossier {source.Libelle} n'existe pas ou ne vous est pas accessible.");
         var lu = await donnees.SourceAsync(u.Societe, source, ct)
             ?? throw new RegleMetierException($"Le dossier {source.Libelle} n'existe pas.");
         var (general, client, quantite, autreClient, date) = Controler(source, lu, p);

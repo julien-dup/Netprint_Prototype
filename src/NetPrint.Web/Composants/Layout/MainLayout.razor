@@ -142,7 +142,24 @@
                continuent de répondre. L'incident est écrit dans le journal des incidents par LimiteErreurNetPrint,
                avec son numéro (affiché ici) et le contexte de la session. *@
             <LimiteErreurNetPrint @ref="limiteErreur">
-                <ChildContent>@Body</ChildContent>
+                <ChildContent>
+                    @if (!droitsLus)
+                    {
+                        @* Droits PRT000P1 pas encore lus : rien n'est affiché (l'écran ne charge rien) *@
+                    }
+                    else if (moduleCourant is not null && !modulesVisibles.Contains(moduleCourant))
+                    {
+                        @* Règle 7 (27/11) : programme PRT000P1 du module interdit au profil (option Total à « ** ») *@
+                        <div class="message-erreur">
+                            <p><b>⚠ Votre profil n'a pas accès au module « @moduleCourant.Nom » (@moduleCourant.Programme, PRT000P1).</b></p>
+                            <p><a href="">Retour à l'accueil</a></p>
+                        </div>
+                    }
+                    else
+                    {
+                        @Body
+                    }
+                </ChildContent>
                 <ErrorContent>
                     <div class="erreur-ecran" role="alert">
                         <h1>Cet écran a rencontré une erreur</h1>
@@ -184,6 +201,7 @@
     private DescriptionModule? moduleCourant;
     private IReadOnlyList<GroupeModules> groupesMenu = [];
     private IReadOnlyList<DescriptionModule> modulesVisibles = [];
+    private bool droitsLus;
     private bool menuOuvert;
     private string saisieRecherche = "";
     private bool suggestionsVisibles;
@@ -195,6 +213,7 @@
         utilisateur = await UtilisateurCourant.LireAsync();
 		var modulesFiltres = Modules.Where(m => m.Domaine != "Logistique" && m.Code != "CODE_MODULE_A_EXCLURE");
         modulesVisibles = await ModulesAutorises.LireAsync();   // droits PRT000P1 (27/11)
+        droitsLus = true;
         groupesMenu = DomainesModule.Regrouper(modulesVisibles);
         Navigation.LocationChanged += Changement;
         Fil.Noter("ouvre /" + Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)));
@@ -242,11 +261,7 @@
     // plusieurs, ex. « /ventes/devis » et « /ventes/commandes »), sinon la première du même premier segment (« /ventes »)
     private void TrouverModule()
     {
-        var chemin = "/" + Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)).Split('?', '#')[0];
-        static bool Prefixe(string chemin, string url) =>
-            chemin.Equals(url, StringComparison.OrdinalIgnoreCase) || chemin.StartsWith(url + "/", StringComparison.OrdinalIgnoreCase);
-        moduleCourant = Modules.Where(m => Prefixe(chemin, "/" + m.Url.Trim('/'))).MaxBy(m => m.Url.Length)
-            ?? Modules.FirstOrDefault(m => Prefixe(chemin, "/" + m.Url.Trim('/').Split('/')[0]));
+        moduleCourant = DescriptionModule.DeLAdresse(Modules, Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)));
         if (moduleCourant is not null) ModulesOuverts.Ouvrir(moduleCourant, Navigation.ToBaseRelativePath(Navigation.Uri));
         Fil.Ecran = moduleCourant?.Nom ?? "";
     }

@@ -93,7 +93,7 @@ public sealed class TableRoutes
         {
             case "int":
                 if (!int.TryParse(brut, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) return (false, null);
-                return (true, type == typeof(long) ? (long)n : n);
+                return (true, type == typeof(long) ? (object)(long)n : n);   // (object) : sinon les deux branches deviennent long
             case "long":
                 return long.TryParse(brut, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? (true, l) : (false, null);
         }

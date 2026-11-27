@@ -4,9 +4,10 @@ using NetPrint.Socle.Session;
 
 namespace NetPrint.Web.Composants;
 
-// Modules visibles par l'utilisateur connecté (menu, accueil, recherche) : un module dont le programme PRT000P1
-// (DescriptionModule.Programme, ex. DEV100) a l'option Total à « ** » pour le profil est masqué (recette du 27/11).
-// Les services du module refusent aussi l'accès : masquer n'est pas protéger. Lu une fois par circuit.
+// Modules autorisés à l'utilisateur connecté (règle 7, 27/11) : un module dont un programme PRT000P1
+// (DescriptionModule.Programmes, ex. DEV100, PCCONSDEVI) a l'option Total à « ** » pour le profil est masqué du menu,
+// de l'accueil et de la recherche, et refusé : écrans (MainLayout) et API (AdressesProtegeesWeb). Lu une fois par circuit
+// (une fois par requête pour l'API).
 public sealed class ModulesAutorises(IEnumerable<DescriptionModule> modules, IDroitsProgrammes droits, IUtilisateurCourant utilisateur)
 {
     private IReadOnlyList<DescriptionModule>? autorises;
@@ -18,12 +19,15 @@ public sealed class ModulesAutorises(IEnumerable<DescriptionModule> modules, IDr
         var liste = new List<DescriptionModule>();
         foreach (var m in modules)
         {
-            if (m.Programme == "" || !u.EstConnecte) { liste.Add(m); continue; }
+            if (m.Programmes.Count == 0 || !u.EstConnecte) { liste.Add(m); continue; }
             try
             {
-                if (!(await droits.LireAsync(m.Programme, u.Profil)).Total) liste.Add(m);
+                var interdit = false;
+                foreach (var programme in m.Programmes)   // l'un d'eux à « ** » en Total suffit (5250 ou WinDev)
+                    interdit = interdit || (await droits.LireAsync(programme, u.Profil)).Total;
+                if (!interdit) liste.Add(m);
             }
-            catch (Exception) when (m.Programme != "")
+            catch (Exception) when (m.Programmes.Count > 0)
             {
                 liste.Add(m);   // droits illisibles (IBM i absent) : le service du module contrôle encore
             }
