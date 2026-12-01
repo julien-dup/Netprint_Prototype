@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Odbc;
@@ -202,23 +203,29 @@ internal sealed class CreationDevisDb2(IConfiguration config, EnregistrementDevi
             cleReservee = true;
             await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.D50002 (RSOC, RCOUT, RDEV, RVERS, RHYPO) VALUES (?, ?, ?, ?, ?)", ct,
                 societe, typeCout, cible.Numero, 0, 1);
-            var coefficients = 0;
+            // Recette du 01/12 (devis 35539, société 8, SQL0803) : le nombre de lignes rendu par l'INSERT … SELECT n'est pas
+            // fiable (0 alors que la ligne était écrite) : la catégorie « ** » puis la ligne à zéro étaient insérées en double.
+            // On regarde donc si D50009 existe avant chaque essai, et on ne prend qu'une ligne de DEV042.
+            async Task<bool> CoefficientsEcrits() => Convert.ToInt32(await ScalaireAsync(cnx, tx,
+                $"SELECT COUNT(*) FROM {b}.D50009 WHERE RSOC = ? AND RCOUT = ? AND RDEV = ? AND RVERS = 0",
+                societe, typeCout, cible.Numero), CultureInfo.InvariantCulture) > 0;
             foreach (var cat in new[] { categorie, "**" })
             {
-                if (coefficients > 0) break;
+                if (await CoefficientsEcrits()) break;
                 try
                 {
-                    coefficients = await ExecuterAsync(cnx, tx, $"""
+                    await ExecuterAsync(cnx, tx, $"""
                         INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS, DPBASE, DPCOE1, DPCOE2, DPCOE3, DPCOE4, DPCOE5, DPCOE6,
                                                 DPCOE7, DPCOE8, DPCOE9, DPCO10)
                         SELECT RSOC, {Marqueur("D50009", "RCOUT")}, {Marqueur("D50009", "RDEV")}, {Marqueur("D50009", "RVERS")}, CMBASE,
                                CMCOE1, CMCOE2, CMCOE3, CMCOE4, CMCOE5, CMCOE6, CMCOE7, CMCOE8, CMCOE9, CMCO10
                         FROM {b}.DEV042 WHERE RSOC = ? AND RCAT = ?
+                        FETCH FIRST 1 ROW ONLY
                         """, ct, typeCout, cible.Numero, 0, societe, cat);
                 }
                 catch (OdbcException) { /* DEV042 absente : coefficients à zéro, comme une catégorie sans ligne */ }
             }
-            if (coefficients == 0)
+            if (!await CoefficientsEcrits())
                 await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.D50009 (RSOC, RCOUT, RDEV, RVERS) VALUES (?, ?, ?, ?)", ct,
                     societe, typeCout, cible.Numero, 0);
             // Valeurs saisies et résultats du calcul, éléments vierges créés (D60001), lignes, livraisons, textes
