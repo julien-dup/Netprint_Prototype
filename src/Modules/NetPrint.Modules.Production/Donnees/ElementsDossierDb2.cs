@@ -42,7 +42,7 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
         object?[] acces = representant is null ? [societe, numero, cle] : [societe, numero, cle, representant];
         ElementsDossierLus? lus = null;
         await using (var rd = await Db2Production.Lire(cnx, null, $"""
-            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS, a.CCAT, a.CCODHT, a.CCLRFF, a.CCHAFF, a.CC3CFF,
+            SELECT a.CCTYPC, a.CCDES1, a.CCQTEC, a.CCMACP, a.CCTAGS, a.CCAT, a.CCODHT, a.CCLRFF, a.CCHAFF, a.CC3CFF, a.CCNORM, a.RGEN, a.RCLI,
                    COALESCE((SELECT MAX(SUBSTR(t.TPOPT1, 10, 1)) FROM {b}.AA0009 c JOIN {b}.AA0002 t ON t.RSOC = c.RSOC AND t.RTYPD = c.TTYPDT
                              WHERE c.RSOC = a.RSOC AND c.RCAT = a.CCAT AND t.RCAT = a.CCAT),
                             (SELECT MAX(SUBSTR(t.TPOPT1, 10, 1)) FROM {b}.AA0009 c JOIN {b}.AA0002 t ON t.RSOC = c.RSOC AND t.RTYPD = c.TTYPDT
@@ -53,7 +53,8 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
             if (!await rd.ReadAsync(ct)) return null;
             lus = new ElementsDossierLus(numero, cle, rd.Texte(0) == "2" ? TypeDossier.Of : TypeDossier.CommandeSimple, rd.Texte(1),
                 (long)rd.Nombre(2), rd.Texte(3), rd.Texte(4) != "", false, [], "",
-                new ProduitImpose(rd.Texte(5), rd.Texte(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9)), rd.Texte(10));
+                new ProduitImpose(rd.Texte(5), rd.Texte(6), rd.Nombre(7), rd.Nombre(8), rd.Nombre(9)), rd.Texte(13), Norme: rd.Texte(10),
+                Client: rd.Entier(11) > 0 ? $"{rd.Entier(11)} {rd.Entier(12)}" : "");
         }
         var elements = await ElementsAsync(cnx, null, b, societe, numero, cle, ct);
         if (await RecalculElementsDb2.DossierAsync(cnx, null, b, societe, numero, cle, ct) is { } dossier)
@@ -133,16 +134,46 @@ internal sealed class ElementsDossierDb2(IConfiguration config)
                 await Existe("F" + outil, $"SELECT 1 FROM {b}.FDD010 WHERE RSOC = ? AND FDFORME = ?", societe, outil) ? 0 : 9059,
             _ => 0,
         };
+        // Fiche du papier codé (B7000F) : zones reprises ou comparées (1663, 1740 de SPCTR4)
+        var fiches = new Dictionary<int, FichePapier?>();
+        async Task<FichePapier?> Fiche(int? papier)
+        {
+            if (papier is not > 0 or ElementsDossierService.PapierNonCode) return null;
+            if (fiches.TryGetValue(papier.Value, out var connue)) return connue;
+            await using var rd = await Db2Production.Lire(cnx, null,
+                $"SELECT FSORTE, FSSORT, FGRAMM, FCOLOR, FLAIZE, FHAUT FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ?", ct, societe, papier);
+            return fiches[papier.Value] = await rd.ReadAsync(ct)
+                ? new FichePapier(rd.Texte(0), rd.Texte(1), rd.Entier(2), rd.Texte(3), rd.Entier(4), rd.Entier(5)) : null;
+        }
+        // Norme de la sous-sorte (AE0004.TNORM) et « ignorer la norme » (TIGNOR = O), pour l'avertissement 2406
+        var normes = new Dictionary<string, (string Norme, bool Ignorer)>();
+        async Task<(string Norme, bool Ignorer)> Norme(string sorte, string sousSorte)
+        {
+            if (sorte is "" or "*" || sousSorte == "") return ("", true);
+            if (normes.TryGetValue($"{sorte}/{sousSorte}", out var connue)) return connue;
+            await using var rd = await Db2Production.Lire(cnx, null,
+                $"SELECT TNORM, TIGNOR FROM {b}.AE0004 WHERE RSOC = ? AND RSORTE = ? AND RSSORT = ? AND TTAG <> '*'", ct, societe, sorte, sousSorte);
+            return normes[$"{sorte}/{sousSorte}"] = await rd.ReadAsync(ct) ? (rd.Texte(0), rd.Texte(1) == "O") : ("", true);
+        }
         var refs = new List<ReferencesElement>();
         foreach (var e in elements)
+        {
+            var fiche = await Fiche(e.Papier);
+            // Sorte et sous-sorte effectives : celles de la fiche du papier quand l'élément ne les donne pas (comme SPCTR4)
+            var (sorte, sousSorte) = (e.Sorte == "" ? fiche?.Sorte ?? "" : e.Sorte, e.SousSorte == "" ? fiche?.SousSorte ?? "" : e.SousSorte);
+            var (norme, ignorer) = await Norme(sorte, sousSorte);
             refs.Add(new ReferencesElement(
-                e.Sorte == "" || await Existe("S" + e.Sorte, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'SP' AND RARG = ? AND TTAG <> '*'", societe, e.Sorte),
-                e.SousSorte == "" || await Existe($"T{e.Sorte}/{e.SousSorte}",
+                e.Sorte is "" or "*" || await Existe("S" + e.Sorte, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'SP' AND RARG = ? AND TTAG <> '*'", societe, e.Sorte),
+                e.SousSorte == "" || e.Sorte == "*" || await Existe($"T{e.Sorte}/{e.SousSorte}",
                     $"SELECT 1 FROM {b}.AE0004 WHERE RSOC = ? AND RSORTE = ? AND RSSORT = ? AND TTAG <> '*'", societe, e.Sorte, e.SousSorte),
                 e.Papier is not > 0 or ElementsDossierService.PapierNonCode || await Existe("P" + e.Papier, $"SELECT 1 FROM {b}.B7000F WHERE RSOC = ? AND RPAPIE = ?", societe, e.Papier),
                 e.Coloris == "" || await Existe("K" + e.Coloris, $"SELECT 1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'KL' AND RARG = ? AND TTAG <> '*'", societe, e.Coloris),
                 e.Machine is "" or "***" || await Existe("M" + e.Machine, $"SELECT 1 FROM {b}.C800F WHERE RSOC = ? AND RSECT = ? AND RSTAG <> '*'", societe, e.Machine),
-                await Outil(e.Outil, e.Machine), await OutilFou(e.OutilSupplementaire1, e.Machine), await OutilFou(e.OutilSupplementaire2, e.Machine)));
+                await Outil(e.Outil, e.Machine), await OutilFou(e.OutilSupplementaire1, e.Machine), await OutilFou(e.OutilSupplementaire2, e.Machine))
+            {
+                Fiche = fiche, NormeSousSorte = norme, IgnorerNorme = ignorer,
+            });
+        }
         return refs;
     }
 

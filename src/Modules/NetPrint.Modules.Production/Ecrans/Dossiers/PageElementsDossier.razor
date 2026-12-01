@@ -1,10 +1,14 @@
 @page "/production/dossiers/{Numero:int}/{Cle}/elements"
 @* =====================================================================
    Éléments d'un dossier de fabrication — reprise de DOS520 (écran DOS52001), lot P3a : liste des éléments, saisie de l'élément
-   choisi (papier, sorte, grammage, coloris, formats, machine, poses, couleurs, gâches), ajout et suppression ; tout est
+   choisi (papier, sorte, grammage, coloris, formats, machine, poses, couleurs, gâches), ajout, copie et suppression ; tout est
    enregistré ensemble (F9 de DOS520), puis les tours, mètres et quantités de papier sont recalculés. Dossier soldé : lecture.
-   Revue d'ergonomie du 16/11 (David) : présenté comme la saisie des éléments du devis (choix de l'élément, zones en cadres),
-   formats sur une ligne (largeur × hauteur × 3e côté).
+   Alignement du 01/12 (David) : même présentation que l'onglet Éléments de la saisie du devis (PageSaisieDevis) : barre de
+   l'élément (désignation, ajouter, copier, supprimer), cadres dans le même ordre (Quantités, Impression, Formats, Pli et fonds
+   perdus, Imposition, Gâche, Outils, Papier, Analyse du papier, Calcul), mêmes listes de choix (machine, pli, fond perdu,
+   dépassant, provenance), zones masquées par le type de produit (gardées si elles ont une valeur), valeurs changées depuis
+   l'ouverture signalées (●, valeur d'origine en bulle). Propre au dossier : plaques, libellés des couleurs, poses L × H, sens
+   et bascule, imposition calculée à la demande (📐) et à l'enregistrement, zones du papier saisissables (« Saisie libre »).
    ===================================================================== *@
 @inject IElementsDossier Elements
 @inject NavigationManager Navigation
@@ -43,108 +47,180 @@
                 @if (erreurs.Count > 0) { <span class="message-erreur"> @erreurs.Count zone@(erreurs.Count > 1 ? "s" : "") à corriger.</span> }
             </p>
         }
-        @* Comme la saisie des éléments du devis : choix de l'élément, puis ses zones regroupées en cadres *@
+        @* Comme la saisie des éléments du devis : choix de l'élément, barre de l'élément, puis ses zones regroupées en cadres *@
         <div class="selecteur-elements" role="tablist" aria-label="Éléments du dossier">
             @for (var i = 0; i < elements.Count; i++)
             {
                 var index = i;
-                <button type="button" role="tab" class="@(index == choisi ? "actif" : "") @(erreurs.Any(x => x.Index == index) ? "en-erreur" : "")"
+                <button type="button" role="tab" class="@(index == choisi ? "actif" : "") @(ElementModifie(elements[index]) ? "avec-modification" : "") @(erreurs.Any(x => x.Index == index) ? "en-erreur" : "")"
                         @onclick="() => choisi = index">@NomElement(elements[index])</button>
-            }
-            @if (lus.Modifiable)
-            {
-                <button type="button" disabled="@(elements.Count >= ElementsMaximum || imposition || enregistrement)" title="Ajouter un élément (au plus @ElementsMaximum)"
-                        @onclick="Ajouter">＋ Ajouter un élément</button>
             }
             @if (elements.Count == 0) { <span class="secondaire">Aucun élément.</span> }
         </div>
+        @if (lus.Modifiable || choisi is not null)
+        {
+            <div class="barre-fabrication barre-element">
+                @if (choisi is { } cb && cb < elements.Count)
+                {
+                    var eb = elements[cb];
+                    <label class="@Classe(cb, nameof(eb.Designation)) @M(eb, x => x.Designation)" title="@Origine(eb, x => x.Designation)">
+                        Désignation <input maxlength="25" disabled="@(!lus.Modifiable)" @bind="eb.Designation" /></label>
+                }
+                @if (lus.Modifiable)
+                {
+                    <button type="button" disabled="@(elements.Count >= ElementsMaximum || imposition || enregistrement)"
+                            title="Élément vierge (valeurs par défaut du type de produit), ajouté en fin de liste (au plus @ElementsMaximum)" @onclick="Ajouter">＋ Ajouter un élément</button>
+                    @if (choisi is { } cc && cc < elements.Count)
+                    {
+                        <button type="button" disabled="@(elements.Count >= ElementsMaximum || imposition || enregistrement)"
+                                title="Copie de l'élément, modifications comprises, ajoutée en fin de liste (zones calculées à l'enregistrement)" @onclick="() => Copier(cc)">⧉ Copier l'élément</button>
+                        <button type="button" disabled="@(DernierElement || imposition || enregistrement)"
+                                title="@(DernierElement ? "Un dossier garde au moins un élément" : "Supprime l'élément (à l'enregistrement)")" @onclick="() => SupprimerAsync(cc)">✕ Supprimer l'élément</button>
+                    }
+                }
+            </div>
+        }
 
         @if (choisi is { } c && c < elements.Count)
         {
             var e = elements[c];
             var forme = lus.ControleOutil == "2";
+            var p = Presentation;
             <fieldset class="saisie-element" disabled="@(!lus.Modifiable || enregistrement || imposition)">
-                <div class="barre-element">
-                    <label class="@Classe(c, nameof(e.Designation))">Désignation <input maxlength="25" @bind="e.Designation" /></label>
-                    @if (lus.Modifiable)
-                    {
-                        <button type="button" title="Supprime l'élément (à l'enregistrement)" @onclick="() => SupprimerAsync(c)">✕ Supprimer l'élément</button>
-                    }
-                </div>
                 <div class="grille-saisie">
                     <fieldset>
-                        <legend>Papier</legend>
-                        <div class="champ-saisie @Classe(c, nameof(e.Papier))" title="Papier (999999 : non codé)"><span>Papier</span>
-                            <span class="ligne-champs"><input type="number" title="Papier (999999 : non codé)" @bind="e.Papier" />
-                                <BoutonRecherche Liste="ListeChoix.Papier" OnChoix="l => ChoisirPapier(e, l)" /></span>@Message(c, nameof(e.Papier))</div>
-                        <div class="champ-saisie @Classe(c, nameof(e.Sorte))"><span>Sorte</span>
-                            <span class="ligne-champs"><input class="code" maxlength="6" title="Sorte" @bind="e.Sorte" />
-                                <BoutonRecherche Liste="ListeChoix.Sorte" OnChoix="l => e.Sorte = l.Code" /></span>@Message(c, nameof(e.Sorte))</div>
-                        <div class="champ-saisie @Classe(c, nameof(e.SousSorte))"><span>Sous-sorte</span>
-                            <span class="ligne-champs"><input class="code" maxlength="3" title="Sous-sorte" @bind="e.SousSorte" />
-                                <BoutonRecherche Liste="ListeChoix.SousSorte" Parent="@e.Sorte" OnChoix="l => e.SousSorte = l.Code" /></span>@Message(c, nameof(e.SousSorte))</div>
-                        <label class="champ-saisie @Classe(c, nameof(e.Grammage))"><span>Grammage</span><input type="number" title="Grammage" @bind="e.Grammage" />@Message(c, nameof(e.Grammage))</label>
-                        <div class="champ-saisie @Classe(c, nameof(e.Coloris))"><span>Coloris</span>
-                            <span class="ligne-champs"><input class="code" maxlength="3" title="Coloris" @bind="e.Coloris" />
-                                <BoutonRecherche Liste="ListeChoix.Coloris" OnChoix="l => e.Coloris = l.Code" /></span>@Message(c, nameof(e.Coloris))</div>
-                        <label class="champ-saisie"><span>Provenance</span><input class="code court" maxlength="1" title="Provenance" @bind="e.Provenance" /></label>
-                        <label class="champ-saisie"><span>Fournisseur</span><input type="number" title="Fournisseur" @bind="e.Fournisseur" /></label>
-                    </fieldset>
-
-                    <fieldset>
-                        <legend>Formats (mm)</legend>
-                        <div class="champ-saisie"><span>Fini</span>
-                            <SaisieFormat T="decimal?" Libelle="Format fini" @bind-Largeur="e.LargeurFini" @bind-Hauteur="e.HauteurFini" AvecCote3="true" @bind-Cote3="e.Cote3Fini"
-                                          Titre="Largeur × hauteur × 3e côté (étuis)" /></div>
-                        <div class="champ-saisie"><span>Ouvert</span>
-                            <SaisieFormat T="decimal?" Libelle="Format ouvert" @bind-Largeur="e.LargeurOuvert" @bind-Hauteur="e.HauteurOuvert" /></div>
-                        <div class="champ-saisie"><span>Tirage</span>
-                            <SaisieFormat T="int?" Libelle="Format de tirage" @bind-Largeur="e.LargeurTirage" @bind-Hauteur="e.HauteurTirage" /></div>
-                        <div class="champ-saisie @Classe(c, nameof(e.LargeurPapier))"><span>Papier</span>
-                            <SaisieFormat T="int?" Libelle="Format du papier" @bind-Largeur="e.LargeurPapier" @bind-Hauteur="e.HauteurPapier" PlaceholderHauteur="bobine"
-                                          Titre="Laize × hauteur (hauteur vide : bobine)" />@Message(c, nameof(e.LargeurPapier))</div>
-                        <div class="champ-saisie @Classe(c, nameof(e.FondPerdu))" title="Fond perdu (O / N) et sa taille (vide : celle du type de produit)"><span>Fond perdu</span>
-                            <span class="ligne-champs"><input class="code court" maxlength="1" aria-label="Fond perdu (O / N)" @bind="e.FondPerdu" />
-                                <input type="number" step="0.1" aria-label="Taille du fond perdu" @bind="e.TailleFondPerdu" /></span>@Message(c, nameof(e.FondPerdu))</div>
-                        <div class="champ-saisie @Classe(c, nameof(e.Depassant))" title="Dépassant / grecquage (D / G) et sa taille"><span>Dépassant / grecquage</span>
-                            <span class="ligne-champs"><input class="code court" maxlength="1" aria-label="Dépassant / grecquage (D / G)" @bind="e.Depassant" />
-                                <input type="number" step="0.1" aria-label="Taille du dépassant" @bind="e.TailleDepassant" /></span>@Message(c, nameof(e.Depassant))</div>
-                    </fieldset>
-
-                    <fieldset>
                         <legend>Quantités</legend>
-                        <label class="champ-saisie @Classe(c, nameof(e.QuantiteElement))" title="Vide : quantité du dossier"><span>Quantité de l'élément</span>
-                            <input type="number" placeholder="du dossier" title="Quantité de l'élément" @bind="e.QuantiteElement" />@Message(c, nameof(e.QuantiteElement))</label>
-                        <label class="champ-saisie"><span>Éléments identiques</span><input type="number" title="Éléments identiques" @bind="e.Idem" /></label>
-                        <label class="champ-saisie"><span>Pages</span><input type="number" title="Pages" @bind="e.Pages" /></label>
-                        <label class="champ-saisie"><span>Type de pli</span><input class="code" maxlength="6" @bind="e.Pli" /></label>
-                        <label class="champ-saisie @Classe(c, nameof(e.Poses))"><span>Poses</span><input type="number" title="Poses" @bind="e.Poses" />@Message(c, nameof(e.Poses))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.QuantiteElement)) @M(e, x => x.QuantiteElement)" title="@Origine(e, x => x.QuantiteElement, "Vide : quantité du dossier")"><span>Quantité de l'élément</span>
+                            <input type="number" placeholder="du dossier" aria-label="Quantité de l'élément" @bind="e.QuantiteElement" />@Message(c, nameof(e.QuantiteElement))</label>
+                        @if (p.AfficheElementsIdentiques || e.Idem is not (null or 1) || AErreur(c, nameof(e.Idem)))
+                        {
+                            <label class="champ-saisie @Classe(c, nameof(e.Idem)) @M(e, x => x.Idem)" title="@Origine(e, x => x.Idem)"><span>Éléments identiques</span>
+                                <input type="number" aria-label="Éléments identiques" @bind="e.Idem" />@Message(c, nameof(e.Idem))</label>
+                        }
+                        <label class="champ-saisie @Classe(c, nameof(e.Poses)) @M(e, x => x.Poses)" title="@Origine(e, x => x.Poses, "Vide : poses calculées par l'imposition")"><span>Poses</span>
+                            <input type="number" aria-label="Poses" @bind="e.Poses" />@Message(c, nameof(e.Poses))</label>
+                        @if (p.AfficheNombrePages || e.Pages is not (null or 1) || AErreur(c, nameof(e.Pages)))
+                        {
+                            <label class="champ-saisie @Classe(c, nameof(e.Pages)) @M(e, x => x.Pages)" title="@Origine(e, x => x.Pages)"><span>Pages</span>
+                                <input type="number" aria-label="Pages" @bind="e.Pages" />@Message(c, nameof(e.Pages))</label>
+                        }
                     </fieldset>
 
                     <fieldset>
                         <legend>Impression</legend>
-                        <div class="champ-saisie @Classe(c, nameof(e.Machine))" title="Machine (*** : sans impression)"><span>Machine</span>
-                            <span class="ligne-champs"><input class="code" maxlength="3" title="Machine (*** : sans impression)" @bind="e.Machine" />
-                                <BoutonRecherche Liste="ListeChoix.MachineTirage" OnChoix="l => e.Machine = l.Code" /></span>@Message(c, nameof(e.Machine))</div>
-                        <label class="champ-saisie @Classe(c, nameof(e.CouleursRecto))"><span>Couleurs recto</span><input type="number" title="Couleurs recto" @bind="e.CouleursRecto" />@Message(c, nameof(e.CouleursRecto))</label>
-                        <label class="champ-saisie @Classe(c, nameof(e.CouleursVerso))"><span>Couleurs verso</span><input type="number" title="Couleurs verso" @bind="e.CouleursVerso" />@Message(c, nameof(e.CouleursVerso))</label>
-                        <label class="champ-saisie"><span>Couleurs basculées</span><input type="number" @bind="e.CouleursBascule" /></label>
-                        <label class="champ-saisie"><span>Plaques</span><input type="number" title="Plaques" @bind="e.Plaques" /></label>
-                        <label class="champ-saisie"><span>Plaques différentes</span><input type="number" @bind="e.PlaquesDifferentes" /></label>
-                        <label class="champ-saisie"><span>Couleurs différentes</span><input type="number" @bind="e.CouleursDifferentes" /></label>
+                        <label class="champ-saisie @Classe(c, nameof(e.Machine)) @M(e, x => x.Machine)" title="@Origine(e, x => x.Machine, "Machine de tirage (*** : sans impression)")">
+                            <span>Machine</span>
+                            @if (p.Machines.Count > 0)
+                            {
+                                <select class="choix-large" aria-label="Machine" @bind="e.Machine">
+                                    @if (e.Machine == "") { <option value="">—</option> }
+                                    <option value="***">*** · sans impression</option>
+                                    @if (e.Machine is not ("" or "***") && p.Machines.All(m => m.Code != e.Machine))
+                                    {
+                                        <option value="@e.Machine">@e.Machine (inconnue)</option>
+                                    }
+                                    @foreach (var m in p.Machines)
+                                    {
+                                        <option value="@m.Code">@m.Code · @m.Libelle</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <span class="ligne-champs"><input class="code" maxlength="3" aria-label="Machine" @bind="e.Machine" />
+                                    <BoutonRecherche Liste="ListeChoix.MachineTirage" OnChoix="l => e.Machine = l.Code" /></span>
+                            }
+                            @Message(c, nameof(e.Machine))
+                        </label>
+                        <label class="champ-saisie @Classe(c, nameof(e.CouleursRecto)) @M(e, x => x.CouleursRecto)" title="@Origine(e, x => x.CouleursRecto)"><span>Couleurs recto</span>
+                            <input type="number" aria-label="Couleurs recto" @bind="e.CouleursRecto" />@Message(c, nameof(e.CouleursRecto))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.CouleursVerso)) @M(e, x => x.CouleursVerso)" title="@Origine(e, x => x.CouleursVerso)"><span>Couleurs verso</span>
+                            <input type="number" aria-label="Couleurs verso" @bind="e.CouleursVerso" />@Message(c, nameof(e.CouleursVerso))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.CouleursBascule)) @M(e, x => x.CouleursBascule)" title="@Origine(e, x => x.CouleursBascule)"><span>Couleurs basculées</span>
+                            <input type="number" aria-label="Couleurs basculées" @bind="e.CouleursBascule" />@Message(c, nameof(e.CouleursBascule))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.Plaques)) @M(e, x => x.Plaques)" title="@Origine(e, x => x.Plaques)"><span>Plaques</span>
+                            <input type="number" aria-label="Plaques" @bind="e.Plaques" />@Message(c, nameof(e.Plaques))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.PlaquesDifferentes)) @M(e, x => x.PlaquesDifferentes)" title="@Origine(e, x => x.PlaquesDifferentes)"><span>Plaques différentes</span>
+                            <input type="number" aria-label="Plaques différentes" @bind="e.PlaquesDifferentes" />@Message(c, nameof(e.PlaquesDifferentes))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.CouleursDifferentes)) @M(e, x => x.CouleursDifferentes)" title="@Origine(e, x => x.CouleursDifferentes)"><span>Couleurs différentes</span>
+                            <input type="number" aria-label="Couleurs différentes" @bind="e.CouleursDifferentes" />@Message(c, nameof(e.CouleursDifferentes))</label>
+                    </fieldset>
+
+                    <fieldset class="large">
+                        <legend>@(p.HauteursEnPouces ? "Formats (largeurs en mm, hauteurs en pouces et sixièmes : 114 = 11 pouces 4/6)" : "Formats (mm)")</legend>
+                        <div class="champ-saisie @Classe(c, nameof(e.LargeurFini)) @M(e, x => (x.LargeurFini, x.HauteurFini, x.Cote3Fini))" title="@Origine(e, x => Format(x.LargeurFini, x.HauteurFini, x.Cote3Fini))"><span>@p.LibelleFormatFini</span>
+                            <SaisieFormat T="decimal?" Libelle="Format fini" @bind-Largeur="e.LargeurFini" @bind-Hauteur="e.HauteurFini"
+                                          AvecCote3="@(p.Affiche3emeCote || e.Cote3Fini is > 0)" @bind-Cote3="e.Cote3Fini" Titre="Largeur × hauteur × 3e côté (étuis)" />@Message(c, nameof(e.LargeurFini))</div>
+                        <div class="champ-saisie @Classe(c, nameof(e.LargeurTirage)) @M(e, x => (x.LargeurTirage, x.HauteurTirage))" title="@Origine(e, x => Format(x.LargeurTirage, x.HauteurTirage), "Vide : format de tirage calculé par l'imposition")"><span>Tirage</span>
+                            <SaisieFormat T="int?" Libelle="Format de tirage" @bind-Largeur="e.LargeurTirage" @bind-Hauteur="e.HauteurTirage" />@Message(c, nameof(e.LargeurTirage))</div>
+                        <div class="champ-saisie @Classe(c, nameof(e.LargeurOuvert)) @M(e, x => (x.LargeurOuvert, x.HauteurOuvert))" title="@Origine(e, x => Format(x.LargeurOuvert, x.HauteurOuvert), "Format ouvert (produit plat) ; format fini sinon")"><span>Ouvert</span>
+                            <SaisieFormat T="decimal?" Libelle="Format ouvert" @bind-Largeur="e.LargeurOuvert" @bind-Hauteur="e.HauteurOuvert" />@Message(c, nameof(e.LargeurOuvert))</div>
+                        @* « Coupé en » à côté des formats, comme le devis (recettes de Dennis des 18 et 19/11) : calculé par l'imposition si le type
+                           de produit la calcule *@
+                        @if (p.CoupeEnCalcule && !AErreur(c, nameof(e.NbFeuilles)))
+                        {
+                            <label class="champ-saisie" title="Calculé par l'imposition (type de produit avec calcul de l'imposition)"><span>Coupé en</span>
+                                <span class="valeur-calculee">@e.NbFeuilles</span></label>
+                        }
+                        else
+                        {
+                            <label class="champ-saisie @Classe(c, nameof(e.NbFeuilles)) @M(e, x => x.NbFeuilles)" title="@Origine(e, x => x.NbFeuilles, "Feuilles au format de tirage dans une feuille de papier (refente) ; vide = calculé par l'imposition")"><span>Coupé en</span>
+                                <input type="number" aria-label="Coupé en" @bind="e.NbFeuilles" />@Message(c, nameof(e.NbFeuilles))</label>
+                        }
+                    </fieldset>
+
+                    <fieldset>
+                        <legend>Pli, fonds perdus</legend>
+                        @if (p.AfficheTypePli || e.Pli != "")
+                        {
+                            <label class="champ-saisie @M(e, x => x.Pli)" title="@Origine(e, x => x.Pli)"><span>Type de pli</span>
+                                @if (p.TypesPli.Count > 0)
+                                {
+                                    <select aria-label="Type de pli" @bind="e.Pli">
+                                        <option value="">—</option>
+                                        @if (e.Pli != "" && p.TypesPli.All(x => x.Code.Trim() != e.Pli)) { <option value="@e.Pli">@e.Pli (inconnu)</option> }
+                                        @foreach (var (codePli, libellePli) in p.TypesPli) { <option value="@codePli.Trim()">@codePli.Trim() · @libellePli</option> }
+                                    </select>
+                                }
+                                else { <input class="code" maxlength="6" aria-label="Type de pli" @bind="e.Pli" /> }
+                            </label>
+                        }
+                        <label class="champ-saisie @Classe(c, nameof(e.FondPerdu)) @M(e, x => x.FondPerdu)" title="@Origine(e, x => x.FondPerdu)"><span>Fond perdu</span>
+                            <select aria-label="Fond perdu" @bind="e.FondPerdu">
+                                @if (e.FondPerdu is not ("O" or "N")) { <option value="@e.FondPerdu">@(e.FondPerdu == "" ? "—" : $"{e.FondPerdu} (inconnu)")</option> }
+                                <option value="O">Oui</option><option value="N">Non</option>
+                            </select>@Message(c, nameof(e.FondPerdu))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.TailleFondPerdu)) @M(e, x => x.TailleFondPerdu)" title="@Origine(e, x => x.TailleFondPerdu, "Vide : taille du type de produit")"><span>Taille du fond perdu</span>
+                            <input type="number" step="0.1" aria-label="Taille du fond perdu" @bind="e.TailleFondPerdu" />@Message(c, nameof(e.TailleFondPerdu))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.Depassant)) @M(e, x => x.Depassant)" title="@Origine(e, x => x.Depassant)"><span>Dépassant / grecquage</span>
+                            <select aria-label="Dépassant / grecquage" @bind="e.Depassant">
+                                @if (e.Depassant is not ("" or "D" or "G")) { <option value="@e.Depassant">@e.Depassant (inconnu)</option> }
+                                <option value="">Aucun</option><option value="D">Dépassant</option><option value="G">Grecquage</option>
+                            </select>@Message(c, nameof(e.Depassant))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.TailleDepassant)) @M(e, x => x.TailleDepassant)" title="@Origine(e, x => x.TailleDepassant)"><span>Taille dépassant / grecquage</span>
+                            <input type="number" step="0.1" aria-label="Taille du dépassant" @bind="e.TailleDepassant" />@Message(c, nameof(e.TailleDepassant))</label>
                     </fieldset>
 
                     <fieldset>
                         <legend>Imposition</legend>
-                        <div class="champ-saisie"><span title="Poses en largeur × poses en hauteur">Poses (L × H)</span>
-                            <SaisieFormat T="int?" Libelle="Poses" @bind-Largeur="e.PosesLargeur" @bind-Hauteur="e.PosesHauteur" /></div>
-                        <label class="champ-saisie" title="Sens des poses (L / H)"><span>Sens</span><input class="code court" maxlength="1" @bind="e.SensPoses" /></label>
-                        <label class="champ-saisie @Classe(c, nameof(e.TypeBascule))" title="Type de bascule (1 / 2)"><span>Bascule</span><input class="code court" maxlength="1" @bind="e.TypeBascule" />@Message(c, nameof(e.TypeBascule))</label>
-                        <label class="champ-saisie @Classe(c, nameof(e.NbFeuilles))" title="Refente : feuilles au format de tirage dans une feuille de papier"><span>Feuilles au format de tirage</span>
-                            <input type="number" title="Feuilles au format de tirage" @bind="e.NbFeuilles" />@Message(c, nameof(e.NbFeuilles))</label>
-                        <label class="champ-saisie"><span>Bord de feuille</span><input type="number" @bind="e.BordFeuille" /></label>
-                        <label class="champ-saisie"><span>Prise de pince</span><input type="number" @bind="e.PrisePince" /></label>
-                        <label class="champ-saisie"><span>Fin de pression</span><input type="number" @bind="e.FinPression" /></label>
+                        <div class="champ-saisie @Classe(c, nameof(e.PosesLargeur)) @M(e, x => (x.PosesLargeur, x.PosesHauteur))"><span title="Poses en largeur × poses en hauteur">Poses (L × H)</span>
+                            <SaisieFormat T="int?" Libelle="Poses" @bind-Largeur="e.PosesLargeur" @bind-Hauteur="e.PosesHauteur" />@Message(c, nameof(e.PosesLargeur))</div>
+                        <label class="champ-saisie @M(e, x => x.SensPoses)" title="@Origine(e, x => x.SensPoses, "Sens des poses (L / H)")"><span>Sens</span>
+                            <select aria-label="Sens des poses" @bind="e.SensPoses">
+                                @if (e.SensPoses is not ("" or "L" or "H")) { <option value="@e.SensPoses">@e.SensPoses (inconnu)</option> }
+                                <option value="">—</option><option value="L">L · largeur</option><option value="H">H · hauteur</option>
+                            </select></label>
+                        <label class="champ-saisie @Classe(c, nameof(e.TypeBascule)) @M(e, x => x.TypeBascule)" title="@Origine(e, x => x.TypeBascule, "Type de bascule (1 / 2)")"><span>Bascule</span>
+                            <select aria-label="Type de bascule" @bind="e.TypeBascule">
+                                @if (e.TypeBascule is not ("" or "1" or "2")) { <option value="@e.TypeBascule">@e.TypeBascule (inconnu)</option> }
+                                <option value="">—</option><option value="1">1</option><option value="2">2</option>
+                            </select>@Message(c, nameof(e.TypeBascule))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.BordFeuille)) @M(e, x => x.BordFeuille)" title="@Origine(e, x => x.BordFeuille, "Les trois contraintes vides = celles de la machine")"><span>Bord de feuille</span>
+                            <input type="number" aria-label="Bord de feuille" @bind="e.BordFeuille" />@Message(c, nameof(e.BordFeuille))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.PrisePince)) @M(e, x => x.PrisePince)" title="@Origine(e, x => x.PrisePince)"><span>Prise de pince</span>
+                            <input type="number" aria-label="Prise de pince" @bind="e.PrisePince" />@Message(c, nameof(e.PrisePince))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.FinPression)) @M(e, x => x.FinPression)" title="@Origine(e, x => x.FinPression)"><span>Fin de pression</span>
+                            <input type="number" aria-label="Fin de pression" @bind="e.FinPression" />@Message(c, nameof(e.FinPression))</label>
                         @if (lus.Modifiable)
                         {
                             <button type="button" disabled="@imposition" title="Format de tirage, format ouvert, poses et papier le plus adéquat calculés par le moteur du devis (SPIMPF)"
@@ -155,15 +231,19 @@
 
                     <fieldset>
                         <legend>Gâche</legend>
-                        <label class="champ-saisie @Classe(c, nameof(e.GacheVariable))" title="Vide : gâche du dossier"><span>Gâche variable (%)</span><input type="number" title="Gâche variable" @bind="e.GacheVariable" />@Message(c, nameof(e.GacheVariable))</label>
-                        <label class="champ-saisie @Classe(c, nameof(e.GacheFixe))"><span>Gâche fixe (tours)</span><input type="number" title="Gâche fixe" @bind="e.GacheFixe" />@Message(c, nameof(e.GacheFixe))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.GacheVariable)) @M(e, x => x.GacheVariable)" title="@Origine(e, x => x.GacheVariable, "Vide : gâche du dossier")"><span>Gâche variable (%)</span>
+                            <input type="number" aria-label="Gâche variable" @bind="e.GacheVariable" />@Message(c, nameof(e.GacheVariable))</label>
+                        <label class="champ-saisie @Classe(c, nameof(e.GacheFixe)) @M(e, x => x.GacheFixe)" title="@Origine(e, x => x.GacheFixe)"><span>Gâche fixe (tours)</span>
+                            <input type="number" aria-label="Gâche fixe" @bind="e.GacheFixe" />@Message(c, nameof(e.GacheFixe))</label>
                     </fieldset>
 
-                    <fieldset>
-                        <legend>@(forme ? "Forme de découpe" : "Outils")</legend>
-                        <div class="champ-saisie @Classe(c, nameof(e.Outil))" title="@(forme ? "Forme de découpe (FDD010 ; 999999 : sans forme)" : "Outil (FOU001P)")">
-                            <span>@(forme ? "Forme de découpe" : "Outil")</span>
-                            <span class="ligne-champs"><input type="number" title="@(forme ? "Forme de découpe" : "Outil")" @bind="e.Outil" />
+                    <fieldset class="outils-element">
+                        <legend>Outils</legend>
+                        <div class="champ-saisie avec-recherche @Classe(c, nameof(e.Outil)) @M(e, x => x.Outil)" title="@Origine(e, x => x.Outil, forme ? "Forme de découpe (999999 : sans forme)" : "Outil du fichier des outils, utilisable sur la machine de l'élément")">
+                            <span>@(forme ? "Forme n°" : "Outil n°")</span>
+                            <span class="ligne-champs"><input type="number" aria-label="@(forme ? "Forme de découpe" : "Outil")" @bind="e.Outil" />
+                                <BoutonRecherche Liste="@(forme ? ListeChoix.FormeDecoupe : ListeChoix.OutilForme)" Parent="@(forme || lus.Client == "" ? null : lus.Client)"
+                                                 Titre="@(forme ? "Formes de découpe" : "Outils (du client et sans client)")" OnChoix="l => e.Outil = int.TryParse(l.Code, out var o) ? o : null" />
                                 @if (e.Outil is > 0 and < 999_999 && (forme || e.Outil <= 99_999))
                                 {
                                     <button type="button" class="bouton-liste" title="@(forme ? "Voir la forme de découpe et son PDF" : "Voir l'outil, son schéma et son PDF")"
@@ -173,9 +253,63 @@
                         @if (ElementsDossierService.OutilsSupplementairesPermis(lus.ControleOutil, e.Outil) || e.OutilSupplementaire1 is not (null or 0)
                              || e.OutilSupplementaire2 is not (null or 0))
                         {
-                            <label class="champ-saisie @Classe(c, nameof(e.OutilSupplementaire1))"><span>Outil supplémentaire 1</span><input type="number" title="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />@Message(c, nameof(e.OutilSupplementaire1))</label>
-                            <label class="champ-saisie @Classe(c, nameof(e.OutilSupplementaire2))"><span>Outil supplémentaire 2</span><input type="number" title="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />@Message(c, nameof(e.OutilSupplementaire2))</label>
+                            <div class="champ-saisie avec-recherche @Classe(c, nameof(e.OutilSupplementaire1)) @M(e, x => x.OutilSupplementaire1)" title="@Origine(e, x => x.OutilSupplementaire1, "Outil supplémentaire (fichier des outils)")"><span>Outil suppl. 1</span>
+                                <span class="ligne-champs"><input type="number" aria-label="Outil supplémentaire 1" @bind="e.OutilSupplementaire1" />
+                                    <BoutonRecherche Liste="ListeChoix.OutilForme" Parent="@(lus.Client == "" ? null : lus.Client)" Titre="Outils (du client et sans client)"
+                                                     OnChoix="l => e.OutilSupplementaire1 = int.TryParse(l.Code, out var o) ? o : null" /></span>@Message(c, nameof(e.OutilSupplementaire1))</div>
+                            <div class="champ-saisie avec-recherche @Classe(c, nameof(e.OutilSupplementaire2)) @M(e, x => x.OutilSupplementaire2)" title="@Origine(e, x => x.OutilSupplementaire2, "Outil supplémentaire (fichier des outils)")"><span>Outil suppl. 2</span>
+                                <span class="ligne-champs"><input type="number" aria-label="Outil supplémentaire 2" @bind="e.OutilSupplementaire2" />
+                                    <BoutonRecherche Liste="ListeChoix.OutilForme" Parent="@(lus.Client == "" ? null : lus.Client)" Titre="Outils (du client et sans client)"
+                                                     OnChoix="l => e.OutilSupplementaire2 = int.TryParse(l.Code, out var o) ? o : null" /></span>@Message(c, nameof(e.OutilSupplementaire2))</div>
                         }
+                    </fieldset>
+
+                    <fieldset class="large">
+                        <legend>Papier</legend>
+                        @{ var papierCode = e.Papier is > 0 and not ElementsDossierService.PapierNonCode; }
+                        <div class="champ-saisie papier-element @M(e, x => (x.Papier, x.Sorte, x.SousSorte, x.Grammage, x.Coloris, x.LargeurPapier, x.HauteurPapier))"
+                             title="@Origine(e, x => LibellePapier(x))"><span>@LibellePapier(e)</span></div>
+                        <div class="champ-saisie @Classe(c, nameof(e.Papier))" title="Code du papier (fichier papier) : sorte, grammage, coloris et format repris de la fiche ; 999999 : papier non codé">
+                            <span>Code papier</span>
+                            <span class="ligne-champs"><input type="number" aria-label="Code papier" @bind="e.Papier" />
+                                <BoutonRecherche Liste="ListeChoix.Papier" OnChoix="l => ChoisirPapier(e, l)" /></span>@Message(c, nameof(e.Papier))</div>
+                        @if (e.Sorte != "*")
+                        {
+                            <label class="champ-saisie @Classe(c, nameof(e.Provenance)) @M(e, x => x.Provenance)" title="@Origine(e, x => x.Provenance, "Provenance du papier : fournisseur, stock, fabrication spéciale ou fourni par le client (non valorisé)")">
+                                <span>Provenance</span>
+                                <select aria-label="Provenance" @bind="e.Provenance">
+                                    @if (Provenances.All(x => x.Code != e.Provenance)) { <option value="@e.Provenance">@(e.Provenance == "" ? "—" : $"{e.Provenance} (inconnue)")</option> }
+                                    @foreach (var (codeProvenance, libelleProvenance) in Provenances) { <option value="@codeProvenance">@codeProvenance · @libelleProvenance</option> }
+                                </select>@Message(c, nameof(e.Provenance))</label>
+                            <label class="champ-saisie @Classe(c, nameof(e.Fournisseur)) @M(e, x => x.Fournisseur)" title="@Origine(e, x => x.Fournisseur)"><span>Fournisseur</span>
+                                <input type="number" aria-label="Fournisseur" @bind="e.Fournisseur" />@Message(c, nameof(e.Fournisseur))</label>
+                        }
+                        @* Propre au dossier (DOS520) : sorte, grammage, coloris et format saisissables sans code papier (papier à commander) ; avec un
+                           papier codé, ils viennent de sa fiche (contrôles 1663 et 1740) *@
+                        <details class="saisie-libre" open="@(SaisieLibreOuverte(c, e))">
+                            <summary>Saisie libre@(papierCode ? " (zones de la fiche du papier)" : " : sorte, grammage, coloris, format (sorte * : sans papier)")</summary>
+                            <div class="champ-saisie @Classe(c, nameof(e.Sorte))"><span>Sorte</span>
+                                <span class="ligne-champs"><input class="code" maxlength="6" aria-label="Sorte" disabled="@papierCode" @bind="e.Sorte" />
+                                    @if (!papierCode) { <BoutonRecherche Liste="ListeChoix.Sorte" OnChoix="l => e.Sorte = l.Code" /> }</span>@Message(c, nameof(e.Sorte))</div>
+                            <div class="champ-saisie @Classe(c, nameof(e.SousSorte))"><span>Sous-sorte</span>
+                                <span class="ligne-champs"><input class="code" maxlength="3" aria-label="Sous-sorte" disabled="@papierCode" @bind="e.SousSorte" />
+                                    @if (!papierCode) { <BoutonRecherche Liste="ListeChoix.SousSorte" Parent="@e.Sorte" OnChoix="l => e.SousSorte = l.Code" /> }</span>@Message(c, nameof(e.SousSorte))</div>
+                            <label class="champ-saisie @Classe(c, nameof(e.Grammage))"><span>Grammage</span>
+                                <input type="number" aria-label="Grammage" disabled="@papierCode" @bind="e.Grammage" />@Message(c, nameof(e.Grammage))</label>
+                            <div class="champ-saisie @Classe(c, nameof(e.Coloris))"><span>Coloris</span>
+                                <span class="ligne-champs"><input class="code" maxlength="3" aria-label="Coloris" disabled="@papierCode" @bind="e.Coloris" />
+                                    @if (!papierCode) { <BoutonRecherche Liste="ListeChoix.Coloris" OnChoix="l => e.Coloris = l.Code" /> }</span>@Message(c, nameof(e.Coloris))</div>
+                            <div class="champ-saisie @Classe(c, nameof(e.LargeurPapier))"><span>Format du papier</span>
+                                @if (papierCode)
+                                {
+                                    <span class="valeur-calculee">@Format(e.LargeurPapier, e.HauteurPapier)</span>
+                                }
+                                else
+                                {
+                                    <SaisieFormat T="int?" Libelle="Format du papier" @bind-Largeur="e.LargeurPapier" @bind-Hauteur="e.HauteurPapier" PlaceholderHauteur="bobine"
+                                                  Titre="Laize × hauteur (hauteur vide : bobine)" />
+                                }@Message(c, nameof(e.LargeurPapier))</div>
+                        </details>
                     </fieldset>
 
                     <fieldset class="large">
@@ -186,7 +320,36 @@
                         <label class="champ-saisie large-saisie"><span></span><input maxlength="20" aria-label="Couleurs verso (ligne 2)" @bind="e.CouleursVerso2" /></label>
                     </fieldset>
 
-                    <fieldset class="resultats-element">
+                    @* Comme l'« Analyse du papier » de la saisie du devis, d'après le poids détaillé de DOS52009 (élément enregistré) *@
+                    @if (e.Ligne > 0 && e.Poids is { } pd)
+                    {
+                        <fieldset class="resultats-element analyse-papier large">
+                            <legend>Analyse du papier</legend>
+                            <dl>
+                                <dt>Papier</dt><dd>@(e.Sorte == "*" ? "sans papier" : $"{e.Sorte} / {e.SousSorte} · {e.Grammage} g{(e.Coloris == "" ? "" : $" · {e.Coloris}")}")</dd>
+                                <dt>Format papier</dt><dd>@Format(e.LargeurPapier, e.HauteurPapier)@(e.NbFeuilles is > 1 ? $", coupé en {e.NbFeuilles}" : "")</dd>
+                                <dt>Provenance</dt><dd>@LibelleProvenance(e.Provenance)@(e.Fournisseur is > 0 ? $" (fournisseur {e.Fournisseur})" : "")</dd>
+                                <dt>Quantité de papier</dt><dd>@e.QuantitePapier.ToString("N3") @e.Unite</dd>
+                            </dl>
+                            <table class="grille grille-complement feuilles-a-rouler">
+                                <thead><tr><th></th><th class="nombre">Feuilles à rouler</th><th class="nombre">Poids (kg)</th><th class="nombre">Mètres</th><th class="nombre">m²</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (libelle, l, total) in new[] { ("Utiles", pd.Utile, false), ("Gâche variable", pd.GacheVariable, false), ("Gâche fixe", pd.GacheFixe, false), ("Total", pd.Total, true) })
+                                    {
+                                        <tr class="@(total ? "total" : "")"><td>@libelle</td><td class="nombre">@l.Tours.ToString("N0")</td><td class="nombre">@l.Poids.ToString("N1")</td>
+                                            <td class="nombre">@l.Metres.ToString("N0")</td><td class="nombre">@l.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                    @if (pd.TotalTolere is { } t)
+                                    {
+                                        <tr><td>Avec la tolérance (@pd.Tolerance.ToString("0.##") %)</td><td class="nombre">@t.Tours.ToString("N0")</td>
+                                            <td class="nombre">@t.Poids.ToString("N1")</td><td class="nombre">@t.Metres.ToString("N0")</td><td class="nombre">@t.MetresCarres.ToString("N1")</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </fieldset>
+                    }
+
+                    <fieldset class="resultats-element calcul-element">
                         <legend>Calcul</legend>
                         @if (e.Ligne > 0)
                         {
@@ -194,29 +357,12 @@
                                 <dt>Tours</dt><dd>@e.Tours.ToString("N0")</dd>
                                 <dt>Métrage</dt><dd>@e.Metres.ToString("N0") m</dd>
                                 <dt>Quantité de papier</dt><dd>@e.QuantitePapier.ToString("N3") @e.Unite</dd>
+                                @if (e.Poids is { } pp)
+                                {
+                                    <dt>Poids de la feuille</dt><dd>@((pp.PoidsFeuille * 1000).ToString("N2")) g</dd>
+                                    <dt>Poids papier de l'élément</dt><dd>@pp.Total.Poids.ToString("N1") kg</dd>
+                                }
                             </dl>
-                            @if (e.Poids is { } p)
-                            {
-                                <details class="poids-element">
-                                    <summary>⚖ Poids : @p.Total.Poids.ToString("N1") kg</summary>
-                                    <table class="grille">
-                                        <thead><tr><th></th><th class="nombre">Tours</th><th class="nombre">Poids (kg)</th><th class="nombre">Mètres</th><th class="nombre">m²</th></tr></thead>
-                                        <tbody>
-                                            @foreach (var (libelle, l) in new[] { ("Utile", p.Utile), ("Gâche fixe", p.GacheFixe), ("Gâche variable", p.GacheVariable), ("Total", p.Total) })
-                                            {
-                                                <tr><td>@libelle</td><td class="nombre">@l.Tours.ToString("N0")</td><td class="nombre">@l.Poids.ToString("N1")</td>
-                                                    <td class="nombre">@l.Metres.ToString("N0")</td><td class="nombre">@l.MetresCarres.ToString("N1")</td></tr>
-                                            }
-                                            @if (p.TotalTolere is { } t)
-                                            {
-                                                <tr><td>Avec la tolérance (@p.Tolerance.ToString("0.##") %)</td><td class="nombre">@t.Tours.ToString("N0")</td>
-                                                    <td class="nombre">@t.Poids.ToString("N1")</td><td class="nombre">@t.Metres.ToString("N0")</td><td class="nombre">@t.MetresCarres.ToString("N1")</td></tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                    <span class="secondaire">Poids d'une feuille : @((p.PoidsFeuille * 1000).ToString("N2")) g</span>
-                                </details>
-                            }
                         }
                         else
                         {
@@ -254,15 +400,30 @@
         Suivi.Signaler(AModifications);
     }
 
-
     private const int ElementsMaximum = ElementsDossierService.MaximumElements;
     private ElementsDossierLus? lus;
     private List<ElementSaisi> elements = [];
+    private Dictionary<int, ElementSaisi> origines = [];   // éléments enregistrés, par n° : valeurs d'origine
     private int? choisi;
     private IReadOnlyList<ErreurElement> erreurs = [];
     private bool chargement = true, enregistrement, imposition;
     private (int Numero, bool Forme)? outilAffiche;
     private void VoirOutil(int numero) => outilAffiche = (numero, lus?.ControleOutil == "2");
+
+    private PresentationElements Presentation => lus?.Presentation ?? PresentationElements.ParDefaut;
+
+    // Comme la saisie du devis : on ne supprime pas le dernier élément d'un dossier qui en a
+    private bool DernierElement => elements.Count <= 1 && lus is { Elements.Count: > 0 };
+
+    // Provenance du papier (E9PROV, contrôle 566), comme la saisie du devis
+    private static readonly (string Code, string Libelle)[] Provenances =
+        [("N", "Fournisseur"), ("S", "Stock"), ("F", "Fabrication spéciale"), ("C", "Fourni par le client")];
+
+    private static string LibelleProvenance(string code)
+    {
+        var libelle = Provenances.FirstOrDefault(x => x.Code == code).Libelle;
+        return libelle is not null ? $"{code} · {libelle}" : code == "" ? "—" : code;
+    }
 
     protected override async Task OnParametersSetAsync() => await ChargerAsync();
 
@@ -273,6 +434,7 @@
         {
             lus = await Elements.LireAsync(Numero, Cle); if (Verrouille && lus is not null) lus = lus with { Modifiable = false };
             elements = lus?.Elements.Select(e => e.Copier()).ToList() ?? [];
+            origines = lus?.Elements.ToDictionary(e => e.Ligne, e => e.Copier()) ?? [];
             instantane = Instantane(elements);
             choisi = elements.Count > 0 ? 0 : null;
             erreurs = [];
@@ -283,8 +445,24 @@
 
     private void Ajouter()
     {
-        // Valeurs par défaut de DOS520 (SPAVDF) : machine principale du dossier, idem et pages à 1
-        elements.Add(new ElementSaisi { Machine = lus?.MachinePrincipale ?? "", Idem = 1, Pages = 1 });
+        // Valeurs par défaut de DOS520 (SPAVDF) : machine principale du dossier, provenance, éléments identiques, pages et pli du
+        // type de produit (1 si le type de produit n'en donne pas)
+        var p = Presentation;
+        elements.Add(new ElementSaisi
+        {
+            Machine = lus?.MachinePrincipale ?? "", Idem = p.ElementsIdentiquesDefaut > 0 ? p.ElementsIdentiquesDefaut : 1,
+            Pages = p.PagesDefaut > 0 ? p.PagesDefaut : 1, Pli = p.PliDefaut, Provenance = p.ProvenanceDefaut,
+        });
+        choisi = elements.Count - 1;
+    }
+
+    // Copie de l'élément (zones saisies, comme SPDUPL de DOS520) ; n°, imposition faite et zones calculées repris à l'enregistrement
+    private void Copier(int index)
+    {
+        var copie = elements[index].Copier();
+        (copie.Ligne, copie.Impose, copie.Poids) = (0, null, null);
+        (copie.Tours, copie.Metres, copie.QuantitePapier, copie.Unite) = (0, 0, 0, "");
+        elements.Add(copie);
         choisi = elements.Count - 1;
     }
 
@@ -306,6 +484,27 @@
             out var n) && n != 0 ? (int)Math.Truncate(n) : null;
         (e.Sorte, e.SousSorte, e.Grammage, e.Coloris, e.LargeurPapier, e.HauteurPapier) = (V(1), V(2), N(4), V(5), N(6), N(7));
     }
+
+    // Résumé du papier, comme la saisie du devis : code, sorte / sous-sorte, grammage, coloris, format
+    private static string LibellePapier(ElementSaisi e)
+    {
+        if (e.Sorte == "*") return "Sans papier";
+        if (e.Papier is not > 0 && e.Sorte == "") return "Papier non renseigné";
+        var code = e.Papier switch { ElementsDossierService.PapierNonCode => "Non codé", > 0 => $"Papier {e.Papier}", _ => "Sans code" };
+        var detail = string.Join(" · ", new[] { $"{e.Sorte}{(e.SousSorte == "" ? "" : $" / {e.SousSorte}")}", e.Grammage is > 0 ? $"{e.Grammage} g" : "",
+            e.Coloris, e.LargeurPapier is > 0 ? Format(e.LargeurPapier, e.HauteurPapier) : "" }.Where(x => x.Trim() != ""));
+        return detail == "" ? code : $"{code} : {detail}";
+    }
+
+    private static string Format(decimal? largeur, decimal? hauteur, decimal? cote3 = null) =>
+        largeur is not > 0 && hauteur is not > 0 ? "—"
+        : hauteur is not > 0 ? $"laize {largeur:0.##}"
+        : $"{largeur:0.##} × {hauteur:0.##}{(cote3 is > 0 ? $" × {cote3:0.##}" : "")}";
+
+    // Saisie libre du papier ouverte : sans papier codé, ou une erreur sur une de ses zones
+    private bool SaisieLibreOuverte(int index, ElementSaisi e) =>
+        e.Papier is not > 0 || e.Papier == ElementsDossierService.PapierNonCode
+        || erreurs.Any(x => x.Index == index && x.Zone is nameof(e.Sorte) or nameof(e.SousSorte) or nameof(e.Grammage) or nameof(e.Coloris) or nameof(e.LargeurPapier));
 
     // DOS52006 : « Voulez-vous commander / réserver ? » ; la réservation s'ouvre dans l'écran des réservations du dossier (STO100
     // natif), la commande fournisseur (STO140) n'est pas encore reprise : simple rappel
@@ -330,8 +529,9 @@
         erreurs = [];
         try
         {
-            await Elements.EnregistrerAsync(Numero, Cle, elements, lus.Empreinte);
+            var avertissements = await Elements.EnregistrerAsync(Numero, Cle, elements, lus.Empreinte);
             Notifications.Succes("Éléments enregistrés ; tours et quantités de papier recalculés.");
+            foreach (var a in avertissements ?? []) Notifications.Info(char.ToUpperInvariant(a[0]) + a[1..]);
             await ChargerAsync();
             await ProposerPapierAsync();
         }
@@ -368,7 +568,37 @@
 
     private void Retour() => Navigation.NavigateTo(UrlsProduction.Dossier(Numero, Cle));
 
-    private string Classe(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone) ? "en-erreur" : "";
+    // ---------- Valeurs changées depuis l'ouverture (comme la saisie du devis : ●, valeur d'origine en bulle) ----------
+    private ElementSaisi? OrigineDe(ElementSaisi e) => e.Ligne > 0 ? origines.GetValueOrDefault(e.Ligne) : null;
+
+    // Valeur affichée d'une zone ; 0 et vide se valent (zones numériques facultatives), un format se lit « L × H »
+    private static string Texte(object? v) => v switch
+    {
+        null or 0 or 0L or 0m => "",
+        string s => s.Trim(),
+        System.Runtime.CompilerServices.ITuple t => Enumerable.Range(0, t.Length).All(i => Texte(t[i]) == "") ? ""
+            : string.Join(" × ", Enumerable.Range(0, t.Length).Select(i => Texte(t[i]))),
+        decimal d => d.ToString("0.###"),
+        _ => v.ToString() ?? "",
+    };
+
+    private static bool Differe<T>(ElementSaisi origine, ElementSaisi e, Func<ElementSaisi, T> zone) => Texte(zone(origine)) != Texte(zone(e));
+
+    private string M<T>(ElementSaisi e, Func<ElementSaisi, T> zone) => OrigineDe(e) is { } o && Differe(o, e, zone) ? "modifie" : "";
+
+    private string? Origine<T>(ElementSaisi e, Func<ElementSaisi, T> zone, string? aide = null)
+    {
+        if (OrigineDe(e) is not { } o || !Differe(o, e, zone)) return aide;
+        var v = Texte(zone(o));
+        return v == "" ? "Valeur d'origine : à blanc" : $"Valeur d'origine : {v}";
+    }
+
+    private bool ElementModifie(ElementSaisi e) =>
+        e.Ligne == 0 || (OrigineDe(e) is { } o && ElementsDossierService.Empreinte([o]) != ElementsDossierService.Empreinte([e]));
+
+    private bool AErreur(int index, string zone) => erreurs.Any(x => x.Index == index && x.Zone == zone);
+
+    private string Classe(int index, string zone) => AErreur(index, zone) ? "en-erreur" : "";
 
     private RenderFragment Message(int index, string zone) => __builder =>
     {

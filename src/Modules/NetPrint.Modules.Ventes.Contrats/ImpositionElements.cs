@@ -12,6 +12,23 @@ public interface IImpositionElements
 {
     Task<ResultatImpositionElement> ImposerAsync(ProduitImpose produit, ZonesElementImpose element, ZonesElementImpose? avant,
         CancellationToken ct = default);
+
+    // Présentation des éléments du produit, comme l'onglet Éléments de la saisie du devis (même référentiel, mêmes règles
+    // d'affichage du type de produit AA0002) : un écran d'éléments de dossier se présente alors comme celui du devis
+    Task<PresentationElements> PresentationAsync(ProduitImpose produit, CancellationToken ct = default);
+}
+
+// Zones affichées selon le type de produit (VDIDEM / VDPAGE / VDPLI « N » = masquée, TPOPT1 3e car. = 3e côté), libellé du
+// format fini (TPLBFF), « Coupé en » calculé par l'imposition (méthode d'imposition « 1 »), unité des hauteurs (« P » = pouces) ;
+// listes de choix : types de pli (table TL) et machines de tirage (C800F, code · nom) ; valeurs d'un nouvel élément (SPAVDF de
+// DOS520 : VDPROV, VAIDEM, VANBPA, VATYPL ; 0 ou blanc = pas de valeur du type de produit)
+public sealed record PresentationElements(
+    string LibelleFormatFini, bool AfficheElementsIdentiques, bool AfficheNombrePages, bool AfficheTypePli, bool Affiche3emeCote,
+    bool CoupeEnCalcule, bool HauteursEnPouces, IReadOnlyList<(string Code, string Libelle)> TypesPli,
+    IReadOnlyList<(string Code, string Libelle)> Machines, string ProvenanceDefaut = "", int ElementsIdentiquesDefaut = 0,
+    int PagesDefaut = 0, string PliDefaut = "")
+{
+    public static readonly PresentationElements ParDefaut = new("Fini", true, true, true, false, false, false, [], []);
 }
 
 // Produit fabriqué : catégorie (type de produit AA0009, paramètres AA0002), unité des hauteurs (CCODHT « P » = pouces),

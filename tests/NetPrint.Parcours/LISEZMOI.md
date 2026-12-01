@@ -14,6 +14,7 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 | `EcransTests.Chaque_ecran_du_menu_s_ouvre_sans_erreur_et_respecte_la_charte` | l'écran d'entrée de chaque module de l'accueil, domaine par domaine (un module nouveau est couvert dès qu'il est déclaré ; fiches et fenêtres : parcours à écrire) : pas d'écran d'erreur ni d'erreur JavaScript, pas de `alert`/`confirm`, pas de barre de défilement horizontale, rien chargé à l'ouverture (exceptions décidées : liste `ChargesALOuverture`) |
 | `EcransTests.Les_controles_de_la_charte_voient_un_ecart` | les contrôles ci-dessus détectent bien une barre réaffichée et un `alert` (sinon un contrôle aveugle passerait toujours) |
 | `ConnexionTests.Un_profil_absent_d_AI00F_est_refuse` | un profil fictif (`ZZPARCOURS`, mot de passe factice) est refusé par le contrôle AI00F. Joué seulement avec `NETPRINT_PARCOURS_DEMO=1` : application en mode démo **avec** base DB2 (sur une vraie application, l'IBM i refuserait le profil avant AI00F) |
+| `ElementsDossierTests.Elements_d_un_OF_presentes_comme_ceux_du_devis` | liste des dossiers (OF des six derniers mois) → fiche par son adresse à jeton → onglet des éléments : cadres dans l'ordre de la saisie du devis, barre de l'élément, charte (société qui a des OF, par exemple 29) |
 | `ExportExcelTests.Export_des_factures_en_vraies_valeurs` | factures des deux dernières années, clic droit → « Exporter vers Excel » : le classeur téléchargé a ses en-têtes, des nombres et des dates en vraies valeurs |
 
 Les parcours ne font que lire : aucun enregistrement.

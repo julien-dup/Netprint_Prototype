@@ -74,6 +74,21 @@ public class ImpressionDevisS3c4Tests
         Assert.Contains("(420)", ImpressionDevis.ControlerFormats(Element(650, 450), m));
     }
 
+    // Alignement du 01/12 : même contrôle SPMACH sur des zones simples, pour les éléments d'un dossier (DOS520) ; format de
+    // tirage, sinon format du papier
+    [Fact]
+    public void Formats_machine_sur_zones_d_un_element_de_dossier()
+    {
+        var m = Machine();
+        Assert.Null(ImpressionDevis.ControlerFormats(m, 650, 450, 0, 0, "M", "1", 0));
+        Assert.Contains("(421)", ImpressionDevis.ControlerFormats(m, 800, 450, 0, 0, "M", "1", 0));
+        Assert.Contains("mini", ImpressionDevis.ControlerFormats(m, 0, 0, 150, 150, "M", "1", 0));
+        Assert.Null(ImpressionDevis.ControlerFormats(null, 9999, 9999, 0, 0, "M", "1", 4));   // sans impression
+        m.PlusieursPassages = false;
+        m.RectoVersoEnUnPassage = false;
+        Assert.Contains("(44)", ImpressionDevis.ControlerFormats(m, 650, 450, 0, 0, "M", "1", 4));
+    }
+
     [Fact]
     public void Verso_sur_machine_un_passage()
     {

@@ -286,10 +286,24 @@ internal sealed class SaisieDevisService(
     public async Task<string?> SaisirOutilAsync(SessionSaisieDevis s, ElementDevis e, int rang, int outil)
     {
         if (outil < 0 || outil > 999_999) return "Le n° d'outil doit être compris entre 0 et 999999.";
+        if (ControlerFormeUnique(s.ControleOutil, rang, outil, s.Outil(e, 0), s.Outil(e, 1), s.Outil(e, 2)) is { } formeUnique) return formeUnique;
         var machine = e.SansImpression ? "" : (e.machineImpression?.Id ?? "").Trim();
         var code = await outils.ControlerAsync(s.Societe, s.ControleOutil, outil, machine, supplementaire: rang > 0, default);
         if (OutilsDevisDb2.Message(code) is { } message) return message;
         s.SaisirOutil(e, rang, outil);
+        return null;
+    }
+
+    // Alignement du 01/12 avec les éléments du dossier (règle de David du 14/11, 9061) : avec une forme de découpe (contrôle « 2 »,
+    // forme autre que 999999), un élément n'a qu'une forme : pas d'outil supplémentaire. Contrôlé seulement à la saisie d'un outil :
+    // un devis existant qui a déjà une forme et des outils supplémentaires reste enregistrable
+    internal static string? ControlerFormeUnique(string controleOutil, int rang, int outil, int forme, int supplementaire1, int supplementaire2)
+    {
+        if (controleOutil != "2" || outil == 0) return null;
+        if (rang > 0 && forme is > 0 and not 999_999)
+            return "Pas d'outil supplémentaire avec une forme de découpe : un élément n'a qu'une forme (9061).";
+        if (rang == 0 && outil != 999_999 && (supplementaire1 != 0 || supplementaire2 != 0))
+            return "Retirez d'abord les outils supplémentaires : avec une forme de découpe, un élément n'a qu'une forme (9061).";
         return null;
     }
 

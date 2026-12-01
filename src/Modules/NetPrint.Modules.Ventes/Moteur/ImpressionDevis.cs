@@ -139,17 +139,22 @@ public static class ImpressionDevis
 
     // ---------- SPMACH : formats et passages ----------
     // null si la machine convient à l'élément, sinon le message (bloquant)
-    public static string? ControlerFormats(ElementDevis e, MachineImpression? m)
+    public static string? ControlerFormats(ElementDevis e, MachineImpression? m) =>
+        ControlerFormats(m, e.formatTirage?.Largeur ?? 0, e.formatTirage?.Hauteur ?? 0, e.support?.Format?.Largeur ?? 0,
+            e.support?.Format?.Hauteur ?? 0, e.devis?.CodeHauteur, e.devis?.Categorie?.produit, e.CouleursVerso);
+
+    // Même contrôle sur des zones simples : élément d'un dossier de fabrication (SPMACH de DOS520, identique à celui de DEV100).
+    // codeHauteur : unité des hauteurs du produit (« P » = pouces) ; typeProduit : TTYPDT de la catégorie (« 2 » = continu)
+    public static string? ControlerFormats(MachineImpression? m, decimal lrft, decimal haft, decimal lrfp, decimal hafp, string? codeHauteur,
+        string? typeProduit, int couleursVerso)
     {
         if (m is null) return null;
         decimal tml = 0, tmh = 0;
-        decimal lrfp = e.support?.Format?.Largeur ?? 0, hafp = e.support?.Format?.Hauteur ?? 0;
-        decimal lrft = e.formatTirage?.Largeur ?? 0, haft = e.formatTirage?.Hauteur ?? 0;
         if (lrft != 0) { tml = lrft; tmh = haft; }
         else if (lrfp != 0) { tml = lrfp; tmh = hafp; }
         // Hauteur saisie dans l'unité du devis convertie dans celle de la machine (SPMACH, lot S3c-8)
         var codeMachine = PoucesDevis.Code(m.CodeHauteur);
-        if (PoucesDevis.Code(e.devis?.CodeHauteur) != codeMachine && tmh > 0) tmh = PoucesDevis.Convertir(tmh, codeMachine);
+        if (PoucesDevis.Code(codeHauteur) != codeMachine && tmh > 0) tmh = PoucesDevis.Convertir(tmh, codeMachine);
         decimal lrmi = m.FormatMiniSupport?.Largeur ?? 0, hami = m.FormatMiniSupport?.Hauteur ?? 0;
         decimal lrmx = m.FormatMaxiSupport?.Largeur ?? 0, hamx = m.FormatMaxiSupport?.Hauteur ?? 0;
         var tirage = $"{tml:0.##} × {tmh:0.##}";
@@ -177,7 +182,7 @@ public static class ImpressionDevis
                 break;
             case TypeMachineImpression.rotoFixe:
                 // Largeur maxi d'impression par défaut seulement hors produit continu (MTTYPE 2 et RTYPD ≠ 2, lot S5c)
-                if (tml == 0 && (e.devis?.Categorie?.produit ?? "").Trim() != "2") tml = m.FormatMaxiImpression?.Largeur ?? 0;
+                if (tml == 0 && (typeProduit ?? "").Trim() != "2") tml = m.FormatMaxiImpression?.Largeur ?? 0;
                 if (tml > lrmx)
                     return $"Largeur de tirage {tml:0.##} supérieure à la largeur maxi de la machine {m.Id.Trim()} ({lrmx:0.##}) (421)";
                 if (tmh != 0 && m.Developpement != 0 && tmh != m.Developpement)
@@ -188,7 +193,7 @@ public static class ImpressionDevis
                     return $"Largeur de tirage {tml:0.##} supérieure à la largeur maxi de la machine {m.Id.Trim()} ({lrmx:0.##}) (421)";
                 break;
         }
-        if (!m.PlusieursPassages && !m.RectoVersoEnUnPassage && e.CouleursVerso != 0)
+        if (!m.PlusieursPassages && !m.RectoVersoEnUnPassage && couleursVerso != 0)
             return $"La machine {m.Id.Trim()} n'imprime pas le verso (un seul passage, pas de retiration) (44)";
         return null;
     }
