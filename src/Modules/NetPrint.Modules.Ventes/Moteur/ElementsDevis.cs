@@ -1,3 +1,4 @@
+using System.Reflection;
 using NetPrint.Modules.Ventes.Moteur.Modele;
 
 namespace NetPrint.Modules.Ventes.Moteur;
@@ -61,6 +62,92 @@ internal static class ElementsDevis
         c.ImpressionAValoriser = source.ImpressionAValoriser;
         c.CadenceARecalculer = source.CadenceARecalculer;
         return c;
+    }
+
+    // Recette du 01/12 (Julien, Dennis) : copie liée. Jusqu'à l'enregistrement, chaque modification de l'élément d'origine
+    // est reportée sur la copie : zones, papier, machine, outils, texte, rubriques, réponses et lignes. On compare l'origine
+    // à son instantané du dernier report, champ par champ : seuls les champs changés sur l'origine sont recopiés (depuis une
+    // nouvelle copie de l'origine), ce que la copie a de propre (sa désignation, ses autres saisies) est gardé. Rubriques,
+    // réponses et lignes (impression comprise) forment un tout : reportées ensemble si l'une d'elles change.
+    // La copie reste le même objet (les écrans et la session le gardent comme clé) : étapes et lignes reportées y sont
+    // rattachées.
+    private static readonly FieldInfo[] Champs = typeof(ElementDevis)
+        .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+        .Where(f => !typeof(Delegate).IsAssignableFrom(f.FieldType))   // abonnés de PropertyChanged gardés
+        .ToArray();
+
+    // Champ ou propriété automatique : « <Nom>k__BackingField » → Nom
+    private static string Nom(FieldInfo f) => f.Name.StartsWith('<') ? f.Name[1..f.Name.IndexOf('>')] : f.Name;
+
+    private static readonly HashSet<string> ChampsFabrication = new(StringComparer.Ordinal)
+        { "EtapesProcess", "LignesImpression", "rubriqueImpression", "ImpressionAConstituer", "ImpressionAValoriser", "CadenceARecalculer" };
+    private static readonly HashSet<string> ChampsPropres = new(StringComparer.Ordinal) { "Id", "devis", "Designation" };
+    private const string Fabrication = "(fabrication)";
+
+    // Valeur comparable d'un champ : formats, papier et texte par leur contenu, objets du paramétrage par leur identité
+    private static string Valeur(object? v) => v switch
+    {
+        null => "∅",
+        string t => t,
+        IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        ValueType => v.ToString() ?? "",
+        FormatFini ff => $"{ff.Largeur}x{ff.Hauteur}x{ff.Cote3}",
+        FormatBase fb => $"{fb.Largeur}x{fb.Hauteur}x{fb.UniteHauteur}",
+        SupportDevis sd => string.Join("|", sd.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Where(p => p.GetIndexParameters().Length == 0)
+            .Select(p => { try { return Valeur(p.GetValue(sd) is SupportDevis ? null : p.GetValue(sd)); } catch (Exception) { return "?"; } })),
+        IEnumerable<LigneTexteLibre> textes => string.Join("|", textes.Select(x => $"{x.Texte}{x.Gras}")),
+        _ => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(v).ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    // Rubriques, réponses et lignes de l'élément (impression comprise)
+    private static string SignatureFabrication(ElementDevis e)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(Valeur(e.rubriqueImpression));
+        foreach (var rub in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies))
+            sb.Append("|R").Append(rub.rubrique?.Id).Append(':').Append(string.Join(',', rub.Reponses));
+        foreach (var l in MoteurDevis.Lignes(e))
+            sb.Append("|L").Append(Valeur(l)).Append(l.GetTypeLigne()).Append(l.regle?.Id).Append(':').Append(l.Nombre).Append(',')
+                .Append(l.TempsUnitaire).Append(',').Append(l.Cadence).Append(',').Append(l.Quantite).Append(',').Append(l.Diviseur)
+                .Append(',').Append(l.Commentaire).Append(',').Append(l.Forcee);
+        return sb.ToString();
+    }
+
+    // Instantané de l'élément d'origine (champ → valeur) : base de comparaison du report suivant
+    public static IReadOnlyDictionary<string, string> Instantane(ElementDevis e)
+    {
+        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var f in Champs)
+        {
+            var nom = Nom(f);
+            if (!ChampsPropres.Contains(nom) && !ChampsFabrication.Contains(nom)) d[nom] = Valeur(f.GetValue(e));
+        }
+        d[Fabrication] = SignatureFabrication(e);
+        return d;
+    }
+
+    // Report sur la copie des champs de l'origine changés depuis l'instantané ; Fabrication : rubriques et lignes reportées
+    // (la session met alors à jour son suivi des lignes) ; Reporte : au moins un champ reporté
+    public static (bool Reporte, bool Fabrication) Reporter(ElementDevis cible, ElementDevis source, IReadOnlyDictionary<string, string> avant)
+    {
+        var changes = Instantane(source).Where(x => !avant.TryGetValue(x.Key, out var v) || v != x.Value).Select(x => x.Key).ToHashSet();
+        if (changes.Count == 0) return (false, false);
+        var fabrication = changes.Contains(Fabrication);
+        var copie = Copier(source, cible.Id);
+        foreach (var f in Champs)
+        {
+            var nom = Nom(f);
+            if (changes.Contains(nom) || fabrication && ChampsFabrication.Contains(nom)) f.SetValue(cible, f.GetValue(copie));
+        }
+        if (fabrication)
+        {
+            var elementEtape = typeof(EtapeProcess).GetProperty(nameof(EtapeProcess.element))!;
+            foreach (var etape in cible.EtapesProcess) elementEtape.SetValue(etape, cible);
+            var elementLigne = typeof(LigneFabrication).GetProperty(nameof(LigneFabrication.Element))!;
+            foreach (var l in MoteurDevis.Lignes(cible)) elementLigne.SetValue(l, cible);
+        }
+        return (true, fabrication);
     }
 
     private static void CompleterLignes(List<LigneFabrication> source, List<LigneFabrication> copie)

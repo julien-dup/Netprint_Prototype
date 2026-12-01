@@ -62,6 +62,13 @@
             <input type="checkbox" checked="@s.TauxActuels" @onchange="e => s.ChangerTaux(e.Value is true)" /> Taux horaires actuels
         </label>
         <span class="espace"></span>
+        @* Guide du 30/11 : bouton « ? » juste avant « Annuler les modifications », pour la création d'un devis seulement
+           (nouveau devis, copie, version, hypothèse, renouvellement) ; pas en modification ni en réactualisation *@
+        @if (GuideDisponible)
+        {
+            <button class="bouton-guide" aria-expanded="@(guideOuvert ? "true" : "false")" aria-label="Guide création"
+                    title="Guide création : ce qui est complété et ce qu'il reste à faire" @onclick="BasculerGuide">?</button>
+        }
         <button disabled="@(s.NombreModifications == 0)" @onclick="AnnulerAsync" title="Revenir aux valeurs du devis">↺ Annuler les modifications</button>
         <button class="bouton-principal" disabled="@(s.RaisonNonEnregistrable is not null || enregistrement)"
                 title="@(s.RaisonNonEnregistrable ?? (ModificationEnPlace ? "Enregistrer les modifications et les résultats du calcul dans le devis" : s.Mode == ModeSaisie.Creation ? "Valider le devis : il est créé avec les valeurs saisies (n° attribué à ce moment)" : "Créer le devis avec les valeurs saisies"))"
@@ -146,6 +153,91 @@
             @Prix($"PV conseillé / {UniteVente}", r.Pied?.PvConseilleUv, s.Enregistre.PvConseille, "Prix de vente conseillé par unité de vente")
         </div>
 
+        @if (guideOuvert && GuideDisponible)
+        {
+            @* Guide du 30/11 : fenêtre flottante (non bloquante), ouverte par le bouton « ? » depuis n'importe quel onglet, en
+               création seulement (nouveau devis, copie, version…) : l'étape en cours ; ses lignes ouvrent l'onglet et
+               mettent en surbrillance les zones à saisir. Elle suit la saisie : une étape terminée laisse place à la suivante,
+               la dernière étant l'enregistrement du devis. « Toutes les étapes » montre ce qui est déjà complété et permet
+               d'afficher n'importe quelle étape. *@
+            var etapesGuide = Etapes;
+            var enCours = ResteAFaireDevis.EtapeEnCours(etapesGuide);
+            var nbEtapesGuide = etapesGuide.Count + 1;   // + l'enregistrement
+            var vue = etapeVue is { } iv && iv < etapesGuide.Count ? etapesGuide[iv] : enCours;
+            var nbFaites = etapesGuide.Count(x => x.Etat == EtatEtape.Fait);
+            <aside class="fenetre-guide" role="dialog" aria-label="Guide création">
+                <header>
+                    <strong>Guide création</strong>
+                    <span class="aide">Étape @(vue is null ? nbEtapesGuide : IndexEtape(etapesGuide, vue) + 1) sur @nbEtapesGuide</span>
+                    <button class="fermer-guide" title="Fermer le guide" @onclick="() => guideOuvert = false">✕</button>
+                </header>
+                @if (vue is null)
+                {
+                    <span class="titre-etape-guide">Enregistrer le devis</span>
+                    <ul class="lignes-guide">
+                        <li>
+                            <button class="ligne-guide" title="Montrer le bouton d'enregistrement" @onclick="MontrerEnregistrer">
+                                <span class="icone-ligne icone-fait">✓</span>
+                                <span>Tout est renseigné : cliquez sur « @LibelleEnregistrer » en haut à droite</span>
+                            </button>
+                        </li>
+                    </ul>
+                }
+                else
+                {
+                    <button class="titre-etape-guide" title="Ouvrir l'onglet de cette étape" @onclick="() => AllerAEtape(vue)">@vue.Titre</button>
+                    <ul class="lignes-guide">
+                        @if (vue.Lignes.Count == 0)
+                        {
+                            <li><span class="ligne-guide"><span class="icone-ligne icone-fait">✓</span><span>Étape complète</span></span></li>
+                        }
+                        @foreach (var ligne in vue.Lignes)
+                        {
+                            <li>
+                                <button class="ligne-guide" title="@(ligne.Zones.Vide ? "Ouvrir l'onglet" : "Ouvrir l'onglet et montrer la zone à saisir")"
+                                        @onclick="() => AllerALigne(vue, ligne)">
+                                    <span class="icone-ligne @ClasseIcone(ligne.Etat)">@IconeEtat(ligne.Etat)</span>
+                                    <span>@ligne.Texte</span>
+                                </button>
+                                @if (ligne.Cle is { } cle)
+                                {
+                                    @* Retours de Dennis du 30/11 : point à vérifier, coché par l'utilisateur *@
+                                    <label class="vu-guide" title="@(ligne.Obligatoire ? "Point vérifié (à renseigner)" : "Point vérifié (valeur facultative)")">
+                                        <input type="checkbox" checked="@ligne.Vu" @onchange="ev => MarquerVu(cle, ev.Value is true)" /> Vu
+                                    </label>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                <footer>
+                    @if (etapeVue is not null)
+                    {
+                        <button class="lien-guide" @onclick="() => etapeVue = null">← Étape en cours</button>
+                    }
+                    <button class="lien-guide" aria-expanded="@(toutesEtapes ? "true" : "false")" @onclick="() => toutesEtapes = !toutesEtapes">
+                        @(toutesEtapes ? "Masquer les étapes" : $"Toutes les étapes ({nbFaites}/{etapesGuide.Count} complétées)")
+                    </button>
+                </footer>
+                @if (toutesEtapes)
+                {
+                    <ol class="etapes-guide">
+                        @for (var ie = 0; ie < etapesGuide.Count; ie++)
+                        {
+                            var indexEtape = ie;
+                            var etape = etapesGuide[ie];
+                            <li>
+                                <button class="ligne-guide @(etape == vue ? "etape-vue" : "")" title="Afficher cette étape" @onclick="() => etapeVue = indexEtape">
+                                    <span class="icone-ligne @ClasseIcone(etape.Etat)">@IconeEtat(etape.Etat)</span>
+                                    <span>@etape.Titre</span>
+                                </button>
+                            </li>
+                        }
+                    </ol>
+                }
+            </aside>
+        }
+
         <nav class="onglets" role="tablist">
             <button role="tab" class="@(onglet == "entete" ? "actif" : "") @(s.ErreursEntete.Count > 0 ? "avec-erreur" : "")"
                     @onclick='() => AllerA("entete")'>En-tête @(s.ErreursEntete.Count > 0 ? "⚠" : "")</button>
@@ -181,6 +273,11 @@
                     @if (s.ElementsCopies + s.ElementsAjoutes + s.ElementsSupprimes > 0)
                     {
                         <span class="aide">@s.ElementsAjoutes ajout(s), @s.ElementsCopies copie(s), @s.ElementsSupprimes suppression(s) : éléments renumérotés de 1 à n à l'enregistrement</span>
+                    }
+                    @if (s.OrigineLiee(ee) is { } origineLiee)
+                    {
+                        @* Recette du 01/12 : copie liée à son élément d'origine jusqu'à l'enregistrement *@
+                        <span class="aide copie-liee" title="Ce qui est modifié sur la copie elle-même est gardé, sauf si la même chose change ensuite sur l'élément d'origine">🔗 Copie liée à l'élément @NomElement(origineLiee) : elle reprend ses modifications jusqu'à l'enregistrement</span>
                     }
                 </div>
             }
@@ -1140,15 +1237,15 @@
                 }
                 else
                 {
-                    <li class="inactif" title="Non modifiable : ligne d'impression (elle suit la machine de l'élément) ou sans règle de calcul">✏ Modifier la ligne…</li>
+                    <li class="inactif" title="Non modifiable : ligne sans règle de calcul">✏ Modifier la ligne…</li>
                 }
                 @if (s!.LigneSupprimable(ml.Ligne))
                 {
-                    <li class="danger" @onclick="() => { menuLigne = null; s!.SupprimerLigne(ml.Ligne.Element, ml.Ligne); }">✕ Supprimer la ligne</li>
+                    <li class="danger" @onclick="() => SupprimerLigneAsync(ml.Ligne)">✕ Supprimer la ligne</li>
                 }
                 else
                 {
-                    <li class="inactif" title="Ligne d'impression : elle suit la machine de l'élément">✕ Supprimer la ligne</li>
+                    <li class="inactif" title="Ligne non supprimable">✕ Supprimer la ligne</li>
                 }
                 <li data-export-excel @onclick="() => menuLigne = null">📊 Exporter vers Excel</li>
             </ul>
@@ -1367,6 +1464,12 @@
             saisieFabrication = false;
             s = Creation ? await Saisie.OuvrirCreationAsync(Demande) : await Saisie.OuvrirAsync(Cle, ModeDemande, DestinationDemande, forcer: ForceUrl == true);
             element = s?.Elements.FirstOrDefault();
+            // Guide du 30/11 : guide création fermé à l'ouverture (il ne s'ouvre que par son bouton)
+            guideOuvert = false;
+            etapeVue = null;
+            toutesEtapes = false;
+            pointsVus.Clear();
+            recapConsulte = false;
             numeroProvisoire = null;
             if (s?.Mode is ModeSaisie.Creation or ModeSaisie.Copie or ModeSaisie.Renouvellement)
             {
@@ -1401,6 +1504,7 @@
     {
         if (!PeutQuitterElement("recap")) return;
         onglet = "recap";
+        recapConsulte = true;
         if (s is null) return;
         // Les deux lectures sont indépendantes : lancées ensemble
         await Task.WhenAll(ateliers is null ? LireAteliersAsync(s) : Task.CompletedTask,
@@ -1444,6 +1548,77 @@
     private void ChoisirElement(ElementDevis e)
     {
         if (PeutQuitterElement(onglet, e)) element = e;
+    }
+
+    // ---------- Guide création (guide des nouveaux utilisateurs, 30/11) ----------
+    private bool guideOuvert;
+    private bool recapConsulte;            // le récap a été ouvert : son étape passe de « à vérifier » à « fait »
+    private ZonesGuide? surlignage;        // zones à mettre en surbrillance après l'affichage de l'onglet
+
+    private int? etapeVue;                 // étape choisie dans « Toutes les étapes » (null : l'étape en cours)
+    private bool toutesEtapes;
+    private readonly HashSet<string> pointsVus = [];   // points du guide cochés « vu » (retours de Dennis du 30/11)
+
+    private IReadOnlyList<EtapeDevis> Etapes => s is null ? [] : ResteAFaireDevis.Etapes(s, recapConsulte, pointsVus);
+
+    private void MarquerVu(string cle, bool vu)
+    {
+        if (vu) pointsVus.Add(cle); else pointsVus.Remove(cle);
+    }
+
+    private void BasculerGuide()
+    {
+        guideOuvert = !guideOuvert;
+        etapeVue = null;   // le guide s'ouvre toujours sur l'étape en cours
+    }
+
+    private bool GuideDisponible => s?.Mode is not (null or ModeSaisie.Modifier or ModeSaisie.Reactualisation);
+
+    private static int IndexEtape(IReadOnlyList<EtapeDevis> etapes, EtapeDevis etape) => etapes.ToList().IndexOf(etape);
+
+    private static string IconeEtat(EtatEtape etat) => etat switch { EtatEtape.Fait => "✓", EtatEtape.AFaire => "✕", _ => "!" };
+
+    // Dernière étape du guide : le bouton d'enregistrement de la barre, en surbrillance
+    private void MontrerEnregistrer() => surlignage = ZonesGuide.Css(".barre-outils .bouton-principal");
+
+    private static string ClasseIcone(EtatEtape etat) => etat switch
+    {
+        EtatEtape.Fait => "icone-fait", EtatEtape.AFaire => "icone-a-faire", _ => "icone-a-verifier",
+    };
+
+    // Ouvre l'onglet (et l'élément) de l'étape, avec les mêmes garde-fous que les onglets (papier d'un élément vierge) ;
+    // false si l'onglet n'a pas pu être ouvert
+    private async Task<bool> AllerAEtape(EtapeDevis etape, ElementDevis? elementLigne = null)
+    {
+        switch (etape.Onglet)
+        {
+            case ResteAFaireDevis.OngletRecap:
+                await OuvrirRecapAsync();
+                break;
+            case ResteAFaireDevis.OngletElements when etape.Element is { } cible:
+                if (!PeutQuitterElement(ResteAFaireDevis.OngletElements, cible)) return false;
+                onglet = ResteAFaireDevis.OngletElements;
+                element = cible;
+                break;
+            case ResteAFaireDevis.OngletElements:
+                AllerAuxElements();
+                break;
+            case ResteAFaireDevis.OngletFabrication:
+                if (!PeutQuitterElement(ResteAFaireDevis.OngletFabrication, elementLigne)) return false;
+                onglet = ResteAFaireDevis.OngletFabrication;
+                element = elementLigne ?? etape.Element ?? element ?? s?.Elements.FirstOrDefault(x => x.Id < 31);
+                break;
+            default:
+                AllerA(etape.Onglet);
+                break;
+        }
+        return onglet == etape.Onglet;
+    }
+
+    // Ligne du guide : son onglet, puis ses zones en surbrillance (après l'affichage, OnAfterRenderAsync)
+    private async Task AllerALigne(EtapeDevis etape, LigneGuide ligne)
+    {
+        if (await AllerAEtape(etape, ligne.Element) && !ligne.Zones.Vide) surlignage = ligne.Zones;
     }
 
     // Pré-presse et Façonnage n'ont pas de données d'élément : retour au premier élément
@@ -1511,14 +1686,16 @@
     private RenderFragment LigneFab(LigneFabrication l, RubriqueChoisie? rubc) => __builder =>
     {
         var res = s!.Resultat.Lignes.GetValueOrDefault(l);
-        <tr class="@ClasseLigneFab(l)" title="@(SessionSaisieDevis.LigneModifiable(l) ? "Double clic : modifier la ligne · clic droit : menu de la ligne" : "Clic droit : menu de la ligne")"
+        <tr class="@ClasseLigneFab(l) @(l == ligneSelectionnee ? "ligne-selectionnee" : "")" aria-selected="@(l == ligneSelectionnee ? "true" : "false")"
+            title="@(SessionSaisieDevis.LigneModifiable(l) ? "Double clic : modifier la ligne · clic droit : menu de la ligne" : "Clic droit : menu de la ligne")"
+            @onclick="() => ligneSelectionnee = l"
             @ondblclick="() => OuvrirModification(l)" @oncontextmenu="ev => OuvrirMenuLigne(ev, l)" @oncontextmenu:preventDefault="true">
             <td>
                 @TypeLigne(l)
                 @if (saisieFabrication && s.LigneSupprimable(l))
                 {
                     <button type="button" class="bouton-ligne" title="Supprimer la ligne (option 4 de DEV100)"
-                            @onclick="() => s.SupprimerLigne(l.Element, l)">✕</button>
+                            @onclick="() => SupprimerLigneAsync(l)">✕</button>
                 }
             </td>
             <td class="code">@Reference(l)</td>
@@ -1531,7 +1708,8 @@
             @Boite(l, 'D', l.Diviseur, l.regle?.UtilisationDiviseur == true, l.ReponseDiviseur)
             <td class="nombre">@(res?.Base.ToString("N3"))</td>
             <td class="nombre">@(res?.Resultat.ToString("N3"))</td>
-            <td class="nombre">@(res?.Valeur.ToString("N2"))</td>
+            @* Guide du 30/11 : valeur nulle repérée pour la surbrillance (règle « au moins une ligne valorisée ») *@
+            <td class="nombre @(res is { Valeur: 0m } ? "valeur-nulle" : "")">@(res?.Valeur.ToString("N2"))</td>
             @{ var commentaireModifie = s.CommentaireModifie(l); }
             <td class="@(commentaireModifie ? "modifie" : "")" title="@(commentaireModifie ? $"Commentaire d'origine : {s.CommentaireOrigine(l)}" : null)">
                 @if (saisieFabrication)
@@ -1605,11 +1783,25 @@
         : s!.LigneAjoutee(l) ? "ligne-ajoutee" : "";
 
     // Recette du 26/11 : clic droit sur une ligne de fabrication : menu Modifier / Supprimer / Exporter vers Excel
-    private void OuvrirMenuLigne(MouseEventArgs ev, LigneFabrication l) => menuLigne = new MenuLigneFab((int)ev.ClientX, (int)ev.ClientY, l);
+    private void OuvrirMenuLigne(MouseEventArgs ev, LigneFabrication l)
+    {
+        ligneSelectionnee = l;
+        menuLigne = new MenuLigneFab((int)ev.ClientX, (int)ev.ClientY, l);
+    }
+
+    // Recette du 01/12 (Dennis) : ligne sélectionnée (clic, double clic, clic droit) montrée par un ruban
+    private LigneFabrication? ligneSelectionnee;
 
     // Menu ouvert au point du clic : ramené dans la fenêtre s'il dépasse en bas ou à droite
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
     {
+        if (surlignage is { } zones)
+        {
+            surlignage = null;
+            try { await JS.InvokeVoidAsync("netprintSurligner", zones.Selecteurs, zones.Libelles); }
+            catch (JSException) { /* pas de surbrillance : l'onglet est ouvert */ }
+            catch (InvalidOperationException) { /* prérendu */ }
+        }
         if (ReferenceEquals(menuLigne, menuLigneAffiche)) return;
         menuLigneAffiche = menuLigne;
         if (menuLigne is null) return;
@@ -1618,9 +1810,24 @@
         catch (InvalidOperationException) { /* prérendu */ }
     }
 
-    // Recette du 18/11 : double clic sur une ligne de fabrication (sauf impression) : fenêtre de modification
+    // Recette du 30/11 (Dennis) : suppression d'une ligne après confirmation (menu du clic droit ou ✕ de la ligne) ; une
+    // ligne d'impression revient si l'impression est reconstituée (machine ou couleurs changées)
+    private async Task SupprimerLigneAsync(LigneFabrication l)
+    {
+        menuLigne = null;
+        if (s is null || !s.LigneSupprimable(l)) return;
+        var impression = l.Element.LignesImpression.Contains(l);
+        var message = $"Supprimer la ligne {Reference(l)} {Designation(l)} ? (effectif à l'enregistrement)"
+            + (impression ? " C'est une ligne d'impression : elle sera recréée si la machine ou les couleurs de l'élément changent." : "");
+        if (!await Dialogues.ConfirmerAsync(message, "Saisie du devis", "Supprimer")) return;
+        s.SupprimerLigne(l.Element, l);
+    }
+
+    // Recette du 18/11 : double clic sur une ligne de fabrication : fenêtre de modification (lignes d'impression comprises
+    // depuis la recette du 30/11)
     private void OuvrirModification(LigneFabrication l)
     {
+        ligneSelectionnee = l;
         if (!SessionSaisieDevis.LigneModifiable(l)) return;
         ligneAModifier = l;
     }
@@ -1860,7 +2067,7 @@
             return;
         }
         element = copie;
-        Notifications.Succes($"Élément {NomElement(copie)} ajouté (copie, écrite à l'enregistrement).");
+        Notifications.Succes($"Élément {NomElement(copie)} ajouté (copie, écrite à l'enregistrement) : jusqu'à l'enregistrement, il reprend les modifications de l'élément copié.");
     }
 
     private async Task SupprimerElementAsync()

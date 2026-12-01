@@ -1340,3 +1340,40 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 /* Recette du 27/11 : cadre « Outils » de l'élément (une colonne, zones courtes) ; le cadre « Calcul » repart à la ligne */
 .grille-saisie fieldset.outils-element .champ-saisie input { width: 9ch; }
 .grille-saisie fieldset.calcul-element { grid-column-start: 1; }
+/* Guide du 30/11 : guide création de la saisie d'un devis, fenêtre flottante non bloquante (étape en cours seulement) */
+.fenetre-guide { position: fixed; right: 20px; bottom: 20px; z-index: 50; width: 420px; max-width: calc(100vw - 40px); max-height: 60vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre-forte); padding: 10px 12px; }
+.bouton-guide { min-width: 32px; font-weight: 700; padding-left: 10px; padding-right: 10px; }
+.bouton-guide[aria-expanded="true"] { background: var(--accent-clair); border-color: var(--accent); }
+.fenetre-guide header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.fenetre-guide header .aide { flex: 1; }
+.fenetre-guide .fermer-guide { padding: 0 6px; border: 0; background: none; color: var(--texte-2); }
+.fenetre-guide .titre-etape-guide { display: block; border: 0; background: none; padding: 0; font-weight: 600; font-size: 15px; color: var(--texte); text-align: left; }
+.fenetre-guide button.titre-etape-guide:hover { text-decoration: underline; }
+.lignes-guide { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ligne-guide { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; white-space: normal; color: var(--texte);
+  border: 0; background: none; padding: 4px 6px; border-radius: 6px; margin: 0; }
+button.ligne-guide:hover { background: var(--accent-clair); }
+.lignes-guide li { display: flex; align-items: flex-start; gap: 4px; }
+.lignes-guide .ligne-guide { flex: 1; width: auto; min-width: 0; }
+.lignes-guide .vu-guide { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 2px; font-size: 12.5px; color: var(--texte-2); cursor: pointer; }
+.fenetre-guide footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--bord); }
+.fenetre-guide footer .lien-guide:last-child { margin-left: auto; }
+.lien-guide { border: 0; background: none; padding: 2px 0; color: var(--accent); font-size: 12.5px; }
+.lien-guide:hover { text-decoration: underline; }
+.etapes-guide { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.etapes-guide .etape-vue { background: var(--accent-clair); font-weight: 600; }
+.icone-ligne { flex: none; font-weight: 700; }
+.icone-ligne.icone-fait { color: var(--vert); }
+.icone-ligne.icone-a-faire { color: var(--danger); }
+.icone-ligne.icone-a-verifier { color: var(--orange); }
+/* Zone désignée par une ligne du guide : surbrillance qui s'efface en 4 s */
+.zone-guidee { animation: zone-guidee 4s ease-out; border-radius: 6px; }
+@keyframes zone-guidee {
+  0%, 60% { background: #fff3c4; box-shadow: 0 0 0 3px var(--orange); }
+  100% { background: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+/* Recette du 01/12 (Dennis) : ruban de la ligne de fabrication sélectionnée (clic, double clic, clic droit) */
+.tableau-fabrication tr.ligne-selectionnee > td { background: var(--accent-clair) !important; }
+.tableau-fabrication tr.ligne-selectionnee > td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+.tableau-fabrication tbody tr:not(.ligne-groupe) { cursor: default; }
