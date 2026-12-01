@@ -128,6 +128,36 @@
         menu.style.top = haut + 'px';
     };
 
+    // Guide création du devis (30/11) : met en surbrillance les zones à saisir d'une ligne du guide, désignées par des
+    // sélecteurs CSS ou par le libellé de la zone (.champ-saisie > span), fait défiler jusqu'à la première et y place
+    // le curseur ; la surbrillance s'efface d'elle-même (animation CSS .zone-guidee). Une zone d'un format (largeur,
+    // hauteur) est surlignée seule ; sinon toute la zone de saisie (libellé compris).
+    window.netprintSurligner = (selecteurs, libelles) => {
+        const zones = new Set();
+        for (const sel of selecteurs || []) {
+            document.querySelectorAll(sel).forEach((el) =>
+                zones.add(el.closest('.saisie-format') ? el : (el.closest('.champ-saisie, label') || el)));
+        }
+        const voulus = (libelles || []).map((l) => l.trim());
+        if (voulus.length) {
+            document.querySelectorAll('.champ-saisie').forEach((label) => {
+                const span = label.querySelector(':scope > span');
+                if (span && voulus.includes(span.textContent.trim())) zones.add(label);
+            });
+        }
+        const liste = [...zones];
+        if (!liste.length) return;
+        for (const zone of liste) {
+            zone.classList.remove('zone-guidee');
+            void zone.offsetWidth;   // relance l'animation si la zone était déjà en surbrillance
+            zone.classList.add('zone-guidee');
+            setTimeout(() => zone.classList.remove('zone-guidee'), 4000);
+        }
+        liste[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const saisie = liste[0].matches('input, select, textarea') ? liste[0] : liste[0].querySelector('input, select, textarea');
+        if (saisie) saisie.focus({ preventScroll: true });
+    };
+
     // Zones numériques : ni flèches (masquées par app.css), ni molette, ni touches haut / bas pour changer la valeur
     const estNombre = (el) => el instanceof HTMLInputElement && el.type === 'number';
     document.addEventListener('wheel', (e) => {

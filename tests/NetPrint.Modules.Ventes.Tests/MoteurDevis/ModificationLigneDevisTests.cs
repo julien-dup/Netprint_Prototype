@@ -28,12 +28,13 @@ namespace NetPrint.Modules.Ventes.Tests.MoteurDevis
         };
 
         [Fact]
-        public void Ligne_impression_non_modifiable()
+        public void Ligne_impression_modifiable()
         {
+            // Recette du 30/11 (Dennis, décision de Julien du 01/12) : les lignes d'impression se modifient aussi
             var e = Element();
             var l = new LigneFabricationOperation(e) { regle = Forfait };
             e.LignesImpression.Add(l);
-            Assert.False(ModificationLigneDevis.Modifiable(l));
+            Assert.True(ModificationLigneDevis.Modifiable(l));
             Assert.True(ModificationLigneDevis.Modifiable(NonCodee(e)));
         }
 

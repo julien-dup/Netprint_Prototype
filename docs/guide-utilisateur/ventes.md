@@ -54,17 +54,53 @@ Deux présentations, au choix (bouton **Par élément / Par atelier**) :
 
 La présentation par défaut se règle dans les **valeurs par défaut** de l'écran.
 
+### Copier un élément (saisie du devis)
+
+**⧉ Copier l'élément** ajoute une copie complète de l'élément en fin de liste. Jusqu'à l'enregistrement du devis, la
+copie reste **liée** à l'élément copié (🔗) : toute modification de l'élément copié (zones, papier, machine, outils,
+texte, rubriques, réponses, lignes) est reprise par la copie. Ce qui est modifié sur la copie elle-même (sa désignation,
+une zone) est gardé, sauf si la même chose change ensuite sur l'élément copié ; une modification de la copie ne change
+jamais l'élément copié. Le lien se rompt à l'enregistrement.
+
+### Guide création (saisie du devis)
+
+Le bouton **?** de la barre de la saisie (à gauche de « Annuler les modifications ») ouvre le **guide création**, une petite fenêtre, en bas à droite, qui laisse l'écran
+utilisable. Elle montre **l'étape en cours** du devis (« Étape 2 sur 7 »), dans l'ordre : client, produit et quantité ;
+chaque élément ; lignes de fabrication ; façonnage ; livraison ; prix et unité de vente ; enregistrement.
+
+Chaque étape liste ce qui manque et les points à vérifier :
+
+| Étape | Points (O : à renseigner, N : facultatif) |
+|---|---|
+| Client, produit et quantité | date de la demande (N), n° d'étude (N) |
+| Élément | poses (O), machine (N), couleurs recto et verso si l'élément est imprimé (O), format de tirage (O), gâche variable (O), éléments identiques (N), n° d'outil ou de forme (N) |
+| Lignes de fabrication | rubriques et réponses aux questions de chaque élément (O) |
+| Façonnage | emballage par (O), rubriques et réponses aux questions (O) |
+
+- ✕ : à corriger ou à renseigner ; ! : à vérifier ; ✓ : fait ;
+- un clic sur une ligne ouvre l'onglet et met en surbrillance la zone ;
+- la case **Vu** confirme un point : une valeur calculée (poses, format de tirage, gâche) suffit, mais doit être confirmée ;
+  un point facultatif se coche même sans valeur ;
+- une étape est faite quand tout y est corrigé et coché ; la suivante s'affiche alors ; la dernière montre le bouton
+  d'enregistrement.
+
+Le guide s'ouvre par le bouton **?**, depuis n'importe quel onglet, quand on crée un devis (nouveau devis, copie,
+nouvelle version, hypothèse, renouvellement) ; il n'est pas proposé en modification d'un devis. **Toutes les étapes**, en bas de la fenêtre, montre ce qui est
+déjà complété (✓) et affiche l'étape choisie ; **← Étape en cours** y ramène. Le guide ne bloque rien :
+l'enregistrement suit ses propres contrôles.
+
 ### Les lignes de fabrication (saisie du devis)
 
 Onglet **Fabrication** de la saisie : les lignes de l'élément (opérations, matières, sous-traitance), en lecture par
 défaut ; **Modifier les lignes** affiche les rubriques et leurs questions, et rend les boîtes et commentaires saisissables.
 
+- **clic** sur une ligne : elle est sélectionnée (ruban bleu) ;
 - **double-clic** sur une ligne : la fenêtre de modification de la ligne ;
 - **clic droit** sur une ligne : **✏ Modifier la ligne…** (comme le double-clic), **✕ Supprimer la ligne**,
   **📊 Exporter vers Excel**.
 
-Les lignes d'impression suivent la machine de l'élément : elles ne se modifient ni ne se suppriment à la main.
-Une suppression ne devient effective qu'à l'enregistrement du devis.
+Une suppression est confirmée, et ne devient effective qu'à l'enregistrement du devis. Les lignes d'impression se
+modifient et se suppriment aussi, mais elles sont recréées si la machine ou les couleurs de l'élément changent.
 Une ligne modifiée à la main est marquée « forcée », comme dans l'ancien NetPrint : à la réouverture du devis, les
 tableaux de calcul ne remplacent plus ses valeurs, sauf si l'un de leurs critères change.
 

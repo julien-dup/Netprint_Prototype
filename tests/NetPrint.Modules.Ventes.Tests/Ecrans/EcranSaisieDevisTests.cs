@@ -313,6 +313,116 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
         Assert.Equal("", page.Find("input[data-colonne='D6001C.DDNOUT']").GetAttribute("value"));
     }
 
+    // ---------- Guide création (30/11) ----------
+
+    [Fact]
+    public void Guide_absent_en_modification()
+    {
+        var page = Page();
+        Assert.Empty(page.FindAll("button.bouton-guide"));
+    }
+
+    [Fact]
+    public void Guide_ferme_a_l_ouverture_puis_ouvert_et_ferme_par_son_bouton()
+    {
+        var page = Page("mode=copie");   // création d'un devis
+        Assert.Empty(page.FindAll(".fenetre-guide"));
+
+        Clic(page.Find("button.bouton-guide"));
+        Assert.Single(page.FindAll(".fenetre-guide"));
+        Assert.StartsWith("Étape 1 sur", page.Find(".fenetre-guide header .aide").TextContent.Trim());
+        Assert.Equal("Guide création", page.Find(".fenetre-guide header strong").TextContent.Trim());
+
+        // « Toutes les étapes » : ce qui est complété ; une étape choisie s'affiche, « Étape en cours » y ramène
+        Clic(page.FindAll(".fenetre-guide .lien-guide").Single(b => b.TextContent.Contains("Toutes les étapes")));
+        var etapes = page.FindAll(".fenetre-guide .etapes-guide button");
+        Assert.Equal("Client, produit et quantité", etapes[0].QuerySelectorAll("span")[1].TextContent.Trim());
+        Clic(page.FindAll(".fenetre-guide .etapes-guide button").Single(b => b.TextContent.Contains("Livraison")));
+        Assert.Equal("Livraison", page.Find(".fenetre-guide .titre-etape-guide").TextContent.Trim());
+        Clic(page.FindAll(".fenetre-guide .lien-guide").Single(b => b.TextContent.Contains("Étape en cours")));
+        Assert.Equal("Client, produit et quantité", page.Find(".fenetre-guide .titre-etape-guide").TextContent.Trim());
+
+        Clic(page.Find(".fenetre-guide .fermer-guide"));
+        Assert.Empty(page.FindAll(".fenetre-guide"));
+    }
+
+    [Fact]
+    public void Guide_montre_l_etape_en_cours_et_sa_ligne_surligne_la_zone()
+    {
+        var page = Page("mode=copie");   // création d'un devis, onglet En-tête
+        Changer(page.Find("input[data-colonne='D5000F.DEDES1']"), "");
+        Clic(page.Find("button.bouton-guide"));
+
+        Assert.Equal("Client, produit et quantité", page.Find(".fenetre-guide .titre-etape-guide").TextContent.Trim());
+        var ligne = page.FindAll(".fenetre-guide button.ligne-guide").Single(b => b.TextContent.Contains("Désignation obligatoire (1005)"));
+        Assert.Equal("✕", ligne.QuerySelector(".icone-ligne")!.TextContent.Trim());
+
+        Clic(page.FindAll("nav.onglets button").Single(o => o.TextContent.Trim().StartsWith("Livraison", StringComparison.Ordinal)));
+        Clic(page.FindAll(".fenetre-guide button.ligne-guide").Single(b => b.TextContent.Contains("(1005)")));
+        Assert.StartsWith("En-tête", page.Find("nav.onglets button.actif").TextContent.Trim());
+        var appel = JSInterop.Invocations.Last(x => x.Identifier == "netprintSurligner");
+        Assert.Equal(new[] { ".champ-saisie [data-colonne='D5000F.DEDES1']" }, (IReadOnlyList<string>)appel.Arguments[0]!);
+
+        // Désignation ressaisie : l'en-tête reste l'étape en cours tant que ses points (date, étude) ne sont pas vus
+        Changer(page.Find("input[data-colonne='D5000F.DEDES1']"), "Dépliant");
+        Assert.Equal("Client, produit et quantité", page.Find(".fenetre-guide .titre-etape-guide").TextContent.Trim());
+        Assert.DoesNotContain(page.FindAll(".fenetre-guide button.ligne-guide"), b => b.TextContent.Contains("(1005)"));
+        Assert.Equal(2, page.FindAll(".fenetre-guide .vu-guide input").Count);   // date de la demande, n° d'étude
+        Changer(page.FindAll(".fenetre-guide .vu-guide input")[0], true);
+        Changer(page.FindAll(".fenetre-guide .vu-guide input")[1], true);
+        Assert.NotEqual("Client, produit et quantité", page.FindAll(".fenetre-guide .titre-etape-guide").FirstOrDefault()?.TextContent.Trim());
+    }
+
+    // Règle « au moins une ligne valorisée » : le guide dit, élément par élément, s'il manque des lignes
+    [Fact]
+    public void Guide_fabrication_element_sans_ligne()
+    {
+        var session = Session(mode: ModeSaisie.Creation, elements: 1, complet: false);
+
+        var fabrication = ResteAFaireDevis.Etapes(session, recapConsulte: true).Single(x => x.Onglet == ResteAFaireDevis.OngletFabrication);
+
+        Assert.Equal(EtatEtape.AFaire, fabrication.Etat);
+        var ligne = Assert.Single(fabrication.Lignes, l => l.Texte.StartsWith("Élément 1 · Couverture : aucune ligne de fabrication", StringComparison.Ordinal));
+        Assert.Same(session.Devis.Elements[0], ligne.Element);
+        Assert.Contains(fabrication.Lignes, l => l.Cle == "element1.rubriques" && l.Obligatoire);
+    }
+
+    // Retours de Dennis du 30/11 : points de l'élément ; « O » à renseigner et vu, « N » vu seulement
+    [Fact]
+    public void Guide_points_de_l_element()
+    {
+        var session = Session(mode: ModeSaisie.Creation, elements: 1);
+        var e = session.Devis.Elements[0];
+        e.SansImpression = false;
+        e.CouleursRecto = 0;
+        var vus = new HashSet<string> { "element1.recto", "element1.forme" };
+
+        var etape = ResteAFaireDevis.Etapes(session, recapConsulte: true, vus).Single(x => x.Onglet == ResteAFaireDevis.OngletElements);
+
+        LigneGuide Point(string cle) => etape.Lignes.Single(l => l.Cle == cle);
+        Assert.Equal(EtatEtape.AFaire, Point("element1.recto").Etat);       // O vu mais non renseigné
+        Assert.Equal(EtatEtape.AVerifier, Point("element1.poses").Etat);    // O calculé, pas encore vu
+        Assert.Equal(EtatEtape.Fait, Point("element1.forme").Etat);         // N vu, sans valeur
+        Assert.Equal(EtatEtape.AVerifier, Point("element1.machine").Etat);  // N pas encore vu
+
+        e.CouleursRecto = 4;
+        etape = ResteAFaireDevis.Etapes(session, recapConsulte: true, vus).Single(x => x.Onglet == ResteAFaireDevis.OngletElements);
+        Assert.Equal(EtatEtape.Fait, Point("element1.recto").Etat);
+    }
+
+    [Theory]
+    [InlineData("Quantité devisée obligatoire (528)", ".prix-quantite", null)]
+    [InlineData("Fabricant obligatoire (520)", null, "Fabricant")]
+    [InlineData("Sens d'enroulement : 1 à 8 (071)", null, "Sens d'enroulement")]
+    [InlineData("Votre profil ne peut faire des devis que pour le représentant 12", null, "Représentant")]
+    [InlineData("Message sans zone (9999)", null, null)]
+    public void Guide_zones_des_controles_de_l_en_tete(string message, string? selecteur, string? libelle)
+    {
+        var zones = ResteAFaireDevis.ZonesEntete(message);
+        Assert.Equal(selecteur is null ? Array.Empty<string>() : new[] { selecteur }, zones.Selecteurs);
+        Assert.Equal(libelle is null ? Array.Empty<string>() : new[] { libelle }, zones.Libelles);
+    }
+
     // ---------- Enregistrement ----------
 
     [Fact]

@@ -207,6 +207,8 @@ public static class SousTraitanceDevis
     // Ligne retirée de l'élément (rubrique libre vide et étape vide retirées) ; false si la ligne n'y est pas
     public static bool Supprimer(ElementDevis e, LigneFabrication ligne)
     {
+        // Recette du 30/11 : ligne d'impression supprimée à la main (recréée si l'impression est reconstituée)
+        if (e.LignesImpression.Remove(ligne)) return true;
         foreach (var etape in e.EtapesProcess.ToList())
             foreach (var rubc in etape.RubriquesChoisies.ToList())
             {

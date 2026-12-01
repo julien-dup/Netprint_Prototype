@@ -240,7 +240,7 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     }
 
     // Recette du 26/11 (Dennis) : clic droit sur une ligne de fabrication : menu Modifier (comme le double clic), Supprimer,
-    // Exporter vers Excel ; en lecture comme en saisie. Ligne d'impression : ni modifiable ni supprimable (elle suit la machine)
+    // Exporter vers Excel ; en lecture comme en saisie. Recette du 30/11 : lignes d'impression comprises, suppression confirmée
     private void MenuLigne(IRenderedComponent<PageSaisieDevis> page, int ligne)
     {
         Lignes(page)[ligne].ContextMenu();
@@ -250,7 +250,7 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     private static IReadOnlyList<IElement> EntreesMenu(IRenderedComponent<PageSaisieDevis> page) => page.FindAll("ul.menu-contextuel li");
 
     [Fact]
-    public void Clic_droit_menu_de_la_ligne_supprimer()
+    public async Task Clic_droit_menu_de_la_ligne_supprimer()
     {
         var page = Page("Fabrication", saisieLignes: false);
         Assert.NotNull(page.Find("table.tableau-fabrication").GetAttribute("data-menu-propre"));
@@ -262,7 +262,18 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.NotNull(EntreesMenu(page)[2].GetAttribute("data-export-excel"));
         Clic(EntreesMenu(page)[1]);
 
+        // Recette du 30/11 : confirmation de la suppression ; refusée, la ligne reste
         Assert.Empty(page.FindAll("ul.menu-contextuel"));
+        page.WaitForAssertion(() => Assert.StartsWith("Supprimer la ligne", Dialogues.Courante?.Message));
+        await page.InvokeAsync(() => Dialogues.Repondre(false));
+        Traiter();
+        Assert.Equal(2, Lignes(page).Count);
+        MenuLigne(page, 1);
+        Clic(EntreesMenu(page)[1]);
+        page.WaitForAssertion(() => Assert.NotNull(Dialogues.Courante));
+        await page.InvokeAsync(() => Dialogues.Repondre(true));
+        Traiter();
+
         Assert.Equal(["P1001"], Lignes(page).Select(l => l.QuerySelectorAll("td")[1].TextContent.Trim()));
         Assert.Equal(2, Element.EtapesProcess[0].RubriquesChoisies[0].LignesFabrication.Count + Element.LignesImpression.Count);
         Assert.Contains(page.FindAll(".barre-fabrication"), b => b.TextContent.Contains("1 ligne(s) ajoutée(s) ou supprimée(s)"));
@@ -281,21 +292,21 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
     }
 
     [Fact]
-    public void Clic_droit_ligne_d_impression_ni_modifiable_ni_supprimable()
+    public async Task Clic_droit_ligne_d_impression_modifiable_et_supprimable()
     {
         var page = Page("Fabrication");
 
+        // Recette du 30/11 (Dennis) : les lignes d'impression se modifient et se suppriment aussi
         MenuLigne(page, 0);   // roulage P1 (ligne d'impression)
-
         var entrees = EntreesMenu(page);
-        Assert.Contains("inactif", entrees[0].ClassName);
-        Assert.Contains("inactif", entrees[1].ClassName);
-        // Entrées grisées : sans action (bUnit refuse un clic sur un élément sans gestionnaire)
-        Assert.Throws<MissingEventHandlerException>(() => entrees[1].Click());
-        Assert.Single(Element.LignesImpression);
+        Assert.DoesNotContain("inactif", entrees[0].ClassName);
+        Assert.DoesNotContain("inactif", entrees[1].ClassName);
 
-        Clic(page.Find(".fond-menu"));
-        Assert.Empty(page.FindAll("ul.menu-contextuel"));
+        Clic(entrees[1]);
+        page.WaitForAssertion(() => Assert.Contains("ligne d'impression", Dialogues.Courante?.Message));
+        await page.InvokeAsync(() => Dialogues.Repondre(true));
+        Traiter();
+        Assert.Empty(Element.LignesImpression);
     }
 
     [Fact]
@@ -310,8 +321,24 @@ public sealed class EcranSaisieDevisFabricationTests : ContexteEcran
         Assert.Contains("Nombre de faces", groupes[1]);
 
         Assert.Equal(3, Lignes(page).Count);
-        Assert.Equal(["Opération", "P1001", "RO"], new[] { 0, 1, 3 }.Select(c => Cellule(page, 0, c).TextContent.Trim()));
+        // Recette du 30/11 : la ligne d'impression a aussi son bouton ✕ de suppression (en saisie des lignes)
+        Assert.Equal(["Opération", "P1001", "RO"], new[] { 0, 1, 3 }.Select(c => Cellule(page, 0, c).TextContent.Replace("✕", "").Trim()));
         Assert.Equal("PEL002", Cellule(page, 1, 1).TextContent.Trim());
+    }
+
+    // Recette du 01/12 (Dennis) : ruban sur la ligne sélectionnée (clic, puis clic droit sur une autre)
+    [Fact]
+    public void Ligne_selectionnee_montree_par_un_ruban()
+    {
+        var page = Page("Fabrication");
+        Assert.Empty(page.FindAll("tr.ligne-selectionnee"));
+
+        Clic(Lignes(page)[1]);
+        Assert.Contains("ligne-selectionnee", Lignes(page)[1].ClassName);
+
+        MenuLigne(page, 0);
+        Assert.Contains("ligne-selectionnee", Lignes(page)[0].ClassName);
+        Assert.DoesNotContain("ligne-selectionnee", Lignes(page)[1].ClassName);
     }
 
     [Fact]

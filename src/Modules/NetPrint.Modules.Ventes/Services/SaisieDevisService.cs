@@ -1353,6 +1353,7 @@ internal sealed class SessionSaisieDevis
     {
         // Lot S3c-3 : copies retirées, éléments supprimés rétablis, désignations, textes et frais d'origine
         // Lot S5a : les éléments vierges d'un nouveau devis (présents à l'ouverture) restent à créer
+        liens.Clear();   // recette du 01/12 : plus de copie liée
         foreach (var c in sources.Keys.Where(x => !origineOrdre.Contains(x)).ToList())
         {
             Oublier(c);
@@ -1873,8 +1874,9 @@ internal sealed class SessionSaisieDevis
         return null;
     }
 
-    // Option 4 de DEV100 : ligne d'une rubrique ou hors rubrique supprimée (pas les lignes d'impression)
-    public bool LigneSupprimable(LigneFabrication l) => !l.Element.LignesImpression.Contains(l);
+    // Option 4 de DEV100 : ligne d'une rubrique ou hors rubrique supprimée ; recette du 30/11 (Dennis, décision de Julien du
+    // 01/12) : les lignes d'impression aussi. Elles reviennent quand l'impression est reconstituée (machine, couleurs changées).
+    public bool LigneSupprimable(LigneFabrication l) => true;
 
     public void SupprimerLigne(ElementDevis e, LigneFabrication l)
     {
@@ -2071,6 +2073,7 @@ internal sealed class SessionSaisieDevis
                 if (boitesSaisies.Contains((ls, b))) boitesSaisies.Add((lc, b));
         NoterOrigine(c);
         Devis.Elements.Add(c);
+        liens[c] = (e, ElementsDevis.Instantane(e));   // recette du 01/12 : copie liée à son origine jusqu'à l'enregistrement
         Recalculer();
         return (c, null);
     }
@@ -2273,8 +2276,10 @@ internal sealed class SessionSaisieDevis
     // ---------- Calcul ----------
     public void Recalculer()
     {
+        RompreLiensModifies();       // recette du 01/12 : origine ou copie supprimée : lien rompu
         Imposer();
         ReconstituerImpression();
+        ReporterCopiesLiees();       // recette du 01/12 : modifications de l'origine reportées sur ses copies liées
         // Zones de l'en-tête lues par les précalculs (format fini, cahiers, carbones, liasses) : précalculs de tous les éléments
         var precalculsEntete = EtatEntete.De(Devis).PrecalculsAModifier(sourceEnteteDevis);
         Resultat = CalculDevis.Executer(Devis, referentiel, Charge.PerteBobine, Enregistre.Port, TauxPied, Taux,
@@ -2282,6 +2287,65 @@ internal sealed class SessionSaisieDevis
             BoiteSaisie,
             Livraisons.Select(l => l.Port()).ToList(), Enregistre.PoidsPapier, LivraisonsModifiees,
             cadencesFigees: hypotheseAuto && !RecalculCadencesHypotheses);     // lot S5h : TABMAC, cRecCad = 'N'
+        NoterLiens();
+    }
+
+    // ---------- Copie liée (recette du 01/12, décisions de Julien) ----------
+    // Jusqu'à l'enregistrement, une copie d'élément (F8) reprend chaque modification de son élément d'origine (zones,
+    // papier, machine, outils, texte, rubriques, réponses, lignes), jamais l'inverse. Ce que la copie a de propre (sa
+    // désignation, ses autres saisies) est gardé, sauf si la même chose change ensuite sur l'origine. Le lien se rompt à
+    // l'enregistrement (la session se termine), à l'annulation, ou si l'origine ou la copie est supprimée.
+    // Instantané : état de l'origine après le dernier calcul (ElementsDevis.Reporter ne reporte que ce qui a changé depuis).
+    private readonly Dictionary<ElementDevis, (ElementDevis Source, IReadOnlyDictionary<string, string> Instantane)> liens = [];
+
+    public ElementDevis? OrigineLiee(ElementDevis e) => liens.TryGetValue(e, out var lien) ? lien.Source : null;
+
+    private void RompreLiensModifies()
+    {
+        foreach (var (copie, lien) in liens.ToList())
+            if (!Devis.Elements.Contains(copie) || !Devis.Elements.Contains(lien.Source))
+                liens.Remove(copie);
+    }
+
+    private void ReporterCopiesLiees()
+    {
+        // Par n° croissant : la copie d'une copie suit la copie, déjà mise à jour
+        foreach (var (copie, lien) in liens.OrderBy(x => x.Key.Id).ToList())
+        {
+            var anciennes = MoteurDevis.Lignes(copie).ToList();
+            var anciennesRubriques = copie.EtapesProcess.SelectMany(x => x.RubriquesChoisies).ToList();
+            var (reporte, fabrication) = ElementsDevis.Reporter(copie, lien.Source, lien.Instantane);
+            if (!reporte) continue;
+            if (fabrication)
+            {
+                // Suivi de la session : comme une copie neuve (CopierElement)
+                foreach (var l in anciennes)
+                {
+                    origineLignes.Remove(l);
+                    origineCommentaires.Remove(l);
+                    originePrix.Remove(l);
+                    lignesAjoutees.Remove(l);
+                    boitesSaisies.RemoveWhere(x => x.Ligne == l);
+                }
+                foreach (var r in anciennesRubriques) origineReponses.Remove(r);
+                foreach (var l in MoteurDevis.Lignes(copie)) { origineLignes[l] = EtatLigne.De(l); origineCommentaires[l] = Commentaire(l); }
+                foreach (var r in copie.EtapesProcess.SelectMany(x => x.RubriquesChoisies)) origineReponses[r] = (decimal[])r.Reponses.Clone();
+                foreach (var (ls, lc) in MoteurDevis.Lignes(lien.Source).Zip(MoteurDevis.Lignes(copie)))
+                    foreach (var b in "NTCQD")
+                        if (boitesSaisies.Contains((ls, b))) boitesSaisies.Add((lc, b));
+            }
+            // Impression et imposition déjà faites sur l'origine : état noté, sans reconstitution
+            etatsImpression[copie] = EtatImpression(copie);
+            erreursImpression.Remove(copie);
+            machinesEnAttente.Remove(copie);
+            etatsImposition[copie] = ImpositionDevis.Zones(copie);
+            erreursImposition.Remove(copie);
+        }
+    }
+
+    private void NoterLiens()
+    {
+        foreach (var (copie, lien) in liens.ToList()) liens[copie] = (lien.Source, ElementsDevis.Instantane(lien.Source));
     }
 
     private (decimal Machine, decimal MainOeuvre) Taux(LigneFabrication l)

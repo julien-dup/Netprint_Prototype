@@ -41,9 +41,10 @@ public sealed record LigneAModifier(
 
 public static class ModificationLigneDevis
 {
+    // Recette du 30/11 (Dennis, décision de Julien du 01/12) : les lignes d'impression aussi (la modification est perdue si
+    // l'impression est reconstituée : machine ou couleurs changées)
     public static bool Modifiable(LigneFabrication l) =>
-        l.regle is not null && l is LigneFabricationOperation or LigneFabricationMatiere or LigneFabricationSousTraitance
-        && !l.Element.LignesImpression.Contains(l);
+        l.regle is not null && l is LigneFabricationOperation or LigneFabricationMatiere or LigneFabricationSousTraitance;
 
     public static LigneAModifier AModifier(LigneFabrication l)
     {

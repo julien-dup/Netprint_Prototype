@@ -354,3 +354,27 @@ Source : mail de Dennis du 27/11 (14 h 09). Branche `ventes/recette-27-11`.
 | ✅ | ~~Texte technique absent de la saisie~~ | Fait le 27/11 : En-tête, cadre « Texte technique » (6 lignes de 40, D50002.DETXT1 à 6), lu au chargement, écrit à l'enregistrement (UPDATE, ou INSERT si la ligne D50002 n'existe pas), compris dans le contrôle « devis modifié ailleurs » |
 | ✅ | ~~Outil n° (et outils supplémentaires) absents de l'élément~~ | Fait le 27/11 : Éléments, cadre « Outils » (D6001C.DDNOUT, DDNOU1, DDNOU2) avec recherche. Contrôle de DEV100 (FCTR40) selon le type de produit (AA0002.TPOPT1, 10e car.) : « 1 » outil de FOU001P utilisable sur la machine (FOU005P), « 2 » forme de découpe FDD010 (999999 = sans forme), sinon libre ; outils supplémentaires toujours contrôlés sur FOU001P. Messages 9059 / 9060. Pas de recalcul (DEV100 ne recalcule depuis l'outil qu'à la création par modèle). ÉCART : la recherche liste les outils du client et les outils sans client (POU100 : ceux du client) |
 | — | Bouton « dup desc » | Hors périmètre (décision de Julien du 27/11) |
+
+### 1.17 Devis : guide des nouveaux utilisateurs (30/11)
+
+Source : discussion avec Julien du 30/11 (beaucoup d'étapes pour faire un devis). Branche `ventes/reste-a-faire`.
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Guide création dans la saisie~~ | Fait le 30/11 : bouton « Guide création » de la barre, fenêtre flottante non bloquante avec l'étape en cours (en-tête, éléments, fabrication, livraison, récap, puis enregistrement) ; chaque ligne ouvre son onglet et met en surbrillance la zone à saisir (d'après le n° de message de DEV100). Lignes de fabrication : le cas de chaque élément (aucune ligne, ou lignes de valeur 0,00, dont la valeur est mise en surbrillance). Rassemble les contrôles existants (rien de nouveau n'est contrôlé) ; ne s'ouvre que par son bouton |
+| ✅ | ~~Retours de Dennis sur le guide (30/11)~~ | Fait le 30/11 : points à vérifier cochés « vu » (O : renseigné et vu ; N : vu seulement) : en-tête (date de la demande, n° d'étude), élément (poses, machine, couleurs recto / verso si imprimé, format de tirage, gâche variable, éléments identiques, n° de forme), fabrication et façonnage (rubriques et réponses, réponses refusées par le questionnaire listées), façonnage (emballage par). Une valeur calculée suffit mais doit être confirmée. Le guide ne bloque rien |
+| — | Livraison : comparer les conditions du devis à la fiche client, bouton « Recharger depuis la fiche client » | Demandé par Dennis le 30/11, laissé de côté pour l'instant (zones de la fiche client à préciser) |
+| — | Mise en avant des modèles dans « Nouveau devis » | Proposé le 30/11 : modèle et copie en premier, devis vierge en troisième ; bibliothèque de modèles par famille de produits |
+| — | Page « Mon premier devis » du guide utilisateur | Proposé le 30/11 : captures générées par le parcours Playwright, bouton ? par onglet |
+
+### 1.18 Devis : recette de Dennis du 30/11 (devis 13242 et 13243)
+
+Source : mail de Dennis du 30/11 (17 h 03) « Comparatif devis portail et ancien NetPrint », réponse de David (17 h 19).
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Copie d'élément liée à son origine~~ | Fait le 01/12 (décision de Julien) : jusqu'à l'enregistrement, une copie (F8) reprend chaque modification de l'élément copié (zones, papier, machine, rubriques, réponses, lignes, désignation « copie … », texte) ; jamais dans l'autre sens. Report champ par champ (seul ce qui change sur l'origine), rubriques et lignes ensemble ; ce que la copie a de propre (désignation, autres saisies) est gardé (retour de Dennis du 01/12 : une copie renommée perdait le lien). Lien rompu à l'enregistrement, à l'annulation, ou si l'un des deux est supprimé. Signalé dans l'onglet Éléments (🔗) |
+| ✅ | ~~Ruban sur la ligne de fabrication sélectionnée~~ | Fait le 01/12 (Dennis) : clic, double clic ou clic droit sélectionnent la ligne |
+| — | ~~Rubrique KBA106 Réglage absente du 2e élément~~ | Normal (David, 30/11) : le réglage n'est compté qu'une fois par devis quand la même machine sert deux fois |
+| ✅ | ~~Lignes d'impression ni modifiables ni supprimables (opérations KBA106, plaque offset)~~ | Fait le 01/12 (décision de Julien) : modifiables et supprimables ; recréées si l'impression est reconstituée (machine ou couleurs changées) |
+| ✅ | ~~Confirmation de la suppression d'une ligne~~ | Fait le 01/12 : menu du clic droit et ✕ de la ligne ; le message rappelle qu'une ligne d'impression peut revenir |
