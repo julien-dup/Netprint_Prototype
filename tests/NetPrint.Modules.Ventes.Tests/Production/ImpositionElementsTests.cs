@@ -123,6 +123,56 @@ public sealed class ImpositionElementsTests(ITestOutputHelper sortie)
         Assert.Equal(e.CodePapier, r.Papier?.Code);
     }
 
+    // Alignement du 01/12 : SPMACH (machine de tirage, formats, verso) avant l'imposition, comme la saisie du devis. Les éléments
+    // réels récents des sociétés d'essai, réimposés, ne doivent pas être refusés par SPMACH (ils sont passés par DOS520)
+    [FactDb2]
+    public async Task Elements_reels_acceptes_par_SPMACH()
+    {
+        var refus = new List<string>();
+        var vus = 0;
+        foreach (var societe in new[] { 29, 9, 8, 25 })
+        {
+            var (produits, lignes) = Dossiers($"""
+                a.RSOC = {societe} AND (a.RDOSS, a.CCDCLE) IN (SELECT d.RDOSS, d.CCDCLE FROM NP11F.AB001 d WHERE d.RSOC = {societe}
+                  AND d.CCTYPC IN ('1', '2') ORDER BY d.CCDATA DESC, d.CCDATM DESC, d.CCDATJ DESC FETCH FIRST 30 ROWS ONLY)
+                AND e.F3SECP NOT IN (' ', '***')
+                """);
+            foreach (var (cle, e) in lignes)
+            {
+                vus++;
+                var r = await Service(societe).ImposerAsync(produits[cle], e, null);
+                if (r.Erreur is { } m && System.Text.RegularExpressions.Regex.IsMatch(m, @"\((420|421|41|44|1678)\)"))
+                    refus.Add($"{societe} {cle} {e.Machine} {e.LargeurTirage}×{e.HauteurTirage} papier {e.LargeurPapier}×{e.HauteurPapier} : {m}");
+            }
+        }
+        foreach (var r in refus) sortie.WriteLine(r);
+        sortie.WriteLine($"{refus.Count} refus SPMACH sur {vus} éléments");
+        Assert.True(vus > 0);
+        Assert.Empty(refus);
+    }
+
+    // Plusieurs dossiers : produit par dossier, éléments avec la clé de leur dossier
+    private static (Dictionary<string, ProduitImpose> Produits, List<(string Cle, ZonesElementImpose Element)> Lignes) Dossiers(string filtre)
+    {
+        using var cnx = new OdbcConnection(BaseDeTest.Configuration.GetConnectionString("Db2"));
+        cnx.Open();
+        using var cmd = cnx.CreateCommand();
+        cmd.CommandText = $"SELECT DISTINCT a.RDOSS, a.CCDCLE FROM NP11F.AB001 a JOIN NP11F.AB003 e ON e.RSOC = a.RSOC AND e.RDOSS = a.RDOSS AND e.F3DCLE = a.CCDCLE WHERE {filtre}";
+        var cles = new List<(int, string)>();
+        using (var rd = cmd.ExecuteReader())
+            while (rd.Read()) cles.Add((Convert.ToInt32(rd.GetValue(0)), Convert.ToString(rd.GetValue(1))!.Trim()));
+        var societe = System.Text.RegularExpressions.Regex.Match(filtre, @"a\.RSOC = (\d+)").Groups[1].Value;
+        var produits = new Dictionary<string, ProduitImpose>();
+        var lignes = new List<(string, ZonesElementImpose)>();
+        foreach (var (numero, cle) in cles)
+        {
+            var (produit, elements) = Dossier($"a.RSOC = {societe} AND a.RDOSS = {numero} AND a.CCDCLE = '{(cle == "" ? " " : cle)}' AND e.F3SECP NOT IN (' ', '***')");
+            produits[$"{numero}/{cle}"] = produit;
+            lignes.AddRange(elements.Select(e => ($"{numero}/{cle}", e)));
+        }
+        return (produits, lignes);
+    }
+
     [FactDb2]
     public async Task Pages_nulles_refusees()
     {

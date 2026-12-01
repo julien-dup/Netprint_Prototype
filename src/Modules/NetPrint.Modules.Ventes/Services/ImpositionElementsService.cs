@@ -54,10 +54,13 @@ internal sealed class ImpositionElementsService(ReferentielsDevis referentiels, 
         var machine = zones.Machine.Trim() is "" or "***" ? null : referentiel.GetMachineImpression(zones.Machine.Trim());
         if (machine?.Id == "---") machine = null;
         // SPMACH de SPCTR4 (DOS520 l. 3305-3310, 5863-6068) avant l'imposition : machine de tirage, formats de la machine
-        // (format de tirage, sinon du papier), verso possible ; même contrôle que la saisie du devis
-        if (machine is null && zones.Machine.Trim() is not ("" or "***"))
+        // (format de tirage, sinon du papier), verso possible ; même contrôle que la saisie du devis. Méthode d'imposition « 3 »
+        // (oCalcImpo) : SPMACH ne contrôle ni la machine de tirage (RSMCHT) ni les formats (l. 5870, 5918, 5966) ; l'existence de
+        // la machine (C800F) reste contrôlée par l'appelant
+        var sansSpmach = (tp?.MethodeImposition ?? "").Trim() == "3";
+        if (!sansSpmach && machine is null && zones.Machine.Trim() is not ("" or "***"))
             return new ResultatImpositionElement(e, $"Machine {zones.Machine.Trim()} inexistante ou n'est pas une machine de tirage (1678)", null, false);
-        if (ImpressionDevis.ControlerFormats(machine, zones.LargeurTirage, zones.HauteurTirage, zones.LargeurPapier, zones.HauteurPapier,
+        if (!sansSpmach && ImpressionDevis.ControlerFormats(machine, zones.LargeurTirage, zones.HauteurTirage, zones.LargeurPapier, zones.HauteurPapier,
                 produit.CodeHauteur, typeProduit, zones.CouleursVerso) is { } erreurMachine)
             return new ResultatImpositionElement(e, erreurMachine, null, false);
         var contexte = new ContexteImposition(machine, Precalculs.EstPlat(typeProduit), typeProduit, (tp?.MethodeImposition ?? "").Trim(),

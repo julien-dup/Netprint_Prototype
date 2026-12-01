@@ -271,7 +271,7 @@
                              title="@Origine(e, x => LibellePapier(x))"><span>@LibellePapier(e)</span></div>
                         <div class="champ-saisie @Classe(c, nameof(e.Papier))" title="Code du papier (fichier papier) : sorte, grammage, coloris et format repris de la fiche ; 999999 : papier non codé">
                             <span>Code papier</span>
-                            <span class="ligne-champs"><input type="number" aria-label="Code papier" @bind="e.Papier" />
+                            <span class="ligne-champs"><input type="number" aria-label="Code papier" value="@e.Papier" @onchange="ev => SaisirCodePapier(e, ev.Value as string)" />
                                 <BoutonRecherche Liste="ListeChoix.Papier" OnChoix="l => ChoisirPapier(e, l)" /></span>@Message(c, nameof(e.Papier))</div>
                         @if (e.Sorte != "*")
                         {
@@ -483,6 +483,17 @@
         int? N(int i) => decimal.TryParse(V(i), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.GetCultureInfo("fr-FR"),
             out var n) && n != 0 ? (int)Math.Truncate(n) : null;
         (e.Sorte, e.SousSorte, e.Grammage, e.Coloris, e.LargeurPapier, e.HauteurPapier) = (V(1), V(2), N(4), V(5), N(6), N(7));
+    }
+
+    // Code papier tapé : un autre papier codé remplace l'ancien ; sorte, grammage, coloris et format sont vidés pour être repris
+    // de sa fiche à l'enregistrement (SPCTR4), sinon ceux de l'ancien papier seraient refusés (1663) sans pouvoir être corrigés
+    internal static void SaisirCodePapier(ElementSaisi e, string? texte)
+    {
+        int? code = int.TryParse((texte ?? "").Trim(), out var n) && n != 0 ? n : null;
+        if (code == e.Papier) return;
+        e.Papier = code;
+        if (code is > 0 and not ElementsDossierService.PapierNonCode)
+            (e.Sorte, e.SousSorte, e.Grammage, e.Coloris, e.LargeurPapier, e.HauteurPapier) = ("", "", null, "", null, null);
     }
 
     // Résumé du papier, comme la saisie du devis : code, sorte / sous-sorte, grammage, coloris, format

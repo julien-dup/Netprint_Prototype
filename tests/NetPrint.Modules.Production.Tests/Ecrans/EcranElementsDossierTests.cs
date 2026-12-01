@@ -149,6 +149,23 @@ public sealed class EcranElementsDossierTests : ContexteEcran
         Assert.Contains("720 × 1020", ecran.Find(".saisie-libre .valeur-calculee").TextContent);
     }
 
+    // Autre code papier tapé : les zones de l'ancien papier sont vidées, reprises de la fiche du nouveau à l'enregistrement
+    // (sinon refusées en 1663 sans pouvoir être corrigées : elles sont figées avec un papier codé)
+    [Fact]
+    public void Code_papier_tape_vide_les_zones_de_l_ancien_papier()
+    {
+        Dossier();
+        var ecran = Ouvrir();
+
+        Changer(ecran.Find(".saisie-element input[aria-label='Code papier']"), "5678");
+
+        Assert.Equal("", ecran.Find(".saisie-element input[aria-label='Sorte']").GetAttribute("value"));
+        Assert.Equal("", ecran.Find(".saisie-element input[aria-label='Grammage']").GetAttribute("value") ?? "");
+        Assert.Contains("Papier 5678", ecran.Find(".papier-element").TextContent);
+        Changer(ecran.Find(".saisie-element input[aria-label='Code papier']"), "999999");   // non codé : zones gardées, saisissables
+        Assert.False(ecran.Find(".saisie-element input[aria-label='Sorte']").HasAttribute("disabled"));
+    }
+
     // Alignement du 01/12 sur la saisie du devis : machines et pli en listes, zones masquées par le type de produit (sauf si elles
     // ont une valeur), libellé du format fini, valeurs changées signalées, copie d'un élément, dernier élément non supprimable
     [Fact]

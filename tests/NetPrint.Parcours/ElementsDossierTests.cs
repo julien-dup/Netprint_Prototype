@@ -48,9 +48,13 @@ public partial class ElementsDossierTests(Navigateur navigateur)
         var boutons = await saisie.Locator(".barre-element button").AllInnerTextsAsync();
         if (boutons.Count > 0) Assert.Contains(boutons, b => b.Contains("Ajouter un élément"));
 
-        Assert.Empty((await ecran.DefautsAsync()).Where(d => !d.Contains("chargée(s) à l'ouverture")));   // une fiche se lit à l'ouverture
+        var defauts = (await ecran.DefautsAsync()).Where(d => !d.Contains("chargée(s) à l'ouverture")).ToList();   // une fiche se lit à l'ouverture
+        // Quitter la fiche lève son verrou PRTLCK (sinon le dossier resterait verrouillé pour le 5250 et les autres postes)
+        await ecran.AllerAsync("/production/dossiers");
+        Assert.Empty(defauts);
     }
 
-    [GeneratedRegex("l[ée]ment", RegexOptions.IgnoreCase)]   // libellé du chapitre dans DOS005 : « Éléments », « Descriptif élément »…
+    // Libellé du chapitre dans DOS005 : « Éléments », « Descriptif élément »… (pas « Complément », « Supplément »)
+    [GeneratedRegex(@"(^|\s)[ée]l[ée]ment", RegexOptions.IgnoreCase)]
     private static partial Regex OngletElements();
 }
