@@ -25,10 +25,7 @@ internal sealed class ImpositionElementsService(ReferentielsDevis referentiels, 
     {
         var u = await utilisateur.ExigerAsync();
         var referentiel = await referentiels.ObtenirAsync(u.Societe, ct);
-        var cleProduit = (u.Societe, produit.Categorie.Trim());
-        if (!produits.TryGetValue(cleProduit, out var lu))
-            produits[cleProduit] = lu = await Task.Run(() => chargement.LireProduitImposition(u.Societe, produit.Categorie), ct) ?? ("", 0m, 0m);
-        var (typeProduit, tfon, tdg) = lu;
+        var (typeProduit, tfon, tdg) = await ProduitAsync(u.Societe, produit, ct);
         var tp = referentiel.GetTypeProduit(typeProduit, produit.Categorie.Trim());
 
         ZonesElementImpose Defauts(ZonesElementImpose x) => x with
@@ -56,6 +53,16 @@ internal sealed class ImpositionElementsService(ReferentielsDevis referentiels, 
         }
         var machine = zones.Machine.Trim() is "" or "***" ? null : referentiel.GetMachineImpression(zones.Machine.Trim());
         if (machine?.Id == "---") machine = null;
+        // SPMACH de SPCTR4 (DOS520 l. 3305-3310, 5863-6068) avant l'imposition : machine de tirage, formats de la machine
+        // (format de tirage, sinon du papier), verso possible ; même contrôle que la saisie du devis. Méthode d'imposition « 3 »
+        // (oCalcImpo) : SPMACH ne contrôle ni la machine de tirage (RSMCHT) ni les formats (l. 5870, 5918, 5966) ; l'existence de
+        // la machine (C800F) reste contrôlée par l'appelant
+        var sansSpmach = (tp?.MethodeImposition ?? "").Trim() == "3";
+        if (!sansSpmach && machine is null && zones.Machine.Trim() is not ("" or "***"))
+            return new ResultatImpositionElement(e, $"Machine {zones.Machine.Trim()} inexistante ou n'est pas une machine de tirage (1678)", null, false);
+        if (!sansSpmach && ImpressionDevis.ControlerFormats(machine, zones.LargeurTirage, zones.HauteurTirage, zones.LargeurPapier, zones.HauteurPapier,
+                produit.CodeHauteur, typeProduit, zones.CouleursVerso) is { } erreurMachine)
+            return new ResultatImpositionElement(e, erreurMachine, null, false);
         var contexte = new ContexteImposition(machine, Precalculs.EstPlat(typeProduit), typeProduit, (tp?.MethodeImposition ?? "").Trim(),
             tp?.FondPerduDansBord == true, (s, ss) => papiers.GetValueOrDefault((s, ss)) ?? [], produit.CodeHauteur.Trim() == "P",
             referentiel.GetPli);
@@ -65,6 +72,31 @@ internal sealed class ImpositionElementsService(ReferentielsDevis referentiels, 
         return new ResultatImpositionElement(De(zones, e), resultat.Message,
             p is null ? null : new PapierImpose(p.Code, p.Sorte, p.SousSorte, p.Bck, p.FeuilleOuBobine, p.Grammage, p.Coloris, p.Laize, p.Hauteur,
                 p.Fournisseur), true);
+    }
+
+    public async Task<PresentationElements> PresentationAsync(ProduitImpose produit, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var referentiel = await referentiels.ObtenirAsync(u.Societe, ct);
+        var (typeProduit, _, _) = await ProduitAsync(u.Societe, produit, ct);
+        var tp = referentiel.GetTypeProduit(typeProduit, produit.Categorie.Trim());
+        var libelle = string.IsNullOrWhiteSpace(tp?.libelleFormatFini) ? "Fini" : tp!.libelleFormatFini.Trim();
+        return new PresentationElements(libelle, tp?.AfficheElementsIdentiques != false, tp?.AfficheNombrePages != false,
+            tp?.AfficheTypePli != false, tp?.Affiche3emeCote == true, (tp?.MethodeImposition ?? "").Trim() == "1",
+            produit.CodeHauteur.Trim().ToUpperInvariant() == "P", referentiel.TypesPli,
+            [.. referentiel.MachinesImpression.Where(m => (m.Id ?? "").Trim() is not ("" or "---"))
+                .Select(m => (m.Id.Trim(), (m.Nom ?? "").Trim()))],
+            (tp?.ProvenanceDefaut ?? "").Trim().ToUpperInvariant(), tp?.NombreElementsIdentiquesDefaut ?? 0, tp?.NombrePagesDefaut ?? 0,
+            (tp?.TypePliParDefaut ?? "").Trim());
+    }
+
+    // Type de produit de la catégorie (AA0009) et tailles par défaut du fond perdu et du dépassant, lus une fois
+    private async Task<(string TypeProduit, decimal Tfon, decimal Tdg)> ProduitAsync(int societe, ProduitImpose produit, CancellationToken ct)
+    {
+        var cleProduit = (societe, produit.Categorie.Trim());
+        if (!produits.TryGetValue(cleProduit, out var lu))
+            produits[cleProduit] = lu = await Task.Run(() => chargement.LireProduitImposition(societe, produit.Categorie), ct) ?? ("", 0m, 0m);
+        return lu;
     }
 
     // Les zones de l'en-tête (E1 de DEV100) sont celles du produit

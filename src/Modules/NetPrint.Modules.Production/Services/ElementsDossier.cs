@@ -30,6 +30,10 @@ namespace NetPrint.Modules.Production.Services;
 //     Bandes caroll, frais fixes multipliés et verso identique au recto : jamais renseignés, non repris. Seuls les outils
 //     nouveaux ou modifiés (ou dont la machine a changé) sont contrôlés : un outil ancien devenu incohérent ne bloque pas
 //     l'enregistrement d'un autre élément.
+//   - Alignement du 01/12 sur la saisie du devis (David) : contrôles de SPCTR4 repris sur les éléments nouveaux ou modifiés
+//     (ControlerSpctr4 : machine 56, papier 990, sans papier « * » 36 / 58, grammage 36, provenance 566, fiche du papier codé
+//     1663 / 1740, couleurs basculées 13 / 1666 ; SPMACH dans l'imposition partagée ; norme 2406 en avertissement) ; nouvel
+//     élément vide ignoré (LNRENS) ; ÉCART comme le devis : le dernier élément d'un dossier ne se supprime pas.
 //   - ÉCART : les n° d'élément gardés ne changent plus (DOS520 supprimait tout et renumérotait, ce qui cassait les liens des
 //     autres programmes vers un n° d'élément) ; un nouvel élément prend le n° suivant le plus grand restant. Poids détaillé
 //     (DOS52009), machines possibles et plan d'imposition (P3d) et stock (P6) viendront ensuite.
@@ -38,8 +42,9 @@ public interface IElementsDossier
 {
     Task<ElementsDossierLus?> LireAsync(int numero, string cle, CancellationToken ct = default);
 
-    // SaisieElementsInvalideException : erreurs par élément ; RegleMetierException : droits, dossier soldé, modification concurrente
-    Task EnregistrerAsync(int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, CancellationToken ct = default);
+    // SaisieElementsInvalideException : erreurs par élément ; RegleMetierException : droits, dossier soldé, modification concurrente.
+    // Rend les avertissements non bloquants (papier hors de la norme du dossier, 2406)
+    Task<IReadOnlyList<string>> EnregistrerAsync(int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, CancellationToken ct = default);
 
     // Papier des éléments à réserver / commander après l'enregistrement (DOS520 R12, fenêtre DOS52006) : rien si STO005.PSOPT3 = O
     Task<PapierATraiter> PapierATraiterAsync(int numero, string cle, CancellationToken ct = default);
@@ -51,7 +56,8 @@ public interface IElementsDossier
 
 public sealed record ElementsDossierLus(
     int Numero, string Cle, TypeDossier Type, string Designation, long Quantite, string MachinePrincipale, bool Solde, bool Modifiable,
-    IReadOnlyList<ElementSaisi> Elements, string Empreinte, ProduitImpose? Produit = null, string ControleOutil = "");
+    IReadOnlyList<ElementSaisi> Elements, string Empreinte, ProduitImpose? Produit = null, string ControleOutil = "", string Norme = "",
+    PresentationElements? Presentation = null, string Client = "");
 
 public sealed record ImpositionCalculee(ElementSaisi Element, string? Erreur, bool Refaite);
 
@@ -142,8 +148,17 @@ public sealed class SaisieElementsInvalideException(IReadOnlyList<ErreurElement>
 
 // Existence des références d'un élément (une lecture par code renseigné)
 // Outils : 0 correct, 9059 inconnu, 9060 non utilisable sur la machine de l'élément, 9061 outil supplémentaire avec une forme
+// Fiche : papier codé lu dans B7000F ; norme de la sous-sorte (AE0004.TNORM), ignorée si TIGNOR = O
 internal sealed record ReferencesElement(bool SorteExiste, bool SousSorteExiste, bool PapierExiste, bool ColorisExiste, bool MachineExiste,
-    int Outil = 0, int OutilSupplementaire1 = 0, int OutilSupplementaire2 = 0);
+    int Outil = 0, int OutilSupplementaire1 = 0, int OutilSupplementaire2 = 0)
+{
+    public FichePapier? Fiche { get; init; }
+    public string NormeSousSorte { get; init; } = "";
+    public bool IgnorerNorme { get; init; } = true;
+}
+
+// Zones de la fiche d'un papier codé (B7000F) : FSORTE, FSSORT, FGRAMM, FCOLOR, FLAIZE, FHAUT
+internal sealed record FichePapier(string Sorte, string SousSorte, int Grammage, string Coloris, int Laize, int Hauteur);
 
 // Éléments dont le papier (provenance S ou N) est encore à réserver (F3WRES = O) ou à commander (F3WCDE = O)
 public sealed record PapierATraiter(int AReserver, int ACommander)
@@ -163,10 +178,12 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lus is null) return null;
         var modifiable = !lus.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
-        return lus with { Modifiable = modifiable, Empreinte = Empreinte(lus.Elements) };
+        var presentation = lus.Produit is null ? null : await imposition.PresentationAsync(lus.Produit, ct);
+        return lus with { Modifiable = modifiable, Empreinte = Empreinte(lus.Elements), Presentation = presentation };
     }
 
-    public async Task EnregistrerAsync(int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> EnregistrerAsync(int numero, string cle, IReadOnlyList<ElementSaisi> elements, string empreinte,
+        CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
@@ -176,22 +193,81 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var representant = await tiers.RepresentantImposeAsync(ct);
         var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct)
                   ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-        var refs = OutilsInchanges(saisis, FormeSansSupplementaires(saisis, await donnees.VerifierAsync(u.Societe, saisis, lus.ControleOutil, ct),
-            lus.ControleOutil), lus.Elements);
-        var erreurs = Controler(saisis, refs);
+        // ÉCART (comme la saisie du devis, demandé le 01/12) : DOS520 laissait supprimer tous les éléments ; un dossier encore sans
+        // élément (dossier sans source, lot P2f) reste enregistrable
+        if (lus.Elements.Count > 0 && saisis.All(Vierge))
+            throw new RegleMetierException("Un dossier garde au moins un élément : on ne supprime pas le dernier.");
+        var verifies = await donnees.VerifierAsync(u.Societe, saisis, lus.ControleOutil, ct);
+        var modifies = Modifies(saisis, lus.Elements);
+        for (var i = 0; i < saisis.Count; i++)
+            if (modifies[i]) saisis[i] = Completer(saisis[i], verifies[i].Fiche);
+        var refs = OutilsInchanges(saisis, FormeSansSupplementaires(saisis, verifies, lus.ControleOutil), lus.Elements);
+        var erreurs = Controler(saisis, refs, modifies);
         if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
 
         // Imposition des éléments nouveaux ou modifiés (sauf ceux déjà imposés par le bouton, sans changement depuis)
         for (var i = 0; i < saisis.Count; i++)
         {
+            if (Vierge(saisis[i])) continue;
             if (saisis[i].Impose is { } fait && fait == Signature(saisis[i])) continue;
             var r = await ImposerAsync(lus, saisis[i], false, ct);
             saisis[i] = r.Element;
             if (r.Erreur is { } m) erreurs.Add(new ErreurElement(i, "Imposition", m));
         }
         if (erreurs.Count > 0) throw new SaisieElementsInvalideException(erreurs);
-        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), saisis, empreinte, Empreinte, representant, ct);
+        // Élément nouveau laissé vide : non enregistré, comme une ligne non renseignée de DOS520 (LNRENS)
+        await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), [.. saisis.Where(x => !Vierge(x))], empreinte,
+            Empreinte, representant, ct);
+        return Avertissements(saisis, refs, modifies, lus.Norme);
     }
+
+    // Élément nouveau sans papier, sorte, machine ni désignation : ignoré (SPCTR4 l. 2967-2973, LNRENS)
+    internal static bool Vierge(ElementSaisi e) =>
+        e.Ligne == 0 && e.Papier is not > 0 && e.Sorte == "" && e.Machine == "" && e.Designation == "";
+
+    // Éléments nouveaux ou dont une zone saisie a changé depuis la lecture : seuls ceux-là passent les contrôles repris de SPCTR4
+    // le 01/12 (machine, papier, grammage, provenance, couleurs basculées, fiche du papier, norme) ; un élément ancien inchangé,
+    // créé par l'ouverture d'un OF ou une copie, ne bloque pas l'enregistrement des autres
+    internal static IReadOnlyList<bool> Modifies(IReadOnlyList<ElementSaisi> saisis, IReadOnlyList<ElementSaisi> enregistres)
+    {
+        var lus = enregistres.ToDictionary(x => x.Ligne, x => Empreinte([Normaliser(x)]));
+        return [.. saisis.Select(e => e.Ligne == 0 || !lus.TryGetValue(e.Ligne, out var avant) || avant != Empreinte([e]))];
+    }
+
+    // Papier codé : sorte, sous-sorte, grammage, coloris et format repris de sa fiche quand l'élément ne les donne pas (SPCTR4
+    // l. 2998-3020) ; sans papier (sorte « * ») : pas de code papier ni de provenance (l. 3176-3196)
+    internal static ElementSaisi Completer(ElementSaisi saisi, FichePapier? fiche)
+    {
+        var e = saisi.Copier();
+        if (e.Sorte == "*")
+        {
+            (e.Papier, e.Provenance) = (null, "");
+            return e;
+        }
+        if (fiche is null) return e;
+        if (e.Sorte == "") e.Sorte = fiche.Sorte;
+        if (e.SousSorte == "") e.SousSorte = fiche.SousSorte;
+        if (e.Grammage is not > 0 && fiche.Grammage > 0) e.Grammage = fiche.Grammage;
+        if (e.Coloris == "") e.Coloris = fiche.Coloris;
+        if (e.LargeurPapier is not > 0 && e.HauteurPapier is not > 0)
+            (e.LargeurPapier, e.HauteurPapier) = (fiche.Laize > 0 ? fiche.Laize : null, fiche.Hauteur > 0 ? fiche.Hauteur : null);
+        e.FeuilleOuBobine = e.HauteurPapier is > 0 ? "F" : "B";
+        return e;
+    }
+
+    // Papier hors de la norme du dossier (CCNORM) : avertissement 2406 de DOS520 (affiché une fois, la validation suivante passe),
+    // sauf sous-sorte « ignorer la norme » (TIGNOR = O), comme le 2407 de la saisie du devis
+    internal static IReadOnlyList<string> Avertissements(IReadOnlyList<ElementSaisi> saisis, IReadOnlyList<ReferencesElement> refs,
+        IReadOnlyList<bool> modifies, string normeDossier)
+    {
+        var norme = (normeDossier ?? "").Trim();
+        if (norme == "") return [];
+        return [.. saisis.Select((e, i) => (e, i))
+            .Where(x => modifies[x.i] && !Vierge(x.e) && !refs[x.i].IgnorerNorme && refs[x.i].NormeSousSorte.Trim() != norme)
+            .Select(x => $"{NomElement(x.e)} : le papier n'est pas à la norme du dossier ({norme}) (2406)")];
+    }
+
+    private static string NomElement(ElementSaisi e) => e.Ligne > 0 ? $"élément {e.Ligne}" : "nouvel élément";
 
     public async Task<PapierATraiter> PapierATraiterAsync(int numero, string cle, CancellationToken ct = default)
     {
@@ -204,9 +280,10 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var u = await utilisateur.ExigerAsync();
         var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct)
                   ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");
-        var e = Normaliser(element);
+        var verifie = (await donnees.VerifierAsync(u.Societe, [Normaliser(element)], lus.ControleOutil, ct))[0];
+        var e = Completer(Normaliser(element), verifie.Fiche);
         // Les outils ne servent pas à l'imposition : leurs erreurs attendront l'enregistrement
-        var erreurs = Controler([e], await donnees.VerifierAsync(u.Societe, [e], lus.ControleOutil, ct)).Where(x => !x.Zone.StartsWith("Outil")).ToList();
+        var erreurs = Controler([e], [verifie]).Where(x => !x.Zone.StartsWith("Outil")).ToList();
         if (erreurs.Count > 0) return new ImpositionCalculee(e, string.Join(" ", erreurs.Select(x => x.Message)), false);
         var r = await ImposerAsync(lus, e, true, ct);
         if (r.Erreur is null) r.Element.Impose = Signature(r.Element);
@@ -346,7 +423,9 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
     }
 
     // Contrôles de chaque élément (index dans la liste saisie)
-    internal static List<ErreurElement> Controler(IReadOnlyList<ElementSaisi> elements, IReadOnlyList<ReferencesElement> refs)
+    // modifies : éléments nouveaux ou changés (null : tous) ; les règles de SPCTR4 reprises le 01/12 ne s'appliquent qu'à eux
+    internal static List<ErreurElement> Controler(IReadOnlyList<ElementSaisi> elements, IReadOnlyList<ReferencesElement> refs,
+        IReadOnlyList<bool>? modifies = null)
     {
         var erreurs = new List<ErreurElement>();
         for (var i = 0; i < elements.Count; i++)
@@ -354,8 +433,9 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
             var e = elements[i];
             var r = refs[i];
             void Erreur(string zone, string message) => erreurs.Add(new(i, zone, message));
-            if (e.Sorte == "" && e.Machine == "") Erreur(nameof(e.Sorte), "Indiquez au moins la sorte du papier ou la machine.");
-            if (e.Sorte != "" && !r.SorteExiste) Erreur(nameof(e.Sorte), "Sorte inconnue.");
+            if (Vierge(e)) continue;
+            if (modifies?[i] != false) ControlerSpctr4(e, r, Erreur);
+            if (e.Sorte is not ("" or "*") && !r.SorteExiste) Erreur(nameof(e.Sorte), "Sorte inconnue (990).");
             if (e.SousSorte != "" && !r.SousSorteExiste) Erreur(nameof(e.SousSorte), "Sous-sorte inconnue pour cette sorte.");
             if (e.Papier is < 0 or > PapierNonCode) Erreur(nameof(e.Papier), "Code papier de 1 à 999 999 (999 999 : non codé).");
             else if (e.Papier is > 0 and not PapierNonCode && !r.PapierExiste) Erreur(nameof(e.Papier), "Papier inconnu.");
@@ -403,5 +483,44 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         }
         return erreurs;
     }
+
+    // Contrôles de SPCTR4 (DOS520 l. 2965-3330) sur un élément nouveau ou modifié, une fois complété par la fiche de son papier
+    private static void ControlerSpctr4(ElementSaisi e, ReferencesElement r, Action<string, string> erreur)
+    {
+        // Machine obligatoire, « *** » : sans impression (56)
+        if (e.Machine == "") erreur(nameof(e.Machine), "Indiquez la machine (*** : sans impression) (56).");
+        var sansPapier = e.Sorte == "*";
+        var papierCode = e.Papier is > 0 and not PapierNonCode;
+        if (sansPapier)
+        {
+            // Sans papier : grammage (36) et laize (58) restent nécessaires au calcul
+            if (e.Grammage is not > 0) erreur(nameof(e.Grammage), "Indiquez le grammage (36).");
+            if (e.LargeurPapier is not > 0) erreur(nameof(e.LargeurPapier), "Indiquez la laize du papier (58).");
+            return;
+        }
+        if (e.Sorte == "" && !papierCode)
+        {
+            erreur(nameof(e.Papier), "Indiquez le papier : son code, ou sa sorte (999 999 : non codé ; sorte * : sans papier) (990).");
+            return;
+        }
+        if (e.Grammage is not > 0) erreur(nameof(e.Grammage), "Indiquez le grammage (36).");
+        if (e.Provenance is not ("N" or "S" or "F" or "C"))
+            erreur(nameof(e.Provenance), "Provenance : fournisseur, stock, fabrication spéciale ou fourni par le client (566).");
+        // Papier codé : l'élément reprend sa fiche (1663) et son format (1740)
+        if (papierCode && r.Fiche is { } f)
+        {
+            if (e.Sorte != f.Sorte.Trim() || e.SousSorte != f.SousSorte.Trim() || e.Coloris != f.Coloris.Trim() || (e.Grammage ?? 0) != f.Grammage)
+                erreur(nameof(e.Papier), $"Sorte, sous-sorte, grammage ou coloris différents de la fiche du papier {e.Papier} (1663).");
+            else if ((e.LargeurPapier is > 0 && e.LargeurPapier != f.Laize) || (e.HauteurPapier is > 0 && e.HauteurPapier != f.Hauteur))
+                erreur(nameof(e.LargeurPapier), $"Format différent de celui du papier {e.Papier} ({FormatFiche(f)}) (1740).");
+        }
+        // Couleurs basculées : pas sur une bobine (13), au plus les couleurs du recto et du verso (1666)
+        if (e.CouleursBascule is > 0 && e.HauteurPapier is not > 0)
+            erreur(nameof(e.CouleursBascule), "Pas de couleurs basculées sur une bobine (13).");
+        else if (e.CouleursBascule is > 0 && (e.CouleursBascule > (e.CouleursRecto ?? 0) || e.CouleursBascule > (e.CouleursVerso ?? 0)))
+            erreur(nameof(e.CouleursBascule), "Couleurs basculées : au plus les couleurs du recto et du verso (1666).");
+    }
+
+    private static string FormatFiche(FichePapier f) => f.Hauteur > 0 ? $"{f.Laize} × {f.Hauteur}" : $"laize {f.Laize}";
 
 }

@@ -187,7 +187,6 @@ fieldset.barre-outils.barre-chapitre {
 .barre-element { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .barre-element label { display: inline-flex; align-items: center; gap: 6px; color: var(--texte-2); }
 .barre-element input { width: 26ch; }
-.elements-dossier .grille-saisie { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .elements-dossier .champ-saisie > .ligne-champs { flex: none; gap: 4px; }
 .elements-dossier .champ-saisie .ligne-champs input { width: 90px; }
 .elements-dossier .champ-saisie input.court { width: 52px; }
@@ -237,3 +236,6 @@ input.code-cle { width: 40px; flex: none; text-align: center; text-transform: up
 :is(.contenu-chapitre, .contenu-detail) fieldset.sans-cadre { border: 0; padding: 0; margin: 0; min-width: 0; }
 :is(.contenu-chapitre, .contenu-detail) .grille td .bouton-liste { opacity: .35; box-shadow: none; }
 :is(.contenu-chapitre, .contenu-detail) .grille tr:hover td .bouton-liste, .grille td .bouton-liste:focus-visible { opacity: 1; }
+.elements-dossier .saisie-libre { margin-top: 4px; }
+.elements-dossier .saisie-libre summary { cursor: pointer; color: var(--texte-2); font-size: 12.5px; margin-bottom: 4px; }
+.elements-dossier .saisie-libre[open] { display: flex; flex-direction: column; gap: 4px; }
