@@ -22,8 +22,10 @@ public sealed class GuideDevisTests(Navigateur navigateur)
         await ecran.AllerAsync("/ventes/devis");
         var criteres = page.Locator("form.panneau-criteres");
         var corps = page.Locator(".ecran-corps");
+        // L'écran garde la dernière recherche de la session (liste non anonymisée) : critères effacés, capture des seuls critères
+        await ecran.AgirAsync(() => criteres.Locator("button.bouton-gomme").ClickAsync());
         await fiche.EtapeAsync("Ouvrir l'écran des devis\nÀ l'accueil, domaine **Ventes**, entrée **Devis**. L'écran s'ouvre sur les "
-            + "critères de recherche ; la liste est vide tant qu'aucune recherche n'est lancée.", corps);
+            + "critères de recherche : rien n'est chargé tant qu'on n'a pas lancé de recherche.", criteres);
 
         var (general, auxiliaire) = (Client.Split('/')[0], Client.Split('/')[1]);
         var champClient = criteres.Locator(".champ", new() { HasText = "Client" }).First;

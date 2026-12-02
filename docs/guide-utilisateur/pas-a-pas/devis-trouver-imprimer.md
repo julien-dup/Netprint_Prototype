@@ -6,7 +6,7 @@ Retrouver les devis d'un client, ouvrir le détail de l'un d'eux et imprimer son
 
 ## 1. Ouvrir l'écran des devis
 
-À l'accueil, domaine **Ventes**, entrée **Devis**. L'écran s'ouvre sur les critères de recherche ; la liste est vide tant qu'aucune recherche n'est lancée.
+À l'accueil, domaine **Ventes**, entrée **Devis**. L'écran s'ouvre sur les critères de recherche : rien n'est chargé tant qu'on n'a pas lancé de recherche.
 
 ![Étape 1](../images/devis-trouver-imprimer-1.png)
 
