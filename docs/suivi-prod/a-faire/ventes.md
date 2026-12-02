@@ -379,3 +379,10 @@ Source : mail de Dennis du 30/11 (17 h 03) « Comparatif devis portail et ancien
 | ✅ | ~~Lignes d'impression ni modifiables ni supprimables (opérations KBA106, plaque offset)~~ | Fait le 01/12 (décision de Julien) : modifiables et supprimables ; recréées si l'impression est reconstituée (machine ou couleurs changées) |
 | ✅ | ~~Confirmation de la suppression d'une ligne~~ | Fait le 01/12 : menu du clic droit et ✕ de la ligne ; le message rappelle qu'une ligne d'impression peut revenir |
 | ✅ | ~~Nouveau devis : « clé en double » (SQL0803) à la validation (devis 35539, société 8)~~ | Corrigé le 01/12 (branche `correctif/coefficients-creation`) : coefficients prix D50009 de la création. Le nombre de lignes rendu par l'INSERT … SELECT de DEV042 n'était pas fiable : la ligne de la catégorie était écrite, puis celle de « ** » ou la ligne à zéro en double. D50009 est maintenant relu avant chaque essai, et une seule ligne de DEV042 est prise |
+
+### 1.19 Devis : recette de Dennis du 01-02/12
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| ✅ | ~~Nouveau devis : compte général prépositionné~~ | Fait le 01/12 : celui de la session (Paramètres, sinon 411000), comme une commande |
+| ✅ | ~~GRA (29) : machine FEU refusée (9010, 0 / 0 / 0 couleurs), devis non enregistrable, « Coupé en » non calculé~~ | Corrigé le 02/12 (à confirmer sur C50002 / C50021) : une rubrique d'impression sans ligne de détail (C50021) était perdue par l'INNER JOIN du chargement ; gardée maintenant (LEFT JOIN), comme le CHAIN de C50002 de DEV100. La machine en attente bloquait aussi l'imposition, donc le « Coupé en » |

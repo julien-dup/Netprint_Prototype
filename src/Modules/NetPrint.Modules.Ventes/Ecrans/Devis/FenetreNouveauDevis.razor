@@ -104,6 +104,15 @@
     [Parameter] public EventCallback OnFermer { get; set; }
 
     [Inject] private ISaisieDevis Saisie { get; set; } = default!;
+    [Inject] private NetPrint.Socle.Session.IUtilisateurCourant UtilisateurCourant { get; set; } = default!;
+
+    // Recette du 01/12 : compte général prépositionné, celui de la session (Paramètres, sinon 411000), comme la saisie d'une
+    // commande
+    protected override async Task OnInitializedAsync()
+    {
+        var u = await UtilisateurCourant.LireAsync();
+        if (u is { CompteGeneral: > 0 }) general ??= u.CompteGeneral;
+    }
 
     private string origine = "V";
     private int? modele;

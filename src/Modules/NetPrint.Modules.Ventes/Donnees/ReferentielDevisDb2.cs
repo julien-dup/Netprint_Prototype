@@ -794,7 +794,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                    B.LIDIV, B.LICOM, B.LINBRR, B.LITPSR, B.LICADR, B.LIQTER, B.LIDIVR, LIPGAV, trim(LICTABV), trim(LICTABF), B.LINLIG,
                    trim(LIEXPG)
             FROM {b}.c50002 a
-            JOIN {b}.c50021 b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND a.licro = b.licro AND a.licvo = b.licvo AND a.licba = b.licba
+            LEFT JOIN {b}.c50021 b ON a.rsoc = b.rsoc AND a.rsect = b.rsect AND a.licro = b.licro AND a.licvo = b.licvo AND a.licba = b.licba
             WHERE a.rsoc = ?
             ORDER BY a.rsect, a.licro, a.licvo, a.licba, b.linlig
             """, r.Societe);
@@ -813,13 +813,16 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
                 rubI.CouleursVerso = int.Parse(read.GetString(2));
                 rubI.CouleursBasculees = int.Parse(read.GetString(3));
             }
-            rubI.GacheFixeInitiale = read.GetInt32(4);
-            rubI.GacheFixeParGroupe = read.GetInt32(5);
-            rubI.SequenceGache = read.GetInt32(6);
-            rubI.GacheVariableEtape = read.GetDecimal(21);
-            rubI.CodeRechercheTableauGacheVariable = read.GetString(22);
-            rubI.CodeRechercheTableauGacheFixe = read.GetString(23);
-            rubI.ExpressionGacheFixe = read.GetString(25);   // lot S3c-1 (gâche fixe au changement de machine)
+            rubI.GacheFixeInitiale = read.IsDBNull(4) ? 0 : read.GetInt32(4);
+            rubI.GacheFixeParGroupe = read.IsDBNull(5) ? 0 : read.GetInt32(5);
+            rubI.SequenceGache = read.IsDBNull(6) ? 0 : read.GetInt32(6);
+            // Recette du 02/12 (Dennis, GRA 29, machine FEU) : rubrique d'impression SANS ligne de détail (C50021), par exemple
+            // une machine en 0 / 0 / 0 couleurs : gardée (LEFT JOIN), comme le CHAIN de C50002 de DEV100. L'INNER JOIN la
+            // perdait : la machine était refusée (9010) et l'imposition (« Coupé en ») n'était pas calculée.
+            rubI.GacheVariableEtape = read.IsDBNull(21) ? 0 : read.GetDecimal(21);
+            rubI.CodeRechercheTableauGacheVariable = read.IsDBNull(22) ? "" : read.GetString(22);
+            rubI.CodeRechercheTableauGacheFixe = read.IsDBNull(23) ? "" : read.GetString(23);
+            rubI.ExpressionGacheFixe = read.IsDBNull(25) ? "" : read.GetString(25);   // lot S3c-1 (gâche fixe au changement de machine)
             var savMach = read.GetString(0);
             var savCro = read.GetString(1);
             var savCvo = read.GetString(2);
@@ -828,7 +831,7 @@ internal sealed class ReferentielDevisDb2(IConfiguration config)
             var vues = new HashSet<int>();
             while (!fin && read.GetString(0) == savMach && read.GetString(1) == savCro && read.GetString(2) == savCvo && read.GetString(3) == savCba)
             {
-                if (vues.Add(read.GetInt32(24)))
+                if (!read.IsDBNull(24) && vues.Add(read.GetInt32(24)))   // sans ligne de détail : rubrique vide
                 {
                     var ligne = ModeleFactory.CreateModele(read.GetString(7));
                     if (ligne != null)
