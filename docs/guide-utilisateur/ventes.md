@@ -21,7 +21,10 @@ clients et ses articles. Il a sept entrées à l'accueil.
 2. Saisir au moins un critère : n° de devis, client (compte général et compte client, ou **…** pour le chercher),
    prospect, dates, désignation… **▾ Plus de critères** en affiche d'autres (formats, papier, sous-traitance…) ; une
    étoile (`*`) signale des critères cachés déjà remplis.
-3. **Chargement**. Les devis s'affichent, les plus récents d'abord.
+3. **🔍 Rechercher** (ou Entrée). Les devis s'affichent, les plus récents d'abord.
+
+Pas à pas illustré : [Trouver un devis et imprimer son récapitulatif](pas-a-pas/devis-trouver-imprimer.md) ; tous les
+boutons, critères et colonnes de l'écran : [Liste des devis](reference/devis-liste.md).
 
 Un représentant « imposé » ne voit que ses devis, quoi qu'il saisisse.
 

@@ -16,6 +16,7 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 | `ConnexionTests.Un_profil_absent_d_AI00F_est_refuse` | un profil fictif (`ZZPARCOURS`, mot de passe factice) est refusé par le contrôle AI00F. Joué seulement avec `NETPRINT_PARCOURS_DEMO=1` : application en mode démo **avec** base DB2 (sur une vraie application, l'IBM i refuserait le profil avant AI00F) |
 | `ElementsDossierTests.Elements_d_un_OF_presentes_comme_ceux_du_devis` | liste des dossiers (OF des six derniers mois) → fiche par son adresse à jeton → onglet des éléments : cadres dans l'ordre de la saisie du devis, barre de l'élément, charte (société qui a des OF, par exemple 29) |
 | `ExportExcelTests.Export_des_factures_en_vraies_valeurs` | factures des deux dernières années, clic droit → « Exporter vers Excel » : le classeur téléchargé a ses en-têtes, des nombres et des dates en vraies valeurs |
+| `Guide.GuideDevisTests.Trouver_un_devis_et_imprimer_son_recapitulatif` | **écrit le guide utilisateur** (seulement avec `NETPRINT_PARCOURS_GUIDE=1`) : liste des devis d'un client d'essai → détail → récapitulatif ; fiche pas à pas illustrée (`docs/guide-utilisateur/pas-a-pas`) et fiche de référence de la liste des devis (`docs/guide-utilisateur/reference`), images dans `docs/guide-utilisateur/images` |
 
 Les parcours ne font que lire : aucun enregistrement.
 
@@ -52,6 +53,8 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
 | `NETPRINT_PARCOURS_COMPTE` | compte général de la page de connexion (facultatif) |
 | `NETPRINT_PARCOURS_DEMO` | `1` : l'application est en mode démo avec base DB2 ; joue aussi les parcours qui en ont besoin (`ConnexionTests`) |
 | `NETPRINT_PARCOURS_VISIBLE` | `1` : affiche le navigateur (mise au point) |
+| `NETPRINT_PARCOURS_GUIDE` | `1` : joue aussi les parcours qui **réécrivent le guide utilisateur** (fiches et captures sous `docs/guide-utilisateur`) |
+| `NETPRINT_PARCOURS_GUIDE_CLIENT` | client d'essai des captures, `compte général/compte client` (défaut `411029/1`, société 29) |
 
 ## Écrire un parcours
 
@@ -64,3 +67,24 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
   `.menu-contextuel`) ; une ligne de grille visible : `table.grille tbody tr:not(.ligne-vide):has(td):visible`.
 - Les barres de défilement sont dessinées comme chez l'utilisateur : Playwright les masque d'ordinaire sans affichage
   (`--hide-scrollbars`, retiré ici).
+
+## Guide utilisateur produit par les parcours
+
+Avec `NETPRINT_PARCOURS_GUIDE=1`, les parcours de `Guide/` écrivent la documentation au lieu de seulement contrôler :
+
+- `FicheGuide` : fiche **pas à pas**. `EtapeAsync(texte, zone, surligner)` ajoute une étape (première ligne = titre)
+  avec la capture de `zone`, l'élément `surligner` encadré en rouge ; `Ecrire()` écrit la fiche. Écrire les libellés
+  des boutons en les lisant dans l'écran (`InnerTextAsync`), pas en dur : la fiche suit l'application.
+- `ReferenceEcran` : fiche **de référence** relevée dans l'écran affiché (barre d'outils et bulles, critères et
+  explications ⓘ, colonnes, menu du clic droit, légende) ; ce que l'écran ne montre pas (règles des services) est
+  passé à part, dans une section signalée « écrite à la main ».
+- **Données réelles** : NP11F est une copie de données de clients. `FicheGuide.Anonymes` remplace sur les captures le
+  nom du client et les désignations (lus dans la grille) ; vérifier chaque image avant de la pousser.
+
+Ajouter la fiche au `nav` de `mkdocs.yml`. Les fiches ne sont pas régénérées par la CI (ni application ni IBM i) : on
+rejoue ces parcours avant une recette ou une livraison, puis on pousse les fichiers modifiés.
+
+```powershell
+$env:NETPRINT_PARCOURS_SOCIETE = "29"; $env:NETPRINT_PARCOURS_GUIDE = "1"
+dotnet test tests/NetPrint.Parcours --filter "FullyQualifiedName~NetPrint.Parcours.Guide"
+```

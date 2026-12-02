@@ -137,6 +137,10 @@ nav:
       - Production: guide-utilisateur/production.md
       - Logistique: guide-utilisateur/logistique.md
       - Facturation: guide-utilisateur/facturation.md
+      - Pas à pas:
+          - Trouver un devis et imprimer son récapitulatif: guide-utilisateur/pas-a-pas/devis-trouver-imprimer.md
+      - Référence des écrans:
+          - Liste des devis: guide-utilisateur/reference/devis-liste.md
 
   # ---------- Suivi de prod : historique, reste à faire, comptes rendus ----------
   - Suivi de prod:
