@@ -139,6 +139,9 @@ nav:
       - Facturation: guide-utilisateur/facturation.md
       - Pas à pas:
           - Trouver un devis et imprimer son récapitulatif: guide-utilisateur/pas-a-pas/devis-trouver-imprimer.md
+          - Créer un devis d'étuis (société 8): guide-utilisateur/pas-a-pas/devis-creer-etui.md
+          - Créer un devis d'étiquettes (société 22): guide-utilisateur/pas-a-pas/devis-creer-etiquette.md
+          - Créer un devis de coffret (société 29): guide-utilisateur/pas-a-pas/devis-creer-coffret.md
       - Référence des écrans:
           - Liste des devis: guide-utilisateur/reference/devis-liste.md
 

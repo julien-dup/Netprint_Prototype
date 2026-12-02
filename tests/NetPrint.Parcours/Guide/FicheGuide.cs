@@ -29,6 +29,9 @@ public sealed class FicheGuide(string nom, string titre, string introduction)
         etapes.AppendLine($"![Étape {numero}](../images/{image})").AppendLine();
     }
 
+    // Texte ajouté à la suite de la dernière étape (lien, PDF joint : marque <!-- pdf: chemin --> lue par outils/guide_pdf.py)
+    public void Ajouter(string markdown) => etapes.AppendLine(markdown.Trim()).AppendLine();
+
     public void Ecrire(string? aSavoir = null)
     {
         var texte = new StringBuilder()

@@ -66,8 +66,9 @@
                             if (q is null || string.IsNullOrWhiteSpace(q.Libelle)) continue;
                             var erreurQuestion = ControlerReponse(rub, i, a.Reponses[i]);
                             var origineReponse = a.Existante is not null && ReponseOrigine is not null ? ReponseOrigine(a.Existante, i) : a.Reponses[i];
+                            @* data-question : n° de la question (0 à 4, DDRES1 à DDRES5), lu par les parcours du guide utilisateur *@
                             <label class="@ClasseQuestion(erreurQuestion, a.Reponses[i] != origineReponse) @(string.IsNullOrWhiteSpace(q.codeRecherche) ? "" : "avec-recherche")"
-                                   title="@(BulleQuestion(q) + (a.Reponses[i] != origineReponse ? $" · réponse d'origine : {origineReponse:0.##}" : ""))">
+                                   data-question="@i" title="@(BulleQuestion(q) + (a.Reponses[i] != origineReponse ? $" · réponse d'origine : {origineReponse:0.##}" : ""))">
                                 <span>@q.Libelle.Trim() @(q.reponseObligatoire ? "*" : "")</span>
                                 @if (q.ValeursPossibles.Count > 0 && string.IsNullOrWhiteSpace(q.codeRecherche))
                                 {
