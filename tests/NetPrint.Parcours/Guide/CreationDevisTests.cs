@@ -12,20 +12,44 @@ public sealed partial class CreationDevisTests(Navigateur navigateur)
 {
     private static bool Enregistrer => Environment.GetEnvironmentVariable("NETPRINT_PARCOURS_GUIDE_CREATION") == "1";
 
-    public static TheoryData<string> Scenarios() => [.. ScenariosDevis.Tous.Select(s => s.Nom)];
+    // Attente d'une modification de la page après une saisie (Ecran.AttenteChangement) : NETPRINT_PARCOURS_GUIDE_ATTENTE (ms)
+    private static int Attente => int.TryParse(Environment.GetEnvironmentVariable("NETPRINT_PARCOURS_GUIDE_ATTENTE"), out var ms) ? ms : 1_500;
 
-    [TheoryGuide]
-    [MemberData(nameof(Scenarios))]
-    public async Task Creer_un_devis(string nom)
+    // Les trois variantes (une société chacune) ; NETPRINT_PARCOURS_GUIDE_VARIANTES=etui,coffret
+    // pour n'en jouer qu'une partie
+    [FactGuide]
+    public async Task Creer_les_devis()
     {
-        var sc = ScenariosDevis.Tous.Single(s => s.Nom == nom);
+        var choix = (Environment.GetEnvironmentVariable("NETPRINT_PARCOURS_GUIDE_VARIANTES") ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var scenarios = ScenariosDevis.Tous.Where(s => choix.Length == 0 || choix.Any(c => s.Nom.EndsWith(c, StringComparison.OrdinalIgnoreCase))).ToList();
+        Assert.NotEmpty(scenarios);
+        // L'une après l'autre (David, 02/12) : en parallèle, trois navigateurs et trois calculs de devis manquent de mémoire
+        // sur le poste ; une variante en échec n'empêche pas les suivantes
+        var echecs = new List<string>();
+        foreach (var sc in scenarios)
+        {
+            try { await Creer_un_devis(sc); }
+            catch (Exception ex) { echecs.Add($"{sc.Nom} : {ex.Message}"); }
+        }
+        Assert.Empty(echecs);
+    }
+
+    private async Task Creer_un_devis(ScenarioDevis sc)
+    {
+        var chrono = System.Diagnostics.Stopwatch.StartNew();
         var journal = new List<string>();
         await using var ecran = await navigateur.OuvrirAsync(sc.Societe);
+        ecran.AttenteChangement = Attente;
         var page = ecran.Page;
         var corps = page.Locator(".ecran-corps");
         var fiche = new FicheGuide(sc.Nom, sc.Titre,
             sc.Introduction + $"\n\nValeurs reprises d'un devis réel ({sc.Reference}). À chaque étape, le **guide création** "
-            + "(bouton **?** de la saisie) indique ce qu'il reste à faire.");
+            + "(bouton **?** de la saisie) indique ce qu'il reste à faire.")
+        {
+            // Sans enregistrement, la fiche s'arrête avant « Enregistrer » : brouillon hors du dépôt, les fiches publiées restent
+            Racine = Enregistrer ? Depot.Guide : Path.Combine(Path.GetTempPath(), "np-guide-brouillon"),
+        };
         try
         {
             // ---------- 1. Nouveau devis ----------
@@ -231,13 +255,15 @@ public sealed partial class CreationDevisTests(Navigateur navigateur)
                 new() { Headers = new Dictionary<string, string> { ["Sec-Fetch-Site"] = "same-origin" } });
             Assert.True(reponse.Ok, $"Récapitulatif PDF : HTTP {reponse.Status}");
             var pdf = $"{sc.Nom}-recapitulatif.pdf";
-            await File.WriteAllBytesAsync(Path.Combine(Depot.Images, pdf), await reponse.BodyAsync());
+            await File.WriteAllBytesAsync(Path.Combine(fiche.Images, pdf), await reponse.BodyAsync());
             fiche.Ajouter($"Le récapitulatif du devis {numero} : [{pdf}](../images/{pdf}).\n\n<!-- pdf: ../images/{pdf} -->");
             fiche.Ecrire(AsSavoir(sc));
             await ecran.AllerAsync("/ventes/devis");   // quitte la fiche
         }
         finally
         {
+            journal.Add($"Durée : {chrono.Elapsed.TotalSeconds:0} s ; {ecran.Gestes} gestes, {ecran.DureeGestes.TotalSeconds:0} s ; "
+                + $"{ecran.GestesSansChangement} sans modification de la page (attente {ecran.AttenteChangement} ms)");
             File.WriteAllLines(Path.Combine(Path.GetTempPath(), $"np-creation-{sc.Nom}.txt"), journal);
         }
     }
