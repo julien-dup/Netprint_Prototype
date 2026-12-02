@@ -22,6 +22,11 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     public EcranSaisieDevisTests()
     {
         Services.AddSingleton<ISaisieDevis>(saisie);
+        // Fenêtre « Nouveau devis » : compte général de la session (recette du 01/12)
+        var utilisateur = NSubstitute.Substitute.For<NetPrint.Socle.Session.IUtilisateurCourant>();
+        NSubstitute.SubstituteExtensions.Returns(utilisateur.LireAsync(),
+            Task.FromResult(new NetPrint.Socle.Session.UtilisateurConnecte("DLP", 8, "PRINTOR", 411000, 0)));
+        Services.AddSingleton(utilisateur);
         Services.AddScoped<EtatConsultationDevis>();
         Services.AddSingleton<NetPrint.Web.Commun.ISourceGlossaire, GlossaireDevis>();
         Services.AddSingleton<NetPrint.Web.Commun.Glossaire>();
@@ -599,6 +604,14 @@ public sealed class EcranSaisieDevisTests : ContexteEcran
     // ---------- Fenêtre « Nouveau devis » ----------
 
     private IRenderedComponent<FenetreNouveauDevis> NouveauDevis() => Render<FenetreNouveauDevis>();
+
+    [Fact]
+    public void Nouveau_devis_compte_general_de_la_session_prepositionne()
+    {
+        var f = NouveauDevis();
+        Assert.Equal("411000", f.FindAll("input[title='Compte général']")[0].GetAttribute("value"));
+        Assert.True(string.IsNullOrEmpty(f.FindAll("input[title='Compte client (auxiliaire)']")[0].GetAttribute("value")));
+    }
 
     [Fact]
     public void Nouveau_devis_erreurs_du_controle_affichees()
