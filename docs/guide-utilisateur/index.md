@@ -13,6 +13,20 @@ de l'application (commerciaux, ADV, fabrication, expédition, comptabilité) et 
 Lire d'abord la [Prise en main](prise-en-main.md) : connexion, accueil, recherche, listes, raccourcis. Ces gestes sont
 les mêmes dans tous les modules.
 
+## Pas à pas et référence des écrans
+
+Deux sortes de fiches sont **produites par l'application elle-même** (parcours Playwright, `tests/NetPrint.Parcours/Guide`) :
+
+- **pas à pas** : une tâche, étape par étape, avec la capture de l'écran et l'élément à utiliser encadré en rouge ;
+- **référence des écrans** : pour un écran, tous ses boutons, critères, colonnes et menus, avec leurs explications.
+
+Les libellés sont lus dans l'écran : quand un écran change, on rejoue les parcours et les fiches suivent. Les noms de
+clients et les désignations sont remplacés sur les captures (la base de test est une copie de données réelles). Essai
+du 02/12 sur les devis :
+
+- [Trouver un devis et imprimer son récapitulatif](pas-a-pas/devis-trouver-imprimer.md)
+- [Liste des devis](reference/devis-liste.md)
+
 ## Les modules
 
 | Module | À quoi il sert | Remplace (WinDev / 5250) |
