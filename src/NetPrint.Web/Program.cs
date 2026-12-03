@@ -2,6 +2,7 @@ using System.Globalization;
 using NetPrint.Modules.Facturation;
 using NetPrint.Modules.Logistique;
 using NetPrint.Modules.Production;
+using NetPrint.Modules.SortiesFabrication;
 using NetPrint.Modules.Ventes;
 using NetPrint.Noyau;
 using NetPrint.Socle.Modules;
@@ -17,7 +18,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 // ---------- Interface : Blazor (Interactive Server), style de la charte NetPrint ----------
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents()
+    .AddInteractiveWebAssemblyComponents();   // tablette d'atelier : client WebAssembly des sorties de fabrication (03/12/2026)
 builder.Services.AddInterfaceNetPrint();   // dialogues, notifications
 builder.Services.AddScoped<NetPrint.Socle.Modules.ModulesOuverts>();   // bandeau « Modules ouverts » (session)
 builder.Services.AddScoped<ModulesAutorises>();   // modules du menu selon les droits PRT000P1 (27/11)
@@ -31,12 +33,15 @@ builder.Services.AddModuleVentes();
 builder.Services.AddModuleProduction();
 builder.Services.AddModuleLogistique();
 builder.Services.AddModuleFacturation();
+builder.Services.AddModuleSortiesFabrication();
 
 // Écrans à identifiant (adresses protégées par jeton, 27/11) : ceux de NetPrint.Web et des modules
 builder.Services.AddSingleton(sp => new TableRoutes(
     [typeof(Program).Assembly, .. sp.GetServices<DescriptionModule>().Select(m => m.Assemblage)]));
 
 var app = builder.Build();
+
+if (app.Environment.IsDevelopment()) app.UseWebAssemblyDebugging();
 
 if (!app.Environment.IsDevelopment())
 {
@@ -50,6 +55,8 @@ app.UseAuthentication();
 // Adresses protégées (27/11) : « api/j/<jeton> » déchiffré, adresses claires à identifiant redirigées ou refusées.
 // Contient l'UseRouting (la réécriture de l'API doit le précéder).
 app.UseAdressesProtegees();
+// Tablette d'atelier (03/12/2026) : une session d'atelier ne voit que les sorties de fabrication (jetons déjà déchiffrés)
+app.UseRestrictionAtelier();
 app.UseAuthorization();
 app.UseAntiforgery();
 
@@ -57,12 +64,14 @@ app.MapStaticAssets();
 
 // Connexion / déconnexion (formulaires postés)
 app.MapEndpointsCompte();
+app.MapEndpointsAtelier();   // connexion de l'opérateur sur la tablette d'atelier
 
 // API des modules : une ligne par module
 app.MapModuleVentes();
 app.MapModuleLogistique();
 app.MapModuleFacturation();
 app.MapModuleProduction();
+app.MapModuleSortiesFabrication();
 
 // Écrans : ceux de NetPrint.Web + ceux de chaque module (trouvés via leur DescriptionModule)
 var assemblagesModules = app.Services.GetServices<DescriptionModule>()
@@ -70,6 +79,7 @@ var assemblagesModules = app.Services.GetServices<DescriptionModule>()
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
-    .AddAdditionalAssemblies(assemblagesModules);
+    .AddInteractiveWebAssemblyRenderMode()
+    .AddAdditionalAssemblies([.. assemblagesModules, typeof(NetPrint.Modules.SortiesFabrication.Client.RoutesAtelier).Assembly]);
 
 app.Run();

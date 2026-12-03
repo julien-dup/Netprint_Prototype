@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Facturation;
 using NetPrint.Modules.Logistique;
 using NetPrint.Modules.Production;
+using NetPrint.Modules.SortiesFabrication;
 using NetPrint.Modules.Ventes;
 using NetPrint.Socle.Modules;
 using NetPrint.Socle.Session;
@@ -28,6 +29,7 @@ public partial class ReglesAdresses
         typeof(NetPrint.Modules.Production.ProductionModule).Assembly,
         typeof(NetPrint.Modules.Logistique.LogistiqueModule).Assembly,
         typeof(NetPrint.Modules.Facturation.FacturationModule).Assembly,
+        typeof(NetPrint.Modules.SortiesFabrication.SortiesFabricationModule).Assembly,
     ];
 
     [GeneratedRegex(@"\{(?<nom>[^}:?]+)(?::(?<contrainte>[^}?]+))?\??\}")]
@@ -123,7 +125,8 @@ public partial class ReglesAdresses
     [Fact]
     public void Chaque_module_declare_son_programme_PRT000P1()
     {
-        var services = new ServiceCollection().AddModuleVentes().AddModuleProduction().AddModuleLogistique().AddModuleFacturation();
+        var services = new ServiceCollection().AddModuleVentes().AddModuleProduction().AddModuleLogistique().AddModuleFacturation()
+            .AddModuleSortiesFabrication();
         var modules = services.Where(d => d.ServiceType == typeof(DescriptionModule))
             .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().ToList();
         Assert.NotEmpty(modules);
@@ -142,9 +145,11 @@ public partial class ReglesAdresses
     [InlineData("production/dossiers/1234/A/entete", "PRODUCTION-DOSSIERS")]
     [InlineData("facturation/automatique", "FACTURATION")]
     [InlineData("logistique/bl/3412/pdf", "LOGISTIQUE-BL")]
+    [InlineData("fabrication/sorties", "FABRICATION-SORTIES")]
     public void Module_d_une_adresse(string adresse, string code)
     {
-        var services = new ServiceCollection().AddModuleVentes().AddModuleProduction().AddModuleLogistique().AddModuleFacturation();
+        var services = new ServiceCollection().AddModuleVentes().AddModuleProduction().AddModuleLogistique().AddModuleFacturation()
+            .AddModuleSortiesFabrication();
         var modules = services.Select(d => d.ImplementationInstance).OfType<DescriptionModule>().ToList();
         Assert.Equal(code, DescriptionModule.DeLAdresse(modules, adresse)?.Code);
     }

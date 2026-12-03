@@ -147,12 +147,12 @@ article, avec le statut (0 déclarée, 1 fabriquée, 2 en stock, 3 en prépa, 4 
 | A4 | Poids et emballage par du lot (AL00F) lus puis écrasés par ceux de l'article (variables locales jamais remplies) | Lot d'abord, sinon article (à confirmer) |
 | A5 | AL00F cherché sans l'indice de l'article, créé avec un indice à blanc | Indice pris en compte |
 | A6 | Sortie de caisses : la ligne DOS010 rattachée est prise par n° de répartition (1 à 5) dans la liste des seules répartitions remplies : décalée si une répartition est vide | Rattachement par sortie |
-| A7 | Caisses en erreur : la sortie de fabrication passe, les caisses ne sortent pas, seul un message le dit | Refus, ou sortie de fabrication sans caisses signalée et tracée (à décider) |
+| A7 | Caisses en erreur : la sortie de fabrication passe, les caisses ne sortent pas, seul un message le dit | **Gardé comme le WinDev** (Julien, 03/12) : sortie enregistrée, caisses non sorties, message |
 | A8 | Contrôle POPT01 levé par un second clic, sans le dire | Voulu (DOS600 : quantité « forçable ») ; dans le SaaS, confirmation explicite « Forcer » |
 | A9 | Modification SSCC : AB001.CCQTEF et SYN100 pas mis à jour | Mêmes suites que la saisie |
-| A10 | Prix > 99 999,9999 remplacé par 0 sans message ; unité `UN` en dur | Signalé ; unité de l'article (à confirmer) |
+| A10 | Prix > 99 999,9999 remplacé par 0 sans message ; unité `UN` en dur | **0 gardé, avertissement AVANT l'enregistrement** (Julien, 03/12) : « Enregistrer quand même » (fait en SF1) ; unité `UN` gardée |
 | A11 | Verrou PRTLCK sans expiration (reste si le poste plante) | Comme le reste du prototype (`VerrouPrtlckDossierDb2`) |
-| A12 | Un seul article géré par unités bloque tout l'OF (« application tablette ») | Bloquer l'article seulement (à confirmer) |
+| A12 | Un seul article géré par unités bloque tout l'OF (« application tablette ») | **Gardé : tout l'OF est bloqué** (Julien, 03/12) |
 | A13 | Procédure `ValidationCreationSvgd` (ancienne version) restée dans le projet | Non reprise |
 
 ## 8. Ce que le prototype a déjà
@@ -228,20 +228,60 @@ Conditions :
 
 | Lot | Contenu | Taille |
 |---|---|---|
-| **SF0** | Socle WebAssembly : projet client, rendu par requête, entrée atelier et sa page de connexion (profil de l'opérateur, société du lien), session « atelier », règle d'autorisation par défaut, test d'architecture (aucune autre API accessible depuis une session atelier) | moyen |
-| **SF1** | Module dans le domaine Fabrication ; contrôles du § 3 (types 1 et 2), verrou ; saisie des sorties (§ 4.1 à 4.4) avec aides de saisie ; une transaction ; STOREVNAV, 9011, TRTMSGNAV, SYN100, CCQTEF ; même écran sur PC et tablette | gros |
-| **SF2** | Ventilation du surplus (POPT07), production déclarée forçable (POPT01), enchaînements de DOS600 (BL, solde, facture) sur PC | moyen |
+| **SF0** ✅ (03/12, à compiler) | Socle WebAssembly : projet client, rendu par requête, entrée atelier et sa page de connexion (profil de l'opérateur, société du lien), session « atelier », règle d'autorisation par défaut, test d'architecture (aucune autre API accessible depuis une session atelier) | moyen |
+| **SF1** ✅ (03/12, à compiler) | Module dans le domaine Fabrication ; contrôles du § 3 (types 1 et 2), verrou ; saisie des sorties (§ 4.1 à 4.4) avec aides de saisie ; une transaction ; STOREVNAV, 9011, TRTMSGNAV, SYN100, CCQTEF ; même écran sur PC et tablette | gros |
+| **SF2** ✅ (03/12, à compiler) | Ventilation du surplus (POPT07), production déclarée forçable (POPT01), enchaînements de DOS600 (BL, solde, facture) sur PC | moyen |
 | **SF3** | Sortie automatique des caisses (DOS008) en création et en modification | moyen |
 | **SF4** | Modification et suppression des sorties (§ 4.5) | moyen |
 | **SF5** | Modification SSCC (§ 5) | moyen à gros |
+
+### SF0, fait le 03/12/2026 (à compiler et tester par Julien)
+
+Trois projets (`…SortiesFabrication.Partage`, `…SortiesFabrication.Client` en WebAssembly, `…SortiesFabrication` serveur),
+connexion de l'atelier (`/atelier?societe=8` → `/atelier/connexion`, profil IBM i, droit DOS600), session « atelier » d'un an,
+isolation par le serveur (`RestrictionAtelier`, `PosteAtelier`), écran d'attente de la tablette et écran du PC (lien de la
+tablette). Détail technique : [guide technique, tablette d'atelier](guide-technique/fondations/atelier.md).
+
+### SF1, fait le 03/12/2026 (à compiler et tester par Julien)
+
+Saisie commune au PC et à la tablette (`SaisieSortiesFabrication` du Partage) : OF par n° et clé ; type 1 (date, quantité,
+partiel / définitif, observation ; cumul ≤ commandé + tolérance) et type 2 (une carte par article, 5 répartitions, aides « Appliquer
+la date » et « Tout remplir »). Service serveur : contrôles des § 3 et 4.2 (sauf POPT01 et surplus : SF2), écritures du § 4.3 en une
+transaction sous verrou PRTLCK, empreintes (sortie saisie ailleurs entre-temps : refus), valorisation SOP20, suites STOREVNAV, 9011,
+TRTMSGNAV. Anomalies corrigées : A1, A2, A3 (sans objet : pas de filtre article), A4, A5. Écarts : toutes les erreurs rendues
+ensemble ; répartition sans quantité ignorée ; date future refusée (DOS600). **À appliquer avant l'essai :**
+`db/db2/20261203-1200_journalisation_sorties_fabrication.sql` (DOS010, AL00F, SPF010, AB0020, SYN100).
+
+Écran (03/12, retours de Julien) : critères comme les listes des autres modules (panneau-criteres, gomme « Effacer ») ;
+liste **Action** (Saisie ; Modification et Modification SSCC affichées, à venir en SF4 / SF5) ; **recherche d'OF** (⋯ du n° :
+n°, client, article, type, soldés ; API `GET /api/fabrication/sorties/ofs`, 200 OF au plus) ; **choix des articles** de l'OF
+(⋯ de l'article, FEN_ArticlesAB0020) ou recherche des OF de l'article si aucun OF de mise en stock n'est chargé ; saisie sur toute
+la largeur, une ligne par article et par répartition, colonnes alignées sur les valeurs pour tous ; **Enregistrer** (« Valider » :
+l'OF est vidé) et **Enregistrer et recharger** (« Valider et recharger »).
+
+### SF2, fait le 03/12/2026 (à compiler et tester par Julien)
+
+- **Production déclarée (POPT01, PTOLCQ)** : total saisi de l'article comparé à la somme PAT105F.SFQTE de l'OF et de l'article ;
+  au-dessus, ou sous le pointé moins la tolérance (%), message dans « À confirmer » : **Enregistrer quand même** force (A8 :
+  confirmation explicite au lieu du second clic). Rien de pointé : pas de contrôle. Type 2 seulement, comme le WinDev.
+- **Surplus (POPT07)** : article qui sert une commande, dont l'entrée au dépôt principal (PSDEPP) plus le déjà sorti à ce dépôt pour
+  la même commande (DOS010) dépasse l'affecté (LAQTEA). Le serveur renvoie la ventilation proposée (FEN_SaisieSurplus) : quantités
+  regroupées par emplacement, au dépôt principal jusqu'au reste à affecter, le reste au dépôt de surplus (l'autre dépôt saisi s'il
+  est de type S, sinon le premier dépôt de type S). Rien n'est écrit : « Appliquer cette ventilation » remplace les répartitions
+  (modifiables), puis on enregistre de nouveau. Plus de deux dépôts : message à confirmer, pas de ventilation (WinDev). Pas de
+  dépôt de surplus ou plus de 5 répartitions : erreur sur l'article.
+- **Enchaînements (PC seulement)** : après l'enregistrement, « Saisir un BL » (dossier de l'OF) et « Saisir une facture » pour la
+  fabrication client ; BL de chaque commande servie pour la mise en stock ; lien vers le dossier. **« Solder ce dossier » (DOS700)
+  n'est pas repris** : le solde d'un dossier (programme de 3 000 lignes) n'existe pas encore dans NetPrint ; lot à part si voulu.
+- Tests : `ReglesSortiesTests` (écart de production déclarée, surplus, ventilation).
 
 ## 12. Questions ouvertes
 
 *Réglées le 03/12 : connexion (un compte par opérateur, **profil IBM i**), types 1 et 2, saisie seule sur tablette, pas de
 hors connexion. Les questions suivantes sont à reposer au lot qui en a besoin (Julien, 03/12).*
 
-1. Durée de la session sur la tablette (déconnexion après combien de minutes sans saisie) : lot SF0.
+1. ~~Durée de la session sur la tablette~~ : **pas de déconnexion automatique** (Julien, 03/12) ; session persistante, bouton « Changer d'opérateur ».
 2. **Type 1** : quelles zones saisir (DOS600 : quantité, date, observation, sans dépôt ni stock) ? À vérifier sur un dossier réel.
-3. **PAT105F** (production déclarée, contrôle POPT01) : quelle application l'alimente ?
-4. Sociétés qui utilisent les sorties de fabrication, et lesquelles ont PSAUTO (caisses), POPT07 (surplus), POPT01 (tolérance) ?
-5. Anomalies A4, A7, A10, A12 : quel comportement retenir ?
+3. ~~PAT105F~~ : alimenté par l'**application de pointage de l'atelier** (Julien, 03/12) ; le contrôle POPT01 est repris tel quel (SF2).
+4. ~~Sociétés~~ : **toutes** les sociétés utilisent les sorties de fabrication ; **1, 29 et 8** aussi sur tablette (Julien, 03/12). Toutes les options (POPT01, POPT07, PSAUTO) sont donc reprises, chacune selon le paramètre de la société.
+5. ~~Anomalies~~ (Julien, 03/12) : A4 corrigée (lot puis article) ; A7 comme le WinDev ; A10 : 0, avertissement avant l'enregistrement ; A12 : tout l'OF bloqué.

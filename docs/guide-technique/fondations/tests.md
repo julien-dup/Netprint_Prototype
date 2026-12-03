@@ -124,3 +124,12 @@ dotnet test NetPrint_Prototype.slnx
 
 ou *Test* → *Exécuter tous les tests* dans Visual Studio. Les tests d'architecture prennent quelques secondes : ce sont
 ceux qui attrapent le plus vite une erreur de rangement.
+
+**Rapport** (03/12/2026, `Directory.Build.targets`) : chaque `dotnet test` écrit son rapport `.trx` dans
+`TestResults\jj-mm` à la racine du dépôt (ex. `TestResults\03-12`), sans option à taper. C'est ce rapport que Claude relit
+pour analyser les échecs. Le dossier est ignoré par git.
+
+**Tests DB2 dont le jeu d'essai a changé** : un test d'intégration qui échoue parce que les données de la base de test ont
+bougé (pré-BL, facture, ligne EDI supprimés ou modifiés), et non à cause du code, est marqué
+`[FactDb2(Skip = "DONNÉES DB2 (jj/mm) : … Échec : <message>")]`. Il apparaît alors comme **ignoré**, avec ce motif, et
+ne masque plus les vrais échecs. Pour le réactiver : choisir un autre jeu d'essai dans la base, puis retirer le `Skip`.

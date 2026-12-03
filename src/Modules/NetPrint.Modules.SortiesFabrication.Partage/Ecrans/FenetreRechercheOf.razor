@@ -1,0 +1,128 @@
+@* Recherche d'un OF pour la saisie des sorties (composant RechercheDossiers du WinDev), ouverte par le bouton « ⋯ » du n° d'OF
+   ou de l'article. Même présentation que les fenêtres de choix de NetPrint (voile, fenetre, grille), sans Web.Commun : ce
+   composant tourne aussi dans le navigateur de la tablette. Clic sur une ligne : l'OF est choisi. *@
+@inject ISortiesFabrication Service
+
+<div class="voile" @onclick="() => OnFermer.InvokeAsync()">
+    <div class="fenetre recherche-of" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="titre-fenetre">Rechercher un OF</div>
+        <div class="corps-fenetre">
+            <form class="ligne-criteres" @onsubmit="RechercherAsync" @onsubmit:preventDefault>
+                <label class="champ"><span>N° d'OF</span><input type="number" class="num6" inputmode="numeric" @bind="criteres.Numero" /></label>
+                <div class="champ">
+                    <span>Client</span>
+                    <div class="ligne-champs">
+                        <input type="number" class="num6" title="Compte général" @bind="criteres.CompteGeneral" />
+                        <input type="number" class="num7" title="Compte client (auxiliaire)" @bind="criteres.CompteClient" />
+                    </div>
+                </div>
+                <label class="champ"><span>Nom du client</span><input class="court" placeholder="contient" @bind="criteres.Client" /></label>
+                <label class="champ"><span>Article</span><input class="court" autocapitalize="characters" placeholder="commence par" @bind="criteres.Article" /></label>
+                <label class="champ">
+                    <span>Type</span>
+                    <select @bind="criteres.Type">
+                        <option value="0">Tous</option>
+                        <option value="1">Fabrication client</option>
+                        <option value="2">Mise en stock</option>
+                    </select>
+                </label>
+                <label class="champ champ-case"><input type="checkbox" @bind="criteres.AvecSoldes" /><span>Avec les soldés</span></label>
+                <button type="submit" class="bouton-principal" disabled="@occupe">🔍 Rechercher</button>
+            </form>
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">@erreur</p>
+            }
+            <div class="zone-defilement">
+                <table class="grille grille-choix">
+                    <thead>
+                        <tr>
+                            <th>OF</th>
+                            <th>Type</th>
+                            <th>Désignation</th>
+                            <th>Client</th>
+                            <th class="nombre">Commandé</th>
+                            <th class="nombre">Fabriqué</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (ofs is null || ofs.Count == 0)
+                        {
+                            <tr class="ligne-vide"><td colspan="6">@(occupe ? "Recherche…" : ofs is null ? "Saisissez des critères puis Rechercher." : "Aucun OF trouvé.")</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var o in ofs)
+                            {
+                                <tr @onclick="() => OnChoix.InvokeAsync(o)">
+                                    <td>@o.Numero.ToString("00000")/@o.Cle@(o.Solde ? " (soldé)" : "")</td>
+                                    <td>@(o.Type == 1 ? "Fabrication client" : "Mise en stock")</td>
+                                    <td>@o.Designation</td>
+                                    <td>@o.Client</td>
+                                    <td class="nombre">@o.QuantiteCommandee.ToString("#,##0")</td>
+                                    <td class="nombre">@o.QuantiteFabriquee.ToString("#,##0")</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (ofs?.Count == LimitesRechercheOfs.Lignes)
+            {
+                <p class="aide">Les @LimitesRechercheOfs.Lignes OF les plus récents sont affichés : précisez les critères pour voir les autres.</p>
+            }
+        </div>
+        <div class="pied-fenetre">
+            <button type="button" @onclick="() => OnFermer.InvokeAsync()">Fermer</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Article { get; set; } = "";
+    [Parameter] public EventCallback<OfTrouve> OnChoix { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private readonly RechercheOfs criteres = new();
+    private IReadOnlyList<OfTrouve>? ofs;
+    private string? erreur;
+    private bool occupe;
+
+    // Compte général préposé avec celui de la session (comme les autres recherches par client). Ouverte depuis l'article :
+    // recherche lancée tout de suite sur ce code.
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if ((await Service.SessionAsync()).CompteGeneral is > 0 and var general) criteres.CompteGeneral = general;
+        }
+        catch (Exception ex) when (ex is SessionAtelierExpireeException or HttpRequestException)
+        {
+            // sans session, la recherche le dira
+        }
+        criteres.Article = Article.Trim();
+        if (criteres.Article != "") await RechercherAsync();
+    }
+
+    private async Task RechercherAsync()
+    {
+        occupe = true;
+        erreur = null;
+        try
+        {
+            ofs = await Service.RechercherOfsAsync(criteres);
+        }
+        catch (Exception ex) when (ex is SortieRefuseeException or AccesAtelierRefuseException)
+        {
+            erreur = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            erreur = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi, puis réessayez.";
+        }
+        finally
+        {
+            occupe = false;
+        }
+    }
+}

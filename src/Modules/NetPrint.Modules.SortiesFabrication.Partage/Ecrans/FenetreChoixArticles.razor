@@ -1,0 +1,57 @@
+@* Choix des articles de l'OF à afficher (FEN_ArticlesAB0020 du WinDev), ouvert par le bouton « ⋯ » de l'article quand un OF
+   de mise en stock est chargé. Aucun article coché : tous les articles sont affichés. *@
+
+<div class="voile" @onclick="() => OnFermer.InvokeAsync()">
+    <div class="fenetre choix-articles" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="titre-fenetre">Articles à afficher</div>
+        <div class="corps-fenetre">
+            <div class="zone-defilement">
+                <table class="grille grille-choix">
+                    <thead>
+                        <tr>
+                            <th class="col-coche"><input type="checkbox" title="Tout cocher ou décocher" checked="@(cochees.Count == Lignes.Count)"
+                                                         @onchange="ToutCocher" /></th>
+                            <th>Article</th>
+                            <th>Désignation</th>
+                            <th class="nombre">Reste à fabriquer</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var l in Lignes)
+                        {
+                            <tr class="@(cochees.Contains(l.Ligne) ? "cochee" : "")" @onclick="() => Basculer(l.Ligne)">
+                                <td class="col-coche"><input type="checkbox" checked="@cochees.Contains(l.Ligne)" @onclick:stopPropagation="true"
+                                                             @onchange="() => Basculer(l.Ligne)" /></td>
+                                <td>@l.Article@(l.Indice != "" ? "/" + l.Indice : "")</td>
+                                <td>@l.Designation</td>
+                                <td class="nombre">@l.Reste.ToString("#,##0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="pied-fenetre">
+            <button type="button" @onclick="() => OnFermer.InvokeAsync()">Annuler</button>
+            <button type="button" class="bouton-principal" @onclick="() => OnChoix.InvokeAsync(cochees)">Afficher</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LigneOfSortie> Lignes { get; set; } = [];
+    [Parameter] public IReadOnlySet<int> Choisies { get; set; } = new HashSet<int>();
+    [Parameter] public EventCallback<HashSet<int>> OnChoix { get; set; }
+    [Parameter] public EventCallback OnFermer { get; set; }
+
+    private HashSet<int> cochees = [];
+
+    protected override void OnInitialized() => cochees = [.. Choisies];
+
+    private void Basculer(int ligne)
+    {
+        if (!cochees.Remove(ligne)) cochees.Add(ligne);
+    }
+
+    private void ToutCocher(ChangeEventArgs e) => cochees = e.Value is true ? [.. Lignes.Select(l => l.Ligne)] : [];
+}
