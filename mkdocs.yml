@@ -83,6 +83,7 @@ nav:
       - Production:
           - guide-technique/modules/production.md
           - Vue d'ensemble: production-analyse.md
+          - Sorties de fabrication — analyse: analyse-sorties-fabrication.md
           - Fiches:
               - DOS500 En-tête: production/fiches/DOS500.md
               - DOS510 Dossier et chapitres: production/fiches/DOS510.md
