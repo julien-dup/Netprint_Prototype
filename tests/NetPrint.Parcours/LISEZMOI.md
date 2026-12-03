@@ -16,9 +16,12 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 | `ConnexionTests.Un_profil_absent_d_AI00F_est_refuse` | un profil fictif (`ZZPARCOURS`, mot de passe factice) est refusé par le contrôle AI00F. Joué seulement avec `NETPRINT_PARCOURS_DEMO=1` : application en mode démo **avec** base DB2 (sur une vraie application, l'IBM i refuserait le profil avant AI00F) |
 | `ElementsDossierTests.Elements_d_un_OF_presentes_comme_ceux_du_devis` | liste des dossiers (OF des six derniers mois) → fiche par son adresse à jeton → onglet des éléments : cadres dans l'ordre de la saisie du devis, barre de l'élément, charte (société qui a des OF, par exemple 29) |
 | `ExportExcelTests.Export_des_factures_en_vraies_valeurs` | factures des deux dernières années, clic droit → « Exporter vers Excel » : le classeur téléchargé a ses en-têtes, des nombres et des dates en vraies valeurs |
+| `Guide.CreationDevisTests.Creer_un_devis` | **écrit les fiches « Créer un devis »** (avec `NETPRINT_PARCOURS_GUIDE=1`) : étuis (société 8), étiquettes adhésives (22), coffret (29), saisis à partir d'un devis vierge avec les valeurs d'un devis réel (`ScenariosDevis`), en suivant le guide création (cases « Vu » cochées). **Enregistre le devis** et joint son récapitulatif PDF seulement avec `NETPRINT_PARCOURS_GUIDE_CREATION=1` ; sinon s'arrête avant et écrit un brouillon dans `%TEMP%\np-guide-brouillon` (les fiches publiées ne changent pas). Variantes jouées l'une après l'autre (≈ 5 min les trois) ; `NETPRINT_PARCOURS_GUIDE_VARIANTES=etui,coffret` pour n'en jouer qu'une partie, `NETPRINT_PARCOURS_GUIDE_ATTENTE` (ms, défaut 1 500) : attente d'une modification de la page après une saisie. Sessions ouvertes dans chaque société (`Navigateur.OuvrirAsync(societe)`) ; journal des points restants du guide : `%TEMP%
+p-creation-*.txt` |
 | `Guide.GuideDevisTests.Trouver_un_devis_et_imprimer_son_recapitulatif` | **écrit le guide utilisateur** (seulement avec `NETPRINT_PARCOURS_GUIDE=1`) : liste des devis d'un client d'essai → détail → récapitulatif ; fiche pas à pas illustrée (`docs/guide-utilisateur/pas-a-pas`) et fiche de référence de la liste des devis (`docs/guide-utilisateur/reference`), images dans `docs/guide-utilisateur/images` |
 
-Les parcours ne font que lire : aucun enregistrement.
+Les parcours ne font que lire, sauf `CreationDevisTests` avec `NETPRINT_PARCOURS_GUIDE_CREATION=1` : il crée un devis par
+variante dans NP11F (désignation « GUIDE … »).
 
 ## Lancer
 
@@ -54,6 +57,7 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
 | `NETPRINT_PARCOURS_DEMO` | `1` : l'application est en mode démo avec base DB2 ; joue aussi les parcours qui en ont besoin (`ConnexionTests`) |
 | `NETPRINT_PARCOURS_VISIBLE` | `1` : affiche le navigateur (mise au point) |
 | `NETPRINT_PARCOURS_GUIDE` | `1` : joue aussi les parcours qui **réécrivent le guide utilisateur** (fiches et captures sous `docs/guide-utilisateur`) |
+| `NETPRINT_PARCOURS_GUIDE_CREATION` | `1` : les fiches « Créer un devis » **enregistrent** leur devis (un par variante, dans NP11F) |
 | `NETPRINT_PARCOURS_GUIDE_CLIENT` | client d'essai des captures, `compte général/compte client` (défaut `411029/1`, société 29) |
 
 ## Écrire un parcours
@@ -82,7 +86,8 @@ Avec `NETPRINT_PARCOURS_GUIDE=1`, les parcours de `Guide/` écrivent la document
   nom du client et les désignations (lus dans la grille) ; vérifier chaque image avant de la pousser.
 
 Ajouter la fiche au `nav` de `mkdocs.yml`. Les fiches ne sont pas régénérées par la CI (ni application ni IBM i) : on
-rejoue ces parcours avant une recette ou une livraison, puis on pousse les fichiers modifiés.
+rejoue ces parcours avant une recette ou une livraison, puis on pousse les fichiers modifiés. Le livret PDF :
+`python outils/guide_pdf.py` (voir l'en-tête du script).
 
 ```powershell
 $env:NETPRINT_PARCOURS_SOCIETE = "29"; $env:NETPRINT_PARCOURS_GUIDE = "1"

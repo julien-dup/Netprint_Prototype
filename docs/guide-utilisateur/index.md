@@ -25,7 +25,11 @@ clients et les désignations sont remplacés sur les captures (la base de test e
 du 02/12 sur les devis :
 
 - [Trouver un devis et imprimer son récapitulatif](pas-a-pas/devis-trouver-imprimer.md)
+- Créer un devis, trois variantes : [étuis (société 8)](pas-a-pas/devis-creer-etui.md), [étiquettes adhésives (société 22)](pas-a-pas/devis-creer-etiquette.md), [coffret (société 29)](pas-a-pas/devis-creer-coffret.md)
 - [Liste des devis](reference/devis-liste.md)
+
+**Livret PDF** : `python outils/guide_pdf.py` assemble les fiches (page de garde, sommaire, une fiche par page, étapes
+d'un seul tenant, pages numérotées) ; le récapitulatif PDF d'un devis créé par une fiche y est inséré.
 
 ## Les modules
 

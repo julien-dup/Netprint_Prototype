@@ -56,22 +56,35 @@ public sealed class Ecran : IAsyncDisposable
         await AgirAsync(() => Page.EvaluateAsync("c => Blazor.navigateTo(c)", chemin));
     }
 
+    // Attente d'une modification de la page après un geste (10 s par défaut) ; un parcours qui enchaîne beaucoup de saisies
+    // peut la réduire (guide utilisateur : une saisie égale à la valeur proposée ne change rien à l'écran)
+    public int AttenteChangement { get; set; } = 10_000;
+
+    // Mesure des gestes : nombre, durée totale, gestes restés sans modification de la page (attente complète)
+    public int Gestes { get; private set; }
+    public int GestesSansChangement { get; private set; }
+    public TimeSpan DureeGestes { get; private set; }
+
     // Geste puis attente de la fin du changement : une modification de la page (ou une page rechargée), plus d'indicateur
-    // « Chargement… », 400 ms de calme. Un geste qui ne change rien n'attend la modification que 10 s.
+    // « Chargement… », 400 ms de calme. Un geste qui ne change rien n'attend la modification que AttenteChangement.
     public async Task AgirAsync(Func<Task> geste)
     {
+        var debut = System.Diagnostics.Stopwatch.StartNew();
         var avant = await Page.EvaluateAsync<double[]>("() => [window.__netprintModif, window.__netprintDocument]");
         await geste();
         try
         {
             await Page.WaitForFunctionAsync("([m, d]) => window.__netprintDocument !== d || window.__netprintModif > m", avant,
-                new() { Timeout = 10_000 });
+                new() { Timeout = AttenteChangement });
         }
         catch (TimeoutException)
         {
             // Rien n'a changé : l'écran est déjà dans son état final
+            GestesSansChangement++;
         }
         await AttendreAsync();
+        Gestes++;
+        DureeGestes += debut.Elapsed;
     }
 
     public Task AttendreAsync() =>

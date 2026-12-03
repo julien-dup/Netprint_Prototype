@@ -13,6 +13,10 @@ public sealed class FicheGuide(string nom, string titre, string introduction)
     private readonly StringBuilder etapes = new();
     private int numero;
 
+    // Dossier du guide où la fiche et ses captures sont écrites (docs/guide-utilisateur ; un brouillon peut aller ailleurs)
+    public string Racine { get; init; } = Depot.Guide;
+    public string Images => Path.Combine(Racine, "images");
+
     // Données réelles remplacées sur les captures (NP11F est une copie de données de clients) : nom du client,
     // désignations… Appliqué à la page juste avant chaque capture (l'écran a pu se redessiner entre deux étapes)
     public Dictionary<string, string> Anonymes { get; } = [];
@@ -25,9 +29,12 @@ public sealed class FicheGuide(string nom, string titre, string introduction)
         if (texte.Contains('\n')) etapes.AppendLine(texte.Split('\n', 2)[1].Trim()).AppendLine();
         if (zone is null) return;
         var image = $"{nom}-{numero}.png";
-        await CaptureAsync(zone, surligner, Path.Combine(Depot.Images, image), Anonymes);
+        await CaptureAsync(zone, surligner, Path.Combine(Images, image), Anonymes);
         etapes.AppendLine($"![Étape {numero}](../images/{image})").AppendLine();
     }
+
+    // Texte ajouté à la suite de la dernière étape (lien, PDF joint : marque <!-- pdf: chemin --> lue par outils/guide_pdf.py)
+    public void Ajouter(string markdown) => etapes.AppendLine(markdown.Trim()).AppendLine();
 
     public void Ecrire(string? aSavoir = null)
     {
@@ -37,7 +44,7 @@ public sealed class FicheGuide(string nom, string titre, string introduction)
             .AppendLine(introduction).AppendLine()
             .Append(etapes);
         if (aSavoir is not null) texte.AppendLine("## À savoir").AppendLine().AppendLine(aSavoir);
-        Depot.Ecrire(Path.Combine(Depot.Guide, "pas-a-pas", nom + ".md"), texte.ToString());
+        Depot.Ecrire(Path.Combine(Racine, "pas-a-pas", nom + ".md"), texte.ToString());
     }
 
     // Cadre rouge posé le temps de la capture (outline : ne décale pas la mise en page)

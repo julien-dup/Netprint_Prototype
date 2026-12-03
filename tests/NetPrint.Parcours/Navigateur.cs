@@ -28,6 +28,9 @@ public sealed class Navigateur : IAsyncLifetime
     private IPlaywright? playwright;
     private IBrowser? chromium;
     private string? session;
+    // Sessions ouvertes dans une autre société que NETPRINT_PARCOURS_SOCIETE (parcours qui en visitent plusieurs)
+    private readonly Dictionary<string, string> sessionsParSociete = [];
+    private readonly SemaphoreSlim verrouSessions = new(1, 1);
 
     public async Task InitializeAsync()
     {
@@ -77,9 +80,34 @@ public sealed class Navigateur : IAsyncLifetime
     public Task<IBrowserContext> OuvrirSansSessionAsync() => NouveauContexteAsync(null);
 
     // Onglet neuf, session ouverte, 1366 × 768 (le plus petit écran de bureau visé par la charte)
-    public async Task<Ecran> OuvrirAsync()
+    public Task<Ecran> OuvrirAsync() => OuvrirAvecAsync(session);
+
+    // Onglet neuf, session ouverte dans la société donnée (même profil et même mot de passe), connectée une seule fois
+    public async Task<Ecran> OuvrirAsync(string societe)
     {
-        var contexte = await NouveauContexteAsync(session);
+        if (societe == Environnement.Societe) return await OuvrirAsync();
+        await verrouSessions.WaitAsync();
+        try
+        {
+            if (!sessionsParSociete.TryGetValue(societe, out var etat))
+            {
+                await using var contexte = await NouveauContexteAsync(null);
+                var page = await contexte.NewPageAsync();
+                if (await ConnecterAsync(page, Environnement.Profil, Environnement.MotDePasse, societe) is { } refus)
+                    throw new InvalidOperationException($"Connexion refusée en société {societe} : {refus}");
+                sessionsParSociete[societe] = etat = await contexte.StorageStateAsync();
+            }
+            return await OuvrirAvecAsync(etat);
+        }
+        finally
+        {
+            verrouSessions.Release();
+        }
+    }
+
+    private async Task<Ecran> OuvrirAvecAsync(string? etat)
+    {
+        var contexte = await NouveauContexteAsync(etat);
         try
         {
             await contexte.AddInitScriptAsync(Observateur);
