@@ -363,9 +363,9 @@ Source : discussion avec Julien du 30/11 (beaucoup d'étapes pour faire un devis
 |---|---|---|
 | ✅ | ~~Guide création dans la saisie~~ | Fait le 30/11 : bouton « Guide création » de la barre, fenêtre flottante non bloquante avec l'étape en cours (en-tête, éléments, fabrication, livraison, récap, puis enregistrement) ; chaque ligne ouvre son onglet et met en surbrillance la zone à saisir (d'après le n° de message de DEV100). Lignes de fabrication : le cas de chaque élément (aucune ligne, ou lignes de valeur 0,00, dont la valeur est mise en surbrillance). Rassemble les contrôles existants (rien de nouveau n'est contrôlé) ; ne s'ouvre que par son bouton |
 | ✅ | ~~Retours de Dennis sur le guide (30/11)~~ | Fait le 30/11 : points à vérifier cochés « vu » (O : renseigné et vu ; N : vu seulement) : en-tête (date de la demande, n° d'étude), élément (poses, machine, couleurs recto / verso si imprimé, format de tirage, gâche variable, éléments identiques, n° de forme), fabrication et façonnage (rubriques et réponses, réponses refusées par le questionnaire listées), façonnage (emballage par). Une valeur calculée suffit mais doit être confirmée. Le guide ne bloque rien |
-| — | Livraison : comparer les conditions du devis à la fiche client, bouton « Recharger depuis la fiche client » | Demandé par Dennis le 30/11, laissé de côté pour l'instant (zones de la fiche client à préciser) |
-| — | Mise en avant des modèles dans « Nouveau devis » | Proposé le 30/11 : modèle et copie en premier, devis vierge en troisième ; bibliothèque de modèles par famille de produits |
-| — | Page « Mon premier devis » du guide utilisateur | Proposé le 30/11 : captures générées par le parcours Playwright, bouton ? par onglet |
+| — | ~~Livraison : comparer les conditions du devis à la fiche client, bouton « Recharger depuis la fiche client »~~ | Demandé par Dennis le 30/11. Clos le 03/12 (décision de Julien) : non retenu |
+| — | ~~Mise en avant des modèles dans « Nouveau devis »~~ | Proposé le 30/11. Clos le 03/12 (décision de Julien) : non retenu |
+| — | ~~Page « Mon premier devis » du guide utilisateur~~ | Proposé le 30/11. Clos le 03/12 (décision de Julien) : non retenu |
 
 ### 1.18 Devis : recette de Dennis du 30/11 (devis 13242 et 13243)
 
