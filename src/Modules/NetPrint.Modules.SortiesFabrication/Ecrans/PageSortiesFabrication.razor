@@ -1,0 +1,31 @@
+@page "/fabrication/sorties"
+@* Écran du PC (mode serveur, adresse : AdressesSortiesFabrication.EcranPc) : la saisie commune avec la tablette
+   (SaisieSortiesFabrication, service serveur en direct) et le lien des tablettes de l'atelier. Modification, modification SSCC
+   et enchaînements (BL, solde, facture) : lots SF2 à SF5. *@
+@inject IUtilisateurCourant Utilisateur
+@inject NavigationManager Navigation
+
+<PageTitle>Sorties de fabrication · NetPrint</PageTitle>
+
+<SaisieSortiesFabrication Enchainements="true" />
+
+@if (lienAtelier is not null)
+{
+    <details class="lien-atelier">
+        <summary>Tablettes de l'atelier</summary>
+        <p>
+            Adresse à ouvrir sur les tablettes : <code>@lienAtelier</code>.
+            Chaque opérateur s'y connecte avec son profil ; la tablette n'a accès qu'à la saisie des sorties de fabrication.
+        </p>
+    </details>
+}
+
+@code {
+    private string? lienAtelier;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var u = await Utilisateur.LireAsync();
+        lienAtelier = $"{Navigation.BaseUri.TrimEnd('/')}{AdressesSortiesFabrication.Atelier}?societe={u.Societe}";
+    }
+}

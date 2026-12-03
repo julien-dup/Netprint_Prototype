@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- Réglages communs appliqués APRÈS chaque projet (contrairement à Directory.Build.props, on y voit IsTestProject).
+
+       Tests : chaque « dotnet test » (solution ou projet) écrit son rapport .trx dans TestResults\jj-mm à la racine du dépôt
+       (ex. TestResults\03-12), sans option à taper : c'est ce rapport que Claude relit pour analyser les échecs.
+       Les options logger ou results-directory données à la commande gardent la main. Le dossier TestResults est ignoré par git.
+       Tests DB2 dont le jeu d'essai a changé : marqués Skip = "DONNÉES DB2 (jj/mm) : …" (ignorés, pas en échec). -->
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+    <VSTestLogger Condition="'$(VSTestLogger)' == ''">trx</VSTestLogger>
+    <VSTestResultsDirectory Condition="'$(VSTestResultsDirectory)' == ''">$(MSBuildThisFileDirectory)TestResults\$([System.DateTime]::Now.ToString('dd-MM'))</VSTestResultsDirectory>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <!-- Client WebAssembly du module Sorties de fabrication : les écrans de la tablette d'atelier (décision de Julien du
+       03/12/2026 : lien direct, saisie seulement, aucun accès au reste de l'application). Téléchargé dans le navigateur
+       de la tablette et hébergé par NetPrint.Web (rendu InteractiveWebAssembly sous /atelier, voir App.razor).
+       Dépendance autorisée : le Partage du module, RIEN d'autre (ni Socle, ni Noyau, ni Web.Commun, ni autre module :
+       ils ne tournent pas dans le navigateur, et le code des autres modules ne doit jamais être envoyé à la tablette).
+       Vérifié par NetPrint.Architecture.Tests (ReglesAtelier). Les règles et la base restent sur le serveur (API). -->
+
+  <PropertyGroup>
+    <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
+    <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.SortiesFabrication.Partage\NetPrint.Modules.SortiesFabrication.Partage.csproj" />
+  </ItemGroup>
+
+</Project>

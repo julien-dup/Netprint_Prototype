@@ -1377,3 +1377,66 @@ button.ligne-guide:hover { background: var(--accent-clair); }
 .tableau-fabrication tr.ligne-selectionnee > td { background: var(--accent-clair) !important; }
 .tableau-fabrication tr.ligne-selectionnee > td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .tableau-fabrication tbody tr:not(.ligne-groupe) { cursor: default; }
+
+/* ---------- Tablette d'atelier (sorties de fabrication, client WebAssembly, 03/12/2026) : écran tactile, gros boutons ---------- */
+.page-atelier { min-height: 100vh; display: flex; flex-direction: column; }
+.barre-atelier { display: flex; align-items: center; gap: 1rem; padding: .6rem 1rem; border-bottom: 1px solid #d0d5dd; background: #fff; }
+.barre-atelier .titre-atelier { font-weight: 600; }
+.barre-atelier .operateur-atelier { flex: 1; color: #475467; }
+.corps-atelier { padding: 1rem; font-size: 1.1rem; }
+.page-atelier button, .page-atelier .bouton, .page-atelier .bouton-principal { min-height: 44px; padding: 0 1rem; }
+.deconnexion-atelier { display: flex; justify-content: center; margin-top: 1rem; }
+/* ---------- Saisie des sorties de fabrication (écran commun PC / tablette, lots SF1, 03/12/2026) ---------- */
+/* Critères comme les listes des autres modules (panneau-criteres, champ, boutons-criteres) ; saisie dessous, sur toute la
+   largeur : une ligne par article (et par répartition), colonnes alignées avec la ligne « valeurs pour tous » (grille-sortie). */
+.saisie-sorties { display: flex; flex-direction: column; }
+.saisie-sorties .panneau-criteres input.code-cle { width: 40px; flex: none; text-align: center; text-transform: uppercase; }
+.saisie-sorties .panneau-criteres input.court { text-transform: uppercase; }
+.saisie-sorties .champ-case { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; align-self: flex-end; min-height: 32px; font-weight: 600; color: var(--texte-2); font-size: 13px; }
+.contenu-sorties { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
+.contenu-sorties input, .contenu-sorties select { min-height: 34px; width: 100%; box-sizing: border-box; }
+.contenu-sorties input[type="checkbox"] { width: auto; min-height: 0; }
+.contenu-sorties p { margin: 0; }
+.entete-of { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+.entete-of .client-of, .quantites-of { color: var(--texte-2); }
+.entete-of .avertissement { flex-basis: 100%; }
+.valeurs-communes { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border: 1px dashed #98a2b3; border-radius: var(--rayon); background: rgba(255, 255, 255, .6); }
+.aides-saisie { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.carte-sortie { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+.carte-sortie.en-erreur { border-color: #d92d20; }
+.carte-sortie.ignoree { opacity: .55; }
+.carte-sortie header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.carte-sortie header .champ-case { min-height: 0; align-self: center; }
+.carte-sortie .reference { color: var(--texte-2); }
+.carte-sortie .badge { padding: 0 .4rem; border-radius: 4px; background: #fef0c7; font-size: .85em; }
+.carte-sortie .zones-article { border: 0; padding: 0; margin: 0; min-width: 0; }
+.grille-sortie {
+  display: grid; align-items: end; gap: 6px 10px;
+  grid-template-columns: 150px 110px minmax(150px, 220px) 120px 110px 110px minmax(180px, 1fr) max-content minmax(130px, max-content);
+}
+.grille-sortie .c-date { grid-column: 1; }
+.grille-sortie .c-qte { grid-column: 2; }
+.grille-sortie .c-depot { grid-column: 3; }
+.grille-sortie .c-empl { grid-column: 4; }
+.grille-sortie .c-emb { grid-column: 5; }
+.grille-sortie .c-poids { grid-column: 6; }
+.grille-sortie .c-obs { grid-column: 7; }
+.grille-sortie .c-solde { grid-column: 8; }
+.grille-sortie .c-actions { grid-column: 9; display: flex; gap: 6px; align-items: center; min-height: 34px; }
+.grille-sortie .c-toute { grid-column: 1 / -1; }
+.saisie-sorties .succes { color: #067647; font-weight: 600; }
+.saisie-sorties .avertissement { color: #b54708; }
+.pied-saisie { display: flex; justify-content: flex-end; gap: 8px; }
+.lien-atelier { margin: 1.5rem 16px; color: var(--texte-2); }
+.a-confirmer { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px; border: 1px solid #f79009; border-radius: var(--rayon); background: #fffaeb; }
+.enchainements { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ventilation { margin: 0 0 4px; padding-left: 1.2rem; }
+.fenetre.recherche-of { width: 900px; }
+.fenetre.choix-articles { width: 700px; }
+/* Écran étroit (tablette en portrait) : les zones passent à la ligne au lieu de déborder */
+@media (max-width: 1100px) {
+  .grille-sortie { display: flex; flex-wrap: wrap; }
+  .grille-sortie > .champ { width: 140px; }
+  .grille-sortie > .c-depot, .grille-sortie > .c-obs { width: 220px; }
+  .grille-sortie .c-toute { flex-basis: 100%; }
+}

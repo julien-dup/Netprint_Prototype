@@ -39,6 +39,13 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.CommandLine" Version="10.0.13" />
   </ItemGroup>
 
+  <ItemGroup Label="Tablette d'atelier (client WebAssembly des sorties de fabrication)">
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.13" />
+    <!-- Écrans communs au PC et à la tablette (Partage du module, bibliothèque de composants pour le navigateur) -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.13" />
+  </ItemGroup>
+
   <ItemGroup Label="Tests">
     <!-- Versions figées (avant : 17.*, 2.*, 3.*) pour que les deux postes et la vérification automatique
          compilent exactement la même chose. -->

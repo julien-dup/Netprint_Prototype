@@ -58,14 +58,38 @@ public static class EndpointsCompte
             && (!int.TryParse(f.CompteGeneral, out compteGeneral) || compteGeneral is < 0 or > 999999))
             return Echec("Le compte général est invalide.");
 
+        // 1 à 3. Profil et mot de passe, profil déclaré (AI00F), société existante et autorisée (PRT000P1 « STEssss »)
+        var (erreur, nomSociete) = await VerifierConnexionAsync(profil, f.MotDePasse, societe, authentificateur, utilisateurs,
+            societes, droits, log, ct);
+        if (erreur is not null || nomSociete is null) return Echec(erreur ?? "Connexion impossible.");
+
+        // 4. Ouverture de la session
+        await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe, nomSociete, compteGeneral), f.ResterConnecte);
+        log.LogInformation("Connexion du profil {Profil}, société {Societe}", profil, societe);
+        return Results.LocalRedirect("~" + retour);
+    }
+
+    // Contrôles communs à la connexion du bureau et à celle de l'atelier (EndpointsAtelier) : message d'erreur, sinon le nom
+    // de la société. Le mot de passe n'est jamais journalisé.
+    internal static async Task<(string? Erreur, string? NomSociete)> VerifierConnexionAsync(
+        string profil,
+        string motDePasse,
+        int societe,
+        IAuthentificateur authentificateur,
+        IUtilisateurs utilisateurs,
+        ISocietes societes,
+        IDroitsSocietes droits,
+        ILogger log,
+        CancellationToken ct)
+    {
         // 1. Profil / mot de passe
-        switch (await authentificateur.VerifierAsync(profil, f.MotDePasse, ct))
+        switch (await authentificateur.VerifierAsync(profil, motDePasse, ct))
         {
             case ResultatAuthentification.Refuse:
                 log.LogWarning("Échec de connexion du profil {Profil}", profil);
-                return Echec("Profil ou mot de passe incorrect.");
+                return ("Profil ou mot de passe incorrect.", null);
             case ResultatAuthentification.Indisponible:
-                return Echec("Le serveur IBM i ne répond pas. Réessayez dans quelques instants.");
+                return ("Le serveur IBM i ne répond pas. Réessayez dans quelques instants.", null);
         }
 
         // 2. Le profil doit être déclaré dans NetPrint (AI00F), comme dans MenuNetprint
@@ -74,13 +98,13 @@ public static class EndpointsCompte
             if (!await utilisateurs.ExisteAsync(profil, ct))
             {
                 log.LogWarning("Profil {Profil} refusé : absent d'AI00F", profil);
-                return Echec("Votre profil n'est pas déclaré dans NetPrint. Demandez sa création à votre administrateur.");
+                return ("Votre profil n'est pas déclaré dans NetPrint. Demandez sa création à votre administrateur.", null);
             }
         }
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture du profil {Profil} impossible", profil);
-            return Echec("Lecture du profil impossible. Réessayez dans quelques instants.");
+            return ("Lecture du profil impossible. Réessayez dans quelques instants.", null);
         }
 
         // 3. La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss », PRT810 de NP11)
@@ -94,19 +118,15 @@ public static class EndpointsCompte
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture de la société {Societe} impossible", societe);
-            return Echec("Lecture de la société impossible. Réessayez dans quelques instants.");
+            return ("Lecture de la société impossible. Réessayez dans quelques instants.", null);
         }
-        if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
+        if (nomSociete is null) return ($"La société {societe} n'existe pas.", null);
         if (!autorise)
         {
             log.LogWarning("Société {Societe} refusée au profil {Profil} (STE à « ** » dans PRT000P1)", societe, profil);
-            return Echec($"Votre profil n'est pas autorisé sur la société {societe}.");
+            return ($"Votre profil n'est pas autorisé sur la société {societe}.", null);
         }
-
-        // 4. Ouverture de la session
-        await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe, nomSociete, compteGeneral), f.ResterConnecte);
-        log.LogInformation("Connexion du profil {Profil}, société {Societe}", profil, societe);
-        return Results.LocalRedirect("~" + retour);
+        return (null, nomSociete);
     }
 
     private static async Task<IResult> ParametresAsync(

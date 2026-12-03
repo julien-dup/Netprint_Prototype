@@ -1,0 +1,632 @@
+@* =====================================================================
+   Saisie des sorties de fabrication d'un OF (DOS600, WinDev SortiesFabrication), commune au PC (mode serveur, service serveur)
+   et à la tablette d'atelier (WebAssembly, service HTTP). HTML simple et gros boutons pour l'écran tactile ; pas de composant
+   de Web.Commun (il ne tourne pas dans le navigateur). Aucune règle ici : contrôles et écritures dans le service serveur,
+   qui renvoie les erreurs par article et par répartition.
+   ===================================================================== *@
+@inject ISortiesFabrication Service
+@inject NavigationManager Navigation
+
+<div class="saisie-sorties">
+    @* Critères : même présentation que les listes des autres modules (panneau-criteres, champ, boutons-criteres). Action : la
+       liste « Action » du WinDev ; modification (lot SF4) et modification SSCC (lot SF5) pas encore faites. *@
+    <form class="panneau-criteres" @onsubmit="ChargerAsync" @onsubmit:preventDefault>
+        <div class="champ">
+            <span>N° d'OF</span>
+            <div class="ligne-champs">
+                <input type="number" class="num6" inputmode="numeric" min="1" max="99999" title="N° de l'OF" @bind="numero" />
+                <input class="code-cle" maxlength="1" autocapitalize="characters" title="Clé de l'OF" @bind="cle" />
+                <button type="button" class="bouton-liste" title="Rechercher un OF" @onclick="() => OuvrirRechercheOf()">⋯</button>
+            </div>
+        </div>
+        <div class="champ">
+            <span>Article</span>
+            <div class="ligne-champs">
+                <input class="court" maxlength="15" autocapitalize="characters" placeholder="@(lignesChoisies.Count > 0 ? $"{lignesChoisies.Count} choisi(s)" : "tous")"
+                       title="Affiche seulement les articles dont le code commence par ce texte" @bind="filtreArticle" @bind:event="oninput" />
+                <button type="button" class="bouton-liste"
+                        title="@(of?.Type == 2 ? "Choisir les articles de l'OF à afficher" : "Rechercher les OF de cet article")"
+                        @onclick="OuvrirRechercheArticle">⋯</button>
+            </div>
+        </div>
+        <label class="champ">
+            <span>Action</span>
+            <select @bind="action">
+                <option value="saisie">Saisie</option>
+                <option value="modification" disabled>Modification (à venir)</option>
+                <option value="sscc" disabled>Modification SSCC (à venir)</option>
+            </select>
+        </label>
+        <label class="champ champ-case">
+            <input type="checkbox" @bind="avecSoldes" />
+            <span>Avec les articles soldés</span>
+        </label>
+        <div class="boutons-criteres">
+            <button type="submit" class="bouton-principal" disabled="@occupe">🔍 Charger</button>
+            <button type="button" class="bouton-gomme" title="Vider l'OF et les critères" @onclick="Effacer"><img src="gomme.png" alt="" /> Effacer</button>
+        </div>
+    </form>
+
+    <div class="contenu-sorties">
+        @if (erreurGlobale is not null)
+        {
+            <p class="erreur" role="alert">@erreurGlobale</p>
+        }
+        @if (succes is not null)
+        {
+            <p class="succes" role="status">@succes</p>
+        }
+        @foreach (var a in avertissements)
+        {
+            <p class="avertissement">@a</p>
+        }
+        @* Enchaînements de DOS600 après une sortie (PC seulement) : BL et facture pour la fabrication client ; BL des commandes
+           servies pour la mise en stock. « Solder ce dossier » (DOS700) n'est pas encore dans NetPrint. *@
+        @if (Enchainements && suite is not null)
+        {
+            <div class="enchainements">
+                <span>Ensuite :</span>
+                @if (suite.Type == 1)
+                {
+                    <a class="bouton-ancre" href="@($"logistique/bl/nouveau?dossier={suite.Numero}&cle={Uri.EscapeDataString(suite.Cle)}")">🚚 Saisir un BL</a>
+                    <a class="bouton-ancre" href="facturation/saisie">🧾 Saisir une facture</a>
+                }
+                else
+                {
+                    @foreach (var (commande, cleCommande) in suite.Commandes)
+                    {
+                        <a class="bouton-ancre" href="@($"logistique/bl/nouveau?dossier={commande}&cle={Uri.EscapeDataString(cleCommande)}")">🚚 BL de la commande @commande.ToString("00000")/@cleCommande</a>
+                    }
+                }
+                <a class="bouton-ancre" href="@($"production/dossiers/{suite.Numero}/{Uri.EscapeDataString(suite.Cle)}")">📁 Dossier @suite.Numero.ToString("00000")/@suite.Cle</a>
+            </div>
+        }
+
+        @if (of is not null)
+        {
+            <section class="entete-of">
+                <b>OF @of.Numero.ToString("00000")/@of.Cle</b>
+                <span>@(of.Type == 1 ? "fabrication client" : "mise en stock")</span>
+                <span>@of.Designation</span>
+                <span class="client-of">@of.Client</span>
+                <span class="quantites-of">
+                    Commandé @of.QuantiteCommandee.ToString("#,##0") · Fabriqué @of.QuantiteFabriquee.ToString("#,##0")
+                    @if (of.Type == 1 && of.Tolerance != 0)
+                    {
+                        <span> · Tolérance @of.Tolerance.ToString("#,##0")</span>
+                    }
+                    · Livré @of.QuantiteLivree.ToString("#,##0")
+                </span>
+                @if (of.Avertissement != "")
+                {
+                    <p class="avertissement">@of.Avertissement</p>
+                }
+            </section>
+
+            @foreach (var e in ErreursDe(0))
+            {
+                <p class="erreur" role="alert">@e.Message</p>
+            }
+
+            @if (of.Type == 1)
+            {
+                <article class="carte-sortie">
+                    <div class="grille-sortie">
+                        <label class="champ c-date"><span>Date</span><input type="date" @bind="saisie.Date" /></label>
+                        <label class="champ c-qte"><span>Quantité</span><input type="number" inputmode="numeric" min="1" @bind="saisie.Quantite" /></label>
+                        <label class="champ c-obs"><span>Observation</span><input maxlength="@LimitesSaisieSorties.Observation" @bind="saisie.Observation" /></label>
+                        <label class="champ-case c-solde"><input type="checkbox" @bind="saisie.Definitif" /> Définitif (sinon partiel)</label>
+                    </div>
+                </article>
+            }
+            else
+            {
+                @* Valeurs pour tous les articles (ligne du haut du WinDev, BTN_Appliquer) : appliquées aux zones vides des articles non
+                   ignorés. Mêmes colonnes que les articles dessous. *@
+                <section class="valeurs-communes">
+                    <div class="grille-sortie">
+                        <label class="champ c-date"><span>Date</span><input type="date" @bind="communes.Date" /></label>
+                        <label class="champ c-qte"><span>Quantité</span><input type="number" inputmode="numeric" min="0" @bind="communes.Quantite" /></label>
+                        <label class="champ c-depot">
+                            <span>Dépôt</span>
+                            <select @bind="communes.Depot">
+                                <option value="">—</option>
+                                @foreach (var d in of.Depots)
+                                {
+                                    <option value="@d.Code">@d.Code.ToString("000") @d.Libelle</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="champ c-empl"><span>Emplacement</span><input maxlength="@LimitesSaisieSorties.Emplacement" autocapitalize="characters" @bind="communes.Emplacement" /></label>
+                        <label class="champ c-emb"><span>Emballage par</span><input type="number" inputmode="numeric" min="0" @bind="communes.EmballagePar" /></label>
+                        <label class="champ c-poids"><span>Poids unit.</span><input type="number" inputmode="decimal" min="0" step="0.01" @bind="communes.PoidsUnitaire" /></label>
+                        <label class="champ c-obs"><span>Observation</span><input maxlength="@LimitesSaisieSorties.Observation" @bind="communes.Observation" /></label>
+                        <label class="champ-case c-solde"><input type="checkbox" checked="@ToutSolde" @onchange="SolderTous" /> Solder tous</label>
+                        <div class="c-actions"><button type="button" class="bouton-principal" @onclick="AppliquerCommunes">Appliquer</button></div>
+                    </div>
+                    <div class="aides-saisie">
+                        <label class="champ-case"><input type="checkbox" checked="@ToutIgnore" @onchange="IgnorerTous" /> Ignorer tous</label>
+                        <button type="button" @onclick="ToutRemplir">Tout remplir (reste à fabriquer)</button>
+                        <span>Vider :</span>
+                        <button type="button" @onclick="() => Vider(Zone.Date)">dates</button>
+                        <button type="button" @onclick="() => Vider(Zone.Quantite)">quantités</button>
+                        <button type="button" @onclick="() => Vider(Zone.Depot)">dépôts</button>
+                        <button type="button" @onclick="() => Vider(Zone.Emplacement)">emplacements</button>
+                    </div>
+                </section>
+
+                @foreach (var (ligne, s) in LignesAffichees)
+                {
+                    var erreursLigne = ErreursDe(ligne.Ligne).ToList();
+                    var ignoree = ignorees.Contains(ligne.Ligne);
+                    <article class="carte-sortie @(erreursLigne.Count > 0 ? "en-erreur" : "") @(ignoree ? "ignoree" : "")">
+                        <header>
+                            <label class="champ-case"><input type="checkbox" checked="@ignoree" @onchange="() => Ignorer(ligne.Ligne)" /> Ignorer</label>
+                            <b>@ligne.Article@(ligne.Indice != "" ? "/" + ligne.Indice : "")</b>
+                            <span>@ligne.Designation</span>
+                            @if (ligne.ReferenceImpression != "")
+                            {
+                                <span class="reference">@ligne.ReferenceImpression</span>
+                            }
+                            @if (ligne.Soldee)
+                            {
+                                <span class="badge">Soldé</span>
+                            }
+                            @if (ligne.Surplus)
+                            {
+                                <span class="badge">Surplus</span>
+                            }
+                            <span class="quantites-of">
+                                Lancé @ligne.QuantiteAFabriquer.ToString("#,##0") · Déjà fabriqué @ligne.DejaFabrique.ToString("#,##0")
+                                · <b>Reste @ligne.Reste.ToString("#,##0")</b>
+                                @if (ligne.Commande != 0)
+                                {
+                                    <span> · Commande @ligne.Commande.ToString("00000")/@ligne.CleCommande (affecté @ligne.QuantiteAffectee.ToString("#,##0"))</span>
+                                }
+                            </span>
+                        </header>
+                        <fieldset class="zones-article" disabled="@ignoree">
+                            <div class="grille-sortie">
+                                @for (var i = 0; i < s.Repartitions.Count; i++)
+                                {
+                                    var r = s.Repartitions[i];
+                                    var rang = i + 1;
+                                    var premiere = i == 0;
+                                    var derniere = i == s.Repartitions.Count - 1;
+                                    @if (premiere)
+                                    {
+                                        <label class="champ c-date"><span>Date</span><input type="date" @bind="s.Date" /></label>
+                                    }
+                                    <label class="champ c-qte">@if (premiere) {<span>Quantité</span>}<input type="number" inputmode="numeric" min="0" aria-label="Quantité" @bind="r.Quantite" /></label>
+                                    @if (ligne.GereEnStock)
+                                    {
+                                        <label class="champ c-depot">
+                                            @if (premiere) {<span>Dépôt</span>}
+                                            <select aria-label="Dépôt" @bind="r.Depot">
+                                                <option value="">—</option>
+                                                @foreach (var d in of.Depots)
+                                                {
+                                                    <option value="@d.Code">@d.Code.ToString("000") @d.Libelle</option>
+                                                }
+                                            </select>
+                                        </label>
+                                        @if (ligne.GereEmplacement)
+                                        {
+                                            <label class="champ c-empl">@if (premiere) {<span>Emplacement</span>}<input maxlength="@LimitesSaisieSorties.Emplacement" autocapitalize="characters" aria-label="Emplacement" @bind="r.Emplacement" /></label>
+                                        }
+                                    }
+                                    @if (premiere)
+                                    {
+                                        <label class="champ c-emb"><span>Emballage par</span><input type="number" inputmode="numeric" min="0" @bind="s.EmballagePar" /></label>
+                                        <label class="champ c-poids"><span>Poids unit.</span><input type="number" inputmode="decimal" min="0" step="0.01" @bind="s.PoidsUnitaire" /></label>
+                                    }
+                                    <label class="champ c-obs">@if (premiere) {<span>Observation</span>}<input maxlength="@LimitesSaisieSorties.Observation" aria-label="Observation" @bind="r.Observation" /></label>
+                                    @if (premiere)
+                                    {
+                                        <label class="champ-case c-solde"><input type="checkbox" @bind="s.Solder" /> Solder</label>
+                                    }
+                                    <div class="c-actions">
+                                        @if (s.Repartitions.Count > 1)
+                                        {
+                                            <button type="button" title="Retirer cette répartition" @onclick="() => s.Repartitions.Remove(r)">✕</button>
+                                        }
+                                        @if (derniere && ligne.GereEnStock && s.Repartitions.Count < LimitesSaisieSorties.Repartitions)
+                                        {
+                                            <button type="button" title="Répartir la production sur un autre dépôt ou emplacement" @onclick="() => AjouterRepartition(ligne, s)">+ Répartition</button>
+                                        }
+                                    </div>
+                                    @foreach (var e in erreursLigne.Where(x => x.Repartition == rang))
+                                    {
+                                        <p class="erreur c-toute">@e.Message</p>
+                                    }
+                                }
+                            </div>
+                        </fieldset>
+                        @foreach (var e in erreursLigne.Where(x => x.Repartition == 0))
+                        {
+                            <p class="erreur">@e.Message</p>
+                        }
+                    </article>
+                }
+            }
+
+            @* Surplus (POPT07, FEN_SaisieSurplus) : rien n'est enregistré ; la proposition remplace les répartitions de l'article,
+               modifiables, puis on enregistre de nouveau *@
+            @if (ventilations.Count > 0)
+            {
+                <div class="a-confirmer" role="alert">
+                    <p><b>Surplus : ventilation proposée.</b> Rien n'est enregistré : appliquez la proposition (modifiable ensuite), puis enregistrez de nouveau.</p>
+                    @foreach (var v in ventilations)
+                    {
+                        <p class="avertissement">@v.Message</p>
+                        <ul class="ventilation">
+                            @foreach (var r in v.Repartitions)
+                            {
+                                <li>@((r.Quantite ?? 0).ToString("#,##0")) au dépôt @LibelleDepot(r.Depot)@(r.Emplacement != "" ? $", emplacement {r.Emplacement}" : "")</li>
+                            }
+                        </ul>
+                        <button type="button" class="bouton-principal" @onclick="() => AppliquerVentilation(v)">Appliquer cette ventilation</button>
+                    }
+                    <button type="button" @onclick="() => ventilations = []">Revenir à la saisie</button>
+                </div>
+            }
+            @if (aConfirmer.Count > 0)
+            {
+                <div class="a-confirmer" role="alert">
+                    <p><b>À confirmer avant d'enregistrer :</b></p>
+                    @foreach (var c in aConfirmer)
+                    {
+                        <p class="avertissement">@c</p>
+                    }
+                    <button type="button" class="bouton-principal" disabled="@occupe" @onclick="() => EnregistrerAsync(confirme: true, recharger: rechargerApres)">Enregistrer quand même</button>
+                    <button type="button" @onclick="() => aConfirmer = []">Revenir à la saisie</button>
+                </div>
+            }
+            @* « Valider » et « Valider et recharger » du WinDev *@
+            <div class="pied-saisie">
+                <button type="button" disabled="@occupe" title="Enregistrer puis rester sur cet OF"
+                        @onclick="() => EnregistrerAsync(confirme: false, recharger: true)">Enregistrer et recharger</button>
+                <button type="button" class="bouton-principal" disabled="@occupe" title="Enregistrer puis passer à un autre OF"
+                        @onclick="() => EnregistrerAsync(confirme: false, recharger: false)">Enregistrer</button>
+            </div>
+        }
+    </div>
+
+    @if (rechercheOf)
+    {
+        <FenetreRechercheOf Article="@articleRecherche" OnChoix="ChoisirOfAsync" OnFermer="() => rechercheOf = false" />
+    }
+    @if (choixArticles && of is not null)
+    {
+        <FenetreChoixArticles Lignes="@of.Lignes" Choisies="@lignesChoisies" OnChoix="ChoisirArticles" OnFermer="() => choixArticles = false" />
+    }
+</div>
+
+@code {
+    private int? numero;
+    private string cle = "";
+    private bool avecSoldes;
+    private bool occupe;
+
+    private OfSortie? of;
+    private SaisieSorties saisie = new();
+    private List<(LigneOfSortie Ligne, SaisieLigneSortie Saisie)> lignes = [];
+    private string filtreArticle = "";
+    private HashSet<int> ignorees = [];
+    private ValeursCommunes communes = new();
+    private string action = "saisie";
+    private bool rechercheOf;
+    private string articleRecherche = "";
+    private bool choixArticles;
+    private HashSet<int> lignesChoisies = [];   // articles choisis dans FenetreChoixArticles (aucun : tous)
+    private bool rechargerApres;
+    private IReadOnlyList<VentilationSurplus> ventilations = [];
+    private Suite? suite;   // OF de la dernière sortie enregistrée, pour les enchaînements
+
+    // Enchaînements après une sortie (DOS600 : BL, facture) : sur le PC seulement, pas sur la tablette (décision du 03/12)
+    [Parameter] public bool Enchainements { get; set; }
+
+    private sealed record Suite(int Numero, string Cle, int Type, IReadOnlyList<(int Commande, string Cle)> Commandes);
+
+    // Valeurs pour tous les articles (ligne du haut du WinDev)
+    private sealed class ValeursCommunes
+    {
+        public DateOnly? Date { get; set; }
+        public int? Quantite { get; set; }
+        public int? Depot { get; set; }
+        public string Emplacement { get; set; } = "";
+        public int? EmballagePar { get; set; }
+        public decimal? PoidsUnitaire { get; set; }
+        public string Observation { get; set; } = "";
+    }
+
+    private enum Zone { Date, Quantite, Depot, Emplacement }
+
+    // Articles affichés (WinDev) : ceux choisis dans la fenêtre des articles s'il y en a, et dont le code commence par
+    // le texte de la zone « Article »
+    private IEnumerable<(LigneOfSortie Ligne, SaisieLigneSortie Saisie)> LignesAffichees =>
+        lignes.Where(x => (lignesChoisies.Count == 0 || lignesChoisies.Contains(x.Ligne.Ligne))
+                          && x.Ligne.Article.StartsWith(filtreArticle.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<(LigneOfSortie Ligne, SaisieLigneSortie Saisie)> LignesActives =>
+        LignesAffichees.Where(x => !ignorees.Contains(x.Ligne.Ligne));
+
+    private bool ToutIgnore => lignes.Count > 0 && LignesAffichees.All(x => ignorees.Contains(x.Ligne.Ligne));
+    private bool ToutSolde => lignes.Count > 0 && LignesActives.Any() && LignesActives.All(x => x.Saisie.Solder);
+
+    private string? erreurGlobale;
+    private string? succes;
+    private List<string> avertissements = [];
+    private IReadOnlyList<string> aConfirmer = [];
+    private IReadOnlyList<ErreurSaisieSortie> erreurs = [];
+
+    private static DateOnly Aujourdhui => DateOnly.FromDateTime(DateTime.Today);
+
+    private IEnumerable<ErreurSaisieSortie> ErreursDe(int ligne) => erreurs.Where(e => e.Ligne == ligne);
+
+    private async Task ChargerAsync()
+    {
+        succes = null;
+        avertissements = [];
+        lignesChoisies = [];
+        suite = null;
+        await RechargerAsync();
+    }
+
+    private string LibelleDepot(int? code) =>
+        of?.Depots.FirstOrDefault(d => d.Code == code) is { } d ? $"{d.Code:000} {d.Libelle}" : $"{code:000}";
+
+    // « Valider » de FEN_SaisieSurplus : la proposition remplace les répartitions de l'article
+    private void AppliquerVentilation(VentilationSurplus v)
+    {
+        var s = lignes.FirstOrDefault(x => x.Ligne.Ligne == v.Ligne).Saisie;
+        if (s is not null)
+            s.Repartitions = v.Repartitions.Select(r => new RepartitionSortie
+            {
+                Quantite = r.Quantite, Depot = r.Depot, Emplacement = r.Emplacement, Observation = r.Observation,
+            }).ToList();
+        ventilations = ventilations.Where(x => x != v).ToList();
+    }
+
+    private void OuvrirRechercheOf(string article = "")
+    {
+        articleRecherche = article;
+        rechercheOf = true;
+    }
+
+    // Bouton « ⋯ » de l'article : OF de mise en stock chargé, choix de ses articles ; sinon recherche des OF de l'article
+    private void OuvrirRechercheArticle()
+    {
+        if (of?.Type == 2) choixArticles = true;
+        else OuvrirRechercheOf(filtreArticle);
+    }
+
+    private async Task ChoisirOfAsync(OfTrouve o)
+    {
+        rechercheOf = false;
+        numero = o.Numero;
+        cle = o.Cle;
+        if (o.Solde) avecSoldes = true;
+        filtreArticle = "";
+        await ChargerAsync();
+    }
+
+    private void ChoisirArticles(HashSet<int> choisies)
+    {
+        choixArticles = false;
+        lignesChoisies = choisies;
+        filtreArticle = "";
+    }
+
+    private async Task RechargerAsync()
+    {
+        erreurGlobale = null;
+        erreurs = [];
+        of = null;
+        lignes = [];
+        await AppelerAsync(async () =>
+        {
+            var charge = await Service.ChargerAsync(numero ?? 0, cle, avecSoldes);
+            saisie = new SaisieSorties
+            {
+                Numero = charge.Numero,
+                Cle = charge.Cle,
+                Date = Aujourdhui,
+                EmpreinteQuantiteFabriquee = charge.QuantiteFabriquee,
+            };
+            lignes = charge.Lignes.Select(l => (l, new SaisieLigneSortie
+            {
+                Ligne = l.Ligne,
+                EmpreinteDejaFabrique = l.DejaFabrique,
+                Date = Aujourdhui,
+                Solder = charge.SolderParDefaut,
+                EmballagePar = l.EmballagePar == 0 ? null : l.EmballagePar,      // vide plutôt que 0 (WinDev)
+                PoidsUnitaire = l.PoidsUnitaire == 0 ? null : l.PoidsUnitaire,
+                Repartitions = [NouvelleRepartition(l)],
+            })).ToList();
+            of = charge;
+            ignorees = [];
+            communes = new ValeursCommunes { Date = Aujourdhui };
+            numero = charge.Numero;
+            cle = charge.Cle;
+        });
+    }
+
+    // recharger : « Valider et recharger » du WinDev (on reste sur l'OF) ; sinon « Valider » (l'OF est vidé pour en saisir un autre)
+    private async Task EnregistrerAsync(bool confirme, bool recharger)
+    {
+        rechargerApres = recharger;
+        if (of is null) return;
+        erreurGlobale = null;
+        succes = null;
+        avertissements = [];
+        aConfirmer = [];
+        ventilations = [];
+        saisie.Confirme = confirme;
+        // Articles ignorés (case « Ignorer ») ou masqués par le filtre : non envoyés, donc non enregistrés
+        saisie.Lignes = LignesActives.Select(x => x.Saisie).ToList();
+        ResultatSaisieSorties? resultat = null;
+        await AppelerAsync(async () => resultat = await Service.EnregistrerAsync(saisie));
+        if (resultat is null) return;
+        if (resultat.Erreurs.Count == 0 && resultat.AVentiler.Count > 0)
+        {
+            erreurs = [];
+            ventilations = resultat.AVentiler;
+            return;
+        }
+        if (resultat.Erreurs.Count == 0 && resultat.AConfirmer.Count > 0)
+        {
+            erreurs = [];
+            aConfirmer = resultat.AConfirmer;   // rien n'est écrit : « Enregistrer quand même » renvoie la saisie confirmée
+            return;
+        }
+        if (!resultat.Reussi)
+        {
+            erreurs = resultat.Erreurs;
+            erreurGlobale = "Rien n'a été enregistré : corrigez les zones signalées.";
+            return;
+        }
+        var enregistre = new Suite(of!.Numero, of.Cle, of.Type,
+            lignes.Where(x => x.Ligne.Commande != 0).Select(x => (x.Ligne.Commande, x.Ligne.CleCommande)).Distinct().ToList());
+        var message = resultat.SortiesEcrites == 1 ? "1 sortie enregistrée." : $"{resultat.SortiesEcrites} sorties enregistrées.";
+        var apres = resultat.Avertissements.ToList();
+        if (recharger)
+        {
+            // OF relu (déjà fabriqué, soldés), saisie vidée ; s'il ne reste rien à saisir, ce n'est pas une erreur
+            await RechargerAsync();
+            if (erreurGlobale is not null)
+            {
+                apres.Add(erreurGlobale);
+                erreurGlobale = null;
+            }
+        }
+        else Effacer();
+        succes = message;
+        avertissements = apres;
+        suite = enregistre;
+    }
+
+    // Appel du service : refus métier et pannes réseau affichés ; session expirée sur la tablette : retour à la connexion
+    private async Task AppelerAsync(Func<Task> appel)
+    {
+        occupe = true;
+        try
+        {
+            await appel();
+        }
+        catch (SortieRefuseeException ex)
+        {
+            erreurGlobale = ex.Message;
+        }
+        catch (AccesAtelierRefuseException ex)
+        {
+            erreurGlobale = ex.Message;
+        }
+        catch (SessionAtelierExpireeException)
+        {
+            Navigation.NavigateTo(AdressesSortiesFabrication.ConnexionAtelier, forceLoad: true);
+        }
+        catch (HttpRequestException)
+        {
+            erreurGlobale = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi, puis réessayez : rien n'a été perdu à l'écran.";
+        }
+        finally
+        {
+            occupe = false;
+        }
+    }
+
+    private void Effacer()
+    {
+        of = null;
+        lignes = [];
+        erreurs = [];
+        erreurGlobale = null;
+        succes = null;
+        avertissements = [];
+        numero = null;
+        cle = "";
+        filtreArticle = "";
+        avecSoldes = false;
+        aConfirmer = [];
+        ignorees = [];
+        lignesChoisies = [];
+        ventilations = [];
+        suite = null;
+    }
+
+    private static RepartitionSortie NouvelleRepartition(LigneOfSortie l) => new()
+    {
+        Depot = l.GereEnStock ? l.DepotPropose : null,
+        Emplacement = l.EmplacementPropose,
+    };
+
+    private static void AjouterRepartition(LigneOfSortie l, SaisieLigneSortie s)
+    {
+        if (s.Repartitions.Count < LimitesSaisieSorties.Repartitions) s.Repartitions.Add(NouvelleRepartition(l));
+    }
+
+    private void Ignorer(int ligne)
+    {
+        if (!ignorees.Remove(ligne)) ignorees.Add(ligne);
+    }
+
+    private void IgnorerTous(ChangeEventArgs e)
+    {
+        var ignorer = e.Value is true;
+        foreach (var (l, _) in LignesAffichees)
+            if (ignorer) ignorees.Add(l.Ligne); else ignorees.Remove(l.Ligne);
+    }
+
+    private void SolderTous(ChangeEventArgs e)
+    {
+        foreach (var (_, s) in LignesActives) s.Solder = e.Value is true;
+    }
+
+    // BTN_Appliquer du WinDev : chaque valeur renseignée va dans les zones vides des articles non ignorés ; le dépôt et
+    // l'emplacement dans les répartitions qui ont une quantité (sinon la première)
+    private void AppliquerCommunes()
+    {
+        var c = communes;
+        foreach (var (l, s) in LignesActives)
+        {
+            if (c.Date is not null) s.Date = c.Date;
+            if (s.Repartitions.Count == 0) s.Repartitions.Add(NouvelleRepartition(l));
+            var premiere = s.Repartitions[0];
+            if ((c.Quantite ?? 0) != 0 && (premiere.Quantite ?? 0) == 0) premiere.Quantite = c.Quantite;
+            var cibles = s.Repartitions.Where(r => (r.Quantite ?? 0) != 0).DefaultIfEmpty(premiere).ToList();
+            if (l.GereEnStock && c.Depot is not null)
+                foreach (var r in cibles) r.Depot = c.Depot;
+            if (l.GereEmplacement && c.Emplacement.Trim() != "")
+                foreach (var r in cibles) r.Emplacement = c.Emplacement.Trim().ToUpperInvariant();
+            if ((c.EmballagePar ?? 0) != 0 && (s.EmballagePar ?? 0) == 0) s.EmballagePar = c.EmballagePar;
+            if ((c.PoidsUnitaire ?? 0) != 0 && (s.PoidsUnitaire ?? 0) == 0) s.PoidsUnitaire = c.PoidsUnitaire;
+            if (c.Observation.Trim() != "")
+                foreach (var r in s.Repartitions.Where(r => r.Observation.Trim() == "")) r.Observation = c.Observation.Trim();
+        }
+    }
+
+    // Remises à blanc par colonne (BTN_RABDate, BTN_RABQte, BTN_RABDepot, BTN_RABEmpl du WinDev)
+    private void Vider(Zone zone)
+    {
+        foreach (var (_, s) in LignesActives)
+        {
+            if (zone == Zone.Date) s.Date = null;
+            foreach (var r in s.Repartitions)
+                switch (zone)
+                {
+                    case Zone.Quantite: r.Quantite = null; break;
+                    case Zone.Depot: r.Depot = null; break;
+                    case Zone.Emplacement: r.Emplacement = ""; break;
+                }
+        }
+    }
+
+    // Reste à fabriquer dans la 1re quantité vide (BTN_ToutRemplir du WinDev)
+    private void ToutRemplir()
+    {
+        foreach (var (l, s) in LignesActives)
+            if (s.Repartitions.Count > 0 && (s.Repartitions[0].Quantite ?? 0) == 0 && l.Reste > 0)
+                s.Repartitions[0].Quantite = l.Reste;
+    }
+}

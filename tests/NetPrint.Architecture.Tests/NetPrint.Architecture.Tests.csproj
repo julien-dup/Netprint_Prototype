@@ -30,6 +30,8 @@
     <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Production\NetPrint.Modules.Production.csproj" />
     <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Logistique\NetPrint.Modules.Logistique.csproj" />
     <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Facturation\NetPrint.Modules.Facturation.csproj" />
+    <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.SortiesFabrication\NetPrint.Modules.SortiesFabrication.csproj" />
+    <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.SortiesFabrication.Partage\NetPrint.Modules.SortiesFabrication.Partage.csproj" />
   </ItemGroup>
 
 </Project>

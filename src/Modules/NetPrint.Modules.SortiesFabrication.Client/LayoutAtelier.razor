@@ -1,0 +1,62 @@
+@* Mise en page de la tablette : bandeau (opérateur, société, « Changer d'opérateur ») et l'écran. La session est lue une
+   fois ici et transmise aux écrans (CascadingValue). Pas de déconnexion automatique (décision de Julien du 03/12) :
+   un autre opérateur se connecte par « Changer d'opérateur ». *@
+@inherits LayoutComponentBase
+@inject ISortiesFabrication Service
+@inject NavigationManager Navigation
+
+<div class="page-atelier">
+    <header class="barre-atelier">
+        <span class="titre-atelier">◆ NetPrint · Atelier</span>
+        @if (session is not null)
+        {
+            <span class="operateur-atelier">@session.Profil · société @session.Societe @session.NomSociete</span>
+        }
+        <button type="button" class="bouton" @onclick="ChangerOperateur">Changer d'opérateur</button>
+    </header>
+    <main class="corps-atelier">
+        @if (erreur is not null)
+        {
+            <p class="erreur" role="alert">@erreur</p>
+            <button type="button" class="bouton-principal" @onclick="Recharger">Réessayer</button>
+        }
+        else if (session is null)
+        {
+            <p>Chargement…</p>
+        }
+        else
+        {
+            <CascadingValue Value="session">@Body</CascadingValue>
+        }
+    </main>
+</div>
+
+@code {
+    private SessionAtelier? session;
+    private string? erreur;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            session = await Service.SessionAsync();
+        }
+        catch (SessionAtelierExpireeException)
+        {
+            ChangerOperateur();
+        }
+        catch (AccesAtelierRefuseException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            erreur = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
+        }
+    }
+
+    // Page de connexion de l'atelier : rendue par le serveur (hors de ce client), d'où le rechargement complet
+    private void ChangerOperateur() => Navigation.NavigateTo(AdressesSortiesFabrication.ConnexionAtelier, forceLoad: true);
+
+    private void Recharger() => Navigation.NavigateTo(AdressesSortiesFabrication.EcranAtelier, forceLoad: true);
+}

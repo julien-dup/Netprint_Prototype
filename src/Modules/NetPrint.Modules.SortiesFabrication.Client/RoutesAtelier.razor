@@ -1,0 +1,7 @@
+@* Routeur de la tablette d'atelier (WebAssembly) : seulement les écrans de ce projet, dans la mise en page de l'atelier
+   (ni menu, ni accueil, ni bandeau des modules). Rendu par l'App.razor de NetPrint.Web pour les adresses /atelier. *@
+<Router AppAssembly="typeof(RoutesAtelier).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(LayoutAtelier)" />
+    </Found>
+</Router>

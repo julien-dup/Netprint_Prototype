@@ -15,6 +15,8 @@ public static class SessionNetPrint
     public const string ClaimNomSociete = "nomSociete";
     public const string ClaimCompteGeneral = "compteGeneral";
     public const string ClaimCompteClient = "compteClient";
+    // Poste de la session : « atelier » pour la tablette des sorties de fabrication (PosteAtelier), absent sinon
+    public const string ClaimPoste = "poste";
 
     public const int CompteGeneralParDefaut = 411000;
 
@@ -32,13 +34,19 @@ public static class SessionNetPrint
     public static int CompteClient(this ClaimsPrincipal u) =>
         int.TryParse(u.FindFirstValue(ClaimCompteClient), out var c) ? c : 0;
 
+    // Session ouverte par la connexion de l'atelier : n'a accès qu'aux sorties de fabrication (PosteAtelier, RestrictionAtelier)
+    public static bool EstPosteAtelier(this ClaimsPrincipal u) =>
+        u.Identity?.IsAuthenticated == true && u.FindFirstValue(ClaimPoste) == PosteAtelier.Valeur;
+
     public static UtilisateurConnecte Utilisateur(this ClaimsPrincipal u) =>
         u.Identity?.IsAuthenticated == true
             ? new UtilisateurConnecte(u.Profil(), u.Societe(), u.NomSociete(), u.CompteGeneral(), u.CompteClient())
             : UtilisateurConnecte.Anonyme;
 
     // ---------- Ouverture / fermeture ----------
-    public static Task OuvrirAsync(HttpContext http, UtilisateurConnecte u, bool resterConnecte)
+    // atelier : session de la tablette (03/12/2026), limitée aux sorties de fabrication et sans déconnexion automatique
+    // (cookie conservé un an, renouvelé à l'usage) ; un autre opérateur se connecte par « Changer d'opérateur ».
+    public static Task OuvrirAsync(HttpContext http, UtilisateurConnecte u, bool resterConnecte, bool atelier = false)
     {
         var compteGeneral = u.CompteGeneral > 0 ? u.CompteGeneral : CompteGeneralParDefaut;
         var identite = new ClaimsIdentity(
@@ -49,12 +57,13 @@ public static class SessionNetPrint
             new Claim(ClaimCompteGeneral, compteGeneral.ToString()),
             new Claim(ClaimCompteClient, Math.Max(0, u.CompteClient).ToString()),
         ], CookieAuthenticationDefaults.AuthenticationScheme);
+        if (atelier) identite.AddClaim(new Claim(ClaimPoste, PosteAtelier.Valeur));
 
         var proprietes = new AuthenticationProperties
         {
             // « Rester connecté » : cookie conservé 30 jours ; sinon il disparaît à la fermeture du navigateur
-            IsPersistent = resterConnecte,
-            ExpiresUtc = resterConnecte ? DateTimeOffset.UtcNow.AddDays(30) : null,
+            IsPersistent = resterConnecte || atelier,
+            ExpiresUtc = atelier ? DateTimeOffset.UtcNow.AddYears(1) : resterConnecte ? DateTimeOffset.UtcNow.AddDays(30) : null,
         };
         return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identite), proprietes);
     }

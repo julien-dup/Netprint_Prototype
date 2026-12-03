@@ -7,11 +7,25 @@
     <base href="/" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
-    <HeadOutlet @rendermode="ModeRendu" />
+    @if (Atelier)
+    {
+        <HeadOutlet @rendermode="InteractifAtelier" />
+    }
+    else
+    {
+        <HeadOutlet @rendermode="ModeRendu" />
+    }
 </head>
 
 <body>
-    <Routes @rendermode="ModeRendu" />
+    @if (Atelier)
+    {
+        <RoutesAtelier @rendermode="InteractifAtelier" />
+    }
+    else
+    {
+        <Routes @rendermode="ModeRendu" />
+    }
     @* Affiché par blazor.web.js quand le circuit s'arrête sur une erreur non gérée : sans lui, l'écran reste figé sans message *@
     <div id="blazor-error-ui" role="alert">
         Une erreur inattendue a interrompu l'écran. Les saisies non enregistrées sont perdues.
@@ -37,4 +51,11 @@
 
     private IComponentRenderMode? ModeRendu =>
         HttpContext.AcceptsInteractiveRouting() ? Interactif : null;
+
+    // Tablette d'atelier (sorties de fabrication, 03/12/2026) : sous /atelier, les écrans du client WebAssembly avec leur
+    // propre routeur (RoutesAtelier), sauf la page de connexion (statique). Passer de l'un à l'autre recharge la page.
+    private static readonly IComponentRenderMode InteractifAtelier = new InteractiveWebAssemblyRenderMode(prerender: false);
+
+    private bool Atelier => HttpContext.AcceptsInteractiveRouting()
+        && HttpContext.Request.Path.StartsWithSegments(AdressesSortiesFabrication.Atelier);
 }

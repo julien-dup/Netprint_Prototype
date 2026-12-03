@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Partage du module Sorties de fabrication : adresses, contrat du service, objets échangés et écrans communs au PC
+       (mode serveur) et à la tablette d'atelier (WebAssembly), décision de Julien du 03/12/2026.
+       Ce projet tourne aussi dans le navigateur de la tablette : seule dépendance, les composants Blazor
+       (Microsoft.AspNetCore.Components.Web) ; ni Socle, ni Noyau, ni Web.Commun, ni ASP.NET serveur
+       (vérifié par NetPrint.Architecture.Tests, ReglesAtelier). Aucune règle métier ici : elles sont dans le service serveur. -->
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+  </ItemGroup>
+
+</Project>
