@@ -291,6 +291,7 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
 | Remplissage de la correspondance | B : liaison par l'administrateur, sans mot de passe IBM i | David |
 | Déploiement | un serveur par client, pas de mélange de sociétés | David |
 | Inscriptions Entra | deux par client (web + MCP), créées chez Axilog, consentement de l'administrateur du client | David |
+| Adresse de l'essai MCP | `https://mcp.axilog.net` (Apache existant, toujours actif) | David |
 | Tablettes de l'atelier | connexion actuelle inchangée | proposition |
 | Agents sans utilisateur (Copilot autonome) | compte Entra dédié + profil IBM i dédié, pas de jeton d'application | proposition |
 

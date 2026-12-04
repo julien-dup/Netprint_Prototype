@@ -58,10 +58,13 @@ Playwright (`tests/NetPrint.Parcours`).
 
 Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail personnel, jamais commité).
 
-- [ ] **Step 1:** Dans le tenant Axilog, créer deux inscriptions de test : « NetPrint (essai) » (web, multi-organisations,
-  retour `http://localhost:5100/signin-oidc`) et « NetPrint MCP (essai) » (API exposant `mcp.acces`,
-  `accessTokenAcceptedVersion = 2`).
-- [ ] **Step 2:** Connecteur personnalisé claude.ai vers un petit serveur PHP d'essai en PASE, exposé en HTTPS,
+- [ ] **Step 1:** Récupérer les identifiants des deux inscriptions d'essai créées par l'administrateur Microsoft
+  d'Axilog (fiche « NetPrint – inscriptions Entra ID à créer (essai) ») : « NetPrint (essai) » (web,
+  multi-organisations, retour `http://localhost:5100/signin-oidc`) et « NetPrint MCP (essai) » (API exposant
+  `mcp.acces`, `requestedAccessTokenVersion = 2`). David, propriétaire, crée lui-même les secrets (user-secrets, jamais
+  dans le dépôt).
+- [ ] **Step 2:** Connecteur personnalisé claude.ai vers un petit serveur PHP d'essai en PASE, exposé en HTTPS derrière
+  l'Apache de `https://mcp.axilog.net` (vérifier qu'il est joignable depuis Internet, pas seulement du réseau interne),
   avec identifiant + secret client déclarés. Noter : paramètre `resource` envoyé ? refusé par Entra (AADSTS) ?
   contournement (identifiant d'application = URL du serveur, ou métadonnées pointant vers un `authorization_servers`
   adapté).
