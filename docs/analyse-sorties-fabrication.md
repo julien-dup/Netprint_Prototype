@@ -331,6 +331,12 @@ Modification SSCC (Action « Modification SSCC », **au bureau seulement**, pas 
   CCQTEF. Puis STOREVNAV de chaque dépôt du parcours.
 - **À appliquer avant l'essai :** `db/db2/20261204-1000_journalisation_sscc.sql` (A900F ; PROD_ENTITE l'est déjà).
 
+### Répartitions affichées d'emblée (04/12/2026, décision de Julien)
+
+Un article stocké montre ses **5 répartitions** dès le chargement (comme les 5 zones du WinDev), dépôt et emplacement proposés
+sur chacune ; un article non stocké en a une. « + Répartition » disparaît ; ✕ vide une ligne. Le serveur ignorait déjà les
+répartitions sans quantité. La ventilation du surplus complète la proposition jusqu'à 5 lignes.
+
 ## 12. Questions ouvertes
 
 *Réglées le 03/12 : connexion (un compte par opérateur, **profil IBM i**), types 1 et 2, saisie seule sur tablette, pas de
