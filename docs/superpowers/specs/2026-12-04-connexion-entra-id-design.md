@@ -134,9 +134,26 @@ La table outil → famille → option est **un seul fichier PHP** ; un outil abs
 Le droit sur la société (`STEssss`) garde la règle habituelle (sans ligne = permis) : il est le même que dans le web,
 et le refus par défaut des familles suffit à fermer le MCP à un utilisateur à qui rien n'a été accordé.
 
+### 5.2 bis Inscriptions Entra : deux par client, chez Axilog (David, 04/12)
+
+- Les inscriptions d'applications sont créées **dans l'organisation Axilog** (éditeur), jamais chez le client, et
+  **deux par client** : « NetPrint – <client> » (web) et « NetPrint MCP – <client> » (API `mcp.acces`), plus une paire
+  « (essai) » pour le développement.
+- Raisons : chaque serveur client a **son propre certificat** (un serveur compromis ne force pas à changer le certificat
+  de tous les clients) ; chaque inscription web ne connaît que l'adresse de retour de **son** serveur ; chaque serveur MCP
+  a son propre destinataire (`aud`), donc un jeton obtenu pour le MCP d'un client est refusé par celui d'un autre.
+- Elles restent ouvertes à plusieurs organisations (« multilocataire ») : c'est ce qui permet aux utilisateurs du client
+  (son organisation) **et** au support Axilog (organisation Axilog) de se connecter, chacun filtré par `PRTENTT`.
+- **Mise en service d'un client**, une fois : (1) Axilog crée les deux inscriptions et le certificat du serveur web ;
+  (2) l'administrateur Microsoft du client donne son consentement par le lien
+  `https://login.microsoftonline.com/<tenant du client>/adminconsent?client_id=<ID de l'application>` (pour chacune des
+  deux), ce qui les ajoute à ses « Applications d'entreprise » où il choisit qui y accède et ajoute sa règle de double
+  authentification ; (3) son organisation est ajoutée dans `PRTENTT` ; (4) son administrateur NetPrint crée les
+  correspondances. Procédure détaillée dans le guide technique (plan, tâche 9).
+
 ### 5.3 NetPrint.Web
 
-- **Inscription Entra** « NetPrint » ouverte à plusieurs organisations ; adresse de retour de chaque instance.
+- **Inscription Entra** « NetPrint – <client> » (§ 5.2 bis) ; adresse de retour du serveur du client.
   Configuration : `Entra:ClientId`, secret ou certificat en user-secrets / variable d'environnement (jamais dans le dépôt).
 - **Mode de connexion** (`Authentification:Mode` = `IbmI` | `Entra` | `Mixte`) : permet de basculer instance par
   instance. En `Entra`, la page `/connexion` du bureau redirige d'elle-même vers Microsoft (SSO : aucune saisie si la
@@ -157,7 +174,7 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
 
 ### 5.4 Serveur MCP (PHP)
 
-- **Inscription Entra** « NetPrint MCP » ouverte à plusieurs organisations, exposant une autorisation `mcp.acces` ;
+- **Inscription Entra** « NetPrint MCP – <client> » (§ 5.2 bis), exposant une autorisation `mcp.acces` ;
   `accessTokenAcceptedVersion = 2`. Le client Claude y est déclaré à l'avance (identifiant client + secret saisis dans
   les réglages avancés du connecteur ; adresse de retour de claude.ai).
 - **Métadonnées de ressource protégée** (RFC 9728) : `GET /.well-known/oauth-protected-resource` indique Entra comme
@@ -273,6 +290,7 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
 | Refus par défaut des familles MCP | sans ligne = refusé, lecture et écriture | David |
 | Remplissage de la correspondance | B : liaison par l'administrateur, sans mot de passe IBM i | David |
 | Déploiement | un serveur par client, pas de mélange de sociétés | David |
+| Inscriptions Entra | deux par client (web + MCP), créées chez Axilog, consentement de l'administrateur du client | David |
 | Tablettes de l'atelier | connexion actuelle inchangée | proposition |
 | Agents sans utilisateur (Copilot autonome) | compte Entra dédié + profil IBM i dédié, pas de jeton d'application | proposition |
 
