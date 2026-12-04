@@ -23,7 +23,9 @@ On le trouve dans le domaine **Fabrication** (menu « Sorties de fabrication »)
    - **fabrication client** : la date, la quantité, « Définitif » si c'est la dernière sortie (sinon partielle), une observation ;
    - **mise en stock** : une ligne par article à fabriquer, avec les mêmes colonnes que la ligne « valeurs pour tous », avec ce qui reste à fabriquer. Pour chaque article à déclarer :
      la date, la quantité, le dépôt (proposé) et l'emplacement si le stock en a. Une même production peut être répartie
-     sur plusieurs dépôts ou emplacements (**+ Répartition**, cinq au plus). « Solder l'article » le clôt même s'il en reste.
+     sur plusieurs dépôts ou emplacements : un article stocké a **cinq lignes de répartition** affichées d'emblée (dépôt et
+     emplacement proposés) ; seules celles qui ont une quantité sont enregistrées, ✕ vide une ligne. « Solder l'article » le
+     clôt même s'il en reste.
 3. **Enregistrer** (puis un autre OF) ou **Enregistrer et recharger** (on reste sur l'OF, relu). Un article laissé sans quantité n'est pas enregistré. En cas d'erreur, rien n'est enregistré : les zones à
    corriger sont signalées sous chaque article.
 

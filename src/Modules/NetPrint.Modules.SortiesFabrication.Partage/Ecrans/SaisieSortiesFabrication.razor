@@ -334,7 +334,6 @@
                                     var r = s.Repartitions[i];
                                     var rang = i + 1;
                                     var premiere = i == 0;
-                                    var derniere = i == s.Repartitions.Count - 1;
                                     @if (premiere)
                                     {
                                         <label class="champ c-date"><span>Date</span><input type="date" @bind="s.Date" /></label>
@@ -368,13 +367,9 @@
                                         <label class="champ-case c-solde"><input type="checkbox" @bind="s.Solder" /> Solder</label>
                                     }
                                     <div class="c-actions">
-                                        @if (s.Repartitions.Count > 1)
+                                        @if ((r.Quantite ?? 0) != 0 || r.Observation != "")
                                         {
-                                            <button type="button" title="Retirer cette répartition" @onclick="() => s.Repartitions.Remove(r)">✕</button>
-                                        }
-                                        @if (derniere && ligne.GereEnStock && s.Repartitions.Count < LimitesSaisieSorties.Repartitions)
-                                        {
-                                            <button type="button" title="Répartir la production sur un autre dépôt ou emplacement" @onclick="() => AjouterRepartition(ligne, s)">+ Répartition</button>
+                                            <button type="button" title="Vider cette répartition" @onclick="() => ViderRepartition(ligne, s, r)">✕</button>
                                         }
                                     </div>
                                     @foreach (var e in erreursLigne.Where(x => x.Repartition == rang))
@@ -610,12 +605,15 @@
     // « Valider » de FEN_SaisieSurplus : la proposition remplace les répartitions de l'article
     private void AppliquerVentilation(VentilationSurplus v)
     {
-        var s = lignes.FirstOrDefault(x => x.Ligne.Ligne == v.Ligne).Saisie;
+        var (l, s) = lignes.FirstOrDefault(x => x.Ligne.Ligne == v.Ligne);
         if (s is not null)
+        {
             s.Repartitions = v.Repartitions.Select(r => new RepartitionSortie
             {
                 Quantite = r.Quantite, Depot = r.Depot, Emplacement = r.Emplacement, Observation = r.Observation,
             }).ToList();
+            while (s.Repartitions.Count < LimitesSaisieSorties.Repartitions) s.Repartitions.Add(NouvelleRepartition(l));
+        }
         ventilations = ventilations.Where(x => x != v).ToList();
     }
 
@@ -699,7 +697,7 @@
                 Solder = charge.SolderParDefaut,
                 EmballagePar = l.EmballagePar == 0 ? null : l.EmballagePar,      // vide plutôt que 0 (WinDev)
                 PoidsUnitaire = l.PoidsUnitaire == 0 ? null : l.PoidsUnitaire,
-                Repartitions = [NouvelleRepartition(l)],
+                Repartitions = RepartitionsVides(l),
             })).ToList();
             of = charge;
             ignorees = [];
@@ -821,9 +819,15 @@
         Emplacement = l.EmplacementPropose,
     };
 
-    private static void AjouterRepartition(LigneOfSortie l, SaisieLigneSortie s)
+    // Répartitions affichées d'emblée (Julien, 04/12 ; 5 zones du WinDev) : 5 pour un article stocké (dépôt et emplacement
+    // proposés partout), 1 sinon. Une répartition sans quantité n'est pas enregistrée.
+    private static List<RepartitionSortie> RepartitionsVides(LigneOfSortie l) =>
+        Enumerable.Range(0, l.GereEnStock ? LimitesSaisieSorties.Repartitions : 1).Select(_ => NouvelleRepartition(l)).ToList();
+
+    private static void ViderRepartition(LigneOfSortie l, SaisieLigneSortie s, RepartitionSortie r)
     {
-        if (s.Repartitions.Count < LimitesSaisieSorties.Repartitions) s.Repartitions.Add(NouvelleRepartition(l));
+        var i = s.Repartitions.IndexOf(r);
+        if (i >= 0) s.Repartitions[i] = NouvelleRepartition(l);
     }
 
     private void Ignorer(int ligne)
