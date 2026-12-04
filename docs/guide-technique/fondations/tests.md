@@ -133,3 +133,7 @@ pour analyser les échecs. Le dossier est ignoré par git.
 bougé (pré-BL, facture, ligne EDI supprimés ou modifiés), et non à cause du code, est marqué
 `[FactDb2(Skip = "DONNÉES DB2 (jj/mm) : … Échec : <message>")]`. Il apparaît alors comme **ignoré**, avec ce motif, et
 ne masque plus les vrais échecs. Pour le réactiver : choisir un autre jeu d'essai dans la base, puis retirer le `Skip`.
+
+**Mesures de durée faussées par la charge** : un garde-fou de vitesse qui dépasse de peu quand tous les projets de tests
+tournent en même temps (sans régression du code) est marqué `[Fact(Skip = "DURÉE (jj/mm) : …")]` et se lance seul
+(`dotnet test <projet> --filter <nom>`, `Skip` retiré). Premier cas : `ExportExcelTests.Fabriquer_10000_lignes_en_moins_de_15_secondes` (04/12).

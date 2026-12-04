@@ -231,9 +231,9 @@ Conditions :
 | **SF0** ✅ (03/12, à compiler) | Socle WebAssembly : projet client, rendu par requête, entrée atelier et sa page de connexion (profil de l'opérateur, société du lien), session « atelier », règle d'autorisation par défaut, test d'architecture (aucune autre API accessible depuis une session atelier) | moyen |
 | **SF1** ✅ (03/12, à compiler) | Module dans le domaine Fabrication ; contrôles du § 3 (types 1 et 2), verrou ; saisie des sorties (§ 4.1 à 4.4) avec aides de saisie ; une transaction ; STOREVNAV, 9011, TRTMSGNAV, SYN100, CCQTEF ; même écran sur PC et tablette | gros |
 | **SF2** ✅ (03/12, à compiler) | Ventilation du surplus (POPT07), production déclarée forçable (POPT01), enchaînements de DOS600 (BL, solde, facture) sur PC | moyen |
-| **SF3** | Sortie automatique des caisses (DOS008) en création et en modification | moyen |
-| **SF4** | Modification et suppression des sorties (§ 4.5) | moyen |
-| **SF5** | Modification SSCC (§ 5) | moyen à gros |
+| **SF3** ✅ (03/12, à compiler) | Sortie automatique des caisses (DOS008) en création et en modification | moyen |
+| **SF4** ✅ (03/12, à compiler) | Modification et suppression des sorties (§ 4.5) | moyen |
+| **SF5** ✅ (04/12, à compiler) | Modification SSCC (§ 5) | moyen à gros |
 
 ### SF0, fait le 03/12/2026 (à compiler et tester par Julien)
 
@@ -274,6 +274,62 @@ l'OF est vidé) et **Enregistrer et recharger** (« Valider et recharger »).
   fabrication client ; BL de chaque commande servie pour la mise en stock ; lien vers le dossier. **« Solder ce dossier » (DOS700)
   n'est pas repris** : le solde d'un dossier (programme de 3 000 lignes) n'existe pas encore dans NetPrint ; lot à part si voulu.
 - Tests : `ReglesSortiesTests` (écart de production déclarée, surplus, ventilation).
+
+### SF3, fait le 03/12/2026 (à compiler et tester par Julien)
+
+Sortie automatique des caisses (DOS008.PSAUTO = O et PSTYPS renseigné), d'après ValidationCreation du WinDev :
+`SortiesFabricationDb2.Caisses.cs`. Paramètres lus avec la société : PSAUTO, PSCOEF, PSTYPS, PSCMVT, PSPRA et la période ouverte
+de PSTYPS (AG00F) ; caisse de l'article SPF010.AMATUC et son libellé C000F (GNOM, GFAMIL, GSSFAM).
+
+- **Quand** : après la transaction des sorties, sous le même verrou de l'OF, dans une **seconde transaction**. En erreur (contrôle
+  ou SQL), les caisses de l'article ne sortent pas et un message l'indique après l'enregistrement : **A7 gardée comme le WinDev**.
+- **Contrôles** : code caisse et emballage par de l'article ; date dans la période de PSTYPS ; stock AK00F.PRQENT de la caisse au
+  dépôt principal ≥ caisses du cumul des articles de la saisie ayant la même caisse ; CTRPOSSTK ; POSSTK (ignoré si la fonction
+  ne répond pas : CTRPOSSTK suffit).
+- **Nombre** : arrondi supérieur (quantité ÷ emballage par × PSCOEF), emballage saisi sinon celui de l'article ; par répartition
+  pour les mouvements, sur le total de l'article pour la réservation (comme le WinDev).
+- **Écritures** : A700F sortie (PSCMVT, PSTYPS, dépôt principal, dossier = l'OF, réservation et ligne AJ002, MVLIGB = n° de sortie
+  DOS010, MVFACI = ligne A20002) ; A20002 si PSPRA = O ; AJ002 (RDQSOR, RDSOLD) ; AJ001 (RESOLD) ; puis STOREVNAV de la caisse.
+  Sans réservation AJ002 : mouvement sans n° de réservation, comme le WinDev.
+- **À appliquer avant l'essai :** `db/db2/20261203-1600_journalisation_caisses.sql` (AJ001, AJ002, A20002).
+- Tests : `ReglesSortiesTests.Nombre_de_caisses`.
+
+### SF4, fait le 03/12/2026 (à compiler et tester par Julien)
+
+Modification des sorties (Action « Modification », **au bureau seulement** : aucune API, la tablette répond « au bureau »),
+OF de mise en stock comme le WinDev : `ChargerModificationAsync` / `EnregistrerModificationAsync`,
+`SortiesFabricationDb2.Modification.cs`.
+
+- **Écran** : par article, une ligne par sortie DOS010 (date, quantité, dépôt, emplacement, emballage par, poids, observation,
+  n° de sortie) ; quantité 0 = suppression ; sortie hors de la période de stock ouverte en lecture seule ; case « Solder
+  l'article ». « Enregistrer les modifications » relit l'OF.
+- **Contrôles** (sorties changées seulement ; le WinDev contrôle aussi les lignes non touchées, ce qui bloquait une ligne hors
+  période) : date, période, inventaire, dépôt (quarantaine si lot bloqué), emplacement ; stock négatif quand on baisse la
+  quantité ou change de dépôt / d'emplacement : AL00F.PLQENT ou AP00F.PEQTE du lot, puis CTRPOSSTK / CTRPOSEMP à la date
+  d'origine. Empreintes : déjà fabriqué de l'article et sortie DOS010 relus sous verrou (changés entre-temps : refus).
+- **Écritures** (une transaction) : DOS010 et entrée A700F « MS » (retrouvée par l'ancienne date, l'ancien dépôt et MVLIGB)
+  mis à jour ou supprimés ; AB0020 (LAQTEF = déjà fabriqué + écart, LASOLD) ; CCQTEF ; SYN100. Puis les **caisses** (DOS008), une
+  transaction par sortie : mouvement de la caisse, AJ002 / AJ001, A20002 ; contrôle CTRPOSSTK quand le nombre de caisses
+  **augmente** (le WinDev le faisait quand il baisse : sens corrigé). Puis STOREVNAV (anciens et nouveaux dépôts, caisses),
+  événement 9011. AL00F et TRTMSGNAV non touchés (WinDev).
+
+### SF5, fait le 04/12/2026 (à compiler et tester par Julien)
+
+Modification SSCC (Action « Modification SSCC », **au bureau seulement**, pas d'API), d'après FEN_ModificationSSCC (version des
+11-16/11/2026) : `ChargerUnitesAsync` / `EnregistrerUnitesAsync`, `SortiesFabricationDb2.Unites.cs`.
+
+- **Écran** : tableau des unités de l'OF (filtre article facultatif) : date et n° de la sortie, article, SSCC, quantité, statut,
+  dépôt, emplacement ; case « Annuler » sur les unités fabriquées ou en stock ; quantité saisissable pour une unité à quantité
+  variable (AGESTU = 2). « Enregistrer » relit l'OF.
+- **Contrôles** : parcours de l'unité reconstitué (A900F, paires A700F S / E des codes CMORIG = T portant le SSCC) ; refus si
+  transferts incomplets, autres mouvements sur l'unité, transfert qui ne s'enchaîne pas ou d'une autre quantité, position finale
+  différente de PROD_ENTITE ; diminution : CTRPOSEMP à chaque position (un négatif après le départ de l'unité n'est pas
+  imputable). Empreinte : l'unité est relue sous verrou (statut, quantité, position, sortie).
+- **Écritures** (une transaction sous le verrou de l'OF) : entrée MS et DOS010 ajustées (supprimées à 0, ce qui couvre la
+  suppression quand toutes les unités d'une sortie sont annulées), AB0020 (LAQTEF, LASOLD), PROD_ENTITE (remise « déclarée »,
+  supprimée si quantité variable, ou nouvelle quantité), transferts A900F / A700F supprimés ou mis à la nouvelle quantité ;
+  CCQTEF. Puis STOREVNAV de chaque dépôt du parcours.
+- **À appliquer avant l'essai :** `db/db2/20261204-1000_journalisation_sscc.sql` (A900F ; PROD_ENTITE l'est déjà).
 
 ## 12. Questions ouvertes
 

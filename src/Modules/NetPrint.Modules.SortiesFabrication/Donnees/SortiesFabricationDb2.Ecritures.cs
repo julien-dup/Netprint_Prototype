@@ -14,6 +14,8 @@ namespace NetPrint.Modules.SortiesFabrication.Donnees;
 //   - article stocké : entrée A700F « MS » / « E » au lot de l'OF, valorisée (SOP20) ; lot AL00F (poids, emballage, DLU) ;
 //   - AB0020 : déjà fabriqué, soldé ; SPF010 : dernière fabrication, emballage par ; AB001.CCQTEF ; SYN100 si l'OF est
 //     synchronisé (CCOP11).
+// Puis, dans une seconde transaction, la sortie automatique des caisses (DOS008, SortiesFabricationDb2.Caisses.cs) : en erreur,
+// les caisses ne sortent pas mais la sortie de fabrication reste enregistrée (anomalie A7 gardée comme le WinDev, Julien 03/12).
 // Après la validation (hors transaction, ne font pas échouer la saisie) : recalcul du stock (STOREVNAV), événement 9011
 // (EVE100NAV), message de sortie de fabrication (TRTMSGNAV « DOS600 … SOFA »), comme le WinDev.
 // Les fichiers DOS010, AL00F, SPF010, SYN100 et AB0020 doivent être journalisés (db/db2/20261203-1200_journalisation_sorties_fabrication.sql).
@@ -57,11 +59,12 @@ internal sealed partial class SortiesFabricationDb2
         }
         try
         {
+            Dictionary<(int Ligne, int Repartition), int> numeros;
             await using (var tx = cnx.BeginTransaction())
             {
                 try
                 {
-                    await EcrireTransactionAsync(cnx, tx, e, ct);
+                    numeros = await EcrireTransactionAsync(cnx, tx, e, ct);
                     await tx.CommitAsync(ct);
                 }
                 catch
@@ -70,7 +73,9 @@ internal sealed partial class SortiesFabricationDb2
                     throw;
                 }
             }
-            return await SuitesAsync(cnx, e);
+            var (messagesCaisses, matieres) = await SortirCaissesAsync(cnx, e, numeros, ct);
+            var suites = await SuitesAsync(cnx, e, matieres);
+            return [.. messagesCaisses, .. suites];
         }
         finally
         {
@@ -78,8 +83,11 @@ internal sealed partial class SortiesFabricationDb2
         }
     }
 
-    private async Task EcrireTransactionAsync(OdbcConnection cnx, OdbcTransaction tx, EcritureSorties e, CancellationToken ct)
+    // Rend le n° de sortie DOS010 de chaque répartition écrite (MVLIGB des caisses)
+    private async Task<Dictionary<(int Ligne, int Repartition), int>> EcrireTransactionAsync(OdbcConnection cnx, OdbcTransaction tx,
+        EcritureSorties e, CancellationToken ct)
     {
+        var numeros = new Dictionary<(int Ligne, int Repartition), int>();
         var lot = Lot(e.Numero, e.Cle);
         var maintenant = DateTime.Now;
         var dateSaisie = ReglesSorties.Aaaammjj(DateOnly.FromDateTime(maintenant));
@@ -123,6 +131,7 @@ internal sealed partial class SortiesFabricationDb2
             {
                 await InsererDos010Async(cnx, tx, e, ++numeroSortie, l.Date, r.Quantite, etat, r.Observation, ligne.Article, ligne.Indice,
                     l.EmballagePar, l.PoidsUnitaire, ligne.Commande, ligne.CleCommande, r.Depot, r.Emplacement, ct);
+                numeros[(ligne.Ligne, r.Repartition)] = numeroSortie;
                 if (!ligne.GereEnStock) continue;
 
                 // Entrée en stock au lot de l'OF ; dossier du mouvement = la commande servie (WinDev, DOS600)
@@ -175,6 +184,7 @@ internal sealed partial class SortiesFabricationDb2
                 INSERT INTO {b}.SYN100 (HTSOC, HTDOSS, HTDCLE, HTDATE, HTHEUR, HTSTAT, HTNBL, HTACT)
                 VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ' ', 0, 'SF')
                 """, ct, e.Societe, e.Numero, e.Cle, dateSaisie);
+        return numeros;
     }
 
     private Task InsererDos010Async(OdbcConnection cnx, OdbcTransaction tx, EcritureSorties e, int numeroSortie, DateOnly date,
@@ -223,9 +233,18 @@ internal sealed partial class SortiesFabricationDb2
     }
 
     // ---------- Après la validation : programmes de l'IBM i, comme le WinDev ----------
-    private async Task<List<string>> SuitesAsync(OdbcConnection cnx, EcritureSorties e)
+    private async Task<List<string>> SuitesAsync(OdbcConnection cnx, EcritureSorties e, IReadOnlyCollection<string> matieresCaisses)
     {
         var avertissements = new List<string>();
+
+        // Recalcul du stock des caisses sorties (type de stock DOS008.PSTYPS, dépôt principal)
+        if (e.Parametres.Caisses is { } caisses)
+            foreach (var matiere in matieresCaisses)
+            {
+                var parametre = $"{e.Societe:0000}{caisses.TypeStock,-2}{e.Parametres.DepotPrincipal:000}{matiere,-15}{"",-2}".PadRight(256);
+                if (!await AppelerAsync("STOREVNAV", [parametre]))
+                    avertissements.Add($"Recalcul du stock non fait pour la caisse {matiere} : il se fera au prochain passage.");
+            }
 
         // Recalcul du stock par type de stock, dépôt et article touchés
         foreach (var (typeStock, depot, article, indice) in e.Lignes.Where(l => l.Ligne.GereEnStock)
