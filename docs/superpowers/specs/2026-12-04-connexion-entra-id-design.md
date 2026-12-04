@@ -214,12 +214,50 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
   NetPrint.Web n'a pas le sien : à confirmer au moment du lot.
 - Parcours Playwright dans `tests/NetPrint.Parcours`, comme pour tout écran.
 
-### 5.6 Découpage proposé
+### 5.6 Sécurité (validé par David, 04/12)
+
+**Ce que la connexion Entra corrige** (références : `SECURITE.md`, audit du 27/11) :
+- **M7** (aucune limite de tentatives, blocage QMAXSIGN des profils IBM i par un anonyme) : NetPrint ne reçoit plus de
+  mot de passe au bureau ; tentatives, blocages et alertes relèvent d'Entra.
+- **E2** (session jamais revalidée, jusqu'à 30 jours) : revérification de la correspondance et de l'organisation au plus
+  toutes les 15 minutes (§ 5.3).
+- MCP : le jeton fixe partagé, en clair sur le réseau, sans expiration, est remplacé par un jeton par personne, signé,
+  valable environ une heure, avec les droits de la personne.
+- Double authentification et accès conditionnel possibles (règles Microsoft de chaque client), journal de connexion
+  central chez Microsoft.
+
+**Exigences** (chacune devient un critère de recette) :
+
+1. **Table de correspondance protégée** : `PRTENTU` et `PRTENTT` donnent accès à un profil, elles sont la clé de tout.
+   Écriture réservée au compte de service des applications (droits de l'objet sur l'IBM i : `*PUBLIC *EXCLUDE`, lecture
+   pour le compte du serveur MCP) ; aucun profil utilisateur ne peut les modifier en ODBC ou en 5250. Chaque ajout,
+   modification ou suppression est tracé (qui, quand, avant / après) ; tables journalisées.
+2. **Double authentification obligatoire** : la connexion web et le MCP refusent une connexion sans MFA. Moyen à établir
+   pendant l'essai (lot 1) : contenu du jeton (`amr`, `acrs`) selon la version des jetons Entra ; à défaut, règle d'accès
+   conditionnel « MFA » exigée de chaque client sur les deux applications NetPrint (condition de mise en service, notée
+   dans le guide d'installation).
+3. **MCP en HTTPS obligatoire** : claude.ai et Copilot Studio appellent le serveur depuis Internet, pas depuis le réseau
+   local. Le compromis du 20/07 (HTTP sur réseau de confiance) ne vaut plus pour le mode `entra` : le serveur refuse de
+   démarrer en `MCP_AUTH=entra` sans HTTPS (directement ou derrière un frontal qui le fait).
+4. **Vérification du jeton sans faille** : bibliothèque JWT reconnue (pas de vérification écrite à la main), RS256
+   seulement (refus de `none` et des algorithmes symétriques), clés lues chez Entra uniquement, contrôle de `iss`, `tid`,
+   `aud`, `exp`, `nbf`, `scp`. Tests avec des jetons forgés : mauvaise signature, autre organisation, autre destinataire,
+   expiré, sans MFA.
+5. **Organisations autorisées seulement** : une application Entra ouverte à plusieurs organisations accepte par défaut
+   n'importe laquelle ; le `tid` est contrôlé contre `PRTENTT` à chaque connexion web et à chaque appel MCP.
+6. **Secret de l'inscription Entra** : certificat plutôt que mot de passe, hors du dépôt (magasin de certificats du
+   serveur ou user-secrets en développement), date d'expiration suivie.
+7. **Portes restantes** : le formulaire profil + mot de passe du bureau n'existe qu'en mode `Mixte`, interdit en
+   production une fois la bascule faite. La connexion de l'atelier garde son mot de passe IBM i : la correction M7
+   (limiteur de tentatives par adresse IP et par profil) reste à faire pour elle.
+
+### 5.7 Découpage proposé
 
 1. **Essai de faisabilité MCP** (jetable) : inscription Entra de test, connecteur claude.ai avec identifiant client
    déclaré **et** agent Copilot Studio, jeton reçu et vérifié par un petit script PHP en PASE (présence d'OpenSSL,
-   bibliothèque JWT installable par Composer). Point de risque à lever d'abord : Entra v2 refuse le paramètre `resource`
-   (RFC 8707) que les clients MCP envoient — à vérifier avec les clients réels.
+   bibliothèque JWT installable par Composer). Points de risque à lever d'abord : Entra v2 refuse le paramètre `resource`
+   (RFC 8707) que les clients MCP envoient ; moyen de vérifier la double authentification (§ 5.6, point 2) — à vérifier
+   avec les clients réels.
 2. Tables + écran d'administration (Noyau / Web).
 3. Connexion Entra de NetPrint.Web (mode `Mixte` d'abord).
 4. Serveur MCP : vérification Entra, droits par appel, journal (dépôt `mcp-netprint`, sa propre branche et sa spec).
