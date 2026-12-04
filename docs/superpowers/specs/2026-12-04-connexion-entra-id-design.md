@@ -1,6 +1,6 @@
 # Connexion Entra ID (OIDC / OAuth 2) pour NetPrint.Web et le serveur MCP — conception
 
-**Date** : 04/12/2026 — **Statut** : étude, à valider par David — **Branche** : `noyau/etude-connexion-entra`
+**Date** : 04/12/2026 — **Statut** : étude, décisions du 04/12 intégrées, à valider par David — **Branche** : `noyau/etude-connexion-entra`
 **Dépôts concernés** : `Netprint_Prototype` (NetPrint.Web, Noyau, Socle) et `D:\dvp\mcp-netprint` (serveur MCP PHP sur IBM i).
 
 ## 1. Intention
@@ -24,6 +24,11 @@ NetPrint de ce profil qui s'appliquent : AI00F (profil déclaré), PRT000P1 `STE
 - Serveur MCP : vérification du jeton Entra **par le serveur PHP lui-même** (décision de David : un site peut n'avoir
   que le MCP, sans NetPrint.Web joignable), puis droits du profil par société et par famille d'outils.
 - Écran d'administration des correspondances dans NetPrint.Web.
+- Clients du MCP visés : Claude (Desktop, claude.ai) et Microsoft Copilot (agents Copilot Studio).
+
+**Contexte de déploiement (David, 04/12)** : chaque client a **son propre serveur** et ses sociétés, sans mélange ;
+une instance NetPrint.Web / MCP ne sert donc qu'une organisation cliente (plus l'organisation Axilog pour le support).
+Seule la base de test NP11F contient des sociétés de groupes concurrents : là, `MCP_PERIMETRE` reste le cloisonnement.
 
 **Non-objectifs**
 - Les tablettes de l'atelier (magasiniers, sans compte Entra) : leur connexion actuelle (profil IBM i + mot de passe,
@@ -52,18 +57,18 @@ NetPrint de ce profil qui s'appliquent : AI00F (profil déclaré), PRT000P1 `STE
 
 ## 4. Approches
 
-### 4.1 Comment la correspondance est remplie — **choix ouvert**
+### 4.1 Comment la correspondance est remplie — **décidé : B (David, 04/12)**
 
 | | Principe | Pour | Contre |
 |---|---|---|---|
-| **A. Liaison par l'utilisateur** *(recommandée)* | Première connexion Entra sans correspondance : NetPrint demande **une fois** profil + mot de passe IBM i + société, les vérifie comme aujourd'hui (`VerifierConnexionAsync`) et enregistre la ligne. | Aucune saisie d'identifiant Entra par un administrateur ; preuve que la personne détient le profil. | Un site « MCP seul » n'a pas d'écran pour lier : liaison faite depuis une instance web, ou par l'administrateur (B). |
-| **B. Liaison par l'administrateur** | L'écran d'administration recherche l'utilisateur dans l'annuaire Microsoft (Graph) et lui affecte un profil. | Contrôle total, rien à faire pour l'utilisateur. | Droit de lecture de l'annuaire (`User.Read.All`) à faire consentir par chaque organisation ; tout est saisi à la main. |
+| A. Liaison par l'utilisateur | Première connexion Entra sans correspondance : NetPrint demande **une fois** profil + mot de passe IBM i + société, les vérifie comme aujourd'hui (`VerifierConnexionAsync`) et enregistre la ligne. | Aucune saisie d'identifiant Entra par un administrateur ; preuve que la personne détient le profil. | Un site « MCP seul » n'a pas d'écran pour lier : liaison faite depuis une instance web, ou par l'administrateur (B). |
+| **B. Liaison par l'administrateur** *(retenue)* | L'écran d'administration recherche l'utilisateur dans l'annuaire Microsoft (Graph) et lui affecte un profil. | Contrôle total, rien à faire pour l'utilisateur, aucun mot de passe IBM i. | Lecture de l'annuaire à autoriser ; chaque liaison est faite par l'administrateur. |
 | C. Profil stocké dans Entra (attribut, comme `info` de MenuNetprint) | Le profil arrive dans le jeton. | Pas de table. | Plus de correspondance tenantId + objectId, droits gérés en partie hors de NetPrint. **Écartée.** |
 
-David n'a pas encore tranché entre A et B. La conception ci-dessous **permet les deux** : même table, même écran ;
-A ajoute la page « Lier mon compte », B ajoute la recherche dans l'annuaire. Recommandation : **A, plus l'ajout manuel
-par l'administrateur** (saisie de l'objectId copié du portail Entra) pour les sites sans écran — ce qui évite le droit
-`User.Read.All`. B pourra s'ajouter ensuite sans rien changer d'autre.
+**B retenue** (David, 04/12) : si Entra autorise l'accès et qu'une correspondance existe, le mot de passe du profil
+IBM i est inutile — les applications travaillent avec un compte de service. A est écartée : elle reposait sur ce mot de
+passe. Les profils du bureau n'ont donc plus besoin de mot de passe IBM i pour NetPrint.Web (ils en gardent un tant que
+le 5250 / WinDev l'exigent).
 
 ### 4.2 Qui vérifie le jeton du MCP — **décidé : le serveur PHP**
 
@@ -99,7 +104,7 @@ par l'administrateur** (saisie de l'objectId copié du portail Entra) pour les s
 | `RSOC` DEC(4,0) | société ; **0 = toutes les autres sociétés** |
 | `RPRF` CHAR(10) | profil NetPrint (AI00F) |
 | `ENOMU` VARCHAR(120) | nom / adresse de l'utilisateur au moment de la liaison (affichage seulement, jamais une clé) |
-| `ECREE`, `ECREEP` | date-heure et auteur de la liaison (profil, ou `LIAISON` pour l'approche A) |
+| `ECREE`, `ECREEP` | date-heure et auteur de la liaison (profil de l'administrateur) |
 | `EUTIL` | dernière utilisation (web ou MCP) |
 
 - Clé unique (`ETID`, `EOID`, `RSOC`) : **une société mène à un seul profil**. C'est ce qui permet au MCP de trancher
@@ -109,7 +114,11 @@ par l'administrateur** (saisie de l'objectId copié du portail Entra) pour les s
 
 ### 5.2 Familles d'outils MCP dans PRT000P1
 
-Des « programmes » PRT000P1 dédiés au MCP, réglés comme les autres (profil, sinon groupe AI00F) :
+Des « programmes » PRT000P1 dédiés au MCP, lus comme les autres (ligne du profil, sinon de son groupe AI00F), mais avec
+**refus par défaut** (décision de David, 04/12) : pour un programme `MCP*`, **aucune ligne = refusé** ; une ligne
+existante autorise ce qui n'est pas `**`. Cela vaut en lecture (option Total) comme en écriture (Création,
+Modification). Les lignes des utilisateurs du MCP sont donc à créer avant la mise en service (l'écran du § 5.5 les
+montre).
 
 | Programme (APGM) | Outils | Option contrôlée |
 |---|---|---|
@@ -122,10 +131,8 @@ Des « programmes » PRT000P1 dédiés au MCP, réglés comme les autres (profil
 La table outil → famille → option est **un seul fichier PHP** ; un outil absent de cette table est **refusé**.
 `lister_societes` ne renvoie que les sociétés auxquelles l'utilisateur a accès.
 
-**Point ouvert (D1)** : dans PRT000P1, *aucune ligne = tout est permis*. Un utilisateur nouvellement lié aurait donc tous
-les outils MCP. Proposition : exiger en plus un droit d'accès MCP explicite — programme `MCPACCES` dont l'option
-Visualisation doit être **autorisée par une ligne existante** (sans ligne = refus), exception à la règle générale
-limitée au MCP. À valider.
+Le droit sur la société (`STEssss`) garde la règle habituelle (sans ligne = permis) : il est le même que dans le web,
+et le refus par défaut des familles suffit à fermer le MCP à un utilisateur à qui rien n'a été accordé.
 
 ### 5.3 NetPrint.Web
 
@@ -137,7 +144,8 @@ limitée au MCP. À valider.
   en `Mixte`**. Le mode démo reste réservé au développement. La connexion de l'atelier ne change pas.
 - **Retour de Microsoft** (schéma OIDC temporaire, puis cookie NetPrint) :
   1. organisation absente ou inactive dans `PRTENTT` → refus, message ;
-  2. aucune correspondance → page « Lier mon compte » (approche A) ou message « demandez à votre administrateur » (B) ;
+  2. aucune correspondance → message « Votre compte Microsoft n'est rattaché à aucun profil NetPrint : demandez-le à
+     votre administrateur », avec le nom et l'objectId affichés pour qu'il les transmette ;
   3. sinon choix de la société : sociétés des lignes `RSOC ≠ 0`, plus celles autorisées (`STEssss`) au profil de la ligne
      `RSOC = 0`. Préremplie avec la dernière société utilisée. Contrôles de `VerifierConnexionAsync` **sans le mot de passe**
      (à découper : vérification du mot de passe d'un côté, AI00F + société de l'autre) ;
@@ -146,7 +154,6 @@ limitée au MCP. À valider.
 - **Révocation** : à chaque validation du cookie, au plus tous les 15 minutes (`OnValidatePrincipal`), on vérifie que
   la correspondance existe toujours et que l'organisation est active ; sinon déconnexion. (Un compte désactivé dans
   Entra n'est pas vu par NetPrint avant la fin de sa session : accepté, la suppression de la liaison coupe l'accès.)
-- **Lier un autre profil** : depuis Paramètres, même page qu'en A, pour ajouter une ligne pour une autre société.
 
 ### 5.4 Serveur MCP (PHP)
 
@@ -164,7 +171,7 @@ limitée au MCP. À valider.
   comportement actuel (rétrocompatible, comme `MCP_TOKEN`).
 - **Droits, à chaque appel d'outil**, en un seul point (avant l'appel du handler, pas dans chaque outil) :
   société de l'appel (paramètre `societe`, sinon déduite de la boîte mail, sinon défaut de l'instance) → dans le
-  périmètre de l'instance → profil (§ 5.1) → AI00F → `STEssss` → `MCPACCES` (D1) → famille de l'outil → option
+  périmètre de l'instance → profil (§ 5.1) → AI00F → `STEssss` → famille de l'outil (refus par défaut, § 5.2) → option
   d'écriture si besoin. Un refus renvoie une erreur MCP lisible (« Vous n'avez pas accès au chiffre d'affaires de la
   société 31 »), sans dire si la société existe (comme `SOCIETE_INCONNUE` aujourd'hui).
 - **Identité de l'appel jusqu'au handler** : `php-mcp/server` 3.0.2 n'a pas d'objet de contexte par requête. En mode
@@ -172,28 +179,47 @@ limitée au MCP. À valider.
   droits ; le builder vérifie que le traitement d'une requête ne peut pas s'entrelacer avec une autre (boucle ReactPHP).
 - **Cache** des droits et correspondances : 5 minutes en mémoire (le serveur tourne longtemps).
 - **Journal** : une ligne par appel (profil, tid/oid, outil, société, accepté / refusé).
+- **Microsoft Copilot** (Copilot Studio) : l'agent appelle le MCP par un connecteur authentifié OAuth 2 sur la même
+  inscription « NetPrint MCP » (déclarée comme application cliente, comme Claude).
+  - Agent utilisé dans une conversation, avec l'authentification de l'utilisateur final : le jeton est **celui de la
+    personne** (`oid` de l'utilisateur), donc ses droits — rien de particulier.
+  - Agent autonome (déclenché par un événement, ex. un mail reçu) ou connecteur réglé avec les identifiants de son
+    auteur : il n'y a pas d'utilisateur final, le jeton est **celui du compte qui a configuré la connexion**. Règle :
+    ces agents utilisent un **compte Entra dédié** (ex. « agent-commandes »), rattaché à un **profil IBM i dédié** aux
+    droits réduits (ex. `MCPCDE` seulement, société 8). Pas de jeton d'application sans utilisateur (`roles`) : le
+    serveur n'accepte que des jetons délégués.
+  - Comportement exact de Copilot Studio (envoi du paramètre `resource`, identité d'un agent autonome) à confirmer
+    pendant l'essai de faisabilité.
+- **Jeton partagé actuel** (`MCP_TOKEN`) : aucun appel automatique ne l'utilise sans personne derrière (à confirmer par
+  David) ; le mode `entra` le remplace donc instance par instance, sans période où les deux sont acceptés.
 
 ### 5.5 Écran d'administration (NetPrint.Web, Noyau)
 
 - **Accès** : programme PRT000P1 `PRTENTRA` (Total / Création / Suppression), sinon administrateurs AI00F (`ACUT3`).
 - **Onglet Correspondances** : critères (organisation, profil, nom, société) puis bouton Rechercher — rien chargé à
   l'ouverture. Grille exportable : organisation, nom de l'utilisateur, objectId, société (« Toutes » pour 0), profil,
-  liée le / par, dernière utilisation. Actions : **ajouter** (organisation, objectId collé depuis le portail Entra, nom,
-  société, profil — profil vérifié dans AI00F), **modifier le profil ou la société**, **supprimer** (confirmation dans
-  l'écran, pas de `confirm`).
+  liée le / par, dernière utilisation. Actions : **ajouter**, **modifier le profil ou la société**, **supprimer**
+  (confirmation dans l'écran, pas de `confirm`).
+- **Ajouter** : l'administrateur cherche l'utilisateur par son nom dans l'annuaire Microsoft de **sa propre
+  organisation** (Graph, `GET /users?$search=…`, avec **son** jeton de connexion : droit délégué `User.ReadBasic.All`,
+  sans droit d'application sur l'annuaire), choisit la personne (nom, adresse, objectId remplis), puis la société et
+  le profil (vérifié dans AI00F, liste de choix F4). Secours si la recherche n'est pas possible (support Axilog dans une
+  autre organisation, consentement refusé) : saisie de l'objectId copié du portail Entra ou du message de refus (§ 5.3).
 - **Onglet Organisations** : liste de `PRTENTT`, ajout, activation / désactivation (désactiver coupe tout le monde de
   l'organisation, web et MCP).
 - **Vue « Droits résultants »** d'une ligne (lecture seule) : sociétés accessibles et familles MCP autorisées, calculées
   avec les mêmes règles que le serveur PHP — pour répondre à « pourquoi n'ai-je pas accès ? ».
-- Approche B (si retenue plus tard) : bouton « Chercher dans l'annuaire » à la place de la saisie de l'objectId.
+- **Vue « Droits MCP »** d'un profil : les familles `MCP*` avec leurs options, pour créer les lignes PRT000P1
+  manquantes (refus par défaut). L'écriture de ces lignes passe par l'écran PRT000P1 existant (5250 / WinDev) tant que
+  NetPrint.Web n'a pas le sien : à confirmer au moment du lot.
 - Parcours Playwright dans `tests/NetPrint.Parcours`, comme pour tout écran.
 
 ### 5.6 Découpage proposé
 
 1. **Essai de faisabilité MCP** (jetable) : inscription Entra de test, connecteur claude.ai avec identifiant client
-   déclaré, jeton reçu et vérifié par un petit script PHP en PASE (présence d'OpenSSL, bibliothèque JWT installable par
-   Composer). Point de risque à lever d'abord : Entra v2 refuse le paramètre `resource` (RFC 8707) que les clients MCP
-   envoient — à vérifier avec le client Claude réel.
+   déclaré **et** agent Copilot Studio, jeton reçu et vérifié par un petit script PHP en PASE (présence d'OpenSSL,
+   bibliothèque JWT installable par Composer). Point de risque à lever d'abord : Entra v2 refuse le paramètre `resource`
+   (RFC 8707) que les clients MCP envoient — à vérifier avec les clients réels.
 2. Tables + écran d'administration (Noyau / Web).
 3. Connexion Entra de NetPrint.Web (mode `Mixte` d'abord).
 4. Serveur MCP : vérification Entra, droits par appel, journal (dépôt `mcp-netprint`, sa propre branche et sa spec).
@@ -206,14 +232,17 @@ limitée au MCP. À valider.
 | Clé de correspondance | tenantId + objectId (+ société) → profil | David (société : proposition validée dans l'échange) |
 | Vérification du jeton MCP | par le serveur PHP lui-même | David |
 | Droits MCP | par société et par famille d'outils, gérés dans PRT000P1 | David (familles en pseudo-programmes : proposition) |
+| Refus par défaut des familles MCP | sans ligne = refusé, lecture et écriture | David |
+| Remplissage de la correspondance | B : liaison par l'administrateur, sans mot de passe IBM i | David |
+| Déploiement | un serveur par client, pas de mélange de sociétés | David |
 | Tablettes de l'atelier | connexion actuelle inchangée | proposition |
-| Remplissage de la correspondance | A ou B — **ouvert** (recommandation : A + ajout manuel) | à trancher |
+| Agents sans utilisateur (Copilot autonome) | compte Entra dédié + profil IBM i dédié, pas de jeton d'application | proposition |
 
 ## 7. Points ouverts
 
-- **D1** — accès MCP explicite (`MCPACCES`) ou règle PRT000P1 habituelle (sans ligne = permis).
-- **D2** — A ou B (§ 4.1).
+- Aucun appel automatique n'utilise aujourd'hui `MCP_TOKEN` sans personne derrière (à confirmer).
 - Noms définitifs des tables et des programmes PRT000P1 (vérifier qu'ils ne sont pas déjà pris dans `carto_tables.csv`).
+- Écriture des lignes PRT000P1 `MCP*` : écran existant ou écran NetPrint.Web (§ 5.5).
 
 ## 8. Laissé au builder
 
