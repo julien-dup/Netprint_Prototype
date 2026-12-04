@@ -1,6 +1,6 @@
 # Connexion Entra ID (OIDC / OAuth 2) pour NetPrint.Web et le serveur MCP — conception
 
-**Date** : 04/12/2026 — **Statut** : étude, décisions du 04/12 intégrées, à valider par David — **Branche** : `noyau/etude-connexion-entra`
+**Date** : 04/12/2026 — **Statut** : validée par David le 04/12 (plan : `docs/superpowers/plans/2026-12-04-connexion-entra-id.md`) — **Branche** : `noyau/etude-connexion-entra`
 **Dépôts concernés** : `Netprint_Prototype` (NetPrint.Web, Noyau, Socle) et `D:\dvp\mcp-netprint` (serveur MCP PHP sur IBM i).
 
 ## 1. Intention
