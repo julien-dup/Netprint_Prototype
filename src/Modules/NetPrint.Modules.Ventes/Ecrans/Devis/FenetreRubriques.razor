@@ -190,9 +190,20 @@
         questionnaire = SurReponses;
     }
 
-    // Questionnaire : rubriques choisies gardées (réponses actuelles) puis rubriques ajoutées, celles qui ont des questions
+    // Questionnaire : rubriques choisies gardées (réponses actuelles) et rubriques ajoutées, celles qui ont des questions.
+    // Recette du 04/12 (Dennis) : dans l'ordre du tableau des rubriques (AA000O), comme le questionnaire de l'ancien
+    // NetPrint (DEV10007), et non plus les rubriques choisies d'abord puis les ajoutées. Une rubrique absente du tableau
+    // (paramétrage changé depuis) reste à la fin, dans son ordre.
     private IEnumerable<Ajout> Questionnaire() =>
-        existantes.Where(a => selection.Contains(a.Rubrique.Id)).Concat(ajoutees).Where(a => AvecQuestions([a]));
+        existantes.Where(a => selection.Contains(a.Rubrique.Id)).Concat(ajoutees).Where(a => AvecQuestions([a]))
+            .Select((a, n) => (a, n)).OrderBy(x => RangTableau(x.a.Rubrique.Id)).ThenBy(x => x.n).Select(x => x.a);
+
+    private int RangTableau(int rubrique)
+    {
+        for (var i = 0; i < Cases.Count; i++)
+            if (Cases[i].Code == rubrique) return i;
+        return int.MaxValue;
+    }
 
     private IEnumerable<Ajout> Selectionnees() => existantes.Where(a => selection.Contains(a.Rubrique.Id)).Concat(Ajoutees());
 
