@@ -28,6 +28,24 @@
                     <option value="@LibelleMatiere(m)"></option>
                 }
             </datalist>
+            @if (Modification is null)
+            {
+                @* Recette du 04/12 (Dennis) : raccourcis de l'écran « Ajouter » de l'ancien NetPrint (NETPRINT A) : sous-traitance
+                   ou matière NON CODÉE, avec la règle de calcul choisie par sa base (fixe, tours / feuilles, exemplaires) *@
+                <div class="raccourcis-ligne">
+                    @foreach (var (t, nom) in new[] { ("S", "Sous-traitance"), ("M", "Matière") })
+                    {
+                        <fieldset class="raccourci-ligne">
+                            <legend>@nom non codée</legend>
+                            @foreach (var (b, libelleBase) in Bases)
+                            {
+                                <button type="button" class="@(raccourci == (t, b) ? "actif" : "")" title="@TitreRaccourci(t, b)"
+                                        @onclick="() => AppliquerRaccourci(t, b)">@libelleBase</button>
+                            }
+                        </fieldset>
+                    }
+                </div>
+            }
             <div class="grille-saisie">
                 <fieldset>
                     <legend>Référence</legend>
@@ -298,6 +316,7 @@
     {
         erreur = null;
         type = (valeur ?? "").Trim();
+        raccourci = null;
         section = libelle = regle = "";
         fournisseur = operation = matiere = 0;
         matiereNonCodee = false;
@@ -347,8 +366,59 @@
         var nouveau = code == "" ? 0 : int.Parse(code, System.Globalization.CultureInfo.InvariantCulture);
         if (nouveau == fournisseur) return;
         fournisseur = nouveau;
-        operation = 0;
+        // Recette du 04/12 : l'opération non codée (raccourci « Sous-traitance ») vaut pour tout fournisseur : gardée
+        if (operation != SousTraitanceDevis.NonCodee) operation = 0;
         AppliquerPrixDuLien();
+    }
+
+    // ---------- Raccourcis (recette du 04/12) ----------
+    // Base de la règle de calcul de chaque bouton : Fixe = sans base, Tours/Feuille = tours de l'élément (sinon feuilles),
+    // Exemplaires = exemplaires. HYPOTHÈSE à confirmer sur l'écran « Ajouter » de NETPRINT A (WinDev) : règle choisie par sa
+    // base parmi celles du type ; si plusieurs règles ont cette base, la plus spécifique au type (CCOMS = type) si elle est
+    // seule, sinon la règle reste à choisir dans la liste (message).
+    private (string Type, string Base)? raccourci;
+
+    private static readonly (string Code, string Libelle)[] Bases = [("F", "Fixe"), ("T", "Tours/Feuille"), ("E", "Exemplaires")];
+
+    private static TypeBase[] TypesBase(string b) => b switch
+    {
+        "F" => [TypeBase.Aucune],
+        "T" => [TypeBase.ToursElement, TypeBase.Feuilles],
+        _ => [TypeBase.Exemplaires],
+    };
+
+    private string TitreRaccourci(string t, string b) =>
+        $"{(t == "S" ? "Sous-traitance non codée (999)" : "Matière non codée (999999)")}, règle {RegleDuRaccourci(t, b)?.Id ?? "à choisir"}";
+
+    private RegleCalcul? RegleDuRaccourci(string t, string b)
+    {
+        var regles = Regles(t);
+        foreach (var tb in TypesBase(b))
+        {
+            var candidates = regles.Where(x => x.typeBase == tb).ToList();
+            if (candidates.Count == 1) return candidates[0];
+            var specifiques = candidates.Where(x => (x.TypeLigne ?? "").Trim() == t).ToList();
+            if (specifiques.Count == 1) return specifiques[0];
+            if (candidates.Count > 1) return null;
+        }
+        return null;
+    }
+
+    private void AppliquerRaccourci(string t, string b)
+    {
+        var fournisseurGarde = type == "S" ? fournisseur : 0;
+        ChangerType(t);
+        raccourci = (t, b);
+        if (t == "S")
+        {
+            fournisseur = fournisseurGarde;
+            operation = SousTraitanceDevis.NonCodee;
+        }
+        else matiereNonCodee = true;
+        var r = RegleDuRaccourci(t, b);
+        regle = r?.Id ?? "";
+        ProposerBoites();
+        if (r is null) erreur = "Plusieurs règles de calcul (ou aucune) pour ce raccourci : choisissez la règle dans la liste";
     }
 
     // SPINI : prix du lien s'il en a (non modifiables), sinon à saisir ; opération non codée : prix remis à zéro

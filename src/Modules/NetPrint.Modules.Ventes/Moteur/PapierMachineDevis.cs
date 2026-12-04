@@ -178,9 +178,10 @@ public static class PapierMachineDevis
         // Lot S3c-4 : élément sans impression : les rubriques liées prennent leur détail non lié à une machine
         if (code == SansImpression)
         {
-            foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.LieMachine && x.rubrique is not null))
+            foreach (var rubc in RubriquesAReconstituer(e))
             {
                 var lienNonLie = Seul(rubc.rubrique.LiensMachine.Where(x => !x.LieMachine));
+                if (lienNonLie is null && !rubc.LieMachine) continue;   // recette du 04/12 : rubrique non liée gardée
                 if (lienNonLie is null) return $"La rubrique {rubc.rubrique.Id} {rubc.rubrique.Nom?.Trim()} n'a pas de détail sans machine d'impression";
                 liens[rubc] = lienNonLie;
             }
@@ -192,16 +193,28 @@ public static class PapierMachineDevis
         if (rubrique is null)
             return $"Aucune rubrique d'impression pour la machine {code} en {e.CouleursRecto} / {e.CouleursVerso} / {e.CouleursBascule} couleurs (9010)";
         if (ImpressionDevis.ControlerFormats(e, machine) is { } erreurFormat) return erreurFormat;
-        foreach (var rubc in e.EtapesProcess.SelectMany(x => x.RubriquesChoisies).Where(x => x.LieMachine && x.rubrique is not null))
+        foreach (var rubc in RubriquesAReconstituer(e))
         {
             var m = machine;
             var lien = Seul(rubc.rubrique.LiensMachine.Where(x => x.LieMachine && x.machine == m))
                        ?? Seul(rubc.rubrique.LiensMachine.Where(x => !x.LieMachine));
+            if (lien is null && !rubc.LieMachine) continue;   // recette du 04/12 : rubrique non liée sans détail pour la machine : gardée
             if (lien is null) return $"La rubrique {rubc.rubrique.Id} {rubc.rubrique.Nom?.Trim()} n'a pas de détail pour la machine {code}";
             liens[rubc] = lien;
         }
         return null;
     }
+
+    // Rubriques dont le détail suit la machine d'impression : celles dont le lien en cours est lié à la machine, et aussi
+    // celles qui ont un lien lié à une machine dans C50001 (KLRUB2 de SPTRUB : lien de la section, sinon non lié).
+    // Recette du 04/12 (Dennis, LIS33 devis 90125/0/1, élément A1 copié de A puis passé de la HP6000 à l'ECUT) : la ligne
+    // 132100 HP6000 Réglage d'une rubrique restait, alors que DEV100 la remplace par la ligne de l'ECUT. La rubrique n'était
+    // pas reconstituée : seules les rubriques dont le lien en cours est lié (LieMachine) l'étaient. Cause probable, à
+    // confirmer sur la base : lien lié de la HP6000 non retrouvé (Seul) au chargement, d'où le lien non lié en cours.
+    // Une rubrique non liée sans détail pour la nouvelle machine est gardée telle quelle (pas de refus, comme avant).
+    private static IEnumerable<RubriqueChoisie> RubriquesAReconstituer(ElementDevis e) =>
+        e.EtapesProcess.SelectMany(x => x.RubriquesChoisies)
+            .Where(x => x.rubrique is not null && (x.LieMachine || x.rubrique.LiensMachine.Any(l => l.LieMachine)));
 
     // Gâche fixe de la rubrique d'impression (MULGACFIX de DEV100), en tours
     // retirationDeduite : PGMETHG = '2' (ReferentielDevis.RetirationDeduiteDeLaGache)

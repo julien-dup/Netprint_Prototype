@@ -1173,6 +1173,8 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .fenetre-papier .grille-papiers tbody tr { cursor: pointer; }
 .fenetre-papier details { margin-top: 10px; }
 /* Récapitulatif papiers (F15 de DEV100, retour de Dennis du 24/11) */
+/* Recette du 04/12 (Dennis) : fenêtre élargie pour afficher toutes les colonnes (Origine, Destination) sans chevrons */
+.fenetre.complement.large.saisie-recap-papier { width: min(1200px, 97vw); }
 .saisie-recap-papier .grille-recap-papier input[type=number] { width: 8ch; }
 .saisie-recap-papier .grille-recap-papier input[data-colonne="D60001.DDPA"] { width: 10ch; }
 .saisie-recap-papier .grille-recap-papier td:has(> input[type=checkbox]) { text-align: center; }
@@ -1295,6 +1297,10 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .defilement-h { display: flex; align-items: stretch; min-width: 0; max-width: 100%; }
 .defilement-h-contenu { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .defilement-h-contenu::-webkit-scrollbar { display: none; }
+/* Recette du 04/12 (Dennis, Façonnage) : « scrollbar-width: none » ci-dessus s'appliquait aussi au bloc qui défile verticalement.
+   Chrome et Edge (121 et plus) le respectent et ignorent alors les ::-webkit-scrollbar : plus aucune barre, la grille de
+   fabrication ne défilait plus. « auto » garde les ::-webkit-scrollbar (barre verticale seule, plus bas). */
+.defilement-h-contenu.zone-defilement { scrollbar-width: auto; }
 .chevron-defilement {
   display: none; flex: none; width: 26px; cursor: pointer; user-select: none;
   color: var(--accent); background: var(--accent-clair); font-size: 20px; font-weight: 700; text-align: center;
@@ -1441,3 +1447,9 @@ button.ligne-guide:hover { background: var(--accent-clair); }
   .grille-sortie > .c-depot, .grille-sortie > .c-obs { width: 220px; }
   .grille-sortie .c-toute { flex-basis: 100%; }
 }
+
+/* Recette du 04/12 (Dennis) : raccourcis Sous-traitance / Matière non codée de la fenêtre « Ligne de fabrication » */
+.raccourcis-ligne { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.raccourci-ligne { display: flex; gap: 6px; align-items: center; padding: 4px 10px 8px; }
+.raccourci-ligne legend { font-size: 12px; color: var(--texte-2); }
+.raccourci-ligne button.actif { border-color: var(--accent); background: var(--accent-clair); color: var(--accent-fonce); font-weight: 600; }
