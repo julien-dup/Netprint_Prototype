@@ -22,7 +22,9 @@ internal sealed record LigneLue(
     int Ligne, string Article, string Indice, string Designation, string ReferenceImpression, int QuantiteAFabriquer,
     int DejaFabrique, int Commande, string CleCommande, int QuantiteAffectee, bool Soldee, bool GereEnStock, string TypeArticle,
     string TypeFacturation, int DepotLigne, string Famille, string SousFamille, int DerniereFabrication, int EmballageArticle,
-    decimal PoidsArticle, int MoisDlu, int DluLigne, ValorisationLigne Valorisation);
+    decimal PoidsArticle, int MoisDlu, int DluLigne, ValorisationLigne Valorisation,
+    int MatiereCaisse = 0,              // SPF010.AMATUC : caisse d'emballage (sortie automatique, DOS008.PSAUTO)
+    string NomMatiere = "", string FamilleMatiere = "", string SousFamilleMatiere = "");   // C000F.GNOM, GFAMIL, GSSFAM
 
 // Période de stock ouverte et gestion par emplacement d'un type de stock (AG00F)
 internal sealed record TypeStockSorties(int Annee, int Mois, bool ParEmplacement)
@@ -80,6 +82,16 @@ internal sealed partial class SortiesFabricationDb2(IConfiguration config, ILogg
                          "SELECT CEMPD FROM {b}.AH00F WHERE RSOC = ? AND RCMVT = 'MS' AND CMTAG <> '*' FETCH FIRST 1 ROW ONLY", ct, societe))
             if (await rd.ReadAsync(ct)) emplacement = rd.Texte(0);
 
+        // Sortie automatique des caisses (DOS008), avec la période ouverte de son type de stock (AG00F)
+        ParametresCaisses? caisses = null;
+        await using (var rd = await Lire(cnx, """
+                         SELECT a.PSAUTO, a.PSCOEF, a.PSTYPS, a.PSCMVT, COALESCE(b.TSAA, 0), COALESCE(b.TSMM, 0), a.PSPRA
+                         FROM {b}.DOS008 a LEFT JOIN {b}.AG00F b ON a.RSOC = b.RSOC AND a.PSTYPS = b.TSTSTO AND b.TSTAG <> '*'
+                         WHERE a.RSOC = ? FETCH FIRST 1 ROW ONLY
+                         """, ct, societe))
+            if (await rd.ReadAsync(ct) && rd.Texte(0) == "O" && rd.Texte(2).Trim() != "")
+                caisses = new ParametresCaisses(rd.Texte(2).Trim(), rd.Texte(3).Trim(), rd.Nombre(1), rd.Texte(6) == "O", rd.Entier(4), rd.Entier(5));
+
         var evenement = false;
         await using (var rd = await Lire(cnx, "SELECT EVAOP1 FROM {b}.EVE005 WHERE RSOC = ? FETCH FIRST 1 ROW ONLY", ct, societe))
             if (await rd.ReadAsync(ct)) evenement = rd.Texte(0) == "O";
@@ -87,7 +99,7 @@ internal sealed partial class SortiesFabricationDb2(IConfiguration config, ILogg
         static bool Car(string zone, int rang, char valeur) => zone.Length >= rang && zone[rang - 1] == valeur;
         return new ParametresSorties(sop20, valoriser, negoce, p1, p2, p3, semiFini, depot,
             SolderParDefaut: Car(pddevt, 7, 'D'), RecopierEmballage: Car(pddevt, 4, 'O'), emplacement, evenement,
-            ControleProductionDeclaree: popt01, ToleranceProduction: tolerance, VentilerSurplus: popt07);
+            ControleProductionDeclaree: popt01, ToleranceProduction: tolerance, VentilerSurplus: popt07, Caisses: caisses);
     }
 
     // ---------- OF (Controle du WinDev, ENDRT1 de DOS600) ----------
@@ -207,7 +219,8 @@ internal sealed partial class SortiesFabricationDb2(IConfiguration config, ILogg
         const string sql = """
             SELECT a.LALIG, a.LAART, a.LAIND, b.ADES, b.ARFIMP, a.LAQTEC, a.LAQTEF, a.LADOSC, a.LACLDC, a.LAQTEA, a.LASOLD,
                    b.ASTK, b.ATYPEA, b.ATYFAC, a.LADEPD, b.AFAM, b.ASFAM, b.ADTFAB, b.AEMBP, b.APDSU, b.ANBDLU, a.LADLU,
-                   c.TNUM, f.TNUM, d.DNPUS, d.DNPXCE, d.DNQTEC, b.APRVT, b.APVENT
+                   c.TNUM, f.TNUM, d.DNPUS, d.DNPXCE, d.DNQTEC, b.APRVT, b.APVENT,
+                   b.AMATUC, COALESCE(j.GNOM, ''), COALESCE(j.GFAMIL, ''), COALESCE(j.GSSFAM, '')
             FROM {b}.AB0020 a
             JOIN {b}.SPF010 b ON a.RSOC = b.RSOC AND a.LAART = b.AARTIC AND a.LAIND = b.AINDIC
             LEFT JOIN {b}.AA00083 c ON b.RSOC = c.RSOC AND b.AUNITE = c.RARG AND c.RTABLE = 'UV' AND c.TTAG <> '*'
@@ -216,6 +229,7 @@ internal sealed partial class SortiesFabricationDb2(IConfiguration config, ILogg
                  AND d.DNNLIG = (SELECT MIN(e.DNNLIG) FROM {b}.NEG100 e WHERE e.RSOC = d.RSOC AND e.RDOSS = d.RDOSS
                                  AND e.DNDCLE = d.DNDCLE AND e.DNART = d.DNART AND e.DNIND = d.DNIND)
             LEFT JOIN {b}.AA00083 f ON d.RSOC = f.RSOC AND d.DNUV = f.RARG AND f.RTABLE = 'UV' AND f.TTAG <> '*'
+            LEFT JOIN {b}.C000F j ON b.RSOC = j.RSOC AND b.AMATUC = j.RMATIE
             WHERE a.RSOC = ? AND a.RDOSS = ? AND a.LADCLE = ? AND a.LATYPE <> 'S'
             """;
         var filtre = avecSoldes ? "" : " AND a.LASOLD <> 'O'";
@@ -232,7 +246,8 @@ internal sealed partial class SortiesFabricationDb2(IConfiguration config, ILogg
                     CoefficientArticle: ReglesSorties.CoefficientArticle(rd.Nombre(22)), Commande: rd.Entier(7),
                     CoefficientCommande: rd.Nombre(23), PrixVenteCommande: rd.Nombre(24), PrixCommande: rd.Nombre(25),
                     QuantiteCommande: rd.Nombre(26), PrixRevientArticle: rd.Nombre(27), PrixVenteArticle: rd.Nombre(28),
-                    PrixRevientDevis: prixRevientDevis, QuantiteDevis: quantiteDevis)));
+                    PrixRevientDevis: prixRevientDevis, QuantiteDevis: quantiteDevis),
+                MatiereCaisse: rd.Entier(29), NomMatiere: rd.Texte(30), FamilleMatiere: rd.Texte(31), SousFamilleMatiere: rd.Texte(32)));
         return lignes;
     }
 

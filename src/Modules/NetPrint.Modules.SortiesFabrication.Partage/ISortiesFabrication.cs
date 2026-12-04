@@ -13,6 +13,18 @@ public interface ISortiesFabrication
     // de modification…) : SortieRefuseeException avec le message.
     Task<OfSortie> ChargerAsync(int numero, string cle, bool avecSoldes, CancellationToken ct = default);
 
+    // Modification (bureau seulement, lot SF4) : OF de mise en stock et ses sorties déjà faites (OfSortie.SortiesFaites) ;
+    // puis enregistrement des sorties modifiées (quantité 0 = suppression). Pas d'API : la tablette ne modifie pas.
+    Task<OfSortie> ChargerModificationAsync(int numero, string cle, bool avecSoldes, CancellationToken ct = default);
+
+    Task<ResultatSaisieSorties> EnregistrerModificationAsync(ModificationSorties modification, CancellationToken ct = default);
+
+    // Modification SSCC (bureau seulement, lot SF5) : unités des sorties de l'OF (article facultatif), puis annulations et
+    // changements de quantité (unités à quantité variable). Pas d'API.
+    Task<UnitesOf> ChargerUnitesAsync(int numero, string cle, string article, CancellationToken ct = default);
+
+    Task<ResultatSaisieSorties> EnregistrerUnitesAsync(ModificationUnites modification, CancellationToken ct = default);
+
     // Recherche d'OF (bouton « ⋯ » du n° d'OF) : au plus LimitesRechercheOfs.Lignes, les plus récents d'abord
     Task<IReadOnlyList<OfTrouve>> RechercherOfsAsync(RechercheOfs criteres, CancellationToken ct = default);
 

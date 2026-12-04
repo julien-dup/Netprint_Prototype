@@ -83,6 +83,15 @@ internal static class ReglesSorties
         return proposition;
     }
 
+    // Nombre de caisses pour une quantité fabriquée (WinDev) : arrondi supérieur de quantité ÷ emballage par × PSCOEF ; emballage
+    // par saisi, sinon celui de l'article, sinon quantité × PSCOEF
+    public static int NombreCaisses(int quantite, int emballageSaisi, int emballageArticle, decimal coefficient)
+    {
+        var emballage = emballageSaisi > 0 ? emballageSaisi : emballageArticle;
+        var caisses = emballage > 0 ? (decimal)quantite / emballage * coefficient : quantite * coefficient;
+        return (int)Math.Ceiling(caisses);
+    }
+
     // Événement 9011 (EVE005.EVAOP1 = O) : article soldé avec moins que l'affecté à la commande, ou que l'à fabriquer s'il
     // n'y a pas d'affecté
     public static bool SoldeInsuffisant(int cumulFabrique, int quantiteAffectee, int aFabriquer) =>
@@ -147,7 +156,20 @@ internal sealed record ParametresSorties(
     bool EvenementSoldeInsuffisant, // EVE005.EVAOP1 = O : événement 9011
     bool ControleProductionDeclaree = false,    // DOS005.POPT01 = O : total saisi comparé au pointage (PAT105F)
     decimal ToleranceProduction = 0,            // DOS005.PTOLCQ : tolérance en % sous la production déclarée
-    bool VentilerSurplus = false);              // DOS005.POPT07 = O : ventilation du surplus (FEN_SaisieSurplus)
+    bool VentilerSurplus = false,               // DOS005.POPT07 = O : ventilation du surplus (FEN_SaisieSurplus)
+    ParametresCaisses? Caisses = null);         // DOS008 : sortie automatique des caisses (null : PSAUTO <> O ou sans type de stock)
+
+// Sortie automatique des caisses d'emballage sur la réservation de l'OF (DOS008.PSAUTO = O)
+internal sealed record ParametresCaisses(
+    string TypeStock,           // PSTYPS
+    string CodeMouvement,       // PSCMVT
+    decimal Coefficient,        // PSCOEF : caisses par emballage
+    bool Pra,                   // PSPRA = O : ligne de PRA A20002
+    int Annee, int Mois)        // AG00F.TSAA / TSMM de PSTYPS : période de stock ouverte
+{
+    public DateOnly? Debut => Annee > 0 && Mois is >= 1 and <= 12 ? new DateOnly(Annee, Mois, 1) : null;
+    public DateOnly? Fin => Debut?.AddMonths(1).AddDays(-1);
+}
 
 // Données de valorisation d'un article à fabriquer
 internal sealed record ValorisationLigne(

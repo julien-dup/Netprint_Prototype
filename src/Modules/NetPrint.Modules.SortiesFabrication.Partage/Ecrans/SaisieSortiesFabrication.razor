@@ -9,7 +9,7 @@
 
 <div class="saisie-sorties">
     @* Critères : même présentation que les listes des autres modules (panneau-criteres, champ, boutons-criteres). Action : la
-       liste « Action » du WinDev ; modification (lot SF4) et modification SSCC (lot SF5) pas encore faites. *@
+       liste « Action » du WinDev ; modification (lot SF4) et modification SSCC (lot SF5) au bureau seulement. *@
     <form class="panneau-criteres" @onsubmit="ChargerAsync" @onsubmit:preventDefault>
         <div class="champ">
             <span>N° d'OF</span>
@@ -31,10 +31,10 @@
         </div>
         <label class="champ">
             <span>Action</span>
-            <select @bind="action">
+            <select @bind="action" @bind:after="ChangerAction">
                 <option value="saisie">Saisie</option>
-                <option value="modification" disabled>Modification (à venir)</option>
-                <option value="sscc" disabled>Modification SSCC (à venir)</option>
+                <option value="modification" disabled="@(!Modification)">Modification@(Modification ? "" : " (au bureau)")</option>
+                <option value="sscc" disabled="@(!Modification)">Modification SSCC@(Modification ? "" : " (au bureau)")</option>
             </select>
         </label>
         <label class="champ champ-case">
@@ -82,6 +82,75 @@
             </div>
         }
 
+        @* Modification SSCC (FEN_ModificationSSCC) : unités des sorties de l'OF ; annuler une unité fabriquée ou en stock, ou
+           changer la quantité d'une unité à quantité variable *@
+        @if (EnSscc && unitesOf is not null)
+        {
+            <section class="entete-of">
+                <b>OF @unitesOf.Numero.ToString("00000")/@unitesOf.Cle</b>
+                <span>mise en stock</span>
+                <span>@unitesOf.Designation</span>
+                <span class="client-of">@unitesOf.Client</span>
+                <span class="quantites-of">@unites.Count unité(s), @unites.Count(x => x.Origine.Modifiable) modifiable(s) (fabriquées ou en stock)</span>
+            </section>
+            @foreach (var e in ErreursDe(0))
+            {
+                <p class="erreur" role="alert">@e.Message</p>
+            }
+            <div class="zone-defilement unites-sscc">
+                <table class="grille">
+                    <thead>
+                        <tr>
+                            <th class="col-coche" title="Annuler l'unité">Annuler</th>
+                            <th>Date</th>
+                            <th>Article</th>
+                            <th>Sortie</th>
+                            <th>SSCC</th>
+                            <th class="nombre">Quantité</th>
+                            <th>Statut</th>
+                            <th>Dépôt</th>
+                            <th>Emplacement</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < unites.Count; i++)
+                        {
+                            var x = unites[i];
+                            var o = x.Origine;
+                            var rang = i + 1;
+                            <tr class="@(o.Modifiable ? "" : "inactive") @(x.Annuler ? "cochee" : "")">
+                                <td class="col-coche"><input type="checkbox" disabled="@(!o.Modifiable)" title="Annuler l'unité" @bind="x.Annuler" /></td>
+                                <td>@(o.Date == DateOnly.MinValue ? "" : o.Date.ToString("dd/MM/yyyy"))</td>
+                                <td>@o.Article@(o.Indice != "" ? "/" + o.Indice : "")</td>
+                                <td>n° @o.Sortie (@o.QuantiteSortie.ToString("#,##0"))</td>
+                                <td>@o.Sscc</td>
+                                <td class="nombre">
+                                    @if (o.QuantiteVariable && o.Modifiable && !x.Annuler)
+                                    {
+                                        <input type="number" class="num6" min="0" step="any" title="Quantité de l'unité (quantité variable)" @bind="x.Quantite" />
+                                    }
+                                    else
+                                    {
+                                        @o.Quantite.ToString("#,##0.###")
+                                    }
+                                </td>
+                                <td>@o.LibelleStatut</td>
+                                <td>@o.Depot.ToString("000") @o.LibelleDepot</td>
+                                <td>@o.Emplacement</td>
+                            </tr>
+                            @foreach (var e in ErreursDe(rang))
+                            {
+                                <tr><td colspan="9" class="erreur">@e.Message</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="pied-saisie">
+                <button type="button" class="bouton-principal" disabled="@occupe" @onclick="EnregistrerUnitesAsync">Enregistrer les annulations et quantités</button>
+            </div>
+        }
+
         @if (of is not null)
         {
             <section class="entete-of">
@@ -108,7 +177,80 @@
                 <p class="erreur" role="alert">@e.Message</p>
             }
 
-            @if (of.Type == 1)
+            @if (EnModification)
+            {
+                @* Modification (InitModification du WinDev) : les sorties déjà faites de chaque article, une ligne par sortie ;
+                   quantité 0 = suppression ; hors de la période de stock ouverte, en lecture seule *@
+                @foreach (var (ligne, m) in ModifsAffichees)
+                {
+                    var erreursLigne = ErreursDe(ligne.Ligne).ToList();
+                    <article class="carte-sortie @(erreursLigne.Count > 0 ? "en-erreur" : "")">
+                        <header>
+                            <b>@ligne.Article@(ligne.Indice != "" ? "/" + ligne.Indice : "")</b>
+                            <span>@ligne.Designation</span>
+                            @if (ligne.Soldee)
+                            {
+                                <span class="badge">Soldé</span>
+                            }
+                            <span class="quantites-of">
+                                Lancé @ligne.QuantiteAFabriquer.ToString("#,##0") · Déjà fabriqué @ligne.DejaFabrique.ToString("#,##0")
+                                · <b>Reste @ligne.Reste.ToString("#,##0")</b>
+                                @if (ligne.Commande != 0)
+                                {
+                                    <span> · Commande @ligne.Commande.ToString("00000")/@ligne.CleCommande (affecté @ligne.QuantiteAffectee.ToString("#,##0"))</span>
+                                }
+                            </span>
+                            <label class="champ-case"><input type="checkbox" @bind="m.Solder" /> Solder l'article</label>
+                        </header>
+                        <div class="grille-sortie">
+                            @for (var i = 0; i < m.Sorties.Count; i++)
+                            {
+                                var s = m.Sorties[i];
+                                var rang = i + 1;
+                                var premiere = i == 0;
+                                var lecture = !s.Origine.Modifiable;
+                                <label class="champ c-date">@if (premiere) {<span>Date</span>}<input type="date" aria-label="Date" disabled="@lecture" @bind="s.Date" /></label>
+                                <label class="champ c-qte">@if (premiere) {<span>Quantité</span>}<input type="number" inputmode="numeric" min="0" aria-label="Quantité" title="0 pour supprimer la sortie" disabled="@lecture" @bind="s.Quantite" /></label>
+                                @if (ligne.GereEnStock)
+                                {
+                                    <label class="champ c-depot">
+                                        @if (premiere) {<span>Dépôt</span>}
+                                        <select aria-label="Dépôt" disabled="@lecture" @bind="s.Depot">
+                                            <option value="">—</option>
+                                            @foreach (var d in of.Depots)
+                                            {
+                                                <option value="@d.Code">@d.Code.ToString("000") @d.Libelle</option>
+                                            }
+                                        </select>
+                                    </label>
+                                    @if (ligne.GereEmplacement)
+                                    {
+                                        <label class="champ c-empl">@if (premiere) {<span>Emplacement</span>}<input maxlength="@LimitesSaisieSorties.Emplacement" autocapitalize="characters" aria-label="Emplacement" disabled="@lecture" @bind="s.Emplacement" /></label>
+                                    }
+                                }
+                                <label class="champ c-emb">@if (premiere) {<span>Emballage par</span>}<input type="number" inputmode="numeric" min="0" aria-label="Emballage par" disabled="@lecture" @bind="s.EmballagePar" /></label>
+                                <label class="champ c-poids">@if (premiere) {<span>Poids unit.</span>}<input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Poids unitaire" disabled="@lecture" @bind="s.PoidsUnitaire" /></label>
+                                <label class="champ c-obs">@if (premiere) {<span>Observation</span>}<input maxlength="@LimitesSaisieSorties.Observation" aria-label="Observation" disabled="@lecture" @bind="s.Observation" /></label>
+                                <span class="c-solde numero-sortie" title="N° de la sortie (DOS010)">
+                                    n° @s.Origine.Numero@(lecture ? " · période close" : (s.Quantite ?? 0) == 0 ? " · supprimée" : "")
+                                </span>
+                                @foreach (var e in erreursLigne.Where(x => x.Repartition == rang))
+                                {
+                                    <p class="erreur c-toute">@e.Message</p>
+                                }
+                            }
+                        </div>
+                        @foreach (var e in erreursLigne.Where(x => x.Repartition == 0))
+                        {
+                            <p class="erreur">@e.Message</p>
+                        }
+                    </article>
+                }
+                <div class="pied-saisie">
+                    <button type="button" class="bouton-principal" disabled="@occupe" @onclick="EnregistrerModificationsAsync">Enregistrer les modifications</button>
+                </div>
+            }
+            else if (of.Type == 1)
             {
                 <article class="carte-sortie">
                     <div class="grille-sortie">
@@ -250,45 +392,48 @@
                 }
             }
 
-            @* Surplus (POPT07, FEN_SaisieSurplus) : rien n'est enregistré ; la proposition remplace les répartitions de l'article,
-               modifiables, puis on enregistre de nouveau *@
-            @if (ventilations.Count > 0)
+            @if (!EnModification)
             {
-                <div class="a-confirmer" role="alert">
-                    <p><b>Surplus : ventilation proposée.</b> Rien n'est enregistré : appliquez la proposition (modifiable ensuite), puis enregistrez de nouveau.</p>
-                    @foreach (var v in ventilations)
-                    {
-                        <p class="avertissement">@v.Message</p>
-                        <ul class="ventilation">
-                            @foreach (var r in v.Repartitions)
-                            {
-                                <li>@((r.Quantite ?? 0).ToString("#,##0")) au dépôt @LibelleDepot(r.Depot)@(r.Emplacement != "" ? $", emplacement {r.Emplacement}" : "")</li>
-                            }
-                        </ul>
-                        <button type="button" class="bouton-principal" @onclick="() => AppliquerVentilation(v)">Appliquer cette ventilation</button>
-                    }
-                    <button type="button" @onclick="() => ventilations = []">Revenir à la saisie</button>
+                @* Surplus (POPT07, FEN_SaisieSurplus) : rien n'est enregistré ; la proposition remplace les répartitions de l'article,
+                   modifiables, puis on enregistre de nouveau *@
+                @if (ventilations.Count > 0)
+                {
+                    <div class="a-confirmer" role="alert">
+                        <p><b>Surplus : ventilation proposée.</b> Rien n'est enregistré : appliquez la proposition (modifiable ensuite), puis enregistrez de nouveau.</p>
+                        @foreach (var v in ventilations)
+                        {
+                            <p class="avertissement">@v.Message</p>
+                            <ul class="ventilation">
+                                @foreach (var r in v.Repartitions)
+                                {
+                                    <li>@((r.Quantite ?? 0).ToString("#,##0")) au dépôt @LibelleDepot(r.Depot)@(r.Emplacement != "" ? $", emplacement {r.Emplacement}" : "")</li>
+                                }
+                            </ul>
+                            <button type="button" class="bouton-principal" @onclick="() => AppliquerVentilation(v)">Appliquer cette ventilation</button>
+                        }
+                        <button type="button" @onclick="() => ventilations = []">Revenir à la saisie</button>
+                    </div>
+                }
+                @if (aConfirmer.Count > 0)
+                {
+                    <div class="a-confirmer" role="alert">
+                        <p><b>À confirmer avant d'enregistrer :</b></p>
+                        @foreach (var c in aConfirmer)
+                        {
+                            <p class="avertissement">@c</p>
+                        }
+                        <button type="button" class="bouton-principal" disabled="@occupe" @onclick="() => EnregistrerAsync(confirme: true, recharger: rechargerApres)">Enregistrer quand même</button>
+                        <button type="button" @onclick="() => aConfirmer = []">Revenir à la saisie</button>
+                    </div>
+                }
+                @* « Valider » et « Valider et recharger » du WinDev *@
+                <div class="pied-saisie">
+                    <button type="button" disabled="@occupe" title="Enregistrer puis rester sur cet OF"
+                            @onclick="() => EnregistrerAsync(confirme: false, recharger: true)">Enregistrer et recharger</button>
+                    <button type="button" class="bouton-principal" disabled="@occupe" title="Enregistrer puis passer à un autre OF"
+                            @onclick="() => EnregistrerAsync(confirme: false, recharger: false)">Enregistrer</button>
                 </div>
             }
-            @if (aConfirmer.Count > 0)
-            {
-                <div class="a-confirmer" role="alert">
-                    <p><b>À confirmer avant d'enregistrer :</b></p>
-                    @foreach (var c in aConfirmer)
-                    {
-                        <p class="avertissement">@c</p>
-                    }
-                    <button type="button" class="bouton-principal" disabled="@occupe" @onclick="() => EnregistrerAsync(confirme: true, recharger: rechargerApres)">Enregistrer quand même</button>
-                    <button type="button" @onclick="() => aConfirmer = []">Revenir à la saisie</button>
-                </div>
-            }
-            @* « Valider » et « Valider et recharger » du WinDev *@
-            <div class="pied-saisie">
-                <button type="button" disabled="@occupe" title="Enregistrer puis rester sur cet OF"
-                        @onclick="() => EnregistrerAsync(confirme: false, recharger: true)">Enregistrer et recharger</button>
-                <button type="button" class="bouton-principal" disabled="@occupe" title="Enregistrer puis passer à un autre OF"
-                        @onclick="() => EnregistrerAsync(confirme: false, recharger: false)">Enregistrer</button>
-            </div>
         }
     </div>
 
@@ -320,6 +465,18 @@
     private bool choixArticles;
     private HashSet<int> lignesChoisies = [];   // articles choisis dans FenetreChoixArticles (aucun : tous)
     private bool rechargerApres;
+
+    // Modification des sorties (lot SF4) : au bureau seulement
+    [Parameter] public bool Modification { get; set; }
+    private bool EnModification => action == "modification";
+    private bool EnSscc => action == "sscc";
+    private UnitesOf? unitesOf;
+    private List<UniteModifiee> unites = [];
+    private List<(LigneOfSortie Ligne, LigneModifiee Saisie)> modifs = [];
+
+    private IEnumerable<(LigneOfSortie Ligne, LigneModifiee Saisie)> ModifsAffichees =>
+        modifs.Where(x => (lignesChoisies.Count == 0 || lignesChoisies.Contains(x.Ligne.Ligne))
+                          && x.Ligne.Article.StartsWith(filtreArticle.Trim(), StringComparison.OrdinalIgnoreCase));
     private IReadOnlyList<VentilationSurplus> ventilations = [];
     private Suite? suite;   // OF de la dernière sortie enregistrée, pour les enchaînements
 
@@ -373,6 +530,80 @@
         await RechargerAsync();
     }
 
+    // Changement d'action (saisie / modification) : l'OF est rechargé dans le nouveau mode s'il y en avait un
+    private async Task ChangerAction()
+    {
+        var recharger = of is not null || unitesOf is not null;
+        of = null;
+        unitesOf = null;
+        unites = [];
+        lignes = [];
+        modifs = [];
+        erreurs = [];
+        aConfirmer = [];
+        ventilations = [];
+        succes = null;
+        avertissements = [];
+        suite = null;
+        if (recharger) await RechargerAsync();
+    }
+
+    // Enregistrement des modifications (ValidationModification du WinDev) ; on reste sur l'OF, relu
+    private async Task EnregistrerModificationsAsync()
+    {
+        if (of is null) return;
+        erreurGlobale = null;
+        succes = null;
+        avertissements = [];
+        var modification = new ModificationSorties { Numero = of.Numero, Cle = of.Cle, Lignes = ModifsAffichees.Select(x => x.Saisie).ToList() };
+        ResultatSaisieSorties? resultat = null;
+        await AppelerAsync(async () => resultat = await Service.EnregistrerModificationAsync(modification));
+        if (resultat is null) return;
+        if (!resultat.Reussi)
+        {
+            erreurs = resultat.Erreurs;
+            erreurGlobale = "Rien n'a été modifié : corrigez les zones signalées.";
+            return;
+        }
+        var apres = resultat.Avertissements.ToList();
+        await RechargerAsync();
+        if (erreurGlobale is not null)
+        {
+            apres.Add(erreurGlobale);
+            erreurGlobale = null;
+        }
+        succes = resultat.SortiesEcrites == 1 ? "1 sortie modifiée." : $"{resultat.SortiesEcrites} sorties modifiées.";
+        avertissements = apres;
+    }
+
+    // Modification SSCC : enregistrement puis relecture des unités
+    private async Task EnregistrerUnitesAsync()
+    {
+        if (unitesOf is null) return;
+        erreurGlobale = null;
+        succes = null;
+        avertissements = [];
+        var modification = new ModificationUnites { Numero = unitesOf.Numero, Cle = unitesOf.Cle, Unites = unites };
+        ResultatSaisieSorties? resultat = null;
+        await AppelerAsync(async () => resultat = await Service.EnregistrerUnitesAsync(modification));
+        if (resultat is null) return;
+        if (!resultat.Reussi)
+        {
+            erreurs = resultat.Erreurs;
+            erreurGlobale = "Rien n'a été modifié : corrigez les unités signalées.";
+            return;
+        }
+        var apres = resultat.Avertissements.ToList();
+        await RechargerAsync();
+        if (erreurGlobale is not null)
+        {
+            apres.Add(erreurGlobale);
+            erreurGlobale = null;
+        }
+        succes = resultat.SortiesEcrites == 1 ? "1 unité modifiée." : $"{resultat.SortiesEcrites} unités modifiées.";
+        avertissements = apres;
+    }
+
     private string LibelleDepot(int? code) =>
         of?.Depots.FirstOrDefault(d => d.Code == code) is { } d ? $"{d.Code:000} {d.Libelle}" : $"{code:000}";
 
@@ -424,9 +655,35 @@
         erreurs = [];
         of = null;
         lignes = [];
+        modifs = [];
+        unitesOf = null;
+        unites = [];
+        if (EnSscc)
+        {
+            await AppelerAsync(async () =>
+            {
+                var charge = await Service.ChargerUnitesAsync(numero ?? 0, cle, filtreArticle);
+                unitesOf = charge;
+                unites = charge.Unites.Select(UniteModifiee.De).ToList();
+                numero = charge.Numero;
+                cle = charge.Cle;
+            });
+            return;
+        }
         await AppelerAsync(async () =>
         {
-            var charge = await Service.ChargerAsync(numero ?? 0, cle, avecSoldes);
+            var charge = EnModification
+                ? await Service.ChargerModificationAsync(numero ?? 0, cle, avecSoldes)
+                : await Service.ChargerAsync(numero ?? 0, cle, avecSoldes);
+            modifs = EnModification
+                ? charge.Lignes.Select(l => (l, new LigneModifiee
+                {
+                    Ligne = l.Ligne,
+                    Solder = l.Soldee,
+                    EmpreinteDejaFabrique = l.DejaFabrique,
+                    Sorties = (charge.SortiesFaites ?? []).Where(s => s.Ligne == l.Ligne).Select(SortieModifiee.De).ToList(),
+                })).ToList()
+                : [];
             saisie = new SaisieSorties
             {
                 Numero = charge.Numero,
@@ -553,6 +810,9 @@
         lignesChoisies = [];
         ventilations = [];
         suite = null;
+        modifs = [];
+        unitesOf = null;
+        unites = [];
     }
 
     private static RepartitionSortie NouvelleRepartition(LigneOfSortie l) => new()

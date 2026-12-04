@@ -146,4 +146,15 @@ public class ReglesSortiesTests
         var v = ReglesSorties.VentilationSurplus([new RepartitionSortie { Quantite = 50, Depot = 1 }], 1, 9, quantiteAffectee: 100, dejaSortiAuDepotPrincipal: 120);
         Assert.Equal(new[] { (50, 9) }, v.Select(r => (r.Quantite ?? 0, r.Depot ?? 0)).ToArray());
     }
+
+    // ---------- SF3 : caisses (DOS008) ----------
+
+    [Theory]
+    [InlineData(1000, 0, 250, 1, 4)]      // emballage de l'article
+    [InlineData(1000, 300, 250, 1, 4)]    // emballage saisi d'abord : 3,33 → 4
+    [InlineData(1000, 500, 250, 1.5, 3)]
+    [InlineData(10, 0, 0, 0.5, 5)]        // sans emballage : quantité × PSCOEF
+    [InlineData(1, 1000, 0, 1, 1)]        // arrondi supérieur
+    public void Nombre_de_caisses(int quantite, int emballageSaisi, int emballageArticle, double coefficient, int attendu) =>
+        Assert.Equal(attendu, ReglesSorties.NombreCaisses(quantite, emballageSaisi, emballageArticle, (decimal)coefficient));
 }

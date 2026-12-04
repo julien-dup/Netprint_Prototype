@@ -20,7 +20,8 @@ public sealed record OfSortie(
     bool SolderParDefaut,           // DOS005.PDDEVT, 7e car. « D »
     IReadOnlyList<LigneOfSortie> Lignes,
     IReadOnlyList<DepotSortie> Depots,
-    string Avertissement = "");     // ex. OF en cours de modification sur un autre poste (l'enregistrement le refusera)
+    string Avertissement = "",      // ex. OF en cours de modification sur un autre poste (l'enregistrement le refusera)
+    IReadOnlyList<SortieFaite>? SortiesFaites = null);   // modification (SF4) : les sorties déjà faites des articles
 
 // Article à fabriquer (AB0020) et ce qui est proposé pour sa sortie
 public sealed record LigneOfSortie(

@@ -35,6 +35,19 @@ internal sealed class SortiesFabricationHttp(HttpClient http) : ISortiesFabricat
         return await Lire<List<OfTrouve>>(reponse, ct);
     }
 
+    // Modification : au bureau seulement (décision du 03/12), aucune API pour la tablette
+    public Task<OfSortie> ChargerModificationAsync(int numero, string cle, bool avecSoldes, CancellationToken ct = default) =>
+        throw new SortieRefuseeException("La modification des sorties se fait au bureau.");
+
+    public Task<ResultatSaisieSorties> EnregistrerModificationAsync(ModificationSorties modification, CancellationToken ct = default) =>
+        throw new SortieRefuseeException("La modification des sorties se fait au bureau.");
+
+    public Task<UnitesOf> ChargerUnitesAsync(int numero, string cle, string article, CancellationToken ct = default) =>
+        throw new SortieRefuseeException("La modification SSCC se fait au bureau.");
+
+    public Task<ResultatSaisieSorties> EnregistrerUnitesAsync(ModificationUnites modification, CancellationToken ct = default) =>
+        throw new SortieRefuseeException("La modification SSCC se fait au bureau.");
+
     public async Task<ResultatSaisieSorties> EnregistrerAsync(SaisieSorties saisie, CancellationToken ct = default)
     {
         using var reponse = await http.PostAsJsonAsync(Adresse("/saisie"), saisie, ct);

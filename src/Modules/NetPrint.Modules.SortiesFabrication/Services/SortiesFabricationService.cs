@@ -248,6 +248,242 @@ internal sealed class SortiesFabricationService(IUtilisateurCourant utilisateur,
         static ResultatSaisieSorties Refus(List<ErreurSaisieSortie> erreurs) => new(erreurs, 0, [], []);
     }
 
+    // ---------- Modification (lot SF4 : InitModification, CtrlValidModif, ValidationModification du WinDev) ----------
+
+    public async Task<OfSortie> ChargerModificationAsync(int numero, string cle, bool avecSoldes, CancellationToken ct = default)
+    {
+        cle = (cle ?? "").Trim().ToUpperInvariant();
+        OfSortie charge;
+        try
+        {
+            charge = await ChargerAsync(numero, cle, avecSoldes, ct);
+        }
+        catch (SortieRefuseeException ex) when (ex.Message.StartsWith("Aucun article", StringComparison.Ordinal))
+        {
+            throw new SortieRefuseeException(avecSoldes
+                ? "Aucune sortie à modifier sur cet OF."
+                : "Aucune sortie à modifier sur cet OF (cochez « Avec les articles soldés » pour voir celles des articles soldés).");
+        }
+        if (charge.Type != 2)
+            throw new SortieRefuseeException("La modification ne concerne que les sorties des OF de mise en stock (comme l'ancienne application).");
+
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        var types = await db.TypesStockAsync(cnx, u.Societe, ct);
+        var parLigne = charge.Lignes.ToDictionary(l => l.Ligne);
+        var faites = (await db.SortiesFaitesAsync(cnx, null, u.Societe, numero, cle, ct))
+            .Where(s => parLigne.ContainsKey(s.Ligne))
+            .Select(s => s with { Modifiable = DansLaPeriode(s.Date, types.GetValueOrDefault(parLigne[s.Ligne].TypeStock)) })
+            .ToList();
+        if (faites.Count == 0)
+            throw new SortieRefuseeException(avecSoldes
+                ? "Aucune sortie à modifier sur cet OF."
+                : "Aucune sortie à modifier sur cet OF (cochez « Avec les articles soldés » pour voir celles des articles soldés).");
+        return charge with { Lignes = charge.Lignes.Where(l => faites.Any(s => s.Ligne == l.Ligne)).ToList(), SortiesFaites = faites };
+    }
+
+    // Sortie modifiable : date valide et dans la période de stock ouverte du type de stock de l'article (sans période : oui)
+    private static bool DansLaPeriode(DateOnly date, TypeStockSorties? ts) =>
+        date != DateOnly.MinValue && (ts?.Debut is not { } debut || (date >= debut && date <= ts.Fin));
+
+    public async Task<ResultatSaisieSorties> EnregistrerModificationAsync(ModificationSorties modification, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var cle = (modification.Cle ?? "").Trim().ToUpperInvariant();
+        var numero = modification.Numero;
+        var erreurs = new List<ErreurSaisieSortie>();
+        var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
+
+        EcritureModification ecriture;
+        await using (var cnx = await db.OuvrirAsync(ct))
+        {
+            var p = await db.ParametresAsync(cnx, u.Societe, ct);
+            var of = await ControlerOfAsync(cnx, u.Societe, numero, cle, ct);
+            if (of.Type != 2)
+                throw new SortieRefuseeException("La modification ne concerne que les sorties des OF de mise en stock.");
+            var lignes = (await db.LignesAsync(cnx, u.Societe, numero, cle, avecSoldes: true, 0m, 0m, ct)).ToDictionary(l => l.Ligne);
+            var types = await db.TypesStockAsync(cnx, u.Societe, ct);
+            var depots = (await db.DepotsAsync(cnx, u.Societe, ct)).ToDictionary(d => d.Code);
+            var lotBloqueOf = await db.LotBloqueAsync(cnx, u.Societe, numero, cle, null, null, ct);
+            var lot = SortiesFabricationDb2.Lot(numero, cle);
+
+            var aEcrire = new List<LigneAModifier>();
+            foreach (var m in modification.Lignes)
+            {
+                if (!lignes.TryGetValue(m.Ligne, out var l))
+                {
+                    erreurs.Add(new(m.Ligne, 0, "Cet article n'est plus dans les articles à fabriquer de l'OF : rechargez l'OF."));
+                    continue;
+                }
+                var changees = m.Sorties.Select((s, i) => (Rang: i + 1, s)).Where(x => x.s.Changee).ToList();
+                if (changees.Count == 0 && m.Solder == l.Soldee) continue;
+
+                var nbErreurs = erreurs.Count;
+                void Erreur(int rang, string message) => erreurs.Add(new(l.Ligne, rang, message));
+                var typeStock = ReglesSorties.TypeStock(p, l.TypeArticle, l.TypeFacturation);
+                types.TryGetValue(typeStock, out var ts);
+                var parEmplacement = l.GereEnStock && ts?.ParEmplacement == true;
+
+                if (changees.Count > 0 && l.GereEnStock && typeStock != ""
+                    && await db.InventaireEnCoursAsync(cnx, u.Societe, typeStock, l.Article, l.Indice, ct))
+                    Erreur(0, "Un inventaire est en cours de saisie pour cet article.");
+                var lotBloque = lotBloqueOf || await db.LotBloqueAsync(cnx, u.Societe, numero, cle, l.Article, l.Indice, ct);
+
+                var sorties = new List<SortieAModifier>();
+                foreach (var (rang, s) in changees)
+                {
+                    var o = s.Origine;
+                    if (!o.Modifiable) { Erreur(rang, "Sortie hors de la période de stock ouverte : elle ne peut plus être modifiée."); continue; }
+                    var quantite = s.Quantite ?? 0;
+                    if (s.Date is not { } date) { Erreur(rang, "La date doit être renseignée."); continue; }
+                    if (date > aujourdhui) Erreur(rang, "La date ne peut pas être postérieure à aujourd'hui.");
+                    else if (!DansLaPeriode(date, ts)) Erreur(rang, $"La date doit être dans la période de stock ouverte ({typeStock} : {ts?.Debut:MM/yyyy}).");
+                    if (quantite < 0) Erreur(rang, "La quantité ne peut pas être négative (0 pour supprimer la sortie).");
+                    else if (quantite > LimitesSaisieSorties.QuantiteMaximum) Erreur(rang, "La quantité est trop grande.");
+
+                    var depot = o.Depot;
+                    var emplacement = o.Emplacement;
+                    if (l.GereEnStock && quantite != 0)
+                    {
+                        depot = s.Depot ?? 0;
+                        if (depot == 0) Erreur(rang, "Le dépôt doit être renseigné.");
+                        else if (!depots.TryGetValue(depot, out var d)) Erreur(rang, $"Le dépôt {depot} n'existe pas.");
+                        else if (lotBloque && d.Type != "Q") Erreur(rang, "Lot bloqué : le dépôt doit être de type quarantaine.");
+                        if (parEmplacement)
+                        {
+                            emplacement = (s.Emplacement ?? "").Trim().ToUpperInvariant();
+                            if (emplacement == "") Erreur(rang, "L'emplacement doit être renseigné.");
+                            else if (emplacement.Length > LimitesSaisieSorties.Emplacement
+                                     || !await db.EmplacementExisteAsync(cnx, u.Societe, emplacement, ct))
+                                Erreur(rang, $"L'emplacement {emplacement} n'existe pas.");
+                        }
+                    }
+                    if (erreurs.Count > nbErreurs) continue;
+
+                    // Pas de stock négatif quand on baisse la quantité ou qu'on change de dépôt / d'emplacement (CtrlValidModif)
+                    if (l.GereEnStock && typeStock != "")
+                    {
+                        var deplacee = (quantite != 0 && depot != o.Depot)
+                                       || (parEmplacement && quantite != 0 && !emplacement.Equals(o.Emplacement, StringComparison.OrdinalIgnoreCase));
+                        var baisse = quantite < o.Quantite;
+                        if (deplacee || baisse || (parEmplacement && date != o.Date))
+                        {
+                            var stock = await db.StockLotAsync(cnx, u.Societe, typeStock, o.Depot, l.Article, l.Indice, lot,
+                                parEmplacement ? o.Emplacement : null, ct);
+                            if (stock is { } st && ((deplacee && st < o.Quantite) || (!deplacee && baisse && st + quantite - o.Quantite < 0)))
+                                Erreur(rang, "Modification impossible, elle provoquerait un stock négatif.");
+                        }
+                        if (erreurs.Count == nbErreurs && (deplacee || baisse))
+                        {
+                            var controle = await db.ControlerStockAsync(cnx, u.Societe, typeStock, o.Depot, l.Article, l.Indice, lot,
+                                parEmplacement ? o.Emplacement : null, o.Date, deplacee ? -o.Quantite : quantite - o.Quantite, ct);
+                            if (controle == -1) Erreur(rang, "Erreur de la fonction de contrôle du stock (CTRPOSSTK / CTRPOSEMP).");
+                            else if (controle > 0)
+                                Erreur(rang, $"Modification impossible, elle provoquerait un stock négatif au {controle % 100:00}/{controle / 100 % 100:00}/{controle / 10000}.");
+                        }
+                    }
+                    sorties.Add(new SortieAModifier(o, date, quantite, depot, emplacement, s.EmballagePar ?? 0, s.PoidsUnitaire ?? 0m,
+                        (s.Observation ?? "").Trim()));
+                }
+                if (erreurs.Count > nbErreurs) continue;
+                aEcrire.Add(new LigneAModifier(l, typeStock, m.Solder, sorties, m.EmpreinteDejaFabrique));
+            }
+            if (erreurs.Count > 0) return Refus(erreurs);
+            if (aEcrire.Count == 0) return Refus([new(0, 0, "Aucune modification.")]);
+            ecriture = new EcritureModification(u.Societe, u.Profil, numero, cle, of, p, aEcrire);
+        }
+
+        var avertissements = await db.ModifierAsync(ecriture, ct);
+        return new ResultatSaisieSorties([], ecriture.Lignes.Sum(l => l.Sorties.Count), avertissements, []);
+
+        static ResultatSaisieSorties Refus(List<ErreurSaisieSortie> erreurs) => new(erreurs, 0, [], []);
+    }
+
+    // ---------- Modification SSCC (lot SF5 : FEN_ModificationSSCC du WinDev) ----------
+
+    public async Task<UnitesOf> ChargerUnitesAsync(int numero, string cle, string article, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        cle = (cle ?? "").Trim().ToUpperInvariant();
+        await using var cnx = await db.OuvrirAsync(ct);
+        var p = await db.ParametresAsync(cnx, u.Societe, ct);
+        var of = await ControlerOfUnitesAsync(cnx, u.Societe, numero, cle, ct);
+        var unites = (await db.UnitesAsync(cnx, u.Societe, numero, cle, article ?? "", null, ct))
+            .Select(x => x.Unite with { TypeStock = ReglesSorties.TypeStock(p, x.TypeArticle, x.TypeFacturation) })
+            .ToList();
+        if (unites.Count == 0) throw new SortieRefuseeException("Il n'y a pas de SSCC pour cet OF.");
+        return new UnitesOf(numero, cle, of.Designation, of.Client, unites);
+    }
+
+    public async Task<ResultatSaisieSorties> EnregistrerUnitesAsync(ModificationUnites modification, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var cle = (modification.Cle ?? "").Trim().ToUpperInvariant();
+        var numero = modification.Numero;
+        var erreurs = new List<ErreurSaisieSortie>();
+        var aEcrire = new List<UniteAModifier>();
+        await using (var cnx = await db.OuvrirAsync(ct))
+        {
+            await ControlerOfUnitesAsync(cnx, u.Societe, numero, cle, ct);
+            var lot = SortiesFabricationDb2.Lot(numero, cle);
+            for (var i = 0; i < modification.Unites.Count; i++)
+            {
+                var m = modification.Unites[i];
+                if (!m.Changee) continue;
+                var rang = i + 1;
+                var o = m.Origine;
+                var nbErreurs = erreurs.Count;
+                void Erreur(string message) => erreurs.Add(new(rang, 0, $"Unité {o.Sscc} : {message}"));
+
+                if (!o.Modifiable) { Erreur("seules les unités fabriquées ou en stock se modifient."); continue; }
+                var quantite = m.Annuler ? 0m : m.Quantite ?? 0m;
+                if (!m.Annuler && quantite <= 0)
+                {
+                    Erreur("la quantité ne doit pas être égale à 0 (cochez « Annuler » pour annuler l'unité).");
+                    continue;
+                }
+
+                // Parcours de l'unité cohérent (Controle / ParcoursSSCC), puis pas de stock négatif sur chaque position occupée
+                var (motif, etapes) = await db.ParcoursUniteAsync(cnx, u.Societe, numero, cle, o, o.Quantite, ct);
+                if (motif is not null) { Erreur("modification impossible, " + motif); continue; }
+                var variation = m.Annuler ? -o.Quantite : quantite - o.Quantite;
+                if (variation < 0)
+                    foreach (var etape in etapes)
+                    {
+                        var controle = await db.ControlerEmplacementUniteAsync(cnx, u.Societe, o.TypeStock, o.Article, o.Indice, lot, etape, variation, ct);
+                        if (controle == -1) { Erreur("erreur de la fonction CTRPOSEMP."); break; }
+                        // Sur une position quittée, un stock négatif après le départ de l'unité ne lui est pas imputable (WinDev)
+                        if (controle > 0 && (etape.DateDepart == 0 || controle < etape.DateDepart))
+                        {
+                            Erreur($"modification impossible, elle provoquerait un stock négatif au {controle % 100:00}/{controle / 100 % 100:00}/{controle / 10000} "
+                                   + $"(dépôt {etape.Depot}, emplacement {etape.Emplacement}).");
+                            break;
+                        }
+                    }
+                if (erreurs.Count > nbErreurs) continue;
+                aEcrire.Add(new UniteAModifier(o, m.Annuler, quantite, etapes));
+            }
+        }
+        if (erreurs.Count > 0) return new ResultatSaisieSorties(erreurs, 0, [], []);
+        if (aEcrire.Count == 0) return new ResultatSaisieSorties([new(0, 0, "Aucune unité à annuler ou à modifier.")], 0, [], []);
+
+        var avertissements = await db.ModifierUnitesAsync(new EcritureUnites(u.Societe, u.Profil, numero, cle, aEcrire), ct);
+        return new ResultatSaisieSorties([], aEcrire.Count, avertissements, []);
+    }
+
+    // Contrôles de l'OF pour la modification SSCC (Controle du WinDev, action 3) : OF de mise en stock, non soldé, non sous-traité
+    private async Task<EnteteOf> ControlerOfUnitesAsync(System.Data.Odbc.OdbcConnection cnx, int societe, int numero, string cle, CancellationToken ct)
+    {
+        if (numero <= 0) throw new SortieRefuseeException("Le n° d'OF doit être renseigné.");
+        if (cle == "") throw new SortieRefuseeException("La clé de l'OF doit être renseignée.");
+        var of = await db.EnteteAsync(cnx, null, societe, numero, cle, ct)
+                 ?? throw new SortieRefuseeException($"L'OF {numero:00000}/{cle} n'existe pas.");
+        if (of.Type != 2) throw new SortieRefuseeException("L'OF doit être un dossier de mise en stock.");
+        if (of.Solde) throw new SortieRefuseeException("L'OF est soldé.");
+        if (of.SousTraite) throw new SortieRefuseeException("Modification interdite sur cet OF (dossier sous-traité).");
+        return of;
+    }
+
     // Contrôles de l'OF (Controle du WinDev, ENDRT1 de DOS600) : refus par SortieRefuseeException
     private async Task<EnteteOf> ControlerOfAsync(System.Data.Odbc.OdbcConnection cnx, int societe, int numero, string cle, CancellationToken ct)
     {
