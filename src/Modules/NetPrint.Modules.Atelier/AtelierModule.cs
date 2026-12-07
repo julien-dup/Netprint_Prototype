@@ -71,6 +71,14 @@ public static class AtelierModule
         api.MapPost("/stock/entree-simple", (EntreeSimple e, IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.EntreeSimpleAsync(e, ct))));
 
+        // Lot T4 : Kimmel
+        api.MapGet("/kimmel/transit", (IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EmplacementsTransitAsync(ct))));
+        api.MapPost("/kimmel/envoi", (MouvementEmplacement m, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EnvoyerKimmelAsync(m, ct))));
+        api.MapPost("/kimmel/reception", (ReceptionKimmel r, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.RecevoirKimmelAsync(r, ct))));
+
         return app;
     }
 

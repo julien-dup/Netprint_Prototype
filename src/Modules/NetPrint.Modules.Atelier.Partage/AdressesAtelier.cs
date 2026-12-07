@@ -18,6 +18,8 @@ public static class AdressesAtelier
     public const string InformationsUnite = "/atelier/produits-finis/unite";
     public const string ConsultationReference = "/atelier/produits-finis/reference";
     public const string ConsultationEmplacement = "/atelier/produits-finis/emplacement";
+    public const string EnvoiKimmel = "/atelier/produits-finis/envoi";
+    public const string ReceptionKimmel = "/atelier/produits-finis/reception";
     public const string Stockage = "/atelier/produits-finis/stockage";
     public const string RangementKimmel = "/atelier/produits-finis/rangement";
     public const string TransfertDepot = "/atelier/produits-finis/transfert-depot";

@@ -67,6 +67,19 @@ public interface IAtelier
     // Entrée simple (fonction 18, APGenereEntreeSimple) : entrée en stock d'un article d'OF sans unité existante ; palettes
     // « P » créées si le dépôt est en détail. Droit : AUTO_DESTRUCTION (comme le terminal).
     Task<OperationAtelier> EntreeSimpleAsync(EntreeSimple entree, CancellationToken ct = default);
+
+    // ---------- Lot T4 : Kimmel (analyse docs/atelier/analyse-T4.md) ----------
+
+    // Emplacements de transit (STO050.ESOPT2 = O, PHP GRAEmplacementsTransit)
+    Task<IReadOnlyList<EmplacementAtelier>> EmplacementsTransitAsync(CancellationToken ct = default);
+
+    // Envoi (fonction 2, GRAGenereTransit) : unité ou palette « G » (avec ses unités) déplacée dans l'emplacement de transit,
+    // statut inchangé. Droit : envoi.
+    Task<OperationAtelier> EnvoyerKimmelAsync(MouvementEmplacement mouvement, CancellationToken ct = default);
+
+    // Réception (fonction 4, GRAGenereReceptionKimmel) : unités en transit (et unités des palettes « G ») passées au dépôt de
+    // réception payé ou non payé selon le dépôt Kimmel (B100F.DFACTUR), mises en stock. Droit : réception.
+    Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default);
 }
 
 // Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
@@ -79,13 +92,16 @@ public static class TypesControle
     public const string DeclarationFab = "MES";
     public const string Stockage = "RAK";               // rangement (fonction 5) : emplacement de destination
     public const string TransfertDepot = "TRD";         // transfert de dépôt en détail : dépôts d'origine et de destination
+    public const string EnvoiKimmel = "ENK";            // envoi vers Kimmel : emplacement de transit de destination
+    public const string ReceptionKimmel = "REK";        // réception de Kimmel : unités en transit, palettes « G » avec leurs unités
 }
 
 // Unités scannées et contexte du contrôle : emplacement de destination (RAK), dépôts d'origine et de destination (TRD)
 public sealed record ControleUnites(
     IReadOnlyList<string> Sscc, string Type, string Emplacement = "", int DepotOrigine = 0, int DepotDestination = 0);
 
-public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate);
+// Transit : emplacement de transit vers / depuis l'entrepôt Kimmel (STO050.ESOPT2 = O)
+public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate, bool Transit = false);
 
 // Dépôt de la tablette : Detail = géré par unités (B100F.DTABTYP = 1), sinon en global (une pseudo-unité par article et lot)
 public sealed record DepotAtelier(int Code, string Libelle, bool Detail, string EmplacementDefaut);
@@ -100,6 +116,8 @@ public sealed record ArticleOf(
 {
     public decimal EnCours => Math.Max(0, QuantiteLancee - QuantiteFabriquee);
 }
+
+public sealed record ReceptionKimmel(IReadOnlyList<string> Sscc);
 
 // Unités (SSCC ou palettes groupées « G ») à ranger dans un emplacement
 public sealed record MouvementEmplacement(IReadOnlyList<string> Sscc, string Emplacement);

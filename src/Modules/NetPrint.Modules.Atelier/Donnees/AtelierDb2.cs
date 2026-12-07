@@ -16,9 +16,9 @@ namespace NetPrint.Modules.Atelier.Donnees;
 // Compte d'un utilisateur des terminaux (USERS_TAB) : nom et droits AUTO_* à « O » (noms de DroitsAtelier)
 internal sealed record CompteAtelier(string Login, string Nom, IReadOnlyList<string> Droits);
 
-// Unité lue pour un contrôle (PPGcontroleSSCC)
+// Unité lue pour un contrôle (PPGcontroleSSCC) ; Transit : son emplacement est un emplacement de transit (STO050.ESOPT2 = O)
 internal sealed record UniteLue(
-    string Sscc, string Statut, decimal Quantite, string PaletteGroupee, UniteControlee Unite);
+    string Sscc, string Statut, decimal Quantite, string PaletteGroupee, UniteControlee Unite, bool Transit = false);
 
 internal sealed partial class AtelierDb2(IConfiguration config, ILogger<AtelierDb2> journal)
 {
@@ -213,26 +213,32 @@ internal sealed partial class AtelierDb2(IConfiguration config, ILogger<AtelierD
         return sscc.FirstOrDefault(s => !presents.Contains(s));
     }
 
-    // Unités à contrôler (PPGcontroleSSCC) : article, OF et client (mot directeur), dans l'ordre de la base
-    public async Task<List<UniteLue>> UnitesAsync(OdbcConnection cnx, int societe, IReadOnlyList<string> sscc, CancellationToken ct)
+    // Unités à contrôler (PPGcontroleSSCC) : article, OF et client (mot directeur), emplacement de transit, dans l'ordre de la
+    // base ; avec le groupage : aussi les unités des palettes « G » listées (réception Kimmel)
+    public async Task<List<UniteLue>> UnitesAsync(OdbcConnection cnx, int societe, IReadOnlyList<string> sscc, CancellationToken ct,
+        bool avecGroupage = false)
     {
         var liste = new List<UniteLue>();
+        var marques = Marques(sscc.Count);
+        var filtre = avecGroupage ? $"(a.NUMERO_SSCC IN ({marques}) OR a.PALETTE_GROUP IN ({marques}))" : $"a.NUMERO_SSCC IN ({marques})";
+        object?[] valeurs = avecGroupage ? [societe, .. sscc, .. sscc] : [societe, .. sscc];
         await using var rd = await Lire(cnx, $"""
             SELECT a.NUMERO_SSCC, a.STATUT, a.QUANTITE_EX, a.PALETTE_GROUP, a.ARTICLE, a.INDICE, b.ADES, b.ARFIMP, a.DEPOT,
-                   a.EMPLACEMENT, a.NUMERO_OF, a.CLE_OF, d.CMODIR
+                   a.EMPLACEMENT, a.NUMERO_OF, a.CLE_OF, d.CMODIR,
+                   COALESCE((SELECT MAX(t.ESOPT2) FROM {"{b}"}.STO050 t WHERE t.RSOC = a.SOCIETE AND t.ESEMP = a.EMPLACEMENT), ' ')
             FROM {"{b}"}.PROD_ENTITE a
             LEFT OUTER JOIN {"{b}"}.SPF010 b ON a.SOCIETE = b.RSOC AND a.ARTICLE = b.AARTIC AND a.INDICE = b.AINDIC
             LEFT OUTER JOIN {"{b}"}.AB001 c ON a.SOCIETE = c.RSOC AND a.NUMERO_OF = c.RDOSS AND a.CLE_OF = c.CCDCLE
             LEFT OUTER JOIN {"{b}"}.AA0003 d ON c.RSOC = d.RSOC AND c.RGEN = d.RGEN AND c.RCLI = d.RCLI
-            WHERE a.SOCIETE = ? AND a.NUMERO_SSCC IN ({Marques(sscc.Count)})
-            """, ct, [societe, .. sscc]);
+            WHERE a.SOCIETE = ? AND {filtre}
+            """, ct, valeurs);
         while (await rd.ReadAsync(ct))
         {
             var unite = new UniteControlee(
                 Sscc: rd.Texte(0), Article: rd.Texte(4), Indice: rd.Texte(5), Designation: rd.Texte(6), RefImprime: rd.Texte(7),
                 Depot: rd.Entier(8), Emplacement: rd.Texte(9), Quantite: rd.Nombre(2), NumeroOf: rd.Entier(10), CleOf: rd.Texte(11),
                 Client: rd.Texte(12));
-            liste.Add(new UniteLue(rd.Texte(0), rd.Texte(1), rd.Nombre(2), rd.Texte(3), unite));
+            liste.Add(new UniteLue(rd.Texte(0), rd.Texte(1), rd.Nombre(2), rd.Texte(3), unite, rd.Texte(13).Trim() == "O"));
         }
         return liste;
     }

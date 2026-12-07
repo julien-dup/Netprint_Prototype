@@ -87,6 +87,18 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
     public Task<OperationAtelier> EntreeSimpleAsync(EntreeSimple entree, CancellationToken ct = default) =>
         PosterAsync<OperationAtelier>("/stock/entree-simple", entree, ct);
 
+    public async Task<IReadOnlyList<EmplacementAtelier>> EmplacementsTransitAsync(CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse("/kimmel/transit"), ct);
+        return await Lire<List<EmplacementAtelier>>(reponse, ct);
+    }
+
+    public Task<OperationAtelier> EnvoyerKimmelAsync(MouvementEmplacement mouvement, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/kimmel/envoi", mouvement, ct);
+
+    public Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/kimmel/reception", reception, ct);
+
     private async Task<T> PosterAsync<T>(string chemin, object demande, CancellationToken ct)
     {
         using var reponse = await http.PostAsync(Adresse(chemin), JsonContent.Create(demande, demande.GetType()), ct);

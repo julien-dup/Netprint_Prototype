@@ -58,7 +58,7 @@ internal sealed partial class AtelierDb2
     public async Task<EmplacementAtelier?> EmplacementAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
     {
         await using var rd = await Lire(cnx, """
-            SELECT b.ESEMP, b.ESLIB, b.ESDEP, COALESCE(c.PSEMP1, 0), COALESCE(c.PSEMP2, 0), COALESCE(c.PSEMP3, 0)
+            SELECT b.ESEMP, b.ESLIB, b.ESDEP, COALESCE(c.PSEMP1, 0), COALESCE(c.PSEMP2, 0), COALESCE(c.PSEMP3, 0), b.ESOPT2
             FROM {b}.STO050 b LEFT OUTER JOIN {b}.STO005 c ON b.RSOC = c.RSOC
             WHERE b.RSOC = ? AND b.ESEMP = ?
             FETCH FIRST 1 ROW ONLY
@@ -66,7 +66,7 @@ internal sealed partial class AtelierDb2
         if (!await rd.ReadAsync(ct)) return null;
         var emplacement = rd.Texte(0).Trim();
         return new EmplacementAtelier(emplacement, rd.Texte(1).Trim(), rd.Entier(2),
-            ReglesMouvements.FormaterEmplacement(emplacement, rd.Entier(3), rd.Entier(4), rd.Entier(5)));
+            ReglesMouvements.FormaterEmplacement(emplacement, rd.Entier(3), rd.Entier(4), rd.Entier(5)), rd.Texte(6).Trim() == "O");
     }
 
     // Dépôts proposés à la tablette (B100F.DTABLET = O), par code

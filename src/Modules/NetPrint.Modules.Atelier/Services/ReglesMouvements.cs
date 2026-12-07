@@ -29,6 +29,9 @@ internal static class ReglesMouvements
     private static string Morceau(string texte, int debut, int longueur) =>
         debut >= texte.Length || longueur <= 0 ? "" : texte.Substring(debut, Math.Min(longueur, texte.Length - debut)).Trim();
 
+    // Réception Kimmel : dépôt de réception payé si le dépôt Kimmel de l'unité est facturé (B100F.DFACTUR = O), sinon non payé
+    public static int DepotReception(bool depotFacture, int depotPaye, int depotNonPaye) => depotFacture ? depotPaye : depotNonPaye;
+
     // Pseudo-unité d'un dépôt géré en global : dépôt sur 3, article sur 15, indice sur 2 (calé à droite, comme le PHP), lot
     public static string SsccGlobal(int depot, string article, string indice, string lot) =>
         $"{depot:000}{article.Trim(),-15}{indice.Trim(),2}{lot}";

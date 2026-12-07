@@ -32,9 +32,9 @@ public static class FonctionsAtelier
     public static readonly IReadOnlyList<FonctionAtelier> Toutes =
     [
         new(1, "Déclaration de fabrication", DroitsAtelier.DeclarationFab, AdressesAtelier.DeclarationFabrication),
-        new(2, "Envoi", DroitsAtelier.EnvoiLog),
+        new(2, "Envoi", DroitsAtelier.EnvoiLog, AdressesAtelier.EnvoiKimmel),
         new(3, "Réception déstockage", DroitsAtelier.ReceptionDestockage),
-        new(4, "Réception", DroitsAtelier.ReceptionLog),
+        new(4, "Réception", DroitsAtelier.ReceptionLog, AdressesAtelier.ReceptionKimmel),
         new(5, "Stockage", DroitsAtelier.RangementLog, AdressesAtelier.Stockage),
         new(6, "Rangement Kimmel", DroitsAtelier.RangementLog, AdressesAtelier.RangementKimmel),
         new(7, "Fusion palettes", DroitsAtelier.GroupeRef),

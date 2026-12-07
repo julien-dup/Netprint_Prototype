@@ -251,6 +251,52 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
             $"Entrée de {ecrit.Quantite:N0} ex. de {article} au dépôt {depot.Libelle}, emplacement {emplacement.Formate}.");
     }
 
+    // ---------- Lot T4 : Kimmel ----------
+
+    public async Task<IReadOnlyList<EmplacementAtelier>> EmplacementsTransitAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteAsync(cnx, u, ct);
+        var liste = await db.EmplacementsTransitAsync(cnx, u.Societe, ct);
+        return liste.Count > 0 ? liste : throw new RefusAtelierException("Aucun emplacement de transit trouvé (STO050, ESOPT2 = O).");
+    }
+
+    // Envoi (fonction 2) : contrôle ENK de l'unité ou de la palette scannée, puis déplacement vers le transit
+    public async Task<OperationAtelier> EnvoyerKimmelAsync(MouvementEmplacement mouvement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(mouvement.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.EnvoiLog);
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, mouvement.Emplacement, ct);
+        if (!emplacement.Transit) throw new RefusAtelierException($"L'emplacement {emplacement.Formate} n'est pas un emplacement de transit.");
+        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.EnvoiKimmel, emplacement.Code), ct);
+        var ecrit = await db.EnvoyerKimmelAsync(cnx, new EnvoiAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            sscc, emplacement.Code), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) envoyée(s) en {emplacement.Formate}.");
+    }
+
+    // Réception (fonction 4) : contrôle REK des unités scannées (et des unités de leurs palettes), puis passage au dépôt de
+    // réception payé / non payé
+    public async Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(reception.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.ReceptionLog);
+        var paye = await EntierAsync(cnx, u.Societe, ParametresAtelier.DepotReceptionPaye, ct);
+        var nonPaye = await EntierAsync(cnx, u.Societe, ParametresAtelier.DepotReceptionNonPaye, ct);
+        if (nonPaye <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotReceptionNonPaye, "dépôt de réception non payé"));
+        if (paye <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotReceptionPaye, "dépôt de réception payé"));
+        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.ReceptionKimmel), ct);
+        var ecrit = await db.RecevoirKimmelAsync(cnx, new ReceptionAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementTransfertLogistique, "TK", ct), sscc, paye, nonPaye), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) réceptionnée(s).");
+    }
+
     private async Task<EmplacementAtelier> EmplacementExistantAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
     {
         code = (code ?? "").Trim();
@@ -305,15 +351,23 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
         if (await db.PremierAbsentAsync(cnx, societe, sscc, ct) is { } absent)
             throw new RefusAtelierException($"L'unité {absent} n'existe pas.", absent);
-        var unites = await db.UnitesAsync(cnx, societe, sscc, ct);
+        // Réception Kimmel : unités des palettes « G » scannées aussi, dépôts de réception de la société
+        var reception = controle.Type == TypesControle.ReceptionKimmel;
+        var contexte = reception
+            ? new ContexteControle(await EntierAsync(cnx, societe, ParametresAtelier.DepotReceptionPaye, ct),
+                await EntierAsync(cnx, societe, ParametresAtelier.DepotReceptionNonPaye, ct))
+            : ContexteControle.Vide;
+        var unites = await db.UnitesAsync(cnx, societe, sscc, ct, avecGroupage: reception);
         foreach (var unite in unites)
-            if (ControlesUnites.Refus(controle, unite) is { } refus)
+            if (ControlesUnites.Refus(controle, unite, contexte) is { } refus)
                 throw new RefusAtelierException(refus, unite.Sscc);
         // Transfert de dépôt : une unité d'un pré-BL ou d'une demande de déstockage en cours ne change pas de dépôt
         if (controle.Type == TypesControle.TransfertDepot && await db.PremiereUniteReserveeAsync(cnx, societe, sscc, ct) is { } reservee)
             throw new RefusAtelierException(
                 $"L'unité {reservee} n'est pas transférable : elle fait partie d'un pré-BL ou d'une demande de déstockage.", reservee);
-        return [.. unites.OrderBy(x => sscc.IndexOf(x.Sscc)).Select(x => x.Unite)];
+        // Ordre du scan ; une unité d'une palette « G » scannée suit sa palette
+        return [.. unites.OrderBy(x => sscc.IndexOf(x.Sscc) is var i and >= 0 ? i * 2 : sscc.IndexOf(x.PaletteGroupee.Trim()) * 2 + 1)
+            .Select(x => x.Unite)];
     }
 
     private static List<string> Nettoyer(IReadOnlyList<string>? sscc) =>
