@@ -58,5 +58,5 @@
     // Page de connexion de l'atelier : rendue par le serveur (hors de ce client), d'où le rechargement complet
     private void ChangerOperateur() => Navigation.NavigateTo(AdressesAtelier.ConnexionAtelier, forceLoad: true);
 
-    private void Recharger() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+    private void Recharger() => Navigation.Refresh(forceReload: true);
 }
