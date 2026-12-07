@@ -22,7 +22,9 @@ public static class EndpointsCompte
         compte.MapPost("/deconnexion", async (HttpContext http) =>
         {
             await SessionNetPrint.FermerAsync(http);
-            return Results.LocalRedirect("~" + AuthentificationNetPrint.PageConnexion);
+            // « deconnecte » : la page de connexion l'annonce et, en mode Entra, ne repart pas vers Microsoft (la session
+            // Microsoft, toujours ouverte, rouvrirait aussitôt une session NetPrint)
+            return Results.LocalRedirect($"~{AuthentificationNetPrint.PageConnexion}?{ParametreDeconnecte}=1");
         }).WithMetadata(new RequireAntiforgeryTokenAttribute());
 
         // Changement de société / compte général / compte client sans ressaisir le mot de passe
@@ -33,6 +35,14 @@ public static class EndpointsCompte
 
     // Le formulaire profil / mot de passe du bureau n'existe plus en mode Entra (Microsoft seul) ; l'atelier n'est pas concerné
     public static bool FormulaireAutorise(ModeConnexion mode) => mode != ModeConnexion.Entra;
+
+    // Paramètre de /connexion posé par « Se déconnecter »
+    public const string ParametreDeconnecte = "deconnecte";
+
+    // Page /connexion en mode Entra : départ immédiat vers Microsoft, sauf s'il y a un message à afficher (erreur) ou si
+    // l'utilisateur vient de se déconnecter (le SSO le reconnecterait aussitôt) : alors le bouton seul
+    public static bool DepartMicrosoftImmediat(ModeConnexion mode, string? erreur, bool deconnecte) =>
+        mode == ModeConnexion.Entra && string.IsNullOrEmpty(erreur) && !deconnecte;
 
     private static async Task<IResult> ConnexionAsync(
         HttpContext http,

@@ -3,7 +3,7 @@
    qui vérifie le profil et ouvre la session.
    Connexion Microsoft Entra ID (Authentification:Mode) : IbmI = formulaire seul (inchangé) ; Mixte = bouton
    « Se connecter avec Microsoft » + formulaire ; Entra = départ immédiat vers Microsoft (SSO), sauf s'il y a un message à
-   afficher (alors le bouton seul). *@
+   afficher ou juste après « Se déconnecter » (?deconnecte=1) : alors le bouton seul. *@
 @using NetPrint.Web.Compte
 @layout LayoutConnexion
 @attribute [AllowAnonymous]
@@ -22,6 +22,10 @@
             {
                 <p class="erreur" role="alert"><IconeTrait Nom="triangle-alert" /> @Erreur</p>
             }
+            else if (Deconnecte)
+            {
+                <p class="aide" role="status">Vous êtes déconnecté.</p>
+            }
         </div>
         <div class="pied-fenetre">
             <a class="bouton-principal bouton-lien-plein" href="@AdresseMicrosoft">Se connecter avec Microsoft</a>
@@ -38,6 +42,10 @@ else
             @if (!string.IsNullOrEmpty(Erreur))
             {
                 <p class="erreur" role="alert"><IconeTrait Nom="triangle-alert" /> @Erreur</p>
+            }
+            else if (Deconnecte)
+            {
+                <p class="aide" role="status">Vous êtes déconnecté.</p>
             }
             @if (Reglages.Mode == ModeConnexion.Mixte)
             {
@@ -68,6 +76,9 @@ else
     [SupplyParameterFromQuery] public string? Profil { get; set; }
     [SupplyParameterFromQuery] public string? Societe { get; set; }
     [SupplyParameterFromQuery] public string? Compte { get; set; }
+    [SupplyParameterFromQuery(Name = EndpointsCompte.ParametreDeconnecte)] public string? DeconnecteTexte { get; set; }
+
+    private bool Deconnecte => !string.IsNullOrEmpty(DeconnecteTexte);
 
     private string AdresseMicrosoft =>
         $"{EndpointsEntra.Depart.TrimStart('/')}?retour={Uri.EscapeDataString(AdresseRetour.Locale(Retour))}";
@@ -75,7 +86,7 @@ else
     protected override void OnInitialized()
     {
         // Mode Entra : rien à saisir, départ direct vers Microsoft (aucune saisie si la session Microsoft est ouverte)
-        if (Reglages.Mode == ModeConnexion.Entra && string.IsNullOrEmpty(Erreur))
+        if (EndpointsCompte.DepartMicrosoftImmediat(Reglages.Mode, Erreur, Deconnecte))
             Navigation.NavigateTo(AdresseMicrosoft);
     }
 }

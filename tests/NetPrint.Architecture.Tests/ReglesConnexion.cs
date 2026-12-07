@@ -25,6 +25,18 @@ public class ReglesConnexion
     public void Formulaire_du_bureau_refuse_en_mode_Entra(ModeConnexion mode, bool attendu)
         => Assert.Equal(attendu, EndpointsCompte.FormulaireAutorise(mode));
 
+    // Mode Entra : départ immédiat vers Microsoft, sauf message d'erreur ou retour de « Se déconnecter » (le SSO rouvrirait
+    // la session aussitôt) ; jamais dans les autres modes
+    [Theory]
+    [InlineData(ModeConnexion.Entra, null, false, true)]
+    [InlineData(ModeConnexion.Entra, "", false, true)]
+    [InlineData(ModeConnexion.Entra, null, true, false)]
+    [InlineData(ModeConnexion.Entra, "Refus", false, false)]
+    [InlineData(ModeConnexion.Mixte, null, false, false)]
+    [InlineData(ModeConnexion.IbmI, null, false, false)]
+    public void Depart_immediat_vers_Microsoft(ModeConnexion mode, string? erreur, bool deconnecte, bool attendu)
+        => Assert.Equal(attendu, EndpointsCompte.DepartMicrosoftImmediat(mode, erreur, deconnecte));
+
     [Theory]
     [InlineData(null, 5)]
     [InlineData("1000", 1000)]
