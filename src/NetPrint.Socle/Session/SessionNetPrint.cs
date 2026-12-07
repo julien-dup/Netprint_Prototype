@@ -18,6 +18,11 @@ public static class SessionNetPrint
     // Poste de la session : « atelier » pour la tablette des sorties de fabrication (PosteAtelier), absent sinon
     public const string ClaimPoste = "poste";
 
+    // Connexion Entra ID : organisation, utilisateur Microsoft et dernière vérification (ISO 8601 UTC) ; absents des sessions IBM i et atelier
+    public const string ClaimTenant = "tid";
+    public const string ClaimObjet = "oid";
+    public const string ClaimVerifieLe = "verifieLe";
+
     public const int CompteGeneralParDefaut = 411000;
 
     // ---------- Lecture : User.Societe(), User.Profil()... ----------
@@ -38,6 +43,14 @@ public static class SessionNetPrint
     public static bool EstPosteAtelier(this ClaimsPrincipal u) =>
         u.Identity?.IsAuthenticated == true && u.FindFirstValue(ClaimPoste) == PosteAtelier.Valeur;
 
+    // Identité Microsoft de la session ; null pour une session IBM i ou atelier (le nom d'affichage n'est pas conservé)
+    public static IdentiteEntra? IdentiteEntraSession(this ClaimsPrincipal u)
+    {
+        var tenant = GuidsEntra.Normaliser(u.FindFirstValue(ClaimTenant));
+        var objet = GuidsEntra.Normaliser(u.FindFirstValue(ClaimObjet));
+        return tenant is null || objet is null ? null : new IdentiteEntra(tenant, objet, "");
+    }
+
     public static UtilisateurConnecte Utilisateur(this ClaimsPrincipal u) =>
         u.Identity?.IsAuthenticated == true
             ? new UtilisateurConnecte(u.Profil(), u.Societe(), u.NomSociete(), u.CompteGeneral(), u.CompteClient())
@@ -46,7 +59,9 @@ public static class SessionNetPrint
     // ---------- Ouverture / fermeture ----------
     // atelier : session de la tablette (03/12/2026), limitée aux sorties de fabrication et sans déconnexion automatique
     // (cookie conservé un an, renouvelé à l'usage) ; un autre opérateur se connecte par « Changer d'opérateur ».
-    public static Task OuvrirAsync(HttpContext http, UtilisateurConnecte u, bool resterConnecte, bool atelier = false)
+    // entra : session ouverte après une connexion Microsoft (claims tid, oid, verifieLe) ; null pour IBM i.
+    public static Task OuvrirAsync(HttpContext http, UtilisateurConnecte u, bool resterConnecte, bool atelier = false,
+        IdentiteEntra? entra = null)
     {
         var compteGeneral = u.CompteGeneral > 0 ? u.CompteGeneral : CompteGeneralParDefaut;
         var identite = new ClaimsIdentity(
@@ -58,6 +73,12 @@ public static class SessionNetPrint
             new Claim(ClaimCompteClient, Math.Max(0, u.CompteClient).ToString()),
         ], CookieAuthenticationDefaults.AuthenticationScheme);
         if (atelier) identite.AddClaim(new Claim(ClaimPoste, PosteAtelier.Valeur));
+        if (entra is not null)
+        {
+            identite.AddClaim(new Claim(ClaimTenant, entra.Tenant));
+            identite.AddClaim(new Claim(ClaimObjet, entra.Objet));
+            identite.AddClaim(new Claim(ClaimVerifieLe, DateTimeOffset.UtcNow.ToString("O")));
+        }
 
         var proprietes = new AuthenticationProperties
         {

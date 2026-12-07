@@ -1,0 +1,121 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Identity.Abstractions;
+using Microsoft.Identity.Web;
+
+namespace NetPrint.Socle.Session;
+
+// Connexion par Microsoft Entra ID (spec 2026-12-04-connexion-entra-id-design, § 5.3 et § 9.2).
+// Le Socle ne fait que PROUVER l'identité (organisation « tid » + utilisateur « oid ») ; la correspondance avec un profil
+// NetPrint et l'ouverture de la session NetPrint.Session sont faites plus haut. Aucun contrôle d'AMR : l'authentification
+// multifacteur relève de l'accès conditionnel du client, pas de NetPrint.
+
+// IbmI : connexion actuelle seule (rien ne change) ; Mixte : IBM i et Microsoft ; Entra : Microsoft seul
+public enum ModeConnexion { IbmI, Mixte, Entra }
+
+// Authentification:Mode (insensible à la casse, IbmI par défaut), Entra:ClientId. Le secret (Entra:SecretClient, développement)
+// et l'empreinte du certificat (Entra:Certificat, production) ne sont lus qu'à l'enregistrement du schéma.
+public sealed record ReglagesEntra(ModeConnexion Mode, string ClientId, TimeSpan Revalidation)
+{
+    public static readonly TimeSpan RevalidationParDefaut = TimeSpan.FromMinutes(15);
+
+    public static ReglagesEntra Lire(IConfiguration config)
+    {
+        var mode = Enum.TryParse<ModeConnexion>(config["Authentification:Mode"]?.Trim(), ignoreCase: true, out var m)
+            ? m : ModeConnexion.IbmI;
+        return new ReglagesEntra(mode, config["Entra:ClientId"]?.Trim() ?? "", RevalidationParDefaut);
+    }
+
+    public bool EntraActif => Mode != ModeConnexion.IbmI;
+}
+
+// Un GUID est toujours comparé sous une seule forme : format « D », minuscules, sans espaces
+public static class GuidsEntra
+{
+    public static string? Normaliser(string? saisie) =>
+        Guid.TryParseExact(saisie?.Trim(), "D", out var guid) ? guid.ToString("D") : null;
+}
+
+// Identité prouvée par Microsoft : organisation (tid), utilisateur (oid) et nom d'affichage (name, sinon preferred_username)
+public sealed record IdentiteEntra(string Tenant, string Objet, string Nom)
+{
+    private const string TenantLong = "http://schemas.microsoft.com/identity/claims/tenantid";
+    private const string ObjetLong = "http://schemas.microsoft.com/identity/claims/objectidentifier";
+    private const string NomLong = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name";
+
+    // null si l'organisation ou l'utilisateur est absent ou n'est pas un GUID
+    public static IdentiteEntra? Lire(ClaimsPrincipal externe)
+    {
+        var tenant = GuidsEntra.Normaliser(Premier(externe, "tid", TenantLong));
+        var objet = GuidsEntra.Normaliser(Premier(externe, "oid", ObjetLong));
+        if (tenant is null || objet is null) return null;
+        var nom = Premier(externe, "name", NomLong, "preferred_username") ?? "";
+        return new IdentiteEntra(tenant, objet, nom);
+    }
+
+    private static string? Premier(ClaimsPrincipal p, params string[] types)
+    {
+        foreach (var type in types)
+        {
+            var valeur = p.FindFirst(type)?.Value;
+            if (!string.IsNullOrWhiteSpace(valeur)) return valeur;
+        }
+        return null;
+    }
+}
+
+public static class ConnexionEntra
+{
+    public const string Schema = "Entra";                  // OpenID Connect
+    public const string SchemaExterne = "Entra.Externe";   // cookie temporaire du retour de Microsoft
+    public const string Autorite = "https://login.microsoftonline.com/";
+
+    // Enregistre ReglagesEntra (toujours) et, si le mode n'est pas IbmI, le schéma OpenID Connect. Le schéma par défaut reste
+    // le cookie NetPrint : les écrans continuent de rediriger vers /connexion.
+    public static WebApplicationBuilder AjouterConnexionEntra(this WebApplicationBuilder builder, ReglagesEntra reglages)
+    {
+        builder.Services.AddSingleton(reglages);
+        if (!reglages.EntraActif) return builder;
+
+        var config = builder.Configuration;
+        var empreinte = config["Entra:Certificat"]?.Trim();
+        var secret = config["Entra:SecretClient"];
+        var secure = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+
+        builder.Services.AddAuthentication()
+            .AddMicrosoftIdentityWebApp(
+                o =>
+                {
+                    o.Instance = Autorite;
+                    o.TenantId = "organizations";   // multi-organisations : la liste autorisée (PRTENTT) est contrôlée au retour
+                    o.ClientId = reglages.ClientId;
+                    o.ClientCredentials = !string.IsNullOrWhiteSpace(empreinte)
+                        ? [new CredentialDescription
+                        {
+                            SourceType = CredentialSource.StoreWithThumbprint,
+                            CertificateStorePath = "LocalMachine/My",
+                            CertificateThumbprint = empreinte,
+                        }]
+                        : [new CredentialDescription { SourceType = CredentialSource.ClientSecret, ClientSecret = secret }];
+                },
+                c =>
+                {
+                    c.Cookie.Name = SchemaExterne;
+                    c.Cookie.HttpOnly = true;
+                    c.Cookie.SameSite = SameSiteMode.Lax;   // posé sur /signin-oidc, renvoyé après la navigation venue de Microsoft
+                    c.Cookie.SecurePolicy = secure;
+                    c.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+                    c.SlidingExpiration = false;
+                },
+                openIdConnectScheme: Schema,
+                cookieScheme: SchemaExterne)
+            .EnableTokenAcquisitionToCallDownstreamApi([])   // Graph (tâche 8) : consentement incrémental plus tard
+            .AddInMemoryTokenCaches();
+        return builder;
+    }
+}

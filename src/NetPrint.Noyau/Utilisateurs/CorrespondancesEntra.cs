@@ -35,7 +35,7 @@ public static class ControleCorrespondance
 {
     // GUID saisi (espaces, majuscules tolérés) au format « D » en minuscules ; null si invalide
     public static string? NormaliserGuid(string? saisie) =>
-        Guid.TryParseExact(saisie?.Trim(), "D", out var guid) ? guid.ToString("D") : null;
+        NetPrint.Socle.Session.GuidsEntra.Normaliser(saisie);
 
     // Un message par zone invalide ; liste vide si la saisie est correcte
     public static IReadOnlyList<string> Erreurs(string? tenant, string? objet, int societe, string? profil)

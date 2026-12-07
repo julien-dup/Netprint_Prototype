@@ -35,6 +35,9 @@ public static class AuthentificationNetPrint
                 o.Events.OnRedirectToAccessDenied = c => Rediriger(c, StatusCodes.Status403Forbidden);
             });
 
+        // Connexion Microsoft Entra ID (Authentification:Mode) : rien n'est enregistré en mode IbmI (Session/ConnexionEntra.cs)
+        builder.AjouterConnexionEntra(ReglagesEntra.Lire(builder.Configuration));
+
         // Accès DB2 : plafond de connexions simultanées et fils du pool (Db2:ConnexionsSimultanees, Db2:FilsMinimum)
         Donnees.ConnexionsDb2.Configurer(builder.Configuration);
 

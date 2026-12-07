@@ -1,0 +1,159 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using NetPrint.Socle.Session;
+
+namespace NetPrint.Socle.Tests;
+
+// Connexion Microsoft Entra ID (Socle) : lecture des réglages, de l'identité externe et des claims de session.
+public class ConnexionEntraTests
+{
+    private const string Tenant = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+    private const string Objet = "a1b2c3d4-0000-4000-8000-000000000001";
+
+    private static ClaimsPrincipal Externe(params Claim[] claims) =>
+        new(new ClaimsIdentity(claims, "Entra.Externe"));
+
+    [Fact]
+    public void Lire_identite_claims_courts()
+    {
+        var id = IdentiteEntra.Lire(Externe(
+            new Claim("tid", " " + Tenant.ToUpperInvariant() + " "), new Claim("oid", Objet.ToUpperInvariant()), new Claim("name", "Jeanne Martin")));
+        Assert.Equal(new IdentiteEntra(Tenant, Objet, "Jeanne Martin"), id);
+    }
+
+    [Fact]
+    public void Lire_identite_claims_longs()
+    {
+        var id = IdentiteEntra.Lire(Externe(
+            new Claim("http://schemas.microsoft.com/identity/claims/tenantid", Tenant),
+            new Claim("http://schemas.microsoft.com/identity/claims/objectidentifier", Objet),
+            new Claim("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name", "Jeanne Martin")));
+        Assert.Equal(new IdentiteEntra(Tenant, Objet, "Jeanne Martin"), id);
+    }
+
+    [Fact]
+    public void Lire_identite_nom_de_repli_preferred_username()
+    {
+        var id = IdentiteEntra.Lire(Externe(
+            new Claim("tid", Tenant), new Claim("oid", Objet), new Claim("preferred_username", "jm@client.fr")));
+        Assert.Equal("jm@client.fr", id?.Nom);
+    }
+
+    [Fact]
+    public void Lire_identite_sans_oid_donne_null()
+    {
+        Assert.Null(IdentiteEntra.Lire(Externe(new Claim("tid", Tenant), new Claim("name", "X"))));
+    }
+
+    [Fact]
+    public void Lire_identite_avec_guid_invalide_donne_null()
+    {
+        Assert.Null(IdentiteEntra.Lire(Externe(new Claim("tid", "pas-un-guid"), new Claim("oid", Objet))));
+    }
+
+    [Fact]
+    public void Reglages_par_defaut_mode_IbmI()
+    {
+        var r = ReglagesEntra.Lire(new ConfigurationBuilder().Build());
+        Assert.Equal(ModeConnexion.IbmI, r.Mode);
+        Assert.False(r.EntraActif);
+        Assert.Equal(TimeSpan.FromMinutes(15), r.Revalidation);
+    }
+
+    [Theory]
+    [InlineData("mixte", ModeConnexion.Mixte)]
+    [InlineData("ENTRA", ModeConnexion.Entra)]
+    [InlineData("n'importe quoi", ModeConnexion.IbmI)]
+    public void Reglages_mode_insensible_a_la_casse(string valeur, ModeConnexion attendu)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Authentification:Mode"] = valeur, ["Entra:ClientId"] = "abc" }).Build();
+        var r = ReglagesEntra.Lire(config);
+        Assert.Equal(attendu, r.Mode);
+        Assert.Equal("abc", r.ClientId);
+        Assert.Equal(attendu != ModeConnexion.IbmI, r.EntraActif);
+    }
+
+    [Fact]
+    public async Task Session_porte_tid_et_oid()
+    {
+        ClaimsPrincipal? ouvert = null;
+        var auth = new FauxService(p => ouvert = p);
+        var services = new ServiceCollection().AddSingleton<IAuthenticationService>(auth).BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
+        var identite = new IdentiteEntra(Tenant, Objet, "Jeanne Martin");
+
+        await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte("JMARTIN", 8, "Soc", 411000), false, entra: identite);
+
+        var lue = ouvert!.IdentiteEntraSession();
+        Assert.Equal(Tenant, lue?.Tenant);
+        Assert.Equal(Objet, lue?.Objet);
+        Assert.Equal(Tenant, ouvert.FindFirstValue(SessionNetPrint.ClaimTenant));
+        Assert.True(DateTimeOffset.TryParse(ouvert.FindFirstValue(SessionNetPrint.ClaimVerifieLe), out var le));
+        Assert.True(DateTimeOffset.UtcNow - le < TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task Session_ibmi_sans_identite_entra()
+    {
+        ClaimsPrincipal? ouvert = null;
+        var services = new ServiceCollection().AddSingleton<IAuthenticationService>(new FauxService(p => ouvert = p)).BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
+
+        await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte("JMARTIN", 8, "Soc", 411000), false);
+
+        Assert.Null(ouvert!.IdentiteEntraSession());
+        Assert.Null(ouvert.FindFirstValue(SessionNetPrint.ClaimVerifieLe));
+    }
+
+    [Fact]
+    public async Task Mode_IbmI_n_enregistre_aucun_schema_Entra()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.AjouterSocle();
+        using var app = builder.Build();
+
+        var schemas = app.Services.GetRequiredService<IAuthenticationSchemeProvider>();
+        Assert.Null(await schemas.GetSchemeAsync(ConnexionEntra.Schema));
+        Assert.Null(await schemas.GetSchemeAsync(ConnexionEntra.SchemaExterne));
+        Assert.False(app.Services.GetRequiredService<ReglagesEntra>().EntraActif);
+    }
+    [Fact]
+    public async Task Mode_Entra_ajoute_les_schemas_sans_remplacer_le_defaut()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Authentification:Mode"] = "Entra", ["Entra:ClientId"] = Objet, ["Entra:SecretClient"] = "secret-d-essai" });
+        builder.AjouterSocle();
+        using var app = builder.Build();
+
+        var schemas = app.Services.GetRequiredService<IAuthenticationSchemeProvider>();
+        Assert.Equal(CookieAuthenticationDefaults.AuthenticationScheme, (await schemas.GetDefaultChallengeSchemeAsync())!.Name);
+        Assert.Equal(CookieAuthenticationDefaults.AuthenticationScheme, (await schemas.GetDefaultAuthenticateSchemeAsync())!.Name);
+        Assert.NotNull(await schemas.GetSchemeAsync(ConnexionEntra.Schema));
+        Assert.NotNull(await schemas.GetSchemeAsync(ConnexionEntra.SchemaExterne));
+
+        var cookie = app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(ConnexionEntra.SchemaExterne);
+        Assert.Equal(SameSiteMode.Lax, cookie.Cookie.SameSite);
+        Assert.True(cookie.Cookie.HttpOnly);
+        Assert.Equal(TimeSpan.FromMinutes(10), cookie.ExpireTimeSpan);
+        Assert.False(cookie.SlidingExpiration);
+        Assert.NotNull(app.Services.GetService<ReglagesEntra>());
+    }
+
+    private sealed class FauxService(Action<ClaimsPrincipal> surOuverture) : IAuthenticationService
+    {
+        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) => Task.FromResult(AuthenticateResult.NoResult());
+        public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
+        public Task ForbidAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
+        public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties)
+        { surOuverture(principal); return Task.CompletedTask; }
+        public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
+    }
+}
