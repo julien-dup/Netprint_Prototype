@@ -99,6 +99,21 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
     public Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default) =>
         PosterAsync<OperationAtelier>("/kimmel/reception", reception, ct);
 
+    public Task<OperationAtelier> FusionnerPalettesAsync(FusionPalettes fusion, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/palettes/fusion", fusion, ct);
+
+    public Task<OperationAtelier> CreerPaletteGroupeeAsync(CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/palettes/groupee", new { }, ct);
+
+    public Task<OperationAtelier> GrouperAsync(Groupage groupage, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/palettes/grouper", groupage, ct);
+
+    public Task<OperationAtelier> DegrouperAsync(Groupage groupage, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/palettes/degrouper", groupage, ct);
+
+    public Task<OperationAtelier> PreleverAsync(Prelevement prelevement, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/palettes/prelevement", prelevement, ct);
+
     private async Task<T> PosterAsync<T>(string chemin, object demande, CancellationToken ct)
     {
         using var reponse = await http.PostAsync(Adresse(chemin), JsonContent.Create(demande, demande.GetType()), ct);

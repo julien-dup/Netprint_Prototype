@@ -71,6 +71,18 @@ public static class AtelierModule
         api.MapPost("/stock/entree-simple", (EntreeSimple e, IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.EntreeSimpleAsync(e, ct))));
 
+        // Lot T5 : palettes
+        api.MapPost("/palettes/fusion", (FusionPalettes f, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.FusionnerPalettesAsync(f, ct))));
+        api.MapPost("/palettes/groupee", (IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.CreerPaletteGroupeeAsync(ct))));
+        api.MapPost("/palettes/grouper", (Groupage g, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.GrouperAsync(g, ct))));
+        api.MapPost("/palettes/degrouper", (Groupage g, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.DegrouperAsync(g, ct))));
+        api.MapPost("/palettes/prelevement", (Prelevement p, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.PreleverAsync(p, ct))));
+
         // Lot T4 : Kimmel
         api.MapGet("/kimmel/transit", (IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.EmplacementsTransitAsync(ct))));

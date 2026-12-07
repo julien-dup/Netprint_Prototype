@@ -80,6 +80,24 @@ public interface IAtelier
     // Réception (fonction 4, GRAGenereReceptionKimmel) : unités en transit (et unités des palettes « G ») passées au dépôt de
     // réception payé ou non payé selon le dépôt Kimmel (B100F.DFACTUR), mises en stock. Droit : réception.
     Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default);
+
+    // ---------- Lot T5 : palettes (analyse docs/atelier/analyse-T5.md). Droit : AUTO_GROUPEREF ----------
+
+    // Fusion (fonction 7, GRARegroupementPalette) : unités d'un même article et lot, au même dépôt, remplacées par une palette
+    // « P » de leur quantité totale (les unités passent en statut 6, quantité 0)
+    Task<OperationAtelier> FusionnerPalettesAsync(FusionPalettes fusion, CancellationToken ct = default);
+
+    // Création d'une palette groupée « G » (GRACreerPaletteGroupee), vide, étiquette imprimée
+    Task<OperationAtelier> CreerPaletteGroupeeAsync(CancellationToken ct = default);
+
+    // Ajout d'une unité à une palette groupée (GRAAjoutePalette) / retrait (GRARetirePalette)
+    Task<OperationAtelier> GrouperAsync(Groupage groupage, CancellationToken ct = default);
+    Task<OperationAtelier> DegrouperAsync(Groupage groupage, CancellationToken ct = default);
+
+    // Prélèvement d'une quantité d'une unité sur une nouvelle palette « P » : en picking sur une palette groupée
+    // (GRAAjoutePalettePicking) si PaletteGroupee est donnée, sinon reconditionnement (GRAReconditionnePalette, conditionnement
+    // final) ; la quantité est retirée de l'unité d'origine
+    Task<OperationAtelier> PreleverAsync(Prelevement prelevement, CancellationToken ct = default);
 }
 
 // Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
@@ -94,6 +112,10 @@ public static class TypesControle
     public const string TransfertDepot = "TRD";         // transfert de dépôt en détail : dépôts d'origine et de destination
     public const string EnvoiKimmel = "ENK";            // envoi vers Kimmel : emplacement de transit de destination
     public const string ReceptionKimmel = "REK";        // réception de Kimmel : unités en transit, palettes « G » avec leurs unités
+    public const string Fusion = "REG";                 // fusion (regroupement) de palettes
+    public const string AjoutGroupage = "APG";          // ajout d'une unité sur une palette groupée
+    public const string PickingGroupage = "APGP";       // prélèvement en picking sur une palette groupée
+    public const string Reconditionnement = "REP";      // reconditionnement d'une palette
 }
 
 // Unités scannées et contexte du contrôle : emplacement de destination (RAK), dépôts d'origine et de destination (TRD)
@@ -118,6 +140,12 @@ public sealed record ArticleOf(
 }
 
 public sealed record ReceptionKimmel(IReadOnlyList<string> Sscc);
+
+public sealed record FusionPalettes(IReadOnlyList<string> Sscc);
+
+public sealed record Groupage(string PaletteGroupee, string Sscc);
+
+public sealed record Prelevement(string Sscc, decimal Quantite, string PaletteGroupee = "");
 
 // Unités (SSCC ou palettes groupées « G ») à ranger dans un emplacement
 public sealed record MouvementEmplacement(IReadOnlyList<string> Sscc, string Emplacement);

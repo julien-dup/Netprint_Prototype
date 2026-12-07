@@ -22,7 +22,7 @@ namespace NetPrint.Modules.Atelier.Donnees;
 // Unité relue pour une écriture (verrouillée)
 internal sealed record UniteMouvement(
     string Sscc, string Statut, int Depot, string Emplacement, string Article, string Indice, int NumeroOf, string CleOf,
-    decimal Quantite, int NumeroOpr, int LigneOpr)
+    decimal Quantite, int NumeroOpr, int LigneOpr, string PaletteGroupee = "")
 {
     public bool EstPaletteGroupee => Sscc.StartsWith('G');
     public string Lot => ReglesDeclaration.Lot(NumeroOf, CleOf);
@@ -369,13 +369,14 @@ internal sealed partial class AtelierDb2
         object?[] valeurs = avecGroupage ? [societe, .. sscc, .. sscc] : [societe, .. sscc];
         var unites = new List<UniteMouvement>();
         await using var rd = await Lire(cnx, tx, $"""
-            SELECT NUMERO_SSCC, STATUT, DEPOT, EMPLACEMENT, ARTICLE, INDICE, NUMERO_OF, CLE_OF, QUANTITE_EX, NUMERO_OPR, NUMERO_LIGNE_OPR
+            SELECT NUMERO_SSCC, STATUT, DEPOT, EMPLACEMENT, ARTICLE, INDICE, NUMERO_OF, CLE_OF, QUANTITE_EX, NUMERO_OPR, NUMERO_LIGNE_OPR,
+                   PALETTE_GROUP
             FROM {"{b}"}.PROD_ENTITE WHERE SOCIETE = ? AND {filtre}
             WITH RS USE AND KEEP EXCLUSIVE LOCKS
             """, ct, valeurs);
         while (await rd.ReadAsync(ct))
             unites.Add(new UniteMouvement(rd.Texte(0).Trim(), rd.Texte(1).Trim(), rd.Entier(2), rd.Texte(3).Trim(), rd.Texte(4).Trim(),
-                rd.Texte(5).Trim(), rd.Entier(6), rd.Texte(7), rd.Nombre(8), rd.Entier(9), rd.Entier(10)));
+                rd.Texte(5).Trim(), rd.Entier(6), rd.Texte(7), rd.Nombre(8), rd.Entier(9), rd.Entier(10), rd.Texte(11).Trim()));
         unites.Sort((a, b) => string.CompareOrdinal(a.Sscc, b.Sscc));
         return unites;
     }
@@ -447,6 +448,17 @@ internal sealed partial class AtelierDb2
                 """, ct, societe, article, indice, numeroOf, cleOf, sscc, quantite, emplacement, depot);
     }
 
+    // Numéros pris à un compteur AA00082 (table G1 : palettes « P », GG : palettes groupées « G »), incrémenté dans la
+    // transaction : rend le premier des « nombre » numéros
+    private async Task<long> NumerosAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, string table, int nombre, CancellationToken ct)
+    {
+        if (await Executer(cnx, tx, "UPDATE {b}.AA00082 SET TNUM = TNUM + ? WHERE RSOC = ? AND RTABLE = ? AND TTAG <> '*'", ct, nombre, societe, table) != 1)
+            throw new RefusAtelierException($"Compteur des palettes (AA00082, table « {table} ») absent ou en double : prévenez le service informatique.");
+        await using var rd = await Lire(cnx, tx, "SELECT TNUM FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = ? AND TTAG <> '*'", ct, societe, table);
+        var dernier = await rd.ReadAsync(ct) ? (long)rd.Nombre(0) : 0;
+        return dernier - nombre + 1;
+    }
+
     // Palettes « P » (statut 2) : n° pris au compteur GS1 (AA00082, table G1), incrémenté dans la transaction
     private async Task<List<string>> CreerPalettesAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, string operateur,
         string article, string indice, int numeroOf, string cleOf, int depot, string emplacement, IReadOnlyList<PalettesSaisies> saisie,
@@ -455,12 +467,7 @@ internal sealed partial class AtelierDb2
         var lignes = ReglesMouvements.Lignes(saisie);
         var nombre = lignes.Sum(p => p.Nombre);
         if (nombre == 0) return [];
-        if (await Executer(cnx, tx, "UPDATE {b}.AA00082 SET TNUM = TNUM + ? WHERE RSOC = ? AND RTABLE = 'G1' AND TTAG <> '*'", ct, nombre, societe) != 1)
-            throw new RefusAtelierException("Compteur des palettes (AA00082, table « G1 ») absent ou en double : prévenez le service informatique.");
-        long dernier;
-        await using (var rd = await Lire(cnx, tx, "SELECT TNUM FROM {b}.AA00082 WHERE RSOC = ? AND RTABLE = 'G1' AND TTAG <> '*'", ct, societe))
-            dernier = await rd.ReadAsync(ct) ? (long)rd.Nombre(0) : 0;
-        var numero = dernier - nombre;
+        var numero = await NumerosAsync(cnx, tx, societe, "G1", nombre, ct) - 1;
         var palettes = new List<string>();
         foreach (var p in lignes)
             for (var i = 0; i < p.Nombre; i++)

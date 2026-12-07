@@ -26,6 +26,8 @@ internal static class ControlesUnites
         TypesControle.TransfertDepot => DroitsAtelier.TransfertSurplus,
         TypesControle.EnvoiKimmel => DroitsAtelier.EnvoiLog,
         TypesControle.ReceptionKimmel => DroitsAtelier.ReceptionLog,
+        TypesControle.Fusion or TypesControle.AjoutGroupage or TypesControle.PickingGroupage or TypesControle.Reconditionnement
+            => DroitsAtelier.GroupeRef,
         _ => null,
     };
 
@@ -80,6 +82,18 @@ internal static class ControlesUnites
                 if (u.Unite.Depot == contexte.DepotReceptionPaye || u.Unite.Depot == contexte.DepotReceptionNonPaye)
                     return $"L'unité {u.Sscc} n'est pas dans le bon dépôt.";
                 if (!groupee && u.Statut is not ("1" or "2" or "3")) return $"L'unité {u.Sscc} est épuisée ou expédiée.";
+                return null;
+
+            // Fusion, ajout sur une palette groupée, picking, reconditionnement : une palette unitaire fabriquée, en stock ou en
+            // prépa ; pas déjà groupée (fusion, ajout)
+            case TypesControle.Fusion or TypesControle.AjoutGroupage or TypesControle.PickingGroupage or TypesControle.Reconditionnement:
+                if (u.Statut == "0") return $"L'unité {u.Sscc} n'a pas été fabriquée.";
+                if (c.Type is TypesControle.Fusion or TypesControle.AjoutGroupage && palette != "")
+                    return c.Type == TypesControle.AjoutGroupage
+                        ? $"L'unité {u.Sscc} est déjà groupée sur la palette {palette}."
+                        : $"L'unité {u.Sscc} est groupée sur la palette {palette}.";
+                if (groupee) return $"L'unité {u.Sscc} n'est pas une palette unitaire.";
+                if (u.Statut is not ("1" or "2" or "3")) return $"L'unité {u.Sscc} est épuisée.";
                 return null;
 
             default:
