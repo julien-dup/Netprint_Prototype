@@ -1385,11 +1385,15 @@ button.ligne-guide:hover { background: var(--accent-clair); }
 .tableau-fabrication tbody tr:not(.ligne-groupe) { cursor: default; }
 
 /* ---------- Tablette d'atelier (sorties de fabrication, client WebAssembly, 03/12/2026) : écran tactile, gros boutons ---------- */
-.page-atelier { min-height: 100vh; display: flex; flex-direction: column; }
+/* La page du bureau ne défile pas (html, body : overflow hidden) : la tablette a sa hauteur d'écran, le bandeau reste en haut
+   et le corps défile (ascenseur vertical, 07/12) ; dvh : hauteur réelle de l'écran de la tablette (barre du navigateur) */
+.page-atelier { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 .barre-atelier { display: flex; align-items: center; gap: 1rem; padding: .6rem 1rem; border-bottom: 1px solid #d0d5dd; background: #fff; }
 .barre-atelier .titre-atelier { font-weight: 600; }
 .barre-atelier .operateur-atelier { flex: 1; color: #475467; }
-.corps-atelier { padding: 1rem; font-size: 1.1rem; }
+.corps-atelier { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; padding: 1rem; font-size: 1.1rem; }
+.barre-atelier { flex-shrink: 0; }
 .page-atelier button, .page-atelier .bouton, .page-atelier .bouton-principal { min-height: 44px; padding: 0 1rem; }
 .deconnexion-atelier { display: flex; justify-content: center; margin-top: 1rem; }
 /* ---------- Saisie des sorties de fabrication (écran commun PC / tablette, lots SF1, 03/12/2026) ---------- */
@@ -1456,7 +1460,8 @@ button.ligne-guide:hover { background: var(--accent-clair); }
 
 /* Recette du 07/12 : connexion de la tablette d'atelier, en portrait. La carte prend toute la largeur (560 px au plus),
    libellés au-dessus des zones, rien ne déborde : pas de défilement horizontal, donc pas de chevrons (saisie.js). */
-.page-connexion:has(> .connexion-atelier) { flex-direction: column; gap: 1rem; }
+.page-connexion:has(> .connexion-atelier) { flex-direction: column; gap: 1rem; height: 100vh; height: 100dvh; min-height: 0;
+  overflow-y: auto; justify-content: safe center; }
 .fenetre.connexion.connexion-atelier { width: 100%; max-width: 560px; max-height: none; }
 .connexion-atelier .corps-fenetre { overflow: visible; padding: 16px 20px; }
 .connexion-atelier .formulaire { grid-template-columns: minmax(0, 1fr); gap: 4px; }
