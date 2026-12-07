@@ -1,0 +1,566 @@
+@page "/administration/connexions"
+@* =====================================================================
+   Connexions Microsoft (menu utilisateur) : organisations Microsoft autorisées (PRTENTT) et correspondances
+   utilisateur Microsoft + société → profil NetPrint (PRTENTU). Spec 2026-12-04-connexion-entra-id-design, § 5.5.
+   Accès : programme PRT000P1 PRTENTRA, à refus par défaut (contrôlé aussi par AdministrationEntraService à chaque appel).
+   Rien n'est lu à l'ouverture (charte) en dehors de ce droit ; les organisations le sont à l'ouverture de leur onglet.
+   ===================================================================== *@
+@using NetPrint.Noyau.ListesDeChoix
+@using NetPrint.Noyau.Utilisateurs
+@inject AdministrationEntraService Service
+@inject IAnnuaireEntra Annuaire
+@inject NavigationManager Navigation
+@inject Notifications Notifications
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Connexions Microsoft · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-connexions-entra">
+        <h2>Connexions Microsoft</h2>
+
+        @if (autorise is null)
+        {
+            <p class="aide">Vérification des droits…</p>
+        }
+        else if (autorise == false)
+        {
+            <p class="erreur" role="alert">@MessageRefus</p>
+        }
+        else
+        {
+            <nav class="onglets onglets-detail">
+                <button class="@(onglet == Onglet.Correspondances ? "actif" : "")" @onclick="() => onglet = Onglet.Correspondances">Correspondances</button>
+                <button class="@(onglet == Onglet.Organisations ? "actif" : "")" @onclick="OuvrirOrganisationsAsync">Organisations</button>
+            </nav>
+
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+
+            @if (onglet == Onglet.Correspondances)
+            {
+                <section class="carte">
+                    <p class="aide">Un utilisateur Microsoft (organisation + objectId) reçoit un profil NetPrint par société ; la société « Toutes »
+                        vaut pour les sociétés sans ligne propre.</p>
+                    <form class="ligne-champs criteres-connexions" @onsubmit="RechercherAsync">
+                        <label class="champ-ligne">Organisation
+                            <select @bind="critereTenant">
+                                <option value="">Toutes</option>
+                                @foreach (var o in organisations ?? [])
+                                {
+                                    <option value="@o.Tenant">@o.Nom</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="champ-ligne">Profil <input class="code10" maxlength="10" @bind="critereProfil" /></label>
+                        <label class="champ-ligne">Nom <input @bind="critereNom" /></label>
+                        <label class="champ-ligne">Société <input type="number" class="num4" min="0" max="9999" title="0 = lignes « Toutes »" @bind="critereSociete" /></label>
+                        <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
+                    </form>
+                </section>
+
+                <fieldset class="barre-outils">
+                    <button @onclick="OuvrirAjoutAsync">➕ Ajouter</button>
+                    <button disabled="@(selection is null)" @onclick="OuvrirModification">✎ Modifier</button>
+                    <button disabled="@(selection is null)" @onclick="() => { panneau = Panneau.Suppression; erreur = null; }">🗑 Supprimer</button>
+                    <button disabled="@(selection is null)" @onclick="DroitsAsync">🔑 Droits résultants</button>
+                </fieldset>
+
+                @if (lignes is not null)
+                {
+                    <section class="carte">
+                        <h3>@lignes.Count.ToString("N0") correspondance(s)@(tronque ? " — plus de 10 000 lignes : seules les 10 000 premières sont affichées, précisez la recherche" : "")</h3>
+                        <DefilementHorizontal>
+                            <table class="grille grille-connexions">
+                                <thead>
+                                    <tr>
+                                        <th>Organisation</th><th>Nom</th><th>objectId</th><th>Société</th><th>Profil</th>
+                                        <th>Liée le</th><th>Par</th><th>Dernière utilisation</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (lignes.Count == 0)
+                                    {
+                                        <tr class="ligne-vide"><td colspan="8">Aucune correspondance.</td></tr>
+                                    }
+                                    @foreach (var l in lignes)
+                                    {
+                                        <tr class="@(l == selection ? "selection" : "")" @onclick="() => Choisir(l)">
+                                            <td title="@l.Tenant">@NomOrganisation(l.Tenant)</td>
+                                            <td>@l.NomUtilisateur</td>
+                                            <td>@l.Objet</td>
+                                            <td>@Societe(l.Societe)</td>
+                                            <td>@l.Profil</td>
+                                            <td>@l.CreeLe.ToString("dd/MM/yyyy")</td>
+                                            <td>@l.CreePar</td>
+                                            <td>@l.UtiliseLe?.ToString("dd/MM/yyyy")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </DefilementHorizontal>
+                    </section>
+                }
+
+                @switch (panneau)
+                {
+                    case Panneau.Ajout:
+                        <section class="carte panneau-ajout">
+                            <h3>Ajouter une correspondance</h3>
+                            @if (annuaire)
+                            {
+                                <p class="aide">Recherche dans l'annuaire Microsoft de votre organisation (@NomOrganisation(administrateur!.Tenant)).
+                                    <button type="button" class="lien" @onclick="() => annuaire = false">Saisir l'objectId à la place</button></p>
+                                <form class="ligne-champs" @onsubmit="RechercherAnnuaireAsync">
+                                    <label class="champ-ligne">Nom ou adresse <input @bind="texteAnnuaire" /></label>
+                                    <button type="submit" disabled="@enCours">🔎 Chercher dans l'annuaire</button>
+                                </form>
+                                @if (autorisationAnnuaire)
+                                {
+                                    <p class="aide">La recherche dans l'annuaire demande votre autorisation auprès de Microsoft.</p>
+                                    <div class="ligne-champs">
+                                        <button class="bouton-principal" @onclick="AutoriserAnnuaire">Autoriser la recherche dans l'annuaire</button>
+                                    </div>
+                                }
+                                @if (trouves is not null)
+                                {
+                                    <table class="grille">
+                                        <thead><tr><th>Nom</th><th>Adresse</th><th>objectId</th></tr></thead>
+                                        <tbody>
+                                            @if (trouves.Count == 0)
+                                            {
+                                                <tr class="ligne-vide"><td colspan="3">Personne dans l'annuaire pour cette recherche.</td></tr>
+                                            }
+                                            @foreach (var t in trouves)
+                                            {
+                                                <tr class="@(t.Objet == ajoutObjet ? "selection" : "")" @onclick="() => ChoisirAnnuaire(t)">
+                                                    <td>@t.Nom</td><td>@t.Adresse</td><td>@t.Objet</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                }
+                            }
+                            else
+                            {
+                                <p class="aide">L'objectId se copie du portail Entra (fiche de l'utilisateur) ou du message de refus reçu à la connexion.</p>
+                                <div class="ligne-champs">
+                                    <label class="champ-ligne">Organisation
+                                        <select @bind="ajoutTenant">
+                                            <option value="">—</option>
+                                            @foreach (var o in organisations ?? [])
+                                            {
+                                                <option value="@o.Tenant">@o.Nom@(o.Active ? "" : " (désactivée)")</option>
+                                            }
+                                        </select>
+                                    </label>
+                                    <label class="champ-ligne large">objectId <input class="guid" maxlength="40" @bind="ajoutObjet" placeholder="00000000-0000-0000-0000-000000000000" /></label>
+                                    <label class="champ-ligne large">Nom <input maxlength="120" @bind="ajoutNom" /></label>
+                                </div>
+                            }
+                            <div class="ligne-champs">
+                                <label class="champ-ligne">Société <input type="number" class="num4" min="0" max="9999" title="0 = toutes les autres sociétés" @bind="ajoutSociete" /></label>
+                                <span class="aide">0 = Toutes</span>
+                                <label class="champ-ligne">Profil
+                                    <input class="code10" maxlength="10" @bind="ajoutProfil" />
+                                    <BoutonRecherche Liste="ListeChoix.Profil" Titre="Rechercher un profil" OnChoix="l => ajoutProfil = l.Code" />
+                                </label>
+                            </div>
+                            @if (annuaire && ajoutObjet.Length > 0)
+                            {
+                                <p class="aide">Utilisateur choisi : @ajoutNom (@ajoutObjet)</p>
+                            }
+                            <div class="ligne-champs">
+                                <button class="bouton-principal" disabled="@enCours" @onclick="AjouterAsync">Enregistrer</button>
+                                <button @onclick="Fermer">Annuler</button>
+                            </div>
+                        </section>
+                        break;
+
+                    case Panneau.Modification when selection is not null:
+                        <section class="carte">
+                            <h3>Modifier la correspondance de @selection.NomUtilisateur (@NomOrganisation(selection.Tenant))</h3>
+                            <div class="ligne-champs">
+                                <label class="champ-ligne">Société <input type="number" class="num4" min="0" max="9999" @bind="modifSociete" /></label>
+                                <span class="aide">0 = Toutes</span>
+                                <label class="champ-ligne">Profil
+                                    <input class="code10" maxlength="10" @bind="modifProfil" />
+                                    <BoutonRecherche Liste="ListeChoix.Profil" Titre="Rechercher un profil" OnChoix="l => modifProfil = l.Code" />
+                                </label>
+                            </div>
+                            <div class="ligne-champs">
+                                <button class="bouton-principal" disabled="@enCours" @onclick="ModifierAsync">Enregistrer</button>
+                                <button @onclick="Fermer">Annuler</button>
+                            </div>
+                        </section>
+                        break;
+
+                    case Panneau.Suppression when selection is not null:
+                        <section class="carte confirmation">
+                            <p>Supprimer la correspondance de <b>@selection.NomUtilisateur</b> (société @Societe(selection.Societe), profil @selection.Profil) ?
+                                Cet utilisateur Microsoft n'aura plus accès à NetPrint par cette ligne.</p>
+                            <div class="ligne-champs">
+                                <button class="bouton-principal" disabled="@enCours" @onclick="SupprimerAsync">Confirmer la suppression</button>
+                                <button @onclick="Fermer">Annuler</button>
+                            </div>
+                        </section>
+                        break;
+
+                    case Panneau.Droits when selection is not null && droits is not null:
+                        <section class="carte">
+                            <h3>Droits résultants de @selection.NomUtilisateur — société @Societe(selection.Societe), profil @selection.Profil</h3>
+                            <p class="aide">Calculés avec les règles de la connexion (profil déclaré, société, droit STE) et du serveur MCP
+                                (familles à refus par défaut : sans ligne PRT000P1, refusé).</p>
+                            <table class="grille">
+                                <thead><tr><th class="nombre">Société</th><th>Nom</th></tr></thead>
+                                <tbody>
+                                    @if (droits.Societes.Count == 0)
+                                    {
+                                        <tr class="ligne-vide"><td colspan="2">Aucune société accessible par cette ligne.</td></tr>
+                                    }
+                                    @foreach (var (societe, nom) in droits.Societes)
+                                    {
+                                        <tr><td class="nombre">@societe</td><td>@nom</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <table class="grille">
+                                <thead><tr><th>Programme</th><th>Famille MCP</th><th>Droit</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (programme, libelle, options) in droits.FamillesMcp)
+                                    {
+                                        <tr><td>@programme</td><td>@libelle</td><td>@Droit(options)</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <div class="ligne-champs"><button @onclick="Fermer">Fermer</button></div>
+                        </section>
+                        break;
+                }
+            }
+            else
+            {
+                <section class="carte">
+                    <h3>Ajouter une organisation</h3>
+                    <div class="ligne-champs">
+                        <label class="champ-ligne large">Identifiant (tenant) <input class="guid" maxlength="40" @bind="orgTenant" placeholder="00000000-0000-0000-0000-000000000000" /></label>
+                        <label class="champ-ligne large">Nom <input maxlength="80" @bind="orgNom" /></label>
+                        <button class="bouton-principal" disabled="@enCours" @onclick="AjouterOrganisationAsync">➕ Ajouter</button>
+                    </div>
+                </section>
+
+                @if (organisations is not null)
+                {
+                    <section class="carte">
+                        <h3>@organisations.Count organisation(s)</h3>
+                        <DefilementHorizontal>
+                            <table class="grille">
+                                <thead><tr><th>Nom</th><th>Identifiant (tenant)</th><th>État</th></tr></thead>
+                                <tbody>
+                                    @if (organisations.Count == 0)
+                                    {
+                                        <tr class="ligne-vide"><td colspan="3">Aucune organisation autorisée.</td></tr>
+                                    }
+                                    @foreach (var o in organisations)
+                                    {
+                                        <tr class="@(o == organisationChoisie ? "selection" : "")" @onclick="() => { organisationChoisie = o; desactivation = false; }">
+                                            <td>@o.Nom</td><td>@o.Tenant</td><td>@(o.Active ? "Active" : "Désactivée")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </DefilementHorizontal>
+                        @if (organisationChoisie is { } choisie)
+                        {
+                            <div class="ligne-champs">
+                                @if (choisie.Active)
+                                {
+                                    <button disabled="@enCours" @onclick="() => desactivation = true">Désactiver</button>
+                                }
+                                else
+                                {
+                                    <button disabled="@enCours" @onclick="() => ChangerEtatAsync(choisie, true)">Activer</button>
+                                }
+                            </div>
+                            @if (desactivation && choisie.Active)
+                            {
+                                <div class="confirmation">
+                                    <p class="avertissement">Désactiver l'organisation <b>@choisie.Nom</b> coupe l'accès de tous ses utilisateurs, web et MCP.</p>
+                                    <div class="ligne-champs">
+                                        <button class="bouton-principal" disabled="@enCours" @onclick="() => ChangerEtatAsync(choisie, false)">Confirmer la désactivation</button>
+                                        <button @onclick="() => desactivation = false">Annuler</button>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </section>
+                }
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private const string MessageRefus =
+        "Accès refusé : l'administration des connexions Microsoft demande le droit PRTENTRA (PRT000P1), à demander à votre administrateur NetPrint.";
+
+    private enum Onglet { Correspondances, Organisations }
+    private enum Panneau { Aucun, Ajout, Modification, Suppression, Droits }
+
+    private bool? autorise;
+    private Onglet onglet = Onglet.Correspondances;
+    private Panneau panneau = Panneau.Aucun;
+    private bool enCours;
+    private string? erreur;
+
+    // Correspondances
+    private string critereTenant = "";
+    private string critereProfil = "";
+    private string critereNom = "";
+    private int? critereSociete;
+    private List<CorrespondanceEntra>? lignes;
+    private bool tronque;
+    private CorrespondanceEntra? selection;
+    private DroitsResultants? droits;
+
+    // Ajout / modification
+    private IdentiteEntra? administrateur;
+    private bool annuaire;
+    private bool autorisationAnnuaire;
+    private string texteAnnuaire = "";
+    private IReadOnlyList<UtilisateurAnnuaire>? trouves;
+    private string ajoutTenant = "";
+    private string ajoutObjet = "";
+    private string ajoutNom = "";
+    private int ajoutSociete;
+    private string ajoutProfil = "";
+    private int modifSociete;
+    private string modifProfil = "";
+
+    // Organisations
+    private List<OrganisationEntra>? organisations;
+    private OrganisationEntra? organisationChoisie;
+    private bool desactivation;
+    private string orgTenant = "";
+    private string orgNom = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { autorise = await Service.AutoriseAsync(); }
+        catch (Exception ex)
+        {
+            autorise = false;
+            Notifications.Erreur($"Lecture des droits impossible : {ex.Message}");
+        }
+    }
+
+    private async Task RechercherAsync() => await AgirAsync(ChargerLignesAsync);
+
+    // Relit la grille avec les critères affichés (après une recherche ou une modification)
+    private async Task ChargerLignesAsync()
+    {
+        panneau = Panneau.Aucun;
+        selection = null;
+        organisations ??= [.. await Service.OrganisationsAsync()];   // noms des organisations de la grille
+        var trouvees = await Service.RechercherAsync(new CriteresCorrespondances(
+            Vide(critereTenant), Vide(critereProfil), Vide(critereNom), critereSociete));
+        tronque = trouvees.Count > 10_000;
+        lignes = [.. trouvees.Take(10_000)];
+    }
+
+    private void Choisir(CorrespondanceEntra l)
+    {
+        selection = l;
+        if (panneau is Panneau.Modification or Panneau.Suppression or Panneau.Droits) panneau = Panneau.Aucun;
+    }
+
+    private async Task OuvrirAjoutAsync()
+    {
+        await AgirAsync(async () =>
+        {
+            organisations ??= [.. await Service.OrganisationsAsync()];
+            administrateur = Annuaire.Disponible ? await Annuaire.AdministrateurAsync() : null;
+            annuaire = administrateur is not null;
+            autorisationAnnuaire = false;
+            trouves = null;
+            texteAnnuaire = "";
+            ajoutTenant = administrateur?.Tenant ?? "";
+            ajoutObjet = ajoutNom = ajoutProfil = "";
+            ajoutSociete = 0;
+            panneau = Panneau.Ajout;
+        });
+    }
+
+    private async Task RechercherAnnuaireAsync()
+    {
+        if (string.IsNullOrWhiteSpace(texteAnnuaire)) return;
+        await AgirAsync(async () =>
+        {
+            try
+            {
+                trouves = await Annuaire.RechercherAsync(texteAnnuaire);
+                autorisationAnnuaire = false;
+            }
+            catch (AutorisationAnnuaireRequise)
+            {
+                trouves = null;
+                autorisationAnnuaire = true;
+            }
+        });
+    }
+
+    // Relance de la connexion Microsoft avec le droit de l'annuaire, retour sur cet écran
+    private void AutoriserAnnuaire() =>
+        Navigation.NavigateTo(AnnuaireEntra.AdresseAutorisation("/administration/connexions"), forceLoad: true);
+
+    private void ChoisirAnnuaire(UtilisateurAnnuaire u)
+    {
+        ajoutObjet = u.Objet;
+        ajoutNom = u.Adresse.Length > 0 ? $"{u.Nom} <{u.Adresse}>" : u.Nom;
+    }
+
+    private async Task AjouterAsync()
+    {
+        await AgirAsync(async () =>
+        {
+            // Par l'annuaire, l'organisation est celle de la session de l'administrateur, jamais une saisie
+            var tenant = annuaire ? administrateur!.Tenant : ajoutTenant;
+            if (annuaire && ajoutObjet.Length == 0) { erreur = "Choisissez un utilisateur dans l'annuaire."; return; }
+            erreur = await Service.AjouterAsync(tenant, ajoutObjet, ajoutNom, ajoutSociete, ajoutProfil);
+            if (erreur is not null) return;
+            Notifications.Succes("Correspondance ajoutée.");
+            panneau = Panneau.Aucun;
+            if (lignes is not null) await ChargerLignesAsync();
+        });
+    }
+
+    private void OuvrirModification()
+    {
+        if (selection is null) return;
+        modifSociete = selection.Societe;
+        modifProfil = selection.Profil;
+        erreur = null;
+        panneau = Panneau.Modification;
+    }
+
+    private async Task ModifierAsync()
+    {
+        if (selection is null) return;
+        await AgirAsync(async () =>
+        {
+            erreur = await Service.ModifierAsync(selection, modifSociete, modifProfil);
+            if (erreur is not null) return;
+            Notifications.Succes("Correspondance modifiée.");
+            await ChargerLignesAsync();
+        });
+    }
+
+    private async Task SupprimerAsync()
+    {
+        if (selection is null) return;
+        await AgirAsync(async () =>
+        {
+            await Service.SupprimerAsync(selection);
+            Notifications.Succes("Correspondance supprimée.");
+            await ChargerLignesAsync();
+        });
+    }
+
+    private async Task DroitsAsync()
+    {
+        if (selection is null) return;
+        await AgirAsync(async () =>
+        {
+            droits = await Service.DroitsAsync(selection);
+            panneau = Panneau.Droits;
+        });
+    }
+
+    private async Task OuvrirOrganisationsAsync()
+    {
+        onglet = Onglet.Organisations;
+        await ChargerOrganisationsAsync();
+    }
+
+    private async Task ChargerOrganisationsAsync() =>
+        await AgirAsync(async () =>
+        {
+            organisations = [.. await Service.OrganisationsAsync()];
+            organisationChoisie = organisationChoisie is null ? null : organisations.FirstOrDefault(o => o.Tenant == organisationChoisie.Tenant);
+            desactivation = false;
+        });
+
+    private async Task AjouterOrganisationAsync()
+    {
+        await AgirAsync(async () =>
+        {
+            var tenant = ControleCorrespondance.NormaliserGuid(orgTenant);
+            if (tenant is not null && organisations?.Any(o => o.Tenant == tenant) == true)
+            {
+                erreur = "Cette organisation est déjà déclarée.";
+                return;
+            }
+            erreur = await Service.EnregistrerOrganisationAsync(new OrganisationEntra(orgTenant, orgNom, true));
+            if (erreur is not null) return;
+            Notifications.Succes("Organisation ajoutée.");
+            orgTenant = orgNom = "";
+            organisations = [.. await Service.OrganisationsAsync()];
+        });
+    }
+
+    private async Task ChangerEtatAsync(OrganisationEntra o, bool active)
+    {
+        await AgirAsync(async () =>
+        {
+            erreur = await Service.EnregistrerOrganisationAsync(o with { Active = active });
+            if (erreur is not null) return;
+            Notifications.Succes(active ? "Organisation activée." : "Organisation désactivée.");
+            organisations = [.. await Service.OrganisationsAsync()];
+            organisationChoisie = organisations.FirstOrDefault(x => x.Tenant == o.Tenant);
+            desactivation = false;
+        });
+    }
+
+    private void Fermer()
+    {
+        panneau = Panneau.Aucun;
+        erreur = null;
+    }
+
+    // Une action à la fois ; refus (PRTENTRA retiré entre-temps) et pannes affichés dans l'écran
+    private async Task AgirAsync(Func<Task> action)
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { autorise = false; }
+        catch (Exception ex) { erreur = $"Opération impossible : {ex.Message}"; }
+        finally { enCours = false; }
+    }
+
+    private string NomOrganisation(string tenant) =>
+        organisations?.FirstOrDefault(o => o.Tenant == tenant)?.Nom is { Length: > 0 } nom ? nom : tenant;
+
+    private static string Societe(int societe) => societe == ResolutionProfil.ToutesSocietes ? "Toutes" : societe.ToString();
+
+    private static string? Vide(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    // Famille MCP : aucune ligne = refusé (refus par défaut) ; Total à « ** » = refusé ; sinon autorisé, options interdites citées
+    private static string Droit(OptionsProgramme? o)
+    {
+        if (o is null) return "Refusé (aucune ligne)";
+        if (o.Total) return "Refusé (Total « ** »)";
+        var interdites = new List<string>();
+        if (o.Creation) interdites.Add("Création");
+        if (o.Modification) interdites.Add("Modification");
+        if (o.Suppression) interdites.Add("Suppression");
+        return interdites.Count == 0 ? "Autorisé" : $"Autorisé (« ** » : {string.Join(", ", interdites)})";
+    }
+}
