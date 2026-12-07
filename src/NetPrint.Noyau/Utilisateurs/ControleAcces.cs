@@ -8,6 +8,12 @@ namespace NetPrint.Noyau.Utilisateurs;
 // « STEssss », PRT810 de NP11). Message d'erreur, sinon le nom de la société.
 public sealed class ControleAcces(IUtilisateurs utilisateurs, ISocietes societes, IDroitsSocietes droits, ILogger<ControleAcces> log)
 {
+    public const string ErreurLectureProfil = "Lecture du profil impossible. Réessayez dans quelques instants.";
+    public const string ErreurLectureSociete = "Lecture de la société impossible. Réessayez dans quelques instants.";
+
+    // Panne de lecture (DB2) et non refus : la revérification d'une session en cours laisse alors la session
+    public static bool EstErreurDeLecture(string? erreur) => erreur is ErreurLectureProfil or ErreurLectureSociete;
+
     public async Task<(string? Erreur, string? NomSociete)> VerifierProfilEtSocieteAsync(string profil, int societe,
         CancellationToken ct = default)
     {
@@ -23,7 +29,7 @@ public sealed class ControleAcces(IUtilisateurs utilisateurs, ISocietes societes
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture du profil {Profil} impossible", profil);
-            return ("Lecture du profil impossible. Réessayez dans quelques instants.", null);
+            return (ErreurLectureProfil, null);
         }
 
         // La société doit exister (AA0007) et le profil y avoir droit (PRT000P1 « STEssss »)
@@ -37,7 +43,7 @@ public sealed class ControleAcces(IUtilisateurs utilisateurs, ISocietes societes
         catch (Exception ex)
         {
             log.LogError(ex, "Lecture de la société {Societe} impossible", societe);
-            return ("Lecture de la société impossible. Réessayez dans quelques instants.", null);
+            return (ErreurLectureSociete, null);
         }
         if (nomSociete is null) return ($"La société {societe} n'existe pas.", null);
         if (!autorise)

@@ -29,6 +29,7 @@ public static class NoyauModule
         services.AddScoped<NetPrint.Noyau.Utilisateurs.ICorrespondancesEntra, NetPrint.Noyau.Utilisateurs.CorrespondancesEntraDb2>();   // connexion Entra ID : organisations et correspondances (PRTENTT/U/H)
         services.AddScoped<NetPrint.Noyau.Utilisateurs.ControleAcces>();            // AI00F + société (STEssss), toutes connexions
         services.AddScoped<NetPrint.Noyau.Utilisateurs.ConnexionEntraService>();    // ouverture de session par Microsoft
+        services.AddScoped<NetPrint.Socle.Session.IControleSessionEntra, NetPrint.Noyau.Utilisateurs.ControleSessionEntra>();   // revérification des sessions Entra (15 min)
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
         return services;

@@ -33,6 +33,8 @@ public static class AuthentificationNetPrint
                 // Écrans : redirection vers la page de connexion ; API (/api/...) : 401 / 403, sans redirection
                 o.Events.OnRedirectToLogin = c => Rediriger(c, StatusCodes.Status401Unauthorized);
                 o.Events.OnRedirectToAccessDenied = c => Rediriger(c, StatusCodes.Status403Forbidden);
+                // Sessions Entra ID : revérification toutes les 15 minutes (RevalidationSession) ; sans effet sur IBM i et atelier
+                o.Events.OnValidatePrincipal = RevalidationSession.ValiderAsync;
             });
 
         // Connexion Microsoft Entra ID (Authentification:Mode) : rien n'est enregistré en mode IbmI (Session/ConnexionEntra.cs)
