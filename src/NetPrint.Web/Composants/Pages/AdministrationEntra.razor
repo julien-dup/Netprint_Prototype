@@ -50,7 +50,7 @@
                         vaut pour les sociétés sans ligne propre.</p>
                     <form class="ligne-champs criteres-connexions" @onsubmit="RechercherAsync">
                         <label class="champ-ligne">Organisation
-                            <select @bind="critereTenant">
+                            <select @bind="critereTenant" @onfocus="ChargerOrganisationsSiBesoinAsync">
                                 <option value="">Toutes</option>
                                 @foreach (var o in organisations ?? [])
                                 {
@@ -76,7 +76,7 @@
                 {
                     <section class="carte">
                         <h3>@lignes.Count.ToString("N0") correspondance(s)@(tronque ? " — plus de 10 000 lignes : seules les 10 000 premières sont affichées, précisez la recherche" : "")</h3>
-                        <DefilementHorizontal>
+                        <DefilementHorizontal ClasseContenu="zone-correspondances">
                             <table class="grille grille-connexions">
                                 <thead>
                                     <tr>
@@ -89,8 +89,7 @@
                                     {
                                         <tr class="ligne-vide"><td colspan="8">Aucune correspondance.</td></tr>
                                     }
-                                    @foreach (var l in lignes)
-                                    {
+                                    <LignesGrille Items="lignes" Context="l">
                                         <tr class="@(l == selection ? "selection" : "")" @onclick="() => Choisir(l)">
                                             <td title="@l.Tenant">@NomOrganisation(l.Tenant)</td>
                                             <td>@l.NomUtilisateur</td>
@@ -101,7 +100,7 @@
                                             <td>@l.CreePar</td>
                                             <td>@l.UtiliseLe?.ToString("dd/MM/yyyy")</td>
                                         </tr>
-                                    }
+                                    </LignesGrille>
                                 </tbody>
                             </table>
                         </DefilementHorizontal>
@@ -215,8 +214,12 @@
                     case Panneau.Droits when selection is not null && droits is not null:
                         <section class="carte">
                             <h3>Droits résultants de @selection.NomUtilisateur — société @Societe(selection.Societe), profil @selection.Profil</h3>
-                            <p class="aide">Calculés avec les règles de la connexion (profil déclaré, société, droit STE) et du serveur MCP
-                                (familles à refus par défaut : sans ligne PRT000P1, refusé).</p>
+                            <p class="aide">Calculés avec les règles de la connexion (organisation active, profil déclaré, société, droit STE)
+                                et du serveur MCP (familles à refus par défaut : sans ligne PRT000P1, refusé).</p>
+                            @if (droits.Refus is { } motif)
+                            {
+                                <p class="avertissement">@motif</p>
+                            }
                             <table class="grille">
                                 <thead><tr><th class="nombre">Société</th><th>Nom</th></tr></thead>
                                 <tbody>
@@ -480,6 +483,12 @@
             droits = await Service.DroitsAsync(selection);
             panneau = Panneau.Droits;
         });
+    }
+
+    // Liste des organisations du critère, lue quand on ouvre la liste (geste de l'utilisateur, rien à l'ouverture de l'écran)
+    private async Task ChargerOrganisationsSiBesoinAsync()
+    {
+        if (organisations is null) await AgirAsync(async () => organisations = [.. await Service.OrganisationsAsync()]);
     }
 
     private async Task OuvrirOrganisationsAsync()

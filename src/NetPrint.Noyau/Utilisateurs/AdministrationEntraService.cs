@@ -5,8 +5,9 @@ namespace NetPrint.Noyau.Utilisateurs;
 
 // Droits résultants d'une correspondance (lecture seule) : sociétés où elle ouvre une session, familles MCP de son profil
 // (Options null = aucune ligne PRT000P1, donc refusé ; options à « ** » = interdites).
+// Refus : organisation absente ou désactivée, qui coupe tout accès quelle que soit la ligne (aucune société alors).
 public sealed record DroitsResultants(IReadOnlyList<(int Societe, string Nom)> Societes,
-    IReadOnlyList<(string Programme, string Libelle, OptionsProgramme? Options)> FamillesMcp);
+    IReadOnlyList<(string Programme, string Libelle, OptionsProgramme? Options)> FamillesMcp, string? Refus = null);
 
 // =====================================================================
 // Administration des connexions Microsoft (spec 2026-12-04-connexion-entra-id-design, § 5.5) : organisations (PRTENTT) et
@@ -91,10 +92,23 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
 
     // Mêmes règles que la connexion (ConnexionEntraService) pour la ligne seule : une société précise, ou pour la ligne
     // « toutes » chaque société sans ligne propre de l'utilisateur ; puis AI00F, société et STEssss (ControleAcces).
-    // Familles MCP : lues pour le profil de la ligne, à refus par défaut.
+    // Organisation absente ou désactivée : aucune société, avec le motif.
     public async Task<DroitsResultants> DroitsAsync(CorrespondanceEntra c, CancellationToken ct = default)
     {
         await ExigerAsync(ct);
+
+        // Familles MCP : lues pour le profil de la ligne, à refus par défaut
+        var familles = new List<(string Programme, string Libelle, OptionsProgramme? Options)>();
+        foreach (var (programme, libelle) in FamillesMcp.Toutes)
+            familles.Add((programme, libelle, await droitsProgrammes.LireExplicitesAsync(programme, c.Profil, ct)));
+
+        // L'organisation passe avant tout, comme à la connexion (web et MCP)
+        var organisation = await correspondances.OrganisationAsync(c.Tenant, ct);
+        if (organisation is null)
+            return new DroitsResultants([], familles, "Organisation non déclarée : aucun accès, web et MCP.");
+        if (!organisation.Active)
+            return new DroitsResultants([], familles, "Organisation désactivée : aucun accès, web et MCP.");
+
         IEnumerable<int> candidates;
         if (c.Societe != ResolutionProfil.ToutesSocietes) candidates = [c.Societe];
         else
@@ -108,10 +122,6 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
         foreach (var societe in candidates)
             if (await controle.VerifierProfilEtSocieteAsync(c.Profil, societe, ct) is (null, { } nomSociete))
                 accessibles.Add((societe, nomSociete));
-
-        var familles = new List<(string Programme, string Libelle, OptionsProgramme? Options)>();
-        foreach (var (programme, libelle) in FamillesMcp.Toutes)
-            familles.Add((programme, libelle, await droitsProgrammes.LireExplicitesAsync(programme, c.Profil, ct)));
         return new DroitsResultants(accessibles, familles);
     }
 

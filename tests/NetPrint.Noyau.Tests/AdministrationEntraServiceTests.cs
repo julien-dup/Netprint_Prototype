@@ -141,6 +141,16 @@ public class AdministrationEntraServiceTests
     }
 
     [Fact]
+    public async Task Droits_organisation_desactivee_aucune_societe()
+    {
+        correspondances.OrganisationAsync(Tenant, Arg.Any<CancellationToken>()).Returns(new OrganisationEntra(Tenant, "Essai", false));
+        var droits = await Service().DroitsAsync(new CorrespondanceEntra(Tenant, Objet, 8, "A", "Jean", DateTime.Now, Admin, null));
+        Assert.Empty(droits.Societes);
+        Assert.Contains("désactivée", droits.Refus);
+        Assert.Equal(FamillesMcp.Toutes.Count, droits.FamillesMcp.Count);
+    }
+
+    [Fact]
     public void Familles_mcp_du_plan()
     {
         Assert.Equal(["MCPCA", "MCPDEVIS", "MCPCDE", "MCPFACADE", "MCPPROD", "MCPACHAT", "MCPCLIENT"], FamillesMcp.Toutes.Select(f => f.Programme));

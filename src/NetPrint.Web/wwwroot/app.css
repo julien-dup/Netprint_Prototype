@@ -1271,6 +1271,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 /* Connexions Microsoft (AdministrationEntra.razor) */
 .page-connexions-entra .carte { max-width: 100%; min-width: 0; }
 .page-connexions-entra .ligne-champs { flex-wrap: wrap; }
+.page-connexions-entra .zone-correspondances { max-height: 55vh; overflow-y: auto; }
 .page-connexions-entra input.num4 { width: 70px; }
 .page-connexions-entra input.code10 { width: 110px; text-transform: uppercase; }
 .page-connexions-entra input.guid { width: 300px; font-family: ui-monospace, Consolas, monospace; }

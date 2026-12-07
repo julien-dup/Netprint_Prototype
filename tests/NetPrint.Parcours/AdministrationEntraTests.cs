@@ -20,7 +20,8 @@ public class AdministrationEntraTests(Navigateur navigateur)
         await ecran.AllerAsync("/administration/connexions");
         var page = ecran.Page;
         var zone = page.Locator(".page-connexions-entra");
-        await zone.WaitForAsync();
+        // L'écran affiche « Vérification des droits… » le temps de lire PRTENTRA : attendre le refus ou les onglets
+        await zone.Locator("p.erreur[role=alert], nav.onglets").First.WaitForAsync();
 
         var refus = zone.Locator("p.erreur", new() { HasText = "PRTENTRA" });
         if (await refus.CountAsync() > 0)
