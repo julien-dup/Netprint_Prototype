@@ -184,6 +184,7 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
 - **Vérification du jeton** : signature RS256 avec les clés Entra (mises en cache, rechargées si une clé est inconnue),
   `iss` = `https://login.microsoftonline.com/{tid}/v2.0` avec le `tid` du jeton, `tid` présent et actif dans `PRTENTT`,
   `aud` = identifiant de l'inscription MCP, `exp` / `nbf`, `scp` contient `mcp.acces`.
+- **Apache** (constat de l'essai, 07/12) : aujourd'hui le jeton fixe est contrôlé par Apache (`mcp-auth.conf`, `Require env mcp_authorized` sur tout le site) et l'en-tête `Authorization` est retiré avant le PHP. En mode `entra`, ces deux règles sont retirées pour l'instance concernée : c'est le PHP qui reçoit et vérifie le jeton.
 - **Variables** : `MCP_AUTH` = `entra` | `token` (actuel) | vide (aucun contrôle, dev) ; `MCP_ENTRA_CLIENT_ID`. Défaut =
   comportement actuel (rétrocompatible, comme `MCP_TOKEN`).
 - **Droits, à chaque appel d'outil**, en un seul point (avant l'appel du handler, pas dans chaque outil) :
@@ -305,3 +306,33 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
 
 Nommage des classes, emplacement exact (Socle pour l'OIDC et la session, Noyau pour la correspondance et l'écran),
 bibliothèque JWT PHP, forme du porteur d'identité PHP, textes des messages, durée exacte du cache.
+
+## 9. Résultats de l'essai de faisabilité
+
+### 9.1 Copilot Studio, authentification de l'utilisateur (07/12/2026) — réussi
+
+Inscriptions d'essai créées par David (administrateur) dans le tenant Axilog `406aef87-a61f-4f88-90ef-d100ae2aad2c` :
+« NetPrint (essai) » `b6286ee9-4506-42ed-a670-13dded09c0e1`, « NetPrint MCP (essai) »
+`86584e3e-0d9e-46fb-9d03-f0d48ffd897c`. Serveur PHP jetable sur l'IBM i (port 8890), derrière
+`https://mcp.axilog.net/entra-essai/`. Outil MCP de Copilot Studio en OAuth 2.0 manuel (adresses Entra saisies à la
+main, pas de découverte par les métadonnées), scope `api://<id MCP>/mcp.acces offline_access`.
+
+Constats :
+- Jeton **délégué v2** : `ver` 2.0, `iss` `https://login.microsoftonline.com/{tid}/v2.0`, `aud` = identifiant de
+  l'inscription MCP (le GUID, pas `api://…`), `scp` = `mcp.acces`, `tid` et `oid` de l'utilisateur présents,
+  `preferred_username` = son adresse. Les contrôles du § 5.4 passent tels quels.
+- `azp` = l'inscription MCP elle-même, `azpacr` = 1 (client confidentiel, secret) : Copilot est déclaré sur la même
+  inscription, comme prévu.
+- **Vérification de la signature en PASE sans bibliothèque** : clés Entra (`discovery/v2.0/keys`) lues depuis l'IBM i,
+  certificat `x5c` + `openssl_verify` RS256. `firebase/php-jwt` n'est donc pas indispensable (choix laissé au builder).
+- Durée de vie du jeton : environ 88 minutes (`exp - iat` = 5 314 s).
+- **Double authentification : rien dans le jeton d'accès** (ni `amr`, ni `acrs`). Le contrôle par le jeton est
+  impossible côté MCP ; l'exigence passe par une **règle d'accès conditionnel** chez chaque client (§ 5.6), sur les deux
+  inscriptions.
+- Apache devait laisser passer l'en-tête `Authorization` (voir § 5.4).
+
+### 9.2 Reste à essayer
+
+- Copilot Studio en agent autonome / identifiants de l'auteur : `oid` reçu.
+- claude.ai (connecteur personnalisé) : paramètre `resource` envoyé et accepté ou non par Entra.
+- Web : jeton d'identité v2 de « NetPrint (essai) » (`amr` présent ?), SSO.
