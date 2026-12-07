@@ -83,7 +83,7 @@ Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail 
 ### Task 2: Tables PRTENTT, PRTENTU, PRTENTH
 
 **Files:**
-- Create: `db/db2/20261205-0900_PRTENT_connexion_entra.sql`
+- Create: `db/db2/20261207-1900_PRTENT_connexion_entra.sql`
 
 - [ ] **Step 1:** Vérifier dans `cartographie-db2\carto_tables.csv` (retro-doc, voir CLAUDE.md) et sur NP11F
   (`SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA='NP11F' AND TABLE_NAME LIKE 'PRTENT%'`) que `PRTENTT`,
