@@ -27,4 +27,8 @@ internal static class ParametresAtelier
     public const string EmplacementDestockage = "EMPLDESTOCK";
     public const string TypeStockProduitsFinis = "TYPESTOCKPF";
     public const string PartieFixeSscc = "PARTIEFIXESSCC";
+
+    // Terminal : profil d'impression des étiquettes (paramètre « operateur » de FEN_Param, transmis à DOS158NAV). Par opérateur
+    // (PAUSER = login) ou pour la société.
+    public const string ProfilImpression = "PROFILIMPR";
 }

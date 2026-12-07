@@ -16,6 +16,8 @@ public static class AdressesAtelier
     public const string Menu = "/atelier/produits-finis";
     public const string DeclarationFabrication = "/atelier/produits-finis/declaration";
     public const string InformationsUnite = "/atelier/produits-finis/unite";
+    public const string ConsultationReference = "/atelier/produits-finis/reference";
+    public const string ConsultationEmplacement = "/atelier/produits-finis/emplacement";
 
     // API du module, appelée par les écrans de la tablette
     public const string Api = "/api/atelier";

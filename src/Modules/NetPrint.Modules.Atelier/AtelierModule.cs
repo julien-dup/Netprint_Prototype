@@ -45,6 +45,15 @@ public static class AtelierModule
         api.MapPost("/declaration", (DeclarationFabrication declaration, IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.DeclarerFabricationAsync(declaration, ct))));
 
+        api.MapGet("/reference", (string? article, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.StockReferenceAsync(article ?? "", ct))));
+
+        api.MapGet("/emplacement", (string? code, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.ContenuEmplacementAsync(code ?? "", ct))));
+
+        api.MapPost("/etiquette", (ReeditionEtiquette demande, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.ReediterEtiquetteAsync(demande.Sscc, ct))));
+
         return app;
     }
 

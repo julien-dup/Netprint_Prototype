@@ -35,6 +35,24 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
         return await Lire<DeclarationFaite>(reponse, ct);
     }
 
+    public async Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/reference?article={Uri.EscapeDataString(article ?? "")}"), ct);
+        return await Lire<StockReference>(reponse, ct);
+    }
+
+    public async Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/emplacement?code={Uri.EscapeDataString(emplacement ?? "")}"), ct);
+        return await Lire<ContenuEmplacement>(reponse, ct);
+    }
+
+    public async Task<string> ReediterEtiquetteAsync(string sscc, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/etiquette"), new ReeditionEtiquette(sscc), ct);
+        return await Lire<string>(reponse, ct);
+    }
+
     private static async Task<T> Lire<T>(HttpResponseMessage reponse, CancellationToken ct)
     {
         switch (reponse.StatusCode)

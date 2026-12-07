@@ -1,7 +1,7 @@
 @page "/atelier/produits-finis/unite"
 @* Informations unité (FEN_InformationsUnite1 → 2 / 3 de ProduitsFinisPPG, GRAGetEntite) : scan d'un SSCC, puis sa fiche ;
    palette groupée « G » : date de création et liste de ses unités, une unité touchée ouvre sa fiche.
-   Réimpression de l'étiquette : lot T2. *@
+   Ouverte aussi depuis les consultations (?sscc=…). Réimpression de l'étiquette (GRAediteEtiquetteSSCC, lot T2). *@
 @inject IAtelier Service
 
 <PageTitle>Informations unité · Atelier · NetPrint</PageTitle>
@@ -20,6 +20,10 @@
 @if (erreur is not null)
 {
     <p class="erreur" role="alert">@erreur</p>
+}
+@if (information is not null)
+{
+    <p class="succes" role="status">@information</p>
 }
 
 @if (fiche is not null)
@@ -77,6 +81,9 @@
             @Ligne("SSCC de retour", u.SsccRetour)
             @Ligne("Cdt final", u.ConditionnementFinal)
         </dl>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => ReediterAsync(u.Sscc)" disabled="@occupe">Réimprimer l'étiquette</button>
+        </div>
     }
 }
 
@@ -85,8 +92,22 @@
     private string saisie = "", saisieAffichee = "";
     private FicheUnite? fiche;
     private UniteAtelier? detail;
-    private string? erreur;
+    private string? erreur, information;
     private bool occupe;
+
+    // Unité demandée par une consultation (référence, emplacement)
+    [SupplyParameterFromQuery(Name = "sscc")]
+    public string? SsccDemande { get; set; }
+
+    private string ssccCharge = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SsccDemande) || SsccDemande == ssccCharge) return;
+        ssccCharge = SsccDemande;
+        saisie = SsccDemande;
+        await ChercherAsync();
+    }
 
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
     {
@@ -102,6 +123,7 @@
     private async Task ChercherAsync()
     {
         erreur = null;
+        information = null;
         fiche = null;
         detail = null;
         var sscc = saisie.Trim();
@@ -135,6 +157,29 @@
             saisie = "";
         }
         await FocaliserAsync();
+    }
+
+    private async Task ReediterAsync(string sscc)
+    {
+        erreur = null;
+        information = null;
+        occupe = true;
+        try
+        {
+            information = await Service.ReediterEtiquetteAsync(sscc);
+        }
+        catch (Exception ex) when (ex is RefusAtelierException or AccesAtelierRefuseException)
+        {
+            erreur = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            erreur = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
+        }
+        finally
+        {
+            occupe = false;
+        }
     }
 
     // Ligne de la fiche, affichée seulement si elle a une valeur (complément éventuel : date, opérateur…)
