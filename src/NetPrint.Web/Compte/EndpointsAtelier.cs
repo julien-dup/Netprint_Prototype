@@ -25,7 +25,7 @@ public static class EndpointsAtelier
         var compte = app.MapGroup(AdressesAtelier.CompteAtelier);
 
         // Le jeton anti-falsification du formulaire est contrôlé automatiquement (UseAntiforgery + [FromForm])
-        compte.MapPost("/connexion", ConnexionAsync).AllowAnonymous();
+        compte.MapPost("/connexion", ConnexionAsync).AllowAnonymous().RequireRateLimiting(LimiteConnexion.Strategie);
 
         compte.MapPost("/deconnexion", async (HttpContext http) =>
         {

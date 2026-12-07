@@ -17,7 +17,7 @@ public static class EndpointsCompte
         var compte = app.MapGroup("/compte");
 
         // Le jeton anti-falsification du formulaire est contrôlé automatiquement (UseAntiforgery + [FromForm])
-        compte.MapPost("/connexion", ConnexionAsync).AllowAnonymous();
+        compte.MapPost("/connexion", ConnexionAsync).AllowAnonymous().RequireRateLimiting(LimiteConnexion.Strategie);
 
         compte.MapPost("/deconnexion", async (HttpContext http) =>
         {
@@ -30,6 +30,9 @@ public static class EndpointsCompte
 
         return app;
     }
+
+    // Le formulaire profil / mot de passe du bureau n'existe plus en mode Entra (Microsoft seul) ; l'atelier n'est pas concerné
+    public static bool FormulaireAutorise(ModeConnexion mode) => mode != ModeConnexion.Entra;
 
     private static async Task<IResult> ConnexionAsync(
         HttpContext http,
@@ -50,7 +53,7 @@ public static class EndpointsCompte
             $"&compte={Uri.EscapeDataString(f.CompteGeneral ?? "")}&retour={Uri.EscapeDataString(retour)}");
 
         // Mode Entra (Microsoft seul) : le formulaire n'est pas affiché, et un envoi direct est refusé
-        if (reglages.Mode == ModeConnexion.Entra) return Echec("La connexion par profil et mot de passe est désactivée : connectez-vous avec Microsoft.");
+        if (!FormulaireAutorise(reglages.Mode)) return Echec("La connexion par profil et mot de passe est fermée : utilisez votre compte Microsoft.");
         if (profil == "" || profil.Length > 10) return Echec("Le profil est obligatoire (10 caractères maximum).");
         if (string.IsNullOrEmpty(f.MotDePasse)) return Echec("Le mot de passe est obligatoire.");
         if (!int.TryParse(f.Societe, out var societe) || societe is <= 0 or > 9999) return Echec("Le code société est obligatoire.");
