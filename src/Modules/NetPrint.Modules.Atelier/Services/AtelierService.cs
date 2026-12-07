@@ -29,7 +29,7 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         sscc = (sscc ?? "").Trim();
         if (sscc == "") throw new RefusAtelierException("L'unité doit être saisie.");
         await using var cnx = await db.OuvrirAsync(ct);
-        Exiger(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation);
+        ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation, DroitsAtelier.RangementLog);
         return await db.FicheAsync(cnx, u.Societe, sscc, ct) ?? throw new RefusAtelierException("Unité inexistante.", sscc);
     }
 
@@ -41,7 +41,7 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
                     ?? throw new RefusAtelierException($"Type de contrôle « {controle.Type} » inconnu.");
         await using var cnx = await db.OuvrirAsync(ct);
         Exiger(await CompteAsync(cnx, u, ct), droit);
-        return await ControlerAsync(cnx, u.Societe, sscc, controle.Type, ct);
+        return await ControlerAsync(cnx, u.Societe, controle with { Sscc = sscc }, ct);
     }
 
     // Déclaration de fabrication (GRAGenereSortieFab) : mêmes contrôles que le scan (type MES), un seul article d'un seul OF ;
@@ -53,7 +53,7 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         await using var cnx = await db.OuvrirAsync(ct);
         var compte = await CompteAsync(cnx, u, ct);
         Exiger(compte, DroitsAtelier.DeclarationFab);
-        var unites = await ControlerAsync(cnx, u.Societe, sscc, TypesControle.DeclarationFab, ct);
+        var unites = await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.DeclarationFab), ct);
         if (ReglesDeclaration.Refus(unites) is { } refus) throw new RefusAtelierException(refus.Message, refus.Sscc);
 
         var depot = int.TryParse(await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.DepotPrincipal, ct), out var d) ? d : 0;
@@ -102,7 +102,7 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         if (emplacement.Length > ReglesConsultation.LongueurEmplacement)
             throw new RefusAtelierException($"L'emplacement fait au plus {ReglesConsultation.LongueurEmplacement} caractères.");
         await using var cnx = await db.OuvrirAsync(ct);
-        Exiger(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation);
+        ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation, DroitsAtelier.RangementLog);
         var unites = await db.UnitesEmplacementAsync(cnx, u.Societe, emplacement, ReglesConsultation.MaximumUnitesEmplacement, ct);
         if (unites.Count == 0) throw new RefusAtelierException("Emplacement vide ou non trouvé.");
         var limite = unites.Count > ReglesConsultation.MaximumUnitesEmplacement;
@@ -130,17 +130,189 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
     private async Task<int> EntierAsync(OdbcConnection cnx, int societe, string cle, CancellationToken ct) =>
         int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var n) ? n : 0;
 
+    // ---------- Lot T3 : rangement et transferts ----------
+
+    public async Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteAsync(cnx, u, ct);
+        return await EmplacementExistantAsync(cnx, u.Societe, code, ct);
+    }
+
+    public async Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteAsync(cnx, u, ct);
+        var depots = await db.DepotsAsync(cnx, u.Societe, ct);
+        return depots.Count > 0 ? depots : throw new RefusAtelierException("Aucun dépôt n'est proposé aux tablettes (B100F, DTABLET = O).");
+    }
+
+    public async Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (numero, cle) = ReglesMouvements.Of(of) ?? throw new RefusAtelierException("Le n° d'OF doit être saisi (n° et clé, ex. 12345A).");
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteAsync(cnx, u, ct);
+        return await db.ArticlesOfAsync(cnx, u.Societe, numero, cle, (article ?? "").Trim(), (indice ?? "").Trim(), ct)
+               ?? throw new RefusAtelierException((article ?? "").Trim() == "" ? "Dossier non trouvé." : "L'article n'est pas sur cet OF.");
+    }
+
+    // Stockage (fonction 5) : contrôle RAK, puis rangement des unités et des unités des palettes groupées
+    public async Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(mouvement.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.RangementLog);
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, mouvement.Emplacement, ct);
+        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.Stockage, emplacement.Code), ct);
+        var ecrit = await db.RangerAsync(cnx, new RangementAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct), sscc,
+            emplacement.Code, AvecGroupage: true), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) rangée(s) en {emplacement.Formate}.");
+    }
+
+    // Rangement Kimmel (fonction 6) : toutes les unités listées de l'emplacement d'origine vers celui de destination
+    public async Task<OperationAtelier> TransfererEmplacementAsync(MouvementEmplacement mouvement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(mouvement.Sscc);
+        if (sscc.Count == 0) throw new RefusAtelierException("Aucune unité à transférer.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.RangementLog);
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, mouvement.Emplacement, ct);
+        var ecrit = await db.RangerAsync(cnx, new RangementAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct), sscc,
+            emplacement.Code, AvecGroupage: false), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) transférée(s) en {emplacement.Formate}.");
+    }
+
+    // Transfert de dépôt en détail (fonction 17) : dépôt d'origine géré en détail ; contrôle TRD (dont pré-BL et déstockage)
+    public async Task<OperationAtelier> TransfererDepotDetailAsync(TransfertDepotDetail transfert, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(transfert.Sscc);
+        if (sscc.Count > ReglesMouvements.MaximumUnitesTransfert)
+            throw new RefusAtelierException($"Au plus {ReglesMouvements.MaximumUnitesTransfert} unités par transfert.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.TransfertSurplus);
+        var (origine, destination) = await DepotsTransfertAsync(cnx, u.Societe, transfert.DepotOrigine, transfert.DepotDestination, ct);
+        if (!origine.Detail) throw new RefusAtelierException($"Le dépôt {origine.Code} est géré en global : transfert par OF et article.");
+        await ControlerAsync(cnx, u.Societe,
+            new ControleUnites(sscc, TypesControle.TransfertDepot, DepotOrigine: origine.Code, DepotDestination: destination.Code), ct);
+        var emplacementDefaut = destination.EmplacementDefaut != ""
+            ? destination.EmplacementDefaut
+            : await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementMiseEnStock, ct) ?? "";
+        var ecrit = await db.TransfererDepotDetailAsync(cnx, new TransfertDetailAEcrire(u.Societe, compte.Login,
+            await TypeStockAsync(cnx, u.Societe, ct), await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementTransfert, "TD", ct),
+            sscc, origine.Code, destination, emplacementDefaut.Trim()), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            $"{ecrit.Unites} unité(s) transférée(s) du dépôt {origine.Libelle} au dépôt {destination.Libelle}.");
+    }
+
+    // Transfert de dépôt en global (fonction 17) : dépôt d'origine géré en global ; saisie des palettes contrôlée
+    public async Task<OperationAtelier> TransfererDepotGlobalAsync(TransfertDepotGlobal transfert, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (numero, cle) = ReglesMouvements.Of(transfert.Of) ?? throw new RefusAtelierException("Le n° d'OF doit être saisi.");
+        ExigerPalettes(transfert.Quantite, transfert.Palettes);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.TransfertSurplus);
+        var (origine, destination) = await DepotsTransfertAsync(cnx, u.Societe, transfert.DepotOrigine, transfert.DepotDestination, ct);
+        if (origine.Detail) throw new RefusAtelierException($"Le dépôt {origine.Code} est géré en détail : transfert par unités.");
+        var ecrit = await db.TransfererDepotGlobalAsync(cnx, new TransfertGlobalAEcrire(u.Societe, compte.Login,
+            await TypeStockAsync(cnx, u.Societe, ct), await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementTransfert, "TD", ct),
+            numero, cle, transfert.Ligne, origine.Code, destination, destination.EmplacementDefaut, transfert.Quantite, transfert.Palettes), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            $"{ecrit.Quantite:N0} ex. transférés du dépôt {origine.Libelle} au dépôt {destination.Libelle}.");
+    }
+
+    // Entrée simple (fonction 18) : article d'un OF, dépôt et emplacement de destination, palettes saisies
+    public async Task<OperationAtelier> EntreeSimpleAsync(EntreeSimple entree, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (numero, cle) = ReglesMouvements.Of(entree.Of) ?? throw new RefusAtelierException("Le n° d'OF doit être saisi.");
+        var article = (entree.Article ?? "").Trim();
+        if (article == "") throw new RefusAtelierException("L'article doit être renseigné.");
+        ExigerPalettes(entree.Quantite, entree.Palettes);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.Destruction);
+        var depot = await db.DepotAsync(cnx, u.Societe, entree.Depot, ct) ?? throw new RefusAtelierException("Le dépôt doit être renseigné.");
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, entree.Emplacement, ct);
+        var ecrit = await db.EntreeSimpleAsync(cnx, new EntreeAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementEntreeSimple, "ES", ct), numero, cle, article,
+            (entree.Indice ?? "").Trim(), depot, emplacement.Code, entree.Quantite, entree.Palettes), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            $"Entrée de {ecrit.Quantite:N0} ex. de {article} au dépôt {depot.Libelle}, emplacement {emplacement.Formate}.");
+    }
+
+    private async Task<EmplacementAtelier> EmplacementExistantAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
+    {
+        code = (code ?? "").Trim();
+        if (code == "") throw new RefusAtelierException("L'emplacement doit être saisi.");
+        if (code.Length > ReglesConsultation.LongueurEmplacement)
+            throw new RefusAtelierException($"L'emplacement fait au plus {ReglesConsultation.LongueurEmplacement} caractères.");
+        return await db.EmplacementAsync(cnx, societe, code, ct) ?? throw new RefusAtelierException($"Emplacement {code} inexistant.");
+    }
+
+    private async Task<(DepotAtelier Origine, DepotAtelier Destination)> DepotsTransfertAsync(OdbcConnection cnx, int societe,
+        int origine, int destination, CancellationToken ct)
+    {
+        if (origine <= 0) throw new RefusAtelierException("Le dépôt d'origine doit être renseigné.");
+        if (destination <= 0) throw new RefusAtelierException("Le dépôt de destination doit être renseigné.");
+        if (origine == destination) throw new RefusAtelierException("Le dépôt d'origine et le dépôt de destination doivent être différents.");
+        return (await db.DepotAsync(cnx, societe, origine, ct) ?? throw new RefusAtelierException($"Dépôt {origine} inexistant."),
+            await db.DepotAsync(cnx, societe, destination, ct) ?? throw new RefusAtelierException($"Dépôt {destination} inexistant."));
+    }
+
+    // Saisie des palettes : lignes complètes, et leur total égal à la quantité totale annoncée (contrôle du terminal)
+    private static void ExigerPalettes(decimal quantite, IReadOnlyList<PalettesSaisies>? palettes)
+    {
+        palettes ??= [];
+        if (ReglesMouvements.RefusPalettes(palettes) is { } refus) throw new RefusAtelierException(refus);
+        if (quantite <= 0) throw new RefusAtelierException("La quantité totale doit être renseignée.");
+        if (ReglesMouvements.QuantitePalettes(palettes) != quantite) throw new RefusAtelierException("La quantité totale est différente.");
+    }
+
+    private async Task<string> TypeStockAsync(OdbcConnection cnx, int societe, CancellationToken ct) =>
+        (await db.ParametreAsync(cnx, societe, ParametresAtelier.TypeStockProduitsFinis, ct)
+         ?? throw new RefusAtelierException(NonParametre(ParametresAtelier.TypeStockProduitsFinis, "type de stock des produits finis"))).Trim();
+
+    private async Task<string> CodeMouvementAsync(OdbcConnection cnx, int societe, string cle, string defaut, CancellationToken ct) =>
+        (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } code ? code : defaut;
+
+    // Suites de l'écriture (recalculs de stock, étiquettes des palettes « P ») et compte rendu
+    private async Task<OperationAtelier> CompteRenduAsync(OdbcConnection cnx, int societe, CompteAtelier compte, MouvementEcrit ecrit,
+        string message)
+    {
+        var profil = ecrit.PalettesCreees.Count == 0
+            ? ""
+            : await db.ParametreAsync(cnx, societe, ParametresAtelier.ProfilImpression, CancellationToken.None, compte.Login) ?? compte.Login;
+        var avertissements = await db.SuitesMouvementAsync(cnx, societe, ecrit, profil);
+        return new OperationAtelier(message, ecrit.PalettesCreees, avertissements);
+    }
+
     // Contrôle PPGcontroleSSCC : existence, puis règles du type ; unités rendues dans l'ordre du scan
-    private async Task<List<UniteControlee>> ControlerAsync(OdbcConnection cnx, int societe, List<string> sscc, string type,
+    private async Task<List<UniteControlee>> ControlerAsync(OdbcConnection cnx, int societe, ControleUnites controle,
         CancellationToken ct)
     {
+        var sscc = controle.Sscc.ToList();
         if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
         if (await db.PremierAbsentAsync(cnx, societe, sscc, ct) is { } absent)
             throw new RefusAtelierException($"L'unité {absent} n'existe pas.", absent);
         var unites = await db.UnitesAsync(cnx, societe, sscc, ct);
         foreach (var unite in unites)
-            if (ControlesUnites.Refus(type, unite) is { } refus)
+            if (ControlesUnites.Refus(controle, unite) is { } refus)
                 throw new RefusAtelierException(refus, unite.Sscc);
+        // Transfert de dépôt : une unité d'un pré-BL ou d'une demande de déstockage en cours ne change pas de dépôt
+        if (controle.Type == TypesControle.TransfertDepot && await db.PremiereUniteReserveeAsync(cnx, societe, sscc, ct) is { } reservee)
+            throw new RefusAtelierException(
+                $"L'unité {reservee} n'est pas transférable : elle fait partie d'un pré-BL ou d'une demande de déstockage.", reservee);
         return [.. unites.OrderBy(x => sscc.IndexOf(x.Sscc)).Select(x => x.Unite)];
     }
 
@@ -154,6 +326,12 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
     private async Task<CompteAtelier> CompteAsync(OdbcConnection cnx, UtilisateurConnecte u, CancellationToken ct) =>
         await db.CompteAsync(cnx, u.Profil, ct)
         ?? throw new AccesAtelierRefuseException($"L'utilisateur {u.Profil} n'existe plus dans les comptes des terminaux (USERS_TAB).");
+
+    // Un des droits suffit : la fiche d'une unité et le contenu d'un emplacement servent aussi au stockage et au rangement
+    private static void ExigerUnDe(CompteAtelier compte, params string[] droits)
+    {
+        if (!droits.Any(compte.Droits.Contains)) Exiger(compte, droits[0]);
+    }
 
     private static void Exiger(CompteAtelier compte, string droit)
     {

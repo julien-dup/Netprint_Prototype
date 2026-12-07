@@ -1,0 +1,71 @@
+@* Saisie des palettes (ZR_Contenu de FEN_EntreeSimple2 et FEN_TransfertDepotGlobal3) : lignes « nombre de palettes ×
+   quantité par palette » (5, puis 10 au plus), quantité saisie calculée ; nombre de palettes et quantité totale ressaisis
+   pour contrôle, comme le terminal. *@
+<div class="saisie-palettes">
+    <div class="ligne-palettes entete"><span>Nb palettes</span><span>Qté par palette</span></div>
+    @foreach (var l in lignes)
+    {
+        <div class="ligne-palettes">
+            <input type="number" min="0" inputmode="numeric" aria-label="Nombre de palettes" @bind="l.Nombre" @bind:event="oninput" />
+            <input type="number" min="0" inputmode="numeric" aria-label="Quantité par palette" @bind="l.Quantite" @bind:event="oninput" />
+        </div>
+    }
+    @if (lignes.Count < Maximum)
+    {
+        <button type="button" class="bouton" @onclick="Ajouter">+ Lignes</button>
+    }
+    <p class="total-atelier">Qté saisie : <b>@QuantiteSaisie.ToString("N0")</b> (@NombreSaisi palette(s))</p>
+    <label class="champ-palettes"><span>Nb palettes</span>
+        <input type="number" min="0" inputmode="numeric" @bind="nombreTotal" @bind:event="oninput" /></label>
+    <label class="champ-palettes"><span>Qté totale</span>
+        <input type="number" min="0" inputmode="numeric" @bind="quantiteTotale" @bind:event="oninput" /></label>
+</div>
+
+@code {
+    public sealed class Ligne
+    {
+        public int Nombre { get; set; }
+        public decimal Quantite { get; set; }
+    }
+
+    private const int Maximum = 10;
+    private readonly List<Ligne> lignes = [new(), new(), new(), new(), new()];
+    private int nombreTotal;
+    private decimal quantiteTotale;
+
+    // Quantité par palette de l'article (SPF010.ANPAL × AEMBP) : proposée sur la 1re ligne
+    [Parameter] public decimal QuantiteParPalette { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (QuantiteParPalette > 0 && lignes.All(l => l.Quantite == 0)) lignes[0].Quantite = QuantiteParPalette;
+    }
+
+    private decimal QuantiteSaisie => lignes.Sum(l => l.Nombre * l.Quantite);
+    private int NombreSaisi => lignes.Sum(l => l.Nombre);
+
+    private void Ajouter()
+    {
+        for (var i = 0; i < 5 && lignes.Count < Maximum; i++) lignes.Add(new());
+    }
+
+    public IReadOnlyList<PalettesSaisies> Palettes =>
+        [.. lignes.Where(l => l.Nombre != 0 || l.Quantite != 0).Select(l => new PalettesSaisies(l.Nombre, l.Quantite))];
+
+    public decimal QuantiteTotale => quantiteTotale;
+
+    // Contrôles du terminal, dans son ordre ; null si la saisie est bonne
+    public string? Refus()
+    {
+        if (nombreTotal == 0) return "Le nombre de palettes doit être renseigné.";
+        if (quantiteTotale == 0) return "La quantité totale doit être renseignée.";
+        foreach (var l in lignes)
+        {
+            if (l.Quantite != 0 && l.Nombre == 0) return "Le nombre de palettes doit être renseigné.";
+            if (l.Quantite == 0 && l.Nombre != 0) return "La quantité doit être renseignée.";
+        }
+        if (nombreTotal != NombreSaisi) return "Le nombre de palettes est différent.";
+        if (quantiteTotale != QuantiteSaisie) return "La quantité totale est différente.";
+        return null;
+    }
+}

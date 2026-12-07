@@ -18,6 +18,10 @@ public static class AdressesAtelier
     public const string InformationsUnite = "/atelier/produits-finis/unite";
     public const string ConsultationReference = "/atelier/produits-finis/reference";
     public const string ConsultationEmplacement = "/atelier/produits-finis/emplacement";
+    public const string Stockage = "/atelier/produits-finis/stockage";
+    public const string RangementKimmel = "/atelier/produits-finis/rangement";
+    public const string TransfertDepot = "/atelier/produits-finis/transfert-depot";
+    public const string EntreeSimple = "/atelier/produits-finis/entree-simple";
 
     // API du module, appelée par les écrans de la tablette
     public const string Api = "/api/atelier";

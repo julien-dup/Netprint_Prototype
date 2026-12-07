@@ -1,0 +1,21 @@
+@* Messages d'un écran de la tablette : erreur, compte rendu, avertissements *@
+@if (Erreur is not null)
+{
+    <p class="erreur" role="alert">@Erreur</p>
+}
+@if (Information is not null)
+{
+    <div class="compte-rendu-atelier" role="status">
+        <p class="succes">@Information</p>
+        @foreach (var a in Avertissements)
+        {
+            <p class="avertissement">@a</p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Erreur { get; set; }
+    [Parameter] public string? Information { get; set; }
+    [Parameter] public IReadOnlyList<string> Avertissements { get; set; } = [];
+}

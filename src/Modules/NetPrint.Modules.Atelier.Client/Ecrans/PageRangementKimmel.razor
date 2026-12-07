@@ -1,0 +1,106 @@
+@page "/atelier/produits-finis/rangement"
+@inherits EcranAtelier
+@* Rangement Kimmel (fonction 6 ; FEN_TransfertCompletEmplacement1 → 2 de ProduitsFinisPPG, genereTransfertEmplacement) :
+   1. emplacements d'origine et de destination, contrôlés ;
+   2. les unités de l'emplacement d'origine (celles de ce code exactement), une ligne peut être retirée ; Valider : transfert
+      de toutes les unités restantes vers la destination. *@
+
+<PageTitle>Rangement Kimmel · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Rangement Kimmel</h1>
+
+@if (unites is null)
+{
+    <form class="formulaire-atelier" @onsubmit="SuivantAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Emplacement d'origine</span>
+            <input @ref="zoneOrigine" @bind="saisieOrigine" maxlength="9" autocomplete="off" autocapitalize="characters" />
+        </label>
+        <label class="champ-scan">
+            <span>Emplacement de destination</span>
+            <input @bind="saisieDestination" maxlength="9" autocomplete="off" autocapitalize="characters" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <p class="entete-groupage"><b>@origine?.Formate</b> → <b>@destination?.Formate</b> : @unites.Count unité(s),
+        @unites.Sum(u => u.Quantite).ToString("N0") ex.</p>
+    <ul class="liste-unites">
+        @foreach (var u in unites)
+        {
+            <li class="@(u.PaletteGroupee.Trim() == "" ? "" : "palette-groupee")">
+                <div class="carte-unite">
+                    <b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                    <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => Retirer(u)">✕</button>
+                    <span class="emplacement">@u.Designation</span>
+                    <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Client · @u.NomDepot</span>
+                </div>
+            </li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="Recommencer" disabled="@Occupe">Annuler</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@(Occupe || unites.Count == 0)">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private ElementReference zoneOrigine;
+    private string saisieOrigine = "", saisieDestination = "";
+    private EmplacementAtelier? origine, destination;
+    private List<UniteAtelier>? unites;
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser || unites is not null) return;
+        focaliser = false;
+        await FocaliserAsync(zoneOrigine);
+    }
+
+    private async Task SuivantAsync()
+    {
+        EffacerMessages();
+        if (saisieOrigine.Trim() == "") { Erreur = "L'emplacement d'origine doit être renseigné."; return; }
+        if (saisieDestination.Trim() == "") { Erreur = "L'emplacement de destination doit être renseigné."; return; }
+        await AppelerAsync(async () =>
+        {
+            var o = await Service.EmplacementAsync(saisieOrigine.Trim());
+            var d = await Service.EmplacementAsync(saisieDestination.Trim());
+            if (o.Code == d.Code) throw new RefusAtelierException("Les emplacements d'origine et de destination sont les mêmes.");
+            var contenu = await Service.ContenuEmplacementAsync(o.Code);
+            // Le terminal prenait tous les emplacements commençant par le code : ici, ce code seulement
+            List<UniteAtelier> liste = [.. contenu.Unites.Where(u => u.Emplacement.Trim() == o.Code)];
+            if (liste.Count == 0) throw new RefusAtelierException("Emplacement vide ou non trouvé.");
+            (origine, destination, unites) = (o, d, liste);
+        });
+    }
+
+    private void Retirer(UniteAtelier u)
+    {
+        unites?.Remove(u);
+        if (unites is { Count: 0 }) Recommencer();
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (unites is null || destination is null) return;
+        var sscc = unites.Select(u => u.Sscc).ToList();
+        var code = destination.Code;
+        if (await AppelerAsync(async () => Afficher(await Service.TransfererEmplacementAsync(new MouvementEmplacement(sscc, code)))))
+        {
+            saisieOrigine = saisieDestination = "";
+            Recommencer();
+        }
+    }
+
+    private void Recommencer()
+    {
+        unites = null;
+        focaliser = true;
+    }
+}

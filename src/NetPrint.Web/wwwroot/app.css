@@ -1504,3 +1504,15 @@ a.fonction-atelier:active, a.fonction-atelier:hover { background: var(--accent-c
 .total-atelier { max-width: 560px; margin: 8px 0 0; text-align: right; }
 .corps-atelier > .succes { color: #067647; font-weight: 600; }
 .corps-atelier > .avertissement { color: #b54708; }
+/* Tablette, rangement et transferts (lot T3, 07/12/2026) : formulaires, palettes, retrait d'une ligne */
+.formulaire-atelier { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
+.formulaire-atelier .champ-scan { display: flex; flex-direction: column; gap: 4px; font-weight: 600; color: var(--texte-2); }
+.formulaire-atelier input, .formulaire-atelier select { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 18px; }
+.formulaire-atelier > button { min-height: 52px; font-size: 17px; }
+.carte-unite .retirer { margin-left: auto; min-height: 36px; padding: 0 12px; }
+.liste-unites .soldee .carte-unite { background: #fff1e6; }
+.saisie-palettes { display: flex; flex-direction: column; gap: 6px; max-width: 560px; margin: 12px 0 0; }
+.ligne-palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ligne-palettes.entete { color: var(--texte-2); font-weight: 600; }
+.ligne-palettes input, .champ-palettes input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 18px; }
+.champ-palettes { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px; font-weight: 600; }

@@ -35,6 +35,38 @@ public interface IAtelier
     // Réédition de l'étiquette d'une unité (GRAediteEtiquetteSSCC, programme DOS158NAV de l'IBM i) ; rend le message à
     // afficher. Droit : consultation.
     Task<string> ReediterEtiquetteAsync(string sscc, CancellationToken ct = default);
+
+    // ---------- Lot T3 : rangement et transferts (analyse docs/atelier/analyse-T3.md) ----------
+
+    // Emplacement de stock (STO050, PHP emplacement/{code}) : code, libellé, dépôt, code mis en forme (STO005). Inexistant :
+    // RefusAtelierException.
+    Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default);
+
+    // Dépôts proposés à la tablette (B100F.DTABLET = O, PHP APDepots), gérés en détail (unités) ou en global
+    Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default);
+
+    // Articles à fabriquer d'un OF (PHP getofarticles), filtrés sur l'article / l'indice s'ils sont donnés
+    Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default);
+
+    // Stockage (fonction 5, GRAStockageKimmel) : unités ou palettes groupées « G » (avec leurs unités) rangées dans
+    // l'emplacement, mises en stock (statut 2). Droit : rangement.
+    Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default);
+
+    // Rangement Kimmel (fonction 6, transfert complet d'un emplacement, genereTransfertEmplacement) : unités déplacées dans
+    // l'emplacement de destination. Droit : rangement.
+    Task<OperationAtelier> TransfererEmplacementAsync(MouvementEmplacement mouvement, CancellationToken ct = default);
+
+    // Transfert de dépôt en détail (fonction 17, APGenereTransfertDepotDetail) : unités du dépôt d'origine (détail) vers le
+    // dépôt de destination. Droit : transfert de dépôt.
+    Task<OperationAtelier> TransfererDepotDetailAsync(TransfertDepotDetail transfert, CancellationToken ct = default);
+
+    // Transfert de dépôt en global (fonction 17, APGenereTransfertDepotGlobal) : quantité d'un article d'OF du dépôt d'origine
+    // (global) vers la destination ; palettes « P » créées si la destination est en détail. Droit : transfert de dépôt.
+    Task<OperationAtelier> TransfererDepotGlobalAsync(TransfertDepotGlobal transfert, CancellationToken ct = default);
+
+    // Entrée simple (fonction 18, APGenereEntreeSimple) : entrée en stock d'un article d'OF sans unité existante ; palettes
+    // « P » créées si le dépôt est en détail. Droit : AUTO_DESTRUCTION (comme le terminal).
+    Task<OperationAtelier> EntreeSimpleAsync(EntreeSimple entree, CancellationToken ct = default);
 }
 
 // Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
@@ -45,9 +77,47 @@ public sealed record SessionAtelier(
 public static class TypesControle
 {
     public const string DeclarationFab = "MES";
+    public const string Stockage = "RAK";               // rangement (fonction 5) : emplacement de destination
+    public const string TransfertDepot = "TRD";         // transfert de dépôt en détail : dépôts d'origine et de destination
 }
 
-public sealed record ControleUnites(IReadOnlyList<string> Sscc, string Type);
+// Unités scannées et contexte du contrôle : emplacement de destination (RAK), dépôts d'origine et de destination (TRD)
+public sealed record ControleUnites(
+    IReadOnlyList<string> Sscc, string Type, string Emplacement = "", int DepotOrigine = 0, int DepotDestination = 0);
+
+public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate);
+
+// Dépôt de la tablette : Detail = géré par unités (B100F.DTABTYP = 1), sinon en global (une pseudo-unité par article et lot)
+public sealed record DepotAtelier(int Code, string Libelle, bool Detail, string EmplacementDefaut);
+
+public sealed record ArticlesOf(
+    int NumeroOf, string CleOf, string Client, string Designation1, string Designation2, IReadOnlyList<ArticleOf> Articles);
+
+public sealed record ArticleOf(
+    int Ligne, string Article, string Indice, string RefImprime, string Designation, decimal QuantiteLancee,
+    decimal QuantiteFabriquee, decimal QuantiteAffectee, bool Soldee, int Commande, string CleCommande,
+    decimal QuantiteParPalette, bool GereEnStock)
+{
+    public decimal EnCours => Math.Max(0, QuantiteLancee - QuantiteFabriquee);
+}
+
+// Unités (SSCC ou palettes groupées « G ») à ranger dans un emplacement
+public sealed record MouvementEmplacement(IReadOnlyList<string> Sscc, string Emplacement);
+
+public sealed record TransfertDepotDetail(IReadOnlyList<string> Sscc, int DepotOrigine, int DepotDestination);
+
+// Nombre de palettes d'une même quantité (une ligne de la saisie, 10 au plus)
+public sealed record PalettesSaisies(int Nombre, decimal Quantite);
+
+// OF = n° + clé (« 12345A ») ; Ligne = ligne AB0020 de l'article
+public sealed record TransfertDepotGlobal(
+    string Of, int Ligne, int DepotOrigine, int DepotDestination, decimal Quantite, IReadOnlyList<PalettesSaisies> Palettes);
+
+public sealed record EntreeSimple(
+    string Of, string Article, string Indice, int Depot, string Emplacement, decimal Quantite, IReadOnlyList<PalettesSaisies> Palettes);
+
+// Compte rendu d'une opération : message, palettes « P » créées (« Lots attribués »), avertissements (suites non faites)
+public sealed record OperationAtelier(string Message, IReadOnlyList<string> PalettesCreees, IReadOnlyList<string> Avertissements);
 
 // Unité renvoyée par le contrôle (entites[] de PPGcontroleSSCC)
 public sealed record UniteControlee(

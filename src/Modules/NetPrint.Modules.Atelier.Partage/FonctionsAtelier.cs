@@ -35,8 +35,8 @@ public static class FonctionsAtelier
         new(2, "Envoi", DroitsAtelier.EnvoiLog),
         new(3, "Réception déstockage", DroitsAtelier.ReceptionDestockage),
         new(4, "Réception", DroitsAtelier.ReceptionLog),
-        new(5, "Stockage", DroitsAtelier.RangementLog),
-        new(6, "Rangement Kimmel", DroitsAtelier.RangementLog),
+        new(5, "Stockage", DroitsAtelier.RangementLog, AdressesAtelier.Stockage),
+        new(6, "Rangement Kimmel", DroitsAtelier.RangementLog, AdressesAtelier.RangementKimmel),
         new(7, "Fusion palettes", DroitsAtelier.GroupeRef),
         new(8, "Reconditionnement/Groupage", DroitsAtelier.GroupeRef),
         new(9, "Prépa", DroitsAtelier.SortiePrepa),
@@ -47,8 +47,8 @@ public static class FonctionsAtelier
         new(14, "Consultation d'une référence", DroitsAtelier.Consultation, AdressesAtelier.ConsultationReference),
         new(15, "Consultation d'un emplacement", DroitsAtelier.Consultation, AdressesAtelier.ConsultationEmplacement),
         new(16, "Sortie - Destruction", DroitsAtelier.Destruction, Masquee: true),
-        new(17, "Transfert de dépôt", DroitsAtelier.TransfertSurplus),
-        new(18, "Entrée simple", DroitsAtelier.Destruction),
+        new(17, "Transfert de dépôt", DroitsAtelier.TransfertSurplus, AdressesAtelier.TransfertDepot),
+        new(18, "Entrée simple", DroitsAtelier.Destruction, AdressesAtelier.EntreeSimple),
         new(19, "Inventaire", DroitsAtelier.Inventaire, Masquee: true),
     ];
 

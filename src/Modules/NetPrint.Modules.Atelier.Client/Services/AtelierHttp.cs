@@ -53,6 +53,46 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
         return await Lire<string>(reponse, ct);
     }
 
+    public async Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/stock/emplacement?code={Uri.EscapeDataString(code ?? "")}"), ct);
+        return await Lire<EmplacementAtelier>(reponse, ct);
+    }
+
+    public async Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse("/stock/depots"), ct);
+        return await Lire<List<DepotAtelier>>(reponse, ct);
+    }
+
+    public async Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default)
+    {
+        var adresse = $"/stock/of?of={Uri.EscapeDataString(of ?? "")}&article={Uri.EscapeDataString(article ?? "")}&indice={Uri.EscapeDataString(indice ?? "")}";
+        using var reponse = await http.GetAsync(Adresse(adresse), ct);
+        return await Lire<ArticlesOf>(reponse, ct);
+    }
+
+    public Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/stock/stockage", mouvement, ct);
+
+    public Task<OperationAtelier> TransfererEmplacementAsync(MouvementEmplacement mouvement, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/stock/rangement", mouvement, ct);
+
+    public Task<OperationAtelier> TransfererDepotDetailAsync(TransfertDepotDetail transfert, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/stock/transfert-detail", transfert, ct);
+
+    public Task<OperationAtelier> TransfererDepotGlobalAsync(TransfertDepotGlobal transfert, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/stock/transfert-global", transfert, ct);
+
+    public Task<OperationAtelier> EntreeSimpleAsync(EntreeSimple entree, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/stock/entree-simple", entree, ct);
+
+    private async Task<T> PosterAsync<T>(string chemin, object demande, CancellationToken ct)
+    {
+        using var reponse = await http.PostAsync(Adresse(chemin), JsonContent.Create(demande, demande.GetType()), ct);
+        return await Lire<T>(reponse, ct);
+    }
+
     private static async Task<T> Lire<T>(HttpResponseMessage reponse, CancellationToken ct)
     {
         switch (reponse.StatusCode)

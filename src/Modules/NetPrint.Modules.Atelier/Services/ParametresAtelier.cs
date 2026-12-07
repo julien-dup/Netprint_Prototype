@@ -31,4 +31,8 @@ internal static class ParametresAtelier
     // Terminal : profil d'impression des étiquettes (paramètre « operateur » de FEN_Param, transmis à DOS158NAV). Par opérateur
     // (PAUSER = login) ou pour la société.
     public const string ProfilImpression = "PROFILIMPR";
+
+    // custom.ini : codes mouvement de stock (transfert de dépôt « TD », entrée simple « ES »)
+    public const string MouvementTransfert = "MVTTRANSFERT";
+    public const string MouvementEntreeSimple = "MVTENTREESIMPLE";
 }

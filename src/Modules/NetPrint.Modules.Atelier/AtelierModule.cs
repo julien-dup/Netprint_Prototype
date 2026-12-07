@@ -54,6 +54,23 @@ public static class AtelierModule
         api.MapPost("/etiquette", (ReeditionEtiquette demande, IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.ReediterEtiquetteAsync(demande.Sscc, ct))));
 
+        // Lot T3 : rangement et transferts
+        api.MapGet("/stock/emplacement", (string? code, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EmplacementAsync(code ?? "", ct))));
+        api.MapGet("/stock/depots", (IAtelier s, CancellationToken ct) => Repondre(async () => Results.Ok(await s.DepotsAsync(ct))));
+        api.MapGet("/stock/of", (string? of, string? article, string? indice, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.ArticlesOfAsync(of ?? "", article ?? "", indice ?? "", ct))));
+        api.MapPost("/stock/stockage", (MouvementEmplacement m, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.StockerAsync(m, ct))));
+        api.MapPost("/stock/rangement", (MouvementEmplacement m, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.TransfererEmplacementAsync(m, ct))));
+        api.MapPost("/stock/transfert-detail", (TransfertDepotDetail t, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.TransfererDepotDetailAsync(t, ct))));
+        api.MapPost("/stock/transfert-global", (TransfertDepotGlobal t, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.TransfererDepotGlobalAsync(t, ct))));
+        api.MapPost("/stock/entree-simple", (EntreeSimple e, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EntreeSimpleAsync(e, ct))));
+
         return app;
     }
 
