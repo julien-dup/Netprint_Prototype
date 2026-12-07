@@ -28,7 +28,7 @@ builder.Services.AddScoped<ModulesAutorises>();   // modules du menu selon les d
 // ---------- Socle (session, utilisateur courant) et Noyau ----------
 builder.AjouterSocle();
 builder.Services.AddNoyau();
-builder.Services.AddLimiteConnexion(builder.Configuration);   // 5 essais de mot de passe par minute et par adresse IP (audit M7)
+builder.Services.AddLimiteConnexion(builder.Configuration);   // essais de mot de passe par minute et par adresse IP : 5 par défaut, configurable (audit M7)
 
 // ---------- Modules : une ligne par module ----------
 builder.Services.AddModuleVentes();
@@ -45,6 +45,10 @@ builder.Services.AddSingleton(sp => new TableRoutes(
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment()) app.UseWebAssemblyDebugging();
+
+// Limite de connexion : valeur effective visible au démarrage (avertissement si la configuration est invalide)
+app.Logger.LogInformation("Limite de connexion : {Essais} essais par minute et par adresse",
+    LimiteConnexion.LireEssais(app.Configuration, app.Logger));
 
 // Mode Mixte en production : toléré pendant le déploiement, mais le mot de passe reste une porte ouverte
 if (!app.Environment.IsDevelopment() && app.Services.GetRequiredService<ReglagesEntra>().Mode == NetPrint.Socle.Session.ModeConnexion.Mixte)

@@ -5,7 +5,7 @@ using NetPrint.Socle.Session;
 
 namespace NetPrint.Web.Compte;
 
-// Limite des essais de connexion par mot de passe (audit SECURITE.md, M7) : bureau et atelier, 5 essais par minute et par
+// Limite des essais de connexion par mot de passe (audit SECURITE.md, M7) : bureau et atelier, 5 essais par minute par défaut (configurable) et par
 // adresse IP. Au-delà, retour sur la page de connexion concernée avec un message clair (et non une page 429 nue).
 // Derrière un proxy (IIS, répartiteur), l'adresse vue est celle du proxy tant que les en-têtes transmis ne sont pas
 // pris en compte : à traiter au déploiement.
