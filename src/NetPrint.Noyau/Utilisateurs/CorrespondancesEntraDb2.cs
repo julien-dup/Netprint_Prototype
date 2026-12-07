@@ -130,12 +130,18 @@ internal sealed class CorrespondancesEntraDb2(IConfiguration config) : ICorrespo
 
     public async Task<string?> ModifierAsync(CorrespondanceEntra avant, int societe, string profil, string auteur, CancellationToken ct = default)
     {
-        var ancienne = avant with { Tenant = Guid(avant.Tenant), Objet = Guid(avant.Objet), Profil = Profil(avant.Profil) };
-        var nouvelle = ancienne with { Societe = societe, Profil = Profil(profil) };
+        var demandee = avant with { Tenant = Guid(avant.Tenant), Objet = Guid(avant.Objet) };
         await using var cnx = await OuvrirAsync(ct);
         await using var tx = cnx.BeginTransaction();
         try
         {
+            // « Avant » de l'historique : la ligne telle qu'elle est en base, pas celle de l'écran (peut-être périmée)
+            if (await LireLigneAsync(cnx, tx, demandee.Tenant, demandee.Objet, demandee.Societe, ct) is not { } ancienne)
+            {
+                await tx.RollbackAsync(CancellationToken.None);
+                return "Cette correspondance n'existe plus : actualisez la liste.";
+            }
+            var nouvelle = ancienne with { Societe = societe, Profil = Profil(profil) };
             await using (var cmd = Commande(cnx, tx,
                 $"UPDATE {Bib}.PRTENTU SET RSOC = ?, RPRF = ? WHERE ETID = ? AND EOID = ? AND RSOC = ?"))
             {
@@ -168,11 +174,17 @@ internal sealed class CorrespondancesEntraDb2(IConfiguration config) : ICorrespo
 
     public async Task SupprimerAsync(CorrespondanceEntra c, string auteur, CancellationToken ct = default)
     {
-        var ligne = c with { Tenant = Guid(c.Tenant), Objet = Guid(c.Objet), Profil = Profil(c.Profil) };
+        var demandee = c with { Tenant = Guid(c.Tenant), Objet = Guid(c.Objet) };
         await using var cnx = await OuvrirAsync(ct);
         await using var tx = cnx.BeginTransaction();
         try
         {
+            // « Avant » de l'historique : la ligne telle qu'elle est en base ; déjà supprimée, rien à faire
+            if (await LireLigneAsync(cnx, tx, demandee.Tenant, demandee.Objet, demandee.Societe, ct) is not { } ligne)
+            {
+                await tx.RollbackAsync(CancellationToken.None);
+                return;
+            }
             int n;
             await using (var cmd = Commande(cnx, tx, $"DELETE FROM {Bib}.PRTENTU WHERE ETID = ? AND EOID = ? AND RSOC = ?"))
             {
@@ -238,6 +250,19 @@ internal sealed class CorrespondancesEntraDb2(IConfiguration config) : ICorrespo
         cmd.Parameters.Valeur(Guid(tenant));
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         return await rd.ReadAsync(ct) ? new OrganisationEntra(rd.Texte(0), rd.Texte(1), rd.Texte(2) == "O") : null;
+    }
+
+    // Ligne actuelle (organisation, utilisateur, société), lue dans la transaction de l'écriture ; null si elle n'existe plus.
+    // Le lecteur est fermé avant l'écriture qui suit.
+    private async Task<CorrespondanceEntra?> LireLigneAsync(OdbcConnection cnx, OdbcTransaction tx, string tenant, string objet,
+        int societe, CancellationToken ct)
+    {
+        await using var cmd = Commande(cnx, tx, $"SELECT {Colonnes} FROM {Bib}.PRTENTU WHERE ETID = ? AND EOID = ? AND RSOC = ?");
+        cmd.Parameters.Valeur(tenant);
+        cmd.Parameters.Valeur(objet);
+        cmd.Parameters.Valeur(societe);
+        var lignes = await LireLignesAsync(cmd, ct);
+        return lignes.Count > 0 ? lignes[0] : null;
     }
 
     private static async Task<IReadOnlyList<CorrespondanceEntra>> LireLignesAsync(OdbcCommand cmd, CancellationToken ct)
