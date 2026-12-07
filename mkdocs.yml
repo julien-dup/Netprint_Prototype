@@ -62,6 +62,7 @@ nav:
           - Le Socle: guide-technique/fondations/socle.md
           - Le Noyau et Web.Commun: guide-technique/fondations/noyau-web-commun.md
           - Adresses protégées et droits d'accès: guide-technique/fondations/adresses-protegees.md
+          - Connexion Microsoft Entra ID: guide-technique/fondations/connexion-entra.md
           - "Tablette d'atelier (WebAssembly)": guide-technique/fondations/atelier.md
           - Les tests: guide-technique/fondations/tests.md
           - Produire un PDF: editions-pdf.md

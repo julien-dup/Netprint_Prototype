@@ -134,6 +134,8 @@ La table outil → famille → option est **un seul fichier PHP** ; un outil abs
 Le droit sur la société (`STEssss`) garde la règle habituelle (sans ligne = permis) : il est le même que dans le web,
 et le refus par défaut des familles suffit à fermer le MCP à un utilisateur à qui rien n'a été accordé.
 
+> **Mise à jour du 08/12/2026 (David)** : les lignes `MCP*` ne seront pas créées dans PRT000P1 ; les droits MCP attendent le nouveau modèle de droits « Administration » (projet à part, bascule d'un seul coup). Le tableau ci-dessus décrit l'intention d'origine ; l'écran d'administration affiche en attendant les familles « Refusé (aucune ligne) ».
+
 ### 5.2 bis Inscriptions Entra : deux par client, chez Axilog (David, 04/12)
 
 - Les inscriptions d'applications sont créées **dans l'organisation Axilog** (éditeur), jamais chez le client, et
