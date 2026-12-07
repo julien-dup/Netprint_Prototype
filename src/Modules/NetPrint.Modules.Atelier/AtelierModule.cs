@@ -1,0 +1,63 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using NetPrint.Modules.Atelier.Donnees;
+using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.Services;
+using NetPrint.Socle.Session;
+
+namespace NetPrint.Modules.Atelier;
+
+// Branchement du module dans NetPrint.Web : builder.Services.AddModuleAtelier(); app.MapModuleAtelier();
+// Tablette « Produits finis » (reprise de ProduitsFinisPPG, décisions de Julien du 07/12/2026). Pas de DescriptionModule :
+// le module n'a pas d'écran au bureau ni de programme PRT000P1 ; l'accès est réglé par la connexion de l'atelier
+// (USERS_TAB) et les droits AUTO_*, contrôlés par le service.
+public static class AtelierModule
+{
+    public static IServiceCollection AddModuleAtelier(this IServiceCollection services)
+    {
+        services.AddScoped<AtelierDb2>();
+        services.AddScoped<IAtelier, AtelierService>();
+        services.AddScoped<IComptesAtelier, ComptesAtelier>();
+        return services;
+    }
+
+    // API du module, appelée par la tablette (client WebAssembly). Session d'atelier exigée : 401 sans session, 403 pour une
+    // session du bureau ou un droit refusé ; refus métier : 400 avec RefusApi (message et SSCC en cause).
+    public static IEndpointRouteBuilder MapModuleAtelier(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup(AdressesAtelier.Api).RequireAuthorization();
+        api.AddEndpointFilter(async (contexte, suite) =>
+            contexte.HttpContext.User.EstPosteAtelier()
+                ? await suite(contexte)
+                : (object?)Results.Text("Réservé aux tablettes de l'atelier.", "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden));
+
+        api.MapGet("/session", (IAtelier s, CancellationToken ct) => Repondre(async () => Results.Ok(await s.SessionAsync(ct))));
+
+        // SSCC en paramètre de requête (l'adresse n'est jamais ouverte dans le navigateur)
+        api.MapGet("/unite", (string? sscc, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.FicheUniteAsync(sscc ?? "", ct))));
+
+        api.MapPost("/controle", (ControleUnites controle, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.ControlerAsync(controle, ct))));
+
+        return app;
+    }
+
+    private static async Task<IResult> Repondre(Func<Task<IResult>> traitement)
+    {
+        try
+        {
+            return await traitement();
+        }
+        catch (RefusAtelierException ex)
+        {
+            return Results.Json(new RefusApi(ex.Message, ex.Sscc), statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (AccesAtelierRefuseException ex)
+        {
+            return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+        }
+    }
+}

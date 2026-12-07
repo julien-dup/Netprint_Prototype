@@ -1,0 +1,78 @@
+namespace NetPrint.Modules.Atelier.Partage;
+
+// Service de la tablette « Produits finis », vu par les écrans. Implémentations :
+//   - serveur (NetPrint.Modules.Atelier) : règles et DB2 ;
+//   - tablette (NetPrint.Modules.Atelier.Client) : appels HTTP à l'API du module, qui délègue au serveur.
+// Les règles ne sont jamais dans le client : le code WebAssembly est téléchargé dans le navigateur. Les droits AUTO_* sont
+// contrôlés par le serveur à chaque appel (le PHP laissait ce contrôle au terminal).
+public interface IAtelier
+{
+    // Opérateur, société, dépôt et droits de la session (bandeau et menu). Session absente ou expirée :
+    // SessionAtelierExpireeException.
+    Task<SessionAtelier> SessionAsync(CancellationToken ct = default);
+
+    // Fiche d'une unité (GRAGetEntite) : l'unité, ou une palette groupée « G » et ses unités. Droit : consultation.
+    // Unité absente : RefusAtelierException (« Unité inexistante »).
+    Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default);
+
+    // Contrôle d'unités scannées avant une opération (PPGcontroleSSCC) : existence, puis règles du type de contrôle.
+    // Premier refus : RefusAtelierException avec le message et le SSCC en cause. Droit : celui de la fonction du type.
+    Task<IReadOnlyList<UniteControlee>> ControlerAsync(ControleUnites controle, CancellationToken ct = default);
+}
+
+// Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
+public sealed record SessionAtelier(
+    string Utilisateur, string Nom, int Societe, string NomSociete, int Depot, string NomDepot, IReadOnlyList<string> Droits);
+
+// Types de contrôle (typeControle de PPGcontroleSSCC, GRAPPG) ; chaque lot ajoute les siens
+public static class TypesControle
+{
+    public const string DeclarationFab = "MES";
+}
+
+public sealed record ControleUnites(IReadOnlyList<string> Sscc, string Type);
+
+// Unité renvoyée par le contrôle (entites[] de PPGcontroleSSCC)
+public sealed record UniteControlee(
+    string Sscc, string Article, string Indice, string Designation, string RefImprime, int Depot, string Emplacement,
+    decimal Quantite, int NumeroOf, string CleOf, string Client);
+
+public sealed record FicheUnite(bool PaletteGroupee, string DateGroupage, IReadOnlyList<UniteAtelier> Unites);
+
+// Unité (PROD_ENTITE) et ce qui l'entoure : article (SPF010), OF et client (AB001, AA0003), dépôt (B100F), colis
+// (PROD_COLISAGE), BL (EXP009), OPR (OPR015). Champs de GRAGetEntite, dates déjà mises en forme.
+public sealed record UniteAtelier(
+    string Sscc, string Statut, string RefImprime, string Designation, string Article, string Indice, string Client,
+    int NumeroOf, string CleOf, string DesignationDossier1, string DesignationDossier2, decimal Quantite, string DateFabrication,
+    int Depot, string NomDepot, string Emplacement, string OperateurFabrication, string OperateurMiseEnStock,
+    string OperateurPrepa, int NumeroColisage, string OperateurColisage, int NumeroOpr, int NumeroCommande,
+    string CleCommande, int NumeroBl, string DateBl, string BlRetour, string PaletteGroupee, string DateEntreeStockLog,
+    string DateSortieStockLog, string SsccRetour, string ConditionnementFinal, string SsccOrigine)
+{
+    public bool EstPaletteGroupee => Sscc.StartsWith('G');
+
+    // Libellés des statuts PROD_ENTITE (controleStatutsSSCC du PHP)
+    public string LibelleStatut => Statut switch
+    {
+        "0" => "déclarée",
+        "1" => "fabriquée",
+        "2" => "en stock",
+        "3" => "en prépa",
+        "4" => "conditionnée",
+        "5" => "expédiée",
+        "6" => "sortie ou détruite",
+        "7" => "retournée",
+        _ => $"statut {Statut}",
+    };
+}
+
+// Réponses de l'API traduites pour les écrans de la tablette
+public sealed class SessionAtelierExpireeException() : Exception("Session expirée : reconnectez-vous.");
+
+public sealed class AccesAtelierRefuseException(string message) : Exception(message);
+
+// Refus métier (unité absente, statut interdit…) ; Sscc = unité en cause, pour remettre le curseur dessus
+public sealed class RefusAtelierException(string message, string sscc = "") : Exception(message)
+{
+    public string Sscc { get; } = sscc;
+}

@@ -1,16 +1,16 @@
-@* Mise en page de la tablette : bandeau (opérateur, société, « Changer d'opérateur ») et l'écran. La session est lue une
+@* Mise en page de la tablette : bandeau (opérateur, dépôt, « Changer d'opérateur ») et l'écran. La session est lue une
    fois ici et transmise aux écrans (CascadingValue). Pas de déconnexion automatique (décision de Julien du 03/12) :
-   un autre opérateur se connecte par « Changer d'opérateur ». *@
+   un autre opérateur se connecte par « Changer d'opérateur » (« Quitter » du menu WinDev). *@
 @inherits LayoutComponentBase
-@inject ISortiesFabrication Service
+@inject IAtelier Service
 @inject NavigationManager Navigation
 
 <div class="page-atelier">
     <header class="barre-atelier">
-        <span class="titre-atelier">◆ NetPrint · Atelier</span>
+        <a class="titre-atelier" href="@AdressesAtelier.Menu">◆ Produits finis</a>
         @if (session is not null)
         {
-            <span class="operateur-atelier">@session.Profil · société @session.Societe @session.NomSociete</span>
+            <span class="operateur-atelier">@session.Nom@(session.NomDepot == "" ? "" : $" – {session.NomDepot}")</span>
         }
         <button type="button" class="bouton" @onclick="ChangerOperateur">Changer d'opérateur</button>
     </header>
@@ -56,7 +56,7 @@
     }
 
     // Page de connexion de l'atelier : rendue par le serveur (hors de ce client), d'où le rechargement complet
-    private void ChangerOperateur() => Navigation.NavigateTo(AdressesSortiesFabrication.ConnexionAtelier, forceLoad: true);
+    private void ChangerOperateur() => Navigation.NavigateTo(AdressesAtelier.ConnexionAtelier, forceLoad: true);
 
-    private void Recharger() => Navigation.NavigateTo(AdressesSortiesFabrication.EcranAtelier, forceLoad: true);
+    private void Recharger() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
 }

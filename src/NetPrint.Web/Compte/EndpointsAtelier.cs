@@ -1,20 +1,18 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
-using NetPrint.Modules.SortiesFabrication;
-using NetPrint.Modules.SortiesFabrication.Partage;
+using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.Services;
 using NetPrint.Noyau.Societes;
-using NetPrint.Noyau.Utilisateurs;
-using NetPrint.Socle.Modules;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Web.Compte;
 
 // =====================================================================
-// Connexion de l'atelier (tablette des sorties de fabrication, décisions de Julien du 03/12/2026) :
-//   - un compte par opérateur : son profil IBM i et son mot de passe, mêmes contrôles qu'au bureau (VerifierConnexionAsync :
-//     profil déclaré dans AI00F, société existante et autorisée) ;
-//   - le profil doit avoir le droit du module (programmes PRT000P1 du module, DOS600 : « ** » en Total = refusé) ;
-//   - la session porte le poste « atelier » : elle n'a accès qu'aux sorties de fabrication (RestrictionAtelier), et ne se
+// Connexion de l'atelier (tablette « Produits finis ») :
+//   - compte des terminaux USERS_TAB (login, mot de passe MD5, droits AUTO_*), comme PPGlogin de l'application
+//     ProduitsFinisPPG (décision de Julien du 07/12/2026, qui remplace pour la tablette le profil IBM i du 03/12) ;
+//   - la société du lien doit exister (AA0007) ;
+//   - la session porte le poste « atelier » : elle n'a accès qu'aux fonctions de la tablette (RestrictionAtelier), et ne se
 //     ferme pas d'elle-même (cookie conservé un an) ; « Changer d'opérateur » ramène à la connexion ;
 //   - la société de la dernière connexion est retenue sur la tablette (cookie NetPrint.Atelier) pour pré-remplir la page.
 // =====================================================================
@@ -24,7 +22,7 @@ public static class EndpointsAtelier
 
     public static IEndpointRouteBuilder MapEndpointsAtelier(this IEndpointRouteBuilder app)
     {
-        var compte = app.MapGroup(AdressesSortiesFabrication.CompteAtelier);
+        var compte = app.MapGroup(AdressesAtelier.CompteAtelier);
 
         // Le jeton anti-falsification du formulaire est contrôlé automatiquement (UseAntiforgery + [FromForm])
         compte.MapPost("/connexion", ConnexionAsync).AllowAnonymous();
@@ -32,7 +30,7 @@ public static class EndpointsAtelier
         compte.MapPost("/deconnexion", async (HttpContext http) =>
         {
             await SessionNetPrint.FermerAsync(http);
-            return Results.LocalRedirect("~" + AdressesSortiesFabrication.ConnexionAtelier);
+            return Results.LocalRedirect("~" + AdressesAtelier.ConnexionAtelier);
         }).WithMetadata(new RequireAntiforgeryTokenAttribute());
 
         return app;
@@ -41,50 +39,42 @@ public static class EndpointsAtelier
     private static async Task<IResult> ConnexionAsync(
         HttpContext http,
         [FromForm] FormulaireConnexionAtelier f,
-        IAuthentificateur authentificateur,
-        IUtilisateurs utilisateurs,
+        IComptesAtelier comptes,
         ISocietes societes,
-        IDroitsSocietes droits,
-        IDroitsProgrammes droitsProgrammes,
-        IEnumerable<DescriptionModule> modules,
         ILogger<FormulaireConnexionAtelier> log,
         CancellationToken ct)
     {
-        var profil = (f.Profil ?? "").Trim().ToUpperInvariant();
+        // Login tel quel (USERS_TAB.LOGIN, comparé à l'identique comme le PHP), sans les blancs (SansEspace du WinDev)
+        var login = (f.Profil ?? "").Trim();
 
         // En cas d'erreur : retour sur la page de connexion de l'atelier avec le message et la saisie (sauf le mot de passe)
         IResult Echec(string message) => Results.LocalRedirect(
-            $"~{AdressesSortiesFabrication.ConnexionAtelier}?erreur={Uri.EscapeDataString(message)}" +
-            $"&profil={Uri.EscapeDataString(profil)}&societe={Uri.EscapeDataString(f.Societe ?? "")}");
+            $"~{AdressesAtelier.ConnexionAtelier}?erreur={Uri.EscapeDataString(message)}" +
+            $"&profil={Uri.EscapeDataString(login)}&societe={Uri.EscapeDataString(f.Societe ?? "")}");
 
-        if (profil == "" || profil.Length > 10) return Echec("Le profil est obligatoire (10 caractères maximum).");
+        if (login == "" || login.Length > 30) return Echec("L'utilisateur est obligatoire.");
         if (string.IsNullOrEmpty(f.MotDePasse)) return Echec("Le mot de passe est obligatoire.");
         if (!int.TryParse(f.Societe, out var societe) || societe is <= 0 or > 9999) return Echec("Le code société est obligatoire.");
 
-        // 1 à 3. Comme au bureau : profil et mot de passe, profil déclaré (AI00F), société existante et autorisée
-        var (erreur, nomSociete) = await EndpointsCompte.VerifierConnexionAsync(profil, f.MotDePasse, societe, authentificateur,
-            utilisateurs, societes, droits, log, ct);
-        if (erreur is not null || nomSociete is null) return Echec(erreur ?? "Connexion impossible.");
-
-        // 4. Droit du module (programmes PRT000P1 du module : l'un d'eux à « ** » en Total suffit à refuser)
-        var module = modules.Single(m => m.Code == SortiesFabricationModule.Code);
+        // 1. La société doit exister (AA0007)
+        string? nomSociete;
         try
         {
-            foreach (var programme in module.Programmes)
-                if ((await droitsProgrammes.LireAsync(programme, profil, ct)).Total)
-                {
-                    log.LogWarning("Atelier : profil {Profil} refusé ({Programme} à « ** » dans PRT000P1)", profil, programme);
-                    return Echec($"Votre profil n'a pas accès aux sorties de fabrication ({programme}).");
-                }
+            nomSociete = await societes.LireNomAsync(societe, ct);
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "Lecture des droits du profil {Profil} impossible", profil);
-            return Echec("Lecture des droits impossible. Réessayez dans quelques instants.");
+            log.LogError(ex, "Atelier : lecture de la société {Societe} impossible", societe);
+            return Echec("Lecture de la société impossible. Réessayez dans quelques instants.");
         }
+        if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
 
-        // 5. Session de l'atelier (sans déconnexion automatique) et société retenue sur la tablette
-        await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe, nomSociete, 0), resterConnecte: true, atelier: true);
+        // 2. Compte des terminaux (USERS_TAB) et au moins un droit AUTO_*
+        var (erreur, _) = await comptes.ConnecterAsync(login, f.MotDePasse, societe, ct);
+        if (erreur is not null) return Echec(erreur);
+
+        // 3. Session de l'atelier (sans déconnexion automatique) et société retenue sur la tablette
+        await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(login, societe, nomSociete, 0), resterConnecte: true, atelier: true);
         http.Response.Cookies.Append(CookieSociete, societe.ToString(), new CookieOptions
         {
             HttpOnly = true,
@@ -93,8 +83,8 @@ public static class EndpointsAtelier
             IsEssential = true,
             Expires = DateTimeOffset.UtcNow.AddYears(1),
         });
-        log.LogInformation("Atelier : connexion du profil {Profil}, société {Societe}", profil, societe);
-        return Results.LocalRedirect("~" + AdressesSortiesFabrication.EcranAtelier);
+        log.LogInformation("Atelier : connexion de {Login}, société {Societe}", login, societe);
+        return Results.LocalRedirect("~" + AdressesAtelier.Menu);
     }
 }
 

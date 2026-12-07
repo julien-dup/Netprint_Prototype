@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Module Atelier : tablette « Produits finis » (reprise de l'application WinDev Mobile ProduitsFinisPPG et des règles du
+       service PHP rest_netprint, variante GRAPPG ; analyse : docs/atelier/). Partie serveur : règles, DB2, API appelée par
+       la tablette. Les écrans de la tablette sont dans NetPrint.Modules.Atelier.Client (WebAssembly).
+       Dépendances autorisées : son Partage, le Noyau, le Socle, Web.Commun, et les Contrats des autres modules.
+       JAMAIS un autre module directement (vérifié par NetPrint.Architecture.Tests). -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.Atelier.Partage\NetPrint.Modules.Atelier.Partage.csproj" />
+    <ProjectReference Include="..\..\NetPrint.Noyau\NetPrint.Noyau.csproj" />
+    <ProjectReference Include="..\..\NetPrint.Web.Commun\NetPrint.Web.Commun.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -3,6 +3,19 @@
 *Lot SF0 du module Sorties de fabrication (03/12/2026). Décisions de Julien : voir
 [l'analyse du module](../../analyse-sorties-fabrication.md), § 10.*
 
+> **07/12/2026 : la tablette devient le module Atelier** (reprise de l'application WinDev Mobile ProduitsFinisPPG,
+> [analyse](../../atelier/analyse-produits-finis-ppg.md), [lot T0](../../atelier/analyse-T0.md)). Le socle décrit ici est repris
+> tel quel, avec ces changements :
+> - projets `NetPrint.Modules.Atelier` (serveur, API `/api/atelier`), `.Partage` (adresses `AdressesAtelier`, contrat
+>   `IAtelier`), `.Client` (WebAssembly : `RoutesAtelier`, `LayoutAtelier`, menu « Produits finis ») ; le client des sorties de
+>   fabrication et leur API sont supprimés (l'écran du PC ne change pas) ;
+> - connexion par les **comptes des terminaux `USERS_TAB`** (login, mot de passe MD5, droits `AUTO_*`) au lieu du profil
+>   IBM i et de PRT000P1 ; le module n'a pas de `DescriptionModule` ; les droits sont contrôlés par le service à chaque appel ;
+> - l'API refuse une session du bureau (403) : elle n'est ouverte qu'aux sessions d'atelier ;
+> - paramètres de la tablette par société : `SAASPARDEF` / `SAASPARVAL`, domaine `ATELIER`.
+>
+> Le reste de cette page décrit l'état du 03/12 (noms des sorties de fabrication) ; le principe est inchangé.
+
 ## Le besoin
 
 Les opérateurs déclarent les sorties de fabrication sur une **tablette**, au pied de la machine. Le client reçoit un

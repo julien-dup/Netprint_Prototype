@@ -1,8 +1,9 @@
 @page "/atelier/connexion"
-@* Connexion de l'opérateur sur la tablette de l'atelier (adresse : AdressesSortiesFabrication.ConnexionAtelier).
+@* Connexion de l'opérateur sur la tablette de l'atelier (adresse : AdressesAtelier.ConnexionAtelier), FEN_Connexion de
+   ProduitsFinisPPG : utilisateur et mot de passe des terminaux (USERS_TAB, 07/12/2026), société du lien.
    Rendu statique : le formulaire est posté à /compte/atelier/connexion (EndpointsAtelier), qui ouvre une session limitée
-   aux sorties de fabrication. Sert aussi à « Changer d'opérateur » : une nouvelle connexion remplace la session en cours. *@
-@using NetPrint.Modules.SortiesFabrication.Partage
+   aux fonctions de la tablette. Sert aussi à « Changer d'opérateur » : une nouvelle connexion remplace la session en cours. *@
+@using NetPrint.Modules.Atelier.Partage
 @using NetPrint.Web.Compte
 @layout LayoutConnexion
 @attribute [AllowAnonymous]
@@ -10,9 +11,9 @@
 
 <PageTitle>Atelier · Connexion · NetPrint</PageTitle>
 
-<form method="post" action="compte/atelier/connexion" class="fenetre connexion">
+<form method="post" action="compte/atelier/connexion" class="fenetre connexion connexion-atelier">
     <AntiforgeryToken />
-    <div class="titre-fenetre"><span class="logo-connexion">◆</span> NetPrint — Atelier</div>
+    <div class="titre-fenetre"><span class="logo-connexion">◆</span> NetPrint — Produits finis</div>
     <div class="corps-fenetre">
         @if (!string.IsNullOrEmpty(Erreur))
         {
@@ -23,8 +24,8 @@
             <p>Opérateur connecté : <b>@u.Profil</b>. Un autre opérateur se connecte ci-dessous.</p>
         }
         <div class="formulaire">
-            <span>Profil</span>
-            <input name="profil" maxlength="10" autocomplete="username" required autofocus value="@Profil" />
+            <span>Utilisateur</span>
+            <input name="profil" maxlength="30" autocomplete="username" autocapitalize="off" required autofocus value="@Profil" />
             <span>Mot de passe</span>
             <input name="motDePasse" type="password" autocomplete="current-password" required />
             <span>Société</span>
@@ -34,14 +35,13 @@
     <div class="pied-fenetre">
         @if (Connecte is not null)
         {
-            <a class="bouton" href="@AdressesSortiesFabrication.EcranAtelier">Retour à la saisie</a>
+            <a class="bouton" href="@AdressesAtelier.Menu">Retour au menu</a>
         }
         <button type="submit" class="bouton-principal">Se connecter</button>
     </div>
 </form>
 
-<p class="deconnexion-atelier"><a href="connexion">Connexion au bureau (NetPrint complet)</a></p>
-
+@* Recette du 07/12 : plus de lien « Connexion au bureau » sur la tablette (écran réservé à l'atelier, en portrait) *@
 @if (Connecte is not null)
 {
     <form method="post" action="compte/atelier/deconnexion" class="deconnexion-atelier">

@@ -20,8 +20,9 @@
     <ProjectReference Include="..\Modules\NetPrint.Modules.Logistique\NetPrint.Modules.Logistique.csproj" />
     <ProjectReference Include="..\Modules\NetPrint.Modules.Facturation\NetPrint.Modules.Facturation.csproj" />
     <ProjectReference Include="..\Modules\NetPrint.Modules.SortiesFabrication\NetPrint.Modules.SortiesFabrication.csproj" />
-    <!-- Écrans de la tablette d'atelier (WebAssembly), servis sous /atelier -->
-    <ProjectReference Include="..\Modules\NetPrint.Modules.SortiesFabrication.Client\NetPrint.Modules.SortiesFabrication.Client.csproj" />
+    <!-- Tablette d'atelier « Produits finis » : serveur (API) et écrans WebAssembly, servis sous /atelier -->
+    <ProjectReference Include="..\Modules\NetPrint.Modules.Atelier\NetPrint.Modules.Atelier.csproj" />
+    <ProjectReference Include="..\Modules\NetPrint.Modules.Atelier.Client\NetPrint.Modules.Atelier.Client.csproj" />
   </ItemGroup>
 
   <!-- Hébergement du client WebAssembly de l'atelier (rendu InteractiveWebAssembly, fichiers _framework) -->
