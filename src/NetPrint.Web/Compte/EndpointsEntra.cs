@@ -13,7 +13,7 @@ namespace NetPrint.Web.Compte;
 //                                      demande en plus le droit de l'annuaire (écran d'administration) ;
 //   - GET  /compte/entra/retour      : identité Microsoft (cookie temporaire « Entra.Externe »), organisation et
 //                                      correspondances ; refus → /connexion?erreur ; une société → session ouverte ;
-//                                      plusieurs → page /connexion/societe ;
+//                                      plusieurs → page /connexion/societe (par la page relais PageSuite) ;
 //   - POST /compte/entra/societe     : société choisie, recontrôlée (ConnexionEntraService.OuvrirAsync), session ouverte.
 // L'identité vient toujours du cookie Entra.Externe, jamais du formulaire. Rien n'est déclaré en mode IbmI.
 // =====================================================================
@@ -110,7 +110,11 @@ public static class EndpointsEntra
             case PreparationConnexionEntra.ChoixSociete { Societes.Count: 1 } choix:
                 return await OuvrirSessionAsync(http, id, choix.Societes[0].Societe, adresse, service, log, apresMicrosoft: true, ct);
             default:
-                return Results.LocalRedirect($"~{PageChoixSociete}?retour={Uri.EscapeDataString(adresse)}");
+                // Par la page relais de notre site, pas par une redirection : arrivée directe depuis Microsoft, le navigateur
+                // n'enverrait pas le cookie de session (SameSite=Strict) à la page de choix, et son jeton anti-falsification
+                // serait fait pour un anonyme alors que le formulaire, envoyé depuis notre site, arrive avec la session (400).
+                // La page voit aussi la session déjà ouverte, et évite le choix s'il est inutile (ChoixSociete.razor).
+                return PageSuite(http.Request.PathBase, $"{PageChoixSociete}?retour={Uri.EscapeDataString(adresse)}");
         }
     }
 

@@ -146,6 +146,50 @@ public class ConnexionEntraServiceTests
         Assert.Equal(31, u.Societe);
     }
 
+    // Aller-retour vers Microsoft avec une session déjà ouverte (consentement de l'annuaire) : pas de nouveau choix de société
+    // si la session est celle de la même identité, sur une société toujours accessible avec le même profil
+    private static readonly PreparationConnexionEntra.ChoixSociete Choix8et31 = new([(8, "SOCIÉTÉ 8"), (31, "SOCIÉTÉ 31")], null);
+
+    [Fact]
+    public async Task Session_en_cours_meme_identite_meme_profil_valable()
+    {
+        Lignes((8, "A"), (31, "B"));
+        Autorise("A", 8);
+        Assert.True(await Service().SessionEnCoursValableAsync(Identite, Identite with { Nom = "" },
+            new UtilisateurConnecte("A", 8, "SOCIÉTÉ 8", 411000), Choix8et31));
+    }
+
+    [Fact]
+    public async Task Session_en_cours_autre_utilisateur_ou_sans_identite_non_valable()
+    {
+        Lignes((8, "A"));
+        Autorise("A", 8);
+        var session = new UtilisateurConnecte("A", 8, "SOCIÉTÉ 8", 411000);
+        Assert.False(await Service().SessionEnCoursValableAsync(Identite, null, session, Choix8et31));   // session IBM i
+        Assert.False(await Service().SessionEnCoursValableAsync(Identite,
+            new IdentiteEntra(Tenant, "11111111-2222-4333-8444-555555555555", ""), session, Choix8et31));
+        Assert.False(await Service().SessionEnCoursValableAsync(Identite, Identite, UtilisateurConnecte.Anonyme, Choix8et31));
+        await correspondances.DidNotReceive().LignesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Session_en_cours_societe_plus_accessible_non_valable()
+    {
+        Lignes((8, "A"), (9, "A"));
+        Autorise("A", 8, 9);
+        Assert.False(await Service().SessionEnCoursValableAsync(Identite, Identite,
+            new UtilisateurConnecte("A", 9, "SOCIÉTÉ 9", 411000), Choix8et31));
+    }
+
+    [Fact]
+    public async Task Session_en_cours_profil_change_non_valable()
+    {
+        Lignes((8, "C"));   // la correspondance mène maintenant au profil C
+        Autorise("C", 8);
+        Assert.False(await Service().SessionEnCoursValableAsync(Identite, Identite,
+            new UtilisateurConnecte("A", 8, "SOCIÉTÉ 8", 411000), Choix8et31));
+    }
+
     [Fact]
     public async Task Utilisation_marquee_sur_la_ligne_employee()
     {

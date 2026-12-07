@@ -66,6 +66,20 @@ public sealed class ConnexionEntraService(ICorrespondancesEntra correspondances,
         return (null, new UtilisateurConnecte(profil, societe, nomSociete, 0));
     }
 
+    // Session NetPrint déjà ouverte par la MÊME identité Microsoft (aller-retour du consentement de l'annuaire, nouveau clic
+    // « Se connecter avec Microsoft ») : vrai si sa société est toujours parmi les accessibles et mène toujours au même profil,
+    // recontrôlé ici (jamais sur la foi du seul cookie). Le choix de société est alors inutile.
+    public async Task<bool> SessionEnCoursValableAsync(IdentiteEntra id, IdentiteEntra? identiteSession, UtilisateurConnecte session,
+        PreparationConnexionEntra.ChoixSociete choix, CancellationToken ct = default)
+    {
+        if (identiteSession is null || !session.EstConnecte) return false;
+        if (!string.Equals(identiteSession.Tenant, id.Tenant, StringComparison.Ordinal)
+            || !string.Equals(identiteSession.Objet, id.Objet, StringComparison.Ordinal)) return false;
+        if (!choix.Societes.Any(s => s.Societe == session.Societe)) return false;
+        var (erreur, u) = await OuvrirAsync(id, session.Societe, ct);
+        return erreur is null && u is not null && string.Equals(u.Profil, session.Profil, StringComparison.OrdinalIgnoreCase);
+    }
+
     // Date de dernière utilisation (PRTENTU.EUTIL) de la ligne employée pour la société : la sienne, sinon la ligne « toutes »
     public async Task MarquerUtilisationAsync(IdentiteEntra id, int societe, CancellationToken ct = default)
     {
