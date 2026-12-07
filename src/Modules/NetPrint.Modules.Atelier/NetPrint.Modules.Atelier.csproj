@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
+    <InternalsVisibleTo Include="NetPrint.Modules.Atelier.Tests" />
   </ItemGroup>
 
   <ItemGroup>

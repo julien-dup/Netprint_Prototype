@@ -1,0 +1,165 @@
+@page "/atelier/produits-finis/declaration"
+@* Déclaration de fabrication (FEN_DeclarationFab1 → 2 de ProduitsFinisPPG) :
+   1. scan d'une unité, contrôlée par le serveur (type MES : unité existante, déclarée, non épuisée) ;
+   2. l'unité, son article et son OF, interrupteur « À solder » ; Valider déclare la fabrication (GRAGenereSortieFab), puis
+      retour au scan, zone vidée. Une unité par déclaration, comme le terminal ; quantité, dépôt et emplacement ne se saisissent
+      pas (quantité de l'unité, dépôt principal et emplacement de mise en stock de la société). *@
+@inject IAtelier Service
+@inject NavigationManager Navigation
+
+<PageTitle>Déclaration de fabrication · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Déclaration de fabrication</h1>
+
+@if (unite is null)
+{
+    <form class="scan-atelier" @onsubmit="ControlerAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Unité</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   autocomplete="off" inputmode="numeric" aria-label="SSCC de l'unité" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <dl class="fiche-unite">
+        <dt>Unité</dt><dd><b>@unite.Sscc</b></dd>
+        <dt>Référence</dt><dd>@unite.Article@(unite.Indice == "" ? "" : $" / {unite.Indice}")</dd>
+        <dt>Désignation</dt><dd>@unite.Designation</dd>
+        <dt>Réf. imprimé</dt><dd>@unite.RefImprime</dd>
+        <dt>Client</dt><dd>@unite.Client</dd>
+        <dt>OF</dt><dd>@unite.NumeroOf.ToString("00000")/@unite.CleOf</dd>
+        <dt>Emplacement</dt><dd>@unite.Emplacement</dd>
+        <dt>Quantité</dt><dd>@unite.Quantite.ToString("N0")</dd>
+    </dl>
+    <label class="interrupteur-atelier">
+        <input type="checkbox" @bind="aSolder" disabled="@occupe" />
+        <span>À solder</span>
+    </label>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="AnnulerAsync" disabled="@occupe">Annuler</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@occupe">Valider</button>
+    </div>
+}
+
+@if (erreur is not null)
+{
+    <p class="erreur" role="alert">@erreur</p>
+}
+@if (faite is not null)
+{
+    <div class="compte-rendu-atelier" role="status">
+        <p class="succes">Unité @dernierSscc déclarée : OF @faite.NumeroOf.ToString("00000")/@faite.CleOf, @faite.Article,
+            @faite.Quantite.ToString("N0") ex. (sortie n° @faite.NumeroSortie@(faite.Soldee ? ", article soldé" : "")).</p>
+        @foreach (var a in faite.Avertissements)
+        {
+            <p class="avertissement">@a</p>
+        }
+    </div>
+}
+
+@code {
+    private ElementReference zoneScan;
+    private string saisie = "", dernierSscc = "";
+    private UniteControlee? unite;
+    private bool aSolder;
+    private DeclarationFaite? faite;
+    private string? erreur;
+    private bool occupe, focaliser;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage || focaliser)
+        {
+            focaliser = false;
+            await FocaliserAsync();
+        }
+    }
+
+    // Curseur dans la zone de scan (douchette en émulation clavier : Entrée = Suivant)
+    private async Task FocaliserAsync()
+    {
+        if (unite is not null) return;
+        try { await zoneScan.FocusAsync(); } catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException) { }
+    }
+
+    private async Task ControlerAsync()
+    {
+        erreur = null;
+        faite = null;
+        var sscc = saisie.Trim();
+        if (sscc == "")
+        {
+            erreur = "L'unité doit être saisie.";
+            await FocaliserAsync();
+            return;
+        }
+        occupe = true;
+        try
+        {
+            var unites = await Service.ControlerAsync(new ControleUnites([sscc], TypesControle.DeclarationFab));
+            unite = unites.FirstOrDefault();
+            aSolder = false;
+        }
+        catch (SessionAtelierExpireeException)
+        {
+            Navigation.NavigateTo(AdressesAtelier.ConnexionAtelier, forceLoad: true);
+        }
+        catch (Exception ex) when (Message(ex) is { } m)
+        {
+            erreur = m;
+        }
+        finally
+        {
+            occupe = false;
+            saisie = "";
+        }
+        focaliser = true;
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (unite is null) return;
+        erreur = null;
+        occupe = true;
+        try
+        {
+            faite = await Service.DeclarerFabricationAsync(new DeclarationFabrication([unite.Sscc], aSolder));
+            dernierSscc = unite.Sscc;
+            unite = null;
+        }
+        catch (SessionAtelierExpireeException)
+        {
+            Navigation.NavigateTo(AdressesAtelier.ConnexionAtelier, forceLoad: true);
+        }
+        catch (Exception ex) when (Message(ex) is { } m)
+        {
+            // refus (unité déclarée entre-temps, OF verrouillé…) : retour au scan, le message reste affiché
+            erreur = m;
+            unite = null;
+        }
+        finally
+        {
+            occupe = false;
+        }
+        focaliser = true;
+    }
+
+    private Task AnnulerAsync()
+    {
+        unite = null;
+        erreur = null;
+        focaliser = true;
+        return Task.CompletedTask;
+    }
+
+    // Erreurs affichées à l'opérateur (session expirée : retour à la connexion de l'atelier) ; les autres remontent
+    private static string? Message(Exception ex) => ex switch
+    {
+        RefusAtelierException or AccesAtelierRefuseException => ex.Message,
+        HttpRequestException => "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.",
+        _ => null,
+    };
+}

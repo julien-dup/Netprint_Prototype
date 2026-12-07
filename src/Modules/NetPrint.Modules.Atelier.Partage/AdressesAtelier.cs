@@ -14,6 +14,7 @@ public static class AdressesAtelier
 
     // Menu « Produits finis » (WebAssembly) et ses fonctions
     public const string Menu = "/atelier/produits-finis";
+    public const string DeclarationFabrication = "/atelier/produits-finis/declaration";
     public const string InformationsUnite = "/atelier/produits-finis/unite";
 
     // API du module, appelée par les écrans de la tablette

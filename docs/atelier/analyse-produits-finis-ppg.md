@@ -108,7 +108,8 @@ C'est elle qui remplace le refus « Cet OF a des articles gérés par unités (S
 4. Retour à l'écran 1, zone vidée, prêt pour le scan suivant.
 
 Points notés : une seule unité par déclaration (le tableau `sscc` n'en contient qu'une) ; pas de choix de dépôt ni
-d'emplacement (ceux de l'unité) ; la quantité est celle de l'unité (pas de saisie).
+d'emplacement (le PHP écrit le dépôt principal et l'emplacement de mise en stock du `custom.ini`) ; la quantité est celle de
+l'unité (pas de saisie). **Livré au lot T1** : [analyse-T1.md](analyse-T1.md).
 
 ## 5. Ergonomie à reproduire
 

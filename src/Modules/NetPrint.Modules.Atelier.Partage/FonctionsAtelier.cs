@@ -31,7 +31,7 @@ public static class FonctionsAtelier
     // Ordre, libellés et droits de FEN_Menu (ZM_Boutons 1 à 19) ; analyse § 3
     public static readonly IReadOnlyList<FonctionAtelier> Toutes =
     [
-        new(1, "Déclaration de fabrication", DroitsAtelier.DeclarationFab),
+        new(1, "Déclaration de fabrication", DroitsAtelier.DeclarationFab, AdressesAtelier.DeclarationFabrication),
         new(2, "Envoi", DroitsAtelier.EnvoiLog),
         new(3, "Réception déstockage", DroitsAtelier.ReceptionDestockage),
         new(4, "Réception", DroitsAtelier.ReceptionLog),

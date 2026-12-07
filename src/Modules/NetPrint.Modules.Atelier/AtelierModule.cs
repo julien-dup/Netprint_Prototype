@@ -42,6 +42,9 @@ public static class AtelierModule
         api.MapPost("/controle", (ControleUnites controle, IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.ControlerAsync(controle, ct))));
 
+        api.MapPost("/declaration", (DeclarationFabrication declaration, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.DeclarerFabricationAsync(declaration, ct))));
+
         return app;
     }
 

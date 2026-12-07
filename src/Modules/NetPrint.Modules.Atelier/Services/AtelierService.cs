@@ -36,20 +36,59 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
     public async Task<IReadOnlyList<UniteControlee>> ControlerAsync(ControleUnites controle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var sscc = (controle.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").Distinct(StringComparer.Ordinal).ToList();
-        if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
+        var sscc = Nettoyer(controle.Sscc);
         var droit = ControlesUnites.Droit(controle.Type)
                     ?? throw new RefusAtelierException($"Type de contrôle « {controle.Type} » inconnu.");
         await using var cnx = await db.OuvrirAsync(ct);
         Exiger(await CompteAsync(cnx, u, ct), droit);
-        if (await db.PremierAbsentAsync(cnx, u.Societe, sscc, ct) is { } absent)
-            throw new RefusAtelierException($"L'unité {absent} n'existe pas.", absent);
-        var unites = await db.UnitesAsync(cnx, u.Societe, sscc, ct);
-        foreach (var unite in unites)
-            if (ControlesUnites.Refus(controle.Type, unite) is { } refus)
-                throw new RefusAtelierException(refus, unite.Sscc);
-        return [.. unites.Select(x => x.Unite)];
+        return await ControlerAsync(cnx, u.Societe, sscc, controle.Type, ct);
     }
+
+    // Déclaration de fabrication (GRAGenereSortieFab) : mêmes contrôles que le scan (type MES), un seul article d'un seul OF ;
+    // dépôt principal, emplacement de mise en stock et type de stock des produits finis : paramètres de la société
+    public async Task<DeclarationFaite> DeclarerFabricationAsync(DeclarationFabrication declaration, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(declaration.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.DeclarationFab);
+        var unites = await ControlerAsync(cnx, u.Societe, sscc, TypesControle.DeclarationFab, ct);
+        if (ReglesDeclaration.Refus(unites) is { } refus) throw new RefusAtelierException(refus.Message, refus.Sscc);
+
+        var depot = int.TryParse(await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.DepotPrincipal, ct), out var d) ? d : 0;
+        if (depot <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotPrincipal, "dépôt principal"));
+        var typeStock = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.TypeStockProduitsFinis, ct)
+                        ?? throw new RefusAtelierException(NonParametre(ParametresAtelier.TypeStockProduitsFinis, "type de stock des produits finis"));
+        var emplacement = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementMiseEnStock, ct) ?? "";
+
+        var p = unites[0];
+        var ecrite = await db.DeclarerFabricationAsync(cnx, new DeclarationAEcrire(
+            u.Societe, compte.Login, p.NumeroOf, p.CleOf, p.Article, p.Indice, [.. unites.Select(x => x.Sscc)], declaration.ASolder,
+            depot, emplacement.Trim(), typeStock.Trim()), ct);
+        return new DeclarationFaite(p.NumeroOf, p.CleOf, p.Article, p.Indice, unites.Count, ecrite.Quantite, ecrite.NumeroSortie,
+            ecrite.Soldee, ecrite.Avertissements);
+    }
+
+    // Contrôle PPGcontroleSSCC : existence, puis règles du type ; unités rendues dans l'ordre du scan
+    private async Task<List<UniteControlee>> ControlerAsync(OdbcConnection cnx, int societe, List<string> sscc, string type,
+        CancellationToken ct)
+    {
+        if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
+        if (await db.PremierAbsentAsync(cnx, societe, sscc, ct) is { } absent)
+            throw new RefusAtelierException($"L'unité {absent} n'existe pas.", absent);
+        var unites = await db.UnitesAsync(cnx, societe, sscc, ct);
+        foreach (var unite in unites)
+            if (ControlesUnites.Refus(type, unite) is { } refus)
+                throw new RefusAtelierException(refus, unite.Sscc);
+        return [.. unites.OrderBy(x => sscc.IndexOf(x.Sscc)).Select(x => x.Unite)];
+    }
+
+    private static List<string> Nettoyer(IReadOnlyList<string>? sscc) =>
+        [.. (sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").Distinct(StringComparer.Ordinal)];
+
+    private static string NonParametre(string cle, string libelle) =>
+        $"Le {libelle} de la tablette n'est pas paramétré pour la société (paramètre {ParametresAtelier.Domaine} / {cle}).";
 
     // Compte de la session : il doit encore exister dans USERS_TAB
     private async Task<CompteAtelier> CompteAsync(OdbcConnection cnx, UtilisateurConnecte u, CancellationToken ct) =>

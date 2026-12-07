@@ -18,6 +18,11 @@ public interface IAtelier
     // Contrôle d'unités scannées avant une opération (PPGcontroleSSCC) : existence, puis règles du type de contrôle.
     // Premier refus : RefusAtelierException avec le message et le SSCC en cause. Droit : celui de la fonction du type.
     Task<IReadOnlyList<UniteControlee>> ControlerAsync(ControleUnites controle, CancellationToken ct = default);
+
+    // Déclaration de fabrication des unités scannées (GRAGenereSortieFab) : sortie de fabrication de l'OF, entrée en stock,
+    // unités fabriquées (statut 1). Mêmes contrôles que le scan (type MES) ; un seul article d'un seul OF. Droit : déclaration
+    // de fabrication. Refus (unité déjà fabriquée, OF verrouillé, paramètre manquant…) : RefusAtelierException.
+    Task<DeclarationFaite> DeclarerFabricationAsync(DeclarationFabrication declaration, CancellationToken ct = default);
 }
 
 // Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
@@ -36,6 +41,15 @@ public sealed record ControleUnites(IReadOnlyList<string> Sscc, string Type);
 public sealed record UniteControlee(
     string Sscc, string Article, string Indice, string Designation, string RefImprime, int Depot, string Emplacement,
     decimal Quantite, int NumeroOf, string CleOf, string Client);
+
+// Déclaration demandée : unités scannées et « À solder » (l'article de l'OF est soldé)
+public sealed record DeclarationFabrication(IReadOnlyList<string> Sscc, bool ASolder);
+
+// Déclaration enregistrée : OF et article, nombre d'unités, quantité (somme des unités), n° de sortie DOS010, article soldé,
+// avertissements (suites non faites après la validation : recalcul du stock)
+public sealed record DeclarationFaite(
+    int NumeroOf, string CleOf, string Article, string Indice, int NombreUnites, decimal Quantite, int NumeroSortie, bool Soldee,
+    IReadOnlyList<string> Avertissements);
 
 public sealed record FicheUnite(bool PaletteGroupee, string DateGroupage, IReadOnlyList<UniteAtelier> Unites);
 

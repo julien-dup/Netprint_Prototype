@@ -1,5 +1,6 @@
 using System.Data.Odbc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Atelier.Partage;
 using NetPrint.Modules.Atelier.Services;
 using NetPrint.Socle.Donnees;
@@ -19,9 +20,14 @@ internal sealed record CompteAtelier(string Login, string Nom, IReadOnlyList<str
 internal sealed record UniteLue(
     string Sscc, string Statut, decimal Quantite, string PaletteGroupee, UniteControlee Unite);
 
-internal sealed class AtelierDb2(IConfiguration config)
+internal sealed partial class AtelierDb2(IConfiguration config, ILogger<AtelierDb2> journal)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
+
+    // Bibliothèque des programmes de l'IBM i (STOREVNAV…), comme les sorties de fabrication
+    private string BibliothequePgm => BaseDb2.Bibliotheque(config["Db2:BibliothequePgm"] ?? "NP11P");
+
+    private ILogger Journal => journal;
 
     // Droits AUTO_* de USERS_TAB lus par PPGlogin (GRAPPG) : nom renvoyé au terminal → colonne. AUTO_PARAM (paramétrage du
     // terminal) n'est pas repris : les paramètres sont ceux de la société (SAASPARDEF / SAASPARVAL, domaine ATELIER).

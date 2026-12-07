@@ -29,6 +29,12 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
         return await Lire<List<UniteControlee>>(reponse, ct);
     }
 
+    public async Task<DeclarationFaite> DeclarerFabricationAsync(DeclarationFabrication declaration, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/declaration"), declaration, ct);
+        return await Lire<DeclarationFaite>(reponse, ct);
+    }
+
     private static async Task<T> Lire<T>(HttpResponseMessage reponse, CancellationToken ct)
     {
         switch (reponse.StatusCode)

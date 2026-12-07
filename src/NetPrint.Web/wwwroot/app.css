@@ -1489,3 +1489,12 @@ a.fonction-atelier:active, a.fonction-atelier:hover { background: var(--accent-c
   border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
 .carte-unite .emplacement { flex-basis: 100%; color: var(--texte-2); font-size: .9em; }
 .liste-unites .palette-groupee .carte-unite { background: #fff4c2; }
+/* Tablette, déclaration de fabrication (lot T1, 07/12/2026) : interrupteur « À solder », boutons du bas, compte rendu */
+.interrupteur-atelier { display: flex; align-items: center; gap: 10px; max-width: 560px; margin: 12px 0 0; min-height: 48px; font-weight: 600; }
+.interrupteur-atelier input { width: 28px; height: 28px; }
+.actions-atelier { display: flex; gap: 8px; max-width: 560px; margin: 12px 0 0; }
+.actions-atelier > * { flex: 1; min-height: 52px; font-size: 17px; justify-content: center; }
+.compte-rendu-atelier { max-width: 560px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid #abefc6; border-radius: var(--rayon); background: #ecfdf3; }
+.compte-rendu-atelier p { margin: 0; }
+.compte-rendu-atelier .succes { color: #067647; font-weight: 600; }
+.compte-rendu-atelier .avertissement { margin-top: 6px; color: #b54708; }

@@ -31,6 +31,7 @@
     <Project Path="tests/NetPrint.Modules.Facturation.Tests/NetPrint.Modules.Facturation.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Production.Tests/NetPrint.Modules.Production.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.SortiesFabrication.Tests/NetPrint.Modules.SortiesFabrication.Tests.csproj" />
+    <Project Path="tests/NetPrint.Modules.Atelier.Tests/NetPrint.Modules.Atelier.Tests.csproj" />
     <Project Path="tests/NetPrint.Charge/NetPrint.Charge.csproj" />
     <Project Path="tests/NetPrint.Parcours/NetPrint.Parcours.csproj" />
   </Folder>
