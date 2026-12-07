@@ -20,17 +20,25 @@ namespace NetPrint.Socle.Session;
 // IbmI : connexion actuelle seule (rien ne change) ; Mixte : IBM i et Microsoft ; Entra : Microsoft seul
 public enum ModeConnexion { IbmI, Mixte, Entra }
 
-// Authentification:Mode (insensible à la casse, IbmI par défaut), Entra:ClientId. Le secret (Entra:SecretClient, développement)
-// et l'empreinte du certificat (Entra:Certificat, production) ne sont lus qu'à l'enregistrement du schéma.
+// Authentification:Mode (insensible à la casse, IbmI si absent ou vide, démarrage refusé si inconnu), Entra:ClientId. Le secret
+// (Entra:SecretClient, développement) et l'empreinte du certificat (Entra:Certificat, production) ne sont lus qu'à
+// l'enregistrement du schéma.
 public sealed record ReglagesEntra(ModeConnexion Mode, string ClientId, TimeSpan Revalidation)
 {
     public static readonly TimeSpan RevalidationParDefaut = TimeSpan.FromMinutes(15);
 
-    public static ReglagesEntra Lire(IConfiguration config)
+    public static ReglagesEntra Lire(IConfiguration config) =>
+        new(LireMode(config["Authentification:Mode"]), config["Entra:ClientId"]?.Trim() ?? "", RevalidationParDefaut);
+
+    // Seuls les noms du mode sont acceptés : pas de nombre (« 7 »), ni de liste (« IbmI,Entra ») qu'Enum.TryParse laisserait
+    // passer. Une faute de frappe ne doit pas ramener silencieusement au mode IbmI.
+    public static ModeConnexion LireMode(string? valeur)
     {
-        var mode = Enum.TryParse<ModeConnexion>(config["Authentification:Mode"]?.Trim(), ignoreCase: true, out var m)
-            ? m : ModeConnexion.IbmI;
-        return new ReglagesEntra(mode, config["Entra:ClientId"]?.Trim() ?? "", RevalidationParDefaut);
+        var texte = valeur?.Trim();
+        if (string.IsNullOrEmpty(texte)) return ModeConnexion.IbmI;
+        foreach (var nom in Enum.GetNames<ModeConnexion>())
+            if (string.Equals(nom, texte, StringComparison.OrdinalIgnoreCase)) return Enum.Parse<ModeConnexion>(nom);
+        throw new InvalidOperationException($"Authentification:Mode inconnu : « {texte} » (IbmI, Mixte ou Entra).");
     }
 
     public bool EntraActif => Mode != ModeConnexion.IbmI;

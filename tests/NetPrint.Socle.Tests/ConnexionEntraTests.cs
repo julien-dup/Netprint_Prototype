@@ -70,7 +70,9 @@ public class ConnexionEntraTests
     [Theory]
     [InlineData("mixte", ModeConnexion.Mixte)]
     [InlineData("ENTRA", ModeConnexion.Entra)]
-    [InlineData("n'importe quoi", ModeConnexion.IbmI)]
+    [InlineData(" ibmi ", ModeConnexion.IbmI)]
+    [InlineData("", ModeConnexion.IbmI)]
+    [InlineData("   ", ModeConnexion.IbmI)]
     public void Reglages_mode_insensible_a_la_casse(string valeur, ModeConnexion attendu)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -81,36 +83,59 @@ public class ConnexionEntraTests
         Assert.Equal(attendu != ModeConnexion.IbmI, r.EntraActif);
     }
 
+    // Une faute de frappe ne ramène plus silencieusement au mode IbmI : le démarrage échoue
+    [Theory]
+    [InlineData("n'importe quoi")]
+    [InlineData("Entr")]
+    [InlineData("7")]
+    [InlineData("1")]
+    [InlineData("IbmI,Entra")]
+    public void Reglages_mode_inconnu_echoue_au_demarrage(string valeur)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Authentification:Mode"] = valeur }).Build();
+        var e = Assert.Throws<InvalidOperationException>(() => ReglagesEntra.Lire(config));
+        Assert.Contains("Authentification:Mode inconnu", e.Message);
+        Assert.Contains("IbmI, Mixte ou Entra", e.Message);
+    }
+
     [Fact]
     public async Task Session_porte_tid_et_oid()
     {
         ClaimsPrincipal? ouvert = null;
-        var auth = new FauxService(p => ouvert = p);
+        AuthenticationProperties? proprietes = null;
+        var auth = new FauxService((p, pr) => { ouvert = p; proprietes = pr; });
         var services = new ServiceCollection().AddSingleton<IAuthenticationService>(auth).BuildServiceProvider();
         var http = new DefaultHttpContext { RequestServices = services };
         var identite = new IdentiteEntra(Tenant, Objet, "Jeanne Martin");
 
         await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte("JMARTIN", 8, "Soc", 411000), false, entra: identite);
 
-        var lue = ouvert!.IdentiteEntraSession();
+        Assert.NotNull(ouvert);
+        var lue = ouvert.IdentiteEntraSession();
         Assert.Equal(Tenant, lue?.Tenant);
         Assert.Equal(Objet, lue?.Objet);
         Assert.Equal(Tenant, ouvert.FindFirstValue(SessionNetPrint.ClaimTenant));
-        Assert.True(DateTimeOffset.TryParse(ouvert.FindFirstValue(SessionNetPrint.ClaimVerifieLe), out var le));
-        Assert.True(DateTimeOffset.UtcNow - le < TimeSpan.FromMinutes(1));
+        // Date de vérification dans les propriétés du cookie, jamais dans les claims (jeton anti-falsification)
+        Assert.DoesNotContain(ouvert.Claims, c => c.Type.Contains("verifie", StringComparison.OrdinalIgnoreCase));
+        var le = SessionNetPrint.LireVerifieLe(proprietes);
+        Assert.NotNull(le);
+        Assert.True(DateTimeOffset.UtcNow - le.Value < TimeSpan.FromMinutes(1));
     }
 
     [Fact]
     public async Task Session_ibmi_sans_identite_entra()
     {
         ClaimsPrincipal? ouvert = null;
-        var services = new ServiceCollection().AddSingleton<IAuthenticationService>(new FauxService(p => ouvert = p)).BuildServiceProvider();
+        AuthenticationProperties? proprietes = null;
+        var services = new ServiceCollection()
+            .AddSingleton<IAuthenticationService>(new FauxService((p, pr) => { ouvert = p; proprietes = pr; })).BuildServiceProvider();
         var http = new DefaultHttpContext { RequestServices = services };
 
         await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte("JMARTIN", 8, "Soc", 411000), false);
 
         Assert.Null(ouvert!.IdentiteEntraSession());
-        Assert.Null(ouvert.FindFirstValue(SessionNetPrint.ClaimVerifieLe));
+        Assert.Null(SessionNetPrint.LireVerifieLe(proprietes));
     }
 
     [Fact]
@@ -193,13 +218,13 @@ public class ConnexionEntraTests
         var e = Assert.Throws<InvalidOperationException>(() => builder.AjouterSocle());
         Assert.Contains("Entra:Certificat", e.Message);
     }
-    private sealed class FauxService(Action<ClaimsPrincipal> surOuverture) : IAuthenticationService
+    private sealed class FauxService(Action<ClaimsPrincipal, AuthenticationProperties?> surOuverture) : IAuthenticationService
     {
         public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) => Task.FromResult(AuthenticateResult.NoResult());
         public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
         public Task ForbidAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
         public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties)
-        { surOuverture(principal); return Task.CompletedTask; }
+        { surOuverture(principal, properties); return Task.CompletedTask; }
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
     }
 }
