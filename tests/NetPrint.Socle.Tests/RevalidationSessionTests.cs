@@ -40,20 +40,24 @@ public class RevalidationSessionTests
         }
     }
 
-    private static ClaimsPrincipal Session(bool entra, DateTimeOffset? verifieLe)
+    private static (ClaimsPrincipal Principal, AuthenticationProperties Proprietes) Session(bool entra, DateTimeOffset? verifieLe)
     {
         var claims = new List<Claim> { new(ClaimTypes.Name, "JEAN"), new(SessionNetPrint.ClaimSociete, "8") };
+        var proprietes = new AuthenticationProperties { IssuedUtc = T.AddHours(-1), ExpiresUtc = T.AddHours(1) };
         if (entra)
         {
             claims.Add(new Claim(SessionNetPrint.ClaimTenant, Tenant));
             claims.Add(new Claim(SessionNetPrint.ClaimObjet, Objet));
-            if (verifieLe is { } v) claims.Add(new Claim(SessionNetPrint.ClaimVerifieLe, v.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)));
+            if (verifieLe is { } v) SessionNetPrint.EcrireVerifieLe(proprietes, v);
         }
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+        return (new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)), proprietes);
     }
 
-    private static async Task<CookieValidatePrincipalContext> Valider(ClaimsPrincipal session, ControleFactice? controle,
-        DateTimeOffset maintenant)
+    private static string Empreinte(ClaimsPrincipal p) =>
+        string.Join("|", p.Claims.Select(c => $"{c.Type}={c.Value}"));
+
+    private static async Task<CookieValidatePrincipalContext> Valider((ClaimsPrincipal Principal, AuthenticationProperties Proprietes) session,
+        ControleFactice? controle, DateTimeOffset maintenant)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -62,7 +66,7 @@ public class RevalidationSessionTests
         if (controle is not null) services.AddSingleton<IControleSessionEntra>(controle);
         var http = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         var scheme = new AuthenticationScheme(CookieAuthenticationDefaults.AuthenticationScheme, null, typeof(CookieAuthenticationHandler));
-        var ticket = new AuthenticationTicket(session, CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = new AuthenticationTicket(session.Principal, session.Proprietes, CookieAuthenticationDefaults.AuthenticationScheme);
         var contexte = new CookieValidatePrincipalContext(http, scheme, new CookieAuthenticationOptions(), ticket);
         await RevalidationSession.ValiderAsync(contexte);
         return contexte;
@@ -102,9 +106,30 @@ public class RevalidationSessionTests
         Assert.Equal(1, controle.Appels);
         Assert.True(c.ShouldRenew);
         Assert.NotNull(c.Principal);
-        var claims = c.Principal.FindAll(SessionNetPrint.ClaimVerifieLe).ToList();
-        Assert.Single(claims);
-        Assert.Equal(T, DateTimeOffset.Parse(claims[0].Value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+        Assert.Equal(T, SessionNetPrint.LireVerifieLe(c.Properties));
+    }
+
+    // Le jeton anti-falsification est lié à l'empreinte des claims : une revalidation réussie ne doit en changer aucun,
+    // sinon « Se déconnecter » et Paramètres répondent 400 sur une page ouverte depuis plus de 15 minutes
+    [Fact]
+    public async Task Revalidation_reussie_ne_change_aucun_claim()
+    {
+        var session = Session(true, T.AddMinutes(-16));
+        var avant = Empreinte(session.Principal);
+        var c = await Valider(session, new ControleFactice(() => Task.FromResult(true)), T);
+        Assert.True(c.ShouldRenew);
+        Assert.Equal(avant, Empreinte(c.Principal!));
+        Assert.Same(session.Principal, c.Principal);
+        Assert.Equal(T, SessionNetPrint.LireVerifieLe(session.Proprietes));   // propriété du ticket mise à jour
+    }
+
+    [Fact]
+    public async Task Session_sans_date_de_verification_controlee_tout_de_suite()
+    {
+        var controle = new ControleFactice(() => Task.FromResult(true));
+        var c = await Valider(Session(true, null), controle, T);
+        Assert.Equal(1, controle.Appels);
+        Assert.Equal(T, SessionNetPrint.LireVerifieLe(c.Properties));
     }
 
     [Fact]
@@ -125,7 +150,6 @@ public class RevalidationSessionTests
         Assert.Equal(1, controle.Appels);
         Assert.NotNull(c.Principal);
         Assert.False(c.ShouldRenew);
-        Assert.Equal(ancien, DateTimeOffset.Parse(c.Principal.FindFirst(SessionNetPrint.ClaimVerifieLe)!.Value,
-            CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+        Assert.Equal(ancien, SessionNetPrint.LireVerifieLe(c.Properties));
     }
 }

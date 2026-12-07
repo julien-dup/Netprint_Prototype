@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -18,10 +19,13 @@ public static class SessionNetPrint
     // Poste de la session : « atelier » pour la tablette des sorties de fabrication (PosteAtelier), absent sinon
     public const string ClaimPoste = "poste";
 
-    // Connexion Entra ID : organisation, utilisateur Microsoft et dernière vérification (ISO 8601 UTC) ; absents des sessions IBM i et atelier
+    // Connexion Entra ID : organisation et utilisateur Microsoft ; absents des sessions IBM i et atelier
     public const string ClaimTenant = "tid";
     public const string ClaimObjet = "oid";
-    public const string ClaimVerifieLe = "verifieLe";
+    // Dernière vérification (ISO 8601 UTC) : PROPRIÉTÉ du cookie (AuthenticationProperties.Items), pas un claim. Le jeton
+    // anti-falsification est lié à l'empreinte des claims (la session n'a ni « sub » ni NameIdentifier) : un claim réécrit
+    // toutes les 15 minutes rendrait invalides les formulaires affichés avant (400 sur « Se déconnecter », Paramètres).
+    public const string ProprieteVerifieLe = "netprint.verifieLe";
 
     public const int CompteGeneralParDefaut = 411000;
 
@@ -59,7 +63,7 @@ public static class SessionNetPrint
     // ---------- Ouverture / fermeture ----------
     // atelier : session de la tablette (03/12/2026), limitée aux sorties de fabrication et sans déconnexion automatique
     // (cookie conservé un an, renouvelé à l'usage) ; un autre opérateur se connecte par « Changer d'opérateur ».
-    // entra : session ouverte après une connexion Microsoft (claims tid, oid, verifieLe) ; null pour IBM i.
+    // entra : session ouverte après une connexion Microsoft (claims tid, oid ; propriété verifieLe) ; null pour IBM i.
     public static Task OuvrirAsync(HttpContext http, UtilisateurConnecte u, bool resterConnecte, bool atelier = false,
         IdentiteEntra? entra = null)
     {
@@ -77,7 +81,6 @@ public static class SessionNetPrint
         {
             identite.AddClaim(new Claim(ClaimTenant, entra.Tenant));
             identite.AddClaim(new Claim(ClaimObjet, entra.Objet));
-            identite.AddClaim(new Claim(ClaimVerifieLe, DateTimeOffset.UtcNow.ToString("O")));
         }
 
         var proprietes = new AuthenticationProperties
@@ -86,11 +89,21 @@ public static class SessionNetPrint
             IsPersistent = resterConnecte || atelier,
             ExpiresUtc = atelier ? DateTimeOffset.UtcNow.AddYears(1) : resterConnecte ? DateTimeOffset.UtcNow.AddDays(30) : null,
         };
+        if (entra is not null) EcrireVerifieLe(proprietes, DateTimeOffset.UtcNow);
         return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identite), proprietes);
     }
 
     public static Task FermerAsync(HttpContext http) =>
         http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+    // ---------- Dernière vérification d'une session Entra (propriété du cookie) ----------
+    // null : absente ou illisible (session ouverte avant le 07/12/2026, ou session IBM i)
+    public static DateTimeOffset? LireVerifieLe(AuthenticationProperties? p) =>
+        p is not null && p.Items.TryGetValue(ProprieteVerifieLe, out var texte)
+        && DateTimeOffset.TryParse(texte, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d : null;
+
+    public static void EcrireVerifieLe(AuthenticationProperties p, DateTimeOffset le) =>
+        p.Items[ProprieteVerifieLe] = le.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
 }
 
 // Utilisateur connecté, tel que les modules le voient (jamais modifiable depuis le navigateur).

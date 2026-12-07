@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,7 +16,7 @@ public interface IControleSessionEntra
 
 public static class RevalidationSession
 {
-    // null (claim absent ou illisible) : à vérifier tout de suite
+    // null (propriété absente ou illisible) : à vérifier tout de suite
     public static bool EstDue(DateTimeOffset? verifieLe, DateTimeOffset maintenant, TimeSpan intervalle) =>
         verifieLe is null || maintenant - verifieLe.Value > intervalle;
 
@@ -33,7 +31,7 @@ public static class RevalidationSession
         var temps = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var intervalle = services.GetService<ReglagesEntra>()?.Revalidation ?? ReglagesEntra.RevalidationParDefaut;
         var maintenant = temps.GetUtcNow();
-        if (!EstDue(LireVerifieLe(c.Principal), maintenant, intervalle)) return;
+        if (!EstDue(SessionNetPrint.LireVerifieLe(c.Properties), maintenant, intervalle)) return;
 
         var journal = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(RevalidationSession).FullName!);
         var profil = c.Principal.Profil();
@@ -61,14 +59,9 @@ public static class RevalidationSession
             return;
         }
 
-        var identite = (ClaimsIdentity)c.Principal.Identity!;
-        foreach (var ancien in identite.FindAll(SessionNetPrint.ClaimVerifieLe).ToList()) identite.RemoveClaim(ancien);
-        identite.AddClaim(new Claim(SessionNetPrint.ClaimVerifieLe, maintenant.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)));
-        c.ReplacePrincipal(c.Principal);
+        // Date dans les propriétés du cookie, claims inchangés : les jetons anti-falsification des pages déjà affichées
+        // restent valables (ils sont liés à l'empreinte des claims)
+        SessionNetPrint.EcrireVerifieLe(c.Properties, maintenant);
         c.ShouldRenew = true;
     }
-
-    private static DateTimeOffset? LireVerifieLe(ClaimsPrincipal p) =>
-        DateTimeOffset.TryParse(p.FindFirst(SessionNetPrint.ClaimVerifieLe)?.Value, CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind, out var d) ? d : null;
 }
