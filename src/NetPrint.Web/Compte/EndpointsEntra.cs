@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc;
 using NetPrint.Noyau.Utilisateurs;
 using NetPrint.Socle.Session;
@@ -8,7 +9,8 @@ namespace NetPrint.Web.Compte;
 
 // =====================================================================
 // Connexion par Microsoft Entra ID (spec 2026-12-04-connexion-entra-id-design, § 5.3) :
-//   - GET  /compte/entra?retour=     : départ vers Microsoft (schéma OpenID Connect « Entra ») ;
+//   - GET  /compte/entra?retour=     : départ vers Microsoft (schéma OpenID Connect « Entra ») ; &scope=User.ReadBasic.All
+//                                      demande en plus le droit de l'annuaire (écran d'administration) ;
 //   - GET  /compte/entra/retour      : identité Microsoft (cookie temporaire « Entra.Externe »), organisation et
 //                                      correspondances ; refus → /connexion?erreur ; une société → session ouverte ;
 //                                      plusieurs → page /connexion/societe ;
@@ -30,12 +32,17 @@ public static class EndpointsEntra
         // Mode IbmI : aucun schéma Microsoft enregistré (ConnexionEntra.AjouterConnexionEntra), donc aucun point d'entrée
         if (!app.ServiceProvider.GetRequiredService<ReglagesEntra>().EntraActif) return app;
 
-        app.MapGet(Depart, (HttpContext http, string? retour) => Results.Challenge(
-            new AuthenticationProperties
+        // scope : droit supplémentaire demandé à Microsoft (consentement incrémental de l'annuaire, écran d'administration) ;
+        // seul AnnuaireEntra.Droit est accepté, toute autre valeur est ignorée
+        app.MapGet(Depart, (HttpContext http, string? retour, string? scope) =>
+        {
+            var proprietes = new OpenIdConnectChallengeProperties
             {
                 RedirectUri = $"{http.Request.PathBase}{Depart}/retour?retour={Uri.EscapeDataString(AdresseRetour.Locale(retour))}",
-            },
-            [ConnexionEntra.Schema])).AllowAnonymous();
+            };
+            if (AnnuaireEntra.DroitsDemandes(scope) is { } droits) proprietes.Scope = [.. droits];
+            return Results.Challenge(proprietes, [ConnexionEntra.Schema]);
+        }).AllowAnonymous();
 
         app.MapGet(Depart + "/retour", RetourAsync).AllowAnonymous();
 

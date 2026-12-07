@@ -9,6 +9,7 @@ namespace NetPrint.Noyau.Utilisateurs;
 // Droits PRT000P1 d'un programme pour un profil (le profil prime sur son groupe AI00F.AGROUP) : options AOPT01 à
 // AOPT08 = Total, Création, Modification, Suppression, Visualisation, Calcul, Édition, MAJ ; « ** » = interdit.
 // Dans le 5250, le menu les contrôle avant d'appeler le programme (PRTAUTO). Aucune ligne : tout est permis.
+// Droits nouveaux à refus par défaut (PRTENTRA, familles MCP*, connexion Entra ID) : LireExplicitesAsync, null = aucune ligne.
 // Même lecture que DroitsFacturationDb2 (Facturation) et OprDb2 (Logistique), à y rebrancher.
 // =====================================================================
 public sealed record OptionsProgramme(IReadOnlyList<string> Options)
@@ -31,6 +32,10 @@ public interface IDroitsProgrammes
 {
     // Options interdites du programme pour le profil ; Aucune si rien n'est paramétré
     Task<OptionsProgramme> LireAsync(string programme, string profil, CancellationToken ct = default);
+
+    // Même lecture (ligne du profil, sinon de son groupe), mais null s'il n'y a aucune ligne : pour les droits à refus
+    // par défaut (spec 2026-12-04, § 5.2). Mode démo sans IBM i : null (refusé).
+    Task<OptionsProgramme?> LireExplicitesAsync(string programme, string profil, CancellationToken ct = default);
 }
 
 internal sealed class DroitsProgrammesDb2(IConfiguration config, IHostEnvironment env) : IDroitsProgrammes
@@ -38,8 +43,14 @@ internal sealed class DroitsProgrammesDb2(IConfiguration config, IHostEnvironmen
     public async Task<OptionsProgramme> LireAsync(string programme, string profil, CancellationToken ct = default)
     {
         // Mode démo sans IBM i configuré : tout est permis
-        if (ModeDemo.Actif(config, env) && string.IsNullOrWhiteSpace(config.GetConnectionString(BaseDb2.NomChaine)))
-            return OptionsProgramme.Aucune;
+        if (DemoSansBase) return OptionsProgramme.Aucune;
+        return await LireExplicitesAsync(programme, profil, ct) ?? OptionsProgramme.Aucune;
+    }
+
+    public async Task<OptionsProgramme?> LireExplicitesAsync(string programme, string profil, CancellationToken ct = default)
+    {
+        // Mode démo sans IBM i configuré : rien n'est paramétré, donc refusé pour les droits à refus par défaut
+        if (DemoSansBase) return null;
 
         var bib = BaseDb2.Bibliotheque(config);
         profil = profil.Trim().ToUpperInvariant();
@@ -69,7 +80,10 @@ internal sealed class DroitsProgrammesDb2(IConfiguration config, IHostEnvironmen
             cmd.Parameters.Valeur(profil);
             groupe = Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
         }
-        if (groupe == "") return OptionsProgramme.Aucune;
-        return await OptionsAsync("AGROUP = ? AND AUSR = ' '", groupe) ?? OptionsProgramme.Aucune;
+        if (groupe == "") return null;
+        return await OptionsAsync("AGROUP = ? AND AUSR = ' '", groupe);
     }
+
+    private bool DemoSansBase =>
+        ModeDemo.Actif(config, env) && string.IsNullOrWhiteSpace(config.GetConnectionString(BaseDb2.NomChaine));
 }

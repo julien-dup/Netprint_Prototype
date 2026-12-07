@@ -24,3 +24,11 @@ public sealed class FactDb2EcritureAttribute : FactAttribute
             Skip = "Test d'écriture dans NP11F : lancer avec NETPRINT_TESTS_ECRITURE=1.";
     }
 }
+// Tests qui lisent NP11F (sans rien écrire) : ignorés sans connexion DB2 de test
+public sealed class FactDb2Attribute : FactAttribute
+{
+    public FactDb2Attribute()
+    {
+        if (!BaseDeTest.Disponible) Skip = "Pas de connexion DB2 de test (ConnectionStrings:Db2) sur ce poste.";
+    }
+}

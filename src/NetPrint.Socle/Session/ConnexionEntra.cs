@@ -82,6 +82,9 @@ public static class ConnexionEntra
     public static WebApplicationBuilder AjouterConnexionEntra(this WebApplicationBuilder builder, ReglagesEntra reglages)
     {
         builder.Services.AddSingleton(reglages);
+        // Annuaire Microsoft (écran d'administration) : déclaré dans tous les modes, Disponible faux en mode IbmI
+        builder.Services.AddHttpClient(AnnuaireEntra.NomClientHttp, c => c.Timeout = TimeSpan.FromSeconds(20));
+        builder.Services.AddScoped<IAnnuaireEntra, AnnuaireEntraGraph>();
         if (!reglages.EntraActif) return builder;
 
         var config = builder.Configuration;
@@ -121,7 +124,7 @@ public static class ConnexionEntra
                 },
                 openIdConnectScheme: Schema,
                 cookieScheme: SchemaExterne)
-            .EnableTokenAcquisitionToCallDownstreamApi([])   // Graph (tâche 8) : consentement incrémental plus tard
+            .EnableTokenAcquisitionToCallDownstreamApi([])   // Graph (annuaire, AnnuaireEntra) : consentement incrémental
             .AddInMemoryTokenCaches();
         return builder;
     }

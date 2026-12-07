@@ -81,8 +81,8 @@ internal sealed class CorrespondancesEntraDb2(IConfiguration config) : ICorrespo
         var conditions = new List<string>();
         var valeurs = new List<object>();
         if (!string.IsNullOrWhiteSpace(c.Tenant)) { conditions.Add("ETID = ?"); valeurs.Add(Guid(c.Tenant)); }
-        if (!string.IsNullOrWhiteSpace(c.Profil)) { conditions.Add("RPRF LIKE ?"); valeurs.Add($"%{Profil(c.Profil)}%"); }
-        if (!string.IsNullOrWhiteSpace(c.Nom)) { conditions.Add("UPPER(ENOMU) LIKE ?"); valeurs.Add($"%{c.Nom.Trim().ToUpperInvariant()}%"); }
+        if (!string.IsNullOrWhiteSpace(c.Profil)) { conditions.Add(@"RPRF LIKE ? ESCAPE '\'"); valeurs.Add(Contient(Profil(c.Profil))); }
+        if (!string.IsNullOrWhiteSpace(c.Nom)) { conditions.Add(@"UPPER(ENOMU) LIKE ? ESCAPE '\'"); valeurs.Add(Contient(c.Nom.Trim().ToUpperInvariant())); }
         if (c.Societe is { } s) { conditions.Add("RSOC = ?"); valeurs.Add(s); }
 
         await using var cnx = await OuvrirAsync(ct);
@@ -203,6 +203,10 @@ internal sealed class CorrespondancesEntraDb2(IConfiguration config) : ICorrespo
     }
 
     // ---------- Aides ----------
+
+    // Motif LIKE « contient » : la saisie est prise telle quelle, ses « % » et « _ » ne sont pas des jokers (ESCAPE '\')
+    internal static string Contient(string saisie) =>
+        "%" + saisie.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
 
     // Identification (organisation, utilisateur) puis « société;profil » ; 400 caractères au plus (HAVANT, HAPRES)
     private static string TexteLigne(CorrespondanceEntra c) => $"{c.Tenant} {c.Objet} : {c.Societe};{c.Profil}";
