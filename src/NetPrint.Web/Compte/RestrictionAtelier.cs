@@ -1,4 +1,4 @@
-using NetPrint.Modules.SortiesFabrication.Partage;
+using NetPrint.Modules.Atelier.Partage;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Web.Compte;
@@ -22,16 +22,16 @@ public static class RestrictionAtelier
             var atelier = http.User.EstPosteAtelier();
 
             if (HttpMethods.IsGet(http.Request.Method)
-                && chemin.TrimEnd('/').Equals(AdressesSortiesFabrication.Atelier, StringComparison.OrdinalIgnoreCase))
+                && chemin.TrimEnd('/').Equals(AdressesAtelier.Atelier, StringComparison.OrdinalIgnoreCase))
             {
                 var cible = atelier
-                    ? AdressesSortiesFabrication.EcranAtelier
-                    : AdressesSortiesFabrication.ConnexionAtelier + http.Request.QueryString.Value;
+                    ? AdressesAtelier.Menu
+                    : AdressesAtelier.ConnexionAtelier + http.Request.QueryString.Value;
                 http.Response.Redirect(http.Request.PathBase + cible);
                 return;
             }
 
-            if (!atelier || PosteAtelier.Autorise(chemin, AdressesSortiesFabrication.PrefixesAtelier))
+            if (!atelier || PosteAtelier.Autorise(chemin, AdressesAtelier.PrefixesAtelier))
             {
                 await suite(http);
                 return;
@@ -41,10 +41,10 @@ public static class RestrictionAtelier
             {
                 http.Response.StatusCode = StatusCodes.Status403Forbidden;
                 http.Response.ContentType = "text/plain; charset=utf-8";
-                await http.Response.WriteAsync("Poste d'atelier : seules les sorties de fabrication sont accessibles.");
+                await http.Response.WriteAsync("Poste d'atelier : seules les fonctions de la tablette sont accessibles.");
                 return;
             }
-            http.Response.Redirect(http.Request.PathBase + AdressesSortiesFabrication.EcranAtelier);
+            http.Response.Redirect(http.Request.PathBase + AdressesAtelier.Menu);
         });
         return app;
     }

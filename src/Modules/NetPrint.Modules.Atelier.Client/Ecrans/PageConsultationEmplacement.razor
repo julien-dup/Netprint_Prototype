@@ -1,0 +1,117 @@
+@page "/atelier/produits-finis/emplacement"
+@* Consultation d'un emplacement (FEN_ConsultationEmplacement1 → 2 de ProduitsFinisPPG, getUnitesEmplacements) :
+   1. saisie ou scan de l'emplacement (9 caractères : recherche aussitôt ; moins : tous les emplacements qui commencent ainsi) ;
+   2. ses unités en stock : SSCC, article, désignation, quantité, OF, client, dépôt, groupage, conditionnement final ; une unité
+      touchée ouvre sa fiche (Informations unité). *@
+@inject IAtelier Service
+@inject NavigationManager Navigation
+
+<PageTitle>Consultation d'un emplacement · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Consultation d'un emplacement</h1>
+
+<form class="scan-atelier" @onsubmit="ChercherAsync" @onsubmit:preventDefault>
+    <label class="champ-scan">
+        <span>Emplacement</span>
+        <input @ref="zoneScan" value="@saisie" @oninput="SaisieAsync" maxlength="9"
+               autocomplete="off" autocapitalize="characters" aria-label="Code de l'emplacement" />
+    </label>
+    <button type="submit" class="bouton-principal" disabled="@occupe">Suivant</button>
+</form>
+
+@if (erreur is not null)
+{
+    <p class="erreur" role="alert">@erreur</p>
+}
+
+@if (contenu is not null)
+{
+    <p class="entete-groupage">Emplacement <b>@contenu.Emplacement</b> : @contenu.Unites.Count unité(s),
+        @contenu.Unites.Sum(u => u.Quantite).ToString("N0") ex.</p>
+    @if (contenu.Limite)
+    {
+        <p class="avertissement">Liste limitée aux @contenu.Unites.Count premières unités : précisez l'emplacement.</p>
+    }
+    <ul class="liste-unites">
+        @foreach (var u in contenu.Unites)
+        {
+            <li class="@(u.PaletteGroupee.Trim() == "" ? "" : "palette-groupee")">
+                <button type="button" class="carte-unite" @onclick="() => Ouvrir(u.Sscc)">
+                    <b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                    <span class="emplacement">@u.Designation</span>
+                    <span class="emplacement">
+                        OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Client · @u.NomDepot @u.Emplacement
+                        @(u.PaletteGroupee.Trim() == "" ? "" : $" · Groupage {u.PaletteGroupee}")@(u.ConditionnementFinal.Trim() == "O" ? " · Cdt final" : "")
+                    </span>
+                </button>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private const int LongueurEmplacement = 9;
+
+    private ElementReference zoneScan;
+    private string saisie = "";
+    private ContenuEmplacement? contenu;
+    private string? erreur;
+    private bool occupe;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage) await FocaliserAsync();
+    }
+
+    private async Task FocaliserAsync()
+    {
+        try { await zoneScan.FocusAsync(); } catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException) { }
+    }
+
+    // Emplacement complet (9 caractères) : recherche aussitôt, comme le terminal
+    private async Task SaisieAsync(ChangeEventArgs ev)
+    {
+        saisie = ev.Value as string ?? "";
+        if (saisie.Length == LongueurEmplacement) await ChercherAsync();
+    }
+
+    private async Task ChercherAsync()
+    {
+        var emplacement = saisie.Trim();
+        if (emplacement == "")
+        {
+            // Entrée de la douchette après une recherche déjà lancée à 9 caractères : rien à faire
+            if (contenu is null) erreur = "L'emplacement doit être saisi.";
+            await FocaliserAsync();
+            return;
+        }
+        erreur = null;
+        contenu = null;
+        occupe = true;
+        try
+        {
+            contenu = await Service.ContenuEmplacementAsync(emplacement);
+        }
+        catch (SessionAtelierExpireeException)
+        {
+            Navigation.NavigateTo(AdressesAtelier.ConnexionAtelier, forceLoad: true);
+        }
+        catch (Exception ex) when (ex is RefusAtelierException or AccesAtelierRefuseException)
+        {
+            erreur = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            erreur = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
+        }
+        finally
+        {
+            occupe = false;
+            saisie = "";
+        }
+        await FocaliserAsync();
+    }
+
+    private void Ouvrir(string sscc) =>
+        Navigation.NavigateTo($"{AdressesAtelier.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
+}

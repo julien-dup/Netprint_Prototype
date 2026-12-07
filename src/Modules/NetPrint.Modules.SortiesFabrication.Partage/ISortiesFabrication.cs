@@ -2,7 +2,7 @@ namespace NetPrint.Modules.SortiesFabrication.Partage;
 
 // Service des sorties de fabrication, vu par les écrans. Deux implémentations :
 //   - serveur (NetPrint.Modules.SortiesFabrication) : règles et DB2, utilisé directement par les écrans du PC ;
-//   - tablette (NetPrint.Modules.SortiesFabrication.Client) : appels HTTP à l'API du module, qui délègue au serveur.
+//   - tablette : retirée le 07/12/2026 (la tablette de l'atelier est le module Atelier) ; le contrat garde sa forme.
 // Les règles ne sont jamais dans le client : le code WebAssembly est téléchargé dans le navigateur.
 public interface ISortiesFabrication
 {

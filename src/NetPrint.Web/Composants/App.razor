@@ -52,10 +52,10 @@
     private IComponentRenderMode? ModeRendu =>
         HttpContext.AcceptsInteractiveRouting() ? Interactif : null;
 
-    // Tablette d'atelier (sorties de fabrication, 03/12/2026) : sous /atelier, les écrans du client WebAssembly avec leur
+    // Tablette d'atelier « Produits finis » (03/12, 07/12/2026) : sous /atelier, les écrans du client WebAssembly avec leur
     // propre routeur (RoutesAtelier), sauf la page de connexion (statique). Passer de l'un à l'autre recharge la page.
     private static readonly IComponentRenderMode InteractifAtelier = new InteractiveWebAssemblyRenderMode(prerender: false);
 
     private bool Atelier => HttpContext.AcceptsInteractiveRouting()
-        && HttpContext.Request.Path.StartsWithSegments(AdressesSortiesFabrication.Atelier);
+        && HttpContext.Request.Path.StartsWithSegments(AdressesAtelier.Atelier);
 }

@@ -114,7 +114,7 @@ public static class ImpositionDevis
         562 => "Largeur du format de tirage nulle (562)",
         563 => "Hauteur du format de tirage nulle (563)",
         1683 => "Surface du format de tirage par pose inférieure à celle du format ouvert (1683)",
-        1689 => "Format de tirage × nombre de feuilles supérieur au format papier (1689)",
+        1689 => "Format de tirage est supérieur au format papier (1689)",
         1719 => "On ne peut basculer un nombre de poses impair (1719)",
         1738 => "Plaques différentes supérieures au nombre de couleurs (1738)",
         1739 => "Couleurs différentes supérieures au nombre de couleurs (1739)",

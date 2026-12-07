@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <!-- Module Sorties de fabrication (DOS600 de l'IBM i, WinDev SortiesFabrication ; analyse :
-       docs/analyse-sorties-fabrication.md). Partie serveur : règles, DB2, API appelée par la tablette d'atelier, écrans du PC.
-       Les écrans de la tablette sont dans NetPrint.Modules.SortiesFabrication.Client (WebAssembly).
+       docs/analyse-sorties-fabrication.md). Règles, DB2, écrans du PC. 07/12/2026 : plus de tablette (voir le module Atelier).
        Dépendances autorisées : son Partage, le Noyau, le Socle, Web.Commun, et les Contrats des autres modules.
        JAMAIS un autre module directement (vérifié par NetPrint.Architecture.Tests). -->
 

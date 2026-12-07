@@ -1,0 +1,211 @@
+@page "/atelier/produits-finis/transfert-depot"
+@inherits EcranAtelier
+@* Transfert de dépôt (fonction 17 ; FEN_TransfertDepot1, puis Detail1 → TransfertDepot2 ou Global1 → 2 → 3) :
+   1. dépôts d'origine et de destination (dépôts proposés aux tablettes) ;
+   2. origine gérée en détail : scan des unités (20 au plus), chacune contrôlée (type TRD), une ligne peut être retirée ;
+      Valider (APGenereTransfertDepotDetail) ;
+      origine gérée en global : OF (et article / indice), choix de l'article, saisie des palettes ; Valider
+      (APGenereTransfertDepotGlobal) : palettes « P » créées si la destination est en détail.
+   Après une validation : retour au choix des dépôts. *@
+
+<PageTitle>Transfert de dépôt · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Transfert de dépôt</h1>
+
+@if (origine is null || destination is null)
+{
+    <form class="formulaire-atelier" @onsubmit="Suivant" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Dépôt d'origine</span>
+            <select @bind="codeOrigine">
+                <option value="0"></option>
+                @foreach (var d in depots) { <option value="@d.Code">@d.Code @d.Libelle</option> }
+            </select>
+        </label>
+        <label class="champ-scan">
+            <span>Dépôt de destination</span>
+            <select @bind="codeDestination">
+                <option value="0"></option>
+                @foreach (var d in depots) { <option value="@d.Code">@d.Code @d.Libelle</option> }
+            </select>
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <p class="entete-groupage"><b>@origine.Libelle</b> → <b>@destination.Libelle</b>@(destination.Detail ? "" : " (global)")</p>
+
+    @if (origine.Detail)
+    {
+        <form class="scan-atelier" @onsubmit="AjouterAsync" @onsubmit:preventDefault>
+            <label class="champ-scan">
+                <span>Unité @(unites.Count + 1)</span>
+                <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                       autocomplete="off" aria-label="SSCC de l'unité" disabled="@(unites.Count >= MaximumUnites)" />
+            </label>
+            <button type="submit" class="bouton" disabled="@(Occupe || unites.Count >= MaximumUnites)">Ajouter</button>
+        </form>
+        <ul class="liste-unites">
+            @foreach (var u in unites)
+            {
+                <li>
+                    <div class="carte-unite">
+                        <b>@u.Sscc</b><span> · @u.Article @u.Indice · @u.Quantite.ToString("N0")</span>
+                        <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => unites.Remove(u)">✕</button>
+                        <span class="emplacement">@u.Designation</span>
+                        <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Client · @u.Emplacement</span>
+                    </div>
+                </li>
+            }
+        </ul>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="Recommencer" disabled="@Occupe">Annuler</button>
+            <button type="button" class="bouton-principal" @onclick="ValiderDetailAsync" disabled="@(Occupe || unites.Count == 0)">Valider</button>
+        </div>
+    }
+    else if (articles is null)
+    {
+        <form class="formulaire-atelier" @onsubmit="ArticlesAsync" @onsubmit:preventDefault>
+            <label class="champ-scan"><span>OF (n° et clé)</span>
+                <input @ref="zoneScan" @bind="saisieOf" maxlength="7" autocomplete="off" autocapitalize="characters" /></label>
+            <label class="champ-scan"><span>Article (facultatif)</span>
+                <input @bind="saisieArticle" maxlength="15" autocomplete="off" autocapitalize="characters" /></label>
+            <label class="champ-scan"><span>Indice</span>
+                <input @bind="saisieIndice" maxlength="2" autocomplete="off" autocapitalize="characters" /></label>
+            <div class="actions-atelier">
+                <button type="button" class="bouton" @onclick="Recommencer" disabled="@Occupe">Annuler</button>
+                <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+            </div>
+        </form>
+    }
+    else if (article is null)
+    {
+        <p class="entete-groupage">OF <b>@articles.NumeroOf.ToString("00000")/@articles.CleOf</b> · @articles.Client<br />
+            @articles.Designation1 @articles.Designation2</p>
+        <ul class="liste-unites">
+            @foreach (var a in articles.Articles)
+            {
+                <li class="@(a.Soldee ? "soldee" : "")">
+                    <button type="button" class="carte-unite" @onclick="() => article = a">
+                        <b>@a.Article @a.Indice</b><span> · @a.RefImprime</span>
+                        <span class="emplacement">@a.Designation</span>
+                        <span class="emplacement">Cde @a.Commande.ToString("00000")/@a.CleCommande · commandé @a.QuantiteAffectee.ToString("N0")
+                            · lancé @a.QuantiteLancee.ToString("N0") · fabriqué @a.QuantiteFabriquee.ToString("N0") · en cours @a.EnCours.ToString("N0")</span>
+                    </button>
+                </li>
+            }
+        </ul>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => articles = null" disabled="@Occupe">← OF</button>
+        </div>
+    }
+    else
+    {
+        <dl class="fiche-unite">
+            <dt>OF</dt><dd>@articles.NumeroOf.ToString("00000")/@articles.CleOf</dd>
+            <dt>Article</dt><dd><b>@article.Article @article.Indice</b></dd>
+            <dt>Désignation</dt><dd>@article.Designation</dd>
+        </dl>
+        <SaisiePalettes @ref="palettes" QuantiteParPalette="@article.QuantiteParPalette" />
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => article = null" disabled="@Occupe">← Articles</button>
+            <button type="button" class="bouton-principal" @onclick="ValiderGlobalAsync" disabled="@Occupe">Valider</button>
+        </div>
+    }
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private const int MaximumUnites = 20;
+
+    private ElementReference zoneScan;
+    private IReadOnlyList<DepotAtelier> depots = [];
+    private int codeOrigine, codeDestination;
+    private DepotAtelier? origine, destination;
+    private string saisie = "", saisieOf = "", saisieArticle = "", saisieIndice = "";
+    private readonly List<UniteControlee> unites = [];
+    private ArticlesOf? articles;
+    private ArticleOf? article;
+    private SaisiePalettes? palettes;
+    private bool focaliser;
+
+    protected override async Task OnInitializedAsync() =>
+        await AppelerAsync(async () => depots = await Service.DepotsAsync());
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        await FocaliserAsync(zoneScan);
+    }
+
+    private void Suivant()
+    {
+        EffacerMessages();
+        if (codeOrigine == 0) { Erreur = "Le dépôt d'origine doit être renseigné."; return; }
+        if (codeDestination == 0) { Erreur = "Le dépôt de destination doit être renseigné."; return; }
+        if (codeOrigine == codeDestination) { Erreur = "Le dépôt d'origine et le dépôt de destination doivent être différents."; return; }
+        origine = depots.FirstOrDefault(d => d.Code == codeOrigine);
+        destination = depots.FirstOrDefault(d => d.Code == codeDestination);
+        focaliser = true;
+    }
+
+    // Détail : chaque unité scannée est contrôlée (TRD) avant d'entrer dans la liste
+    private async Task AjouterAsync()
+    {
+        var sscc = saisie.Trim();
+        saisie = "";
+        focaliser = true;
+        if (sscc == "") return;
+        EffacerMessages();
+        if (unites.Any(u => u.Sscc == sscc)) { Erreur = "L'unité doit être unique."; return; }
+        await AppelerAsync(async () =>
+        {
+            var controle = await Service.ControlerAsync(new ControleUnites([sscc], TypesControle.TransfertDepot,
+                DepotOrigine: origine!.Code, DepotDestination: destination!.Code));
+            unites.AddRange(controle);
+        });
+    }
+
+    private async Task ValiderDetailAsync()
+    {
+        if (origine is null || destination is null || unites.Count == 0) return;
+        var demande = new TransfertDepotDetail([.. unites.Select(u => u.Sscc)], origine.Code, destination.Code);
+        if (await AppelerAsync(async () => Afficher(await Service.TransfererDepotDetailAsync(demande)))) Recommencer();
+    }
+
+    // Global : articles de l'OF ; un seul article (saisi) : choisi d'office, comme le terminal
+    private async Task ArticlesAsync()
+    {
+        EffacerMessages();
+        if (saisieOf.Trim() == "") { Erreur = "Le n° d'OF doit être renseigné."; return; }
+        await AppelerAsync(async () =>
+        {
+            articles = await Service.ArticlesOfAsync(saisieOf.Trim(), saisieArticle.Trim(), saisieIndice.Trim());
+            article = saisieArticle.Trim() != "" && articles.Articles.Count == 1 ? articles.Articles[0] : null;
+        });
+    }
+
+    private async Task ValiderGlobalAsync()
+    {
+        if (origine is null || destination is null || articles is null || article is null || palettes is null) return;
+        EffacerMessages();
+        if (palettes.Refus() is { } refus) { Erreur = refus; return; }
+        var demande = new TransfertDepotGlobal($"{articles.NumeroOf:00000}{articles.CleOf}", article.Ligne, origine.Code, destination.Code,
+            palettes.QuantiteTotale, palettes.Palettes);
+        if (await AppelerAsync(async () => Afficher(await Service.TransfererDepotGlobalAsync(demande)))) Recommencer();
+    }
+
+    // Retour au choix des dépôts (comme le terminal après une validation)
+    private void Recommencer()
+    {
+        origine = destination = null;
+        codeOrigine = codeDestination = 0;
+        unites.Clear();
+        articles = null;
+        article = null;
+        saisieOf = saisieArticle = saisieIndice = "";
+    }
+}
