@@ -124,6 +124,7 @@ public class ConnexionEntraTests
         Assert.Null(await schemas.GetSchemeAsync(ConnexionEntra.SchemaExterne));
         Assert.False(app.Services.GetRequiredService<ReglagesEntra>().EntraActif);
     }
+
     [Fact]
     public async Task Mode_Entra_ajoute_les_schemas_sans_remplacer_le_defaut()
     {
@@ -147,6 +148,27 @@ public class ConnexionEntraTests
         Assert.NotNull(app.Services.GetService<ReglagesEntra>());
     }
 
+    [Theory]
+    [InlineData("", "secret")]
+    [InlineData("   ", "secret")]
+    public void Mode_Entra_sans_ClientId_echoue_au_demarrage(string clientId, string secret)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Authentification:Mode"] = "Mixte", ["Entra:ClientId"] = clientId, ["Entra:SecretClient"] = secret });
+        var e = Assert.Throws<InvalidOperationException>(() => builder.AjouterSocle());
+        Assert.Contains("Entra:ClientId", e.Message);
+    }
+
+    [Fact]
+    public void Mode_Entra_sans_certificat_ni_secret_echoue_au_demarrage()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Authentification:Mode"] = "Entra", ["Entra:ClientId"] = Objet });
+        var e = Assert.Throws<InvalidOperationException>(() => builder.AjouterSocle());
+        Assert.Contains("Entra:Certificat", e.Message);
+    }
     private sealed class FauxService(Action<ClaimsPrincipal> surOuverture) : IAuthenticationService
     {
         public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) => Task.FromResult(AuthenticateResult.NoResult());

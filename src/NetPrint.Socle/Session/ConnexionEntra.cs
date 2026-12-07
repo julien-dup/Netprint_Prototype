@@ -85,6 +85,10 @@ public static class ConnexionEntra
         var config = builder.Configuration;
         var empreinte = config["Entra:Certificat"]?.Trim();
         var secret = config["Entra:SecretClient"];
+        if (string.IsNullOrWhiteSpace(reglages.ClientId))
+            throw new InvalidOperationException("Connexion Microsoft Entra ID activée (Authentification:Mode) mais Entra:ClientId n'est pas renseigné.");
+        if (string.IsNullOrWhiteSpace(empreinte) && string.IsNullOrWhiteSpace(secret))
+            throw new InvalidOperationException("Connexion Microsoft Entra ID activée (Authentification:Mode) mais ni Entra:Certificat (production) ni Entra:SecretClient (développement) n'est renseigné.");
         var secure = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
 
         builder.Services.AddAuthentication()
