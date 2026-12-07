@@ -33,6 +33,21 @@ public class AtelierTests(TabletteAtelier tablette)
             fonctions.Add(((await lien.InnerTextAsync()).Trim(), await lien.GetAttributeAsync("href") ?? ""));
         Assert.True(fonctions.Count > 0, "Aucune fonction livrée n'est autorisée au compte d'essai (droits AUTO_* de USERS_TAB).");
 
+        // Le dernier bouton du menu s'atteint en faisant défiler l'écran (recette du 07/12 : pas d'ascenseur, fonctions du bas
+        // inaccessibles), puis s'ouvre au toucher
+        // (molette, comme le doigt : un défilement par programme passerait même sans ascenseur)
+        var dernier = t.Page.Locator("nav.menu-atelier .fonction-atelier").Last;
+        await t.Page.Mouse.MoveAsync(TabletteAtelier.Largeur / 2, TabletteAtelier.Hauteur / 2);
+        await t.Page.Mouse.WheelAsync(0, 10_000);
+        await t.Page.WaitForTimeoutAsync(500);
+        Assert.True(await t.Page.EvaluateAsync<bool>(
+                "e => { const r = e.getBoundingClientRect(); return r.bottom <= window.innerHeight && r.top >= 0; }",
+                await dernier.ElementHandleAsync()),
+            "Le dernier bouton du menu reste hors de l'écran : pas d'ascenseur vertical.");
+        var derniereFonction = t.Page.Locator("nav.menu-atelier a.fonction-atelier").Last;
+        await derniereFonction.TapAsync();
+        await t.Page.Locator("main.corps-atelier h1.titre-fonction").WaitForAsync();
+
         var ecarts = new List<string>();
         foreach (var (libelle, adresse) in fonctions)
         {
