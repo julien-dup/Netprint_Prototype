@@ -21,4 +21,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Adresses et fonctions de la tablette d'atelier (parcours Atelier/) -->
+    <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Atelier.Partage\NetPrint.Modules.Atelier.Partage.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -20,6 +20,8 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 p-creation-*.txt` |
 | `Guide.GuideDevisTests.Trouver_un_devis_et_imprimer_son_recapitulatif` | **écrit le guide utilisateur** (seulement avec `NETPRINT_PARCOURS_GUIDE=1`) : liste des devis d'un client d'essai → détail → récapitulatif ; fiche pas à pas illustrée (`docs/guide-utilisateur/pas-a-pas`) et fiche de référence de la liste des devis (`docs/guide-utilisateur/reference`), images dans `docs/guide-utilisateur/images` |
 
+| `Atelier.AtelierTests` | **tablette « Produits finis »** (connexion de l'atelier par USERS_TAB, en portrait 800 × 1280 tactile) : mauvais mot de passe refusé ; chaque fonction du menu s'ouvre sans erreur ni page plus large que la tablette ; la session ne sort pas de la tablette (accueil du bureau renvoyé au menu, API du bureau en 403) ; refus du serveur affichés (unité, référence, emplacement inexistants). Avec les données d'essai : fiche d'une unité, contenu d'un emplacement, stock d'une référence, palettes d'un pré-BL. **Aucune validation** (elles écriraient dans le stock) |
+
 Les parcours ne font que lire, sauf `CreationDevisTests` avec `NETPRINT_PARCOURS_GUIDE_CREATION=1` : il crée un devis par
 variante dans NP11F (désignation « GUIDE … »).
 
@@ -58,6 +60,9 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
 | `NETPRINT_PARCOURS_VISIBLE` | `1` : affiche le navigateur (mise au point) |
 | `NETPRINT_PARCOURS_GUIDE` | `1` : joue aussi les parcours qui **réécrivent le guide utilisateur** (fiches et captures sous `docs/guide-utilisateur`) |
 | `NETPRINT_PARCOURS_GUIDE_CREATION` | `1` : les fiches « Créer un devis » **enregistrent** leur devis (un par variante, dans NP11F) |
+| `NETPRINT_PARCOURS_ATELIER_LOGIN`, `NETPRINT_PARCOURS_ATELIER_MDP` | compte de la tablette d'atelier (USERS_TAB) ; absents = parcours de la tablette ignorés |
+| `NETPRINT_PARCOURS_ATELIER_SOCIETE` | société de la tablette (défaut : `NETPRINT_PARCOURS_SOCIETE`) |
+| `NETPRINT_PARCOURS_ATELIER_SSCC`, `_EMPLACEMENT`, `_REFERENCE`, `_PREBL` | données d'essai facultatives de la tablette (unité existante, emplacement non vide, référence en stock, pré-BL non livré) |
 | `NETPRINT_PARCOURS_GUIDE_CLIENT` | client d'essai des captures, `compte général/compte client` (défaut `411029/1`, société 29) |
 
 ## Écrire un parcours
@@ -93,3 +98,19 @@ rejoue ces parcours avant une recette ou une livraison, puis on pousse les fichi
 $env:NETPRINT_PARCOURS_SOCIETE = "29"; $env:NETPRINT_PARCOURS_GUIDE = "1"
 dotnet test tests/NetPrint.Parcours --filter "FullyQualifiedName~NetPrint.Parcours.Guide"
 ```
+
+## Tablette d'atelier
+
+Parcours `Atelier/` : leur propre Chromium en tablette portrait et leur propre connexion (page `/atelier?societe=…`, compte
+USERS_TAB), indépendants de la session du bureau. Seules les variables de l'atelier et `NETPRINT_PARCOURS_URL` sont
+nécessaires :
+
+```powershell
+$env:NETPRINT_PARCOURS_URL = "http://192.168.99.21"; $env:NETPRINT_PARCOURS_SOCIETE = "8"
+$env:NETPRINT_PARCOURS_ATELIER_LOGIN = "OPERATEUR1"; $env:NETPRINT_PARCOURS_ATELIER_MDP = Read-Host "Mot de passe atelier"
+$env:NETPRINT_PARCOURS_ATELIER_SSCC = "000123456"; $env:NETPRINT_PARCOURS_ATELIER_PREBL = "123456"   # facultatif
+dotnet test tests/NetPrint.Parcours --filter "FullyQualifiedName~NetPrint.Parcours.Atelier"
+```
+
+Les contrôles ne portent que sur les fonctions autorisées au compte d'essai : prendre un compte qui a tous les droits AUTO_*.
+Le premier écran attend le téléchargement du client WebAssembly (60 s au plus).
