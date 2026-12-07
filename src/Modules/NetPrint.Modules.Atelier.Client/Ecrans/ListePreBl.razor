@@ -1,0 +1,23 @@
+@* Pré-BL et ses palettes prévues (FEN_PreBL2, FEN_ChargementExpedition1B) : en-tête (départ, client, palettes pointées / prévues)
+   et lignes (palette ou palette groupée, emplacement, picking, article, quantité, statut) ; une ligne touchée est rendue à
+   l'écran (Choisir). *@
+<p class="entete-groupage">Pré-BL <b>@PreBl.Numero</b>@(PreBl.DateDepart == "" ? "" : $" · départ le {PreBl.DateDepart}") · @PreBl.Client<br />
+    @PreBl.Pointees / @PreBl.Palettes.Select(p => p.Sscc).Distinct().Count() palette(s) pointée(s)</p>
+<ul class="liste-unites">
+    @foreach (var p in PreBl.Palettes.Where(l => Filtre?.Invoke(l) ?? true))
+    {
+        <li class="@(p.Pointee ? "pointee" : p.Chargee ? "chargee" : p.Picking ? "picking" : "")">
+            <button type="button" class="carte-unite" @onclick="() => Choisir.InvokeAsync(p)">
+                <b>@p.Sscc</b>@(p.PaletteGroupee == "" ? "" : $" · groupée {p.PaletteGroupee}")
+                <span> · @p.Article @p.Indice · @p.Quantite.ToString("N0")</span>
+                <span class="emplacement">@p.Emplacement · dépôt @p.Depot@(p.Picking ? " · PICKING" : "")@(p.LibelleStatut == "" ? "" : $" · {p.LibelleStatut}")</span>
+            </button>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public PreBl PreBl { get; set; } = default!;
+    [Parameter] public Func<PalettePreBl, bool>? Filtre { get; set; }
+    [Parameter] public EventCallback<PalettePreBl> Choisir { get; set; }
+}

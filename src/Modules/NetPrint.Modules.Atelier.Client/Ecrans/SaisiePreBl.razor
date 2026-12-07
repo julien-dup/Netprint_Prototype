@@ -1,0 +1,24 @@
+@* Saisie du n° de pré-BL (FEN_PreBL1, FEN_PrepaPicking1, FEN_ChargementExpedition1) *@
+<form class="scan-atelier" @onsubmit="ValiderAsync" @onsubmit:preventDefault>
+    <label class="champ-scan">
+        <span>N° pré-BL</span>
+        <input @ref="zone" @bind="saisie" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="N° du pré-BL" />
+    </label>
+    <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+</form>
+
+@code {
+    private ElementReference zone;
+    private string saisie = "";
+
+    [Parameter] public bool Occupe { get; set; }
+    [Parameter] public EventCallback<int> Choisi { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage)
+            try { await zone.FocusAsync(); } catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException) { }
+    }
+
+    private async Task ValiderAsync() => await Choisi.InvokeAsync(int.TryParse(saisie.Trim(), out var n) ? n : 0);
+}

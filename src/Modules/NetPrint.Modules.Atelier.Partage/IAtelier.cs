@@ -98,6 +98,26 @@ public interface IAtelier
     // (GRAAjoutePalettePicking) si PaletteGroupee est donnée, sinon reconditionnement (GRAReconditionnePalette, conditionnement
     // final) ; la quantité est retirée de l'unité d'origine
     Task<OperationAtelier> PreleverAsync(Prelevement prelevement, CancellationToken ct = default);
+
+    // ---------- Lot T6 : expédition (analyse docs/atelier/analyse-T6.md) ----------
+
+    // Pré-BL et ses palettes prévues (PPGpreBL : tous dépôts). Droit : prépa ou expédition. Inconnu ou livré : RefusAtelierException.
+    Task<PreBl> PreBlAsync(int numero, CancellationToken ct = default);
+
+    // Prépa (fonction 9) : pointage d'une palette (ou d'une palette groupée « G ») prévue au pré-BL (preBLPointePalette), et
+    // son annulation (preBLDepointePalette). Droit : prépa.
+    Task<OperationAtelier> PointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default);
+    Task<OperationAtelier> DepointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default);
+
+    // Picking prépa (fonction 10, PPGpreBLPalettePicking) : palette « P » de la quantité prévue prélevée sur l'unité prévue en
+    // picking, pointée sur le pré-BL à sa place. Droit : prépa.
+    Task<OperationAtelier> PickingPreBlAsync(PickingPreBl picking, CancellationToken ct = default);
+
+    // Chargement expédition (fonction 11, preBLExpediePalette) : palettes pointées chargées (statut 4). Droit : expédition.
+    Task<OperationAtelier> ChargerPreBlAsync(ChargementPreBl chargement, CancellationToken ct = default);
+
+    // Fiche d'expédition du pré-BL envoyée à l'impression (editeFicheExpedition, DOS156NAV). Droit : prépa ou expédition.
+    Task<string> EditerFicheExpeditionAsync(FicheExpedition fiche, CancellationToken ct = default);
 }
 
 // Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
@@ -142,6 +162,32 @@ public sealed record ArticleOf(
 public sealed record ReceptionKimmel(IReadOnlyList<string> Sscc);
 
 public sealed record FusionPalettes(IReadOnlyList<string> Sscc);
+
+// Pré-BL : n°, date de départ, client, nombre de palettes prévues, palettes (EXP517 et leur unité)
+public sealed record PreBl(int Numero, string DateDepart, string Client, int NombrePalettes, IReadOnlyList<PalettePreBl> Palettes)
+{
+    public int Pointees => Palettes.Where(p => p.Pointee).Select(p => p.Sscc).Distinct().Count();
+}
+
+// Palette prévue : Statut = statut PROD_ENTITE (3 : pointée « OK », 4 : « Chargé ») ; Picking : à prélever (DPPICK = O) ;
+// Element / Ligne517 : clé de la ligne EXP517
+public sealed record PalettePreBl(
+    string Sscc, string PaletteGroupee, string Article, string Indice, string RefImprime, int Depot, string Emplacement,
+    decimal Quantite, bool Picking, string Statut, int Element, int Ligne517, int NumeroOf, string CleOf, string Commande,
+    int LigneCommande)
+{
+    public bool Pointee => Statut == "3";
+    public bool Chargee => Statut == "4";
+    public string LibelleStatut => Statut switch { "3" => "OK", "4" => "Chargé", _ => "" };
+}
+
+public sealed record PointagePreBl(int PreBl, string Palette);
+
+public sealed record PickingPreBl(int PreBl, string Sscc, decimal Quantite, int Element, int Ligne517);
+
+public sealed record ChargementPreBl(int PreBl, IReadOnlyList<string> Sscc);
+
+public sealed record FicheExpedition(int PreBl, int Depot);
 
 public sealed record Groupage(string PaletteGroupee, string Sscc);
 

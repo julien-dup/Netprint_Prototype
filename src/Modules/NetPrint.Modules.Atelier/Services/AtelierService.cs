@@ -385,6 +385,93 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         }
     }
 
+    // ---------- Lot T6 : expédition ----------
+
+    public async Task<PreBl> PreBlAsync(int numero, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (numero <= 0) throw new RefusAtelierException("Le n° de pré-BL doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.SortiePrepa, DroitsAtelier.Expedition);
+        return await db.PreBlAsync(cnx, u.Societe, numero, ct) ?? throw new RefusAtelierException("Pré-BL non trouvé ou déjà livré.");
+    }
+
+    public Task<OperationAtelier> PointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
+        PointageAsync(pointage, depointer: false, ct);
+
+    public Task<OperationAtelier> DepointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
+        PointageAsync(pointage, depointer: true, ct);
+
+    private async Task<OperationAtelier> PointageAsync(PointagePreBl pointage, bool depointer, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var palette = (pointage.Palette ?? "").Trim();
+        if (palette == "") throw new RefusAtelierException("La palette doit être renseignée.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.SortiePrepa);
+        var demande = new PointageAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementPrepa, "TP", ct), pointage.PreBl, palette,
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPreBl, "code d'emplacement du pré-BL", ct));
+        var ecrit = depointer ? await db.DepointerPreBlAsync(cnx, demande, ct) : await db.PointerPreBlAsync(cnx, demande, ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            depointer ? $"Palette {palette} dépointée du pré-BL {pointage.PreBl}." : $"Palette {palette} pointée sur le pré-BL {pointage.PreBl}.");
+    }
+
+    public async Task<OperationAtelier> PickingPreBlAsync(PickingPreBl picking, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = (picking.Sscc ?? "").Trim();
+        if (sscc == "") throw new RefusAtelierException("L'unité doit être saisie.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.SortiePrepa);
+        var ecrit = await db.PickingPreBlAsync(cnx, new PickingAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementPrepa, "TP", ct), picking.PreBl, sscc, picking.Quantite,
+            picking.Element, picking.Ligne517,
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPreBl, "code d'emplacement du pré-BL", ct)), ct);
+        var operation = await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            $"Palette {ecrit.PalettesCreees[0]} de {ecrit.Quantite:N0} ex. prélevée sur l'unité {sscc} pour le pré-BL {picking.PreBl}.");
+        // L'unité d'origine change de quantité : son étiquette est rééditée, comme le PHP
+        var profil = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.ProfilImpression, CancellationToken.None, compte.Login) ?? compte.Login;
+        if (!await db.ReediterEtiquetteAsync(cnx, u.Societe, sscc, profil, CancellationToken.None))
+            operation = operation with { Avertissements = [.. operation.Avertissements, $"Étiquette de l'unité {sscc} non rééditée."] };
+        return operation;
+    }
+
+    public async Task<OperationAtelier> ChargerPreBlAsync(ChargementPreBl chargement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(chargement.Sscc);
+        if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.Expedition);
+        var ecrit = await db.ChargerPreBlAsync(cnx, new ChargementAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementPrepa, "TP", ct), chargement.PreBl, sscc,
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPreBl, "code d'emplacement du pré-BL", ct),
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPrepa, "code d'emplacement de prépa", ct)), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} palette(s) chargée(s) pour le pré-BL {chargement.PreBl}.");
+    }
+
+    public async Task<string> EditerFicheExpeditionAsync(FicheExpedition fiche, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (fiche.PreBl <= 0) throw new RefusAtelierException("Le n° de pré-BL doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        ExigerUnDe(compte, DroitsAtelier.SortiePrepa, DroitsAtelier.Expedition);
+        var profil = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.ProfilImpression, ct, compte.Login) ?? compte.Login;
+        if (!await db.EditerFicheExpeditionAsync(cnx, u.Societe, fiche.PreBl, fiche.Depot, profil))
+            throw new RefusAtelierException("Erreur lors de l'appel de l'édition : réessayez ou prévenez le service informatique.");
+        return "Fiche d'expédition envoyée à l'édition.";
+    }
+
+    private async Task<string> EmplacementParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
+        (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } e
+            ? e
+            : throw new RefusAtelierException(NonParametre(cle, libelle));
+
     private async Task<EmplacementAtelier> EmplacementExistantAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
     {
         code = (code ?? "").Trim();

@@ -21,6 +21,9 @@ public static class AdressesAtelier
     public const string EnvoiKimmel = "/atelier/produits-finis/envoi";
     public const string ReceptionKimmel = "/atelier/produits-finis/reception";
     public const string Stockage = "/atelier/produits-finis/stockage";
+    public const string Prepa = "/atelier/produits-finis/prebl";
+    public const string PickingPrepa = "/atelier/produits-finis/picking";
+    public const string Chargement = "/atelier/produits-finis/chargement";
     public const string FusionPalettes = "/atelier/produits-finis/fusion";
     public const string Groupage = "/atelier/produits-finis/groupage";
     public const string RangementKimmel = "/atelier/produits-finis/rangement";

@@ -409,12 +409,12 @@ internal sealed partial class AtelierDb2
     // Transfert d'emplacement (A900F), colonnes nommées (le PHP insère par position)
     private Task<int> InsererA900Async(OdbcConnection cnx, OdbcTransaction tx, int societe, DateTime date, string typeStock, int depot,
         string lot, string origine, string destination, string article, string indice, decimal quantite, string observation,
-        CancellationToken ct) =>
+        CancellationToken ct, string code = "TE") =>
         Executer(cnx, tx, """
             INSERT INTO {b}.A900F (RSOC, TEAA, TEMM, TEJJ, TETSTO, TEDEP, TECMVT, TELOT, TEEMPO, TEEMPD, TEREF, TEIND, TEQTUS, TEUS,
                 TEPRO, TEOBS)
-            VALUES (?, ?, ?, ?, ?, ?, 'TE', ?, ?, ?, ?, ?, ?, 'UN', ?, ?)
-            """, ct, societe, date.Year, date.Month, date.Day, typeStock, depot, lot, origine, destination, article, indice, quantite,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UN', ?, ?)
+            """, ct, societe, date.Year, date.Month, date.Day, typeStock, depot, code, lot, origine, destination, article, indice, quantite,
             ProgrammeTablette, observation);
 
     // Transfert de dépôt (A700F) : sortie du dépôt d'origine, entrée au dépôt de destination (dépôt de contrepartie MVDEPX)

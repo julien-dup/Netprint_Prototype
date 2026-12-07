@@ -104,12 +104,12 @@ internal sealed partial class AtelierDb2
 
     private Task<int> InsererPaletteAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, string sscc, string article, string indice,
         int numeroOf, string cleOf, decimal quantite, int depot, string emplacement, string operateur, string paletteGroupee,
-        string ssccOrigine, string conditionnementFinal, CancellationToken ct) =>
+        string ssccOrigine, string conditionnementFinal, CancellationToken ct, string statut = "2") =>
         Executer(cnx, tx, """
             INSERT INTO {b}.PROD_ENTITE (SOCIETE, NUMERO_SSCC, ARTICLE, QUANTITE_EX, NUMERO_OF, CLE_OF, STATUT, INDICE, DEPOT, EMPLACEMENT,
                 DATE_HEURE_FABRICATION, OPERATEUR_FABRICATION, NUMERO_LIGNE_FABRICATION, PALETTE_GROUP, SSCC_ORIGINE, CDT_FINAL)
-            VALUES (?, ?, ?, ?, ?, ?, '2', ?, ?, ?, CURRENT TIMESTAMP, ?, 0, ?, ?, ?)
-            """, ct, societe, sscc, article, quantite, numeroOf, cleOf, indice, depot, emplacement, operateur, paletteGroupee,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT TIMESTAMP, ?, 0, ?, ?, ?)
+            """, ct, societe, sscc, article, quantite, numeroOf, cleOf, statut, indice, depot, emplacement, operateur, paletteGroupee,
             ssccOrigine, conditionnementFinal);
 
     private static int IndexDe(IReadOnlyList<string> liste, string valeur)

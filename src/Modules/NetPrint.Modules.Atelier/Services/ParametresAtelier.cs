@@ -38,4 +38,7 @@ internal static class ParametresAtelier
 
     // custom.ini : code mouvement des transferts logistiques (réception Kimmel, « TK »)
     public const string MouvementTransfertLogistique = "MVTTRANSFERTLOG";
+
+    // custom.ini : code des transferts d'emplacement vers le pré-BL et le chargement (A900F, « TP »)
+    public const string MouvementPrepa = "MVTPREPA";
 }

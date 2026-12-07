@@ -114,6 +114,27 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
     public Task<OperationAtelier> PreleverAsync(Prelevement prelevement, CancellationToken ct = default) =>
         PosterAsync<OperationAtelier>("/palettes/prelevement", prelevement, ct);
 
+    public async Task<PreBl> PreBlAsync(int numero, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/prebl/{numero}"), ct);
+        return await Lire<PreBl>(reponse, ct);
+    }
+
+    public Task<OperationAtelier> PointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/prebl/pointage", pointage, ct);
+
+    public Task<OperationAtelier> DepointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/prebl/depointage", pointage, ct);
+
+    public Task<OperationAtelier> PickingPreBlAsync(PickingPreBl picking, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/prebl/picking", picking, ct);
+
+    public Task<OperationAtelier> ChargerPreBlAsync(ChargementPreBl chargement, CancellationToken ct = default) =>
+        PosterAsync<OperationAtelier>("/prebl/chargement", chargement, ct);
+
+    public Task<string> EditerFicheExpeditionAsync(FicheExpedition fiche, CancellationToken ct = default) =>
+        PosterAsync<string>("/prebl/fiche", fiche, ct);
+
     private async Task<T> PosterAsync<T>(string chemin, object demande, CancellationToken ct)
     {
         using var reponse = await http.PostAsync(Adresse(chemin), JsonContent.Create(demande, demande.GetType()), ct);
