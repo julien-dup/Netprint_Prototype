@@ -41,7 +41,7 @@ public static class EndpointsCompte
         CancellationToken ct)
     {
         var profil = (f.Profil ?? "").Trim().ToUpperInvariant();
-        var retour = RetourLocal(f.Retour);
+        var retour = AdresseRetour.Locale(f.Retour);
 
         // En cas d'erreur : retour sur la page de connexion avec le message et la saisie (sauf le mot de passe)
         IResult Echec(string message) => Results.LocalRedirect(
@@ -89,7 +89,7 @@ public static class EndpointsCompte
         CancellationToken ct)
     {
         var actuel = http.User.Utilisateur();
-        var retour = RetourLocal(f.Retour);
+        var retour = AdresseRetour.Locale(f.Retour);
         if (retour.StartsWith(PageParametres, StringComparison.OrdinalIgnoreCase)) retour = "/";
 
         IResult Echec(string message) => Results.LocalRedirect(
@@ -165,11 +165,6 @@ public static class EndpointsCompte
     }
 
     public const string PageParametres = "/parametres";
-
-    // N'accepte qu'une adresse de l'application (« /ventes/devis »), jamais un autre site
-    internal static string RetourLocal(string? retour) =>
-        !string.IsNullOrEmpty(retour) && retour.StartsWith('/') && !retour.StartsWith("//") && !retour.StartsWith("/\\")
-            ? retour : "/";
 }
 
 // Champs du formulaire de connexion (noms = attributs « name » de Connexion.razor).

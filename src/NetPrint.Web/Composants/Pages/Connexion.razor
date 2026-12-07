@@ -70,7 +70,7 @@ else
     [SupplyParameterFromQuery] public string? Compte { get; set; }
 
     private string AdresseMicrosoft =>
-        $"{EndpointsEntra.Depart.TrimStart('/')}?retour={Uri.EscapeDataString(EndpointsCompte.RetourLocal(Retour))}";
+        $"{EndpointsEntra.Depart.TrimStart('/')}?retour={Uri.EscapeDataString(AdresseRetour.Locale(Retour))}";
 
     protected override void OnInitialized()
     {

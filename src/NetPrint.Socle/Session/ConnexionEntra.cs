@@ -1,10 +1,12 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Identity.Abstractions;
 using Microsoft.Identity.Web;
 
@@ -106,6 +108,7 @@ public static class ConnexionEntra
                             CertificateThumbprint = empreinte,
                         }]
                         : [new CredentialDescription { SourceType = CredentialSource.ClientSecret, ClientSecret = secret }];
+                    o.Events.OnRemoteFailure = EchecMicrosoftAsync;
                 },
                 c =>
                 {
@@ -121,5 +124,18 @@ public static class ConnexionEntra
             .EnableTokenAcquisitionToCallDownstreamApi([])   // Graph (tâche 8) : consentement incrémental plus tard
             .AddInMemoryTokenCaches();
         return builder;
+    }
+
+    public const string MessageEchecMicrosoft = "La connexion Microsoft n'a pas abouti : réessayez.";
+
+    // Échec au retour de Microsoft (annulation « access_denied », cookie de corrélation expiré…) : retour à la page de
+    // connexion avec un message, au lieu de la page d'erreur générique. Seul le message de l'échec est journalisé (pas de jeton).
+    public static Task EchecMicrosoftAsync(RemoteFailureContext c)
+    {
+        c.HttpContext.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(ConnexionEntra).FullName!)
+            .LogWarning("Connexion Microsoft en échec au retour : {Message}", c.Failure?.Message);
+        c.Response.Redirect($"{c.Request.PathBase}{AuthentificationNetPrint.PageConnexion}?erreur={Uri.EscapeDataString(MessageEchecMicrosoft)}");
+        c.HandleResponse();
+        return Task.CompletedTask;
     }
 }

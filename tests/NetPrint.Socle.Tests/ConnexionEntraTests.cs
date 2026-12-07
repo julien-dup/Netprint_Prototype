@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -146,6 +147,29 @@ public class ConnexionEntraTests
         Assert.Equal(TimeSpan.FromMinutes(10), cookie.ExpireTimeSpan);
         Assert.False(cookie.SlidingExpiration);
         Assert.NotNull(app.Services.GetService<ReglagesEntra>());
+    }
+
+    [Fact]
+    public async Task Echec_chez_Microsoft_renvoie_a_la_connexion_avec_un_message()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Authentification:Mode"] = "Mixte", ["Entra:ClientId"] = Objet, ["Entra:SecretClient"] = "secret-d-essai" });
+        builder.AjouterSocle();
+        using var app = builder.Build();
+
+        var oidc = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(ConnexionEntra.Schema);
+        var schema = (await app.Services.GetRequiredService<IAuthenticationSchemeProvider>().GetSchemeAsync(ConnexionEntra.Schema))!;
+        var http = new DefaultHttpContext { RequestServices = app.Services };
+        var contexte = new RemoteFailureContext(http, schema, oidc, new Exception("access_denied: l'utilisateur a annulé"));
+
+        await oidc.Events.OnRemoteFailure(contexte);
+
+        Assert.True(contexte.Result?.Handled);
+        Assert.Equal(StatusCodes.Status302Found, http.Response.StatusCode);
+        var adresse = http.Response.Headers.Location.ToString();
+        Assert.StartsWith(AuthentificationNetPrint.PageConnexion + "?erreur=", adresse);
+        Assert.Contains(Uri.EscapeDataString("La connexion Microsoft n'a pas abouti"), adresse);
     }
 
     [Theory]

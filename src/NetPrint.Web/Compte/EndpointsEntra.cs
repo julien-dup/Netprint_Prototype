@@ -33,7 +33,7 @@ public static class EndpointsEntra
         app.MapGet(Depart, (HttpContext http, string? retour) => Results.Challenge(
             new AuthenticationProperties
             {
-                RedirectUri = $"{http.Request.PathBase}{Depart}/retour?retour={Uri.EscapeDataString(EndpointsCompte.RetourLocal(retour))}",
+                RedirectUri = $"{http.Request.PathBase}{Depart}/retour?retour={Uri.EscapeDataString(AdresseRetour.Locale(retour))}",
             },
             [ConnexionEntra.Schema])).AllowAnonymous();
 
@@ -80,7 +80,7 @@ public static class EndpointsEntra
         ILogger<ConnexionEntraService> log,
         CancellationToken ct)
     {
-        var adresse = EndpointsCompte.RetourLocal(retour);
+        var adresse = AdresseRetour.Locale(retour);
         var id = await IdentiteExterneAsync(http);
         if (id is null) return await RefuserAsync(http, MessageExpire, adresse);
 
@@ -114,7 +114,7 @@ public static class EndpointsEntra
         ILogger<ConnexionEntraService> log,
         CancellationToken ct)
     {
-        var adresse = EndpointsCompte.RetourLocal(f.Retour);
+        var adresse = AdresseRetour.Locale(f.Retour);
         var id = await IdentiteExterneAsync(http);
         if (id is null) return await RefuserAsync(http, MessageExpire, adresse);
         if (!int.TryParse(f.Societe, out var societe) || societe is <= 0 or > 9999)
@@ -163,12 +163,14 @@ public static class EndpointsEntra
 
         // Arrivée directe depuis Microsoft : la chaîne de redirections vient d'un autre site, et le navigateur n'y enverrait pas
         // le cookie de session (SameSite=Strict). Une petite page de notre site relance la navigation, qui le porte alors.
-        return apresMicrosoft ? PageSuite(http.Request.PathBase + retour) : Results.LocalRedirect("~" + retour);
+        return apresMicrosoft ? PageSuite(http.Request.PathBase, retour) : Results.LocalRedirect("~" + retour);
     }
 
-    private static IResult PageSuite(string adresse)
+    // retour est déjà passé par AdresseRetour.Locale (aucun caractère de contrôle ni blanc) : la page ne peut mener qu'à
+    // une adresse de l'application ; contrôlé une seconde fois ici, la page n'ayant pas le garde-fou de LocalRedirect
+    private static IResult PageSuite(PathString baseApplication, string retour)
     {
-        var a = HtmlEncoder.Default.Encode(adresse);
+        var a = HtmlEncoder.Default.Encode(baseApplication + AdresseRetour.Locale(retour));
         return Results.Content($"""
             <!doctype html>
             <html lang="fr"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={a}"><title>Connexion · NetPrint</title></head>
