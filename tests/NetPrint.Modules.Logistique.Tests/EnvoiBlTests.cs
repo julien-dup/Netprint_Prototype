@@ -93,6 +93,7 @@ public class EnvoiBlTests
     internal sealed class Societes : ISocietes
     {
         public Task<string?> LireNomAsync(int societe, CancellationToken ct = default) => Task.FromResult<string?>("IMPRIMERIE TEST");
+        public Task<IReadOnlyList<(int Societe, string Nom)>> ListerAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<(int Societe, string Nom)>>([]);
         public Task<IdentiteSociete?> LireIdentiteAsync(int societe, string enseigne = "", string typeLogo = "", CancellationToken ct = default) =>
             Task.FromResult<IdentiteSociete?>(null);
     }

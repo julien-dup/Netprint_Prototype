@@ -27,6 +27,8 @@ public static class NoyauModule
         services.AddScoped<IListesDeChoix, ListesDeChoixDb2>();   // recherches F4 / bouton « … »
         services.AddScoped<NetPrint.Noyau.Parametres.IParametresSaas, NetPrint.Noyau.Parametres.ParametresSaasDb2>();   // paramètres SAASPARDEF / SAASPARVAL (au lieu des .ini)
         services.AddScoped<NetPrint.Noyau.Utilisateurs.ICorrespondancesEntra, NetPrint.Noyau.Utilisateurs.CorrespondancesEntraDb2>();   // connexion Entra ID : organisations et correspondances (PRTENTT/U/H)
+        services.AddScoped<NetPrint.Noyau.Utilisateurs.ControleAcces>();            // AI00F + société (STEssss), toutes connexions
+        services.AddScoped<NetPrint.Noyau.Utilisateurs.ConnexionEntraService>();    // ouverture de session par Microsoft
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
         return services;

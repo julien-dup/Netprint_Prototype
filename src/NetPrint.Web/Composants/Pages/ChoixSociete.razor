@@ -1,0 +1,100 @@
+@page "/connexion/societe"
+@* Choix de la société après une connexion Microsoft Entra ID (EndpointsEntra), quand plusieurs sont accessibles.
+   Rendu statique : l'identité Microsoft est lue dans le cookie temporaire Entra.Externe (jamais dans le formulaire), le
+   formulaire est posté à /compte/entra/societe, qui recontrôle la société avant d'ouvrir la session. *@
+@using Microsoft.AspNetCore.Authentication
+@using NetPrint.Noyau.Utilisateurs
+@using NetPrint.Web.Compte
+@layout LayoutConnexion
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject ConnexionEntraService Service
+@inject ReglagesEntra Reglages
+@inject NavigationManager Navigation
+@inject ILogger<ChoixSociete> Log
+
+<PageTitle>Société · Connexion · NetPrint</PageTitle>
+
+@if (societes is not null)
+{
+    <form method="post" action="compte/entra/societe" class="fenetre connexion">
+        <AntiforgeryToken />
+        <input type="hidden" name="retour" value="@AdresseRetour" />
+        <div class="titre-fenetre"><span class="logo-connexion">◆</span> NetPrint — Société</div>
+        <div class="corps-fenetre">
+            @if (!string.IsNullOrEmpty(Erreur))
+            {
+                <p class="erreur" role="alert"><IconeTrait Nom="triangle-alert" /> @Erreur</p>
+            }
+            <div class="formulaire">
+                <span>Société</span>
+                <select name="societe" required autofocus>
+                    @foreach (var (societe, nom) in societes)
+                    {
+                        <option value="@societe" selected="@(societe == proposee)">@societe — @nom</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="pied-fenetre">
+            <button type="submit" class="bouton-principal">Entrer</button>
+        </div>
+    </form>
+}
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    [SupplyParameterFromQuery] public string? Retour { get; set; }
+    [SupplyParameterFromQuery] public string? Erreur { get; set; }
+
+    private IReadOnlyList<(int Societe, string Nom)>? societes;
+    private int? proposee;
+
+    private string AdresseRetour => EndpointsCompte.RetourLocal(Retour);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Mode IbmI : pas de schéma Microsoft, donc rien à choisir ici
+        if (!Reglages.EntraActif || HttpContext is null)
+        {
+            Navigation.NavigateTo(AuthentificationNetPrint.PageConnexion.TrimStart('/'));
+            return;
+        }
+
+        var id = await EndpointsEntra.IdentiteExterneAsync(HttpContext);
+        if (id is null)
+        {
+            await Refuser("La connexion Microsoft n'a pas abouti ou a expiré. Recommencez.");
+            return;
+        }
+
+        PreparationConnexionEntra preparation;
+        try
+        {
+            preparation = await Service.PreparerAsync(id, EndpointsEntra.DerniereSociete(HttpContext));
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Connexion Entra : lecture des correspondances impossible (organisation {Tenant}, utilisateur {Objet})", id.Tenant, id.Objet);
+            await Refuser("Lecture des correspondances Microsoft impossible. Réessayez dans quelques instants.");
+            return;
+        }
+
+        if (preparation is PreparationConnexionEntra.ChoixSociete choix)
+        {
+            societes = choix.Societes;
+            proposee = choix.Proposee;
+        }
+        else if (preparation is PreparationConnexionEntra.Refus refus)
+            await Refuser(refus.Message);
+    }
+
+    // Identité temporaire oubliée, retour à la page de connexion avec le message
+    private async Task Refuser(string message)
+    {
+        await HttpContext!.SignOutAsync(ConnexionEntra.SchemaExterne);
+        Navigation.NavigateTo($"{AuthentificationNetPrint.PageConnexion.TrimStart('/')}?erreur={Uri.EscapeDataString(message)}" +
+            $"&retour={Uri.EscapeDataString(AdresseRetour)}");
+    }
+}

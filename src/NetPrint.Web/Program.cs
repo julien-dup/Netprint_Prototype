@@ -66,6 +66,7 @@ app.MapStaticAssets();
 
 // Connexion / déconnexion (formulaires postés)
 app.MapEndpointsCompte();
+app.MapEndpointsEntra();     // connexion par Microsoft Entra ID (modes Mixte et Entra seulement)
 app.MapEndpointsAtelier();   // connexion de l'opérateur sur la tablette d'atelier
 
 // API des modules : une ligne par module

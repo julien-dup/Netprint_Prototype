@@ -22,6 +22,7 @@ public class EditionArcDb2Tests(ITestOutputHelper sortie)
     private sealed class Societes : ISocietes
     {
         public Task<string?> LireNomAsync(int societe, CancellationToken ct = default) => Task.FromResult<string?>("TEST");
+        public Task<IReadOnlyList<(int Societe, string Nom)>> ListerAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<(int Societe, string Nom)>>([]);
         public Task<IdentiteSociete?> LireIdentiteAsync(int societe, string enseigne = "", string typeLogo = "", CancellationToken ct = default) =>
             Task.FromResult<IdentiteSociete?>(new(societe, "TEST PRINTOR PACKAGING", "SAS", "Route de Jargeau B.P. 558", "", "45305",
                 "PITHIVIERS CEDEX", "02.38.33.00.04", "dlp@axilog.net", "", "000000002", "00024", "222C", "160000", null));
