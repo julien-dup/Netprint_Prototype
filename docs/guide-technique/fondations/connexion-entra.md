@@ -22,6 +22,11 @@ Les tablettes de l'atelier gardent leur connexion actuelle (profil IBM i + mot d
      dans AI00F, société existante, `STEssss` différent de `**`.
 3. Une seule société accessible : session ouverte. Plusieurs : page `/connexion/societe` (la dernière société utilisée,
    mémorisée dans un cookie, est proposée). La société choisie est **toujours recontrôlée** côté serveur.
+   On arrive sur ces pages par une **page relais** de notre site (`PageSuite`), pas par une redirection : venant de
+   Microsoft, le navigateur n'enverrait pas le cookie de session (`SameSite=Strict`), et le jeton anti-falsification du
+   choix de société ne correspondrait plus à l'envoi du formulaire (400). Si une session NetPrint est **déjà ouverte par
+   la même identité Microsoft** (retour du consentement de l'annuaire, nouveau clic sur « Se connecter avec Microsoft »)
+   et que sa société reste accessible avec le même profil (recontrôlé par `ConnexionEntraService`), le choix est sauté.
 4. La session NetPrint est le cookie habituel (`SessionNetPrint`), avec en plus les claims `tid` et `oid`. La date de
    dernière utilisation (`PRTENTU.EUTIL`) est mise à jour.
 
@@ -38,6 +43,11 @@ HTTP, on vérifie que l'organisation est toujours active, que la correspondance 
 reste déclaré et autorisé sur la société. Sinon la session est coupée. Si DB2 est injoignable, la session est conservée
 (nouvel essai à la requête suivante). Les sessions IBM i et atelier ne sont jamais touchées.
 
+La date de la dernière vérification est une **propriété du cookie** (`AuthenticationProperties.Items`), **pas un claim** :
+le jeton anti-falsification des formulaires est lié à l'empreinte des claims (la session n'a ni `sub` ni
+`NameIdentifier`) ; un claim réécrit toutes les 15 minutes rendrait invalides les formulaires déjà affichés
+(« Se déconnecter », Paramètres : 400).
+
 Limites à connaître :
 
 - **un écran interactif déjà ouvert** (circuit Blazor) n'est coupé qu'au **prochain chargement de page** ;
@@ -48,21 +58,25 @@ Limites à connaître :
 
 | Clé | Rôle |
 | --- | --- |
-| `Authentification:Mode` | `IbmI` (défaut), `Mixte` ou `Entra`, insensible à la casse. |
+| `Authentification:Mode` | `IbmI` (défaut si absent ou vide), `Mixte` ou `Entra`, insensible à la casse. Toute autre valeur (faute de frappe, nombre) arrête le démarrage. |
 | `Entra:ClientId` | Identifiant de l'inscription Entra « NetPrint – <client> ». |
 | `Entra:Certificat` | **Production** : empreinte du certificat, lu dans `LocalMachine/My` du serveur. |
 | `Entra:SecretClient` | **Développement** seulement (user-secrets), jamais dans le dépôt. |
 | `Authentification:EssaisParMinute` | Essais de connexion par mot de passe, par minute et par adresse IP (défaut 5). |
 
-Hors du mode `IbmI`, **le démarrage échoue** si `Entra:ClientId` est vide, ou si ni `Entra:Certificat` ni
-`Entra:SecretClient` n'est renseigné. En mode `IbmI`, aucun schéma Microsoft n'est enregistré et aucun point d'entrée
+**Le démarrage échoue** si `Authentification:Mode` n'est pas l'un des trois modes (« Authentification:Mode inconnu : … (IbmI,
+Mixte ou Entra) ») : une faute de frappe ne ramène plus silencieusement au mode `IbmI`. Hors du mode `IbmI`, il échoue
+aussi si `Entra:ClientId` est vide, ou si ni `Entra:Certificat` ni `Entra:SecretClient` n'est renseigné. En mode `IbmI`, aucun schéma Microsoft n'est enregistré et aucun point d'entrée
 `/compte/entra` n'existe : sans les tables ci-dessous, la connexion par profil IBM i fonctionne comme avant.
 
 Comportement de la page `/connexion` selon le mode :
 
 - `IbmI` : formulaire profil + mot de passe seul ;
 - `Mixte` : bouton « Se connecter avec Microsoft » **et** formulaire (mode de transition) ;
-- `Entra` : départ immédiat vers Microsoft ; pas de formulaire. Seul un message d'erreur arrête la redirection.
+- `Entra` : départ immédiat vers Microsoft ; pas de formulaire. Un message d'erreur arrête la redirection, de même que
+  la **déconnexion** : « Se déconnecter » mène à `/connexion?deconnecte=1`, qui affiche « Vous êtes déconnecté. » et le
+  bouton « Se connecter avec Microsoft » (sans cela, la session Microsoft encore ouverte reconnecterait aussitôt).
+  La session Microsoft elle-même n'est pas fermée.
 
 Le limiteur d'essais (`LimiteConnexion`) ne protège que les connexions par mot de passe (bureau en `IbmI` / `Mixte`, et
 atelier), pas la connexion Microsoft.
@@ -94,7 +108,8 @@ support). Chaque serveur a son propre certificat.
 6. **Droit d'administration** : créer dans PRT000P1 une ligne du programme `PRTENTRA` pour le profil de l'administrateur
    NetPrint du client (ou son groupe AI00F), avec une option Total différente de `**`. Le droit est **à refus par
    défaut** : sans ligne explicite, l'écran est refusé et l'entrée « Connexions Microsoft » du menu utilisateur
-   n'apparaît pas (aucun repli sur les administrateurs AI00F).
+   n'apparaît pas (aucun repli sur les administrateurs AI00F). **Ce droit permet de rattacher n'importe quel compte
+   Microsoft (y compris le sien) à n'importe quel profil** : il se donne comme un droit d'administrateur.
 7. **Organisation** : dans l'écran `/administration/connexions`, onglet Organisations, ajouter l'organisation du client
    (son `tenantId`, un nom). Désactiver une organisation coupe tous ses utilisateurs à la revalidation suivante.
 8. **Correspondances** : onglet Correspondances, ajouter chaque utilisateur (§ 5).
@@ -154,9 +169,11 @@ c'est normal pour l'instant. La liste est dans `FamillesMcp` (Noyau).
 
 ## 8. À savoir pour l'exploitation
 
-- **Derrière IIS ou un proxy inverse**, le limiteur d'essais voit l'adresse du proxy tant que les en-têtes transmis
-  (`X-Forwarded-For`) ne sont pas pris en compte : **pas encore fait**, à traiter au déploiement (sinon tous les
-  utilisateurs partagent le même quota).
+- **Adresse vue par le limiteur d'essais** : sous IIS, `web.config` déclare `hostingModel="inprocess"`, qui donne
+  normalement la vraie adresse du client. Le problème est ailleurs : **un proxy inverse ou une traduction d'adresses
+  (NAT) séparés, devant le serveur**, font voir leur propre adresse tant que les en-têtes transmis (`X-Forwarded-For`)
+  ne sont pas pris en compte (**pas encore fait**, à traiter au déploiement selon l'installation du client) ; tous les
+  utilisateurs partagent alors le même quota.
 - Le retour de Microsoft passe par `https://<serveur>/signin-oidc` : l'adresse de retour déclarée dans l'inscription doit
   correspondre exactement à l'adresse publique du serveur.
 - Un échec au retour (annulation, cookie expiré) ramène à `/connexion` avec un message ; seul le message est journalisé,

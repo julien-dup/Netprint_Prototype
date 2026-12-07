@@ -7,8 +7,9 @@ namespace NetPrint.Web.Compte;
 
 // Limite des essais de connexion par mot de passe (audit SECURITE.md, M7) : bureau et atelier, 5 essais par minute par défaut (configurable) et par
 // adresse IP. Au-delà, retour sur la page de connexion concernée avec un message clair (et non une page 429 nue).
-// Derrière un proxy (IIS, répartiteur), l'adresse vue est celle du proxy tant que les en-têtes transmis ne sont pas
-// pris en compte : à traiter au déploiement.
+// Sous IIS en processus (web.config, hostingModel="inprocess"), l'adresse vue est bien celle du client. Derrière un proxy
+// inverse ou une traduction d'adresses (NAT) devant le serveur, c'est celle du proxy tant que les en-têtes transmis ne
+// sont pas pris en compte : à traiter au déploiement.
 public static class LimiteConnexion
 {
     public const string Strategie = "connexion";
