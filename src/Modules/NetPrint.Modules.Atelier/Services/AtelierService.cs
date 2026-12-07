@@ -29,7 +29,8 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         sscc = (sscc ?? "").Trim();
         if (sscc == "") throw new RefusAtelierException("L'unité doit être saisie.");
         await using var cnx = await db.OuvrirAsync(ct);
-        ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation, DroitsAtelier.RangementLog);
+        ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation, DroitsAtelier.RangementLog, DroitsAtelier.EnvoiLog,
+            DroitsAtelier.GroupeRef);
         return await db.FicheAsync(cnx, u.Societe, sscc, ct) ?? throw new RefusAtelierException("Unité inexistante.", sscc);
     }
 
@@ -251,6 +252,226 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
             $"Entrée de {ecrit.Quantite:N0} ex. de {article} au dépôt {depot.Libelle}, emplacement {emplacement.Formate}.");
     }
 
+    // ---------- Lot T4 : Kimmel ----------
+
+    public async Task<IReadOnlyList<EmplacementAtelier>> EmplacementsTransitAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteAsync(cnx, u, ct);
+        var liste = await db.EmplacementsTransitAsync(cnx, u.Societe, ct);
+        return liste.Count > 0 ? liste : throw new RefusAtelierException("Aucun emplacement de transit trouvé (STO050, ESOPT2 = O).");
+    }
+
+    // Envoi (fonction 2) : contrôle ENK de l'unité ou de la palette scannée, puis déplacement vers le transit
+    public async Task<OperationAtelier> EnvoyerKimmelAsync(MouvementEmplacement mouvement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(mouvement.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.EnvoiLog);
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, mouvement.Emplacement, ct);
+        if (!emplacement.Transit) throw new RefusAtelierException($"L'emplacement {emplacement.Formate} n'est pas un emplacement de transit.");
+        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.EnvoiKimmel, emplacement.Code), ct);
+        var ecrit = await db.EnvoyerKimmelAsync(cnx, new EnvoiAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            sscc, emplacement.Code), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) envoyée(s) en {emplacement.Formate}.");
+    }
+
+    // Réception (fonction 4) : contrôle REK des unités scannées (et des unités de leurs palettes), puis passage au dépôt de
+    // réception payé / non payé
+    public async Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(reception.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.ReceptionLog);
+        var paye = await EntierAsync(cnx, u.Societe, ParametresAtelier.DepotReceptionPaye, ct);
+        var nonPaye = await EntierAsync(cnx, u.Societe, ParametresAtelier.DepotReceptionNonPaye, ct);
+        if (nonPaye <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotReceptionNonPaye, "dépôt de réception non payé"));
+        if (paye <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotReceptionPaye, "dépôt de réception payé"));
+        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.ReceptionKimmel), ct);
+        var ecrit = await db.RecevoirKimmelAsync(cnx, new ReceptionAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementTransfertLogistique, "TK", ct), sscc, paye, nonPaye), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) réceptionnée(s).");
+    }
+
+    // ---------- Lot T5 : palettes ----------
+
+    public async Task<OperationAtelier> FusionnerPalettesAsync(FusionPalettes fusion, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(fusion.Sscc);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.GroupeRef);
+        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.Fusion), ct);
+        var ecrit = await db.FusionnerAsync(cnx, u.Societe, compte.Login, sscc, ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            $"{ecrit.Unites} unités fusionnées : palette {ecrit.PalettesCreees[0]} de {ecrit.Quantite:N0} ex.");
+    }
+
+    public async Task<OperationAtelier> CreerPaletteGroupeeAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.GroupeRef);
+        var ecrit = await db.CreerPaletteGroupeeAsync(cnx, u.Societe, compte.Login, ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"Palette groupée {ecrit.PalettesCreees[0]} créée.");
+    }
+
+    public async Task<OperationAtelier> GrouperAsync(Groupage groupage, CancellationToken ct = default)
+    {
+        var (u, _, cnx, palette, sscc) = await GroupageAsync(groupage, ct);
+        await using (cnx)
+        {
+            await ControlerAsync(cnx, u.Societe, new ControleUnites([sscc], TypesControle.AjoutGroupage), ct);
+            await db.GrouperAsync(cnx, u.Societe, palette, sscc, ct);
+            return new OperationAtelier($"Unité {sscc} ajoutée à la palette {palette}.", [], []);
+        }
+    }
+
+    public async Task<OperationAtelier> DegrouperAsync(Groupage groupage, CancellationToken ct = default)
+    {
+        var (u, _, cnx, palette, sscc) = await GroupageAsync(groupage, ct);
+        await using (cnx)
+        {
+            await db.DegrouperAsync(cnx, u.Societe, palette, sscc, ct);
+            return new OperationAtelier($"Unité {sscc} retirée de la palette {palette}.", [], []);
+        }
+    }
+
+    public async Task<OperationAtelier> PreleverAsync(Prelevement prelevement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = (prelevement.Sscc ?? "").Trim();
+        var palette = (prelevement.PaletteGroupee ?? "").Trim();
+        if (sscc == "") throw new RefusAtelierException("L'unité doit être saisie.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.GroupeRef);
+        await ControlerAsync(cnx, u.Societe,
+            new ControleUnites([sscc], palette == "" ? TypesControle.Reconditionnement : TypesControle.PickingGroupage), ct);
+        var ecrit = await db.PreleverAsync(cnx, new PrelevementAEcrire(u.Societe, compte.Login, sscc, prelevement.Quantite, palette), ct);
+        var message = palette == ""
+            ? $"Palette {ecrit.PalettesCreees[0]} de {ecrit.Quantite:N0} ex. reconditionnée depuis l'unité {sscc}."
+            : $"Palette {ecrit.PalettesCreees[0]} de {ecrit.Quantite:N0} ex. prélevée sur l'unité {sscc} et ajoutée à la palette {palette}.";
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, message);
+    }
+
+    // Groupage : droit, palette « G » et unité saisies ; la connexion est rendue ouverte à l'appelant
+    private async Task<(UtilisateurConnecte U, CompteAtelier Compte, OdbcConnection Cnx, string Palette, string Sscc)> GroupageAsync(
+        Groupage groupage, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var palette = (groupage.PaletteGroupee ?? "").Trim();
+        var sscc = (groupage.Sscc ?? "").Trim();
+        if (palette == "") throw new RefusAtelierException("Le n° de palette groupée doit être saisi.");
+        if (sscc == "") throw new RefusAtelierException("L'unité doit être saisie.");
+        var cnx = await db.OuvrirAsync(ct);
+        try
+        {
+            var compte = await CompteAsync(cnx, u, ct);
+            Exiger(compte, DroitsAtelier.GroupeRef);
+            return (u, compte, cnx, palette, sscc);
+        }
+        catch
+        {
+            await cnx.DisposeAsync();
+            throw;
+        }
+    }
+
+    // ---------- Lot T6 : expédition ----------
+
+    public async Task<PreBl> PreBlAsync(int numero, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (numero <= 0) throw new RefusAtelierException("Le n° de pré-BL doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.SortiePrepa, DroitsAtelier.Expedition);
+        return await db.PreBlAsync(cnx, u.Societe, numero, ct) ?? throw new RefusAtelierException("Pré-BL non trouvé ou déjà livré.");
+    }
+
+    public Task<OperationAtelier> PointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
+        PointageAsync(pointage, depointer: false, ct);
+
+    public Task<OperationAtelier> DepointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
+        PointageAsync(pointage, depointer: true, ct);
+
+    private async Task<OperationAtelier> PointageAsync(PointagePreBl pointage, bool depointer, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var palette = (pointage.Palette ?? "").Trim();
+        if (palette == "") throw new RefusAtelierException("La palette doit être renseignée.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.SortiePrepa);
+        var demande = new PointageAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementPrepa, "TP", ct), pointage.PreBl, palette,
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPreBl, "code d'emplacement du pré-BL", ct));
+        var ecrit = depointer ? await db.DepointerPreBlAsync(cnx, demande, ct) : await db.PointerPreBlAsync(cnx, demande, ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            depointer ? $"Palette {palette} dépointée du pré-BL {pointage.PreBl}." : $"Palette {palette} pointée sur le pré-BL {pointage.PreBl}.");
+    }
+
+    public async Task<OperationAtelier> PickingPreBlAsync(PickingPreBl picking, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = (picking.Sscc ?? "").Trim();
+        if (sscc == "") throw new RefusAtelierException("L'unité doit être saisie.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.SortiePrepa);
+        var ecrit = await db.PickingPreBlAsync(cnx, new PickingAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementPrepa, "TP", ct), picking.PreBl, sscc, picking.Quantite,
+            picking.Element, picking.Ligne517,
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPreBl, "code d'emplacement du pré-BL", ct)), ct);
+        var operation = await CompteRenduAsync(cnx, u.Societe, compte, ecrit,
+            $"Palette {ecrit.PalettesCreees[0]} de {ecrit.Quantite:N0} ex. prélevée sur l'unité {sscc} pour le pré-BL {picking.PreBl}.");
+        // L'unité d'origine change de quantité : son étiquette est rééditée, comme le PHP
+        var profil = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.ProfilImpression, CancellationToken.None, compte.Login) ?? compte.Login;
+        if (!await db.ReediterEtiquetteAsync(cnx, u.Societe, sscc, profil, CancellationToken.None))
+            operation = operation with { Avertissements = [.. operation.Avertissements, $"Étiquette de l'unité {sscc} non rééditée."] };
+        return operation;
+    }
+
+    public async Task<OperationAtelier> ChargerPreBlAsync(ChargementPreBl chargement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = Nettoyer(chargement.Sscc);
+        if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsAtelier.Expedition);
+        var ecrit = await db.ChargerPreBlAsync(cnx, new ChargementAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct),
+            await CodeMouvementAsync(cnx, u.Societe, ParametresAtelier.MouvementPrepa, "TP", ct), chargement.PreBl, sscc,
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPreBl, "code d'emplacement du pré-BL", ct),
+            await EmplacementParametreAsync(cnx, u.Societe, ParametresAtelier.EmplacementPrepa, "code d'emplacement de prépa", ct)), ct);
+        return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} palette(s) chargée(s) pour le pré-BL {chargement.PreBl}.");
+    }
+
+    public async Task<string> EditerFicheExpeditionAsync(FicheExpedition fiche, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (fiche.PreBl <= 0) throw new RefusAtelierException("Le n° de pré-BL doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        ExigerUnDe(compte, DroitsAtelier.SortiePrepa, DroitsAtelier.Expedition);
+        var profil = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.ProfilImpression, ct, compte.Login) ?? compte.Login;
+        if (!await db.EditerFicheExpeditionAsync(cnx, u.Societe, fiche.PreBl, fiche.Depot, profil))
+            throw new RefusAtelierException("Erreur lors de l'appel de l'édition : réessayez ou prévenez le service informatique.");
+        return "Fiche d'expédition envoyée à l'édition.";
+    }
+
+    private async Task<string> EmplacementParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
+        (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } e
+            ? e
+            : throw new RefusAtelierException(NonParametre(cle, libelle));
+
     private async Task<EmplacementAtelier> EmplacementExistantAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
     {
         code = (code ?? "").Trim();
@@ -305,15 +526,23 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         if (sscc.Count == 0) throw new RefusAtelierException("Au moins une unité doit être saisie.");
         if (await db.PremierAbsentAsync(cnx, societe, sscc, ct) is { } absent)
             throw new RefusAtelierException($"L'unité {absent} n'existe pas.", absent);
-        var unites = await db.UnitesAsync(cnx, societe, sscc, ct);
+        // Réception Kimmel : unités des palettes « G » scannées aussi, dépôts de réception de la société
+        var reception = controle.Type == TypesControle.ReceptionKimmel;
+        var contexte = reception
+            ? new ContexteControle(await EntierAsync(cnx, societe, ParametresAtelier.DepotReceptionPaye, ct),
+                await EntierAsync(cnx, societe, ParametresAtelier.DepotReceptionNonPaye, ct))
+            : ContexteControle.Vide;
+        var unites = await db.UnitesAsync(cnx, societe, sscc, ct, avecGroupage: reception);
         foreach (var unite in unites)
-            if (ControlesUnites.Refus(controle, unite) is { } refus)
+            if (ControlesUnites.Refus(controle, unite, contexte) is { } refus)
                 throw new RefusAtelierException(refus, unite.Sscc);
         // Transfert de dépôt : une unité d'un pré-BL ou d'une demande de déstockage en cours ne change pas de dépôt
         if (controle.Type == TypesControle.TransfertDepot && await db.PremiereUniteReserveeAsync(cnx, societe, sscc, ct) is { } reservee)
             throw new RefusAtelierException(
                 $"L'unité {reservee} n'est pas transférable : elle fait partie d'un pré-BL ou d'une demande de déstockage.", reservee);
-        return [.. unites.OrderBy(x => sscc.IndexOf(x.Sscc)).Select(x => x.Unite)];
+        // Ordre du scan ; une unité d'une palette « G » scannée suit sa palette
+        return [.. unites.OrderBy(x => sscc.IndexOf(x.Sscc) is var i and >= 0 ? i * 2 : sscc.IndexOf(x.PaletteGroupee.Trim()) * 2 + 1)
+            .Select(x => x.Unite)];
     }
 
     private static List<string> Nettoyer(IReadOnlyList<string>? sscc) =>

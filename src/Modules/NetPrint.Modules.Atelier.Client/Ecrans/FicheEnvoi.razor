@@ -1,0 +1,31 @@
+@* Unité scannée (ou palette groupée « G » et ses unités) avant un déplacement : envoi, stockage *@
+<dl class="fiche-unite">
+    <dt>Unité</dt><dd><b>@Unite.Sscc</b></dd>
+    @if (!Unite.Sscc.StartsWith('G'))
+    {
+        <dt>Référence</dt><dd>@Unite.Article@(Unite.Indice == "" ? "" : $" / {Unite.Indice}")</dd>
+        <dt>Désignation</dt><dd>@Unite.Designation</dd>
+        <dt>Réf. imprimé</dt><dd>@Unite.RefImprime</dd>
+        <dt>Client</dt><dd>@Unite.Client</dd>
+        <dt>OF</dt><dd>@Unite.NumeroOf.ToString("00000")/@Unite.CleOf</dd>
+        <dt>Quantité</dt><dd>@Unite.Quantite.ToString("N0")</dd>
+    }
+    <dt>Emplacement</dt><dd>@Unite.Emplacement</dd>
+</dl>
+@if (Fiche is { PaletteGroupee: true })
+{
+    <p class="entete-groupage">Palette groupée@(Fiche.DateGroupage == "" ? "" : $" créée le {Fiche.DateGroupage}") :
+        @Fiche.Unites.Count(x => !x.EstPaletteGroupee) unité(s)</p>
+    <ul class="liste-unites">
+        @foreach (var u in Fiche.Unites.Where(x => !x.EstPaletteGroupee))
+        {
+            <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.NomDepot @u.Emplacement</span></div></li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public UniteControlee Unite { get; set; } = default!;
+    [Parameter] public FicheUnite? Fiche { get; set; }
+}

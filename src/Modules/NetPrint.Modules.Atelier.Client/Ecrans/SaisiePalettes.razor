@@ -2,21 +2,24 @@
    quantité par palette » (5, puis 10 au plus), quantité saisie calculée ; nombre de palettes et quantité totale ressaisis
    pour contrôle, comme le terminal. *@
 <div class="saisie-palettes">
-    <div class="ligne-palettes entete"><span>Nb palettes</span><span>Qté par palette</span></div>
+    <div class="ligne-palettes entete"><span>Nb @Objets</span><span>Qté par @Objet</span></div>
     @foreach (var l in lignes)
     {
         <div class="ligne-palettes">
-            <input type="number" min="0" inputmode="numeric" aria-label="Nombre de palettes" @bind="l.Nombre" @bind:event="oninput" />
-            <input type="number" min="0" inputmode="numeric" aria-label="Quantité par palette" @bind="l.Quantite" @bind:event="oninput" />
+            <input type="number" min="0" inputmode="numeric" aria-label="Nombre de @Objets" @bind="l.Nombre" @bind:event="oninput" />
+            <input type="number" min="0" inputmode="numeric" aria-label="Quantité par @Objet" @bind="l.Quantite" @bind:event="oninput" />
         </div>
     }
     @if (lignes.Count < Maximum)
     {
         <button type="button" class="bouton" @onclick="Ajouter">+ Lignes</button>
     }
-    <p class="total-atelier">Qté saisie : <b>@QuantiteSaisie.ToString("N0")</b> (@NombreSaisi palette(s))</p>
-    <label class="champ-palettes"><span>Nb palettes</span>
-        <input type="number" min="0" inputmode="numeric" @bind="nombreTotal" @bind:event="oninput" /></label>
+    <p class="total-atelier">Qté saisie : <b>@QuantiteSaisie.ToString("N0")</b> (@NombreSaisi @(Objet)(s))</p>
+    @if (ControleNombre)
+    {
+        <label class="champ-palettes"><span>Nb @Objets</span>
+            <input type="number" min="0" inputmode="numeric" @bind="nombreTotal" @bind:event="oninput" /></label>
+    }
     <label class="champ-palettes"><span>Qté totale</span>
         <input type="number" min="0" inputmode="numeric" @bind="quantiteTotale" @bind:event="oninput" /></label>
 </div>
@@ -35,6 +38,13 @@
 
     // Quantité par palette de l'article (SPF010.ANPAL × AEMBP) : proposée sur la 1re ligne
     [Parameter] public decimal QuantiteParPalette { get; set; }
+
+    // Objet compté (« palette » ; « caisse » pour le picking et le reconditionnement, comme le terminal) et ressaisie du nombre
+    // total (pas pour les caisses)
+    [Parameter] public string Objet { get; set; } = "palette";
+    [Parameter] public bool ControleNombre { get; set; } = true;
+
+    private string Objets => Objet + "s";
 
     protected override void OnParametersSet()
     {
@@ -57,14 +67,14 @@
     // Contrôles du terminal, dans son ordre ; null si la saisie est bonne
     public string? Refus()
     {
-        if (nombreTotal == 0) return "Le nombre de palettes doit être renseigné.";
+        if (ControleNombre && nombreTotal == 0) return $"Le nombre de {Objets} doit être renseigné.";
         if (quantiteTotale == 0) return "La quantité totale doit être renseignée.";
         foreach (var l in lignes)
         {
-            if (l.Quantite != 0 && l.Nombre == 0) return "Le nombre de palettes doit être renseigné.";
+            if (l.Quantite != 0 && l.Nombre == 0) return $"Le nombre de {Objets} doit être renseigné.";
             if (l.Quantite == 0 && l.Nombre != 0) return "La quantité doit être renseignée.";
         }
-        if (nombreTotal != NombreSaisi) return "Le nombre de palettes est différent.";
+        if (ControleNombre && nombreTotal != NombreSaisi) return $"Le nombre de {Objets} est différent.";
         if (quantiteTotale != QuantiteSaisie) return "La quantité totale est différente.";
         return null;
     }

@@ -71,6 +71,40 @@ public static class AtelierModule
         api.MapPost("/stock/entree-simple", (EntreeSimple e, IAtelier s, CancellationToken ct) =>
             Repondre(async () => Results.Ok(await s.EntreeSimpleAsync(e, ct))));
 
+        // Lot T6 : expédition
+        api.MapGet("/prebl/{numero:int}", (int numero, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.PreBlAsync(numero, ct))));
+        api.MapPost("/prebl/pointage", (PointagePreBl p, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.PointerPreBlAsync(p, ct))));
+        api.MapPost("/prebl/depointage", (PointagePreBl p, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.DepointerPreBlAsync(p, ct))));
+        api.MapPost("/prebl/picking", (PickingPreBl p, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.PickingPreBlAsync(p, ct))));
+        api.MapPost("/prebl/chargement", (ChargementPreBl c, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.ChargerPreBlAsync(c, ct))));
+        api.MapPost("/prebl/fiche", (FicheExpedition f, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EditerFicheExpeditionAsync(f, ct))));
+
+        // Lot T5 : palettes
+        api.MapPost("/palettes/fusion", (FusionPalettes f, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.FusionnerPalettesAsync(f, ct))));
+        api.MapPost("/palettes/groupee", (IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.CreerPaletteGroupeeAsync(ct))));
+        api.MapPost("/palettes/grouper", (Groupage g, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.GrouperAsync(g, ct))));
+        api.MapPost("/palettes/degrouper", (Groupage g, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.DegrouperAsync(g, ct))));
+        api.MapPost("/palettes/prelevement", (Prelevement p, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.PreleverAsync(p, ct))));
+
+        // Lot T4 : Kimmel
+        api.MapGet("/kimmel/transit", (IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EmplacementsTransitAsync(ct))));
+        api.MapPost("/kimmel/envoi", (MouvementEmplacement m, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.EnvoyerKimmelAsync(m, ct))));
+        api.MapPost("/kimmel/reception", (ReceptionKimmel r, IAtelier s, CancellationToken ct) =>
+            Repondre(async () => Results.Ok(await s.RecevoirKimmelAsync(r, ct))));
+
         return app;
     }
 

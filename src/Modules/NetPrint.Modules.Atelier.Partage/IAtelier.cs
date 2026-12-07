@@ -67,6 +67,57 @@ public interface IAtelier
     // Entrée simple (fonction 18, APGenereEntreeSimple) : entrée en stock d'un article d'OF sans unité existante ; palettes
     // « P » créées si le dépôt est en détail. Droit : AUTO_DESTRUCTION (comme le terminal).
     Task<OperationAtelier> EntreeSimpleAsync(EntreeSimple entree, CancellationToken ct = default);
+
+    // ---------- Lot T4 : Kimmel (analyse docs/atelier/analyse-T4.md) ----------
+
+    // Emplacements de transit (STO050.ESOPT2 = O, PHP GRAEmplacementsTransit)
+    Task<IReadOnlyList<EmplacementAtelier>> EmplacementsTransitAsync(CancellationToken ct = default);
+
+    // Envoi (fonction 2, GRAGenereTransit) : unité ou palette « G » (avec ses unités) déplacée dans l'emplacement de transit,
+    // statut inchangé. Droit : envoi.
+    Task<OperationAtelier> EnvoyerKimmelAsync(MouvementEmplacement mouvement, CancellationToken ct = default);
+
+    // Réception (fonction 4, GRAGenereReceptionKimmel) : unités en transit (et unités des palettes « G ») passées au dépôt de
+    // réception payé ou non payé selon le dépôt Kimmel (B100F.DFACTUR), mises en stock. Droit : réception.
+    Task<OperationAtelier> RecevoirKimmelAsync(ReceptionKimmel reception, CancellationToken ct = default);
+
+    // ---------- Lot T5 : palettes (analyse docs/atelier/analyse-T5.md). Droit : AUTO_GROUPEREF ----------
+
+    // Fusion (fonction 7, GRARegroupementPalette) : unités d'un même article et lot, au même dépôt, remplacées par une palette
+    // « P » de leur quantité totale (les unités passent en statut 6, quantité 0)
+    Task<OperationAtelier> FusionnerPalettesAsync(FusionPalettes fusion, CancellationToken ct = default);
+
+    // Création d'une palette groupée « G » (GRACreerPaletteGroupee), vide, étiquette imprimée
+    Task<OperationAtelier> CreerPaletteGroupeeAsync(CancellationToken ct = default);
+
+    // Ajout d'une unité à une palette groupée (GRAAjoutePalette) / retrait (GRARetirePalette)
+    Task<OperationAtelier> GrouperAsync(Groupage groupage, CancellationToken ct = default);
+    Task<OperationAtelier> DegrouperAsync(Groupage groupage, CancellationToken ct = default);
+
+    // Prélèvement d'une quantité d'une unité sur une nouvelle palette « P » : en picking sur une palette groupée
+    // (GRAAjoutePalettePicking) si PaletteGroupee est donnée, sinon reconditionnement (GRAReconditionnePalette, conditionnement
+    // final) ; la quantité est retirée de l'unité d'origine
+    Task<OperationAtelier> PreleverAsync(Prelevement prelevement, CancellationToken ct = default);
+
+    // ---------- Lot T6 : expédition (analyse docs/atelier/analyse-T6.md) ----------
+
+    // Pré-BL et ses palettes prévues (PPGpreBL : tous dépôts). Droit : prépa ou expédition. Inconnu ou livré : RefusAtelierException.
+    Task<PreBl> PreBlAsync(int numero, CancellationToken ct = default);
+
+    // Prépa (fonction 9) : pointage d'une palette (ou d'une palette groupée « G ») prévue au pré-BL (preBLPointePalette), et
+    // son annulation (preBLDepointePalette). Droit : prépa.
+    Task<OperationAtelier> PointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default);
+    Task<OperationAtelier> DepointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default);
+
+    // Picking prépa (fonction 10, PPGpreBLPalettePicking) : palette « P » de la quantité prévue prélevée sur l'unité prévue en
+    // picking, pointée sur le pré-BL à sa place. Droit : prépa.
+    Task<OperationAtelier> PickingPreBlAsync(PickingPreBl picking, CancellationToken ct = default);
+
+    // Chargement expédition (fonction 11, preBLExpediePalette) : palettes pointées chargées (statut 4). Droit : expédition.
+    Task<OperationAtelier> ChargerPreBlAsync(ChargementPreBl chargement, CancellationToken ct = default);
+
+    // Fiche d'expédition du pré-BL envoyée à l'impression (editeFicheExpedition, DOS156NAV). Droit : prépa ou expédition.
+    Task<string> EditerFicheExpeditionAsync(FicheExpedition fiche, CancellationToken ct = default);
 }
 
 // Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
@@ -79,13 +130,20 @@ public static class TypesControle
     public const string DeclarationFab = "MES";
     public const string Stockage = "RAK";               // rangement (fonction 5) : emplacement de destination
     public const string TransfertDepot = "TRD";         // transfert de dépôt en détail : dépôts d'origine et de destination
+    public const string EnvoiKimmel = "ENK";            // envoi vers Kimmel : emplacement de transit de destination
+    public const string ReceptionKimmel = "REK";        // réception de Kimmel : unités en transit, palettes « G » avec leurs unités
+    public const string Fusion = "REG";                 // fusion (regroupement) de palettes
+    public const string AjoutGroupage = "APG";          // ajout d'une unité sur une palette groupée
+    public const string PickingGroupage = "APGP";       // prélèvement en picking sur une palette groupée
+    public const string Reconditionnement = "REP";      // reconditionnement d'une palette
 }
 
 // Unités scannées et contexte du contrôle : emplacement de destination (RAK), dépôts d'origine et de destination (TRD)
 public sealed record ControleUnites(
     IReadOnlyList<string> Sscc, string Type, string Emplacement = "", int DepotOrigine = 0, int DepotDestination = 0);
 
-public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate);
+// Transit : emplacement de transit vers / depuis l'entrepôt Kimmel (STO050.ESOPT2 = O)
+public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate, bool Transit = false);
 
 // Dépôt de la tablette : Detail = géré par unités (B100F.DTABTYP = 1), sinon en global (une pseudo-unité par article et lot)
 public sealed record DepotAtelier(int Code, string Libelle, bool Detail, string EmplacementDefaut);
@@ -100,6 +158,40 @@ public sealed record ArticleOf(
 {
     public decimal EnCours => Math.Max(0, QuantiteLancee - QuantiteFabriquee);
 }
+
+public sealed record ReceptionKimmel(IReadOnlyList<string> Sscc);
+
+public sealed record FusionPalettes(IReadOnlyList<string> Sscc);
+
+// Pré-BL : n°, date de départ, client, nombre de palettes prévues, palettes (EXP517 et leur unité)
+public sealed record PreBl(int Numero, string DateDepart, string Client, int NombrePalettes, IReadOnlyList<PalettePreBl> Palettes)
+{
+    public int Pointees => Palettes.Where(p => p.Pointee).Select(p => p.Sscc).Distinct().Count();
+}
+
+// Palette prévue : Statut = statut PROD_ENTITE (3 : pointée « OK », 4 : « Chargé ») ; Picking : à prélever (DPPICK = O) ;
+// Element / Ligne517 : clé de la ligne EXP517
+public sealed record PalettePreBl(
+    string Sscc, string PaletteGroupee, string Article, string Indice, string RefImprime, int Depot, string Emplacement,
+    decimal Quantite, bool Picking, string Statut, int Element, int Ligne517, int NumeroOf, string CleOf, string Commande,
+    int LigneCommande)
+{
+    public bool Pointee => Statut == "3";
+    public bool Chargee => Statut == "4";
+    public string LibelleStatut => Statut switch { "3" => "OK", "4" => "Chargé", _ => "" };
+}
+
+public sealed record PointagePreBl(int PreBl, string Palette);
+
+public sealed record PickingPreBl(int PreBl, string Sscc, decimal Quantite, int Element, int Ligne517);
+
+public sealed record ChargementPreBl(int PreBl, IReadOnlyList<string> Sscc);
+
+public sealed record FicheExpedition(int PreBl, int Depot);
+
+public sealed record Groupage(string PaletteGroupee, string Sscc);
+
+public sealed record Prelevement(string Sscc, decimal Quantite, string PaletteGroupee = "");
 
 // Unités (SSCC ou palettes groupées « G ») à ranger dans un emplacement
 public sealed record MouvementEmplacement(IReadOnlyList<string> Sscc, string Emplacement);

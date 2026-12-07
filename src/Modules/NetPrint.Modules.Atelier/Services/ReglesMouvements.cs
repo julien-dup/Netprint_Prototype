@@ -29,6 +29,30 @@ internal static class ReglesMouvements
     private static string Morceau(string texte, int debut, int longueur) =>
         debut >= texte.Length || longueur <= 0 ? "" : texte.Substring(debut, Math.Min(longueur, texte.Length - debut)).Trim();
 
+    // Fusion de palettes : deux unités au moins, toutes du même article, indice et lot (OF), au même dépôt ; null si elles
+    // peuvent fusionner (le PHP ne le vérifiait pas et prenait l'article de la dernière)
+    public static (string Message, string Sscc)? RefusFusion(IReadOnlyList<NetPrint.Modules.Atelier.Donnees.UniteMouvement> unites)
+    {
+        if (unites.Count < 2) return ("Au moins deux unités doivent être saisies.", "");
+        var p = unites[0];
+        foreach (var u in unites.Skip(1))
+            if (u.Article != p.Article || u.Indice != p.Indice || u.Lot != p.Lot || u.Depot != p.Depot)
+                return ($"L'unité {u.Sscc} n'est pas du même article, du même OF ou du même dépôt que l'unité {p.Sscc}.", u.Sscc);
+        return null;
+    }
+
+    // Prélèvement (picking sur groupage, reconditionnement) : quantité positive, au plus celle de l'unité ; null si elle convient
+    public static string? RefusPrelevement(decimal quantite, decimal stock) =>
+        quantite <= 0 ? "La quantité totale doit être renseignée."
+        : quantite > stock ? "La quantité saisie doit être inférieure ou égale à la quantité en stock."
+        : null;
+
+    // Palette groupée : « G » + n° du compteur AA00082 (table GG) sur 8 chiffres
+    public static string SsccGroupage(long numero) => $"G{numero:00000000}";
+
+    // Réception Kimmel : dépôt de réception payé si le dépôt Kimmel de l'unité est facturé (B100F.DFACTUR = O), sinon non payé
+    public static int DepotReception(bool depotFacture, int depotPaye, int depotNonPaye) => depotFacture ? depotPaye : depotNonPaye;
+
     // Pseudo-unité d'un dépôt géré en global : dépôt sur 3, article sur 15, indice sur 2 (calé à droite, comme le PHP), lot
     public static string SsccGlobal(int depot, string article, string indice, string lot) =>
         $"{depot:000}{article.Trim(),-15}{indice.Trim(),2}{lot}";

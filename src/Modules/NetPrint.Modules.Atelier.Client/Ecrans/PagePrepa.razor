@@ -1,0 +1,112 @@
+@page "/atelier/produits-finis/prebl"
+@inherits EcranAtelier
+@* Prépa (fonction 9 ; FEN_PreBL1 → 2 → 3 de ProduitsFinisPPG) :
+   1. n° du pré-BL (PPGpreBL) ;
+   2. ses palettes prévues ; une palette (ou palette groupée) non pointée et pas en picking : scan de contrôle (le n° doit être
+      celui de la ligne) puis pointage (preBLPointePalette) ; une palette pointée : dépointage (preBLDepointePalette) ;
+      fiche d'expédition envoyée à l'impression (editeFicheExpedition). *@
+
+<PageTitle>Prépa · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Prépa</h1>
+
+@if (preBl is null)
+{
+    <SaisiePreBl Occupe="@Occupe" Choisi="ChargerAsync" />
+}
+else if (ligne is null)
+{
+    <ListePreBl PreBl="@preBl" Choisir="Choisir" />
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => preBl = null" disabled="@Occupe">Autre pré-BL</button>
+        <button type="button" class="bouton" @onclick="FicheAsync" disabled="@Occupe">Fiche expé</button>
+    </div>
+}
+else if (ligne.Pointee)
+{
+    <p class="entete-groupage">Palette <b>@Attendue</b> pointée sur le pré-BL @preBl.Numero.</p>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => ligne = null" disabled="@Occupe">Annuler</button>
+        <button type="button" class="bouton-principal" @onclick="DepointerAsync" disabled="@Occupe">Dépointer</button>
+    </div>
+}
+else
+{
+    <p class="entete-groupage">Palette à pointer : <b>@Attendue</b> · @ligne.Article @ligne.Indice · @ligne.Emplacement</p>
+    <form class="scan-atelier" @onsubmit="PointerAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>Palette</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty" autocomplete="off" /></label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Valider</button>
+    </form>
+    <div class="actions-atelier"><button type="button" class="bouton" @onclick="() => ligne = null">Annuler</button></div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private PreBl? preBl;
+    private PalettePreBl? ligne;
+    private ElementReference zoneScan;
+    private string saisie = "";
+    private bool focaliser;
+
+    // Palette à scanner : la palette groupée de la ligne si elle en a une, sinon la palette
+    private string Attendue => ligne is null ? "" : ligne.PaletteGroupee != "" ? ligne.PaletteGroupee : ligne.Sscc;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        await FocaliserAsync(zoneScan);
+    }
+
+    private async Task ChargerAsync(int numero)
+    {
+        EffacerMessages();
+        await RechargerAsync(numero);
+    }
+
+    private async Task RechargerAsync(int numero)
+    {
+        ligne = null;
+        await AppelerAsync(async () => preBl = await Service.PreBlAsync(numero));
+    }
+
+    private void Choisir(PalettePreBl p)
+    {
+        EffacerMessages();
+        if (p.Chargee) { Erreur = $"La palette {p.Sscc} est déjà chargée."; return; }
+        if (p.Picking && !p.Pointee) { Erreur = $"La palette {p.Sscc} est prévue en picking : utilisez « Picking prépa »."; return; }
+        ligne = p;
+        saisie = "";
+        focaliser = true;
+    }
+
+    private async Task PointerAsync()
+    {
+        if (preBl is null || ligne is null) return;
+        EffacerMessages();
+        if (saisie.Trim() == "") { Erreur = "La palette doit être renseignée."; focaliser = true; return; }
+        if (saisie.Trim() != Attendue) { Erreur = "Les n° de palette doivent être identiques."; saisie = ""; focaliser = true; return; }
+        var numero = preBl.Numero;
+        var demande = new PointagePreBl(numero, Attendue);
+        if (await AppelerAsync(async () => Afficher(await Service.PointerPreBlAsync(demande)))) await RechargerAsync(numero);
+        else focaliser = true;
+    }
+
+    private async Task DepointerAsync()
+    {
+        if (preBl is null || ligne is null) return;
+        var numero = preBl.Numero;
+        var demande = new PointagePreBl(numero, Attendue);
+        if (await AppelerAsync(async () => Afficher(await Service.DepointerPreBlAsync(demande)))) await RechargerAsync(numero);
+    }
+
+    private async Task FicheAsync()
+    {
+        if (preBl is null) return;
+        EffacerMessages();
+        var demande = new FicheExpedition(preBl.Numero, preBl.Palettes.FirstOrDefault()?.Depot ?? 0);
+        await AppelerAsync(async () => Information = await Service.EditerFicheExpeditionAsync(demande));
+    }
+}

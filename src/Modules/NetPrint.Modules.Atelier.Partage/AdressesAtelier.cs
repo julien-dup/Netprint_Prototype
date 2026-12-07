@@ -18,7 +18,14 @@ public static class AdressesAtelier
     public const string InformationsUnite = "/atelier/produits-finis/unite";
     public const string ConsultationReference = "/atelier/produits-finis/reference";
     public const string ConsultationEmplacement = "/atelier/produits-finis/emplacement";
+    public const string EnvoiKimmel = "/atelier/produits-finis/envoi";
+    public const string ReceptionKimmel = "/atelier/produits-finis/reception";
     public const string Stockage = "/atelier/produits-finis/stockage";
+    public const string Prepa = "/atelier/produits-finis/prebl";
+    public const string PickingPrepa = "/atelier/produits-finis/picking";
+    public const string Chargement = "/atelier/produits-finis/chargement";
+    public const string FusionPalettes = "/atelier/produits-finis/fusion";
+    public const string Groupage = "/atelier/produits-finis/groupage";
     public const string RangementKimmel = "/atelier/produits-finis/rangement";
     public const string TransfertDepot = "/atelier/produits-finis/transfert-depot";
     public const string EntreeSimple = "/atelier/produits-finis/entree-simple";
