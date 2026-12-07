@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -23,6 +24,20 @@ public class ReglesConnexion
     [InlineData(ModeConnexion.Entra, false)]
     public void Formulaire_du_bureau_refuse_en_mode_Entra(ModeConnexion mode, bool attendu)
         => Assert.Equal(attendu, EndpointsCompte.FormulaireAutorise(mode));
+
+    [Theory]
+    [InlineData(null, 5)]
+    [InlineData("1000", 1000)]
+    [InlineData("0", 5)]
+    [InlineData("-3", 5)]
+    [InlineData("beaucoup", 5)]
+    public void Essais_par_minute_lus_dans_la_configuration(string? valeur, int attendu)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(valeur is null ? [] : new Dictionary<string, string?> { [LimiteConnexion.CleEssais] = valeur })
+            .Build();
+        Assert.Equal(attendu, LimiteConnexion.LireEssais(config));
+    }
 
     [Fact]
     public void Points_de_connexion_limites()

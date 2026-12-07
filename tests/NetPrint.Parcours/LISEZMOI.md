@@ -40,6 +40,7 @@ user-secrets, le profil doit exister dans AI00F et avoir droit à la société, 
 ```powershell
 # terminal 1
 $env:Authentification__ModeDemo = "true"
+$env:Authentification__EssaisParMinute = "1000"   # les parcours ouvrent plus de 5 sessions par minute (limite de connexion : 5 par défaut)
 dotnet run --project src/NetPrint.Web --urls http://localhost:5199
 # terminal 2
 $env:NETPRINT_PARCOURS_URL = "http://localhost:5199"; $env:NETPRINT_PARCOURS_PROFIL = "NP11"

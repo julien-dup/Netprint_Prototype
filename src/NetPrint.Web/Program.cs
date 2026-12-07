@@ -28,7 +28,7 @@ builder.Services.AddScoped<ModulesAutorises>();   // modules du menu selon les d
 // ---------- Socle (session, utilisateur courant) et Noyau ----------
 builder.AjouterSocle();
 builder.Services.AddNoyau();
-builder.Services.AddLimiteConnexion();   // 5 essais de mot de passe par minute et par adresse IP (audit M7)
+builder.Services.AddLimiteConnexion(builder.Configuration);   // 5 essais de mot de passe par minute et par adresse IP (audit M7)
 
 // ---------- Modules : une ligne par module ----------
 builder.Services.AddModuleVentes();

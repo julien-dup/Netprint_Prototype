@@ -15,14 +15,29 @@ public static class LimiteConnexion
     public const int EssaisParMinute = 5;
     public const string Message = "Trop d'essais, réessayez dans une minute.";
 
-    public static IServiceCollection AddLimiteConnexion(this IServiceCollection services)
-        => services.AddRateLimiter(o =>
+    public const string CleEssais = "Authentification:EssaisParMinute";
+
+    // Nombre d'essais par minute : 5 par défaut ; configurable (les parcours Playwright en font davantage depuis la même
+    // adresse). Une valeur absente est ignorée ; une valeur invalide (≤ 0 ou non numérique) garde 5 et se signale par un avertissement.
+    public static int LireEssais(IConfiguration config, ILogger? log = null)
+    {
+        var texte = config[CleEssais];
+        if (string.IsNullOrWhiteSpace(texte)) return EssaisParMinute;
+        if (int.TryParse(texte, out var n) && n > 0) return n;
+        log?.LogWarning("{Cle} invalide (« {Valeur} ») : {Defaut} essais par minute conservés", CleEssais, texte, EssaisParMinute);
+        return EssaisParMinute;
+    }
+
+    public static IServiceCollection AddLimiteConnexion(this IServiceCollection services, IConfiguration config, ILogger? log = null)
+    {
+        var essais = LireEssais(config, log);
+        return services.AddRateLimiter(o =>
         {
             o.AddPolicy(Strategie, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "inconnue",
                 _ => new FixedWindowRateLimiterOptions
                 {
-                    PermitLimit = EssaisParMinute,
+                    PermitLimit = essais,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }));
@@ -46,4 +61,5 @@ public static class LimiteConnexion
                 return ValueTask.CompletedTask;
             };
         });
+    }
 }
