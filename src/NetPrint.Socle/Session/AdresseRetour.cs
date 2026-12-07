@@ -10,6 +10,10 @@ public static class AdresseRetour
 
     public static string Locale(string? retour) => EstLocale(retour) ? retour! : ParDefaut;
 
+    // Adresse complète pour NavigationManager.NavigateTo (page Blazor rendue côté serveur) : ancrée sur la base de l'application.
+    // Ne jamais retirer le « / » de tête pour en faire une adresse relative : « /http://autre.site » deviendrait absolue.
+    public static string Absolue(string baseApplication, string? retour) => baseApplication.TrimEnd('/') + Locale(retour);
+
     public static bool EstLocale(string? adresse) =>
         !string.IsNullOrEmpty(adresse)
         && adresse[0] == '/'

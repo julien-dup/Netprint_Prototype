@@ -90,7 +90,7 @@
             if (await SessionEnCoursValableAsync(id, choix))
             {
                 await HttpContext.SignOutAsync(ConnexionEntra.SchemaExterne);
-                Navigation.NavigateTo(RetourSur.TrimStart('/'));
+                Navigation.NavigateTo(AdresseRetour.Absolue(Navigation.BaseUri, RetourSur));
                 return;
             }
             societes = choix.Societes;
