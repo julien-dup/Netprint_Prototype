@@ -132,7 +132,7 @@ quelle :
 - `ILIMIT` autre que `'O'` : `Tout`.
 
 **Un profil limité sans représentant** (`RREPR` vide) **reste limité, au représentant 0** : il ne voit que les dossiers sans
-représentant, jamais « tout ». Le module des Commandes l'exprime par `LectureDroitsCommandes.RepresentantImpose` (`null` =
+représentant, jamais « tout ». Le module des Commandes l'exprime par `RepresentantImpose.Depuis` (Noyau ; `PorteeRepresentant.RepresentantImpose` côté Ventes ; `null` =
 pas de restriction).
 
 ## 5. Les modules convertis
@@ -170,6 +170,7 @@ Les catalogues sont `DroitsCommandesCatalogue`, `DroitsDevisCatalogue` et `Droit
 Écarts voulus de la conversion de Ventes (par rapport à la lecture d'avant) :
 
 - messages de refus des devis : la parenthèse « (programme DEV100, PRT000P1) » disparaît ;
+- message de refus d'un module converti (valable pour chaque module converti : Devis, Disponibilité, Articles, Produits, Proformas, Clients…) : avant « Votre profil n'a pas accès au module « Produits » (MOD500, PRT000P1). », après « Vous n'avez pas accès au module « Produits ». » (écrans et API) ;
 - refus d'une saisie de devis : `AccesRefuseException` au lieu d'`InvalidOperationException` (même message à l'écran) ;
   récapitulatif PDF refusé : 403 de l'API au lieu de 502 ;
 - `devis.acceder` regarde `DEV100` **et** `PCCONSDEVI` (les services ne regardaient que `DEV100`) : la recherche globale
@@ -216,7 +217,7 @@ Constat sur NP11F au 08/12/2026 :
   (45 profils, 90 comparaisons sur les 2 droits d'accès). Les 270 autres comparaisons (droits sur `DOS500C` et `DOS901`) ne
   prouvent que le cas « pas de ligne » : aucune ligne `DOS500C` = permis, aucune ligne `DOS901` = forçage refusé ;
 - **règle de groupe corrigée** : aucun profil exposé, **exigé** par le test (voir § 3) ;
-- **portée** : profil absent de B000F (185) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
+- **portée** : couple (société, profil) absent de B000F (185 sur 192) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
   (société, profil) ont plusieurs lignes B000F aux réponses différentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO) : la portée obtenue
   doit être **l'une** des réponses possibles, et deux d'entre elles sont limitées (représentants 120 et 56). La lecture d'un
   profil limité par `PorteeAncienneDb2` a donc été exercée sur la base (constat du 08/12/2026, pas une garantie du test), sans que la ligne retenue soit déterminée (la lecture
@@ -258,7 +259,7 @@ Ce que NP11F prouve (lecture seule) :
 - refus et permis présents pour les quatre droits `OptionEtTotal` de `DEV100` ; 9 profils sont refusés sur au moins un
   d'eux ;
 - portée des devis et des tiers : 64 profils (AI00F et B000F) x 3 sociétés (1, 8, 25) = 192 comparaisons chacun, aucun
-  écart ; 185 profils absents de B000F, **aucun limité à une ligne B000F unique**, trois (société, profil) à lignes
+  écart ; 185 couples (société, profil) absents de B000F sur 192, **aucun limité à une ligne B000F unique**, trois (société, profil) à lignes
   divergentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO), dont deux avec une portée limitée obtenue.
 
 Ce que NP11F ne prouve **pas** (prouvé seulement par les tests sans base) :

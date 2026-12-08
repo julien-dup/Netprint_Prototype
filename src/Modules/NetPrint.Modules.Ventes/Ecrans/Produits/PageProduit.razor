@@ -3,7 +3,7 @@
    Fiche d'un produit — reprise de FEN_SaisieProduit (Produits), en consultation : identité, formats et spécification client ;
    annexes lues ensemble à l'ouverture du premier de leurs onglets : tarifs quantités (MOD090E / MOD090D), prix devis (MOD080),
    indices (MOD060), articles du produit, documents (MODDOC). La partie fabrication relève de Production.
-   Actions selon les droits PRT000P1 « MOD500 » : modifier, clôturer (MTAG = '*'), réactiver ; tarifs quantités : créer, modifier,
+   Actions selon les droits du service IDroits (vus par IProduits.DroitsAsync) : modifier, clôturer (MTAG = '*'), réactiver ; tarifs quantités : créer, modifier,
    copier, supprimer (FEN_TarifQte).
    ===================================================================== *@
 @using NetPrint.Modules.Ventes.Services

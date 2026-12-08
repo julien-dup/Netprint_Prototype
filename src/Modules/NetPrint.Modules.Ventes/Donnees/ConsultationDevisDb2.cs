@@ -17,7 +17,8 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    // Restriction représentant (InitVarGlobales) : portée du droit devis.acceder (DroitsDevis.RepresentantImposeAsync)
+    // La restriction représentant (InitVarGlobales) n'est pas lue ici : elle vient de la portée du droit devis.acceder
+    // (DroitsDevis.RepresentantImposeAsync), appliquée par le service.
 
     // ---------- Recette du 18/11 : utilisateurs (« Devis utilisateur ») ----------
     // AI00F : tous les profils (Julien, 18/11 : pas de lien avec la société), comme la liste de choix Profil
