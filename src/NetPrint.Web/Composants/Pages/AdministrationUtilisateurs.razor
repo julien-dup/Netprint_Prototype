@@ -22,7 +22,11 @@
     <div class="zone-detail page-admin-droits">
         <h2>Utilisateurs et droits</h2>
 
-        @if (autorise is null)
+        @if (indisponible is not null)
+        {
+            <p class="erreur" role="alert">⚠ Droits indisponibles : @indisponible</p>
+        }
+        else if (autorise is null)
         {
             <p class="aide">Vérification des droits…</p>
         }
@@ -90,6 +94,12 @@
                         <div><dt>Origine</dt><dd>@Origine(fiche.Utilisateur.Origine)</dd></div>
                     </dl>
 
+                    @if (!fiche.Utilisateur.Actif)
+                    {
+                        <p class="erreur" role="status">Utilisateur désactivé : aucun de ces droits ne s'applique. La fiche montre ce qu'il retrouverait
+                            s'il était réactivé.</p>
+                    }
+
                     @if (fiche.Societes.Count == 0)
                     {
                         <p class="erreur">Aucune société : cet utilisateur n'a aucun accès.</p>
@@ -99,7 +109,7 @@
                         <div class="choix-societe" role="group" aria-label="Société">
                             @foreach (var s in fiche.Societes)
                             {
-                                <button class="@(s.Societe == societe ? "actif" : "")" @onclick="() => societe = s.Societe">@s.Societe · @s.NomSociete</button>
+                                <button class="@(s.Societe == societe ? "actif" : "")" aria-pressed="@(s.Societe == societe ? "true" : "false")" @onclick="() => societe = s.Societe">@s.Societe · @s.NomSociete</button>
                             }
                         </div>
                     }
@@ -125,7 +135,7 @@
                                         }
                                         @foreach (var a in p.Services)
                                         {
-                                            <tr><td>@a.Nom</td><td>@Majuscule(SourceNiveau(a.Niveau))</td></tr>
+                                            <tr><td>@a.Nom</td><td>@Majuscule(a.Niveau.Libelle())</td></tr>
                                         }
                                     </tbody>
                                 </table>
@@ -174,6 +184,7 @@
 
 @code {
     private bool? autorise;
+    private string? indisponible;
     private bool enCours;
     private string? erreur;
     private string critere = "";
@@ -187,7 +198,7 @@
     protected override async Task OnInitializedAsync()
     {
         try { autorise = await Service.AutoriseAsync(); }
-        catch (Exception ex) { autorise = true; erreur = $"Lecture des droits impossible : {ex.Message}"; }
+        catch (Exception ex) { indisponible = ex.Message; }   // lecture du droit impossible : rien n'est proposé
     }
 
     private Task RechercherAsync() => AgirAsync(async () =>
@@ -199,6 +210,7 @@
     private Task OuvrirAsync(int utilisateur) => AgirAsync(async () =>
     {
         fiche = await Service.LireAsync(utilisateur);
+        if (fiche is null) erreur = "Cet utilisateur n'existe plus : relancez la recherche.";
         // La société déjà regardée si l'utilisateur y est présent, sinon sa première
         if (fiche is not null && fiche.Societes.All(s => s.Societe != societe)) societe = fiche.Societes.FirstOrDefault()?.Societe ?? 0;
     });
@@ -220,17 +232,10 @@
     private static string Origine(string origine) =>
         origine.StartsWith("AI00F:", StringComparison.Ordinal) ? $"repris du profil {origine["AI00F:".Length..]}" : origine == "" ? "créé dans NetPrint" : origine;
 
-    private static string SourceNiveau(NiveauService niveau) => SourceLibelle(niveau);
-
-    private static string SourceLibelle(NiveauService niveau) => niveau switch
-    {
-        NiveauService.Membre => "membre",
-        NiveauService.ChefDeService => "chef de service",
-        _ => "direction",
-    };
-
     private static string Majuscule(string texte) => texte.Length == 0 ? texte : char.ToUpper(texte[0]) + texte[1..];
 
     private static string LibellePortee(PresenceFiche p) =>
-        !p.Portee.Limitee ? "Tous les dossiers" : $"Ses dossiers (représentant {p.Portee.Representant ?? 0})";
+        !p.Portee.Limitee ? "Tous les dossiers"
+        : p.Portee.Representant is > 0 ? $"Ses dossiers (représentant {p.Portee.Representant})"
+        : "Limité à ses dossiers, sans représentant : seulement les dossiers sans représentant";
 }

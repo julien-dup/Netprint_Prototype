@@ -635,6 +635,39 @@ public class AdministrationDroitsTests
         Assert.Null(AdministrationDroitsService.Fiche(Modele(), 99, Catalogue, noms));
     }
 
+    // Le service contrôle le droit à chaque appel, avant toute lecture (ici aucune base : une lecture échouerait autrement)
+    [Theory]
+    [InlineData(false, true)]    // connecté, sans le droit
+    [InlineData(true, false)]    // personne de connecté
+    public async Task Le_service_refuse_sans_le_droit_d_administration(bool droitDonne, bool connecte)
+    {
+        var config = new ConfigurationBuilder().Build();
+        var droits = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.IDroits>();
+        NSubstitute.SubstituteExtensions.Returns(droits.PeutAsync(NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, NSubstitute.Arg.Any<CancellationToken>()), droitDonne);
+        var courant = NSubstitute.Substitute.For<IUtilisateurCourant>();
+        NSubstitute.SubstituteExtensions.Returns(courant.LireAsync(), connecte ? new UtilisateurConnecte("DUPONT", 8, "HUIT", 0) : UtilisateurConnecte.Anonyme);
+        var service = new AdministrationDroitsService(new ModeleNouveauDb2(config), null!, null!, droits, courant);
+
+        Assert.False(await service.AutoriseAsync());
+        var e = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RechercherAsync("", false));
+        Assert.Equal(AdministrationDroitsService.MessageRefus, e.Message);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.LireAsync(1));
+    }
+
+    // Le seuil le plus bas parmi ses services est celui qu'on lui annonce
+    [Fact]
+    public void Un_droit_donne_plus_haut_par_deux_services_annonce_le_seuil_le_plus_bas()
+    {
+        var m = Modele();
+        m.Utilisateurs[1] = m.Utilisateurs[1] with { Actif = true };
+        m.DroitsDeService.Add(new(Commercial, "commandes.forcer", NiveauService.Direction));
+        m.Exceptions.Add(new(1, 9, "devis.creer", EnPlus: true));
+        var s = new SourceDroitsNouvelle(m);
+
+        Assert.Equal((false, "service ADV : à partir de chef de service"), s.Expliquer(8, "MARTINA", "commandes.forcer"));
+        Assert.Equal((true, "exception en plus (le service Commercial le donne déjà)"), s.Expliquer(9, "MARTINAG", "devis.creer"));
+        Assert.Equal((true, "service ADV (chef de service)"), s.Expliquer(8, "PETIT", "commandes.forcer"));
+    }
     // Un utilisateur désactivé n'a plus aucun droit ; sa fiche montre ceux qu'il retrouverait
     [Fact]
     public void La_fiche_d_un_utilisateur_desactive_montre_ce_qu_il_aurait()
