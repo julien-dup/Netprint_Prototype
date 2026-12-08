@@ -12,8 +12,9 @@
     <ProjectReference Include="..\NetPrint.Socle\NetPrint.Socle.csproj" />
   </ItemGroup>
 
-  <!-- Tests des classes internes du Noyau : NetPrint.Noyau.Tests, et les tests Ventes (journal des envois) -->
+  <!-- Tests des classes internes du Noyau : NetPrint.Noyau.Tests, les tests Ventes (journal des envois) et Facturation (droits) -->
   <ItemGroup>
+    <InternalsVisibleTo Include="NetPrint.Modules.Facturation.Tests" />
     <InternalsVisibleTo Include="NetPrint.Modules.Ventes.Tests" />
     <InternalsVisibleTo Include="NetPrint.Noyau.Tests" />
   </ItemGroup>

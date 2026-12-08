@@ -32,7 +32,7 @@ public class ReglesDroits
             .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().Where(m => m.DroitAcces != "").ToList();
         // Modules convertis à ce jour : le test ne doit pas passer à vide si leur DroitAcces disparaît (fusion mal résolue)
         foreach (var code in new[] { "VENTES", "VENTES-COMMANDES", "VENTES-EDI", "VENTES-DISPONIBILITE", "VENTES-CLIENTS", "VENTES-ARTICLES",
-                                     "VENTES-PRODUITS", "VENTES-PROFORMAS" })
+                                     "VENTES-PRODUITS", "VENTES-PROFORMAS", "FACTURATION" })
             Assert.True(convertis.Any(m => m.Code == code), $"Le module {code} devrait être converti (DescriptionModule.DroitAcces renseigné).");
         var fautifs = convertis.Where(m => m.Programmes.Count > 0 || !m.DroitsDeclares.Any(d => d.Code == m.DroitAcces))
             .Select(m => $"{m.Code} ({m.Nom})").ToList();
