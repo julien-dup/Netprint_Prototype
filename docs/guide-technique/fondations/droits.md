@@ -160,7 +160,7 @@ Constat sur NP11F au 08/12/2026 :
 - **portée** : profil absent de B000F (185) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
   (société, profil) ont plusieurs lignes B000F aux réponses différentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO) : la portée obtenue
   doit être **l'une** des réponses possibles, et deux d'entre elles sont limitées (représentants 120 et 56). La lecture d'un
-  profil limité par `PorteeAncienneDb2` est donc exercée sur la base, sans que la ligne retenue soit déterminée (la lecture
+  profil limité par `PorteeAncienneDb2` a donc été exercée sur la base (constat du 08/12/2026, pas une garantie du test), sans que la ligne retenue soit déterminée (la lecture
   d'origine, `FETCH FIRST` sans ordre, ne l'était pas non plus) ;
 - **préséance de la ligne du profil sur celle du groupe** : aucun cas sur les programmes des Commandes, mais
   `DroitsProgrammesDb2Tests.La_ligne_du_profil_remplace_celle_de_son_groupe` cherche dans tout PRT000P1 et vérifie que
