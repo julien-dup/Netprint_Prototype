@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,6 +83,92 @@ public class ReglesDroits
         Assert.False(await AdressesProtegeesWeb.RefuserModuleInterditAsync(http));
         Assert.Equal(StatusCodes.Status200OK, http.Response.StatusCode);
         Assert.Equal("", Lire(corps));
+    }
+
+    // Fichiers de src/ qui lisent encore PRT000P1 ou ILIMIT (hors commentaires) : chaque lot de conversion d'un module vers IDroits
+    // retire ses fichiers de la liste. Le module concerné est indiqué en commentaire. La liste ne doit jamais s'allonger.
+    private static readonly string[] LecteursRestants =
+    [
+        // Noyau : droit SPF010 (écriture des articles), STE (société refusée), représentant imposé de TiersDb2, messages d'accès
+        "src/NetPrint.Noyau/Articles/ArticlesDb2.Ecritures.cs",
+        "src/NetPrint.Noyau/Societes/DroitsSocietes.cs",
+        "src/NetPrint.Noyau/Tiers/TiersDb2.cs",
+        "src/NetPrint.Noyau/Utilisateurs/ControleAcces.cs",
+        // Web : messages d'accès refusé (module, société), menu, administration des connexions Microsoft
+        "src/NetPrint.Web/Compte/AdressesProtegeesWeb.cs",
+        "src/NetPrint.Web/Compte/EndpointsCompte.cs",
+        "src/NetPrint.Web/Composants/Layout/MainLayout.razor",
+        "src/NetPrint.Web/Composants/Pages/AdministrationEntra.razor",
+        // Facturation
+        "src/Modules/NetPrint.Modules.Facturation/Donnees/ConsultationFacturesDb2.cs",
+        "src/Modules/NetPrint.Modules.Facturation/Donnees/DroitsFacturationDb2.cs",
+        // Logistique
+        "src/Modules/NetPrint.Modules.Logistique/Donnees/ConsultationBlDb2.cs",
+        "src/Modules/NetPrint.Modules.Logistique/Donnees/OprDb2.cs",
+        // Production
+        "src/Modules/NetPrint.Modules.Production/Donnees/SaisieEnteteDossierDb2.cs",
+        // Ventes (devis, articles, clients, produits)
+        "src/Modules/NetPrint.Modules.Ventes/Donnees/ComplementsDevisDb2.Ecritures.cs",
+        "src/Modules/NetPrint.Modules.Ventes/Donnees/ConsultationDevisDb2.cs",
+        "src/Modules/NetPrint.Modules.Ventes/Donnees/ProduitsDb2.Ecritures.cs",
+        "src/Modules/NetPrint.Modules.Ventes/Services/DroitsDevis.cs",
+        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Articles/PageArticle.razor",
+        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Clients/OngletDocuments.razor",
+        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/ConsultationDevis.razor",
+        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/FenetreDocuments.razor",
+        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Produits/PageProduit.razor",
+    ];
+
+    // Lecteurs permanents : le service de droits lui-même et la déclaration des traductions vers l'ancien système
+    private static readonly string[] LecteursPermanents =
+    [
+        "src/NetPrint.Noyau/Droits/",
+        "src/NetPrint.Noyau/Utilisateurs/DroitsProgrammes.cs",
+        "src/NetPrint.Socle/Droits/",
+    ];
+
+    private static readonly string[] AnciennesTables = ["PRT000P1", "ILIMIT"];
+
+    [Fact]
+    public void Aucun_nouveau_lecteur_des_anciennes_tables_de_droits()
+    {
+        var racine = RacineDepot();
+        var lecteurs = Directory.EnumerateFiles(Path.Combine(racine, "src"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
+            .Select(f => Path.GetRelativePath(racine, f).Replace('\\', '/'))
+            .Where(f => !f.Contains("/bin/") && !f.Contains("/obj/"))
+            .Where(f => LireHorsCommentaires(Path.Combine(racine, f)).Any(l => AnciennesTables.Any(t => l.Contains(t, StringComparison.Ordinal))))
+            .ToList();
+
+        var nouveaux = lecteurs.Where(f => !LecteursPermanents.Any(p => f.StartsWith(p, StringComparison.Ordinal)) && !LecteursRestants.Contains(f)).ToList();
+        Assert.True(nouveaux.Count == 0,
+            "Ces fichiers lisent PRT000P1 ou ILIMIT : les droits passent par IDroits (Noyau/Droits), voir CatalogueDroits. "
+            + "Ne pas les ajouter à LecteursRestants. " + string.Join(", ", nouveaux));
+
+        var perimes = LecteursRestants.Where(f => !lecteurs.Contains(f)).ToList();
+        Assert.True(perimes.Count == 0,
+            "Ces fichiers de LecteursRestants ne lisent plus PRT000P1 ni ILIMIT (ou n'existent plus) : les retirer de la liste. "
+            + string.Join(", ", perimes));
+    }
+
+    // Lignes de code d'un fichier, sans commentaires : lignes commençant par //, * ou @*, et partie après // d'une ligne de code
+    private static IEnumerable<string> LireHorsCommentaires(string chemin)
+    {
+        foreach (var brute in File.ReadLines(chemin))
+        {
+            var ligne = brute.TrimStart();
+            if (ligne.StartsWith("//", StringComparison.Ordinal) || ligne.StartsWith('*') || ligne.StartsWith("@*", StringComparison.Ordinal)) continue;
+            var i = ligne.IndexOf("//", StringComparison.Ordinal);
+            yield return i >= 0 ? ligne[..i] : ligne;
+        }
+    }
+
+    private static string RacineDepot()
+    {
+        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "NetPrint_Prototype.slnx"))) dossier = dossier.Parent;
+        Assert.True(dossier is not null, "Racine de la solution (NetPrint_Prototype.slnx) introuvable");
+        return dossier!.FullName;
     }
 
     private static string Lire(MemoryStream corps) => System.Text.Encoding.UTF8.GetString(corps.ToArray());

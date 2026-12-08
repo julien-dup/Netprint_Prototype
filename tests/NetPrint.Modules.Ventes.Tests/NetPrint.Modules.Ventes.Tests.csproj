@@ -32,4 +32,9 @@
     <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Production\NetPrint.Modules.Production.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Outil partagé de preuve d'équivalence des droits (PRT000P1, B000F) : un projet de tests ne référence pas un autre -->
+    <Compile Include="..\NetPrint.Noyau.Tests\Droits\EquivalenceAncienne.cs" Link="Droits\EquivalenceAncienne.cs" />
+  </ItemGroup>
+
 </Project>
