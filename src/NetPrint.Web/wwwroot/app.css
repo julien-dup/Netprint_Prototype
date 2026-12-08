@@ -1311,10 +1311,16 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits .succes { color: var(--vert); }
 /* Fiche d'un service : grille droits × niveaux en ronds (plein = donné à ce niveau, clair = hérité du niveau en dessous).
    Le texte du rond (« donné », « hérité ») n'est pas montré : il sert à l'export Excel et aux lecteurs d'écran. */
-.page-admin-services .colonnes-service { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.page-admin-services .colonnes-service { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.page-admin-services .grille-membres th, .page-admin-services .grille-membres td { padding-left: 6px; padding-right: 6px; }
 .page-admin-services th.centre, .page-admin-services td.centre { text-align: center; }
 .page-admin-services .rond { display: inline-block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--bord-fort);
   vertical-align: middle; overflow: hidden; font-size: 0; color: transparent; }
+.page-admin-services button.rond { padding: 0; min-height: 0; cursor: pointer; }
+.page-admin-services button.rond:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-clair); }
+.page-admin-services tr.modifie td { background: var(--jaune-clair); }
+.page-admin-services .nouveau-service { margin-top: 8px; }
+.page-admin-services .reglage-service { gap: 8px 18px; margin: 6px 0; }
 .page-admin-services .rond.plein { background: var(--accent); border-color: var(--accent); }
 .page-admin-services .rond.herite { background: var(--accent-clair); border-color: var(--accent); }
 .page-admin-services .legende-ronds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }

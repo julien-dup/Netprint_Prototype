@@ -5,7 +5,10 @@
    droits × membre / chef de service / direction, en ronds de deux couleurs : donné à ce niveau, hérité du niveau en
    dessous) et ses membres. Les services sont communs à toutes les sociétés du serveur ; les membres montrés sont ceux
    des sociétés que l'administrateur administre.
-   LECTURE SEULE pour l'instant : les droits qui s'appliquent sont ceux de l'ancien système (Droits:Modele = Ancien).
+   Modification (nom, service à portefeuille, droits par niveau en cliquant les ronds) et création d'un service : réservées
+   à qui administre toutes les sociétés du serveur ; brouillon avec ●, confirmations dans l'écran (brouillon non enregistré,
+   premier enregistrement qui ferme la reprise). Les autres administrateurs lisent.
+   Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
    Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
    ===================================================================== *@
@@ -17,8 +20,8 @@
 <PageTitle>Services et droits · NetPrint</PageTitle>
 
 <fieldset class="barre-outils">
-    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
-    <button @onclick='() => Navigation.NavigateTo("administration/utilisateurs")' title="Utilisateurs et droits">Utilisateurs</button>
+    <button @onclick="() => AvecAbandonAsync(RetourAsync)" title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick="() => AvecAbandonAsync(VersUtilisateurs)" title="Utilisateurs et droits">Utilisateurs</button>
 </fieldset>
 
 <div class="contenu contenu-detail">
@@ -39,22 +42,50 @@
         }
         else
         {
-            <p class="aide">Lecture seule. Un service est une équipe, commune à toutes les sociétés : il donne des droits à ses membres selon leur niveau.
+            <p class="aide">Un service est une équipe, commune à toutes les sociétés : il donne des droits à ses membres selon leur niveau.
                 Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore.</p>
 
             @if (erreur is not null)
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
             }
+            @if (message is not null)
+            {
+                <p class="succes" role="status">@message</p>
+            }
+            @if (enAttente is not null)
+            {
+                <div class="confirmation" role="alertdialog" aria-label="Modifications non enregistrées">
+                    <span>Les réglages du service @fiche?.Service.Nom ne sont pas enregistrés.</span>
+                    <button @onclick="AbandonnerAsync">Abandonner les modifications</button>
+                    <button class="bouton-principal" @onclick="() => enAttente = null">Continuer la saisie</button>
+                </div>
+            }
+            @if (apresConfirmationReprise is not null)
+            {
+                <div class="confirmation" role="alertdialog" aria-label="Premier changement dans NetPrint">
+                    <span>C'est le premier changement fait dans NetPrint : après lui, la reprise de l'ancien système ne pourra plus être rejouée
+                        (elle écraserait vos réglages).</span>
+                    <button @onclick="() => apresConfirmationReprise = null">Annuler</button>
+                    <button class="bouton-principal" disabled="@enCours" @onclick="ConfirmerRepriseAsync">Continuer quand même</button>
+                </div>
+            }
 
             <section class="carte">
-                <form class="ligne-champs" @onsubmit="RechercherAsync">
+                <form class="ligne-champs" @onsubmit="() => AvecAbandonAsync(RechercherAsync)">
                     <label class="champ-ligne">Nom du service <input @bind="critere" autofocus /></label>
                     <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
                 </form>
                 @if (perimetre is not null)
                 {
                     <p class="aide perimetre">@perimetre</p>
+                }
+                @if (toutLeServeur)
+                {
+                    <form class="ligne-champs nouveau-service" @onsubmit="() => AvecAbandonAsync(() => CreerAsync(false))">
+                        <label class="champ-ligne">Nouveau service <input @bind="nouveauNom" @bind:event="oninput" maxlength="60" /></label>
+                        <button type="submit" disabled="@(enCours || string.IsNullOrWhiteSpace(nouveauNom))">Créer</button>
+                    </form>
                 }
             </section>
 
@@ -73,7 +104,7 @@
                                     <tr class="ligne-vide"><td colspan="5">Aucun service.</td></tr>
                                 }
                                 <LignesGrille Items="liste" Context="s">
-                                    <tr class="@(s.Id == fiche?.Service.Id ? "selection" : "")" @onclick="() => OuvrirAsync(s.Id)">
+                                    <tr class="@(s.Id == fiche?.Service.Id ? "selection" : "")" @onclick="() => AvecAbandonAsync(() => OuvrirAsync(s.Id))">
                                         <td>@s.Nom</td>
                                         <td class="nombre">@s.Droits</td>
                                         <td class="nombre">@s.Membres</td>
@@ -90,11 +121,32 @@
             @if (fiche is not null)
             {
                 <section class="carte fiche-service">
-                    <h3>@fiche.Service.Nom <span class="badge">@fiche.Membres.Select(m => m.Utilisateur).Distinct().Count() membre(s)</span></h3>
+                    <h3>@fiche.Service.Nom <span class="badge">@fiche.Membres.Select(m => m.Utilisateur).Distinct().Count() membre(s)</span>
+                        @if (Modifie) { <span class="non-enregistre" title="Réglages non enregistrés">●</span> }</h3>
+                    @if (fiche.Modifiable)
+                    {
+                        <div class="ligne-champs actions-reglage">
+                            <button class="bouton-principal" disabled="@(!Modifie || enCours)" @onclick="() => EnregistrerAsync(false)">Enregistrer</button>
+                            <button disabled="@(!Modifie || enCours)" @onclick="ChargerBrouillon">Annuler les modifications</button>
+                        </div>
+                        <div class="ligne-champs reglage-service">
+                            <label class="champ-ligne @(bNom.Trim() != fiche.Service.Nom ? "modifie" : "")">Nom
+                                <input class="nom-service" maxlength="60" @bind="bNom" @bind:event="oninput" disabled="@enCours" /></label>
+                            <label class="champ-ligne @(bLimite != fiche.Service.MembresLimites ? "modifie" : "")">
+                                <input type="checkbox" @bind="bLimite" disabled="@enCours" /> membres limités à leurs dossiers (service à portefeuille)</label>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="aide lecture-seule">@AdministrationDroitsService.MessageServeur</p>
+                    }
                     <dl class="identite">
                         <div><dt>Origine</dt><dd>@Origine(fiche.Service.Origine)</dd></div>
-                        <div><dt>Membres limités à leurs dossiers</dt><dd>@(fiche.Service.MembresLimites ? "Oui (service à portefeuille)" : "Non")</dd></div>
-                        <div><dt>Droits donnés</dt><dd>@fiche.Droits.Count(d => d.Niveau is not null) sur @fiche.Droits.Count</dd></div>
+                        @if (!fiche.Modifiable)
+                        {
+                            <div><dt>Membres limités à leurs dossiers</dt><dd>@(fiche.Service.MembresLimites ? "Oui (service à portefeuille)" : "Non")</dd></div>
+                        }
+                        <div><dt>Droits donnés</dt><dd>@bDroits.Count sur @fiche.Droits.Count</dd></div>
                     </dl>
 
                     <div class="deux-colonnes colonnes-service">
@@ -105,7 +157,11 @@
                                 <span class="rond herite" aria-hidden="true"></span> hérité du niveau en dessous
                                 <span class="rond" aria-hidden="true"></span> pas donné
                             </p>
-                            <label class="champ-ligne"><input type="checkbox" @bind="seulementDonnes" /> seulement les droits donnés</label>
+                            @if (fiche.Modifiable)
+                            {
+                                <p class="aide">Cliquer un rond donne le droit à partir de ce niveau ; cliquer le rond plein le retire.</p>
+                            }
+                            <label class="champ-ligne"><input type="checkbox" class="filtre-donnes" @bind="seulementDonnes" /> seulement les droits donnés</label>
                             <DefilementHorizontal ClasseContenu="zone-droits">
                                 <table class="grille grille-droits-service">
                                     <thead>
@@ -118,23 +174,25 @@
                                         }
                                         @foreach (var d in DroitsAffiches)
                                         {
-                                            <tr @key="d.Code">
+                                            var codeDroit = d.Code;
+                                            NiveauService? seuil = bDroits.TryGetValue(codeDroit, out var b) ? b : null;
+                                            <tr @key="codeDroit" class="@(seuil != d.Niveau ? "modifie" : "")">
                                                 <td>@d.Groupe</td>
-                                                <td title="@d.Code">@d.Libelle</td>
+                                                <td title="@codeDroit">@d.Libelle</td>
                                                 @foreach (var n in Niveaux)
                                                 {
+                                                    var niveau = n;
+                                                    var (classe, texte, titre) = seuil == niveau ? ("plein", "donné", $"Donné à partir de {niveau.Libelle()}")
+                                                        : seuil < niveau ? ("herite", "hérité", $"Hérité : donné à partir de {seuil!.Value.Libelle()}")
+                                                        : ("", "", $"Pas donné au niveau {niveau.Libelle()}");
                                                     <td class="centre">
-                                                        @if (d.DonneA(n))
+                                                        @if (fiche.Modifiable)
                                                         {
-                                                            <span class="rond plein" title="Donné à partir de @n.Libelle()">donné</span>
-                                                        }
-                                                        else if (d.HeriteA(n))
-                                                        {
-                                                            <span class="rond herite" title="Hérité : donné à partir de @d.Niveau!.Value.Libelle()">hérité</span>
+                                                            <button type="button" class="rond @classe" title="@titre" disabled="@enCours" @onclick="() => Cliquer(codeDroit, niveau)">@texte</button>
                                                         }
                                                         else
                                                         {
-                                                            <span class="rond" title="Pas donné au niveau @n.Libelle()"></span>
+                                                            <span class="rond @classe" title="@titre">@texte</span>
                                                         }
                                                     </td>
                                                 }
@@ -193,8 +251,115 @@
     private FicheService? fiche;
     private List<MembreService> membres = [];
 
+    // Une ligne retouchée reste affichée, même si elle n'est plus « donnée »
     private IEnumerable<DroitDuService> DroitsAffiches =>
-        fiche is null ? [] : seulementDonnes ? fiche.Droits.Where(d => d.Niveau is not null) : fiche.Droits;
+        fiche is null ? [] : seulementDonnes ? fiche.Droits.Where(d => d.Niveau is not null || bDroits.ContainsKey(d.Code)) : fiche.Droits;
+
+    // ---- Brouillon du service affiché ----
+    private string bNom = "";
+    private bool bLimite;
+    private Dictionary<string, NiveauService> bDroits = [];
+    private bool toutLeServeur;
+    private string nouveauNom = "";
+    private string? message;
+    private Func<Task>? enAttente;                   // action demandée alors que le brouillon n'est pas enregistré
+    private Func<Task>? apresConfirmationReprise;    // enregistrement ou création en attente de la confirmation de reprise
+
+    private ReglageService? Lu => fiche is null ? null
+        : new(fiche.Service.Nom, fiche.Service.MembresLimites, [.. fiche.Droits.Where(d => d.Niveau is not null).Select(d => new DroitRegle(d.Code, d.Niveau!.Value))]);
+
+    private bool Modifie => fiche is { Modifiable: true } f
+        && (bNom.Trim() != f.Service.Nom || bLimite != f.Service.MembresLimites
+            || f.Droits.Any(d => (bDroits.TryGetValue(d.Code, out var n) ? n : (NiveauService?)null) != d.Niveau));
+
+    private void ChargerBrouillon()
+    {
+        bNom = fiche?.Service.Nom ?? "";
+        bLimite = fiche?.Service.MembresLimites ?? false;
+        bDroits = fiche?.Droits.Where(d => d.Niveau is not null).ToDictionary(d => d.Code, d => d.Niveau!.Value) ?? [];
+        enAttente = null;
+        apresConfirmationReprise = null;
+        erreur = null;
+    }
+
+    // Rond cliqué : le droit est donné à partir de ce niveau ; le rond plein le retire
+    private void Cliquer(string droit, NiveauService niveau)
+    {
+        if (bDroits.TryGetValue(droit, out var n) && n == niveau) bDroits.Remove(droit);
+        else bDroits[droit] = niveau;
+        message = null;
+        apresConfirmationReprise = null;
+        enAttente = null;
+    }
+
+    private Task AvecAbandonAsync(Func<Task> action)
+    {
+        if (!Modifie) return action();
+        enAttente = action;
+        return Task.CompletedTask;
+    }
+
+    private async Task AbandonnerAsync()
+    {
+        var action = enAttente;
+        ChargerBrouillon();
+        if (action is not null) await action();
+    }
+
+    private async Task ConfirmerRepriseAsync()
+    {
+        var action = apresConfirmationReprise;
+        apresConfirmationReprise = null;
+        if (action is not null) await action();
+    }
+
+    private async Task RetourAsync() => await JS.InvokeVoidAsync("history.back");
+
+    private Task VersUtilisateurs()
+    {
+        Navigation.NavigateTo("administration/utilisateurs");
+        return Task.CompletedTask;
+    }
+
+    private Task EnregistrerAsync(bool repriseAcceptee) => AgirAsync(async () =>
+    {
+        if (fiche is null || Lu is not { } lu || !Modifie) return;
+        if (!repriseAcceptee && await Service.RepriseRejouableAsync())
+        {
+            apresConfirmationReprise = () => EnregistrerAsync(true);
+            return;
+        }
+        var service = fiche.Service.Id;
+        var voulu = new ReglageService(bNom, bLimite, [.. bDroits.Select(d => new DroitRegle(d.Key, d.Value))]);
+        var ecrits = await Service.EnregistrerServiceAsync(service, lu, voulu);
+        await RelireAsync(service);
+        message = ecrits == 0 ? "Rien à enregistrer." : $"{ecrits} changement(s) enregistré(s) sur le service {fiche?.Service.Nom}.";
+    });
+
+    private Task CreerAsync(bool repriseAcceptee) => AgirAsync(async () =>
+    {
+        if (!repriseAcceptee && await Service.RepriseRejouableAsync())
+        {
+            // Un brouillon retouché entre-temps ne se perd pas sans le dire
+            apresConfirmationReprise = () => AvecAbandonAsync(() => CreerAsync(true));
+            return;
+        }
+        var service = await Service.CreerServiceAsync(nouveauNom);
+        nouveauNom = "";
+        await RelireAsync(service);
+        message = $"Service {fiche?.Service.Nom} créé : donnez-lui ses droits, puis affectez-y des utilisateurs depuis leur fiche.";
+    });
+
+    // Liste et fiche relues après une écriture
+    private async Task RelireAsync(int service)
+    {
+        var resultat = await Service.RechercherServicesAsync(critere);
+        liste = [.. resultat.Lignes];
+        if (liste.All(s => s.Id != service)) liste = [.. (await Service.RechercherServicesAsync("")).Lignes];
+        fiche = await Service.LireServiceAsync(service);
+        membres = [.. fiche?.Membres ?? []];
+        ChargerBrouillon();
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -205,15 +370,20 @@
     private Task RechercherAsync() => AgirAsync(async () =>
     {
         fiche = null;
+        message = null;
+        ChargerBrouillon();
         var resultat = await Service.RechercherServicesAsync(critere);
         liste = [.. resultat.Lignes];
         perimetre = resultat.Perimetre;
+        toutLeServeur = resultat.ToutLeServeur;
     });
 
     private Task OuvrirAsync(int service) => AgirAsync(async () =>
     {
         fiche = await Service.LireServiceAsync(service);
         membres = [.. fiche?.Membres ?? []];
+        message = null;
+        ChargerBrouillon();
         if (fiche is null) erreur = "Ce service n'existe plus : relancez la recherche.";
     });
 

@@ -133,6 +133,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             // reprise suivante se bloquerait elle-même). Deux reprises en même temps : l'origine est unique, la seconde échoue et
             // s'annule. Reprise et changement d'administration en même temps : le changement écrit sa ligne d'historique dans sa
             // transaction, et la reprise revérifie juste avant de valider.
+            await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = SLIMIT", ct);   // même verrou que les écritures d'administration
             await RefuserSiAdministreAsync(cnx, tx, ct);
 
             // Ce que portaient les utilisateurs et services déjà repris est réécrit (les affectations et exceptions suivent les présences)
@@ -226,18 +227,30 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
     }
 
     // ------------------------------------------------------------------
-    // Changements d'administration sur (utilisateur, société) : le modèle est relu dans la transaction, « calculer » en déduit
-    // les changements (et refuse par exception), chacun est écrit puis tracé dans DRTHIS, action M.
-    // Deux administrateurs en même temps sur une société : la transaction commence par verrouiller les présences de la
-    // société (mise à jour à vide : verrous de lignes, rendus à la validation, pas un LOCK TABLE) ; la seconde attend, puis
-    // relit le modèle après la première. C'est ce qui garantit « dernier administrateur » et la détection d'un réglage
-    // changé entre-temps (faite par « calculer »). Rien de mis à jour ou clé en double : tout est annulé.
+    // Changements d'administration, sur (utilisateur, société) ou sur un service : le modèle est relu dans la transaction,
+    // « calculer » en déduit les changements (et refuse par exception), chacun est écrit puis tracé dans DRTHIS, action M.
+    // Verrou : toute écriture d'administration, et la reprise, commencent par verrouiller les services (mise à jour à vide
+    // de DRTSRV : verrous de lignes, rendus à la validation, pas un LOCK TABLE). Elles passent donc l'une derrière l'autre,
+    // et la seconde relit le modèle après la première : c'est ce qui garantit « dernier administrateur » et la détection
+    // d'un réglage changé entre-temps (faite par « calculer »). Un verrou par société ne suffirait pas : un changement de
+    // service peut retirer un droit sur toutes les sociétés. Rien de mis à jour ou clé en double : tout est annulé.
+    // Rien ne s'écrit avant la première reprise (DRTSRV vide ne verrouillerait rien, et la ligne M fermerait la reprise
+    // avant qu'elle ait eu lieu).
     // ------------------------------------------------------------------
     private const string ActionModification = "M";
     private const string MessageConcurrence = "Ces droits ont été modifiés entre-temps : rouvrez la fiche.";
 
-    public async Task<int> EcrireChangementsAsync(int utilisateur, int societe, string auteur, int societeAuteur,
-        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default)
+    public Task<int> EcrireChangementsAsync(int utilisateur, int societe, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
+        EcrireAsync(utilisateur, societe, null, auteur, societeAuteur, calculer, ct);
+
+    // Changements d'un service (commun au serveur) : même transaction, même historique, HSID renseigné
+    public Task<int> EcrireChangementsServiceAsync(int service, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
+        EcrireAsync(null, null, service, auteur, societeAuteur, calculer, ct);
+
+    // Crée un service vide (aucun droit, aucun membre) et renvoie son identifiant ; « controler » refuse par exception
+    public async Task<int> CreerServiceAsync(string nom, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
     {
         var b = Bib;
         auteur = auteur.Trim().ToUpperInvariant();
@@ -245,13 +258,41 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         await using var tx = cnx.BeginTransaction();
         try
         {
-            await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = UPORTE WHERE RSOC = ?", ct, societe);
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
+            var m = await LireAsync(cnx, tx, ct);
+            controler(m);
+            var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
+            await using var cmd = Commande(cnx, tx, $"SELECT SID FROM FINAL TABLE (INSERT INTO {b}.DRTSRV (SNOM, SLIMIT) VALUES (?, 'N'))", Tronquer(nom, 60));
+            var sid = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HSID) VALUES (?, ?, 'Service créé', '', ?, ?, ?)", ct,
+                Tronquer(auteur, 10), ActionModification, Tronquer(nom, 4000), auteurUid, sid);
+            await tx.CommitAsync(ct);
+            return sid;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<int> EcrireAsync(int? utilisateur, int? societe, int? serviceRegle, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct)
+    {
+        var b = Bib;
+        auteur = auteur.Trim().ToUpperInvariant();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
             var m = await LireAsync(cnx, tx, ct);
             var changements = calculer(m);
             var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
             foreach (var c in changements)
             {
-                int? service = null;
+                var service = serviceRegle;
                 var ecrites = c switch
                 {
                     ChangementDroits.PorteeChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = ? WHERE UID = ? AND RSOC = ?", ct,
@@ -268,6 +309,14 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                         utilisateur, societe, x.Droit),
                     ChangementDroits.SensChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTEXC SET ESENS = ? WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
                         x.EnPlus ? "+" : "-", utilisateur, societe, x.Droit),
+                    ChangementDroits.ServiceRenomme x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SNOM = ? WHERE SID = ?", ct, Tronquer(x.Nom, 60), serviceRegle),
+                    ChangementDroits.LimiteChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = ? WHERE SID = ?", ct,
+                        x.MembresLimites ? "O" : "N", serviceRegle),
+                    ChangementDroits.DroitDonne x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTSRD (SID, DCODE, DNIV) VALUES (?, ?, ?)", ct,
+                        serviceRegle, x.Droit, (int)x.Niveau),
+                    ChangementDroits.DroitRetire x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTSRD WHERE SID = ? AND DCODE = ?", ct, serviceRegle, x.Droit),
+                    ChangementDroits.SeuilChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRD SET DNIV = ? WHERE SID = ? AND DCODE = ?", ct,
+                        (int)x.Niveau, serviceRegle, x.Droit),
                     _ => throw new NotSupportedException($"Changement de droits inconnu : {c.GetType().Name}."),
                 };
                 if (ecrites != 1) throw new RegleMetierException(MessageConcurrence);
@@ -289,6 +338,16 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await tx.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    public const string MessageSansReprise = "La reprise de l'ancien système n'a pas encore été faite sur cette base : les droits ne se modifient qu'après elle.";
+
+    // Verrou des écritures d'administration, et refus tant que la reprise n'a pas eu lieu
+    private async Task VerrouillerAdministrationAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
+    {
+        await ExecuterAsync(cnx, tx, $"UPDATE {Bib}.DRTSRV SET SLIMIT = SLIMIT", ct);
+        await using var cmd = Commande(cnx, tx, $"SELECT COUNT(*) FROM {Bib}.DRTHIS WHERE HACTION = ?", ActionReprise);
+        if (Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 0) throw new RegleMetierException(MessageSansReprise);
     }
 
     private async Task RefuserSiAdministreAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)

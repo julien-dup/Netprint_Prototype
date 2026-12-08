@@ -468,12 +468,23 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   (`AccesRefuseException` sinon) ; personne ne se retire son propre droit d'administration ; le dernier administrateur
   actif d'une société le reste (contrôlés dès l'aperçu) ; le modèle obtenu doit rester cohérent ; l'écran envoie aussi le
   réglage qu'il a lu, et s'il a changé depuis (autre administrateur) rien n'est écrit (« rouvrez la fiche ») ; la
-  transaction verrouille d'abord les présences de la société (mise à jour à vide, verrous rendus à la validation), ce qui
-  met deux administrateurs l'un derrière l'autre. **Le premier enregistrement ferme la reprise** (elle écraserait les réglages) : l'écran le dit
+  transaction verrouille d'abord les services (mise à jour à vide de `DRTSRV`, verrous rendus à la validation), ce qui
+  met tous les changements d'administration l'un derrière l'autre. **Le premier enregistrement ferme la reprise** (elle écraserait les réglages) : l'écran le dit
   et le fait confirmer (`RepriseRejouableAsync`). En position `Ancien`, ces réglages préparent la bascule et ne
   s'appliquent pas. Pas encore faits : créer ou désactiver un utilisateur, l'ajouter à une société, changer son code ou
-  son représentant, copier ses droits, modifier un service.
-- Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage, défaite à
+  son représentant, copier ses droits.
+- **Modifier et créer un service** (08/12) : nom, « membres limités à leurs dossiers », et droits par niveau en cliquant
+  les ronds de la grille (un clic donne le droit à partir de ce niveau, le rond plein le retire) ; création d'un service
+  vide depuis la recherche. Réservé à qui **administre toutes les sociétés du serveur** (un service leur est commun,
+  § 5.8) : `FicheService.Modifiable`, `AccesRefuseException` sinon ; les autres administrateurs lisent, l'écran dit
+  pourquoi. Mêmes mécanismes que le réglage d'un utilisateur : brouillon, état lu renvoyé (`ExigerServiceInchange`),
+  `AppliquerService` (pure), historique `DRTHIS` avec `HSID`, confirmation du premier enregistrement. Le droit
+  d'administration est protégé sur **toutes** les sociétés (`ControlerAdministrationPartout`) : on ne se le retire pas
+  en modifiant son service, et aucune société ne perd son dernier administrateur. Les droits d'un service qui ne sont
+  plus au catalogue ne se règlent pas et ne sont pas touchés. **Rien ne s'écrit avant la première reprise** (utilisateurs
+  comme services : `ModeleNouveauDb2.MessageSansReprise`), et la reprise prend le même verrou que ces écritures. Pas encore faits : supprimer ou dupliquer un service,
+  modèles types, « comparer au modèle type ».
+- Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage et d'un service, défaite à
   la fin, lignes d'historique de l'essai retirées pour garder la reprise rejouable ; `NETPRINT_TESTS_ECRITURE=1`) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).
 

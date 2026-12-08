@@ -92,7 +92,7 @@ public sealed partial class AdministrationDroitsService
             throw new RegleMetierException($"Le droit {doublon.Key} a deux exceptions : une seule par droit.");
 
         var libelles = catalogue.ToDictionary(d => d.Code, d => d.Libelle, StringComparer.Ordinal);
-        string Libelle(string droit) => libelles.GetValueOrDefault(droit, droit);
+        string Libelle(string droit) => libelles.TryGetValue(droit, out var libelle) ? $"{libelle} ({droit})" : droit;   // le code : un libellé peut changer
         var changements = new List<ChangementDroits>();
 
         if (voulu.Portee != presence.Portee)
@@ -126,6 +126,125 @@ public sealed partial class AdministrationDroitsService
         apres.Exceptions.AddRange(voulu.Exceptions.Select(e => new ExceptionDroit(utilisateur, societe, e.Droit, e.EnPlus)));
         if (apres.Erreurs() is { Count: > 0 } erreurs) throw new RegleMetierException("Réglage impossible : " + string.Join(" ", erreurs.Take(5)));
         return (apres, changements);
+    }
+
+    // ------------------------------------------------------------------
+    // Services : communs au serveur, donc modifiés seulement par qui administre TOUTES ses sociétés (§ 5.8)
+    // ------------------------------------------------------------------
+    public const string MessageServeur = "Les services sont communs à toutes les sociétés : les modifier demande le droit d'administration sur toutes les sociétés du serveur.";
+
+    // Vrai si l'administrateur peut créer et modifier des services
+    public async Task<bool> AdministreLeServeurAsync(CancellationToken ct = default) => (await PerimetreAsync(ct)).Societes is null;
+
+    private async Task ExigerServeurAsync(CancellationToken ct)
+    {
+        if ((await PerimetreAsync(ct)).Societes is not null) throw new AccesRefuseException(MessageServeur);
+    }
+
+    // Enregistre le réglage d'un service ; renvoie le nombre de changements écrits. lu : ce que l'administrateur avait
+    // sous les yeux (refus s'il a changé depuis).
+    public async Task<int> EnregistrerServiceAsync(int service, ReglageService lu, ReglageService voulu, CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        return await _tables.EcrireChangementsServiceAsync(service, moi.Profil, moi.Societe, m =>
+        {
+            ExigerServiceInchange(m, service, lu, _catalogue.Tous);
+            var (apres, changements) = AppliquerService(m, service, voulu, _catalogue.Tous);
+            if (changements.Count > 0) ControlerAdministrationPartout(m, apres, moi.Societe, moi.Profil);
+            return changements;
+        }, ct);
+    }
+
+    // Crée un service vide et renvoie son identifiant
+    public async Task<int> CreerServiceAsync(string nom, CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        nom = (nom ?? "").Trim();
+        return await _tables.CreerServiceAsync(nom, moi.Profil, moi.Societe, m => ControlerNom(m, nom, null), ct);
+    }
+
+    private static void ControlerNom(ModeleNouveau m, string nom, int? service)
+    {
+        if (nom == "") throw new RegleMetierException("Le nom du service est obligatoire.");
+        if (nom.Length > 60) throw new RegleMetierException("Le nom du service ne dépasse pas 60 caractères.");
+        if (m.Services.Any(s => s.Id != service && string.Equals(s.Nom.Trim(), nom, StringComparison.CurrentCultureIgnoreCase)))
+            throw new RegleMetierException($"Un service s'appelle déjà « {nom} ».");
+    }
+
+    // Réglage d'un service tel qu'il est en base, limité aux droits du catalogue (les codes disparus ne se règlent pas)
+    internal static ReglageService ReglageDuService(ModeleNouveau m, ServiceModele s, IReadOnlyList<Droit> catalogue)
+    {
+        var connus = catalogue.Select(d => d.Code).ToHashSet(StringComparer.Ordinal);
+        return new ReglageService(s.Nom, s.MembresLimites,
+            [.. m.DroitsDeService.Where(d => d.Service == s.Id && connus.Contains(d.Droit)).OrderBy(d => d.Droit, StringComparer.Ordinal)
+                .Select(d => new DroitRegle(d.Droit, d.Niveau))]);
+    }
+
+    internal static void ExigerServiceInchange(ModeleNouveau m, int service, ReglageService lu, IReadOnlyList<Droit> catalogue)
+    {
+        if (m.Services.FirstOrDefault(s => s.Id == service) is not { } s) throw new RegleMetierException("Ce service n'existe plus : relancez la recherche.");
+        var enBase = ReglageDuService(m, s, catalogue);
+        if (enBase.Nom != lu.Nom || enBase.MembresLimites != lu.MembresLimites
+            || !enBase.Droits.Select(d => (d.Droit, d.Niveau)).Order().SequenceEqual(lu.Droits.Select(d => (d.Droit, d.Niveau)).Order()))
+            throw new RegleMetierException(MessageConcurrence);
+    }
+
+    // Le modèle après le réglage du service, et les changements qui y mènent ; les droits disparus du catalogue ne bougent pas
+    internal static (ModeleNouveau Apres, IReadOnlyList<ChangementDroits> Changements) AppliquerService(ModeleNouveau m, int service, ReglageService voulu,
+        IReadOnlyList<Droit> catalogue)
+    {
+        if (m.Services.FirstOrDefault(s => s.Id == service) is not { } s) throw new RegleMetierException("Ce service n'existe plus : relancez la recherche.");
+        var nom = (voulu.Nom ?? "").Trim();
+        if (nom != s.Nom) ControlerNom(m, nom, service);   // un nom inchangé n'est pas rejugé (doublons repris de l'ancien système)
+        var libelles = catalogue.ToDictionary(d => d.Code, d => d.Libelle, StringComparer.Ordinal);
+        if (voulu.Droits.FirstOrDefault(d => !libelles.ContainsKey(d.Droit)) is { } inconnu) throw new RegleMetierException($"Le droit {inconnu.Droit} n'existe pas.");
+        if (voulu.Droits.Any(d => !Enum.IsDefined(d.Niveau))) throw new RegleMetierException("Niveau inconnu.");
+        if (voulu.Droits.GroupBy(d => d.Droit, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } doublon)
+            throw new RegleMetierException($"Le droit {doublon.Key} est donné deux fois.");
+
+        var changements = new List<ChangementDroits>();
+        if (nom != s.Nom) changements.Add(new ChangementDroits.ServiceRenomme(nom, s.Nom));
+        if (voulu.MembresLimites != s.MembresLimites) changements.Add(new ChangementDroits.LimiteChangee(voulu.MembresLimites));
+        var avant = ReglageDuService(m, s, catalogue).Droits.ToDictionary(d => d.Droit, d => d.Niveau, StringComparer.Ordinal);
+        var voulus = voulu.Droits.ToDictionary(d => d.Droit, d => d.Niveau, StringComparer.Ordinal);
+        foreach (var d in catalogue.OrderBy(d => d.Groupe, StringComparer.CurrentCultureIgnoreCase).ThenBy(d => d.Libelle, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var (avait, ancien) = (avant.TryGetValue(d.Code, out var a), a);
+            var (aura, nouveau) = (voulus.TryGetValue(d.Code, out var n), n);
+            ChangementDroits? c = (avait, aura) switch
+            {
+                (false, true) => new ChangementDroits.DroitDonne(d.Code, nouveau),
+                (true, false) => new ChangementDroits.DroitRetire(d.Code, ancien),
+                (true, true) when ancien != nouveau => new ChangementDroits.SeuilChange(d.Code, nouveau, ancien),
+                _ => null,
+            };
+            if (c is not null) changements.Add(c with { Sujet = $"Droit {d.Libelle} ({d.Code})" });   // le code : un libellé peut changer
+        }
+
+        var apres = m.Copier();
+        apres.Services[apres.Services.IndexOf(s)] = s with { Nom = nom, MembresLimites = voulu.MembresLimites };
+        apres.DroitsDeService.RemoveAll(d => d.Service == service && libelles.ContainsKey(d.Droit));
+        apres.DroitsDeService.AddRange(voulu.Droits.Select(d => new DroitDeService(service, d.Droit, d.Niveau)));
+        if (apres.Erreurs() is { Count: > 0 } erreurs) throw new RegleMetierException("Réglage impossible : " + string.Join(" ", erreurs.Take(5)));
+        return (apres, changements);
+    }
+
+    // Même règle que ControlerAdministration, quand le changement touche toutes les sociétés (droits d'un service) :
+    // je ne perds mon droit d'administration nulle part, et aucune société ne perd son dernier administrateur.
+    internal static void ControlerAdministrationPartout(ModeleNouveau avant, ModeleNouveau apres, int maSociete, string monCode)
+    {
+        const string droit = DroitsNoyau.Utilisateurs;
+        var sAvant = new SourceDroitsNouvelle(avant);
+        var sApres = new SourceDroitsNouvelle(apres);
+        var code = monCode.Trim().ToUpperInvariant();
+        var moi = avant.Presences.FirstOrDefault(p => p.Societe == maSociete && p.Code.Trim().ToUpperInvariant() == code)?.Utilisateur;
+        var perdants = avant.Presences.Where(p => sAvant.Peut(p.Societe, p.Code, droit) && !sApres.Peut(p.Societe, p.Code, droit)).ToList();
+        if (perdants.Any(p => p.Utilisateur == moi)) throw new RegleMetierException("Vous ne pouvez pas vous retirer votre propre droit d'administration.");
+        foreach (var societe in perdants.Select(p => p.Societe).Distinct().Order())
+            if (!apres.Presences.Any(p => p.Societe == societe && sApres.Peut(societe, p.Code, droit)))
+                throw new RegleMetierException($"Ce réglage retirerait son droit au dernier administrateur de la société {societe}.");
     }
 
     // Personne ne se retire son propre droit d'administration ; le dernier administrateur d'une société le reste (§ 5.8).

@@ -60,7 +60,13 @@ public sealed record ServiceRegle(int Service, NiveauService Niveau);
 
 public sealed record ExceptionReglee(string Droit, bool EnPlus);
 
-// Un changement d'administration sur (utilisateur, société), tel qu'il est écrit et tracé dans l'historique
+// Un service tel que l'administrateur le règle d'un bloc : son nom, s'il limite ses membres à leurs dossiers, et les
+// droits du catalogue qu'il donne, chacun à partir d'un niveau
+public sealed record ReglageService(string Nom, bool MembresLimites, IReadOnlyList<DroitRegle> Droits);
+
+public sealed record DroitRegle(string Droit, NiveauService Niveau);
+
+// Un changement d'administration, sur (utilisateur, société) ou sur un service, tel qu'il est écrit et tracé dans l'historique
 public abstract record ChangementDroits(string Sujet, string Avant, string Apres)
 {
     public sealed record PorteeChangee(PorteeReglee Portee, string Avant, string Apres) : ChangementDroits("Portée des données", Avant, Apres);
@@ -70,6 +76,15 @@ public abstract record ChangementDroits(string Sujet, string Avant, string Apres
     public sealed record ExceptionAjoutee(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", "", EnPlus ? "en plus" : "en moins");
     public sealed record ExceptionRetiree(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", EnPlus ? "en plus" : "en moins", "");
     public sealed record SensChange(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", EnPlus ? "en moins" : "en plus", EnPlus ? "en plus" : "en moins");
+
+    // ---- Sur un service ----
+    public sealed record ServiceRenomme(string Nom, string Ancien) : ChangementDroits("Nom du service", Ancien, Nom);
+    public sealed record LimiteChangee(bool MembresLimites)
+        : ChangementDroits("Membres limités à leurs dossiers", MembresLimites ? "non" : "oui", MembresLimites ? "oui" : "non");
+    public sealed record DroitDonne(string Droit, NiveauService Niveau) : ChangementDroits($"Droit {Droit}", "", $"à partir de {Niveau.Libelle()}");
+    public sealed record DroitRetire(string Droit, NiveauService Niveau) : ChangementDroits($"Droit {Droit}", $"à partir de {Niveau.Libelle()}", "");
+    public sealed record SeuilChange(string Droit, NiveauService Niveau, NiveauService Ancien)
+        : ChangementDroits($"Droit {Droit}", $"à partir de {Ancien.Libelle()}", $"à partir de {Niveau.Libelle()}");
 }
 
 public sealed class ModeleNouveau

@@ -81,4 +81,64 @@ public class ReglageAdministrationEcritureTests
         Assert.Equal(initial.Exceptions, remis.Exceptions);
         Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
     }
+
+    // Un service créé, réglé (nom, portefeuille, droits par niveau), relu, tracé, puis RETIRÉ avec son historique.
+    // Ne touche que DRTSRV, DRTSRD et DRTHIS, et seulement le service de l'essai.
+    [FactDb2Ecriture]
+    public async Task Un_service_est_cree_regle_trace_puis_retire()
+    {
+        const string auteur = "TESTSADM";
+        const string nom = "Essai TESTSADM (à retirer)";
+        var configuration = BaseDeTest.Configuration;
+        var tables = new ModeleNouveauDb2(configuration);
+        var catalogue = new CatalogueDroits([]).Tous;
+        var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(configuration);
+
+        async Task<int> SqlAsync(string sql, bool scalaire, params object[] valeurs)
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var v in valeurs) cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { Value = v });
+            return scalaire ? Convert.ToInt32(await cmd.ExecuteScalarAsync()) : await cmd.ExecuteNonQueryAsync();
+        }
+        async Task NettoyerAsync()
+        {
+            // Les droits du service suivent sa suppression (ON DELETE CASCADE) ; il n'a aucun membre
+            await SqlAsync($"DELETE FROM {bib}.DRTSRV WHERE SNOM LIKE ? AND SORIG IS NULL", false, "Essai TESTSADM%");
+            await SqlAsync($"DELETE FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ?", false, auteur);
+        }
+
+        await NettoyerAsync();                                             // restes d'un essai interrompu
+        var administreAvant = await tables.AdministreDepuisAsync();
+        var servicesAvant = (await tables.LireAsync()).Services.Count;
+        try
+        {
+            var sid = await tables.CreerServiceAsync(nom, auteur, 0, _ => { });
+            var cree = (await tables.LireAsync()).Services.Single(s => s.Id == sid);
+            Assert.Equal((nom, false, ""), (cree.Nom, cree.MembresLimites, cree.Origine));
+
+            var (premier, second) = (catalogue[0].Code, catalogue[1].Code);
+            var voulu = new ReglageService(nom + " 2", true, [new(premier, NiveauService.Membre), new(second, NiveauService.Direction)]);
+            Assert.Equal(4, await tables.EcrireChangementsServiceAsync(sid, auteur, 0, m => AdministrationDroitsService.AppliquerService(m, sid, voulu, catalogue).Changements));
+            // Puis le seuil d'un droit changé et l'autre retiré
+            var ensuite = voulu with { Droits = [new(premier, NiveauService.ChefDeService)] };
+            Assert.Equal(2, await tables.EcrireChangementsServiceAsync(sid, auteur, 0, m => AdministrationDroitsService.AppliquerService(m, sid, ensuite, catalogue).Changements));
+
+            var relu = await tables.LireAsync();
+            var service = relu.Services.Single(s => s.Id == sid);
+            Assert.Equal((nom + " 2", true), (service.Nom, service.MembresLimites));
+            Assert.Equal([new DroitDeService(sid, premier, NiveauService.ChefDeService)], relu.DroitsDeService.Where(d => d.Service == sid));
+            Assert.Equal(7, await SqlAsync($"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ?", true, auteur, sid));   // création + 6 changements
+            Assert.Equal(0, await tables.EcrireChangementsServiceAsync(sid, auteur, 0, m => AdministrationDroitsService.AppliquerService(m, sid, ensuite, catalogue).Changements));
+        }
+        finally
+        {
+            await NettoyerAsync();
+        }
+
+        Assert.Equal(servicesAvant, (await tables.LireAsync()).Services.Count);
+        Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
+    }
 }
