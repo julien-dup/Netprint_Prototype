@@ -97,8 +97,8 @@ En position `Ancien` :
 
 Pour (programme, profil) : **la ligne du profil** (`AUSR` = profil) ; sinon **la ligne du groupe sans profil** (`AUSR` à
 blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. C'est **la règle standard, appliquée partout depuis
-le 08/12/2026** (décision de David) : par `IDroits`, et par les lecteurs pas encore convertis (`DroitsFacturationDb2`,
-`OprDb2`, `SaisieEnteteDossierDb2`). Les anciennes lectures prenaient
+le 08/12/2026** (décision de David) : par `IDroits`, et par les lecteurs pas encore convertis (`OprDb2`,
+`SaisieEnteteDossierDb2`). Les anciennes lectures prenaient
 la ligne du groupe par `AGROUP` seul, donc pouvaient retenir (au hasard du `FETCH FIRST`) la ligne personnelle d'un autre
 profil du groupe. Un profil du groupe sans ligne personnelle reçoit maintenant la ligne du groupe, ou aucune. C'est le
 seul changement de comportement connu ; l'effet peut aller dans les deux sens :
@@ -138,9 +138,9 @@ pas de restriction).
 ## 5. Les modules convertis
 
 Convertis (leur `DescriptionModule` porte `DroitAcces` et `Droits`, plus de `Programme`) : Commandes, EDI, Devis,
-Disponibilité, Clients, Articles, Produits, Proformas, et les droits du Noyau. Le test d'architecture
-`Un_module_converti_n_a_plus_de_programme` exige ces huit modules (`VENTES`, `VENTES-COMMANDES`, `VENTES-EDI`,
-`VENTES-DISPONIBILITE`, `VENTES-CLIENTS`, `VENTES-ARTICLES`, `VENTES-PRODUITS`, `VENTES-PROFORMAS`).
+Disponibilité, Clients, Articles, Produits, Proformas, Facturation, et les droits du Noyau. Le test d'architecture
+`Un_module_converti_n_a_plus_de_programme` exige ces neuf modules (`VENTES`, `VENTES-COMMANDES`, `VENTES-EDI`,
+`VENTES-DISPONIBILITE`, `VENTES-CLIENTS`, `VENTES-ARTICLES`, `VENTES-PRODUITS`, `VENTES-PROFORMAS`, `FACTURATION`).
 
 | Module (code) | Droit (code) : libellé | Se lit (programme PRT000P1) |
 | --- | --- | --- |
@@ -158,14 +158,22 @@ Disponibilité, Clients, Articles, Produits, Proformas, et les droits du Noyau. 
 | Produits (`VENTES-PRODUITS`) | `produits.acceder` : Produits : accéder | `AucunTotal` MOD500 |
 | | `produits.modifier` : modifier (dont tarifs, réactivation) ; `produits.cloturer` : clôturer | `OptionEtTotal` MOD500 rangs 3, 4 |
 | Proformas (`VENTES-PROFORMAS`) | `proformas.acceder` : Proformas : accéder | `AucunTotal` PCPROFORMA |
+| Facturation (`FACTURATION`) | `facturation.acceder` : Facturation : accéder (portée) | `AucunTotal` PCCONSFACT, FAC080 |
+| | `factures.creer` : créer ; `factures.modifier` : modifier ; `factures.supprimer` : supprimer | `OptionEtTotal` FAC150 rangs 2, 3, 4 |
+| | `factures.editer-definitif` : éditer en définitif (dont annuler une édition) | `Option` FAC200 rang 1 (le Total, pas l'option Édition) |
+| | `factures.facturation-automatique` : lancer la facturation automatique | `Option` FAC400 rang 1 |
+| | `factures.envoi-automatique` : lancer l'envoi automatique | `Option` PCFACAUTO rang 1 |
+| | `comptabilisation.preparer` : préparer, journal et messages inter-sociétés | `Option` FAC210 rang 1 |
+| | `comptabilisation.comptabiliser` : comptabiliser | `OptionEtTotal` FAC210 rang 8 (Total ou MAJ) |
+| | `factures.creer-compteurs` : créer les compteurs | `OptionEtTotal` FAC040 rang 2 |
 | Noyau | `administration.connexions` : Administrer les connexions Microsoft | `LigneExigee` PRTENTRA |
 | | `articles.modifier` : Articles : modifier (dont réactivation) ; `articles.cloturer` : Articles : clôturer | `OptionEtTotal` SPF010 rangs 3, 4 |
 | | `tiers.consulter` : Clients et prospects : consulter (portée) | `ToujoursPermis` |
 
 Les catalogues sont `DroitsCommandesCatalogue`, `DroitsDevisCatalogue` et `DroitsVentesCatalogue` (dans
-`NetPrint.Modules.Ventes.Contrats`) et `DroitsNoyau`. Les droits des articles (modifier, clôturer) sont ceux du Noyau
+`NetPrint.Modules.Ventes.Contrats`), `DroitsFacturationCatalogue` (dans `NetPrint.Modules.Facturation.Contrats`) et `DroitsNoyau`. Les droits des articles (modifier, clôturer) sont ceux du Noyau
 (service des articles) ; le module `VENTES-ARTICLES` n'a que l'accès. Les droits « portée » (`SensiblePortee`) sont
-`commandes.acceder`, `devis.acceder` et `tiers.consulter`.
+`commandes.acceder`, `devis.acceder`, `facturation.acceder` et `tiers.consulter`.
 
 Écarts voulus de la conversion de Ventes (par rapport à la lecture d'avant) :
 
@@ -280,6 +288,41 @@ Comportements conservés tels quels (pas des écarts : non corrigés par ce lot,
 filtrée ; le PDF d'une offre déjà envoyée ne contrôle ni le droit ni le représentant ; le dépôt de documents n'a aucun droit
 propre, et la préparation d'une modification de produit, de tarif ou d'article n'est contrôlée que par l'écran.
 
+### Facturation : conversion et limites des preuves (08/12/2026)
+
+Un seul lecteur de PRT000P1 (`DroitsFacturationDb2`, supprimé) et un seul du représentant limité (dans
+`ConsultationFacturesDb2`, supprimé) servaient six services : toutes leurs règles s'expriment par les formes existantes.
+Chaque refus garde son message d'avant, mot pour mot (« … (FAC200). », « … (FAC150). »…). Le représentant imposé se lit par
+`IDroits.RepresentantImposeAsync` (`Services/PorteeFactures.cs`), **une fois par action** : les envois groupés et les pièces
+inter-sociétés ne le relisent plus à chaque facture (`EditionFacturesService.EditerAsync` a une variante interne qui le
+reçoit). Outillage de test propre au module : `DroitsSimules` et `DroitsRefuses` de
+`tests/NetPrint.Modules.Facturation.Tests` (faux écrits à la main, sans NSubstitute ; compteurs `ProgrammesLus` et
+`LecturesPortee`).
+
+Écarts voulus : message de refus du module sans programme ; API `/api/facturation/journal-partiel` refusée par le droit :
+403 au lieu de 400 ; mode démo sans base : droits permis (le lecteur tentait une connexion) ; profil lu sans ses espaces
+en trop.
+
+Ce que NP11F prouve (`EquivalenceFacturationTests`, lecture seule) : 45 profils x 10 droits = 450 comparaisons, aucun
+écart, aucun profil exposé à la règle de groupe ; lignes PRT000P1 trouvées : `PCCONSFACT` 3, `FAC080` 1, `PCFACAUTO` 3
+(toutes personnelles) ; 2 profils refusés sur `facturation.acceder` et 2 sur `factures.envoi-automatique` ; portée : 192
+comparaisons sans écart (mêmes trois couples à lignes B000F divergentes que pour les devis).
+
+Ce que NP11F ne prouve **pas** : **`FAC150`, `FAC200`, `FAC400`, `FAC210` et `FAC040` n'ont aucune ligne** sur la base.
+Créer, modifier, supprimer une facture, éditer en définitif, lancer la facturation automatique, préparer et comptabiliser,
+créer un compteur ne sont prouvés que par les tests sans base (`DroitsFacturationTests`, avec la table de traduction écrite
+à la main de `DroitsFacturationCatalogueTests`). La portée sur la base passerait aussi avec une lecture qui ne limiterait
+jamais (aucun profil limité à ligne B000F unique) : la limite au représentant est prouvée sans base
+(`PorteeAncienneDb2Tests`) et par `PorteeFacturesTests` (portée simulée sur des factures réelles). Sans test : le 403 de
+l'API, l'envoi automatique et les pièces inter-sociétés avec un profil limité (même variante d'édition que l'envoi manuel,
+qui est testé), le refus d'accès à une facture au niveau du service de saisie.
+
+Comportements conservés tels quels (signalés à David dans `docs/suivi-prod/a-faire/facturation.md`) : « éditer en
+définitif » et « lancer la facturation automatique » lisent l'option Total, pas l'option Édition ; la recherche globale
+montre les numéros de facture à un profil à qui le module est interdit ; une facture introuvable est tenue pour
+accessible ; un profil limité peut comptabiliser toutes les factures mais l'édition des pièces inter-sociétés d'un autre
+représentant échoue après l'écriture ; les boutons de la fiche d'une facture ne sont pas grisés d'après les droits.
+
 ## 6. Convertir un module, pas à pas
 
 Une demande de fusion par module, par son développeur. Le comportement des droits ne change pas.
@@ -366,8 +409,8 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
 
 ## 7. Ce qui reste
 
-- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes) :
-  - **Facturation** (`ConsultationFacturesDb2`, `DroitsFacturationDb2`) et **Logistique** (`ConsultationBlDb2`, `OprDb2`) ;
+- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes ni de la Facturation) :
+  - **Logistique** (`ConsultationBlDb2`, `OprDb2`) ;
   - **Production** (`SaisieEnteteDossierDb2`) : elle lit `DOS500C` en appliquant aussi le Total ; la forme `OptionEtTotal`
     existe maintenant, mais sa conversion reste à faire. La Production appelle `ITiers.RepresentantImposeAsync` (une
     cinquantaine d'appels) : sa signature et ses réponses sont conservées ;

@@ -1,6 +1,7 @@
 using NetPrint.Modules.Facturation.Contrats;
 using NetPrint.Modules.Facturation.Donnees;
 using NetPrint.Modules.Facturation.Impressions;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Societes;
 using NetPrint.Socle;
 using NetPrint.Socle.Documents;
@@ -10,13 +11,12 @@ namespace NetPrint.Modules.Facturation.Services;
 
 // =====================================================================
 // Comptabilisation des factures (FAC210) : sélection des factures éditées, écritures calculées (EcrituresFacture), journal partiel
-// (JournalComptable, FAC211P2). Droit : programme FAC210 de PRT000P1 (AOPT01 = « ** » interdit). Pas de limite au représentant :
-// la comptabilisation porte sur toutes les factures de la société.
+// (JournalComptable, FAC211P2). Droits (IDroits, ex-FAC210) : préparer, journal et messages inter-sociétés ; comptabiliser (en plus,
+// ex-option MAJ). Pas de limite au représentant : la comptabilisation porte sur toutes les factures de la société.
 // =====================================================================
-internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, DroitsFacturationDb2 droits, ISocietes societes,
-    IUtilisateurCourant utilisateur, IEditionFactures edition) : IComptabilisationFactures
+internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, IDroits droits, ISocietes societes,
+    IUtilisateurCourant utilisateur, EditionFacturesService edition) : IComptabilisationFactures
 {
-    public const string Programme = "FAC210";
     public const int Maxi = LimitesRecherche.Maximum;
 
     public async Task<JournalPartiel> PreparerAsync(CriteresComptabilisation criteres, CancellationToken ct = default)
@@ -95,10 +95,13 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         return await EchangesAsync(groupe, internes, inter, ct);
     }
 
-    // Un message par société acheteuse et compte fournisseur : écritures d'achat (CSV) et PDF des factures (FAC450CLP)
+    // Un message par société acheteuse et compte fournisseur : écritures d'achat (CSV) et PDF des factures (FAC450CLP). PDF : même
+    // périmètre que l'édition (représentant limité), représentant imposé lu une fois ici, avant la boucle (appelé seulement s'il y a
+    // des factures inter-sociétés ; après l'écriture, dans le try de ComptabiliserAsync)
     private async Task<List<DocumentGenere>> EchangesAsync(IReadOnlyList<PieceAEcrire> lot, IReadOnlyDictionary<(int, DateOnly), long> internes,
         ParametresInterSocietes inter, CancellationToken ct)
     {
+        var representant = await droits.RepresentantImposeAsync(ct);
         var messages = new List<DocumentGenere>();
         foreach (var g in lot.Where(p => inter.Client(p.Piece) is not null).GroupBy(p => inter.Client(p.Piece)!)
                      .OrderBy(g => g.Key.SocieteAcheteuse).ThenBy(g => g.Key.Fournisseur.General).ThenBy(g => g.Key.Fournisseur.Auxiliaire))
@@ -113,7 +116,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
             };
             foreach (var p in pieces)
             {
-                var pdf = await edition.EditerAsync(p.Facture.Numero, p.Facture.Date, ct);
+                var pdf = await edition.EditerAsync(p.Facture.Numero, p.Facture.Date, representant, ct);
                 jointes.Add(new PieceJointe(pdf.Nom, pdf.Contenu));
             }
             var message = new MessageBrouillon(c.Destinataire.Length > 0 ? [c.Destinataire] : [], c.Copie.Length > 0 ? [c.Copie] : [],
@@ -147,7 +150,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         IReadOnlyDictionary<(int Numero, DateOnly Date), EtatEnComptabilite> etats, bool regeneration) =>
         [.. pieces.Where(p => !JournalComptable.Ecartee(etats.GetValueOrDefault((p.Facture.Numero, p.Facture.Date)), regeneration))];
 
-    // Droit (FAC210 ; pour écrire, option MAJ en plus), puis factures choisies, leurs écritures calculées, l'état de leur pièce en
+    // Droit (préparer ; pour écrire, comptabiliser), puis factures choisies, leurs écritures calculées, l'état de leur pièce en
     // comptabilité et les paramètres inter-sociétés de leurs clients (comptabilité intégrée seulement ; compte d'achat manquant :
     // anomalie de la pièce)
     private async Task<(UtilisateurConnecte U, (SocieteComptabilisation Societe, List<FactureAComptabiliser> Factures, bool Tronque) Lu,
@@ -167,12 +170,12 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, Droit
         return (u, lu, pieces, etats, inter);
     }
 
+    // Même message pour la lecture et l'écriture, comme avant la conversion
     private async Task<UtilisateurConnecte> ProfilAutoriseAsync(CancellationToken ct, bool ecriture = false)
     {
         var u = await utilisateur.ExigerAsync();
-        var options = await droits.OptionsProgrammeAsync(Programme, u.Profil, ct);
-        if (DroitsFacturationDb2.ToutInterdit(options) || ecriture && DroitsFacturationDb2.MajInterdite(options))
-            throw new RegleMetierException($"Vous n'avez pas le droit de comptabiliser les factures ({Programme}).");
+        await droits.ExigerAsync(ecriture ? DroitsFacturationCatalogue.Comptabiliser : DroitsFacturationCatalogue.PreparerComptabilisation,
+            "Vous n'avez pas le droit de comptabiliser les factures (FAC210).", ct);
         return u;
     }
 

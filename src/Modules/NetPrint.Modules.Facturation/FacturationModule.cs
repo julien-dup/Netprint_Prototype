@@ -29,7 +29,8 @@ public static class FacturationModule
             Domaine: DomainesModule.Facturation,
             Assemblage: typeof(FacturationModule).Assembly,
             Description: "Factures et avoirs, facturation automatique, envoi, comptabilisation",
-            Programme: "PCCONSFACT,FAC080"));
+            DroitAcces: DroitsFacturationCatalogue.Acceder,   // service unique de droits (ex-programmes PCCONSFACT, FAC080)
+            Droits: DroitsFacturationCatalogue.Tous));
 
         services.AddScoped<FacturationAutoDb2>();
         services.AddScoped<ICompteursFactures, CompteursFacturesService>();       // FAC040 (compteur manquant, créé sur place)
@@ -43,8 +44,8 @@ public static class FacturationModule
         services.AddScoped<CalculFacturesDb2>();                                    // FAC199 / FAC201 (calcul)
         services.AddScoped<EditionFacturesDb2>();
         services.AddScoped<EditionDefinitiveDb2>();
-        services.AddScoped<DroitsFacturationDb2>();                                 // PRT000P1
-        services.AddScoped<IEditionFactures, EditionFacturesService>();             // FAC202P5 (PDF)
+        services.AddScoped<EditionFacturesService>();                               // FAC202P5 (PDF) ; envoi et inter-sociétés :
+        services.AddScoped<IEditionFactures>(sp => sp.GetRequiredService<EditionFacturesService>());   // variante interne (représentant déjà lu)
         services.AddScoped<EnvoiFacturesDb2>();
         services.AddScoped<IEnvoiFactures, EnvoiFacturesService>();                 // EnvoideFactures (mail, PDF)
         services.AddScoped<ComptabilisationDb2>();
@@ -86,6 +87,10 @@ public static class FacturationModule
             try
             {
                 return DocumentsPdf.Reponse(http, await compta.EditerJournalAsync(criteres, ct));
+            }
+            catch (AccesRefuseException ex)   // droit refusé : 403 (avant la conversion vers IDroits : 400)
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
             }
             catch (RegleMetierException ex)
             {

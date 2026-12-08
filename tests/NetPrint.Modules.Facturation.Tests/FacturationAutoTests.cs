@@ -144,7 +144,7 @@ public class FacturationAutoBaseTests(Xunit.Abstractions.ITestOutputHelper sorti
         var config = BaseDeTest.Configuration;
         return new FacturationAutomatiqueService(new NetPrint.Modules.Facturation.Donnees.FacturationAutoDb2(config),
             new NetPrint.Modules.Facturation.Donnees.EditionDefinitiveDb2(config, new NetPrint.Modules.Facturation.Donnees.CalculFacturesDb2(config)),
-            new NetPrint.Modules.Facturation.Donnees.DroitsFacturationDb2(config), new Utilisateur(societe));
+            DroitsSimules.Base(new Utilisateur(societe)), new Utilisateur(societe));
     }
 
     [FactDb2]
@@ -251,7 +251,7 @@ public class FacturationAutoBaseTests(Xunit.Abstractions.ITestOutputHelper sorti
             Assert.Equal((date.Year, numerotation.Mois(date)), (absent.Annee, absent.Mois));
             sortie.WriteLine($"{absent.Message} Proposé : {absent.PremierPropose}");
             var compteurs = new CompteursFacturesService(new NetPrint.Modules.Facturation.Donnees.FacturationAutoDb2(config),
-                new NetPrint.Modules.Facturation.Donnees.DroitsFacturationDb2(config), new Utilisateur(societe));
+                DroitsSimules.Base(new Utilisateur(societe)), new Utilisateur(societe));
             await compteurs.CreerAsync(absent.Annee, absent.Mois, absent.PremierPropose);
             compteurCree = absent.Mois;
             await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => compteurs.CreerAsync(absent.Annee, absent.Mois, absent.PremierPropose));   // existe
@@ -277,7 +277,7 @@ public class FacturationAutoBaseTests(Xunit.Abstractions.ITestOutputHelper sorti
                 Assert.Equal(numero + 1, Convert.ToInt32(Assert.Single(compteurs).Valeurs[0]));
                 // Facture lue par la consultation : éditée, même montant que la simulation
                 var fiche = await new ConsultationFacturesService(new NetPrint.Modules.Facturation.Donnees.ConsultationFacturesDb2(BaseDeTest.Configuration),
-                    new Utilisateur(societe)).LireAsync(numero!.Value, date);
+                    DroitsSimules.Base(new Utilisateur(societe)), new Utilisateur(societe)).LireAsync(numero!.Value, date);
                 Assert.Equal((StatutsFacture.Editee, cible.Montant), (fiche!.Facture.Statut, fiche.Facture.Ht + fiche.Facture.Port));
 
                 // Le BL est facturé : une nouvelle simulation ne le reprend plus

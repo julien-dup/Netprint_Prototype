@@ -2,6 +2,7 @@ using System.Net.Mail;
 using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Facturation.Contrats;
 using NetPrint.Modules.Facturation.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Messagerie;
 using NetPrint.Noyau.Societes;
 using NetPrint.Noyau.Tiers;
@@ -20,15 +21,14 @@ namespace NetPrint.Modules.Facturation.Services;
 // marque d'envoi FAC080 après l'envoi réel seulement (le WinDev marquait avant, même si l'envoi échouait). Pour l'instant : mail
 // en PDF ; les clients en FTP, plateforme (SuperPDP) ou formats Factur-X / EDI / CSV sont signalés, pas encore pris en charge.
 // =====================================================================
-internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, ConsultationFacturesDb2 consultation, DroitsFacturationDb2 droits,
-    IEditionFactures edition, IContactsTiers contacts, IMessagerie messagerie,
+internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, IDroits droits,
+    EditionFacturesService edition, IContactsTiers contacts, IMessagerie messagerie,
     IJournalEnvois journal, IUtilisateurs utilisateurs, ISocietes societes, IUtilisateurCourant utilisateur,
     ILogger<EnvoiFacturesService> journalTechnique) : IEnvoiFactures
 {
     public const string TypeEnvoi = "FAC";   // ENV100.ENTYPE (CHAR 3) : envoi d'une facture
     public const int Maxi = LimitesRecherche.Maximum;   // factures listées pour un client (garde-fou de la charte)
     public const string FormatPdf = "PDF";
-    public const string ProgrammeEnvoiAuto = "PCFACAUTO";   // PRT000P1 : AOPT01 = « ** » interdit l'envoi automatique (WinDev)
 
     // Mail en PDF : canal N ou blanc, format blanc, PDF ou PDF1 (EDIP : PDF + fichier EDI, pas encore)
     internal static bool PrisEnCharge(ParametresEnvoiClient? p) => p is null || (p.Canal is "" or "N" && p.Format is "" or "PDF" or "PDF1");
@@ -45,7 +45,7 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
         var tous = !liste.Any(x => x.ParDefaut);   // sans contact « par défaut », tous sont proposés (comme pour le BL)
         var etat = await messagerie.EtatAsync(u.Societe, await utilisateurs.EmailAsync(u.Profil, ct), ct);
         var (factures, tronque) = await donnees.FacturesAsync(u.Societe, gen, cli, c.Du, c.Au, c.AvecDejaEnvoyees, Maxi, ct,
-            await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct));
+            await droits.RepresentantImposeAsync(ct));
         return new FacturesAEnvoyer([], gen, cli, nom, p?.Canal ?? "", p?.Format ?? "", PrisEnCharge(p), p?.Destinataires ?? [],
             [.. liste.Select(x => new ContactFacture(x.Nom, x.Email, x.ParDefaut, (p?.Destinataires.Count ?? 0) == 0 && (tous || x.ParDefaut)))],
             etat.Disponible, etat.Raison, etat.Expediteur, etat.Redirection, factures, tronque);
@@ -88,12 +88,13 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
     public async Task MarquerEnvoyeesAsync(EnvoiFactures envoi, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var factures = await RelireAsync(u, envoi, ct);   // du client, éditées, envoyables, accessibles, client en mail PDF
+        var (factures, _) = await RelireAsync(u, envoi, ct);   // du client, éditées, envoyables, accessibles, client en mail PDF
         await donnees.MarquerAsync(u.Societe, factures.Select(f => (f.Numero, f.Date)), manuel: true, "M", FormatPdf, DateTime.Now, ct);
     }
 
-    // Factures cochées relues par leur clé : toujours du client facturé, éditées, envoyables, accessibles au profil ; client en mail PDF
-    private async Task<List<FactureAEnvoyer>> RelireAsync(UtilisateurConnecte u, EnvoiFactures envoi, CancellationToken ct)
+    // Factures cochées relues par leur clé : toujours du client facturé, éditées, envoyables, accessibles au profil ; client en mail PDF.
+    // Rend aussi le représentant imposé, lu une fois ici (après les contrôles, comme avant), pour l'édition de chaque facture
+    private async Task<(List<FactureAEnvoyer> Factures, int? Representant)> RelireAsync(UtilisateurConnecte u, EnvoiFactures envoi, CancellationToken ct)
     {
         if (envoi.Factures.Count == 0) throw new RegleMetierException("Cochez au moins une facture.");
         var (nom, p) = await donnees.ClientAsync(u.Societe, envoi.CompteGeneral, envoi.CompteClient, ct);
@@ -101,11 +102,12 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
         if (!PrisEnCharge(p))
             throw new RegleMetierException($"Ce client reçoit ses factures par {CanalLisible(p!.Canal, p.Format)} : cet envoi n'est pas encore pris en charge ici.");
         var cles = envoi.Factures.Select(f => (f.Numero, f.Date)).Distinct().ToList();
+        var representant = await droits.RepresentantImposeAsync(ct);
         var (lues, _) = await donnees.FacturesAsync(u.Societe, envoi.CompteGeneral, envoi.CompteClient, null, null, avecDejaEnvoyees: true, cles.Count, ct,
-            await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct), cles);
+            representant, cles);
         if (cles.FirstOrDefault(k => !lues.Any(x => (x.Numero, x.Date) == k)) is { Numero: > 0 } absente)
             throw new RegleMetierException($"La facture {absente.Numero} du {absente.Date:dd/MM/yyyy} ne peut pas être envoyée à ce client (pas éditée, supprimée, exclue de l'envoi ou pas accessible).");
-        return lues;
+        return (lues, representant);
     }
 
     // Factures cochées relues (toujours du client, éditées, envoyables), PDF de chacune, objet et texte du message
@@ -114,7 +116,8 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
     {
         var (nom, p) = await donnees.ClientAsync(u.Societe, envoi.CompteGeneral, envoi.CompteClient, ct);
         var factures = new List<(FactureAEnvoyer Facture, DocumentGenere Pdf)>();
-        foreach (var lue in await RelireAsync(u, envoi, ct)) factures.Add((lue, await edition.EditerAsync(lue.Numero, lue.Date, ct)));
+        var (lues, representant) = await RelireAsync(u, envoi, ct);
+        foreach (var lue in lues) factures.Add((lue, await edition.EditerAsync(lue.Numero, lue.Date, representant, ct)));
         var societe = await societes.LireNomAsync(u.Societe, ct) ?? "";
         return (Message(factures, nom ?? "", p?.Objet ?? "", envoi.Destinataires, envoi.Copies, societe), factures);
     }
@@ -134,19 +137,20 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
     }
 
     // ---------- Envoi automatique ----------
+    // Droit de lancer l'envoi automatique (ex-PCFACAUTO du WinDev, option Total), lu une fois avant la boucle des clients
     private async Task<UtilisateurConnecte> ExigerDroitAutoAsync(CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (await droits.OptionsProgrammeAsync(ProgrammeEnvoiAuto, u.Profil, ct) is [var total, ..] && total == "**")
-            throw new RegleMetierException($"Vous n'avez pas le droit de lancer l'envoi automatique des factures ({ProgrammeEnvoiAuto}).");
+        await droits.ExigerAsync(DroitsFacturationCatalogue.EnvoiAutomatique,
+            "Vous n'avez pas le droit de lancer l'envoi automatique des factures (PCFACAUTO).", ct);
         return u;
     }
 
-    // Clients du lot, avec leur paramétrage d'envoi (objet du message)
+    // Clients du lot, avec leur paramétrage d'envoi (objet du message) ; representant : représentant imposé, lu par l'action
     private async Task<(List<(ClientEnvoiAuto Client, ParametresEnvoiClient Parametres)> Clients, bool Tronque)> ClientsAutoAsync(UtilisateurConnecte u,
-        CriteresEnvoiAuto c, CancellationToken ct)
+        CriteresEnvoiAuto c, int? representant, CancellationToken ct)
     {
-        var (lignes, tronque) = await donnees.FacturesAutoAsync(u.Societe, c, await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct), Maxi, ct);
+        var (lignes, tronque) = await donnees.FacturesAutoAsync(u.Societe, c, representant, Maxi, ct);
         return ([.. lignes.GroupBy(l => (l.General, l.Client)).Select(g =>
         {
             var (gen, cli, nom, p, _) = g.First();
@@ -168,7 +172,7 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
         var u = await ExigerDroitAutoAsync(ct);
         if (ControlerAuto(c) is { } e) return new LotEnvoiAuto([e], [], false, false, "", "", null);
         var etat = await messagerie.EtatAsync(u.Societe, null, ct);   // expéditeur : la société (FAC010.PEXPEN)
-        var (clients, tronque) = await ClientsAutoAsync(u, c, ct);
+        var (clients, tronque) = await ClientsAutoAsync(u, c, await droits.RepresentantImposeAsync(ct), ct);
         return new LotEnvoiAuto([], [.. clients.Select(x => x.Client)], tronque, etat.Disponible, etat.Raison, etat.Expediteur, etat.Redirection);
     }
 
@@ -178,14 +182,16 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
         if (ControlerAuto(c) is { } e) throw new RegleMetierException(e.Message);
         var etat = await messagerie.EtatAsync(u.Societe, null, ct);
         if (!etat.Disponible) throw new RegleMetierException(etat.Raison);   // rien n'est tenté
-        var (clients, tronque) = await ClientsAutoAsync(u, c, ct);
+        // Représentant imposé lu une fois pour tout le lot : sélection des factures et édition de chacune
+        var representant = await droits.RepresentantImposeAsync(ct);
+        var (clients, tronque) = await ClientsAutoAsync(u, c, representant, ct);
         if (tronque) throw new RegleMetierException($"Plus de {Maxi} factures à envoyer : affinez les critères (période, n°, client) avant d'envoyer.");
         var societe = await societes.LireNomAsync(u.Societe, ct) ?? "";
         var resultats = new List<ClientEnvoiAuto>();
         foreach (var (client, p) in clients)
         {
             ct.ThrowIfCancellationRequested();
-            try { resultats.Add(await EnvoyerClientAsync(u, client, p, etat, societe, ct)); }
+            try { resultats.Add(await EnvoyerClientAsync(u, client, p, etat, societe, representant, ct)); }
             catch (Exception ex) when (ex is not OperationCanceledException)   // un client en erreur n'arrête pas le lot
             {
                 resultats.Add(client with { Resultat = $"KO : {ex.Message}" });
@@ -195,7 +201,7 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
     }
 
     private async Task<ClientEnvoiAuto> EnvoyerClientAsync(UtilisateurConnecte u, ClientEnvoiAuto client, ParametresEnvoiClient p, EtatMessagerie etat,
-        string societe, CancellationToken ct)
+        string societe, int? representant, CancellationToken ct)
     {
         {
             if (!client.PrisEnCharge)
@@ -211,7 +217,7 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
                 MessageBrouillon? message = null;
                 try
                 {
-                    foreach (var f in groupe) factures.Add((f, await edition.EditerAsync(f.Numero, f.Date, ct)));
+                    foreach (var f in groupe) factures.Add((f, await edition.EditerAsync(f.Numero, f.Date, representant, ct)));
                     message = Message(factures, client.Nom, p.Objet, client.Destinataires, [], societe);
                     await messagerie.EnvoyerAsync(u.Societe, message, null, ct);
                 }

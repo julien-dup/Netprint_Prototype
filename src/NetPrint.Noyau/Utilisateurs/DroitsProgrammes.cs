@@ -10,7 +10,7 @@ namespace NetPrint.Noyau.Utilisateurs;
 // AOPT08 = Total, Création, Modification, Suppression, Visualisation, Calcul, Édition, MAJ ; « ** » = interdit.
 // Dans le 5250, le menu les contrôle avant d'appeler le programme (PRTAUTO). Aucune ligne : tout est permis.
 // Droits nouveaux à refus par défaut (PRTENTRA, familles MCP*, connexion Entra ID) : LireExplicitesAsync, null = aucune ligne.
-// Même lecture que DroitsFacturationDb2 (Facturation) et OprDb2 (Logistique), à y rebrancher.
+// Même lecture que OprDb2 (Logistique), à y rebrancher.
 // =====================================================================
 public sealed record OptionsProgramme(IReadOnlyList<string> Options)
 {

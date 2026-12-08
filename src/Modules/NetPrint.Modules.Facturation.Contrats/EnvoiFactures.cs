@@ -24,7 +24,7 @@ public interface IEnvoiFactures
     Task MarquerEnvoyeesAsync(EnvoiFactures envoi, CancellationToken ct = default);
 
     // Envoi automatique (onglet « automatique » du WinDev) : clients « envoi automatique » (PRT057F.PFAUTO) et leurs factures à envoyer,
-    // destinataires PRT057F.PFDEST1-5 seulement, expéditeur la société ; droit PRT000P1 PCFACAUTO
+    // destinataires PRT057F.PFDEST1-5 seulement, expéditeur la société ; droit factures.envoi-automatique (PCFACAUTO)
     Task<LotEnvoiAuto> PreparerAutoAsync(CriteresEnvoiAuto criteres, CancellationToken ct = default);
 
     // Un message par client (ou par facture si PFOPT1 = O) ; le résultat de chaque client est rendu (OK / KO et pourquoi), l'envoi

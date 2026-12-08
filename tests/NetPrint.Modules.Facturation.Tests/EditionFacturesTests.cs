@@ -42,10 +42,10 @@ public class EditionFacturesTests(ITestOutputHelper sortie)
     public async Task PDF_de_factures_de_la_base_de_test()
     {
         var u = new Utilisateur();
-        var service = new EditionFacturesService(new ConsultationFacturesService(new ConsultationFacturesDb2(BaseDeTest.Configuration), u),
-            new CalculFacturesDb2(BaseDeTest.Configuration), new EditionFacturesDb2(BaseDeTest.Configuration),
+        var service = new EditionFacturesService(new ConsultationFacturesService(new ConsultationFacturesDb2(BaseDeTest.Configuration),
+            DroitsSimules.Base(u), u), new ConsultationFacturesDb2(BaseDeTest.Configuration), new CalculFacturesDb2(BaseDeTest.Configuration), new EditionFacturesDb2(BaseDeTest.Configuration),
             new EditionDefinitiveDb2(BaseDeTest.Configuration, new CalculFacturesDb2(BaseDeTest.Configuration)),
-            new DroitsFacturationDb2(BaseDeTest.Configuration), new SansSociete(), u);
+            DroitsSimules.Base(u), new SansSociete(), u);
         foreach (var (numero, date) in new[] { (50001, new DateOnly(2026, 5, 1)), (110463, new DateOnly(2023, 11, 13)), (100476, new DateOnly(2026, 5, 12)) })
         {
             var pdf = await service.EditerAsync(numero, date);

@@ -1,5 +1,6 @@
 using NetPrint.Modules.Facturation.Contrats;
 using NetPrint.Modules.Facturation.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
@@ -12,8 +13,8 @@ namespace NetPrint.Modules.Facturation.Services;
 // un élément), corrigée à l'écran, puis créée par la même écriture que la facturation automatique (une transaction, n° compris).
 // Modification d'une facture pas encore éditée (FAC150 mode M) : en-tête et lignes, changement de date reporté sur tous ses fichiers.
 // Suppression d'une facture pas encore éditée ou d'un de ses éléments (FAC160 / FAC165) ; facture éditée non comptabilisée remise
-// « à éditer » (FAC166) pour la modifier. Droits : interdiction PRT000P1 sur FAC150 pour saisir (total ou création), modifier ou
-// remettre à éditer (total ou modification), supprimer (total ou suppression), sur FAC200 pour éditer en définitif ; représentant
+// « à éditer » (FAC166) pour la modifier. Droits (IDroits, ex-FAC150) : créer pour saisir, modifier pour modifier ou remettre à
+// éditer, supprimer ; éditer en définitif (ex-FAC200) pour l'édition définitive et pour remettre à éditer ; représentant
 // limité : ses factures seulement. Ajout de BL à une facture pas encore éditée (FAC085 / FAC150 mode A) : droit de création (comme
 // l'option AE de FAC080S), nouveaux éléments écrits comme à la création. Copie (FAC150 mode D) : droits de création et de
 // modification (la copie s'ouvre en modification ; le RPG ne contrôlait que la modification). Avoir d'une facture éditée (FAC080S
@@ -22,26 +23,24 @@ namespace NetPrint.Modules.Facturation.Services;
 // catégorie et sous-catégorie choisies, code vente et compte d'escompte contrôlés dans FAC030 (R20, R34).
 // =====================================================================
 internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFacturesDb2 donnees, EditionDefinitiveDb2 definitive,
-    DroitsFacturationDb2 droits, ConsultationFacturesDb2 consultation, IUtilisateurCourant utilisateur) : ISaisieFactures
+    IDroits droits, ConsultationFacturesDb2 consultation, IUtilisateurCourant utilisateur) : ISaisieFactures
 {
-    public const string ProgrammeSaisie = "FAC150";
     public const int Maxi = 10000;
     public const int BlsMaxi = 500;   // BL d'une même facture (paramètres de la relecture)
 
-    private enum ActionFacture { Creation = 2, Modification = 3, Suppression = 4 }
+    private enum ActionFacture { Creation, Modification, Suppression }
 
-    // PRT000P1 : « ** » en option 1 (total) ou en option de l'action (2 création, 3 modification, 4 suppression) l'interdit
+    // Droit de l'action (IDroits ; ex-FAC150 : Total ou option de l'action, 2 création, 3 modification, 4 suppression)
     private async Task<UtilisateurConnecte> ExigerDroitAsync(CancellationToken ct, ActionFacture action = ActionFacture.Creation)
     {
         var u = await utilisateur.ExigerAsync();
-        if (await droits.OptionsProgrammeAsync(ProgrammeSaisie, u.Profil, ct) is { } o
-            && (o.ElementAtOrDefault(0) == "**" || o.ElementAtOrDefault((int)action - 1) == "**"))
-            throw new RegleMetierException($"Vous n'avez pas le droit de {action switch
-            {
-                ActionFacture.Modification => "modifier",
-                ActionFacture.Suppression => "supprimer",
-                _ => "créer",
-            }} des factures (FAC150).");
+        var (droit, verbe) = action switch
+        {
+            ActionFacture.Modification => (DroitsFacturationCatalogue.Modifier, "modifier"),
+            ActionFacture.Suppression => (DroitsFacturationCatalogue.Supprimer, "supprimer"),
+            _ => (DroitsFacturationCatalogue.Creer, "créer"),
+        };
+        await droits.ExigerAsync(droit, $"Vous n'avez pas le droit de {verbe} des factures (FAC150).", ct);
         return u;
     }
 
@@ -49,7 +48,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
     private async Task<UtilisateurConnecte> ExigerFactureAsync(int numero, DateOnly date, ActionFacture action, CancellationToken ct)
     {
         var u = await ExigerDroitAsync(ct, action);
-        if (!await consultation.AccessibleAsync(u.Societe, u.Profil, numero, date, ct))
+        if (!await consultation.AccessibleAsync(u.Societe, await droits.RepresentantImposeAsync(ct), numero, date, ct))
             throw new RegleMetierException($"Vous n'avez pas accès à la facture {numero} (factures de votre représentant seulement).");
         return u;
     }
@@ -63,13 +62,17 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
     public async Task RemettreAEditerAsync(int numero, DateOnly date, CancellationToken ct = default)
     {
         var u = await ExigerFactureAsync(numero, date, ActionFacture.Modification, ct);
-        if (!await PeutEditerAsync(u, ct))   // annuler une édition définitive = droit d'éditer en définitif
-            throw new RegleMetierException("Vous n'avez pas le droit d'éditer les factures en définitif (FAC200) : vous ne pouvez pas annuler une édition.");
+        // Annuler une édition définitive = droit d'éditer en définitif
+        await droits.ExigerAsync(DroitsFacturationCatalogue.EditerDefinitif,
+            "Vous n'avez pas le droit d'éditer les factures en définitif (FAC200) : vous ne pouvez pas annuler une édition.", ct);
         await bls.RemettreAEditerAsync(u.Societe, numero, date, ct);
     }
 
-    private async Task<bool> PeutEditerAsync(UtilisateurConnecte u, CancellationToken ct) => !EditionFacturesService.EditionInterdite(
-        await droits.OptionsProgrammeAsync(EditionFacturesService.ProgrammeEdition, u.Profil, ct));
+    // Case « Éditer en définitif » de l'écran
+    private Task<bool> PeutEditerAsync(CancellationToken ct) => droits.PeutAsync(DroitsFacturationCatalogue.EditerDefinitif, ct);
+
+    private Task ExigerEditionAsync(CancellationToken ct) =>
+        droits.ExigerAsync(DroitsFacturationCatalogue.EditerDefinitif, EditionFacturesService.MessageRefusEdition, ct);
 
     // Édition définitive enchaînée (si demandée et sans anomalie) ; un échec n'annule pas la facture enregistrée
     private async Task<FactureCreee> TerminerAsync(UtilisateurConnecte u, int numero, DateOnly date, bool aControler, bool editerDefinitif,
@@ -125,7 +128,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
             CompteClientFacture = AutreClientFacture(f) ? f.CompteClientFacture : null,
             ModeReglement = c.Mode, NombreJours = c.NombreJours, Le = c.Le, Arrete = c.Arrete, Escompte = c.Escompte,
             Representant = f.Representant == 0 ? null : f.Representant, Reference = f.Reference, AlAttention = f.AlAttention,
-            Acompte = f.Acompte, PeutEditerDefinitif = await PeutEditerAsync(u, ct),
+            Acompte = f.Acompte, PeutEditerDefinitif = await PeutEditerAsync(ct),
             Elements = [.. f.Elements.Select(e => new ElementSaisie
             {
                 Numero = e.Numero, Commande = e.Commande, Cle = e.Cle, Designation = e.Designation, Bls = e.Bls,
@@ -146,8 +149,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
     {
         if (s.Numero is not { } numero || s.DateOrigine is not { } origine) throw new RegleMetierException("Cette facture n'est pas une facture existante.");
         var u = await ExigerFactureAsync(numero, origine, ActionFacture.Modification, ct);
-        if (editerDefinitif && !await PeutEditerAsync(u, ct))
-            throw new RegleMetierException("Vous n'avez pas le droit d'éditer les factures en définitif (FAC200).");
+        if (editerDefinitif) await ExigerEditionAsync(ct);
         var controle = SaisieFacture.Recalculer(s);
         if (controle.Erreurs.Count > 0) throw new RegleMetierException(string.Join("\n", controle.Erreurs.Select(e => e.Message)));
         var date = s.Date!.Value;
@@ -241,7 +243,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         var u = await ExigerDroitAsync(ct);
         var (f, p, _, nom) = await RelireAsync(u.Societe, choisis, ct);
         var (modes, representants) = await donnees.ListesAsync(u.Societe, ct);
-        return SaisieFacture.VersSaisie(f, choisis, nom, p, DateOnly.FromDateTime(DateTime.Today), modes, representants, await PeutEditerAsync(u, ct));
+        return SaisieFacture.VersSaisie(f, choisis, nom, p, DateOnly.FromDateTime(DateTime.Today), modes, representants, await PeutEditerAsync(ct));
     }
 
     // Commande sans BL lue et préparée par le moteur des BL (élément sans BL) ; lignes marquées « hors BL » (FGLBL = N, sans n° de BL) ;
@@ -277,7 +279,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         var avertissement = enCours.Count == 0 ? null
             : $"La commande {d.Numero}/{d.Cle} est déjà sur {(enCours.Count > 1 ? "les factures" : "la facture")} {string.Join(", ", enCours)}, pas encore "
               + "éditée(s) : ses quantités facturées ne sont pas encore comptées. Vérifiez avant de la facturer de nouveau.";
-        return SaisieFacture.VersSaisie(f, [], nom, p, DateOnly.FromDateTime(DateTime.Today), modes, representants, await PeutEditerAsync(u, ct),
+        return SaisieFacture.VersSaisie(f, [], nom, p, DateOnly.FromDateTime(DateTime.Today), modes, representants, await PeutEditerAsync(ct),
             commandeSansBl: (d.Numero, d.Cle), avertissement: avertissement);
     }
 
@@ -304,7 +306,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         var (f, p, _, nom) = await RelireClientAsync(u.Societe, compteGeneral, compteClient, null, avoir, ct);
         var (modes, representants) = await donnees.ListesAsync(u.Societe, ct);
         var (categories, sousCategories) = await bls.CategoriesAsync(u.Societe, ct);
-        return SaisieFacture.VersSaisie(f, [], nom, p, DateOnly.FromDateTime(DateTime.Today), modes, representants, await PeutEditerAsync(u, ct),
+        return SaisieFacture.VersSaisie(f, [], nom, p, DateOnly.FromDateTime(DateTime.Today), modes, representants, await PeutEditerAsync(ct),
             categories: categories, sousCategories: sousCategories);
     }
 
@@ -347,7 +349,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
     {
         var (u, f, p, nom) = await RelireAjoutAsync(numero, date, choisis, ct);
         var (modes, representants) = await donnees.ListesAsync(u.Societe, ct);
-        return SaisieFacture.VersSaisie(f, choisis, nom, p, date, modes, representants, await PeutEditerAsync(u, ct), ajoutA: numero);
+        return SaisieFacture.VersSaisie(f, choisis, nom, p, date, modes, representants, await PeutEditerAsync(ct), ajoutA: numero);
     }
 
     public async Task<FactureCreee> AjouterAsync(FactureSaisie s, bool editerDefinitif, CancellationToken ct = default)
@@ -358,8 +360,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
         if (controle.Erreurs.Count > 0) throw new RegleMetierException(string.Join("\n", controle.Erreurs.Select(e => e.Message)));
         var (u, relue, p, _) = await RelireAjoutAsync(numero, date, s.Bls, ct);
         await ExigerArticlesAsync(u.Societe, s, ct);
-        if (editerDefinitif && !await PeutEditerAsync(u, ct))
-            throw new RegleMetierException("Vous n'avez pas le droit d'éditer les factures en définitif (FAC200).");
+        if (editerDefinitif) await ExigerEditionAsync(ct);
         if (SaisieFacture.Empreinte(relue) != s.Empreinte)
             throw new RegleMetierException("Les BL ont changé depuis la préparation (lignes, prix ou commande) : recommencez.");
         var f = SaisieFacture.Appliquer(relue, s, p, controle.Anomalies);
@@ -397,9 +398,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
     public async Task<FactureCreee> CreerAsync(FactureSaisie s, bool editerDefinitif, CancellationToken ct = default)
     {
         var u = await ExigerDroitAsync(ct);
-        if (editerDefinitif && EditionFacturesService.EditionInterdite(
-                await droits.OptionsProgrammeAsync(EditionFacturesService.ProgrammeEdition, u.Profil, ct)))
-            throw new RegleMetierException("Vous n'avez pas le droit d'éditer les factures en définitif (FAC200).");
+        if (editerDefinitif) await ExigerEditionAsync(ct);
         var controle = SaisieFacture.Recalculer(s);
         if (controle.Erreurs.Count > 0) throw new RegleMetierException(string.Join("\n", controle.Erreurs.Select(e => e.Message)));
         var date = s.Date!.Value;
