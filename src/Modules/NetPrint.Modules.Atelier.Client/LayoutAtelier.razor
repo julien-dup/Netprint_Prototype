@@ -1,4 +1,5 @@
-@* Mise en page de la tablette : bandeau (opérateur, dépôt, « Changer d'opérateur ») et l'écran. La session est lue une
+@* Mise en page de la tablette, toutes versions : bandeau (application, opérateur, détail de la version — PPG : dépôt —,
+   « Changer d'opérateur ») et l'écran. La session est lue une
    fois ici et transmise aux écrans (CascadingValue). Pas de déconnexion automatique (décision de Julien du 03/12) :
    un autre opérateur se connecte par « Changer d'opérateur » (« Quitter » du menu WinDev). *@
 @inherits LayoutComponentBase
@@ -7,7 +8,14 @@
 
 <div class="page-atelier">
     <header class="barre-atelier">
-        <a class="titre-atelier" href="@AdressesProduitsFinis.Menu">◆ Produits finis</a>
+        @if (Version is { } v)
+        {
+            <a class="titre-atelier" href="@v.AdresseMenu">◆ @v.Libelle</a>
+        }
+        else
+        {
+            <span class="titre-atelier">◆ Atelier</span>
+        }
         @if (session is not null)
         {
             <span class="operateur-atelier">@session.Nom@(session.Detail == "" ? "" : $" – {session.Detail}")</span>
@@ -33,6 +41,9 @@
 
 @code {
     private SessionAtelier? session;
+
+    // Version de la session (titre du bandeau, lien vers son menu)
+    private VersionAtelier? Version => session?.Versions.FirstOrDefault(v => v.Code == session.Version);
     private string? erreur;
 
     protected override async Task OnInitializedAsync()

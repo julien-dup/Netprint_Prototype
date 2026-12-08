@@ -1,16 +1,15 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
-using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 
-namespace NetPrint.Modules.Atelier.ProduitsFinis.Client.Ecrans;
+namespace NetPrint.Modules.Atelier.Partage.Composants;
 
-// Base des écrans de la tablette (lot T3) : service, appel au serveur avec ses erreurs (message affiché, session expirée :
+// Base des écrans de la tablette, toutes versions (lot T3, socle depuis S0) ; chaque famille la dérive avec son service
+// (EcranProduitsFinis…) : appel au serveur avec ses erreurs (message affiché, session expirée :
 // retour à la connexion de l'atelier), curseur dans une zone de saisie (douchette en émulation clavier).
 public abstract class EcranAtelier : ComponentBase
 {
     public const string ServeurAbsent = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
 
-    [Inject] protected IProduitsFinis Service { get; set; } = default!;
     [Inject] protected NavigationManager Navigation { get; set; } = default!;
 
     protected string? Erreur { get; set; }
@@ -47,15 +46,6 @@ public abstract class EcranAtelier : ComponentBase
         {
             Occupe = false;
         }
-    }
-
-    // Compte rendu d'une opération : message, palettes créées (« Lots attribués » du terminal), avertissements
-    protected void Afficher(OperationAtelier operation)
-    {
-        Information = operation.PalettesCreees.Count == 0
-            ? operation.Message
-            : $"{operation.Message} Palettes créées : {string.Join(", ", operation.PalettesCreees)}.";
-        Avertissements = operation.Avertissements;
     }
 
     protected void EffacerMessages()

@@ -21,6 +21,7 @@
     <Project Path="src/Modules/NetPrint.Modules.SortiesFabrication.Partage/NetPrint.Modules.SortiesFabrication.Partage.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier/NetPrint.Modules.Atelier.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier.Partage/NetPrint.Modules.Atelier.Partage.csproj" />
+    <Project Path="src/Modules/NetPrint.Modules.Atelier.Client/NetPrint.Modules.Atelier.Client.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier.ProduitsFinis/NetPrint.Modules.Atelier.ProduitsFinis.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Partage/NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Client/NetPrint.Modules.Atelier.ProduitsFinis.Client.csproj" />

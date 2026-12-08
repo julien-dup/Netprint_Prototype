@@ -98,6 +98,9 @@ var assemblagesModules = app.Services.GetServices<DescriptionModule>()
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
-    .AddAdditionalAssemblies([.. assemblagesModules, typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.RoutesAtelier).Assembly]);
+    .AddAdditionalAssemblies([.. assemblagesModules,
+        // Tablette d'atelier : coque WebAssembly et écrans de chaque famille
+        typeof(NetPrint.Modules.Atelier.Client.RoutesAtelier).Assembly,
+        typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.ServicesProduitsFinis).Assembly]);
 
 app.Run();
