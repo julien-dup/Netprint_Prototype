@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,14 +118,17 @@ public class ReglesDroits
         "src/Modules/NetPrint.Modules.Ventes/Ecrans/Produits/PageProduit.razor",
     ];
 
-    // Lecteurs permanents : le service de droits lui-même et la déclaration des traductions vers l'ancien système
+    // Fichiers qui citent les mots hors commentaire et ne sont pas des lecteurs à convertir : un par un, jamais un dossier entier
     private static readonly string[] LecteursPermanents =
     [
-        "src/NetPrint.Noyau/Droits/",
-        "src/NetPrint.Noyau/Utilisateurs/DroitsProgrammes.cs",
-        "src/NetPrint.Socle/Droits/",
+        "src/NetPrint.Noyau/Droits/CatalogueDroits.cs",         // journal « modèle Ancien (PRT000P1) » : à retirer avec la position Ancien
+        "src/NetPrint.Noyau/Droits/PorteeAncienneDb2.cs",       // lecteur de B000F : à retirer avec la position Ancien
+        "src/NetPrint.Noyau/Droits/SourceDroitsAncienne.cs",    // source des droits ancienne : à retirer avec la position Ancien
+        "src/NetPrint.Noyau/Utilisateurs/DroitsProgrammes.cs",  // lecteur de PRT000P1 : à retirer avec la position Ancien
+        "src/NetPrint.Socle/Droits/TraductionAncienne.cs",      // vocabulaire de traduction (messages d'exception) : à retirer avec la position Ancien
     ];
 
+    // Limites du filtre : ne repère que les mots PRT000P1 et ILIMIT ; les commentaires /* */ et <!-- --> ne sont pas gérés (échec à tort seulement)
     private static readonly string[] AnciennesTables = ["PRT000P1", "ILIMIT"];
 
     [Fact]
