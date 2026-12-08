@@ -18,6 +18,11 @@
 > la page de la tablette tient dans la hauteur de l'écran (`.page-atelier` en 100dvh) et seul le corps défile (`.corps-atelier`,
 > ascenseur vertical), la barre du haut reste fixe.
 >
+> **08/12/2026 : un socle pour six versions de tablette SSCC** (lot S0,
+> [conception](../../atelier/conception-tablettes-sscc.md), [plan](../../atelier/plan-S0-socle-versions.md)) : voir
+> [Socle, familles et versions](#socle-familles-et-versions) plus bas. Le module Atelier devient le socle commun ; la tablette
+> « Produits finis » devient la version `PPG` de la famille Produits finis.
+>
 > Le reste de cette page décrit l'état du 03/12 (noms des sorties de fabrication) ; le principe est inchangé.
 
 ## Le besoin
@@ -83,6 +88,59 @@ l'assemblage du client (`AddAdditionalAssemblies`). Passer d'une partie à l'aut
    ferme la session de la tablette.
 
 C'est le **serveur** qui protège : masquer un menu ne suffit pas, puisque n'importe qui peut taper une adresse.
+
+## Socle, familles et versions
+
+*Lot S0, 08/12/2026.* Six applications tablette WinDev (PPG, GraphiDecor, CFP, StocksArticles, PET, Palette) gèrent le stock
+par unités SSCC pour des groupes de sociétés différents, avec leurs propres règles (contrôle et saisie des SSCC surtout).
+Elles sont reprises comme **une seule tablette** : un socle, une famille par groupe de versions proches, une version par
+groupe de sociétés.
+
+```
+src/Modules/
+  NetPrint.Modules.Atelier                        socle serveur : AtelierDb2 (connexion, USERS_TAB, paramètres), versions
+                                                  déclarées, version courante, connexion, session, API /api/atelier/session,
+                                                  opérations remplaçables (AddOperationAtelier), filtre de famille (ExigerFamille)
+  NetPrint.Modules.Atelier.Partage                socle partagé : VersionAtelier, FonctionAtelier, SessionAtelier, IAtelier,
+                                                  AdressesAtelier, exceptions, ReponsesAtelier, Composants/ (EcranAtelier,
+                                                  MessagesAtelier, MenuAtelier)
+  NetPrint.Modules.Atelier.Client                 coque WebAssembly : RoutesAtelier, LayoutAtelier, session (AtelierHttp)
+  NetPrint.Modules.Atelier.ProduitsFinis          famille : ProduitsFinisDb2 (hérite de AtelierDb2), ProduitsFinisService,
+                                                  API, Versions/Ppg/ (ce qui est propre à PPG)
+  NetPrint.Modules.Atelier.ProduitsFinis.Partage  famille : AdressesProduitsFinis, IProduitsFinis, VersionsProduitsFinis.Ppg
+  NetPrint.Modules.Atelier.ProduitsFinis.Client   famille : écrans (bibliothèque Razor), ProduitsFinisHttp
+```
+
+- **Version** (`VersionAtelier`) : code (`PPG`…), libellé, famille, adresse du menu, fonctions du menu. La famille la déclare
+  au serveur avec ses colonnes `AUTO_*` (`AddVersionAtelier`) ; le socle lit les colonnes de toutes les versions à la connexion.
+- **Version de la société** : paramètre `ATELIER` / `VERSIONS` (SAASPARVAL, codes séparés par des virgules ; script
+  `db/db2/20261208-1200`). Vide : connexion refusée (pas de version par défaut). Les versions ouvertes à l'opérateur sont celles
+  du paramètre dont au moins une fonction est ouverte par ses droits (`VersionsAtelier.Autorisees`).
+- **Session** : une version ouverte → elle est rangée dans la session (claim `versionAtelier`) et l'opérateur arrive sur son
+  menu ; plusieurs → page statique `/atelier/choix` (NetPrint.Web, `ChoixApplicationAtelier`), dont chaque bouton poste son code
+  à `/compte/atelier/version` (code contrôlé côté serveur). Session sans version (tablette connectée avant S0) : la seule version
+  ouverte est prise (`IVersionCourante`). Version retirée de la société : plus de version, l'API de la famille répond 403.
+- **Opérations propres à une version** : la famille enregistre l'implémentation par défaut
+  (`AddOperationAtelier<IOperation, Defaut>()`), la version la remplace **en entier** par un service à clé
+  (`AddKeyedScoped<IOperation, ImplVersion>("CODE")`), rangé dans `Versions/<Code>/`. `UseVersionAtelier` lit la version en tête
+  des appels à l'API, pour que la résolution ne fasse pas d'accès à la base. Jamais de `if (version == …)` dans le code commun.
+  Premiers exemples : `IDetailSessionAtelier` (bandeau : dépôt de réception de PPG) et `IControleConnexionAtelier` (PPG : le
+  dépôt de réception doit exister).
+- **API d'une famille** : `app.MapApiAtelier().ExigerFamille(Famille)` : session d'atelier exigée, et version de la session
+  dans la famille (sinon 403).
+- **Écrans** : la coque route les écrans des familles (`AdditionalAssemblies` de `RoutesAtelier`, et `AddAdditionalAssemblies`
+  de `Program.cs` côté serveur). Un écran de famille dérive d'une base de famille (`EcranProduitsFinis : EcranAtelier`).
+- **Règles vérifiées** (`ReglesAtelierVersions`, `ReglesAtelier`) : le socle ne référence aucune famille ; une famille ne
+  référence ni une autre famille ni la coque ; une version ne dépend pas d'une autre ; les adresses de toutes les versions sont
+  servies à la tablette ; codes de version de la conception ; la coque ne référence que des Partages et des clients de famille.
+
+**Ajouter une version** à une famille existante : déclarer sa `VersionAtelier` dans le Partage de la famille, l'enregistrer
+(`AddVersionAtelier` + ses opérations à clé dans `Versions/<Code>/`), ajouter ses écrans propres sous
+`/atelier/<famille>/<version>/…`, la compléter dans `ReglesAtelierVersions.Versions`, poser `VERSIONS` pour sa société.
+**Ajouter une famille** : trois projets `NetPrint.Modules.Atelier.<Famille>`, `.Partage`, `.Client` sur le modèle de Produits
+finis ; `AddFamille…` / `MapFamille…` dans `Program.cs` ; le client dans la coque (référence, `RoutesAtelier`, `Program.cs` de
+la coque) et dans `AddAdditionalAssemblies` ; la famille dans `ReglesAtelierVersions.Familles` ; `ReglesArchitecture.Modules`.
+Le chargement différé des familles dans le navigateur (`BlazorWebAssemblyLazyLoad`) est prévu avec la deuxième famille (SA1).
 
 ## Limites connues
 

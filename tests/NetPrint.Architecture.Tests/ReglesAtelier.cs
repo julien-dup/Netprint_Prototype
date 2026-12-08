@@ -5,9 +5,10 @@ using NetPrint.Socle.Session;
 
 namespace NetPrint.Architecture.Tests;
 
-// Tablette d'atelier « Produits finis » (décisions de Julien du 03/12 et du 07/12/2026 ; docs/guide-technique/fondations/atelier.md) :
-//   - une session d'atelier n'a accès qu'aux adresses du module (PosteAtelier.Autorise, appliquée par RestrictionAtelier) ;
-//   - le client WebAssembly ne dépend que du Partage du module : ni Socle, ni Noyau, ni autre module ne partent vers la tablette.
+// Tablette d'atelier (décisions de Julien du 03/12 et du 07/12/2026 ; docs/guide-technique/fondations/atelier.md) :
+//   - une session d'atelier n'a accès qu'aux adresses de la tablette (PosteAtelier.Autorise, appliquée par RestrictionAtelier) ;
+//   - le client WebAssembly (coque et clients des familles) ne dépend que des Partages : ni Socle, ni Noyau, ni autre module
+//     ne partent vers la tablette. Socle, familles et versions : ReglesAtelierVersions.
 public partial class ReglesAtelier
 {
     [Theory]
@@ -77,7 +78,7 @@ public partial class ReglesAtelier
     }
 
     [Fact]
-    public void Le_client_de_l_atelier_ne_depend_que_du_partage_du_module()
+    public void Le_client_de_l_atelier_ne_depend_que_des_partages_et_des_familles()
     {
         // Coque WebAssembly : le Partage du socle et les clients des familles
         var coque = Lire("src/Modules/NetPrint.Modules.Atelier.Client/NetPrint.Modules.Atelier.Client.csproj");

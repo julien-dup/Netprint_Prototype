@@ -87,6 +87,9 @@ nav:
           - guide-technique/modules/production.md
           - Vue d'ensemble: production-analyse.md
           - Sorties de fabrication — analyse: analyse-sorties-fabrication.md
+          - Tablettes SSCC (atelier):
+              - Conception (six versions): atelier/conception-tablettes-sscc.md
+              - Lot S0 socle et versions (plan): atelier/plan-S0-socle-versions.md
           - Tablette d'atelier « Produits finis »:
               - Analyse: atelier/analyse-produits-finis-ppg.md
               - T0 Socle: atelier/analyse-T0.md
