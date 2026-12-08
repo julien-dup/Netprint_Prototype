@@ -41,6 +41,24 @@ public class DroitTests
     public void Option_refuse_un_programme_vide() =>
         Assert.Throws<ArgumentException>(() => new TraductionAncienne.Option("", 1));
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(9)]
+    public void OptionEtTotal_refuse_un_rang_hors_de_2_a_8(int rang)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new TraductionAncienne.OptionEtTotal("DEV100", rang));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    public void OptionEtTotal_accepte_les_rangs_2_et_8(int rang) =>
+        Assert.Equal(rang, new TraductionAncienne.OptionEtTotal("DEV100", rang).Rang);
+
+    [Fact]
+    public void OptionEtTotal_refuse_un_programme_vide() =>
+        Assert.Throws<ArgumentException>(() => new TraductionAncienne.OptionEtTotal("", 2));
+
     [Fact]
     public void AucunTotal_refuse_un_programme_vide() =>
         Assert.Throws<ArgumentException>(() => new TraductionAncienne.AucunTotal(""));

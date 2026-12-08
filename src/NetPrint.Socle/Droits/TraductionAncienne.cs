@@ -20,6 +20,23 @@ public abstract record TraductionAncienne
         public int Rang { get; }
     }
 
+    // Option 2 à 8 d'un programme, refusée aussi quand l'option Total est à « ** » ; pas de ligne = permis
+    public sealed record OptionEtTotal : TraductionAncienne
+    {
+        public OptionEtTotal(string programme, int rang)
+        {
+            if (string.IsNullOrWhiteSpace(programme))
+                throw new ArgumentException("Programme PRT000P1 obligatoire.", nameof(programme));
+            if (rang is < 2 or > 8)
+                throw new ArgumentOutOfRangeException(nameof(rang), rang, "Le rang d'une option PRT000P1 associée à Total va de 2 à 8.");
+            Programme = programme;
+            Rang = rang;
+        }
+
+        public string Programme { get; }
+        public int Rang { get; }
+    }
+
     // Accès à un module : refusé si l'un des programmes a l'option Total à « ** » ; pas de ligne = permis
     public sealed record AucunTotal : TraductionAncienne
     {

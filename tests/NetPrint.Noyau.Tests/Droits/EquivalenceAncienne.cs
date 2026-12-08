@@ -126,6 +126,7 @@ public sealed class EquivalenceAncienne
     public bool Permis(Droit droit, string profil) => droit.Ancien switch
     {
         TraductionAncienne.Option o => !Interdit(o.Programme, profil, o.Rang),
+        TraductionAncienne.OptionEtTotal ot => !Interdit(ot.Programme, profil, 1) && !Interdit(ot.Programme, profil, ot.Rang),
         TraductionAncienne.AucunTotal a => a.Programmes.All(p => !Interdit(p, profil, 1)),
         TraductionAncienne.LigneExigee l => Reference(l.Programme, profil) is not null && !Interdit(l.Programme, profil, 1),
         TraductionAncienne.ToujoursPermis => true,
@@ -138,6 +139,7 @@ public sealed class EquivalenceAncienne
     public static IEnumerable<string> ProgrammesDuDroit(Droit droit) => droit.Ancien switch
     {
         TraductionAncienne.Option o => [o.Programme],
+        TraductionAncienne.OptionEtTotal ot => [ot.Programme],
         TraductionAncienne.AucunTotal a => a.Programmes,
         TraductionAncienne.LigneExigee l => [l.Programme],
         _ => [],

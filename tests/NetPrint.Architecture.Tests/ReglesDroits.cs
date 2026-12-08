@@ -114,11 +114,7 @@ public class ReglesDroits
         "src/Modules/NetPrint.Modules.Ventes/Donnees/ConsultationDevisDb2.cs",
         "src/Modules/NetPrint.Modules.Ventes/Donnees/ProduitsDb2.Ecritures.cs",
         "src/Modules/NetPrint.Modules.Ventes/Services/DroitsDevis.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Articles/PageArticle.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Clients/OngletDocuments.razor",
         "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/ConsultationDevis.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/FenetreDocuments.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Produits/PageProduit.razor",
     ];
 
     // Fichiers qui citent les mots hors commentaire et ne sont pas des lecteurs à convertir : un par un, jamais un dossier entier
@@ -156,13 +152,61 @@ public class ReglesDroits
             + string.Join(", ", perimes));
     }
 
-    // Lignes de code d'un fichier, sans commentaires : lignes commençant par //, * ou @*, et partie après // d'une ligne de code
-    private static IEnumerable<string> LireHorsCommentaires(string chemin)
+    [Fact]
+    public void Une_mention_dans_un_bloc_de_commentaire_razor_est_ignoree()
     {
-        foreach (var brute in File.ReadLines(chemin))
+        string[] lignes =
+        [
+            "<p>PRT000P1 en code</p>",
+            "@* PRT000P1 sur une ligne *@",
+            "@* début",
+            "   PRT000P1 au milieu",
+            "   ILIMIT au milieu *@",
+            "<span>ILIMIT après</span> @* PRT000P1 *@ <b>suite</b>",
+            "// PRT000P1 commentaire C#",
+            "var x = 1; // PRT000P1",
+        ];
+
+        var code = string.Join("\n", HorsCommentaires(lignes));
+
+        Assert.Contains("<p>PRT000P1 en code</p>", code);
+        Assert.Contains("<span>ILIMIT après</span>", code);
+        Assert.Contains("<b>suite</b>", code);
+        Assert.Equal(1, code.Split("PRT000P1").Length - 1);
+        Assert.Equal(1, code.Split("ILIMIT").Length - 1);
+    }
+
+    // Lignes de code d'un fichier, sans commentaires : lignes commençant par // ou *, partie après // d'une ligne de code,
+    // et blocs Razor @* … *@ (sur une ou plusieurs lignes, du code pouvant les précéder ou les suivre sur la même ligne)
+    private static IEnumerable<string> LireHorsCommentaires(string chemin) => HorsCommentaires(File.ReadLines(chemin));
+
+    private static IEnumerable<string> HorsCommentaires(IEnumerable<string> lignes)
+    {
+        var dansBloc = false;
+        foreach (var brute in lignes)
         {
-            var ligne = brute.TrimStart();
-            if (ligne.StartsWith("//", StringComparison.Ordinal) || ligne.StartsWith('*') || ligne.StartsWith("@*", StringComparison.Ordinal)) continue;
+            var code = new System.Text.StringBuilder();
+            var position = 0;
+            while (position < brute.Length)
+            {
+                if (dansBloc)
+                {
+                    var fin = brute.IndexOf("*@", position, StringComparison.Ordinal);
+                    if (fin < 0) break;
+                    dansBloc = false;
+                    position = fin + 2;
+                }
+                else
+                {
+                    var debut = brute.IndexOf("@*", position, StringComparison.Ordinal);
+                    if (debut < 0) { code.Append(brute, position, brute.Length - position); break; }
+                    code.Append(brute, position, debut - position);
+                    dansBloc = true;
+                    position = debut + 2;
+                }
+            }
+            var ligne = code.ToString().TrimStart();
+            if (ligne.StartsWith("//", StringComparison.Ordinal) || ligne.StartsWith('*')) continue;
             var i = ligne.IndexOf("//", StringComparison.Ordinal);
             yield return i >= 0 ? ligne[..i] : ligne;
         }

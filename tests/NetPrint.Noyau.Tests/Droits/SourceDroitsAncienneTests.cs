@@ -68,6 +68,34 @@ public class SourceDroitsAncienneTests
     }
 
     [Fact]
+    public async Task OptionEtTotal_refusee_quand_le_total_vaut_etoiles()
+    {
+        Ligne("DEV100", Interdit(1));
+        Assert.False(await Peut(new TraductionAncienne.OptionEtTotal("DEV100", 2)));
+    }
+
+    [Fact]
+    public async Task OptionEtTotal_refusee_quand_son_rang_vaut_etoiles()
+    {
+        Ligne("DEV100", Interdit(3));
+        Assert.False(await Peut(new TraductionAncienne.OptionEtTotal("DEV100", 3)));
+    }
+
+    [Fact]
+    public async Task OptionEtTotal_permise_quand_un_autre_rang_vaut_etoiles()
+    {
+        Ligne("DEV100", Interdit(2));
+        Assert.True(await Peut(new TraductionAncienne.OptionEtTotal("DEV100", 3)));
+    }
+
+    [Fact]
+    public async Task OptionEtTotal_permise_sans_ligne()
+    {
+        Ligne("DEV100", null);
+        Assert.True(await Peut(new TraductionAncienne.OptionEtTotal("DEV100", 3)));
+    }
+
+    [Fact]
     public async Task AucunTotal_refuse_si_l_un_des_programmes_a_Total()
     {
         Ligne("DOS500", null);
@@ -145,11 +173,12 @@ public class SourceDroitsAncienneTests
             new("c.editer", "Éditer", "G", new TraductionAncienne.Option("DOS500C", 7)),
             new("c.forcer", "Forcer", "G", new TraductionAncienne.LigneExigee("DOS901")),
             new("c.forcer-bis", "Forcer", "G", new TraductionAncienne.LigneExigee("DOS901")),
+            new("c.imprimer", "Imprimer", "G", new TraductionAncienne.OptionEtTotal("DOS500C", 5)),
         ];
 
         var permis = await _source.PermisAsync(Dupont, droits, default);
 
-        Assert.Equal(["c.creer", "c.editer", "c.modifier", "c.solder"], permis.Order());
+        Assert.Equal(["c.creer", "c.editer", "c.imprimer", "c.modifier", "c.solder"], permis.Order());
         await _programmes.Received(1).LireAsync("DOS500C", "DUPONT", Arg.Any<CancellationToken>());
         await _programmes.Received(1).LireExplicitesAsync("DOS901", "DUPONT", Arg.Any<CancellationToken>());
     }
@@ -169,6 +198,8 @@ public class SourceDroitsAncienneTests
             new("c.editer", "Éditer", "G", new TraductionAncienne.Option("DOS500C", 7)),
             new("c.forcer", "Forcer", "G", new TraductionAncienne.LigneExigee("DOS901")),
             new("c.libre", "Libre", "G", new TraductionAncienne.ToujoursPermis()),
+            new("c.imprimer", "Imprimer", "G", new TraductionAncienne.OptionEtTotal("DOS500", 5)),
+            new("c.calculer", "Calculer", "G", new TraductionAncienne.OptionEtTotal("DOS500C", 6)),
         ];
         var unParUn = new List<string>();
         foreach (var d in droits)

@@ -47,6 +47,11 @@ internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPortee
         {
             case TraductionAncienne.Option o:
                 return !Interdit(await programmes.LireAsync(o.Programme, profil, ct), o.Rang);
+            case TraductionAncienne.OptionEtTotal ot:
+            {
+                var options = await programmes.LireAsync(ot.Programme, profil, ct);
+                return !Interdit(options, 1) && !Interdit(options, ot.Rang);
+            }
             case TraductionAncienne.AucunTotal a:
                 foreach (var programme in a.Programmes)
                     if ((await programmes.LireAsync(programme, profil, ct)).Total) return false;
