@@ -1,4 +1,4 @@
-using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Web.Compte;

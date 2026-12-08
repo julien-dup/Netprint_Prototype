@@ -1,5 +1,5 @@
 using Microsoft.Playwright;
-using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 

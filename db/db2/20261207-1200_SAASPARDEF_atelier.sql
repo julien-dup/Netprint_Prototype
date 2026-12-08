@@ -10,7 +10,7 @@
 --     (8, 'ATELIER', 'EMPLTRANSIT',    ' ', 'TRANSIT', CURRENT TIMESTAMP, 'JDC');
 -- T0 lit DEPOTRECEPNP (dépôt affiché dans le bandeau et contrôlé à la connexion, comme PPGlogin) ; les autres servent aux
 -- lots suivants. Les valeurs par défaut (PADEF) sont celles du custom.ini de Graphidecor / PPG.
--- Utilisé par NetPrint.Modules.Atelier (Donnees/AtelierDb2.ParametreAsync, Services/ParametresAtelier).
+-- Utilisé par NetPrint.Modules.Atelier.ProduitsFinis (Donnees/AtelierDb2.ParametreAsync, Services/ParametresAtelier).
 -- Application : une fois, par son auteur, après la fusion (CLAUDE.md). Remplacer NP11F par la bibliothèque visée.
 -- =====================================================================
 

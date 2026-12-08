@@ -1,5 +1,5 @@
 using System.Globalization;
-using NetPrint.Modules.Atelier;
+using NetPrint.Modules.Atelier.ProduitsFinis;
 using NetPrint.Modules.Facturation;
 using NetPrint.Modules.Logistique;
 using NetPrint.Modules.Production;
@@ -93,6 +93,6 @@ var assemblagesModules = app.Services.GetServices<DescriptionModule>()
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
-    .AddAdditionalAssemblies([.. assemblagesModules, typeof(NetPrint.Modules.Atelier.Client.RoutesAtelier).Assembly]);
+    .AddAdditionalAssemblies([.. assemblagesModules, typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.RoutesAtelier).Assembly]);
 
 app.Run();

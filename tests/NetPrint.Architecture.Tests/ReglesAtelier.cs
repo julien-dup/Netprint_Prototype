@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using System.Text.RegularExpressions;
-using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Architecture.Tests;
@@ -79,14 +79,14 @@ public partial class ReglesAtelier
     [Fact]
     public void Le_client_de_l_atelier_ne_depend_que_du_partage_du_module()
     {
-        var client = Lire("src/Modules/NetPrint.Modules.Atelier.Client/NetPrint.Modules.Atelier.Client.csproj");
+        var client = Lire("src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Client/NetPrint.Modules.Atelier.ProduitsFinis.Client.csproj");
         var projets = Inclusions("ProjectReference", client);
-        Assert.True(projets.All(p => p.EndsWith("NetPrint.Modules.Atelier.Partage.csproj")),
+        Assert.True(projets.All(p => p.EndsWith("NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj")),
             "Le client WebAssembly ne doit référencer que le Partage du module : " + string.Join(", ", projets));
         Assert.Empty(Inclusions("FrameworkReference", client));
         Assert.Equal(new[] { "Microsoft.AspNetCore.Components.WebAssembly" }, Inclusions("PackageReference", client));
 
-        var partage = Lire("src/Modules/NetPrint.Modules.Atelier.Partage/NetPrint.Modules.Atelier.Partage.csproj");
+        var partage = Lire("src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Partage/NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj");
         Assert.Empty(Inclusions("ProjectReference", partage));
         Assert.Empty(Inclusions("FrameworkReference", partage));
         // Partage : lu par la tablette, donc les seuls composants Blazor (qui tournent dans le navigateur)

@@ -5,7 +5,7 @@
 --   INSERT INTO NP11F.SAASPARVAL (RSOC, PADOM, PACLE, PAUSER, PAVAL, PADMOD, PAUMOD) VALUES
 --     (8, 'ATELIER', 'PROFILIMPR', ' ', 'ATELIER1', CURRENT TIMESTAMP, 'JDC');
 -- Vide : DOS158NAV reçoit un profil à blanc (comme un terminal sans paramètre « operateur »).
--- Utilisé par NetPrint.Modules.Atelier (Services/AtelierService.ReediterEtiquetteAsync).
+-- Utilisé par NetPrint.Modules.Atelier.ProduitsFinis (Services/AtelierService.ReediterEtiquetteAsync).
 -- Application : une fois, par son auteur, après la fusion (CLAUDE.md). Remplacer NP11F par la bibliothèque visée.
 -- =====================================================================
 

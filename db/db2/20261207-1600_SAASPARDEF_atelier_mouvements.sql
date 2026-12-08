@@ -2,7 +2,7 @@
 -- Tablette « Produits finis » (module Atelier, lot T3, 07/12/2026) : codes mouvement de stock écrits par la tablette, repris
 -- du custom.ini de l'installation PHP (mouvementTransfert = TD, mouvementEntreeSimple = ES).
 -- Niveau société (PANIV = 'S') ; valeur par défaut celle du custom.ini. Sans ce script, la tablette prend TD et ES.
--- Utilisé par NetPrint.Modules.Atelier (Services/AtelierService : transferts de dépôt, entrée simple).
+-- Utilisé par NetPrint.Modules.Atelier.ProduitsFinis (Services/AtelierService : transferts de dépôt, entrée simple).
 -- Application : une fois, par son auteur, après la fusion (CLAUDE.md). Remplacer NP11F par la bibliothèque visée.
 -- =====================================================================
 

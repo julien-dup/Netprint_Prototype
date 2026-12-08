@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
-using NetPrint.Modules.Atelier.Partage;
-using NetPrint.Modules.Atelier.Services;
+using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
+using NetPrint.Modules.Atelier.ProduitsFinis.Services;
 using NetPrint.Noyau.Societes;
 using NetPrint.Socle.Session;
 
