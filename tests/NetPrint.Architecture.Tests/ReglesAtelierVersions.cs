@@ -3,6 +3,8 @@ using System.Text.RegularExpressions;
 using NetArchTest.Rules;
 using NetPrint.Modules.Atelier.Partage;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
+using NetPrint.Modules.Atelier.Services;
+using NetPrint.Modules.Atelier.StocksArticles.Partage;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Architecture.Tests;
@@ -32,10 +34,16 @@ public partial class ReglesAtelierVersions
             typeof(VersionsProduitsFinis).Assembly,
             typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.ServicesProduitsFinis).Assembly,
         ],
+        ["StocksArticles"] =
+        [
+            typeof(NetPrint.Modules.Atelier.StocksArticles.StocksArticlesModule).Assembly,
+            typeof(VersionsStocksArticles).Assembly,
+            typeof(NetPrint.Modules.Atelier.StocksArticles.Client.ServicesStocksArticles).Assembly,
+        ],
     };
 
     // À compléter à chaque nouvelle version
-    private static readonly VersionAtelier[] Versions = [VersionsProduitsFinis.Ppg];
+    private static readonly VersionAtelier[] Versions = [VersionsProduitsFinis.Ppg, VersionsStocksArticles.StocksArticles];
 
     private static readonly string[] CodesConception = ["PPG", "GRAPHIDECOR", "CFP", "STOCKSARTICLES", "PET", "PALETTE"];
 
@@ -99,6 +107,19 @@ public partial class ReglesAtelierVersions
         Assert.Equal(Versions.Length, Versions.Select(v => v.Code).Distinct().Count());
         // Famille d'une version : une des familles déclarées ici (le menu de la version est servi par ses écrans)
         Assert.All(Versions, v => Assert.StartsWith(AdressesAtelier.Atelier + "/", v.AdresseMenu));
+    }
+
+    // Les versions de toutes les familles se déclarent ensemble au démarrage : un droit partagé (même nom) doit avoir la même
+    // colonne USERS_TAB partout (sinon VersionsDeclarees refuse de démarrer)
+    [Fact]
+    public void Les_droits_communs_aux_familles_ont_la_meme_colonne()
+    {
+        var declarees = new VersionsDeclarees(
+        [
+            new VersionDeclaree(VersionsProduitsFinis.Ppg, NetPrint.Modules.Atelier.ProduitsFinis.Donnees.ProduitsFinisDb2.ColonnesDroits),
+            new VersionDeclaree(VersionsStocksArticles.StocksArticles, NetPrint.Modules.Atelier.StocksArticles.Donnees.StocksArticlesDb2.ColonnesDroits),
+        ]);
+        Assert.Equal(2, declarees.Toutes.Count);
     }
 
     // Espace de noms d'une version : …Versions.<Code> (code de la version en casse Pascal)

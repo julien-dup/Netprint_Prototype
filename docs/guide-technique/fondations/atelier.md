@@ -127,7 +127,8 @@ src/Modules/
   Premiers exemples : `IDetailSessionAtelier` (bandeau : dépôt de réception de PPG) et `IControleConnexionAtelier` (PPG : le
   dépôt de réception doit exister).
 - **API d'une famille** : `app.MapApiAtelier().ExigerFamille(Famille)` : session d'atelier exigée, et version de la session
-  dans la famille (sinon 403).
+  dans la famille (sinon 403). **API propre à une version** (écrans que seule cette version a) : sous
+  `/api/atelier/<famille>/<version>/…`, avec `.ExigerVersion(Code)` en plus (une autre version de la famille reçoit 403).
 - **Écrans** : la coque route les écrans des familles (`AdditionalAssemblies` de `RoutesAtelier`, et `AddAdditionalAssemblies`
   de `Program.cs` côté serveur). Un écran de famille dérive d'une base de famille (`EcranProduitsFinis : EcranAtelier`).
 - **Règles vérifiées** (`ReglesAtelierVersions`, `ReglesAtelier`) : le socle ne référence aucune famille ; une famille ne
