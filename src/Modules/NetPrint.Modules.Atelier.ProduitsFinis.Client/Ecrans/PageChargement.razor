@@ -1,0 +1,109 @@
+@page "/atelier/produits-finis/chargement"
+@inherits EcranProduitsFinis
+@* Chargement expédition (fonction 11 ; FEN_ChargementExpedition1 → 1B → 2 → 3 de ProduitsFinisPPG) :
+   1. n° du pré-BL ;
+   2. ses palettes pas encore chargées ; fiche d'expédition ; Charger :
+   3. scan des palettes (ou palettes groupées) à charger : pointées, prévues au pré-BL, pas en attente de picking ; Valider
+      (preBLExpediePalette) : statut 4 dans l'emplacement de prépa, puis retour au pré-BL. *@
+
+<PageTitle>Chargement expédition · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Chargement expédition</h1>
+
+@if (preBl is null)
+{
+    <SaisiePreBl Occupe="@Occupe" Choisi="ChargerPreBlAsync" />
+}
+else if (!scan)
+{
+    <ListePreBl PreBl="@preBl" Filtre="p => !p.Chargee" />
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => preBl = null" disabled="@Occupe">Autre pré-BL</button>
+        <button type="button" class="bouton" @onclick="FicheAsync" disabled="@Occupe">Fiche expé</button>
+    </div>
+    <div class="actions-atelier">
+        <button type="button" class="bouton-principal" @onclick="() => { scan = true; focaliser = true; }" disabled="@Occupe">Charger</button>
+    </div>
+}
+else
+{
+    <p class="entete-groupage">Pré-BL <b>@preBl.Numero</b> : palettes à charger</p>
+    <form class="scan-atelier" @onsubmit="Ajouter" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>Palette @(scannees.Count + 1)</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty" autocomplete="off" /></label>
+        <button type="submit" class="bouton" disabled="@Occupe">Ajouter</button>
+    </form>
+    <ul class="liste-unites">
+        @foreach (var s in scannees)
+        {
+            <li><div class="carte-unite"><b>@s</b>
+                <button type="button" class="bouton retirer" aria-label="Retirer la palette @s" @onclick="() => { scannees.Remove(s); }">✕</button></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => scan = false" disabled="@Occupe">← Pré-BL</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@(Occupe || scannees.Count == 0)">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private PreBl? preBl;
+    private bool scan, focaliser;
+    private ElementReference zoneScan;
+    private string saisie = "";
+    private readonly List<string> scannees = [];
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser || !scan) return;
+        focaliser = false;
+        await FocaliserAsync(zoneScan);
+    }
+
+    private async Task ChargerPreBlAsync(int numero)
+    {
+        EffacerMessages();
+        await RechargerAsync(numero);
+    }
+
+    private async Task RechargerAsync(int numero)
+    {
+        scan = false;
+        scannees.Clear();
+        await AppelerAsync(async () => preBl = await Service.PreBlAsync(numero));
+    }
+
+    // Contrôle du terminal (EXP) sur la liste du pré-BL ; le serveur le refait au chargement
+    private void Ajouter()
+    {
+        var palette = saisie.Trim();
+        saisie = "";
+        focaliser = true;
+        if (palette == "" || preBl is null) return;
+        EffacerMessages();
+        if (scannees.Contains(palette)) { Erreur = "L'unité doit être unique."; return; }
+        var lignes = preBl.Palettes.Where(p => p.Sscc == palette || p.PaletteGroupee == palette).ToList();
+        if (lignes.Count == 0) { Erreur = $"L'unité {palette} n'est pas prévue dans le pré-BL {preBl.Numero}."; return; }
+        if (lignes.Any(p => p.Picking && !p.Pointee)) { Erreur = $"L'unité {palette} n'a pas été pickée."; return; }
+        if (lignes.Any(p => !p.Pointee)) { Erreur = $"L'unité {palette} n'a pas été pointée ou est déjà expédiée."; return; }
+        scannees.Add(palette);
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (preBl is null || scannees.Count == 0) return;
+        var numero = preBl.Numero;
+        var demande = new ChargementPreBl(numero, [.. scannees]);
+        if (await AppelerAsync(async () => Afficher(await Service.ChargerPreBlAsync(demande)))) await RechargerAsync(numero);
+    }
+
+    private async Task FicheAsync()
+    {
+        if (preBl is null) return;
+        EffacerMessages();
+        var demande = new FicheExpedition(preBl.Numero, preBl.Palettes.FirstOrDefault()?.Depot ?? 0);
+        await AppelerAsync(async () => Information = await Service.EditerFicheExpeditionAsync(demande));
+    }
+}

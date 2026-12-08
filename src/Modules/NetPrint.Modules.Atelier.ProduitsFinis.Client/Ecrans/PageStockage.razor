@@ -1,0 +1,161 @@
+@page "/atelier/produits-finis/stockage"
+@inherits EcranProduitsFinis
+@* Stockage (fonction 5 ; FEN_StockageKimmel1 → 2 → 3 de ProduitsFinisPPG, GRAStockageKimmel) :
+   1. scan de l'emplacement de destination (9 caractères : contrôle aussitôt) ;
+   2. scan de l'unité ou de la palette groupée « G », contrôlée (type RAK) ;
+   3. l'unité, ou la palette et ses unités ; Valider : rangement, puis retour au scan de l'emplacement. *@
+
+<PageTitle>Stockage · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Stockage</h1>
+
+@if (emplacement is null)
+{
+    <form class="scan-atelier" @onsubmit="EmplacementAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Emplacement de destination</span>
+            <input @ref="zoneEmplacement" value="@saisieEmplacement" @oninput="SaisieEmplacementAsync" maxlength="9"
+                   autocomplete="off" autocapitalize="characters" aria-label="Emplacement de destination" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <p class="entete-groupage">Emplacement de destination : <b>@emplacement.Formate</b> @emplacement.Libelle</p>
+    @if (unite is null)
+    {
+        <form class="scan-atelier" @onsubmit="UniteAsync" @onsubmit:preventDefault>
+            <label class="champ-scan">
+                <span>Unité</span>
+                <input @ref="zoneUnite" value="@saisieUnite" @onchange="ev => saisieUnite = ev.Value as string ?? string.Empty"
+                       autocomplete="off" aria-label="SSCC de l'unité ou de la palette groupée" />
+            </label>
+            <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+        </form>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="Recommencer">Changer d'emplacement</button>
+        </div>
+    }
+    else
+    {
+        <dl class="fiche-unite">
+            <dt>Unité</dt><dd><b>@unite.Sscc</b></dd>
+            @if (!unite.Sscc.StartsWith('G'))
+            {
+                <dt>Référence</dt><dd>@unite.Article@(unite.Indice == "" ? "" : $" / {unite.Indice}")</dd>
+                <dt>Désignation</dt><dd>@unite.Designation</dd>
+                <dt>Réf. imprimé</dt><dd>@unite.RefImprime</dd>
+                <dt>Client</dt><dd>@unite.Client</dd>
+                <dt>OF</dt><dd>@unite.NumeroOf.ToString("00000")/@unite.CleOf</dd>
+                <dt>Quantité</dt><dd>@unite.Quantite.ToString("N0")</dd>
+            }
+            <dt>Emplacement</dt><dd>@unite.Emplacement</dd>
+        </dl>
+        @if (fiche is { PaletteGroupee: true })
+        {
+            <p class="entete-groupage">Palette groupée@(fiche.DateGroupage == "" ? "" : $" créée le {fiche.DateGroupage}") :
+                @fiche.Unites.Count(x => !x.EstPaletteGroupee) unité(s)</p>
+            <ul class="liste-unites">
+                @foreach (var u in fiche.Unites.Where(x => !x.EstPaletteGroupee))
+                {
+                    <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                        <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Emplacement</span></div></li>
+                }
+            </ul>
+        }
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => unite = null" disabled="@Occupe">Annuler</button>
+            <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+        </div>
+    }
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private const int LongueurEmplacement = 9;
+
+    private ElementReference zoneEmplacement, zoneUnite;
+    private string saisieEmplacement = "", saisieUnite = "";
+    private EmplacementAtelier? emplacement;
+    private UniteControlee? unite;
+    private FicheUnite? fiche;
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (emplacement is null) await FocaliserAsync(zoneEmplacement);
+        else if (unite is null) await FocaliserAsync(zoneUnite);
+    }
+
+    private async Task SaisieEmplacementAsync(ChangeEventArgs ev)
+    {
+        saisieEmplacement = ev.Value as string ?? "";
+        if (saisieEmplacement.Trim().Length == LongueurEmplacement) await EmplacementAsync();
+    }
+
+    private async Task EmplacementAsync()
+    {
+        var code = saisieEmplacement.Trim();
+        if (code == "")
+        {
+            if (emplacement is null) Erreur = "L'emplacement doit être saisi.";
+            focaliser = true;
+            return;
+        }
+        EffacerMessages();
+        await AppelerAsync(async () => emplacement = await Service.EmplacementAsync(code));
+        saisieEmplacement = "";
+        focaliser = true;
+    }
+
+    private async Task UniteAsync()
+    {
+        var sscc = saisieUnite.Trim();
+        if (sscc == "")
+        {
+            Erreur = "L'unité doit être renseignée.";
+            focaliser = true;
+            return;
+        }
+        EffacerMessages();
+        fiche = null;
+        await AppelerAsync(async () =>
+        {
+            var unites = await Service.ControlerAsync(new ControleUnites([sscc], TypesControle.Stockage, emplacement!.Code));
+            unite = unites.FirstOrDefault();
+        });
+        // Palette groupée : ses unités, pour vérifier avant de ranger (sans elles, le rangement se fait quand même)
+        if (unite is not null && unite.Sscc.StartsWith('G'))
+        {
+            try { fiche = await Service.FicheUniteAsync(unite.Sscc); }
+            catch (Exception ex) when (ex is RefusAtelierException or AccesAtelierRefuseException or HttpRequestException) { }
+        }
+        saisieUnite = "";
+        focaliser = true;
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (unite is null || emplacement is null) return;
+        var sscc = unite.Sscc;
+        var code = emplacement.Code;
+        if (await AppelerAsync(async () => Afficher(await Service.StockerAsync(new MouvementEmplacement([sscc], code)))))
+            Recommencer();
+        else
+            unite = null;
+        focaliser = true;
+    }
+
+    // Retour au scan de l'emplacement (comme le terminal après une validation)
+    private void Recommencer()
+    {
+        emplacement = null;
+        unite = null;
+        fiche = null;
+        focaliser = true;
+    }
+}

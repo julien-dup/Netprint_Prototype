@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
-  <!-- Client WebAssembly de la tablette d'atelier « Produits finis » (reprise de ProduitsFinisPPG, décisions de Julien du
-       07/12/2026). Téléchargé dans le navigateur de la tablette et hébergé par NetPrint.Web (rendu InteractiveWebAssembly
-       sous /atelier, voir App.razor). Socle repris du lot SF0 des sorties de fabrication (03/12/2026).
-       Dépendance autorisée : le Partage du module, RIEN d'autre (ni Socle, ni Noyau, ni Web.Commun, ni autre module :
-       ils ne tournent pas dans le navigateur, et le code des autres modules ne doit jamais être envoyé à la tablette).
-       Vérifié par NetPrint.Architecture.Tests (ReglesAtelier). Les règles et la base restent sur le serveur (API). -->
+  <!-- Coque WebAssembly de la tablette d'atelier, commune aux six versions de tablette SSCC
+       (docs/atelier/conception-tablettes-sscc.md) : routeur, mise en page (bandeau), service de session. Téléchargée dans le
+       navigateur de la tablette et hébergée par NetPrint.Web (rendu InteractiveWebAssembly sous /atelier, voir App.razor).
+       Les écrans d'une version sont dans la bibliothèque de sa famille (NetPrint.Modules.Atelier.<Famille>.Client).
+       Dépendances autorisées : le Partage du socle et les clients des familles, RIEN d'autre (ni Socle, ni Noyau,
+       ni Web.Commun, ni autre module : ils ne tournent pas dans le navigateur). Vérifié par NetPrint.Architecture.Tests
+       (ReglesAtelier). Les règles et la base restent sur le serveur (API). -->
 
   <PropertyGroup>
     <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
@@ -18,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NetPrint.Modules.Atelier.Partage\NetPrint.Modules.Atelier.Partage.csproj" />
+    <ProjectReference Include="..\NetPrint.Modules.Atelier.ProduitsFinis.Client\NetPrint.Modules.Atelier.ProduitsFinis.Client.csproj" />
   </ItemGroup>
 
 </Project>

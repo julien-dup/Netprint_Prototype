@@ -1,5 +1,6 @@
 using Microsoft.Playwright;
 using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 
@@ -25,7 +26,7 @@ public class AtelierTests(TabletteAtelier tablette)
     public async Task Chaque_fonction_du_menu_s_ouvre_en_portrait_sans_erreur()
     {
         await using var t = await tablette.OuvrirAsync();
-        await t.AllerAsync(AdressesAtelier.Menu);
+        await t.AllerAsync(AdressesProduitsFinis.Menu);
         Assert.Empty(await t.DefautsAsync());
 
         var fonctions = new List<(string Libelle, string Adresse)>();
@@ -74,7 +75,7 @@ public class AtelierTests(TabletteAtelier tablette)
         await using var t = await tablette.OuvrirAsync();
         // Accueil du bureau : renvoyé au menu de la tablette
         await t.Page.GotoAsync("");
-        await t.Page.WaitForURLAsync(u => new Uri(u).AbsolutePath.TrimEnd('/').EndsWith(AdressesAtelier.Menu, StringComparison.OrdinalIgnoreCase));
+        await t.Page.WaitForURLAsync(u => new Uri(u).AbsolutePath.TrimEnd('/').EndsWith(AdressesProduitsFinis.Menu, StringComparison.OrdinalIgnoreCase));
         // API du bureau : refusée
         var reponse = await t.Page.APIRequest.GetAsync("api/ventes/devis");
         Assert.Equal(403, reponse.Status);
@@ -89,14 +90,14 @@ public class AtelierTests(TabletteAtelier tablette)
     {
         (string Adresse, string Zone, string Saisie, string Attendu)[] cas =
         [
-            (AdressesAtelier.InformationsUnite, "Unité", Inexistant, "Unité inexistante"),
-            (AdressesAtelier.DeclarationFabrication, "Unité", Inexistant, "n'existe pas"),
-            (AdressesAtelier.ConsultationReference, "Référence", Inexistant, "Article inexistant"),
-            (AdressesAtelier.ConsultationEmplacement, "Emplacement", "ZZZZ", "Emplacement vide"),
-            (AdressesAtelier.Stockage, "Emplacement de destination", "ZZZZ", "inexistant"),
+            (AdressesProduitsFinis.InformationsUnite, "Unité", Inexistant, "Unité inexistante"),
+            (AdressesProduitsFinis.DeclarationFabrication, "Unité", Inexistant, "n'existe pas"),
+            (AdressesProduitsFinis.ConsultationReference, "Référence", Inexistant, "Article inexistant"),
+            (AdressesProduitsFinis.ConsultationEmplacement, "Emplacement", "ZZZZ", "Emplacement vide"),
+            (AdressesProduitsFinis.Stockage, "Emplacement de destination", "ZZZZ", "inexistant"),
         ];
         await using var t = await tablette.OuvrirAsync();
-        await t.AllerAsync(AdressesAtelier.Menu);
+        await t.AllerAsync(AdressesProduitsFinis.Menu);
         var autorisees = new List<string>();
         foreach (var lien in await t.Page.Locator("nav.menu-atelier a.fonction-atelier").AllAsync())
             autorisees.Add(await lien.GetAttributeAsync("href") ?? "");
@@ -123,7 +124,7 @@ public class AtelierTests(TabletteAtelier tablette)
     {
         var sscc = EnvironnementAtelier.Sscc!;
         await using var t = await tablette.OuvrirAsync();
-        await t.AllerAsync($"{AdressesAtelier.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
+        await t.AllerAsync($"{AdressesProduitsFinis.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
         var fiche = t.Page.Locator("dl.fiche-unite, ul.liste-unites").First;
         await fiche.WaitForAsync();
         Assert.Contains(sscc.TrimStart('0'), await t.Page.InnerTextAsync("main.corps-atelier"));
@@ -134,7 +135,7 @@ public class AtelierTests(TabletteAtelier tablette)
     public async Task Contenu_d_un_emplacement()
     {
         await using var t = await tablette.OuvrirAsync();
-        await t.AllerAsync(AdressesAtelier.ConsultationEmplacement);
+        await t.AllerAsync(AdressesProduitsFinis.ConsultationEmplacement);
         await t.ScannerAsync("Emplacement", EnvironnementAtelier.Emplacement!);
         var unites = t.Page.Locator("ul.liste-unites li");
         await unites.First.WaitForAsync();
@@ -142,7 +143,7 @@ public class AtelierTests(TabletteAtelier tablette)
         // Une unité touchée ouvre sa fiche
         await unites.First.Locator("button").ClickAsync();
         await t.Page.Locator("dl.fiche-unite, ul.liste-unites").First.WaitForAsync();
-        Assert.Contains(AdressesAtelier.InformationsUnite, t.Page.Url);
+        Assert.Contains(AdressesProduitsFinis.InformationsUnite, t.Page.Url);
         Assert.Empty(await t.DefautsAsync());
     }
 
@@ -150,7 +151,7 @@ public class AtelierTests(TabletteAtelier tablette)
     public async Task Stock_d_une_reference()
     {
         await using var t = await tablette.OuvrirAsync();
-        await t.AllerAsync(AdressesAtelier.ConsultationReference);
+        await t.AllerAsync(AdressesProduitsFinis.ConsultationReference);
         await t.ScannerAsync("Référence", EnvironnementAtelier.Reference!);
         var lignes = t.Page.Locator("ul.liste-unites li");
         await lignes.First.WaitForAsync();
@@ -165,7 +166,7 @@ public class AtelierTests(TabletteAtelier tablette)
     public async Task Palettes_d_un_pre_bl()
     {
         await using var t = await tablette.OuvrirAsync();
-        await t.AllerAsync(AdressesAtelier.Prepa);
+        await t.AllerAsync(AdressesProduitsFinis.Prepa);
         await t.ScannerAsync("N° pré-BL", EnvironnementAtelier.PreBl!);
         await t.Page.Locator("ul.liste-unites li").First.WaitForAsync();
         Assert.Contains($"Pré-BL {EnvironnementAtelier.PreBl!.TrimStart('0')}", await t.Page.InnerTextAsync("main.corps-atelier"));

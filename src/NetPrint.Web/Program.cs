@@ -1,5 +1,6 @@
 using System.Globalization;
 using NetPrint.Modules.Atelier;
+using NetPrint.Modules.Atelier.ProduitsFinis;
 using NetPrint.Modules.Facturation;
 using NetPrint.Modules.Logistique;
 using NetPrint.Modules.Production;
@@ -39,7 +40,8 @@ builder.Services.AddModuleProduction();
 builder.Services.AddModuleLogistique();
 builder.Services.AddModuleFacturation();
 builder.Services.AddModuleSortiesFabrication();
-builder.Services.AddModuleAtelier();   // tablette « Produits finis » (07/12/2026)
+builder.Services.AddModuleAtelier();         // socle de la tablette d'atelier (08/12/2026)
+builder.Services.AddFamilleProduitsFinis();  // tablette « Produits finis » (07/12/2026) : version PPG
 
 // Écrans à identifiant (adresses protégées par jeton, 27/11) : ceux de NetPrint.Web et des modules
 builder.Services.AddSingleton(sp => new TableRoutes(
@@ -71,6 +73,8 @@ app.UseAuthentication();
 app.UseAdressesProtegees();
 // Tablette d'atelier (03/12/2026) : une session d'atelier ne voit que les fonctions de la tablette (jetons déjà déchiffrés)
 app.UseRestrictionAtelier();
+// Version de tablette de la session lue en tête des appels à l'API de l'atelier (opérations propres à une version)
+app.UseVersionAtelier();
 app.UseAuthorization();
 app.UseRateLimiter();   // après le routage : la stratégie « connexion » est portée par les points d'entrée
 app.UseAntiforgery();
@@ -88,6 +92,7 @@ app.MapModuleLogistique();
 app.MapModuleFacturation();
 app.MapModuleProduction();
 app.MapModuleAtelier();
+app.MapFamilleProduitsFinis();
 
 // Écrans : ceux de NetPrint.Web + ceux de chaque module (trouvés via leur DescriptionModule)
 var assemblagesModules = app.Services.GetServices<DescriptionModule>()
@@ -96,6 +101,9 @@ var assemblagesModules = app.Services.GetServices<DescriptionModule>()
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
-    .AddAdditionalAssemblies([.. assemblagesModules, typeof(NetPrint.Modules.Atelier.Client.RoutesAtelier).Assembly]);
+    .AddAdditionalAssemblies([.. assemblagesModules,
+        // Tablette d'atelier : coque WebAssembly et écrans de chaque famille
+        typeof(NetPrint.Modules.Atelier.Client.RoutesAtelier).Assembly,
+        typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.ServicesProduitsFinis).Assembly]);
 
 app.Run();

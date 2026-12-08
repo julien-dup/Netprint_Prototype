@@ -1,0 +1,192 @@
+@page "/atelier/produits-finis/unite"
+@* Informations unité (FEN_InformationsUnite1 → 2 / 3 de ProduitsFinisPPG, GRAGetEntite) : scan d'un SSCC, puis sa fiche ;
+   palette groupée « G » : date de création et liste de ses unités, une unité touchée ouvre sa fiche.
+   Ouverte aussi depuis les consultations (?sscc=…). Réimpression de l'étiquette (GRAediteEtiquetteSSCC, lot T2). *@
+@inject IProduitsFinis Service
+
+<PageTitle>Informations unité · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Informations unité</h1>
+
+<form class="scan-atelier" @onsubmit="ChercherAsync" @onsubmit:preventDefault>
+    <label class="champ-scan">
+        <span>Unité</span>
+        <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+               autocomplete="off" inputmode="numeric" aria-label="SSCC de l'unité" />
+    </label>
+    <button type="submit" class="bouton-principal" disabled="@occupe">Suivant</button>
+</form>
+
+@if (erreur is not null)
+{
+    <p class="erreur" role="alert">@erreur</p>
+}
+@if (information is not null)
+{
+    <p class="succes" role="status">@information</p>
+}
+
+@if (fiche is not null)
+{
+    @if (fiche.PaletteGroupee && detail is null)
+    {
+        <p class="entete-groupage">Palette groupée <b>@saisieAffichee</b>@(fiche.DateGroupage == "" ? "" : $", créée le {fiche.DateGroupage}") : @fiche.Unites.Count(x => !x.EstPaletteGroupee) unité(s)</p>
+        <ul class="liste-unites">
+            @foreach (var u in fiche.Unites)
+            {
+                <li class="@(u.EstPaletteGroupee ? "palette-groupee" : "")">
+                    <button type="button" class="carte-unite" @onclick="() => detail = u">
+                        <b>@u.Sscc</b> · @u.Article
+                        @if (!u.EstPaletteGroupee)
+                        {
+                            <span> · @u.Quantite.ToString("N0") · OF @u.NumeroOf.ToString("00000")/@u.CleOf</span>
+                        }
+                        <span class="emplacement">@u.NomDepot @u.Emplacement</span>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+    else if ((detail ?? fiche.Unites.FirstOrDefault()) is { } u)
+    {
+        @if (detail is not null)
+        {
+            <button type="button" class="bouton" @onclick="() => detail = null">← Palette @saisieAffichee</button>
+        }
+        <dl class="fiche-unite">
+            <dt>Unité</dt><dd><b>@u.Sscc</b> (@u.LibelleStatut)</dd>
+            <dt>Référence</dt><dd>@u.Article@(u.Indice == "" ? "" : $" / {u.Indice}")</dd>
+            <dt>Désignation</dt><dd>@u.Designation</dd>
+            <dt>Réf. imprimé</dt><dd>@u.RefImprime</dd>
+            <dt>Client</dt><dd>@u.Client</dd>
+            @if (!u.EstPaletteGroupee)
+            {
+                <dt>Quantité</dt><dd>@u.Quantite.ToString("N0")</dd>
+                <dt>OF</dt><dd>@u.NumeroOf.ToString("00000")/@u.CleOf @u.DesignationDossier1 @u.DesignationDossier2</dd>
+            }
+            <dt>Dépôt</dt><dd>@u.Depot @u.NomDepot</dd>
+            <dt>Emplacement</dt><dd>@u.Emplacement</dd>
+            @Ligne("Palette groupée", u.PaletteGroupee)
+            @Ligne("Fabriquée le", u.DateFabrication, u.OperateurFabrication)
+            @Ligne("Mise en stock par", u.OperateurMiseEnStock)
+            @Ligne("Entrée stock log.", u.DateEntreeStockLog)
+            @Ligne("Sortie stock log.", u.DateSortieStockLog)
+            @Ligne("Préparée par", u.OperateurPrepa)
+            @Ligne("OPR", u.NumeroOpr == 0 ? "" : u.NumeroOpr.ToString())
+            @Ligne("Colis", u.NumeroColisage == 0 ? "" : u.NumeroColisage.ToString(), u.OperateurColisage)
+            @Ligne("Commande", u.NumeroCommande == 0 ? "" : $"{u.NumeroCommande:00000}/{u.CleCommande}")
+            @Ligne("BL", u.NumeroBl == 0 ? "" : u.NumeroBl.ToString(), u.DateBl)
+            @Ligne("BL retour", u.BlRetour)
+            @Ligne("SSCC d'origine", u.SsccOrigine)
+            @Ligne("SSCC de retour", u.SsccRetour)
+            @Ligne("Cdt final", u.ConditionnementFinal)
+        </dl>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => ReediterAsync(u.Sscc)" disabled="@occupe">Réimprimer l'étiquette</button>
+        </div>
+    }
+}
+
+@code {
+    private ElementReference zoneScan;
+    private string saisie = "", saisieAffichee = "";
+    private FicheUnite? fiche;
+    private UniteAtelier? detail;
+    private string? erreur, information;
+    private bool occupe;
+
+    // Unité demandée par une consultation (référence, emplacement)
+    [SupplyParameterFromQuery(Name = "sscc")]
+    public string? SsccDemande { get; set; }
+
+    private string ssccCharge = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SsccDemande) || SsccDemande == ssccCharge) return;
+        ssccCharge = SsccDemande;
+        saisie = SsccDemande;
+        await ChercherAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (premierAffichage) await FocaliserAsync();
+    }
+
+    // Curseur dans la zone de scan (douchette en émulation clavier : Entrée = Suivant)
+    private async Task FocaliserAsync()
+    {
+        try { await zoneScan.FocusAsync(); } catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException) { }
+    }
+
+    private async Task ChercherAsync()
+    {
+        erreur = null;
+        information = null;
+        fiche = null;
+        detail = null;
+        var sscc = saisie.Trim();
+        if (sscc == "")
+        {
+            erreur = "L'unité doit être saisie.";
+            await FocaliserAsync();
+            return;
+        }
+        occupe = true;
+        try
+        {
+            fiche = await Service.FicheUniteAsync(sscc);
+            saisieAffichee = sscc;
+        }
+        catch (RefusAtelierException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (AccesAtelierRefuseException ex)
+        {
+            erreur = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            erreur = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
+        }
+        finally
+        {
+            occupe = false;
+            saisie = "";
+        }
+        await FocaliserAsync();
+    }
+
+    private async Task ReediterAsync(string sscc)
+    {
+        erreur = null;
+        information = null;
+        occupe = true;
+        try
+        {
+            information = await Service.ReediterEtiquetteAsync(sscc);
+        }
+        catch (Exception ex) when (ex is RefusAtelierException or AccesAtelierRefuseException)
+        {
+            erreur = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            erreur = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
+        }
+        finally
+        {
+            occupe = false;
+        }
+    }
+
+    // Ligne de la fiche, affichée seulement si elle a une valeur (complément éventuel : date, opérateur…)
+    private static RenderFragment Ligne(string libelle, string valeur, string complement = "") => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(valeur) || valeur.Trim() == "0") return;
+        <dt>@libelle</dt>
+        <dd>@valeur@(string.IsNullOrWhiteSpace(complement) ? "" : $" · {complement}")</dd>
+    };
+}

@@ -1,0 +1,35 @@
+@* Menu d'une version de la tablette (FEN_Menu du WinDev) : un bouton par fonction autorisée à l'opérateur (droits AUTO_*
+   de USERS_TAB), dans l'ordre et avec les libellés du WinDev. Fonction pas encore reprise : bouton grisé « bientôt ».
+   Fonctions masquées (jamais visibles dans le WinDev) : non affichées. Plusieurs applications ouvertes à l'opérateur :
+   « Changer d'application » ramène à l'écran de choix (page du serveur, d'où le rechargement complet). *@
+@inject NavigationManager Navigation
+
+<nav class="menu-atelier">
+    @foreach (var f in Version.Visibles(Session.Droits))
+    {
+        @if (f.Livree)
+        {
+            <a class="fonction-atelier" href="@f.Adresse">@f.Libelle</a>
+        }
+        else
+        {
+            <span class="fonction-atelier a-venir" title="Fonction pas encore reprise">@f.Libelle <small>bientôt</small></span>
+        }
+    }
+    @if (!Version.Visibles(Session.Droits).Any())
+    {
+        <p class="avertissement">Aucune fonction n'est autorisée à cet utilisateur (droits AUTO_* de USERS_TAB).</p>
+    }
+    @if (Session.Versions.Count > 1)
+    {
+        <button type="button" class="bouton" @onclick="ChangerApplication">Changer d'application</button>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public VersionAtelier Version { get; set; } = default!;
+
+    [CascadingParameter] private SessionAtelier Session { get; set; } = default!;
+
+    private void ChangerApplication() => Navigation.NavigateTo(AdressesAtelier.Choix, forceLoad: true);
+}

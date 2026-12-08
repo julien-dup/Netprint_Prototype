@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests du module Atelier (tablette « Produits finis ») : règles sans base (déclaration de fabrication, contrôles des
-       unités, fonctions du menu) -->
+  <!-- Tests du socle de la tablette d'atelier (versions, connexion, opérations remplaçables par une version) -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>

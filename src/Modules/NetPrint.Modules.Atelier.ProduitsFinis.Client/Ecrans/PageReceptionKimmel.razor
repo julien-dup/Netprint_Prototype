@@ -1,0 +1,102 @@
+@page "/atelier/produits-finis/reception"
+@inherits EcranProduitsFinis
+@* Réception de Kimmel (fonction 4 ; FEN_ReceptionKimmel1 → 2 de ProduitsFinisPPG, GRAGenereReceptionKimmel) :
+   1. scan des unités ou palettes « G » (liste, une ligne peut être retirée) ; Suivant : contrôle de la liste (type REK :
+      unités en transit, pas déjà dans un dépôt de réception, palettes avec leurs unités) ;
+   2. les unités à réceptionner ; Valider : passage au dépôt de réception payé ou non payé, puis retour au scan. *@
+
+<PageTitle>Réception · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Réception</h1>
+
+@if (controlees is null)
+{
+    <form class="scan-atelier" @onsubmit="Ajouter" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Unité @(scannees.Count + 1)</span>
+            <input @ref="zoneUnite" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   autocomplete="off" aria-label="SSCC de l'unité ou de la palette groupée" />
+        </label>
+        <button type="submit" class="bouton" disabled="@Occupe">Ajouter</button>
+    </form>
+    <ul class="liste-unites">
+        @foreach (var s in scannees)
+        {
+            <li><div class="carte-unite"><b>@s</b>
+                <button type="button" class="bouton retirer" aria-label="Retirer l'unité @s" @onclick="() => { scannees.Remove(s); }">✕</button></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton-principal" @onclick="ControlerAsync" disabled="@(Occupe || scannees.Count == 0)">Suivant</button>
+    </div>
+}
+else
+{
+    <p class="entete-groupage">@controlees.Count(u => !u.Sscc.StartsWith('G')) unité(s),
+        @controlees.Where(u => !u.Sscc.StartsWith('G')).Sum(u => u.Quantite).ToString("N0") ex.</p>
+    <ul class="liste-unites">
+        @foreach (var u in controlees)
+        {
+            <li class="@(u.Sscc.StartsWith('G') ? "palette-groupee" : "")">
+                <div class="carte-unite"><b>@u.Sscc</b>
+                    @if (!u.Sscc.StartsWith('G'))
+                    {
+                        <span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                        <span class="emplacement">@u.Designation</span>
+                        <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Client · @u.Emplacement</span>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => controlees = null" disabled="@Occupe">← Scan</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private ElementReference zoneUnite;
+    private string saisie = "";
+    private readonly List<string> scannees = [];
+    private IReadOnlyList<UniteControlee>? controlees;
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser || controlees is not null) return;
+        focaliser = false;
+        await FocaliserAsync(zoneUnite);
+    }
+
+    private void Ajouter()
+    {
+        var sscc = saisie.Trim();
+        saisie = "";
+        focaliser = true;
+        if (sscc == "") return;
+        EffacerMessages();
+        if (scannees.Contains(sscc)) { Erreur = "L'unité doit être unique."; return; }
+        scannees.Add(sscc);
+    }
+
+    private async Task ControlerAsync()
+    {
+        EffacerMessages();
+        if (scannees.Count == 0) { Erreur = "Au moins une unité doit être saisie."; return; }
+        await AppelerAsync(async () =>
+            controlees = await Service.ControlerAsync(new ControleUnites([.. scannees], TypesControle.ReceptionKimmel)));
+        focaliser = true;
+    }
+
+    private async Task ValiderAsync()
+    {
+        var demande = new ReceptionKimmel([.. scannees]);
+        if (await AppelerAsync(async () => Afficher(await Service.RecevoirKimmelAsync(demande))))
+            scannees.Clear();
+        controlees = null;
+        focaliser = true;
+    }
+}

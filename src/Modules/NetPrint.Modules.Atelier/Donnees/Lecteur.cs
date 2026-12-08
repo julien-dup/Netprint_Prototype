@@ -6,7 +6,7 @@ using NetPrint.Socle.Donnees;
 namespace NetPrint.Modules.Atelier.Donnees;
 
 // Lecteur d'une requête paramétrée qui libère aussi sa commande (chaîne vide passée en blanc, comme les zones CHAR).
-// Repris du module Sorties de fabrication.
+// Repris du module Sorties de fabrication ; commun aux familles de la tablette (socle).
 internal sealed class Lecteur(OdbcCommand commande, DbDataReader lecteur) : IAsyncDisposable
 {
     public static async Task<Lecteur> ExecuterAsync(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct,

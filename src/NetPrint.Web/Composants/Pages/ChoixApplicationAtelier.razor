@@ -1,0 +1,64 @@
+@page "/atelier/choix"
+@* Choix de l'application de la tablette (08/12/2026, conception docs/atelier/conception-tablettes-sscc.md § 6.4) : quand la
+   société a plusieurs versions de tablette ouvertes à l'opérateur (paramètre ATELIER / VERSIONS et droits AUTO_*), un gros
+   bouton par version. Rendu statique, comme la connexion de l'atelier : chaque bouton poste son code à
+   /compte/atelier/version (EndpointsAtelier), qui le contrôle, range la version dans la session et ouvre son menu. *@
+@using NetPrint.Modules.Atelier.Partage
+@using NetPrint.Modules.Atelier.Services
+@using NetPrint.Web.Compte
+@layout LayoutConnexion
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject IComptesAtelier Comptes
+@inject NavigationManager Navigation
+
+<PageTitle>Atelier · Choix de l'application · NetPrint</PageTitle>
+
+<div class="fenetre connexion connexion-atelier">
+    <div class="titre-fenetre"><span class="logo-connexion">◆</span> NetPrint — Atelier</div>
+    <div class="corps-fenetre">
+        @if (!string.IsNullOrEmpty(Erreur))
+        {
+            <p class="erreur" role="alert"><IconeTrait Nom="triangle-alert" /> @Erreur</p>
+        }
+        <p>Opérateur connecté : <b>@Operateur</b>. Choisissez l'application.</p>
+        @if (versions.Count == 0)
+        {
+            <p class="avertissement">Aucune application de tablette n'est ouverte à votre compte pour cette société.</p>
+        }
+        <nav class="menu-atelier">
+            @foreach (var v in versions)
+            {
+                <form method="post" action="@AdressesAtelier.ChoixVersion.TrimStart('/')">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="code" value="@v.Code" />
+                    <button type="submit" class="fonction-atelier">@v.Libelle</button>
+                </form>
+            }
+        </nav>
+    </div>
+    <div class="pied-fenetre">
+        <a class="bouton" href="@AdressesAtelier.ConnexionAtelier">Changer d'opérateur</a>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery] public string? Erreur { get; set; }
+
+    private IReadOnlyList<VersionAtelier> versions = [];
+
+    private string Operateur => HttpContext.User.Profil();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Pas de session d'atelier : connexion de l'atelier
+        if (!HttpContext.User.EstPosteAtelier())
+        {
+            Navigation.NavigateTo(AdressesAtelier.ConnexionAtelier);
+            return;
+        }
+        versions = await Comptes.VersionsAsync(HttpContext.User.Profil(), HttpContext.User.Societe(), HttpContext.RequestAborted);
+    }
+}

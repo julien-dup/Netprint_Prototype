@@ -1,0 +1,91 @@
+@page "/atelier/produits-finis/fusion"
+@inherits EcranProduitsFinis
+@* Fusion de palettes (fonction 7 ; FEN_RegroupementPalettes1 → 2 de ProduitsFinisPPG, GRARegroupementPalette) :
+   1. scan des unités (liste, une ligne peut être retirée) ; Suivant : contrôle (type REG) ;
+   2. les unités et leur quantité totale ; Valider : une palette « P » de la quantité totale remplace les unités (étiquette
+      imprimée), puis retour au scan. Unités d'un même article, d'un même OF et d'un même dépôt. *@
+
+<PageTitle>Fusion palettes · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Fusion palettes</h1>
+
+@if (controlees is null)
+{
+    <form class="scan-atelier" @onsubmit="Ajouter" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Unité @(scannees.Count + 1)</span>
+            <input @ref="zoneUnite" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   autocomplete="off" aria-label="SSCC de l'unité" />
+        </label>
+        <button type="submit" class="bouton" disabled="@Occupe">Ajouter</button>
+    </form>
+    <ul class="liste-unites">
+        @foreach (var s in scannees)
+        {
+            <li><div class="carte-unite"><b>@s</b>
+                <button type="button" class="bouton retirer" aria-label="Retirer l'unité @s" @onclick="() => { scannees.Remove(s); }">✕</button></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton-principal" @onclick="ControlerAsync" disabled="@(Occupe || scannees.Count < 2)">Suivant</button>
+    </div>
+}
+else
+{
+    <p class="entete-groupage">@controlees.Count unités, total <b>@controlees.Sum(u => u.Quantite).ToString("N0")</b> ex.</p>
+    <ul class="liste-unites">
+        @foreach (var u in controlees)
+        {
+            <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · dépôt @u.Depot · @u.Emplacement</span></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => controlees = null" disabled="@Occupe">← Scan</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private ElementReference zoneUnite;
+    private string saisie = "";
+    private readonly List<string> scannees = [];
+    private IReadOnlyList<UniteControlee>? controlees;
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser || controlees is not null) return;
+        focaliser = false;
+        await FocaliserAsync(zoneUnite);
+    }
+
+    private void Ajouter()
+    {
+        var sscc = saisie.Trim();
+        saisie = "";
+        focaliser = true;
+        if (sscc == "") return;
+        EffacerMessages();
+        if (scannees.Contains(sscc)) { Erreur = "L'unité doit être unique."; return; }
+        scannees.Add(sscc);
+    }
+
+    private async Task ControlerAsync()
+    {
+        EffacerMessages();
+        if (scannees.Count == 0) { Erreur = "Au moins une unité doit être saisie."; return; }
+        await AppelerAsync(async () => controlees = await Service.ControlerAsync(new ControleUnites([.. scannees], TypesControle.Fusion)));
+        focaliser = true;
+    }
+
+    private async Task ValiderAsync()
+    {
+        var demande = new FusionPalettes([.. scannees]);
+        if (await AppelerAsync(async () => Afficher(await Service.FusionnerPalettesAsync(demande)))) scannees.Clear();
+        controlees = null;
+        focaliser = true;
+    }
+}

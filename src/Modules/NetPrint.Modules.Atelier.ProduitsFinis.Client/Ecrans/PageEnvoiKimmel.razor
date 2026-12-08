@@ -1,0 +1,93 @@
+@page "/atelier/produits-finis/envoi"
+@inherits EcranProduitsFinis
+@* Envoi vers Kimmel (fonction 2 ; FEN_EnvoiKimmel1 → 2 de ProduitsFinisPPG, GRAGenereTransit) :
+   1. emplacement de transit (liste des emplacements STO050.ESOPT2 = O) et scan de l'unité ou de la palette « G », contrôlée
+      (type ENK) ;
+   2. l'unité, ou la palette et ses unités ; Valider : déplacement vers le transit, puis retour au scan (l'emplacement reste
+      choisi), comme le terminal. *@
+
+<PageTitle>Envoi · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Envoi</h1>
+
+@if (unite is null)
+{
+    <form class="formulaire-atelier" @onsubmit="UniteAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Emplacement de transit</span>
+            <select @bind="codeEmplacement">
+                <option value=""></option>
+                @foreach (var e in emplacements) { <option value="@e.Code">@e.Code @e.Libelle</option> }
+            </select>
+        </label>
+        <label class="champ-scan">
+            <span>Unité</span>
+            <input @ref="zoneUnite" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   autocomplete="off" aria-label="SSCC de l'unité ou de la palette groupée" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <p class="entete-groupage">Emplacement de destination : <b>@codeEmplacement</b></p>
+    <FicheEnvoi Unite="@unite" Fiche="@fiche" />
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="Annuler" disabled="@Occupe">Annuler</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private ElementReference zoneUnite;
+    private IReadOnlyList<EmplacementAtelier> emplacements = [];
+    private string codeEmplacement = "", saisie = "";
+    private UniteControlee? unite;
+    private FicheUnite? fiche;
+    private bool focaliser;
+
+    protected override async Task OnInitializedAsync() =>
+        await AppelerAsync(async () => emplacements = await Service.EmplacementsTransitAsync());
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser || unite is not null) return;
+        focaliser = false;
+        await FocaliserAsync(zoneUnite);
+    }
+
+    private async Task UniteAsync()
+    {
+        EffacerMessages();
+        var sscc = saisie.Trim();
+        if (codeEmplacement == "") { Erreur = "L'emplacement doit être renseigné."; return; }
+        if (sscc == "") { Erreur = "L'unité doit être saisie."; focaliser = true; return; }
+        fiche = null;
+        await AppelerAsync(async () =>
+            unite = (await Service.ControlerAsync(new ControleUnites([sscc], TypesControle.EnvoiKimmel, codeEmplacement))).FirstOrDefault());
+        if (unite is not null && unite.Sscc.StartsWith('G'))
+        {
+            try { fiche = await Service.FicheUniteAsync(unite.Sscc); }
+            catch (Exception ex) when (ex is RefusAtelierException or AccesAtelierRefuseException or HttpRequestException) { }
+        }
+        saisie = "";
+        focaliser = true;
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (unite is null) return;
+        var demande = new MouvementEmplacement([unite.Sscc], codeEmplacement);
+        await AppelerAsync(async () => Afficher(await Service.EnvoyerKimmelAsync(demande)));
+        Annuler();
+    }
+
+    private void Annuler()
+    {
+        unite = null;
+        fiche = null;
+        focaliser = true;
+    }
+}

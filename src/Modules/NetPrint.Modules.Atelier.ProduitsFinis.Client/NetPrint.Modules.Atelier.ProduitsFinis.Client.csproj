@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Écrans de la famille « Produits finis » de la tablette d'atelier (reprise de ProduitsFinisPPG, décisions de Julien du
+       07/12/2026 ; conception docs/atelier/conception-tablettes-sscc.md). Bibliothèque Razor chargée par la coque WebAssembly
+       (NetPrint.Modules.Atelier.Client), téléchargée dans le navigateur de la tablette.
+       Dépendances autorisées : le Partage de la famille (et, par lui, celui du socle), RIEN d'autre : ni la coque, ni Socle,
+       ni Noyau, ni Web.Commun, ni autre module ou famille (le code des autres modules ne doit jamais être envoyé à la
+       tablette). Vérifié par NetPrint.Architecture.Tests (ReglesAtelier). Les règles et la base restent sur le serveur. -->
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.Atelier.ProduitsFinis.Partage\NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NetPrint.Modules.Atelier.Partage" />
+  </ItemGroup>
+
+</Project>
