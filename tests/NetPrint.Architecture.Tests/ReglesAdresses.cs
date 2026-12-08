@@ -135,7 +135,7 @@ public partial class ReglesAdresses
         Assert.True(fautifs.Count == 0,
             "Déclarer le programme PRT000P1 du module (DescriptionModule.Programme : programme 5250 et/ou code PCxxx de l'application "
             + "WinDev remplacée) ou son droit d'accès (DescriptionModule.DroitAcces, service unique de droits), ou l'ajouter à ModulesSansProgramme avec la raison : " + string.Join(", ", fautifs));
-        Assert.All(ModulesSansProgramme.Keys, code => Assert.Contains(modules, m => m.Code == code && m.Programmes.Count == 0));
+        Assert.All(ModulesSansProgramme.Keys, code => Assert.Contains(modules, m => m.Code == code && m.Programmes.Count == 0 && m.DroitAcces == ""));
     }
 
     [Theory]

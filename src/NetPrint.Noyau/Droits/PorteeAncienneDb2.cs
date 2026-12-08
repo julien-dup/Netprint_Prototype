@@ -4,8 +4,8 @@ using NetPrint.Socle.Droits;
 
 namespace NetPrint.Noyau.Droits;
 
-// Portée « mes dossiers » lue dans B000F : même requête que ConsultationCommandesDb2.RepresentantImposeAsync (Ventes),
-// reprise sans changement (comme InitVarGlobales de HistoriqueDossiers et ConsultationDevis).
+// Portée « mes dossiers » lue dans B000F : SQL repris de l'ancienne lecture du représentant imposé (B000F), la même que TiersDb2,
+// sans changement (comme InitVarGlobales de HistoriqueDossiers et ConsultationDevis).
 // Comportement d'origine conservé à l'identique :
 //   - pas de ligne pour le profil dans la société : Portee.Tout ;
 //   - ILIMIT = 'O' : limité au représentant RREPR (0 si la zone est vide, comme Entier d'origine : le profil reste limité) ;

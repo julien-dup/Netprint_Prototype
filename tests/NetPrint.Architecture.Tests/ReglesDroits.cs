@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Facturation;
 using NetPrint.Modules.Logistique;
@@ -10,6 +12,7 @@ using NetPrint.Noyau.Utilisateurs;
 using NetPrint.Socle.Droits;
 using NetPrint.Socle.Modules;
 using NetPrint.Socle.Session;
+using NetPrint.Web.Compte;
 using NetPrint.Web.Composants;
 
 namespace NetPrint.Architecture.Tests;
@@ -61,6 +64,50 @@ public class ReglesDroits
         var autorises = new ModulesAutorises([module], new DroitsProgrammesVide(), new Courant(Dupont),
             new FauxDroits(_ => throw new InvalidOperationException("IBM i absent")));
         Assert.Contains(module, await autorises.LireAsync());
+    }
+
+    [Fact]
+    public async Task Une_API_d_un_module_converti_est_refusee_en_403_sans_nom_de_programme()
+    {
+        var http = Requete(permis: false, out var corps);
+        Assert.True(await AdressesProtegeesWeb.RefuserModuleInterditAsync(http));
+        Assert.Equal(StatusCodes.Status403Forbidden, http.Response.StatusCode);
+        Assert.Equal("Vous n'avez pas accès au module « Essai ».", Lire(corps));
+    }
+
+    [Fact]
+    public async Task Une_API_d_un_module_converti_passe_si_le_droit_est_permis()
+    {
+        var http = Requete(permis: true, out var corps);
+        Assert.False(await AdressesProtegeesWeb.RefuserModuleInterditAsync(http));
+        Assert.Equal(StatusCodes.Status200OK, http.Response.StatusCode);
+        Assert.Equal("", Lire(corps));
+    }
+
+    private static string Lire(MemoryStream corps) => System.Text.Encoding.UTF8.GetString(corps.ToArray());
+
+    private static DefaultHttpContext Requete(bool permis, out MemoryStream corps)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(Converti());
+        services.AddSingleton<IUtilisateurCourant>(new Courant(Dupont));
+        services.AddSingleton<IDroitsProgrammes>(new DroitsProgrammesVide());
+        services.AddSingleton<IDroits>(new FauxDroits(_ => Task.FromResult(permis)));
+        services.AddScoped<ModulesAutorises>();
+        corps = new MemoryStream();
+        var identite = new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.Name, Dupont.Profil),
+            new Claim(SessionNetPrint.ClaimSociete, Dupont.Societe.ToString()),
+            new Claim(SessionNetPrint.ClaimNomSociete, Dupont.NomSociete),
+        ], "Cookies");
+        return new DefaultHttpContext
+        {
+            RequestServices = services.BuildServiceProvider().CreateScope().ServiceProvider,
+            User = new ClaimsPrincipal(identite),
+            Request = { Path = "/api/essai/rapport" },
+            Response = { Body = corps },
+        };
     }
 
     private static DescriptionModule Converti() =>
