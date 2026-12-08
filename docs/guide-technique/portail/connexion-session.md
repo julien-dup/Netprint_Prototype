@@ -170,8 +170,13 @@ await SessionNetPrint.OuvrirAsync(http, new UtilisateurConnecte(profil, societe,
 return Results.LocalRedirect("~" + retour);
 ```
 
-`LocalRedirect` n'accepte qu'une adresse de l'application (`RetourLocal` vérifie qu'elle commence par `/`) : un lien
-piégé ne peut pas renvoyer l'utilisateur vers un autre site après sa connexion.
+`LocalRedirect` n'accepte qu'une adresse de l'application (`AdresseRetour.Locale`, Socle, vérifie qu'elle commence par
+un seul `/` et ne contient ni blanc ni caractère de contrôle) : un lien piégé ne peut pas renvoyer l'utilisateur vers un
+autre site après sa connexion.
+
+Les envois de ce formulaire sont limités à 5 essais par minute et par adresse IP (`LimiteConnexion`, réglable par
+`Authentification:EssaisParMinute`). La connexion par compte Microsoft (Entra ID), qui peut remplacer ce formulaire, est
+décrite dans [Connexion Microsoft Entra ID](../fondations/connexion-entra.md).
 
 ## 4. Ce qu'il y a dans la session
 

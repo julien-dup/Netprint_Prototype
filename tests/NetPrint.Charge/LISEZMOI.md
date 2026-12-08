@@ -30,6 +30,17 @@ dotnet build tests/NetPrint.Charge
 powershell -ExecutionPolicy Bypass -File tests\NetPrint.Charge\bin\Debug\net10.0\playwright.ps1 install chromium
 ```
 
+Tous les utilisateurs simulés se connectent depuis la même adresse : l'application doit être démarrée avec la limite de
+connexion relevée, sinon seules les 5 premières sessions de chaque minute s'ouvrent :
+
+```powershell
+# sur le serveur de l'application, avant son démarrage
+$env:Authentification__EssaisParMinute = "1000"   # l'essai ouvre plus de 5 sessions par minute (limite de connexion : 5 par défaut)
+```
+
+Sous IIS, la même valeur va dans les variables d'environnement du site (`web.config`, `<environmentVariables>`) ou dans
+`appsettings.json` (`"Authentification": { "EssaisParMinute": 1000 }`), à remettre ensuite.
+
 Puis :
 
 ```powershell

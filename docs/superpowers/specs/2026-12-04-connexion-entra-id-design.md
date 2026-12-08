@@ -134,6 +134,8 @@ La table outil → famille → option est **un seul fichier PHP** ; un outil abs
 Le droit sur la société (`STEssss`) garde la règle habituelle (sans ligne = permis) : il est le même que dans le web,
 et le refus par défaut des familles suffit à fermer le MCP à un utilisateur à qui rien n'a été accordé.
 
+> **Mise à jour du 08/12/2026 (David)** : les lignes `MCP*` ne seront pas créées dans PRT000P1 ; les droits MCP attendent le nouveau modèle de droits « Administration » (projet à part, bascule d'un seul coup). Le tableau ci-dessus décrit l'intention d'origine ; l'écran d'administration affiche en attendant les familles « Refusé (aucune ligne) ».
+
 ### 5.2 bis Inscriptions Entra : deux par client, chez Axilog (David, 04/12)
 
 - Les inscriptions d'applications sont créées **dans l'organisation Axilog** (éditeur), jamais chez le client, et
@@ -250,17 +252,17 @@ et le refus par défaut des familles suffit à fermer le MCP à un utilisateur �
    Écriture réservée au compte de service des applications (droits de l'objet sur l'IBM i : `*PUBLIC *EXCLUDE`, lecture
    pour le compte du serveur MCP) ; aucun profil utilisateur ne peut les modifier en ODBC ou en 5250. Chaque ajout,
    modification ou suppression est tracé (qui, quand, avant / après) ; tables journalisées.
-2. **Double authentification obligatoire** : la connexion web et le MCP refusent une connexion sans MFA. Moyen à établir
-   pendant l'essai (lot 1) : contenu du jeton (`amr`, `acrs`) selon la version des jetons Entra ; à défaut, règle d'accès
-   conditionnel « MFA » exigée de chaque client sur les deux applications NetPrint (condition de mise en service, notée
-   dans le guide d'installation).
+2. **Double authentification obligatoire** : les jetons v2 ne disent pas si elle a eu lieu (ni `amr` ni `acrs`,
+   essai du 07/12, § 9). Elle est donc exigée par une **règle d'accès conditionnel « MFA »** chez chaque client sur les
+   deux applications NetPrint (condition de mise en service, notée dans le guide d'installation) ; NetPrint ne la
+   contrôle pas lui-même.
 3. **MCP en HTTPS obligatoire** : claude.ai et Copilot Studio appellent le serveur depuis Internet, pas depuis le réseau
    local. Le compromis du 20/07 (HTTP sur réseau de confiance) ne vaut plus pour le mode `entra` : le serveur refuse de
    démarrer en `MCP_AUTH=entra` sans HTTPS (directement ou derrière un frontal qui le fait).
 4. **Vérification du jeton sans faille** : bibliothèque JWT reconnue (pas de vérification écrite à la main), RS256
    seulement (refus de `none` et des algorithmes symétriques), clés lues chez Entra uniquement, contrôle de `iss`, `tid`,
    `aud`, `exp`, `nbf`, `scp`. Tests avec des jetons forgés : mauvaise signature, autre organisation, autre destinataire,
-   expiré, sans MFA.
+   expiré.
 5. **Organisations autorisées seulement** : une application Entra ouverte à plusieurs organisations accepte par défaut
    n'importe laquelle ; le `tid` est contrôlé contre `PRTENTT` à chaque connexion web et à chaque appel MCP.
 6. **Secret de l'inscription Entra** : certificat plutôt que mot de passe, hors du dépôt (magasin de certificats du
@@ -323,16 +325,35 @@ Constats :
   `preferred_username` = son adresse. Les contrôles du § 5.4 passent tels quels.
 - `azp` = l'inscription MCP elle-même, `azpacr` = 1 (client confidentiel, secret) : Copilot est déclaré sur la même
   inscription, comme prévu.
-- **Vérification de la signature en PASE sans bibliothèque** : clés Entra (`discovery/v2.0/keys`) lues depuis l'IBM i,
-  certificat `x5c` + `openssl_verify` RS256. `firebase/php-jwt` n'est donc pas indispensable (choix laissé au builder).
+- **Vérification de la signature en PASE** : clés Entra (`discovery/v2.0/keys`) lues depuis l'IBM i (accès Internet et
+  certificats corrects), extension OpenSSL présente (`openssl_verify` RS256 sur le certificat `x5c`). L'essai a vérifié
+  à la main ; le serveur réel garde l'exigence du § 5.6 point 4 (bibliothèque JWT reconnue).
 - Durée de vie du jeton : environ 88 minutes (`exp - iat` = 5 314 s).
 - **Double authentification : rien dans le jeton d'accès** (ni `amr`, ni `acrs`). Le contrôle par le jeton est
   impossible côté MCP ; l'exigence passe par une **règle d'accès conditionnel** chez chaque client (§ 5.6), sur les deux
   inscriptions.
 - Apache devait laisser passer l'en-tête `Authorization` (voir § 5.4).
 
-### 9.2 Reste à essayer
+### 9.2 Web, OIDC sur « NetPrint (essai) » (07/12/2026) — réussi
+
+Page jetable ASP.NET (`Microsoft.AspNetCore.Authentication.OpenIdConnect`, code + PKCE, autorité
+`https://login.microsoftonline.com/organizations/v2.0`, émetteur vérifié contre la liste des organisations autorisées),
+sur `http://localhost:5100`.
+
+Constats :
+- **SSO** : navigateur déjà connecté à Microsoft 365 → aucun mot de passe. Seul l'écran de consentement (« faites-vous
+  confiance à cette application ») s'affiche à la première connexion ; le consentement de l'administrateur du client
+  (étape 2 de la mise en service, § 5.2 bis) le supprime pour tous ses utilisateurs.
+- **Retour sans rien saisir** après suppression du cookie local : la revalidation et la reconnexion après expiration
+  de la session NetPrint (§ 5.3) seront transparentes tant que la session Microsoft est ouverte.
+- Jeton d'identité : `tid`, `oid`, `name`, `preferred_username`, `email`, `sid`. **Même `oid` que dans le jeton reçu
+  par le MCP** (§ 9.1) : une seule correspondance par personne sert au web et au MCP. Le `sub` diffère d'une
+  inscription à l'autre (calculé par application) : ne pas l'utiliser comme clé.
+- **Pas de `amr`** dans le jeton d'identité v2 non plus : la double authentification est exigée par l'accès
+  conditionnel du client (décision du § 9.1 confirmée), NetPrint ne la contrôle pas. La tâche 4 du plan (`Mfa` lu dans
+  `IdentiteEntra`) est à retirer.
+
+### 9.3 Reste à essayer
 
 - Copilot Studio en agent autonome / identifiants de l'auteur : `oid` reçu.
 - claude.ai (connecteur personnalisé) : paramètre `resource` envoyé et accepté ou non par Entra.
-- Web : jeton d'identité v2 de « NetPrint (essai) » (`amr` présent ?), SSO.

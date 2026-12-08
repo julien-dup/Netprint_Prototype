@@ -258,6 +258,7 @@ public class EditionBlTests(ITestOutputHelper sortie)
     private sealed class SansSociete : ISocietes
     {
         public Task<string?> LireNomAsync(int societe, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task<IReadOnlyList<(int Societe, string Nom)>> ListerAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<(int Societe, string Nom)>>([]);
         public Task<IdentiteSociete?> LireIdentiteAsync(int societe, string enseigne = "", string typeLogo = "", CancellationToken ct = default) =>
             Task.FromResult<IdentiteSociete?>(null);
     }

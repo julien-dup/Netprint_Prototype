@@ -83,7 +83,7 @@ Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail 
 ### Task 2: Tables PRTENTT, PRTENTU, PRTENTH
 
 **Files:**
-- Create: `db/db2/20261205-0900_PRTENT_connexion_entra.sql`
+- Create: `db/db2/20261207-1900_PRTENT_connexion_entra.sql`
 
 - [ ] **Step 1:** Vérifier dans `cartographie-db2\carto_tables.csv` (retro-doc, voir CLAUDE.md) et sur NP11F
   (`SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA='NP11F' AND TABLE_NAME LIKE 'PRTENT%'`) que `PRTENTT`,
@@ -187,12 +187,12 @@ Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail 
 - Produces:
   ```csharp
   public enum ModeConnexion { IbmI, Mixte, Entra }
-  public sealed record ReglagesEntra(ModeConnexion Mode, string ClientId, bool ExigerMfaDansLeJeton, TimeSpan Revalidation)
+  public sealed record ReglagesEntra(ModeConnexion Mode, string ClientId, TimeSpan Revalidation)
   {
-      public static ReglagesEntra Lire(IConfiguration config);   // Authentification:Mode, Entra:ClientId, Entra:ExigerMfa (défaut true), revalidation 15 min
+      public static ReglagesEntra Lire(IConfiguration config);   // Authentification:Mode, Entra:ClientId, revalidation 15 min (pas de contrôle MFA : accès conditionnel du client, spec § 9)
       public bool EntraActif => Mode != ModeConnexion.IbmI;
   }
-  public sealed record IdentiteEntra(string Tenant, string Objet, string Nom, bool Mfa)
+  public sealed record IdentiteEntra(string Tenant, string Objet, string Nom)
   {
       public static IdentiteEntra? Lire(ClaimsPrincipal externe);   // tid/oid en forme courte ou longue (…/tenantid, …/objectidentifier), GUID normalisés ; null si absent
   }
@@ -210,14 +210,12 @@ Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail 
 
 - [ ] **Step 1: Tests qui échouent** (`ConnexionEntraTests.cs`)
   ```csharp
-  [Fact] public void Lire_identite_claims_courts()      // "tid","oid","name","amr"=["pwd","mfa"] → Mfa true, GUID en minuscules
+  [Fact] public void Lire_identite_claims_courts()      // "tid","oid","name" → GUID en minuscules
   [Fact] public void Lire_identite_claims_longs()       // http://schemas.microsoft.com/identity/claims/tenantid et …/objectidentifier
   [Fact] public void Lire_identite_sans_oid_donne_null()
-  [Fact] public void Lire_identite_sans_mfa()           // "amr"=["pwd"] → Mfa false
   [Fact] public void Reglages_par_defaut_mode_IbmI()    // config vide → IbmI, EntraActif false, Revalidation 15 min
   [Fact] public void Session_porte_tid_et_oid()         // principal construit comme OuvrirAsync → IdentiteEntraSession() égal
   ```
-  (Si la tâche 1 a établi un autre claim MFA, adapter les deux tests MFA à ce claim.)
 - [ ] **Step 2:** Tests en échec (compilation).
 - [ ] **Step 3:** Implémenter. `AjouterConnexionEntra` : `AddMicrosoftIdentityWebApp` sur le schéma `Entra`, autorité
   `https://login.microsoftonline.com/organizations/v2.0`, `SignInScheme = SchemaExterne` (cookie de 10 minutes),
@@ -270,7 +268,6 @@ Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail 
   [Fact] public async Task Organisation_absente_refusee()       // OrganisationAsync → null : Refus, message contient « organisation »
   [Fact] public async Task Organisation_inactive_refusee()
   [Fact] public async Task Sans_correspondance_message_avec_objectId()   // Refus.Message contient id.Objet et « administrateur »
-  [Fact] public async Task Mfa_exigee_absente_refusee()         // ExigerMfaDansLeJeton true, id.Mfa false → Refus « double authentification »
   [Fact] public async Task Choix_des_societes()                 // lignes (8 → A), (0 → B) ; B autorisé sur 8, 9, 31 (IDroitsSocietes) → sociétés 8, 9, 31 ; 8 via A
   [Fact] public async Task Ouvrir_profil_resolu_et_controle()   // societe 8 → profil A, ControleAcces appelé avec ("A", 8)
   [Fact] public async Task Ouvrir_profil_retire_d_AI00F_refuse()   // ExisteAsync false → Erreur « pas déclaré dans NetPrint »
@@ -446,8 +443,8 @@ Pas de TDD : essai manuel, le code d'essai n'est pas gardé (dossier de travail 
 
 **Files:**
 - Create: `docs/guide-technique/fondations/connexion-entra.md` (inscriptions Entra à créer chez un client, consentement
-  administrateur, certificat, `Authentification:Mode`, passage `IbmI` → `Mixte` → `Entra`, exigence MFA / accès
-  conditionnel selon la tâche 1, création des lignes PRT000P1 `PRTENTRA` et `MCP*`, droits de l'objet sur les tables)
+  administrateur, certificat, `Authentification:Mode`, passage `IbmI` → `Mixte` → `Entra`, exigence d'une règle
+  d'accès conditionnel MFA chez le client (spec § 9), création des lignes PRT000P1 `PRTENTRA` et `MCP*`, droits de l'objet sur les tables)
 - Modify: `docs/decisions.md` (ligne « Connexion » : Entra ID), `docs/avancement.md` (ligne Noyau et Socle),
   `docs/suivi-prod/a-faire/<page du Noyau>.md`, `mkdocs.yml` si la navigation est explicite
 

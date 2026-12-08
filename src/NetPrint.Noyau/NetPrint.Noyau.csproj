@@ -12,9 +12,10 @@
     <ProjectReference Include="..\NetPrint.Socle\NetPrint.Socle.csproj" />
   </ItemGroup>
 
-  <!-- Tests d'intégration DB2 des services du Noyau (journal des envois), faute de projet de tests propre au Noyau -->
+  <!-- Tests des classes internes du Noyau : NetPrint.Noyau.Tests, et les tests Ventes (journal des envois) -->
   <ItemGroup>
     <InternalsVisibleTo Include="NetPrint.Modules.Ventes.Tests" />
+    <InternalsVisibleTo Include="NetPrint.Noyau.Tests" />
   </ItemGroup>
 
 </Project>

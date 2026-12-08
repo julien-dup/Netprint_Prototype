@@ -28,6 +28,7 @@ builder.Services.AddScoped<ModulesAutorises>();   // modules du menu selon les d
 // ---------- Socle (session, utilisateur courant) et Noyau ----------
 builder.AjouterSocle();
 builder.Services.AddNoyau();
+builder.Services.AddLimiteConnexion(builder.Configuration);   // essais de mot de passe par minute et par adresse IP : 5 par défaut, configurable (audit M7)
 
 // ---------- Modules : une ligne par module ----------
 builder.Services.AddModuleVentes();
@@ -45,6 +46,14 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment()) app.UseWebAssemblyDebugging();
 
+// Limite de connexion : valeur effective visible au démarrage (avertissement si la configuration est invalide)
+app.Logger.LogInformation("Limite de connexion : {Essais} essais par minute et par adresse",
+    LimiteConnexion.LireEssais(app.Configuration, app.Logger));
+
+// Mode Mixte en production : toléré pendant le déploiement, mais le mot de passe reste une porte ouverte
+if (!app.Environment.IsDevelopment() && app.Services.GetRequiredService<ReglagesEntra>().Mode == NetPrint.Socle.Session.ModeConnexion.Mixte)
+    app.Logger.LogWarning("Mode Mixte en production : la connexion par mot de passe reste ouverte");
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/erreur", createScopeForErrors: true);
@@ -60,12 +69,14 @@ app.UseAdressesProtegees();
 // Tablette d'atelier (03/12/2026) : une session d'atelier ne voit que les fonctions de la tablette (jetons déjà déchiffrés)
 app.UseRestrictionAtelier();
 app.UseAuthorization();
+app.UseRateLimiter();   // après le routage : la stratégie « connexion » est portée par les points d'entrée
 app.UseAntiforgery();
 
 app.MapStaticAssets();
 
 // Connexion / déconnexion (formulaires postés)
 app.MapEndpointsCompte();
+app.MapEndpointsEntra();     // connexion par Microsoft Entra ID (modes Mixte et Entra seulement)
 app.MapEndpointsAtelier();   // connexion de l'opérateur sur la tablette d'atelier
 
 // API des modules : une ligne par module

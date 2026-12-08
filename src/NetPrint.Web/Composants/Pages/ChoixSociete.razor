@@ -1,0 +1,126 @@
+@page "/connexion/societe"
+@* Choix de la société après une connexion Microsoft Entra ID (EndpointsEntra), quand plusieurs sont accessibles.
+   Rendu statique : l'identité Microsoft est lue dans le cookie temporaire Entra.Externe (jamais dans le formulaire), le
+   formulaire est posté à /compte/entra/societe, qui recontrôle la société avant d'ouvrir la session. On y arrive par la page
+   relais de EndpointsEntra (même site) : rendu et envoi voient la même session, le jeton anti-falsification concorde.
+   Session déjà ouverte par la même identité, sur une société toujours accessible : pas de choix, retour direct. *@
+@using Microsoft.AspNetCore.Authentication
+@using NetPrint.Noyau.Utilisateurs
+@using NetPrint.Web.Compte
+@layout LayoutConnexion
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject ConnexionEntraService Service
+@inject ReglagesEntra Reglages
+@inject NavigationManager Navigation
+@inject ILogger<ChoixSociete> Log
+
+<PageTitle>Société · Connexion · NetPrint</PageTitle>
+
+@if (societes is not null)
+{
+    <form method="post" action="compte/entra/societe" class="fenetre connexion">
+        <AntiforgeryToken />
+        <input type="hidden" name="retour" value="@RetourSur" />
+        <div class="titre-fenetre"><span class="logo-connexion">◆</span> NetPrint — Société</div>
+        <div class="corps-fenetre">
+            @if (!string.IsNullOrEmpty(Erreur))
+            {
+                <p class="erreur" role="alert"><IconeTrait Nom="triangle-alert" /> @Erreur</p>
+            }
+            <div class="formulaire">
+                <span>Société</span>
+                <select name="societe" required autofocus>
+                    @foreach (var (societe, nom) in societes)
+                    {
+                        <option value="@societe" selected="@(societe == proposee)">@societe — @nom</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="pied-fenetre">
+            <button type="submit" class="bouton-principal">Entrer</button>
+        </div>
+    </form>
+}
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    [SupplyParameterFromQuery] public string? Retour { get; set; }
+    [SupplyParameterFromQuery] public string? Erreur { get; set; }
+
+    private IReadOnlyList<(int Societe, string Nom)>? societes;
+    private int? proposee;
+
+    private string RetourSur => AdresseRetour.Locale(Retour);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Mode IbmI : pas de schéma Microsoft, donc rien à choisir ici
+        if (!Reglages.EntraActif || HttpContext is null)
+        {
+            Navigation.NavigateTo(AuthentificationNetPrint.PageConnexion.TrimStart('/'));
+            return;
+        }
+
+        var id = await EndpointsEntra.IdentiteExterneAsync(HttpContext);
+        if (id is null)
+        {
+            await Refuser("La connexion Microsoft n'a pas abouti ou a expiré. Recommencez.");
+            return;
+        }
+
+        PreparationConnexionEntra preparation;
+        try
+        {
+            preparation = await Service.PreparerAsync(id, EndpointsEntra.DerniereSociete(HttpContext));
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Connexion Entra : lecture des correspondances impossible (organisation {Tenant}, utilisateur {Objet})", id.Tenant, id.Objet);
+            await Refuser("Lecture des correspondances Microsoft impossible. Réessayez dans quelques instants.");
+            return;
+        }
+
+        if (preparation is PreparationConnexionEntra.ChoixSociete choix)
+        {
+            // Session déjà ouverte par la même identité Microsoft (aller-retour du consentement de l'annuaire, nouveau clic
+            // « Se connecter avec Microsoft ») : on y retourne sans redemander la société, après recontrôle par le service
+            if (await SessionEnCoursValableAsync(id, choix))
+            {
+                await HttpContext.SignOutAsync(ConnexionEntra.SchemaExterne);
+                Navigation.NavigateTo(AdresseRetour.Absolue(Navigation.BaseUri, RetourSur));
+                return;
+            }
+            societes = choix.Societes;
+            proposee = choix.Proposee;
+        }
+        else if (preparation is PreparationConnexionEntra.Refus refus)
+            await Refuser(refus.Message);
+    }
+
+    // Lecture impossible : le choix est affiché, comme sans session
+    private async Task<bool> SessionEnCoursValableAsync(IdentiteEntra id, PreparationConnexionEntra.ChoixSociete choix)
+    {
+        var utilisateur = HttpContext!.User;
+        if (utilisateur.IdentiteEntraSession() is not { } identiteSession) return false;
+        try
+        {
+            return await Service.SessionEnCoursValableAsync(id, identiteSession, utilisateur.Utilisateur(), choix);
+        }
+        catch (Exception ex)
+        {
+            Log.LogWarning(ex, "Connexion Entra : session en cours non recontrôlée, choix de la société affiché");
+            return false;
+        }
+    }
+
+    // Identité temporaire oubliée, retour à la page de connexion avec le message
+    private async Task Refuser(string message)
+    {
+        await HttpContext!.SignOutAsync(ConnexionEntra.SchemaExterne);
+        Navigation.NavigateTo($"{AuthentificationNetPrint.PageConnexion.TrimStart('/')}?erreur={Uri.EscapeDataString(message)}" +
+            $"&retour={Uri.EscapeDataString(RetourSur)}");
+    }
+}

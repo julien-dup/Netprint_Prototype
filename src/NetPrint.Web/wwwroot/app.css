@@ -1267,6 +1267,18 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-journal h3.large { flex: 1; margin: 0; }
 .page-journal .champ-ligne.large input { width: 280px; }
 .page-journal .grille td { vertical-align: top; }
+
+/* Connexions Microsoft (AdministrationEntra.razor) */
+.page-connexions-entra .carte { max-width: 100%; min-width: 0; }
+.page-connexions-entra .ligne-champs { flex-wrap: wrap; }
+.page-connexions-entra .zone-correspondances { max-height: 55vh; overflow-y: auto; }
+.page-connexions-entra input.num4 { width: 70px; }
+.page-connexions-entra input.code10 { width: 110px; text-transform: uppercase; }
+.page-connexions-entra input.guid { width: 300px; font-family: ui-monospace, Consolas, monospace; }
+.page-connexions-entra .lien { border: 0; background: none; padding: 0 0 0 6px; color: var(--accent); font-size: 12.5px; cursor: pointer; }
+.page-connexions-entra .lien:hover { text-decoration: underline; }
+.page-connexions-entra .confirmation { border-color: var(--danger); }
+.page-connexions-entra .confirmation p { margin: 0 0 6px; }
 .page-journal .fiche-incident {
   margin: 0; padding: 10px 12px; max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
   font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--surface); border: 1px solid var(--bord); border-radius: 6px;

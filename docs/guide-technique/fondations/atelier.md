@@ -63,8 +63,10 @@ l'assemblage du client (`AddAdditionalAssemblies`). Passer d'une partie à l'aut
 ## La connexion et l'isolation
 
 1. Le lien `/atelier?societe=8` mène à `/atelier/connexion` (ou à la saisie si un opérateur est déjà connecté).
-2. `EndpointsAtelier` fait les contrôles du bureau (`EndpointsCompte.VerifierConnexionAsync` : mot de passe IBM i, profil
-   dans AI00F, société autorisée), puis le **droit du module** (programme `DOS600` de PRT000P1, « ** » en Total = refusé).
+2. `EndpointsAtelier` contrôle la société du lien (`ISocietes.LireNomAsync` : elle doit exister dans AA0007), puis le
+   compte des terminaux par `IComptesAtelier.ConnecterAsync` (module Atelier, comme PPGlogin de ProduitsFinisPPG) : login et
+   mot de passe de `USERS_TAB`, au moins un droit `AUTO_*`, dépôt de réception existant. Ni profil IBM i, ni AI00F, ni
+   PRT000P1 (décision de Julien du 07/12/2026). Les envois sont limités comme ceux du bureau (`LimiteConnexion`).
 3. La session porte le claim **`poste` = `atelier`** (`SessionNetPrint.EstPosteAtelier`). La société est retenue sur la
    tablette (cookie `NetPrint.Atelier`) pour pré-remplir la connexion suivante.
 4. **`RestrictionAtelier`** (après le déchiffrement des jetons, avant l'autorisation) ne sert à cette session que les adresses

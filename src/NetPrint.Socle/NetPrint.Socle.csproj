@@ -14,6 +14,8 @@
     <PackageReference Include="ZXing.Net" />
     <!-- Dépendance ClosedXML (licence MIT) : fabrication des .xlsx de l'export des grilles (Documents/ExportExcel.cs) -->
     <PackageReference Include="ClosedXML" />
+    <!-- Connexion Microsoft Entra ID (Session/ConnexionEntra.cs) : preuve d'identité seulement -->
+    <PackageReference Include="Microsoft.Identity.Web" />
   </ItemGroup>
 
 </Project>

@@ -26,6 +26,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/NetPrint.Architecture.Tests/NetPrint.Architecture.Tests.csproj" />
     <Project Path="tests/NetPrint.Socle.Tests/NetPrint.Socle.Tests.csproj" />
+    <Project Path="tests/NetPrint.Noyau.Tests/NetPrint.Noyau.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Ventes.Tests/NetPrint.Modules.Ventes.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Logistique.Tests/NetPrint.Modules.Logistique.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Facturation.Tests/NetPrint.Modules.Facturation.Tests.csproj" />

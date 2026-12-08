@@ -11,6 +11,9 @@ public interface ISocietes
     // Nom réduit de la société (AA0007.SRS) ; null si la société n'existe pas
     Task<string?> LireNomAsync(int societe, CancellationToken ct = default);
 
+    // Toutes les sociétés (AA0007 : n° et nom réduit), par n° ; choix de la société à la connexion Microsoft Entra ID
+    Task<IReadOnlyList<(int Societe, string Nom)>> ListerAsync(CancellationToken ct = default);
+
     // Identité de la société émettrice des documents (en-tête, mentions légales, logo de l'enseigne) ; null si absente.
     // typeLogo : logo propre au document (« Arc » : LogoArc<soc>… des éditions WinDev), sinon le logo général.
     Task<IdentiteSociete?> LireIdentiteAsync(int societe, string enseigne = "", string typeLogo = "", CancellationToken ct = default);
@@ -57,6 +60,24 @@ internal sealed class SocietesDb2(IConfiguration config, IHostEnvironment env) :
         cmd.Parameters.Valeur(societe);
         var res = await cmd.ExecuteScalarAsync(ct);
         return res is null ? null : res is DBNull ? "" : Convert.ToString(res)!.Trim();
+    }
+
+    public async Task<IReadOnlyList<(int Societe, string Nom)>> ListerAsync(CancellationToken ct = default)
+    {
+        // Mode démo sans IBM i configuré : aucune société connue (la connexion Entra n'y est pas utilisée)
+        if (ModeDemo.Actif(config, env) && string.IsNullOrWhiteSpace(config.GetConnectionString(BaseDb2.NomChaine)))
+            return [];
+
+        var bib = BaseDb2.Bibliotheque(config);
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync(ct);
+        await using var cmd = cnx.CreateCommand();
+        cmd.CommandText = $"SELECT RSOC, SRS FROM {bib}.AA0007 WHERE RSOC > 0 ORDER BY RSOC";
+        var liste = new List<(int, string)>();
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        while (await rd.ReadAsync(ct))
+            liste.Add((Convert.ToInt32(rd.GetValue(0)), rd.IsDBNull(1) ? "" : Convert.ToString(rd.GetValue(1))!.Trim()));
+        return liste;
     }
 
     public async Task<IdentiteSociete?> LireIdentiteAsync(int societe, string enseigne = "", string typeLogo = "", CancellationToken ct = default)
