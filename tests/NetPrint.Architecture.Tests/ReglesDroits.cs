@@ -31,7 +31,8 @@ public class ReglesDroits
         var convertis = services.Where(d => d.ServiceType == typeof(DescriptionModule))
             .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().Where(m => m.DroitAcces != "").ToList();
         // Modules convertis à ce jour : le test ne doit pas passer à vide si leur DroitAcces disparaît (fusion mal résolue)
-        foreach (var code in new[] { "VENTES-COMMANDES", "VENTES-EDI" })
+        foreach (var code in new[] { "VENTES", "VENTES-COMMANDES", "VENTES-EDI", "VENTES-DISPONIBILITE", "VENTES-CLIENTS", "VENTES-ARTICLES",
+                                     "VENTES-PRODUITS", "VENTES-PROFORMAS" })
             Assert.True(convertis.Any(m => m.Code == code), $"Le module {code} devrait être converti (DescriptionModule.DroitAcces renseigné).");
         var fautifs = convertis.Where(m => m.Programmes.Count > 0 || !m.DroitsDeclares.Any(d => d.Code == m.DroitAcces))
             .Select(m => $"{m.Code} ({m.Nom})").ToList();
@@ -166,6 +167,36 @@ public class ReglesDroits
         Assert.Contains("<b>suite</b>", code);
         Assert.Equal(1, code.Split("PRT000P1").Length - 1);
         Assert.Equal(1, code.Split("ILIMIT").Length - 1);
+    }
+
+    [Fact]
+    public void Un_lecteur_place_apres_la_fin_d_un_commentaire_razor_est_detecte()
+    {
+        string[] lignes =
+        [
+            "@* début du commentaire",
+            "   fin du commentaire *@ var o = Lire(\"PRT000P1\");",
+        ];
+
+        Assert.Contains("PRT000P1", string.Join("\n", HorsCommentaires(lignes)));
+    }
+
+    // Comportement écrit : un bloc @* jamais fermé masque toute la suite du fichier (Razor refuserait de le compiler)
+    [Fact]
+    public void Un_commentaire_razor_jamais_ferme_masque_la_suite()
+    {
+        string[] lignes =
+        [
+            "<p>avant</p> @* commentaire jamais fermé",
+            "var o = Lire(\"PRT000P1\");",
+            "<span>ILIMIT</span>",
+        ];
+
+        var code = string.Join("\n", HorsCommentaires(lignes));
+
+        Assert.Contains("<p>avant</p>", code);
+        Assert.DoesNotContain("PRT000P1", code);
+        Assert.DoesNotContain("ILIMIT", code);
     }
 
     // Lignes de code d'un fichier, sans commentaires : lignes commençant par // ou *, partie après // d'une ligne de code,

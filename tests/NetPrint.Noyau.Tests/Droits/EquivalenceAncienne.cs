@@ -9,7 +9,7 @@ namespace NetPrint.Tests.Droits;
 // B000F, réutilisé par les tests de chaque module converti.
 // Fichier partagé : il est dans NetPrint.Noyau.Tests et lié (<Compile Include=... Link=...>) dans les projets de tests des modules,
 // qui ne peuvent pas se référencer entre eux. Il ne dépend que de IConfiguration (jamais de BaseDeTest, propre à chaque projet).
-// Lecture seule : trois requêtes SELECT, rien n'est écrit.
+// Lecture seule : des requêtes SELECT sur PRT000P1, AI00F et B000F, rien n'est écrit.
 //
 // La réponse de référence est écrite ici, une fois pour toutes, sans réutiliser le code testé (ni DroitsProgrammesDb2, ni
 // SourceDroitsAncienne) : pour (programme, profil), la ligne PRT000P1 dont AUSR est le profil ; sinon la ligne dont AUSR est à
@@ -145,12 +145,153 @@ public sealed class EquivalenceAncienne
         _ => [],
     };
 
+    // Résultat d'une comparaison de tous les profils d'AI00F sur des droits : écarts « profil, droit, attendu, obtenu »,
+    // comparaisons exclues (lecture d'origine indéterminée), et par droit le nombre de profils refusés et permis (comparés)
+    public sealed record Comparaison(IReadOnlyList<string> Profils, int Compares, List<string> Ecarts, List<string> Ignores,
+        IReadOnlyDictionary<string, (int Refuses, int Permis)> ParDroit);
+
+    // obtenu(profil, droit) : réponse du code testé
+    public async Task<Comparaison> ComparerAsync(IReadOnlyList<Droit> droits, Func<string, Droit, Task<bool>> obtenu)
+    {
+        var profils = await ProfilsAsync();
+        var ecarts = new List<string>();
+        var ignores = new List<string>();
+        var parDroit = droits.ToDictionary(d => d.Code, _ => (Refuses: 0, Permis: 0));
+        int compares = 0;
+        foreach (var profil in profils)
+            foreach (var droit in droits)
+            {
+                if (Ambigu(droit, profil)) { ignores.Add($"{profil}/{droit.Code}"); continue; }
+                var attendu = Permis(droit, profil);
+                var reponse = await obtenu(profil, droit);
+                compares++;
+                var c = parDroit[droit.Code];
+                parDroit[droit.Code] = attendu ? (c.Refuses, c.Permis + 1) : (c.Refuses + 1, c.Permis);
+                if (attendu != reponse) ecarts.Add($"{profil}, {droit.Code}, attendu {attendu}, obtenu {reponse}");
+            }
+        return new(profils, compares, ecarts, ignores, parDroit);
+    }
+
+    // Couverture à écrire dans la sortie des tests : lignes PRT000P1 par programme, puis profils refusés et permis par droit
+    public IEnumerable<string> Couverture(IReadOnlyList<Droit> droits, Comparaison c)
+    {
+        foreach (var programme in droits.SelectMany(ProgrammesDuDroit).Distinct())
+        {
+            var (perso, groupe) = Lignes(programme);
+            var avecLigne = c.Profils.Count(p => Reference(programme, p) is not null);
+            yield return $"  {programme} : {perso} ligne(s) personnelle(s), {groupe} ligne(s) de groupe ; {avecLigne} profil(s) sur "
+                         + $"{c.Profils.Count} ont une ligne retenue (les autres : réponse « pas de ligne »)";
+        }
+        foreach (var droit in droits)
+        {
+            var (refuses, permis) = c.ParDroit[droit.Code];
+            yield return $"  {droit.Code} [{Decrire(droit)}] : {refuses} profil(s) refusé(s), {permis} permis";
+        }
+    }
+
+    // ---------- Portée (B000F) ----------
+
+    // Lecture directe de B000F, SQL recopié de l'ancienne lecture (TiersDb2) : en une fois, pour toutes les sociétés.
+    // (société, profil) -> lignes (ILIMIT = 'O', RREPR)
+    public static async Task<Dictionary<(int, string), List<(bool Limite, int Representant)>>> LireB000FAsync(IConfiguration config)
+    {
+        var lignes = new Dictionary<(int, string), List<(bool, int)>>();
+        await using var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync();
+        await using var cmd = cnx.CreateCommand();
+        cmd.CommandText = $"SELECT RSOC, IPROF, RREPR, ILIMIT FROM {BaseDb2.Bibliotheque(config)}.B000F WHERE ITAG <> '*'";
+        await using var rd = await cmd.ExecuteReaderAsync();
+        while (await rd.ReadAsync())
+        {
+            var profil = rd.Texte(1).ToUpperInvariant();
+            if (profil == "") continue;
+            var cle = (rd.Entier(0), profil);
+            if (!lignes.TryGetValue(cle, out var liste)) lignes[cle] = liste = [];
+            liste.Add((rd.Texte(3) == "O", rd.Entier(2)));
+        }
+        return lignes;
+    }
+
+    // Résultat d'une comparaison de portée. Indetermines : (société, profil) à plusieurs lignes B000F aux réponses différentes
+    // (lecture d'origine FETCH FIRST sans ordre), dont la portée obtenue doit être l'une des candidates (Divergents les décrit).
+    public sealed record ComparaisonPortee(List<string> Ecarts, int Compares, int Limites, int Absents, int NonLimites,
+        List<string> Indetermines, int LimitesDivergents, List<string> Divergents);
+
+    // Réponse attendue d'une ligne B000F, écrite ici sans réutiliser PorteeAncienneDb2 : ILIMIT = 'O' => limité à RREPR, sinon tout
+    private static Portee PorteeAttendue((bool Limite, int Representant) ligne) =>
+        ligne.Limite ? new Portee(true, ligne.Representant) : Portee.Tout;
+
+    // obtenu(société, profil) : portée rendue par le code testé
+    public static async Task<ComparaisonPortee> ComparerPorteeAsync(Dictionary<(int, string), List<(bool Limite, int Representant)>> b000f,
+        IEnumerable<int> societes, IReadOnlyList<string> profils, Func<int, string, Task<Portee>> obtenu)
+    {
+        var ecarts = new List<string>();
+        var indetermines = new List<string>();
+        var divergents = new List<string>();
+        int compares = 0, limites = 0, absents = 0, nonLimites = 0, limitesDivergents = 0;
+        foreach (var societe in societes)
+            foreach (var profil in profils)
+            {
+                var reponse = await obtenu(societe, profil);
+                compares++;
+                if (!b000f.TryGetValue((societe, profil), out var lignes))
+                {
+                    absents++;
+                    if (reponse != Portee.Tout) ecarts.Add($"société {societe}, profil {profil}, attendu {Portee.Tout}, obtenu {reponse}");
+                    continue;
+                }
+                var candidats = lignes.Select(PorteeAttendue).Distinct().ToList();
+                if (candidats.Count > 1)
+                {
+                    indetermines.Add($"{societe}/{profil}");
+                    if (reponse.Limitee) limitesDivergents++;
+                    divergents.Add($"{societe}/{profil} : candidats {string.Join(" ou ", candidats)}, obtenu {reponse}");
+                    if (!candidats.Contains(reponse)) ecarts.Add($"société {societe}, profil {profil}, attendu l'un de {string.Join(" ou ", candidats)}, obtenu {reponse}");
+                    continue;
+                }
+                if (candidats[0].Limitee) limites++; else nonLimites++;
+                if (candidats[0] != reponse) ecarts.Add($"société {societe}, profil {profil}, attendu {candidats[0]}, obtenu {reponse}");
+            }
+        return new(ecarts, compares, limites, absents, nonLimites, indetermines, limitesDivergents, divergents);
+    }
+
+    // Forme écrite d'une traduction, pour comparer un catalogue à une table écrite à la main : « OptionEtTotal(DEV100, 2) »,
+    // « AucunTotal(DEV100, PCCONSDEVI) », « ToujoursPermis »… suivie de « + portée » si le droit est sensible à la portée
+    public static string Decrire(Droit droit) => (droit.Ancien switch
+    {
+        TraductionAncienne.Option o => $"Option({o.Programme}, {o.Rang})",
+        TraductionAncienne.OptionEtTotal ot => $"OptionEtTotal({ot.Programme}, {ot.Rang})",
+        TraductionAncienne.AucunTotal a => $"AucunTotal({string.Join(", ", a.Programmes)})",
+        TraductionAncienne.LigneExigee l => $"LigneExigee({l.Programme})",
+        TraductionAncienne.ToujoursPermis => "ToujoursPermis",
+        var autre => autre.GetType().Name,
+    }) + (droit.SensiblePortee ? " + portée" : "");
+
+    // Compare un catalogue à une table écrite à la main (code -> forme écrite par Decrire), dans les deux sens
+    public static IReadOnlyList<string> EcartsDeTraduction(IReadOnlyDictionary<string, string> attendu, IEnumerable<Droit> catalogue)
+    {
+        var droits = catalogue.ToList();
+        var ecarts = new List<string>();
+        foreach (var droit in droits)
+        {
+            if (!attendu.TryGetValue(droit.Code, out var a)) ecarts.Add($"{droit.Code} : absent de la table écrite à la main");
+            else if (Decrire(droit) != a) ecarts.Add($"{droit.Code} : {Decrire(droit)}, attendu {a}");
+        }
+        foreach (var code in attendu.Keys.Where(c => droits.All(d => d.Code != c))) ecarts.Add($"{code} : dans la table mais pas dans le catalogue");
+        return ecarts;
+    }
+
     // Ligne personnelle (AUSR = profil) existante pour le programme
     public bool ALignePersonnelle(string programme, string profil) => _personnelles.ContainsKey((programme, profil));
 
     // Ligne de groupe (AUSR à blanc, AGROUP = groupe du profil) existante pour le programme
     public bool ALigneDeGroupe(string programme, string profil) =>
         Groupe(profil) is { Length: > 0 } g && _groupes.ContainsKey((programme, g));
+
+    // Couverture : lignes PRT000P1 du programme, personnelles (AUSR renseigné) et de groupe (AUSR à blanc, AGROUP renseigné)
+    public (int Personnelles, int DeGroupe) Lignes(string programme) =>
+        (_toutes.Count(l => l.Programme == programme && l.Utilisateur != ""),
+         _toutes.Count(l => l.Programme == programme && l.Utilisateur == "" && l.Groupe != ""));
 
     // Comptage demandé : lignes PRT000P1 avec AUSR et AGROUP renseignés, par programme
     public IReadOnlyDictionary<string, int> LignesPersonnelleEtGroupe() =>
