@@ -171,16 +171,8 @@ public sealed class ModificationArticle
 // Champ d'un modèle d'étiquette (ETI010 EMCHA1-5, EMVDC1-5)
 public sealed record ChampEtiquette(string Libelle, string Defaut);
 
-// Droits PRT000P1 du programme SPF010 (R3) : le profil prime sur son groupe ; « ** » interdit ; sans paramétrage, tout est permis
-public sealed record DroitsArticle(bool Creation, bool Modification, bool Cloture)
+// Droits d'un écran d'article (R3), lus par IDroits : DroitsNoyau.ModifierArticles (dont réactivation) et CloturerArticles
+public sealed record DroitsArticle(bool Modification, bool Cloture)
 {
-    public static readonly DroitsArticle Tous = new(true, true, true);
-
-    // AOPT01 total, AOPT02 création, AOPT03 modification, AOPT04 suppression (ici : clôture)
-    public static DroitsArticle Lire(IReadOnlyList<string>? options)
-    {
-        if (options is null) return Tous;
-        bool Permis(int i) => options[0] != "**" && (options.Count <= i || options[i] != "**");
-        return new(Permis(1), Permis(2), Permis(3));
-    }
+    public static readonly DroitsArticle Tous = new(true, true);
 }

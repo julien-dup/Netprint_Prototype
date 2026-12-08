@@ -14,7 +14,7 @@ et un représentant limité ne voit que ses devis, même par la barre d'adresse.
 | Société | `EndpointsCompte` (connexion, changement de société) | Ligne `PRT000P1` au programme `STE` + n° de société sur 4 chiffres (`STE0008`), celle du profil (`AGROUP` à blanc), sinon celle de son groupe (`AI00F.AGROUP`, `AUSR` à blanc) : société **interdite si l'option Total (`AOPT01`) vaut `**`**, comme pour tout programme. Sans ligne ou sans `**` : autorisée. Recette du 27/11 : la réactivation garde la ligne et vide ses options (PRT810, lui, refuse dès que la ligne existe). `IDroitsSocietes` du Noyau. |
 | Société des données | chaque `Donnees/` | Toujours la société de la session (`IUtilisateurCourant`), jamais celle de l'adresse (règle 4). |
 | Représentant limité | services des modules | `B000F.ILIMIT = 'O'` pour le profil : il ne voit que les documents de son représentant (`RREPR`). |
-| Programme du module | `ModulesAutorises` : menu, accueil, recherche ; écrans (`MainLayout`) ; API (`AdressesProtegeesWeb`) | Chaque module déclare son ou ses programmes `PRT000P1` dans `DescriptionModule.Programme` (programme 5250 et/ou code `PCxxx` de l'application WinDev remplacée) : option Total `**` sur l'un d'eux = module masqué, écrans et API refusés. Lecture : `IDroitsProgrammes` du Noyau (profil, sinon groupe ; dans le 5250, contrôlé par le menu, PRTAUTO). Options fines dans les services : devis `DroitsDevis` (DEV100 : Création, Modification, Visualisation, Édition), OPR (`ReglesOpr`, OPR100), facturation (FAC150, FAC200, FAC210, PCFACAUTO…). |
+| Programme du module | `ModulesAutorises` : menu, accueil, recherche ; écrans (`MainLayout`) ; API (`AdressesProtegeesWeb`) | Chaque module déclare son ou ses programmes `PRT000P1` dans `DescriptionModule.Programme` (programme 5250 et/ou code `PCxxx` de l'application WinDev remplacée) : option Total `**` sur l'un d'eux = module masqué, écrans et API refusés. Lecture : `IDroits` pour un module converti, `IDroitsProgrammes` du Noyau pour les autres (profil, sinon groupe ; dans le 5250, contrôlé par le menu, PRTAUTO). Options fines dans les services, par `IDroits` (devis : `DroitsDevis`, DEV100 : Création, Modification, Visualisation, Édition), OPR (`ReglesOpr`, OPR100), facturation (FAC150, FAC200, FAC210, PCFACAUTO…). |
 
 Représentant limité dans les devis :
 
@@ -66,8 +66,9 @@ le même que celui du cookie de session (`DataProtection:Dossier`).
 
 ### Programmes des modules (27/11, liste PRT000P1 relue avec Julien)
 
-Depuis le 08/12/2026, les Commandes clients et le Tableau de bord EDI sont convertis au service unique de droits : ils
-déclarent un `DroitAcces` (`commandes.acceder`, `edi.acceder`) qui se lit sur les programmes ci-dessous, et non plus
+Depuis le 08/12/2026, les Commandes clients, le Tableau de bord EDI et tous les modules de Ventes (Devis, Disponibilité,
+Articles, Produits, Proformas, Clients) sont convertis au service unique de droits : ils déclarent un `DroitAcces`
+(`commandes.acceder`, `edi.acceder`, `devis.acceder`…) qui se lit sur les programmes ci-dessous, et non plus
 `DescriptionModule.Programme` (voir [droits.md](droits.md)).
 
 | Module | Programmes PRT000P1 |
@@ -84,7 +85,8 @@ déclarent un `DroitAcces` (`commandes.acceder`, `edi.acceder`) qui se lit sur l
 | Ordres de préparation | `OPR100` |
 | Facturation | `PCCONSFACT`, `FAC080` |
 | Dossiers de fabrication | `DOSMEN` (menu « Commandes Clients / Fabrications ») |
-| Clients, Pré-BL palettes | aucun code identifié (exceptions de `ReglesAdresses`) |
+| Clients | aucun programme : droit `clients.acceder`, toujours permis (`ToujoursPermis`) |
+| Pré-BL palettes | aucun code identifié (exception de `ReglesAdresses`) |
 
 ## Règles pour les développements
 

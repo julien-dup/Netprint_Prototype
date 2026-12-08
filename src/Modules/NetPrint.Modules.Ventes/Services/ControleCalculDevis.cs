@@ -14,16 +14,16 @@ internal sealed record ControleCalcul(EnteteComplement Entete, RapportControle R
 
 internal sealed class ControleCalculDevis(
     ChargementDevisDb2 chargement, ReferentielsDevis referentiels,
-    ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur, DroitsDevis droits)
+    ComplementsDevisDb2 complements, IUtilisateurCourant utilisateur, DroitsDevis droits)
 {
     // Écran « Contrôle du calcul » : null si le devis n'existe pas ou n'est pas accessible à l'utilisateur
     public async Task<ControleCalcul?> ControlerAsync(CleDevis cle, ModeRecalcul mode, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return null;   // DEV100 : Total interdit (27/11)
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return null;   // droit devis.acceder (27/11)
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return null;
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is not null && e.Representant != impose) return null;
 
         var rapport = await ControlerAsync(u.Societe, cle, mode, ct);

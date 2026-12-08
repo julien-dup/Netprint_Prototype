@@ -2,6 +2,8 @@ using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Modules.Ventes.Moteur.Modele;
+using NetPrint.Noyau.Droits;
+using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Ventes.Services;
@@ -13,13 +15,13 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class SaisieDevisService(
     ChargementDevisDb2 chargement, ReferentielsDevis referentiels,
-    ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation, EnregistrementDevisDb2 enregistrement,
+    ComplementsDevisDb2 complements, EnregistrementDevisDb2 enregistrement,
     CreationDevisDb2 creation, IUtilisateurCourant utilisateur, SaisiesDevisOuvertes saisiesOuvertes,
-    OutilsDevisDb2 outils, DroitsDevis droits) : ISaisieDevis
+    OutilsDevisDb2 outils, DroitsDevis droits, IDroits droitsUniques) : ISaisieDevis
 {
-    // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; InvalidOperationException (message à
-    // afficher) si la nouvelle version est impossible. Nouvelle version et copie : saisie PROVISOIRE du devis source,
-    // rien n'est créé avant l'enregistrement (comme DEV100 : n° provisoire, écriture dans SPSOR).
+    // null si le devis n'existe pas ou n'est pas accessible à l'utilisateur ; AccesRefuseException (message à afficher) sans
+    // le droit de modifier ou de créer ; InvalidOperationException (message à afficher) si la nouvelle version est impossible.
+    // Nouvelle version et copie : saisie PROVISOIRE du devis source, rien n'est créé avant l'enregistrement (comme DEV100 : n° provisoire, écriture dans SPSOR).
     // Lot S5i : destination de la copie (null : même tiers)
     // forcer : modification d'un devis passé en commande (CFORCE = 'O' de DEV100 ; retour de Dennis du 24/11, ouvert à tous
     // les utilisateurs, après confirmation dans la page) ; sans effet sur un devis qui n'est pas en commande
@@ -27,14 +29,14 @@ internal sealed class SaisieDevisService(
         bool forcer = false, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        // Recette du 27/11 : droits DEV100 (modification d'un devis ; création pour une copie, une version, une hypothèse…)
-        var d = await droits.LireAsync(u.Profil, ct);
-        if (mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation ? !d.Modification : !d.Creation)
-            throw new InvalidOperationException(DroitsDevis.Message(
-                mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation ? "de modifier les devis" : "de créer des devis"));
+        // Recette du 27/11 : droits des devis (modification d'un devis ; création pour une copie, une version, une hypothèse…)
+        if (mode is ModeSaisie.Modifier or ModeSaisie.Reactualisation)
+            await droitsUniques.ExigerAsync(DroitsDevisCatalogue.Modifier, DroitsDevis.Message("de modifier les devis"), ct);
+        else
+            await droitsUniques.ExigerAsync(DroitsDevisCatalogue.Creer, DroitsDevis.Message("de créer des devis"), ct);
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return null;
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is not null && e.Representant != impose) return null;
 
         // Devis en commande (DETAG = '*') : simulation seulement, comme DEV100 ; pas de verrou
@@ -183,7 +185,7 @@ internal sealed class SaisieDevisService(
         CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Creation)   // recette du 27/11 : droits DEV100
+        if (!(await droits.LireAsync(u.Profil, ct)).Creation)   // recette du 27/11 : droit devis.creer
             return (new List<string> { DroitsDevis.Message("de créer des devis") }, new List<string>());
         // Lot S5b : fiche modèle : catégorie et sous-catégorie du modèle, client obligatoire
         if (d.Modele != 0)
@@ -198,12 +200,12 @@ internal sealed class SaisieDevisService(
     }
 
     // SPCRED : saisie PROVISOIRE d'un nouveau devis (clé provisoire 0/0/0, qui n'existe pas) ; le n° est pris et le devis
-    // créé à l'enregistrement, comme la copie. InvalidOperationException (message à afficher) si l'écran 0 est refusé.
+    // créé à l'enregistrement, comme la copie. InvalidOperationException (message à afficher) si l'écran 0 est refusé,
+    // AccesRefuseException sans le droit de créer.
     public async Task<SessionSaisieDevis> OuvrirCreationAsync(DemandeCreation d, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Creation)   // recette du 27/11 : droits DEV100
-            throw new InvalidOperationException(DroitsDevis.Message("de créer des devis"));
+        await droitsUniques.ExigerAsync(DroitsDevisCatalogue.Creer, DroitsDevis.Message("de créer des devis"), ct);   // recette du 27/11
         // Lot S5b : création depuis une fiche modèle (SPCREmod)
         ModeleDevis? modele = null;
         if (d.Modele != 0)
@@ -234,7 +236,7 @@ internal sealed class SaisieDevisService(
             donnees.DevisType ? "Devis type" : prospect ? d.Prospect.ToString() : $"{d.General} {d.Client}",
             donnees.Tiers?.Nom ?? "", "", "");
         // Lot S5c : profil limité à son représentant (B000F.ILIMIT) : représentant imposé
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         var session = new SessionSaisieDevis(cle, entete, charge, referentiel, ModeSaisie.Creation, fabricantProfil, impose)
         {
             Societe = u.Societe, Profil = u.Profil, Prospect = prospect ? d.Prospect : 0,
@@ -430,6 +432,7 @@ internal sealed class SaisieDevisService(
                 }
             }
             catch (InvalidOperationException ex) { erreurHypothese = ex.Message; }
+            catch (AccesRefuseException ex) { erreurHypothese = ex.Message; }   // droit de créer refusé
             catch (System.Data.Odbc.OdbcException ex)
             {
                 // Le devis source est déjà enregistré : base indisponible, les hypothèses restantes ne sont pas tentées

@@ -469,27 +469,6 @@ internal sealed partial class ArticlesDb2
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         return await rd.ReadAsync(ct) ? (rd.Texte(0) == "O", rd.Texte(1)) : (false, "");
     }
-
-    // PRT000P1 du programme SPF010 pour le profil, sinon pour son groupe (AI00F) ; null : aucun paramétrage
-    public async Task<IReadOnlyList<string>?> OptionsDroitsAsync(string profil, CancellationToken ct)
-    {
-        profil = profil.ToUpperInvariant();
-        const string options = "AOPT01, AOPT02, AOPT03, AOPT04";
-        await using var cnx = await OuvrirAsync(ct);
-        static async Task<List<string>?> Lire(OdbcCommand cmd, CancellationToken ct)
-        {
-            await using var rd = await cmd.ExecuteReaderAsync(ct);
-            return await rd.ReadAsync(ct) ? [.. Enumerable.Range(0, 4).Select(rd.Texte)] : null;
-        }
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'SPF010' AND AUSR = ? FETCH FIRST 1 ROW ONLY", [profil]))
-            if (await Lire(cmd, ct) is { } u) return u;
-        string groupe;
-        await using (var cmd = Commande(cnx, $"SELECT AGROUP FROM {Bib}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", [profil]))
-            groupe = Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
-        if (groupe == "") return null;
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'SPF010' AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", [groupe]))
-            return await Lire(cmd, ct);
-    }
 }
 
 // Écritures hors SPF010 décidées par le service : prévision (SPF012), valeurs d'étiquette (SPF015 ; null : pas de ligne)

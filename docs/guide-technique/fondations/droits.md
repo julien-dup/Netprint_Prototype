@@ -2,8 +2,8 @@
 
 Tous les contrôles de droits passent par un seul service, `IDroits` (Noyau). Conception d'ensemble (modèle neuf, espace
 Administration, bascule par client) : `docs/superpowers/specs/2026-12-08-administration-droits-design.md`. Ce guide décrit
-**ce que fait le code aujourd'hui** (étape 1 du chantier : service et catalogue, position `Ancien`, module des Commandes
-converti) et **comment convertir un module**.
+**ce que fait le code aujourd'hui** (étape 1 du chantier : service et catalogue, position `Ancien`, modules des Commandes
+et de Ventes convertis, § 5) et **comment convertir un module**.
 
 Rien ne change pour les utilisateurs : en position `Ancien`, chaque droit se lit dans les anciennes tables (PRT000P1,
 AI00F, B000F) et rend **la même réponse qu'avant**. Seuls changent le type de l'exception de refus et, pour une API, le
@@ -41,11 +41,12 @@ Un `Droit` (Socle) porte un code stable `module.action` (minuscules, chiffres, p
 libellé, un groupe d'affichage, sa **traduction vers l'ancien système** et, si besoin, `SensiblePortee` (le droit n'a de
 sens que pour les données de la portée de l'utilisateur). Un code mal formé est refusé à la construction.
 
-Cinq formes de traduction (`TraductionAncienne`) :
+Six formes de traduction (`TraductionAncienne`) :
 
 | Forme | Se lit | Si le droit est permis |
 | --- | --- | --- |
 | `Option(programme, rang)` | option 1 à 8 d'un programme PRT000P1 (1 = Total, 2 = Création, 3 = Modification, 4 = Suppression, 5 = Visualisation, 6 = Calcul, 7 = Édition, 8 = MAJ) | option différente de `**` ; **pas de ligne = permis** |
+| `OptionEtTotal(programme, rang)` | option 2 à 8 d'un programme **et** son option Total (rang 1 refusé à la construction : utiliser `Option`) | ni le Total ni l'option du rang ne valent `**` ; **pas de ligne = permis**. Un Total à `**` refuse donc tout le programme, une option seule à `**` ne refuse que son action |
 | `AucunTotal(programmes…)` | option Total de chacun des programmes : accès à un module | aucun n'est à `**` ; pas de ligne = permis |
 | `LigneExigee(programme)` | existence d'une ligne PRT000P1 | une ligne existe et son Total n'est pas `**` : **refus par défaut** (comme `PRTENTRA`, `DOS901`) |
 | `ToujoursPermis` | rien | toujours : module sans contrôle aujourd'hui |
@@ -63,7 +64,7 @@ new(Acceder, "Commandes : accéder", "Commandes", new TraductionAncienne.AucunTo
 ```
 
 Le catalogue (`CatalogueDroits`, singleton) réunit les droits de tous les modules et ceux du Noyau (`DroitsNoyau` :
-`administration.connexions`, qui remplace l'ancien contrôle de `PRTENTRA`).
+connexions Microsoft, articles, tiers ; § 5).
 
 ## 3. Le réglage `Droits:Modele`
 
@@ -97,7 +98,7 @@ En position `Ancien` :
 Pour (programme, profil) : **la ligne du profil** (`AUSR` = profil) ; sinon **la ligne du groupe sans profil** (`AUSR` à
 blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. C'est **la règle standard, appliquée partout depuis
 le 08/12/2026** (décision de David) : par `IDroits`, et par les lecteurs pas encore convertis (`DroitsFacturationDb2`,
-`OprDb2`, `SaisieEnteteDossierDb2`, `ComplementsDevisDb2`, `ProduitsDb2`, `ArticlesDb2`). Les anciennes lectures prenaient
+`OprDb2`, `SaisieEnteteDossierDb2`). Les anciennes lectures prenaient
 la ligne du groupe par `AGROUP` seul, donc pouvaient retenir (au hasard du `FETCH FIRST`) la ligne personnelle d'un autre
 profil du groupe. Un profil du groupe sans ligne personnelle reçoit maintenant la ligne du groupe, ou aucune. C'est le
 seul changement de comportement connu ; l'effet peut aller dans les deux sens :
@@ -131,10 +132,64 @@ quelle :
 - `ILIMIT` autre que `'O'` : `Tout`.
 
 **Un profil limité sans représentant** (`RREPR` vide) **reste limité, au représentant 0** : il ne voit que les dossiers sans
-représentant, jamais « tout ». Le module des Commandes l'exprime par `LectureDroitsCommandes.RepresentantImpose` (`null` =
+représentant, jamais « tout ». Le module des Commandes l'exprime par `RepresentantImpose.Depuis` (Noyau ; `PorteeRepresentant.RepresentantImpose` côté Ventes ; `null` =
 pas de restriction).
 
-## 5. Les Commandes, module pilote
+## 5. Les modules convertis
+
+Convertis (leur `DescriptionModule` porte `DroitAcces` et `Droits`, plus de `Programme`) : Commandes, EDI, Devis,
+Disponibilité, Clients, Articles, Produits, Proformas, et les droits du Noyau. Le test d'architecture
+`Un_module_converti_n_a_plus_de_programme` exige ces huit modules (`VENTES`, `VENTES-COMMANDES`, `VENTES-EDI`,
+`VENTES-DISPONIBILITE`, `VENTES-CLIENTS`, `VENTES-ARTICLES`, `VENTES-PRODUITS`, `VENTES-PROFORMAS`).
+
+| Module (code) | Droit (code) : libellé | Se lit (programme PRT000P1) |
+| --- | --- | --- |
+| Commandes (`VENTES-COMMANDES`) | `commandes.acceder` : Commandes : accéder (portée) | `AucunTotal` DOS500, DOSMEN |
+| | `commandes.creer` : créer ; `commandes.solder` : solder et réactiver | `Option` DOS500C rang 2 (les deux) |
+| | `commandes.modifier` : modifier ; `commandes.supprimer` : supprimer ; `commandes.editer` : éditer | `Option` DOS500C rangs 3, 4, 7 |
+| | `commandes.forcer-encours` : Encours : forcer le dépassement | `LigneExigee` DOS901 |
+| EDI (`VENTES-EDI`) | `edi.acceder` : EDI : accéder | `AucunTotal` PCTABBORDE |
+| Devis (`VENTES`) | `devis.acceder` : Devis : accéder (portée) | `AucunTotal` DEV100, PCCONSDEVI |
+| | `devis.creer` : créer ; `devis.modifier` : modifier ; `devis.detail` : voir le détail ; `devis.editer` : éditer (récapitulatif, offre) | `OptionEtTotal` DEV100 rangs 2, 3, 5, 7 |
+| | `documents.supprimer` : Documents : supprimer (devis, clients, prospects) | `Option` PCDOCUMENT rang 1 |
+| Disponibilité (`VENTES-DISPONIBILITE`) | `disponibilite.acceder` : Disponibilité : accéder | `AucunTotal` PCNAVIG |
+| Clients (`VENTES-CLIENTS`) | `clients.acceder` : Clients : accéder | `ToujoursPermis` (aucun programme) |
+| Articles (`VENTES-ARTICLES`) | `articles.acceder` : Articles : accéder | `AucunTotal` PCCONSART |
+| Produits (`VENTES-PRODUITS`) | `produits.acceder` : Produits : accéder | `AucunTotal` MOD500 |
+| | `produits.modifier` : modifier (dont tarifs, réactivation) ; `produits.cloturer` : clôturer | `OptionEtTotal` MOD500 rangs 3, 4 |
+| Proformas (`VENTES-PROFORMAS`) | `proformas.acceder` : Proformas : accéder | `AucunTotal` PCPROFORMA |
+| Noyau | `administration.connexions` : Administrer les connexions Microsoft | `LigneExigee` PRTENTRA |
+| | `articles.modifier` : Articles : modifier (dont réactivation) ; `articles.cloturer` : Articles : clôturer | `OptionEtTotal` SPF010 rangs 3, 4 |
+| | `tiers.consulter` : Clients et prospects : consulter (portée) | `ToujoursPermis` |
+
+Les catalogues sont `DroitsCommandesCatalogue`, `DroitsDevisCatalogue` et `DroitsVentesCatalogue` (dans
+`NetPrint.Modules.Ventes.Contrats`) et `DroitsNoyau`. Les droits des articles (modifier, clôturer) sont ceux du Noyau
+(service des articles) ; le module `VENTES-ARTICLES` n'a que l'accès. Les droits « portée » (`SensiblePortee`) sont
+`commandes.acceder`, `devis.acceder` et `tiers.consulter`.
+
+Écarts voulus de la conversion de Ventes (par rapport à la lecture d'avant) :
+
+- messages de refus des devis : la parenthèse « (programme DEV100, PRT000P1) » disparaît ;
+- message de refus d'un module converti (valable pour chaque module converti : Devis, Disponibilité, Articles, Produits, Proformas, Clients…) : avant « Votre profil n'a pas accès au module « Produits » (MOD500, PRT000P1). », après « Vous n'avez pas accès au module « Produits ». » (écrans et API) ;
+- refus d'une saisie de devis : `AccesRefuseException` au lieu d'`InvalidOperationException` (même message à l'écran) ;
+  récapitulatif PDF refusé : 403 de l'API au lieu de 502 ;
+- `devis.acceder` regarde `DEV100` **et** `PCCONSDEVI` (les services ne regardaient que `DEV100`) : la recherche globale
+  n'interroge plus les devis d'un profil à qui le module est interdit par `PCCONSDEVI` ;
+- produits, articles et documents en mode démo sans base : tout est permis (ils tentaient une connexion) ;
+- l'option Création de `MOD500` et de `SPF010` était lue et jamais utilisée : elle n'est pas reprise.
+
+### La façade `DroitsDevis` et `RepresentantImpose.Depuis`
+
+`DroitsDevis` (Ventes, `Services/DroitsDevis.cs`) **reste** : c'est une façade mince sur `IDroits` (`LireAsync` : les cinq
+droits des devis en un appel, `RepresentantImposeAsync` : « mes devis »). Elle est injectée dans plusieurs services des
+devis, dont celui des Offres (`OffresDevisService`, domaine de Julien) : en la gardant, leurs appelants ne changent pas.
+Son paramètre `profil` n'est plus lu (l'utilisateur vient de la session).
+
+`RepresentantImpose.Depuis(portee)` (Noyau) est la **conversion commune** portée → représentant imposé (`null` = pas de
+restriction ; limitée sans représentant = 0) : utilisée par les tiers du Noyau et, par `PorteeRepresentant`, par les
+devis et les commandes.
+
+### Les Commandes, module pilote
 
 Ce qui est converti : `DescriptionModule` « Commandes clients » (`DroitAcces` = `commandes.acceder`, `Droits` =
 `DroitsCommandesCatalogue.Commandes`) et « Tableau de bord EDI » (`edi.acceder`, `DroitsCommandesCatalogue.Edi`), à la place
@@ -149,7 +204,7 @@ droits** (B000F reste lu pour le nom, le taux de commission et le type du repré
   un module converti par `IDroits.PeutAsync(DroitAcces)` ; un module non converti garde son contrôle par `Programme`.
   Le refus d'accès d'une API d'un module converti dit « Vous n'avez pas accès au module « … » ».
 
-### Ce que la preuve sur NP11F établit, et ses limites
+### Commandes : ce que la preuve sur NP11F établit, et ses limites
 
 `EquivalenceCommandesTests` (tests de Ventes, lecture seule) compare, pour **tous les profils d'AI00F**, la réponse de
 chaque droit des Commandes et de l'EDI à une réponse de référence recalculée en mémoire par `EquivalenceAncienne`, sans
@@ -162,7 +217,7 @@ Constat sur NP11F au 08/12/2026 :
   (45 profils, 90 comparaisons sur les 2 droits d'accès). Les 270 autres comparaisons (droits sur `DOS500C` et `DOS901`) ne
   prouvent que le cas « pas de ligne » : aucune ligne `DOS500C` = permis, aucune ligne `DOS901` = forçage refusé ;
 - **règle de groupe corrigée** : aucun profil exposé, **exigé** par le test (voir § 3) ;
-- **portée** : profil absent de B000F (185) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
+- **portée** : couple (société, profil) absent de B000F (185 sur 192) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
   (société, profil) ont plusieurs lignes B000F aux réponses différentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO) : la portée obtenue
   doit être **l'une** des réponses possibles, et deux d'entre elles sont limitées (représentants 120 et 56). La lecture d'un
   profil limité par `PorteeAncienneDb2` a donc été exercée sur la base (constat du 08/12/2026, pas une garantie du test), sans que la ligne retenue soit déterminée (la lecture
@@ -178,7 +233,7 @@ Prouvé sans base : traduction d'une ligne B000F en portée, profil limité sans
 (`PorteeAncienneDb2Tests`, sur `PorteeAncienneDb2.Depuis` ; `ConsultationCommandesServiceTests` côté service). Le SQL de
 la lecture B000F est celui d'origine.
 
-### Limites des preuves
+### Commandes : limites des preuves
 
 - **Seulement sur un poste qui a la base** (`[FactDb2]`, ignorés par l'intégration continue) : toute l'équivalence avec
   PRT000P1 et B000F, la préséance, et « solder exige `commandes.solder` et non `commandes.creer` » côté service
@@ -187,6 +242,43 @@ la lecture B000F est celui d'origine.
   de `IDroits` dans l'application réelle (seul `CablageDroitsTests` construit le graphe, avec des substituts) : à vérifier
   en rejouant les parcours Playwright des Commandes.
 - **Hors des données de test** : les bases des clients (requête du § 3 avant chaque livraison).
+
+### Ventes et Noyau : limites des preuves (08/12/2026)
+
+Tests : `EquivalenceVentesTests` (tests de Ventes) et `EquivalenceNoyauTests` (tests du Noyau), qui partagent
+`EquivalenceAncienne` ; en plus, sans base, une table de traduction **écrite à la main** par module
+(`La_traduction_des_droits_est_celle_d_aujourd_hui`) comparée aux catalogues dans les deux sens.
+
+Ce que NP11F prouve (lecture seule) :
+
+- **45 profils** d'AI00F, aucune comparaison exclue, **aucun écart** : 585 comparaisons pour les 13 droits de Ventes,
+  180 pour les 4 droits du Noyau ;
+- lignes PRT000P1 trouvées (personnelles / de groupe) : `DEV100` 9 / 2, `PCCONSDEVI` 3 / 0, `PCDOCUMENT` 1 / 0, `MOD500` 1 / 1,
+  `PCNAVIG` 3 / 0, `PCPROFORMA` 1 / 0, `PCCONSART` 5 / 0, `PRTENTRA` 1 / 0 ; aucun profil exposé à la règle de groupe sur
+  ces programmes ;
+- refus et permis présents pour les quatre droits `OptionEtTotal` de `DEV100` ; 9 profils sont refusés sur au moins un
+  d'eux ;
+- portée des devis et des tiers : 64 profils (AI00F et B000F) x 3 sociétés (1, 8, 25) = 192 comparaisons chacun, aucun
+  écart ; 185 couples (société, profil) absents de B000F sur 192, **aucun limité à une ligne B000F unique**, trois (société, profil) à lignes
+  divergentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO), dont deux avec une portée limitée obtenue.
+
+Ce que NP11F ne prouve **pas** (prouvé seulement par les tests sans base) :
+
+- le refus venu de l'**option seule** : sur la base, presque tous les refus viennent du Total à `**` ; seul le rang 3 de
+  `DEV100` (`devis.modifier`, 1 profil) est prouvé par l'option. Les rangs 2, 5 et 7 de `DEV100` et les rangs 3 et 4 de
+  `MOD500` ne le sont que sans base (`SourceDroitsAncienneTests`, `DroitsDevisTests`, `DroitsProduitsTests`) ;
+- **`SPF010` n'a aucune ligne** : `articles.modifier` et `articles.cloturer` ne prouvent que « pas de ligne = permis »
+  (rangs et refus par le Total : sans base) ;
+- `clients.acceder` et `tiers.consulter` (`ToujoursPermis`) ne prouvent rien sur PRT000P1 ;
+- les autres refus reposent sur 1 à 5 profils ;
+- la lecture d'une ligne B000F limitée **unique** (aucun cas sur la base) : `PorteeAncienneDb2Tests`, sans base ;
+- comme pour les Commandes : tout ce qui est `[FactDb2]` n'est pas rejoué par l'intégration continue, le 403 des API et
+  la résolution de `IDroits` dans l'application réelle se vérifient en rejouant les parcours Playwright.
+
+Comportements conservés tels quels (pas des écarts : non corrigés par ce lot, signalés à David dans
+`docs/suivi-prod/a-faire/ventes.md`, § 1.20) : la liste des devis d'un profil limité sans représentant n'est pas
+filtrée ; le PDF d'une offre déjà envoyée ne contrôle ni le droit ni le représentant ; le dépôt de documents n'a aucun droit
+propre, et la préparation d'une modification de produit, de tarif ou d'article n'est contrôlée que par l'écran.
 
 ## 6. Convertir un module, pas à pas
 
@@ -197,8 +289,9 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
    lecture actuelle (programme et option PRT000P1, ou `AucunTotal` pour l'accès), `SensiblePortee` si le module limite au
    représentant. Un droit d'accès par module (jamais de forme `Atelier` : refusé au démarrage).
 
-   **Une lecture d'aujourd'hui qui ne s'exprime par aucune des cinq formes** (exemples : la Production lit `DOS500C` en
-   appliquant aussi le Total) : **ne pas la forcer** dans une forme approchée. Le signaler (demande de fusion, suivi du module) :
+   Une lecture « option et Total » (refusée si le Total ou l'option vaut `**`) s'écrit `OptionEtTotal`, comme les devis,
+   les produits et les articles. **Une lecture d'aujourd'hui qui ne s'exprime par aucune des six formes** : **ne pas la
+   forcer** dans une forme approchée. Le signaler (demande de fusion, suivi du module) :
    une forme de traduction sera ajoutée avec ce module (dans `TraductionAncienne`, sa lecture dans `SourceDroitsAncienne`
    **et** sa référence dans `EquivalenceAncienne.Permis`, qui lève sinon).
 2. **`DescriptionModule`** : renseigner `DroitAcces` (code du droit d'accès) et `Droits` (la liste), et **retirer
@@ -249,10 +342,14 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
 
    - **`DroitsSimules` et `DroitsRefuses`** (`tests/NetPrint.Modules.Ventes.Tests/Commandes/DroitsSimules.cs`) : le vrai
      `ServiceDroits` sur des options PRT000P1 et une portée simulées, et un `IDroits` qui refuse des codes choisis, pour les
-     tests des services et des écrans. Ils dépendent des Ventes (catalogue construit par `AddModuleVentes`, utilisateur
-     factice, `BaseDeTest`) : les **recopier** dans les tests du module en remplaçant le catalogue par celui du module ; si
-     un troisième module en a besoin, en sortir la partie commune dans `NetPrint.Noyau.Tests` et la lier par fichier comme
-     `EquivalenceAncienne`.
+     tests des services et des écrans. Ils servent **tels quels à tous les tests de Ventes** (devis, produits, articles,
+     documents, modules). Ils dépendent des Ventes (catalogue construit par `AddModuleVentes`, utilisateur factice,
+     `BaseDeTest`) : pour un autre module, les **recopier** dans ses tests en remplaçant le catalogue par celui du module ;
+     si un troisième module en a besoin, en sortir la partie commune dans `NetPrint.Noyau.Tests` et la lier par fichier
+     comme `EquivalenceAncienne`.
+   - **La table de traduction écrite à la main** : chaque module en a une (`La_traduction_des_droits_est_celle_d_aujourd_hui`
+     dans `EquivalenceVentesTests` et `EquivalenceNoyauTests`), qui décrit droit par droit la forme, le programme, le rang et
+     la portée, et la compare au catalogue **dans les deux sens** (`EcartsDeTraduction`) : elle est exigée pour chaque module.
 
    Comparer ensuite, pour tous les profils, `source.PeutAsync` à `eq.Permis`, et la portée à B000F ; garder les contrôles qui
    empêchent la preuve de passer à vide (nombre de comparaisons, profils exposés à la règle de groupe). Écrire à part, sans
@@ -269,13 +366,14 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
 
 ## 7. Ce qui reste
 
-- **Modules à convertir** (fichiers de `LecteursRestants`) : Facturation (`ConsultationFacturesDb2`, `DroitsFacturationDb2`),
-  Logistique (`ConsultationBlDb2`, `OprDb2`), Production (`SaisieEnteteDossierDb2`), Ventes hors Commandes (devis :
-  `DroitsDevis`, `ConsultationDevisDb2`, `ComplementsDevisDb2`, écrans des devis ; articles ; clients ; produits), et dans le
-  Noyau et le Web : écriture des articles (SPF010), société refusée (STE, `DroitsSocietes`), représentant imposé de
-  `TiersDb2`, `ControleAcces`, messages d'accès (`AdressesProtegeesWeb`, `EndpointsCompte`, `MainLayout`),
-  `AdministrationEntra`.
-- **Droits `AUTO_*` de l'atelier** : la forme `Atelier` est déclarée, sa lecture s'écrit avec la conversion du module Atelier.
+- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes) :
+  - **Facturation** (`ConsultationFacturesDb2`, `DroitsFacturationDb2`) et **Logistique** (`ConsultationBlDb2`, `OprDb2`) ;
+  - **Production** (`SaisieEnteteDossierDb2`) : elle lit `DOS500C` en appliquant aussi le Total ; la forme `OptionEtTotal`
+    existe maintenant, mais sa conversion reste à faire. La Production appelle `ITiers.RepresentantImposeAsync` (une
+    cinquantaine d'appels) : sa signature et ses réponses sont conservées ;
+  - **Atelier** : droits `AUTO_*` (forme `Atelier`, pas encore lue) ;
+  - **connexion et sociétés** : société refusée (`STEssss`, `DroitsSocietes`), `ControleAcces` ; et dans le Web, messages
+    d'accès (`AdressesProtegeesWeb`, `EndpointsCompte`, `MainLayout`), `AdministrationEntra`.
 - **Modèle neuf et écrans d'administration** : services, niveaux, affectations, exceptions, cache, refus « droits
   indisponibles » sur échec de lecture.
 - **Bascule par client** : reprise des anciens droits, rapport d'écarts, puis `Droits:Modele` = `Nouveau`.
@@ -286,13 +384,16 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
 
 | Pièce | Rôle |
 | --- | --- |
-| `Socle/Droits/Droit.cs`, `TraductionAncienne.cs`, `Portee.cs` | Un droit, ses cinq traductions, la portée |
+| `Socle/Droits/Droit.cs`, `TraductionAncienne.cs`, `Portee.cs` | Un droit, ses six traductions, la portée |
 | `Socle/Communs.cs` | `AccesRefuseException` (hérite de `RegleMetierException`) |
 | `Noyau/Droits/IDroits.cs` | `IDroits`, `ISourceDroits`, implémentation du service |
 | `Noyau/Droits/CatalogueDroits.cs`, `DroitsNoyau.cs` | Réunion des droits des modules, contrôles de démarrage |
 | `Noyau/Droits/ReglagesDroits.cs` | Lecture de `Droits:Modele`, refus de démarrer |
 | `Noyau/Droits/SourceDroitsAncienne.cs`, `PorteeAncienneDb2.cs` | Position `Ancien` : PRT000P1 (par `IDroitsProgrammes`) et B000F |
 | `Ventes.Contrats/DroitsCommandesCatalogue.cs` | Droits des Commandes et de l'EDI, modèle à suivre |
+| `Ventes.Contrats/DroitsDevisCatalogue.cs`, `DroitsVentesCatalogue.cs` | Droits des devis, documents, produits, disponibilité, proformas, clients, articles (accès) |
+| `Ventes/Services/DroitsDevis.cs` | Façade des droits des devis sur `IDroits` (gardée pour ses appelants, dont les Offres) |
+| `Noyau/Droits/RepresentantImpose.cs` | Portée → représentant imposé, règle commune |
 | `Ventes/Services/LectureDroitsCommandes.cs` | Représentant imposé et droits des boutons |
 | `Web/Composants/ModulesAutorises.cs`, `Web/Compte/AdressesProtegeesWeb.cs` | Masquage des modules, 403 des API |
 | `tests/NetPrint.Noyau.Tests/Droits/EquivalenceAncienne.cs` | Référence indépendante, partagée par fichier lié |

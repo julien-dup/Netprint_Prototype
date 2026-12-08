@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Modules.Ventes.Tests.Commandes;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -11,10 +12,6 @@ namespace NetPrint.Modules.Ventes.Tests.Produits;
 [Collection("Produit d'essai de Clarins")]
 public class ModificationProduitTests
 {
-    [Fact]
-    public void Droits_MOD500() =>
-        Assert.Equal(new DroitsProduit(true, false, true), DroitsProduit.Lire(["", "", "**", ""]));
-
     [Fact]
     public void Controles_de_la_saisie()
     {
@@ -58,7 +55,7 @@ public class ModificationProduitTests
     private static ProduitsService Service()
     {
         var u = new Utilisateur();
-        return new(new ProduitsDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
+        return new(new ProduitsDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u, new DroitsSimules(u));
     }
 
     // Premier produit actif de Clarins

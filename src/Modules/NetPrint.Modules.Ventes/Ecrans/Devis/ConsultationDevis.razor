@@ -20,11 +20,11 @@
 
 @if (!Droits.Acces)
 {
-    @* Recette du 27/11 : option Total du programme DEV100 interdite au profil (PRT000P1) *@
-    <div class="message-erreur">⚠ Votre profil n'a pas accès aux devis (programme DEV100, PRT000P1).</div>
+    @* Recette du 27/11 : droit devis.acceder refusé au profil (ex-option Total de DEV100 ou PCCONSDEVI) *@
+    <div class="message-erreur">⚠ Votre profil n'a pas accès aux devis.</div>
 }
 <fieldset class="barre-outils" disabled="@(!Droits.Acces)">
-    <button title="@(Droits.Creation ? "Créer un nouveau devis" : "Création de devis interdite à votre profil (DEV100)")"
+    <button title="@(Droits.Creation ? "Créer un nouveau devis" : "Création de devis interdite à votre profil")"
             disabled="@(!Droits.Creation)" @onclick="NouveauDevis">＋ Nouveau devis</button>
     <button disabled="@(Selection is null || !Droits.Modification && !Droits.Creation)" title="Modifier, nouvelle version, copier ou renouveler le devis sélectionné"
             @onclick="() => OuvrirSaisie(Selection)">✏️ Saisie…</button>
@@ -550,7 +550,7 @@ else if (complement is not null)
 
     private CriteresDevis C => Etat.Criteres;
     private ContexteConsultationDevis? contexte;
-    private DroitsEcranDevis Droits => contexte?.Droits ?? DroitsEcranDevis.Tous;   // PRT000P1, programme DEV100 (27/11)
+    private DroitsEcranDevis Droits => contexte?.Droits ?? DroitsEcranDevis.Tous;   // droits des devis (DroitsDevisCatalogue, 27/11)
 
     // Recherche unique (Portail-b) : ?gen=…&cli=… ouvre la liste de ce client (critères remis à blanc, recherche lancée)
     [SupplyParameterFromQuery(Name = "gen")] public int? ClientGeneral { get; set; }

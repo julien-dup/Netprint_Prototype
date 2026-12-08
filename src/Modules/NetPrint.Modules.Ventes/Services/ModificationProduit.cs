@@ -35,13 +35,6 @@ public sealed class ModificationProduit
     public IReadOnlyDictionary<string, object?> Origine { get; init; } = new Dictionary<string, object?>();
 }
 
-// Droits PRT000P1 du programme MOD500 (R16) : AOPT01 total, 02 création / copie, 03 modification, 04 suppression (clôture)
-public sealed record DroitsProduit(bool Creation, bool Modification, bool Cloture)
-{
-    public static DroitsProduit Lire(IReadOnlyList<string>? options)
-    {
-        if (options is null) return new(true, true, true);
-        bool Permis(int i) => options[0] != "**" && (options.Count <= i || options[i] != "**");
-        return new(Permis(1), Permis(2), Permis(3));
-    }
-}
+// Droits des produits (R16) pour griser les boutons, lus par le service unique IDroits (DroitsVentesCatalogue) :
+// modification (dont tarifs et réactivation) et clôture. L'option Création de MOD500 n'a jamais servi : elle n'est pas reprise.
+public sealed record DroitsProduit(bool Modification, bool Cloture);

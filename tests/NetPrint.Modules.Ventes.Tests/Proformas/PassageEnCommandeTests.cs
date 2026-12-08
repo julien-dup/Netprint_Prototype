@@ -47,7 +47,7 @@ public class PassageEnCommandeTests(ITestOutputHelper sortie)
     private static (ProformasService Proformas, PassageEnCommandeProformaService Passage, SaisieLignesService Lignes) Services()
     {
         var u = new Utilisateur();
-        var tiers = new TiersService(new TiersDb2(BaseDeTest.Configuration), u);
+        var tiers = new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u));
         var donnees = new ProformasDb2(BaseDeTest.Configuration);
         var lignes = new SaisieLignesService(Lignes, DroitsSimules.Base(u), u, Production());
         var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(u), u);

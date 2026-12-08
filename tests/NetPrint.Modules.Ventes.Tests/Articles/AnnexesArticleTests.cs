@@ -27,7 +27,7 @@ public class AnnexesArticleTests(ITestOutputHelper sortie)
     private static AnnexesArticleService Service()
     {
         var u = new Utilisateur();
-        return new(new AnnexesArticleDb2(BaseDeTest.Configuration), new NetPrint.Noyau.Tiers.TiersService(new NetPrint.Noyau.Tiers.TiersDb2(BaseDeTest.Configuration), u), u);
+        return new(new AnnexesArticleDb2(BaseDeTest.Configuration), new NetPrint.Noyau.Tiers.TiersService(new NetPrint.Noyau.Tiers.TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u);
     }
 
     [FactDb2]

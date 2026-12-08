@@ -84,7 +84,7 @@ public sealed record DocumentDevis(int Id, string Nom, DateTime? Date);
 public sealed record DocumentsDevis(
     EnteteComplement Entete,
     IReadOnlyList<DocumentDevis> Documents,
-    bool PeutSupprimer);                 // droit PRT000P1 « PCDOCUMENT » (AOPT01 = ** : suppression interdite)
+    bool PeutSupprimer);                 // droit documents.supprimer (IDroits)
 
 public sealed record FichierDocument(string Nom, byte[] Contenu);
 

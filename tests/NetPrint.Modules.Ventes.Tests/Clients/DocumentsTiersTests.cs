@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Modules.Ventes.Tests.Commandes;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -24,8 +25,8 @@ public class DocumentsTiersTests
     private static DocumentsTiersService Service()
     {
         var u = new Utilisateur();
-        return new(new DocumentsTiersDb2(BaseDeTest.Configuration), new ComplementsDevisDb2(BaseDeTest.Configuration),
-            new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
+        return new(new DocumentsTiersDb2(BaseDeTest.Configuration),
+            new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u, new DroitsSimules(u));
     }
 
     private static readonly CleTiers Clarins = CleTiers.Client(BaseDeTest.CompteGeneral, BaseDeTest.CompteClient);

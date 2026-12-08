@@ -61,7 +61,7 @@ public class EditionProformaTests(ITestOutputHelper sortie)
     {
         var u = new Utilisateur();
         var donnees = new ProformasDb2(BaseDeTest.Configuration);
-        var proformas = new ProformasService(donnees, new LignesCommandeDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
+        var proformas = new ProformasService(donnees, new LignesCommandeDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u);
         var numero = (await proformas.RechercherAsync(new CriteresProformas())).Lignes[0].Numero;
         var edition = new EditionProformasService(proformas, donnees, new Societe(), u);
         var pdf = (await edition.EditerAsync(numero))!;

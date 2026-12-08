@@ -118,7 +118,12 @@ public class TiersTests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static TiersService Service() => new(new TiersDb2(BaseDeTest.Configuration), new Utilisateur());
+    // Représentant imposé lu par le vrai service des droits sur B000F de NP11F (comme l'ancienne lecture de TiersDb2)
+    private static TiersService Service()
+    {
+        var u = new Utilisateur();
+        return new(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u));
+    }
 
     [FactDb2]
     public async Task Recherche_par_mots_clients_et_prospects()

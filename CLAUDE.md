@@ -30,7 +30,7 @@ demandes de fusion.
    ne circule qu'en jeton (`j/<jeton>`, `api/j/<jeton>` : société + profil + chemin chiffrés), tapée en clair elle est
    refusée. Automatique pour les écrans et API ; identifiants dans le chemin, pas après le `?` ; chaque service
    contrôle quand même société et représentant limité ; un écran ne lit jamais `Navigation.Uri` brute
-   (`JetonsAdresses.Lisible`). Chaque module déclare son ou ses programmes PRT000P1 (`DescriptionModule.Programme`) :
+   (`JetonsAdresses.Lisible`). Chaque module déclare son ou ses programmes PRT000P1 (`DescriptionModule.Programme`) ou, pour un module converti, son droit d'accès (`DroitAcces`, voir droits.md) :
    option Total `**` = module masqué et refusé ; options fines dans ses services. Un module converti déclare `DroitAcces` et ses `Droits` à la place de `Programme` (service unique `IDroits`, `docs/guide-technique/fondations/droits.md`).
    Détail : `docs/guide-technique/fondations/adresses-protegees.md`.
 

@@ -40,7 +40,7 @@ public class ProformasTests(ITestOutputHelper sortie)
     {
         var u = new Utilisateur();
         return new(new ProformasDb2(BaseDeTest.Configuration), new LignesCommandeDb2(BaseDeTest.Configuration),
-            new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
+            new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u);
     }
 
     // Saisies des proformas et des produits (tarifs quantités, fiche verrouillée, indices, prix devis) écrites en transaction :

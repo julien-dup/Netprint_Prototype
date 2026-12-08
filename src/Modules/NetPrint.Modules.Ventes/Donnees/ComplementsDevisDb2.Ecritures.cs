@@ -69,29 +69,6 @@ internal sealed partial class ComplementsDevisDb2
         return documents;
     }
 
-    // Droit de suppression (InitVarGlobales) : PRT000P1, programme PCDOCUMENT, AOPT01 = « ** » interdit.
-    // Le paramétrage du profil prime sur celui de son groupe (AI00F.AGROUP) ; sans paramétrage, autorisé.
-    public async Task<bool> PeutSupprimerDocumentsAsync(string profil, CancellationToken ct)
-    {
-        var b = Bib;
-        profil = profil.ToUpperInvariant();
-        await using var cnx = await OuvrirAsync(ct);
-        await using (var cmd = Commande(cnx, $"SELECT AOPT01 FROM {b}.PRT000P1 WHERE APGM = 'PCDOCUMENT' AND AUSR = ? FETCH FIRST 1 ROW ONLY", profil))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            if (await rd.ReadAsync(ct)) return rd.Texte(0) != "**";
-
-        string groupe = "";
-        await using (var cmd = Commande(cnx, $"SELECT AGROUP FROM {b}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", profil))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
-        if (groupe == "") return true;
-
-        await using (var cmd = Commande(cnx, $"SELECT AOPT01 FROM {b}.PRT000P1 WHERE APGM = 'PCDOCUMENT' AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", groupe))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            if (await rd.ReadAsync(ct)) return rd.Texte(0) != "**";
-        return true;
-    }
-
     // Insertion d'un document ; l'identifiant est relu dans la même instruction.
     // ÉCART : le WinDev relisait « select max(id) from d50008 », faux si deux postes ajoutent en même temps.
     public async Task<int> AjouterDocumentAsync(int societe, int devis, string nom, string extension, byte[] contenu, CancellationToken ct)

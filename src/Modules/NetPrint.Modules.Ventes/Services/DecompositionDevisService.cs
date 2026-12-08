@@ -18,7 +18,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // La restriction représentant (R6) s'applique comme pour les autres compléments.
 // =====================================================================
 internal sealed class DecompositionDevisService(
-    DecompositionDevisDb2 donnees, ComplementsDevisDb2 complements, ConsultationDevisDb2 consultation,
+    DecompositionDevisDb2 donnees, ComplementsDevisDb2 complements,
     EnregistrementDevisDb2 enregistrement, SaisiesDevisOuvertes saisiesOuvertes, IUtilisateurCourant utilisateur,
     DroitsDevis droits) : IDecompositionDevis
 {
@@ -414,11 +414,11 @@ internal sealed class DecompositionDevisService(
     private async Task<(int Societe, EnteteComplement? Entete)> EnteteAsync(CleDevis cle, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return (u.Societe, null);   // DEV100 : Total interdit (27/11)
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return (u.Societe, null);   // droit devis.acceder (27/11)
         var e = await complements.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return (u.Societe, null);
 
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is not null && e.Representant != impose) return (u.Societe, null);
 
         var estClient = e.Rcli != 0;

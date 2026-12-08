@@ -82,7 +82,7 @@ public class SaisieProformaTests
     {
         var u = new Utilisateur();
         return new(new ProformasDb2(BaseDeTest.Configuration), new LignesCommandeDb2(BaseDeTest.Configuration),
-            new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u);
+            new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u);
     }
 
     private static async Task ExecuterAsync(string sql, params object[] valeurs)

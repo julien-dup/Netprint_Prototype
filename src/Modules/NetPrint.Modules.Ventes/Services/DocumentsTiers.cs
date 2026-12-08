@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -9,7 +10,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 // Documents d'un client ou d'un prospect (FEN_Documents de ConsultationClients, table PRT059F) : liste, ouverture,
 // ajout (7 Mo au plus, R10), suppression. Mêmes règles de nom que les documents d'un devis (D50008).
-// ÉCART : la suppression suit le droit PRT000P1 « PCDOCUMENT » comme pour les devis (FEN_Documents des clients
+// ÉCART : la suppression suit le droit documents.supprimer comme pour les devis (FEN_Documents des clients
 // supprimait sans contrôle) ; le WinDev lisait le contenu de tous les documents à l'ouverture, ici seulement la liste.
 // =====================================================================
 public interface IDocumentsTiers
@@ -32,14 +33,14 @@ public sealed record DocumentTiers(int Id, string Nom, DateTime? Date);
 public sealed record DocumentsTiers(IReadOnlyList<DocumentTiers> Documents, bool PeutSupprimer, bool Tronque);
 
 internal sealed class DocumentsTiersService(
-    DocumentsTiersDb2 donnees, ComplementsDevisDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur) : IDocumentsTiers
+    DocumentsTiersDb2 donnees, ITiers tiers, IUtilisateurCourant utilisateur, IDroits droits) : IDocumentsTiers
 {
     public async Task<DocumentsTiers?> LireAsync(CleTiers cle, CancellationToken ct = default)
     {
         if (!await tiers.EstAccessibleAsync(cle, ct)) return null;
         var u = await utilisateur.ExigerAsync();
         var documents = await donnees.LireAsync(u.Societe, cle, ct);
-        return new(documents.Lignes, await droits.PeutSupprimerDocumentsAsync(u.Profil, ct), documents.Tronque);
+        return new(documents.Lignes, await droits.PeutAsync(DroitsVentesCatalogue.SupprimerDocuments, ct), documents.Tronque);
     }
 
     public async Task<DocumentTiers> AjouterAsync(CleTiers cle, string nomFichier, byte[] contenu, CancellationToken ct = default)
@@ -55,9 +56,8 @@ internal sealed class DocumentsTiersService(
     public async Task SupprimerAsync(CleTiers cle, int id, CancellationToken ct = default)
     {
         await ControlerAsync(cle, ct);
+        await droits.ExigerAsync(DroitsVentesCatalogue.SupprimerDocuments, "Vous n'êtes pas autorisé à supprimer des documents.", ct);
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PeutSupprimerDocumentsAsync(u.Profil, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à supprimer des documents.");
         await donnees.SupprimerAsync(u.Societe, cle, id, ct);
     }
 

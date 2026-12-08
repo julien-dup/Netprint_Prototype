@@ -1,3 +1,4 @@
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -6,7 +7,7 @@ namespace NetPrint.Noyau.Articles;
 
 // =====================================================================
 // Article (GestionArticles, FEN_GestionArticles et FEN_SaisieArticle) : recherche multicritère, fiche, modification des
-// zones d'identité et de vente, clôture et réactivation (droits PRT000P1 « SPF010 », R3).
+// zones d'identité et de vente, clôture et réactivation (droits par IDroits : DroitsNoyau, ex-SPF010, R3).
 // Table SPF010 (clé : article sur 15 + indice sur 2). Pas de suppression physique : statut AREMPL N actif, O remplacé,
 // C clôturé (R10). Les parties stock, production et qualité de la fiche relèvent de leurs modules (rétro-doc § 11).
 // =====================================================================
@@ -140,7 +141,7 @@ public static class LibellesArticle
     public static string UniteFormat(string code) => code switch { "M" => "mm", "P" => "pouces", _ => code };
 }
 
-internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant utilisateur) : IArticles
+internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant utilisateur, IDroits droits) : IArticles
 {
     public async Task<ResultatRecherche<ArticleResume>> RechercherAsync(CriteresRechercheArticles criteres, CancellationToken ct = default)
     {
@@ -156,10 +157,13 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
         return await donnees.LireAsync(u.Societe, CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice), ct);
     }
 
+    // Les deux droits en une seule lecture (programme SPF010 lu une fois), pour griser les boutons de l'écran
     public async Task<DroitsArticle> DroitsAsync(CancellationToken ct = default)
     {
-        var u = await utilisateur.ExigerAsync();
-        return DroitsArticle.Lire(await donnees.OptionsDroitsAsync(u.Profil, ct));
+        var permis = await droits.DroitsAsync([DroitsNoyau.ModifierArticles, DroitsNoyau.CloturerArticles], ct);
+        return new DroitsArticle(
+            Modification: permis.Contains(DroitsNoyau.ModifierArticles),
+            Cloture: permis.Contains(DroitsNoyau.CloturerArticles));
     }
 
     public async Task<ModificationArticle?> PreparerModificationAsync(string article, string indice, CancellationToken ct = default)
@@ -171,7 +175,7 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
     public async Task ModifierAsync(ModificationArticle m, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les articles.");
+        await droits.ExigerAsync(DroitsNoyau.ModifierArticles, "Vous n'êtes pas autorisé à modifier les articles.", ct);
         NormaliserSaisie(m);
         var (controle, zone) = await donnees.NomsDeFichierAsync(u.Societe, ct);
         var modifiees = ArticlesDb2.ZonesModifiees(m);
@@ -214,7 +218,7 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
     public async Task CloturerAsync(string article, string indice, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await DroitsAsync(ct)).Cloture) throw new RegleMetierException("Vous n'êtes pas autorisé à clôturer les articles.");
+        await droits.ExigerAsync(DroitsNoyau.CloturerArticles, "Vous n'êtes pas autorisé à clôturer les articles.", ct);
         (article, indice) = (CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice));
         var (stock, composant) = await donnees.EmpechementsClotureAsync(u.Societe, article, indice, ct);
         if (stock) throw new RegleMetierException("Impossible de clôturer cet article : stock > 0 ou réservation en cours.");
@@ -226,7 +230,7 @@ internal sealed class ArticlesService(ArticlesDb2 donnees, IUtilisateurCourant u
     public async Task ReactiverAsync(string article, string indice, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les articles.");
+        await droits.ExigerAsync(DroitsNoyau.ModifierArticles, "Vous n'êtes pas autorisé à modifier les articles.", ct);
         if (!await donnees.ChangerStatutAsync(u.Societe, CodesArticle.Normaliser(article), CodesArticle.Normaliser(indice), ["C"], "N", ct))
             throw new RegleMetierException("L'article n'existe pas ou n'est pas clôturé.");
     }

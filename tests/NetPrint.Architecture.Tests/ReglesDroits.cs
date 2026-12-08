@@ -31,7 +31,8 @@ public class ReglesDroits
         var convertis = services.Where(d => d.ServiceType == typeof(DescriptionModule))
             .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().Where(m => m.DroitAcces != "").ToList();
         // Modules convertis à ce jour : le test ne doit pas passer à vide si leur DroitAcces disparaît (fusion mal résolue)
-        foreach (var code in new[] { "VENTES-COMMANDES", "VENTES-EDI" })
+        foreach (var code in new[] { "VENTES", "VENTES-COMMANDES", "VENTES-EDI", "VENTES-DISPONIBILITE", "VENTES-CLIENTS", "VENTES-ARTICLES",
+                                     "VENTES-PRODUITS", "VENTES-PROFORMAS" })
             Assert.True(convertis.Any(m => m.Code == code), $"Le module {code} devrait être converti (DescriptionModule.DroitAcces renseigné).");
         var fautifs = convertis.Where(m => m.Programmes.Count > 0 || !m.DroitsDeclares.Any(d => d.Code == m.DroitAcces))
             .Select(m => $"{m.Code} ({m.Nom})").ToList();
@@ -91,10 +92,8 @@ public class ReglesDroits
     // retire ses fichiers de la liste. Le module concerné est indiqué en commentaire. La liste ne doit jamais s'allonger.
     private static readonly string[] LecteursRestants =
     [
-        // Noyau : droit SPF010 (écriture des articles), STE (société refusée), représentant imposé de TiersDb2, messages d'accès
-        "src/NetPrint.Noyau/Articles/ArticlesDb2.Ecritures.cs",
+        // Noyau : STE (société refusée), messages d'accès
         "src/NetPrint.Noyau/Societes/DroitsSocietes.cs",
-        "src/NetPrint.Noyau/Tiers/TiersDb2.cs",
         "src/NetPrint.Noyau/Utilisateurs/ControleAcces.cs",
         // Web : messages d'accès refusé (module, société), menu, administration des connexions Microsoft
         "src/NetPrint.Web/Compte/AdressesProtegeesWeb.cs",
@@ -109,16 +108,6 @@ public class ReglesDroits
         "src/Modules/NetPrint.Modules.Logistique/Donnees/OprDb2.cs",
         // Production
         "src/Modules/NetPrint.Modules.Production/Donnees/SaisieEnteteDossierDb2.cs",
-        // Ventes (devis, articles, clients, produits)
-        "src/Modules/NetPrint.Modules.Ventes/Donnees/ComplementsDevisDb2.Ecritures.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Donnees/ConsultationDevisDb2.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Donnees/ProduitsDb2.Ecritures.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Services/DroitsDevis.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Articles/PageArticle.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Clients/OngletDocuments.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/ConsultationDevis.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/FenetreDocuments.razor",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Produits/PageProduit.razor",
     ];
 
     // Fichiers qui citent les mots hors commentaire et ne sont pas des lecteurs à convertir : un par un, jamais un dossier entier
@@ -156,13 +145,95 @@ public class ReglesDroits
             + string.Join(", ", perimes));
     }
 
-    // Lignes de code d'un fichier, sans commentaires : lignes commençant par //, * ou @*, et partie après // d'une ligne de code
-    private static IEnumerable<string> LireHorsCommentaires(string chemin)
+    [Fact]
+    public void Une_mention_dans_un_bloc_de_commentaire_razor_est_ignoree()
     {
-        foreach (var brute in File.ReadLines(chemin))
+        string[] lignes =
+        [
+            "<p>PRT000P1 en code</p>",
+            "@* PRT000P1 sur une ligne *@",
+            "@* début",
+            "   PRT000P1 au milieu",
+            "   ILIMIT au milieu *@",
+            "<span>ILIMIT après</span> @* PRT000P1 *@ <b>suite</b>",
+            "// PRT000P1 commentaire C#",
+            "var x = 1; // PRT000P1",
+        ];
+
+        var code = string.Join("\n", HorsCommentaires(lignes));
+
+        Assert.Contains("<p>PRT000P1 en code</p>", code);
+        Assert.Contains("<span>ILIMIT après</span>", code);
+        Assert.Contains("<b>suite</b>", code);
+        Assert.Equal(1, code.Split("PRT000P1").Length - 1);
+        Assert.Equal(1, code.Split("ILIMIT").Length - 1);
+    }
+
+    [Fact]
+    public void Un_lecteur_place_apres_la_fin_d_un_commentaire_razor_est_detecte()
+    {
+        string[] lignes =
+        [
+            "@* début du commentaire",
+            "   fin du commentaire *@ var o = Lire(\"PRT000P1\");",
+            "@* commentaire sur une ligne *@ var p = Lire(\"ILIMIT\");",
+        ];
+
+        var code = string.Join("\n", HorsCommentaires(lignes));
+
+        Assert.Contains("PRT000P1", code);
+        Assert.Contains("ILIMIT", code);
+    }
+
+    // Comportement écrit : un bloc @* jamais fermé masque toute la suite du fichier (Razor refuserait de le compiler)
+    [Fact]
+    public void Un_commentaire_razor_jamais_ferme_masque_la_suite()
+    {
+        string[] lignes =
+        [
+            "<p>avant</p> @* commentaire jamais fermé",
+            "var o = Lire(\"PRT000P1\");",
+            "<span>ILIMIT</span>",
+        ];
+
+        var code = string.Join("\n", HorsCommentaires(lignes));
+
+        Assert.Contains("<p>avant</p>", code);
+        Assert.DoesNotContain("PRT000P1", code);
+        Assert.DoesNotContain("ILIMIT", code);
+    }
+
+    // Lignes de code d'un fichier, sans commentaires : lignes commençant par // ou *, partie après // d'une ligne de code,
+    // et blocs Razor @* … *@ (sur une ou plusieurs lignes, du code pouvant les précéder ou les suivre sur la même ligne)
+    private static IEnumerable<string> LireHorsCommentaires(string chemin) => HorsCommentaires(File.ReadLines(chemin));
+
+    private static IEnumerable<string> HorsCommentaires(IEnumerable<string> lignes)
+    {
+        var dansBloc = false;
+        foreach (var brute in lignes)
         {
-            var ligne = brute.TrimStart();
-            if (ligne.StartsWith("//", StringComparison.Ordinal) || ligne.StartsWith('*') || ligne.StartsWith("@*", StringComparison.Ordinal)) continue;
+            var code = new System.Text.StringBuilder();
+            var position = 0;
+            while (position < brute.Length)
+            {
+                if (dansBloc)
+                {
+                    var fin = brute.IndexOf("*@", position, StringComparison.Ordinal);
+                    if (fin < 0) break;
+                    dansBloc = false;
+                    position = fin + 2;
+                }
+                else
+                {
+                    var debut = brute.IndexOf("@*", position, StringComparison.Ordinal);
+                    if (debut < 0) { code.Append(brute, position, brute.Length - position); break; }
+                    code.Append(brute, position, debut - position);
+                    dansBloc = true;
+                    position = debut + 2;
+                }
+            }
+            var ligne = code.ToString().TrimStart();
+            if (ligne.StartsWith("//", StringComparison.Ordinal) || ligne.StartsWith('*')) continue;
             var i = ligne.IndexOf("//", StringComparison.Ordinal);
             yield return i >= 0 ? ligne[..i] : ligne;
         }

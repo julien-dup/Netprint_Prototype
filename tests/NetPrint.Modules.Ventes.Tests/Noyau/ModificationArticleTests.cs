@@ -12,14 +12,6 @@ public class ModificationArticleTests
     private const string ArticleEssai = "111485";
 
     [Fact]
-    public void Droits_PRT000P1()
-    {
-        Assert.Equal(DroitsArticle.Tous, DroitsArticle.Lire(null));
-        Assert.Equal(new DroitsArticle(false, false, false), DroitsArticle.Lire(["**", "", "", ""]));
-        Assert.Equal(new DroitsArticle(true, false, true), DroitsArticle.Lire(["", "", "**", ""]));
-    }
-
-    [Fact]
     public void Controles_de_la_saisie()
     {
         ModificationArticle Saisie() => new() { Designation = "Étiquette", Unite = "LM" };
@@ -198,7 +190,12 @@ public class ModificationArticleTests
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static ArticlesService Service() => new(new ArticlesDb2(BaseDeTest.Configuration), new Utilisateur());
+    // Droits lus par le vrai service des droits sur PRT000P1 de NP11F (comme l'ancienne lecture de SPF010)
+    private static ArticlesService Service()
+    {
+        var u = new Utilisateur();
+        return new(new ArticlesDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u));
+    }
 
     // Article actif de la société d'essai, d'indice vide, avec du stock physique sur un type de stock de nature N ou C
     // (le stock entré ne change pas avec les recalculs de réservations)

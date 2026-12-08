@@ -206,7 +206,7 @@ internal sealed class OffresDevisService(
         if (!(await droits.LireAsync(u.Profil, ct)).Edition) return (u.Societe, null);   // DEV100 : Total ou Édition interdits (27/11)
         var devis = await donnees.LireDevisAsync(u.Societe, numero, version, ct);
         if (devis is null) return (u.Societe, null);
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         return impose is not null && devis.Representant != impose ? (u.Societe, null) : (u.Societe, devis);
     }
 
