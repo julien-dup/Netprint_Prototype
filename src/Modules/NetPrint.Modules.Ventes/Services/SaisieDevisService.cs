@@ -3,6 +3,7 @@ using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Modules.Ventes.Moteur.Modele;
 using NetPrint.Noyau.Droits;
+using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Ventes.Services;
@@ -431,6 +432,7 @@ internal sealed class SaisieDevisService(
                 }
             }
             catch (InvalidOperationException ex) { erreurHypothese = ex.Message; }
+            catch (RegleMetierException ex) { erreurHypothese = ex.Message; }   // droit de créer refusé (AccesRefuseException)
             catch (System.Data.Odbc.OdbcException ex)
             {
                 // Le devis source est déjà enregistré : base indisponible, les hypothèses restantes ne sont pas tentées

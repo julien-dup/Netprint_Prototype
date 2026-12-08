@@ -71,6 +71,21 @@ public sealed class DroitsDevisTests
         Assert.Equal("Votre profil n'a pas le droit de créer des devis.", ex.Message);
     }
 
+    // Hypothèses automatiques : un refus reste une erreur par hypothèse (comme l'InvalidOperationException d'avant)
+    [Fact]
+    public async Task Hypotheses_automatiques_sans_le_droit_de_creer_rendent_le_message_en_erreur()
+    {
+        var resultats = await Saisie(new DroitsSimules { Options = CreationInterdite })
+            .CreerHypothesesAutoAsync(new CleDevis(12647, 0, 0, "C"), [new HypotheseAuto(1000, 0), new HypotheseAuto(2000, 0)]);
+
+        Assert.Equal(2, resultats.Count);
+        Assert.All(resultats, r =>
+        {
+            Assert.Null(r.Cle);
+            Assert.Equal("Votre profil n'a pas le droit de créer des devis.", r.Erreur);
+        });
+    }
+
     [Fact]
     public async Task Controler_une_creation_sans_le_droit_rend_le_message_en_erreur()
     {
