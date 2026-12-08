@@ -30,16 +30,25 @@ public sealed class AncienSysteme
     public required IReadOnlyList<RepresentantAncien> Representants { get; init; }
     public required IReadOnlyList<SocieteAncienne> Societes { get; init; }
 
-    public static string ProgrammeSociete(int societe) => $"STE{societe:0000}";
+    public static string ProgrammeSociete(int societe) => NetPrint.Noyau.Societes.DroitsSocietesDb2.Programme(societe);
 
     // Règle standard de lecture d'une ligne : celle du profil, sinon celle de son groupe sans profil, sinon aucune
     public LigneDroitsAncienne? Ligne(string programme, string profil, string groupe) =>
         (profil == "" ? null : Lignes.FirstOrDefault(l => l.Programme == programme && l.Profil == profil))
         ?? (groupe == "" ? null : Lignes.FirstOrDefault(l => l.Programme == programme && l.Profil == "" && l.Groupe == groupe));
+
+    // Ligne « STEssss » d'une société : comme DroitsSocietesDb2, la ligne du profil se lit sans groupe (une ligne à profil
+    // et groupe remplis est ignorée), sinon celle de son groupe sans profil
+    public LigneDroitsAncienne? LigneSociete(int societe, string profil, string groupe)
+    {
+        var programme = ProgrammeSociete(societe);
+        return Lignes.FirstOrDefault(l => l.Programme == programme && l.Profil == profil && l.Groupe == "")
+               ?? (groupe == "" ? null : Lignes.FirstOrDefault(l => l.Programme == programme && l.Profil == "" && l.Groupe == groupe));
+    }
 }
 
-// Lecture de la photographie sur DB2 (lecture seule)
-public sealed class LectureAncienSystemeDb2(IConfiguration config)
+// Lecture de la photographie sur DB2 (lecture seule) ; réservée à la reprise : les modules passent par IDroits
+internal sealed class LectureAncienSystemeDb2(IConfiguration config)
 {
     public async Task<AncienSysteme> LireAsync(CancellationToken ct = default)
     {

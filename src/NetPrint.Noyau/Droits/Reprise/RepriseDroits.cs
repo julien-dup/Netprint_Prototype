@@ -14,20 +14,29 @@ public sealed record ResultatReprise(ModeleNouveau Modele, IReadOnlyList<Constat
 // Reprise de l'ancien système vers le nouveau modèle (conception § 5.9), sans rien écrire : elle rend le modèle en mémoire.
 // Rejouable : même photographie, même modèle. Elle reproduit ce que l'application répond aujourd'hui :
 //   - un utilisateur par profil AI00F ; sur chaque société que « STEssss » ne lui interdit pas, une présence avec son code
-//     (le profil), son représentant et sa portée (B000F : ILIMIT à « O » = « mes dossiers », sinon « tous les dossiers ») ;
+//     (le profil) et son représentant (B000F) ;
 //   - un service par groupe AI00F, ses droits calculés sur les lignes du groupe (un programme sans ligne donne tous ses
 //     droits, sauf les droits à refus par défaut) ; les profils sans groupe vont dans un service « Sans groupe », qui a les
 //     droits d'un profil sans aucune ligne ; tout le monde au niveau « membre » ;
 //   - la ligne personnelle remplace celle du groupe : les exceptions sont la différence, en plus et en moins, entre la
-//     réponse du profil et celle de son service, répétées sur chacune de ses sociétés (PRT000P1 n'a pas de société).
-// Seuls les droits du catalogue sont repris : les interdictions sur des programmes que le web ne lit pas encore par le
-// service unique, les droits AUTO_* des tablettes et les connexions Microsoft ne le sont pas (constats).
+//     réponse du profil et celle de son service, répétées sur chacune de ses sociétés (PRT000P1 n'a pas de société) ;
+//   - portée : ILIMIT à « O » = « mes dossiers », sinon « tous les dossiers ». Un service est « à portefeuille » si la
+//     majorité de ses membres est limitée ; la portée d'une présence n'est réglée que si elle diffère de celle que son
+//     service lui donne par défaut (ainsi nommer quelqu'un chef de service lui ouvrira « tous les dossiers »).
+// La traduction d'un droit vers l'ancien système est celle de SourceDroitsAncienne, appliquée ici à la photographie ; le
+// rapport d'écarts, lui, relit l'ancien système par les lecteurs de l'application.
+// Seuls les droits du catalogue sont repris : les interdictions sur des programmes que le service unique ne lit pas, les
+// droits AUTO_* des tablettes et les connexions Microsoft ne le sont pas (constats).
 // =====================================================================
 public static class RepriseDroits
 {
     public const string ServiceSansGroupe = "Sans groupe (reprise)";
+    public const string InterdictionModuleAConvertir = "Interdiction non reprise : module du web à convertir";
+    public const string InterdictionHorsWeb = "Interdiction non reprise : programme que le web ne lit pas";
 
-    public static async Task<ResultatReprise> ConstruireAsync(AncienSysteme ancien, IReadOnlyList<Droit> catalogue, CancellationToken ct = default)
+    // programmesEncoreLus : programmes PRT000P1 que des modules du web pas encore convertis lisent en direct
+    public static async Task<ResultatReprise> ConstruireAsync(AncienSysteme ancien, IReadOnlyList<Droit> catalogue,
+        IReadOnlyCollection<string>? programmesEncoreLus = null, CancellationToken ct = default)
     {
         var modele = new ModeleNouveau();
         var constats = new List<ConstatReprise>();
@@ -52,7 +61,7 @@ public static class RepriseDroits
         }
 
         // ---- Utilisateurs ----
-        var membresLimites = new Dictionary<int, (int Limites, int Membres)>();
+        var presences = new List<(PresenceSociete Presence, int Service, bool Limite)>();
         foreach (var profil in ancien.Profils)
         {
             var utilisateur = new UtilisateurModele(modele.Utilisateurs.Count + 1, profil.Nom == "" ? profil.Profil : profil.Nom);
@@ -62,31 +71,35 @@ public static class RepriseDroits
             var enPlus = permis.Except(droitsDuService[service.Id]).Order(StringComparer.Ordinal).ToList();
             var enMoins = droitsDuService[service.Id].Except(permis).Order(StringComparer.Ordinal).ToList();
 
-            var limite = false;
+            var present = false;
             foreach (var societe in ancien.Societes)
             {
                 // Société interdite : option Total de « STEssss » à « ** » (pas de ligne = autorisée)
-                if (ancien.Ligne(AncienSysteme.ProgrammeSociete(societe.Numero), profil.Profil, profil.Groupe) is { } ste && ste.Interdit(1)) continue;
+                if (ancien.LigneSociete(societe.Numero, profil.Profil, profil.Groupe) is { } ste && ste.Interdit(1)) continue;
 
-                var (representant, portee) = PorteeReprise(ancien, societe.Numero, profil.Profil, constats);
-                limite |= portee == PorteeReglee.MesDossiers;
-                modele.Presences.Add(new PresenceSociete(utilisateur.Id, societe.Numero, profil.Profil, representant, portee));
+                present = true;
+                var (representant, limite) = Representant(ancien, societe.Numero, profil.Profil, constats);
+                presences.Add((new PresenceSociete(utilisateur.Id, societe.Numero, profil.Profil, representant), service.Id, limite));
                 modele.Affectations.Add(new Affectation(utilisateur.Id, societe.Numero, service.Id));
                 modele.Exceptions.AddRange(enPlus.Select(code => new ExceptionDroit(utilisateur.Id, societe.Numero, code, EnPlus: true)));
                 modele.Exceptions.AddRange(enMoins.Select(code => new ExceptionDroit(utilisateur.Id, societe.Numero, code, EnPlus: false)));
             }
-            if (!modele.Presences.Any(p => p.Utilisateur == utilisateur.Id))
+            if (!present)
                 constats.Add(new("Utilisateur sans société", profil.Profil, "Toutes les sociétés lui sont interdites (STEssss) : aucun accès après la reprise."));
-            var compte = membresLimites.GetValueOrDefault(service.Id);
-            membresLimites[service.Id] = (compte.Limites + (limite ? 1 : 0), compte.Membres + 1);
         }
 
-        // Service « à portefeuille » si la majorité de ses membres est limitée à ses dossiers (sans effet tant que la portée
-        // de chaque présence est réglée, ce que fait la reprise : sert aux futurs membres)
-        modele.Services.AddRange(services.Values.OrderBy(s => s.Id)
-            .Select(s => s with { MembresLimites = membresLimites.TryGetValue(s.Id, out var c) && c.Limites * 2 > c.Membres }));
+        // Service « à portefeuille » si la majorité de ses membres (comptés par présence) est limitée à ses dossiers
+        var aPortefeuille = presences.GroupBy(p => p.Service)
+            .ToDictionary(g => g.Key, g => g.Count(p => p.Limite) * 2 > g.Count());
+        modele.Services.AddRange(services.Values.OrderBy(s => s.Id).Select(s => s with { MembresLimites = aPortefeuille.GetValueOrDefault(s.Id) }));
+        // Portée réglée seulement là où elle diffère de celle d'un simple membre de son service
+        modele.Presences.AddRange(presences.Select(p => p.Presence with
+        {
+            Portee = p.Limite == aPortefeuille.GetValueOrDefault(p.Service) ? PorteeReglee.ParDefaut
+                : p.Limite ? PorteeReglee.MesDossiers : PorteeReglee.TousLesDossiers,
+        }));
 
-        ConstaterCeQuiNEstPasRepris(ancien, droits, constats);
+        ConstaterCeQuiNEstPasRepris(ancien, droits, programmesEncoreLus ?? [], constats);
         return new ResultatReprise(modele, constats, droits);
     }
 
@@ -98,12 +111,12 @@ public static class RepriseDroits
         return [.. permis];
     }
 
-    // Représentant et portée d'un profil sur une société (B000F). Plusieurs lignes aux réponses différentes : l'ancienne
+    // Représentant d'un profil sur une société et sa limitation (B000F). Plusieurs lignes aux réponses différentes : l'ancienne
     // lecture en prend une au hasard ; la reprise retient la plus restrictive et le signale.
-    private static (int? Representant, PorteeReglee Portee) PorteeReprise(AncienSysteme ancien, int societe, string profil, List<ConstatReprise> constats)
+    private static (int? Representant, bool Limite) Representant(AncienSysteme ancien, int societe, string profil, List<ConstatReprise> constats)
     {
         var lignes = ancien.Representants.Where(r => r.Societe == societe && r.Profil == profil).ToList();
-        if (lignes.Count == 0) return (null, PorteeReglee.TousLesDossiers);
+        if (lignes.Count == 0) return (null, false);
         var reponses = lignes.Select(l => l.Limite ? $"limité au représentant {l.Representant}" : "tous les dossiers").Distinct().ToList();
         var retenue = lignes.FirstOrDefault(l => l.Limite) ?? lignes[0];
         if (reponses.Count > 1)
@@ -113,29 +126,45 @@ public static class RepriseDroits
         else if (lignes.Select(l => l.Representant).Distinct().Count() > 1 && !retenue.Limite)
             constats.Add(new("Représentant à trancher", $"{profil}, société {societe}",
                 $"{lignes.Count} représentants B000F non limités ({string.Join(", ", lignes.Select(l => l.Representant))}) : retenu {retenue.Representant}."));
-        return (retenue.Representant, retenue.Limite ? PorteeReglee.MesDossiers : PorteeReglee.TousLesDossiers);
+        return (retenue.Representant, retenue.Limite);
     }
 
-    private static void ConstaterCeQuiNEstPasRepris(AncienSysteme ancien, IReadOnlyList<Droit> droits, List<ConstatReprise> constats)
+    private static void ConstaterCeQuiNEstPasRepris(AncienSysteme ancien, IReadOnlyList<Droit> droits, IReadOnlyCollection<string> programmesEncoreLus,
+        List<ConstatReprise> constats)
     {
         var programmesRepris = droits.SelectMany(Programmes).ToHashSet(StringComparer.Ordinal);
         var profils = ancien.Profils.Select(p => p.Profil).ToHashSet(StringComparer.Ordinal);
         var groupes = ancien.Profils.Select(p => p.Groupe).Where(g => g != "").ToHashSet(StringComparer.Ordinal);
+        var societes = ancien.Societes.Select(s => s.Numero).ToHashSet();
 
-        // Interdictions sur des programmes hors catalogue (modules pas encore convertis, programmes 5250 ou WinDev)
+        // Interdictions sur des programmes hors catalogue : ceux que le web lit encore en direct (modules à convertir : leurs
+        // droits ne sont PAS dans la comparaison) sont séparés de ceux qu'il ne lit pas (5250, WinDev)
         foreach (var parProgramme in ancien.Lignes
                      .Where(l => l.AUneInterdiction && !programmesRepris.Contains(l.Programme) && !l.Programme.StartsWith("STE", StringComparison.Ordinal))
                      .GroupBy(l => l.Programme).OrderBy(g => g.Key, StringComparer.Ordinal))
-            constats.Add(new("Interdiction non reprise", parProgramme.Key,
-                "Programme hors du catalogue des droits : " + string.Join(", ", parProgramme.Select(Titulaire).Distinct().Order(StringComparer.Ordinal)) + "."));
+        {
+            var titulaires = string.Join(", ", parProgramme.Select(Titulaire).Distinct().Order(StringComparer.Ordinal));
+            constats.Add(programmesEncoreLus.Contains(parProgramme.Key)
+                ? new(InterdictionModuleAConvertir, parProgramme.Key, $"Lu en direct par un module du web pas encore converti, hors de la comparaison : {titulaires}.")
+                : new(InterdictionHorsWeb, parProgramme.Key, $"Programme hors du catalogue des droits : {titulaires}."));
+        }
 
         foreach (var l in ancien.Lignes.Where(l => l.Profil != "" && l.Groupe != ""))
             constats.Add(new("Ligne à profil et groupe", $"{l.Programme}, {l.Profil} / {l.Groupe}",
-                "Lue comme la ligne personnelle du profil ; les autres membres du groupe ne la reçoivent pas (règle standard)."));
+                l.Programme.StartsWith("STE", StringComparison.Ordinal)
+                    ? "Ignorée, comme aujourd'hui : la ligne de société d'un profil se lit sans groupe."
+                    : "Lue comme la ligne personnelle du profil ; les autres membres du groupe ne la reçoivent pas (règle standard)."));
         foreach (var p in ancien.Lignes.Where(l => l.Profil != "" && !profils.Contains(l.Profil)).Select(l => l.Profil).Distinct().Order(StringComparer.Ordinal))
             constats.Add(new("Profil absent d'AI00F", p, "Des lignes PRT000P1 le citent : non repris (il ne peut pas se connecter)."));
         foreach (var g in ancien.Lignes.Where(l => l.Profil == "" && l.Groupe != "" && !groupes.Contains(l.Groupe)).Select(l => l.Groupe).Distinct().Order(StringComparer.Ordinal))
             constats.Add(new("Groupe sans membre", g, "Des lignes PRT000P1 le citent, aucun profil AI00F n'en fait partie : non repris."));
+
+        // Liens profil → représentant qui ne tombent sur aucun utilisateur ou aucune société : non repris, à ne pas perdre de vue
+        foreach (var parProfil in ancien.Representants.Where(r => !profils.Contains(r.Profil) || !societes.Contains(r.Societe))
+                     .GroupBy(r => r.Profil).OrderBy(g => g.Key, StringComparer.Ordinal))
+            constats.Add(new("Lien B000F non repris", parProfil.Key,
+                (profils.Contains(parProfil.Key) ? "Société absente d'AA0007" : "Profil absent d'AI00F") + " : "
+                + string.Join(", ", parProfil.Select(r => $"société {r.Societe} représentant {r.Representant}" + (r.Limite ? " (limité)" : ""))) + "."));
     }
 
     private static string Titulaire(LigneDroitsAncienne l) => l.Profil != "" ? l.Profil : l.Groupe != "" ? $"groupe {l.Groupe}" : "(ligne sans profil ni groupe)";

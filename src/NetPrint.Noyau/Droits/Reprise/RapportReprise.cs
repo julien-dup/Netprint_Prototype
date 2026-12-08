@@ -12,8 +12,9 @@ public sealed record EcartReprise(string Profil, int Societe, string Sujet, stri
 // =====================================================================
 // Rapport de la reprise (conception § 5.9) : ce qu'elle a construit, ce qu'elle n'a pas pu reprendre, et les écarts entre
 // la réponse d'aujourd'hui et celle de demain, profil par profil et société par société. La réponse d'aujourd'hui vient des
-// vrais lecteurs de l'application (droits, sociétés, portée), pas de la photographie qui a servi à construire le modèle :
-// les deux calculs sont indépendants. La bascule d'un client attend un rapport sans écart, ou des écarts acceptés.
+// vrais lecteurs de l'application (droits, sociétés, portée), qui relisent la base, pas de la photographie qui a servi à
+// construire le modèle (la traduction d'un droit vers l'ancien système, elle, est la même des deux côtés : elle est
+// prouvée à part, par les tests d'équivalence de chaque module). La comparaison ne porte que sur les droits du catalogue. La bascule d'un client attend un rapport sans écart, ou des écarts acceptés.
 // =====================================================================
 public sealed class RapportReprise
 {
@@ -86,6 +87,14 @@ public sealed class RapportReprise
         var t = new StringBuilder();
         t.AppendLine("REPRISE DES DROITS — SIMULATION (rien n'est écrit)");
         t.AppendLine();
+        t.AppendLine("Périmètre de la comparaison");
+        t.AppendLine($"  {Reprise.DroitsRepris.Count} droits du catalogue (modules déjà convertis au service unique), l'accès aux sociétés et la portée.");
+        var aConvertir = Reprise.Constats.Count(c => c.Nature == RepriseDroits.InterdictionModuleAConvertir);
+        var horsWeb = Reprise.Constats.Count(c => c.Nature == RepriseDroits.InterdictionHorsWeb);
+        t.AppendLine($"  HORS comparaison : {aConvertir} programme(s) à interdictions lus par des modules du web pas encore convertis ; "
+                     + $"{horsWeb} programme(s) à interdictions que le web ne lit pas (5250, WinDev) ; tablettes ; connexions Microsoft.");
+        t.AppendLine("  Un rapport sans écart ne dit rien de ce qui est hors comparaison.");
+        t.AppendLine();
         t.AppendLine("Ancien système lu");
         t.AppendLine($"  {Ancien.Profils.Count} profils (AI00F), dont {Ancien.Profils.Count(p => p.Groupe == "")} sans groupe ; "
                      + $"{Ancien.Profils.Select(p => p.Groupe).Where(g => g != "").Distinct().Count()} groupes ; {Ancien.Societes.Count} sociétés (AA0007)");
@@ -145,12 +154,15 @@ public interface ISimulationReprise
     Task<RapportReprise> SimulerAsync(CancellationToken ct = default);
 }
 
-internal sealed class SimulationReprise(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui, IDroitsSocietes societes) : ISimulationReprise
+internal sealed class SimulationReprise(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui,
+    IDroitsSocietes societes, IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules) : ISimulationReprise
 {
     public async Task<RapportReprise> SimulerAsync(CancellationToken ct = default)
     {
         var ancien = await lecture.LireAsync(ct);
-        var reprise = await RepriseDroits.ConstruireAsync(ancien, catalogue.Tous, ct);
+        // Programmes d'accès des modules pas encore convertis (les droits fins de leurs services ne sont pas connus ici)
+        var encoreLus = modules.SelectMany(m => m.Programmes).ToHashSet(StringComparer.Ordinal);
+        var reprise = await RepriseDroits.ConstruireAsync(ancien, catalogue.Tous, encoreLus, ct);
         return await RapportReprise.ComparerAsync(ancien, reprise, aujourdhui, societes, ct);
     }
 }

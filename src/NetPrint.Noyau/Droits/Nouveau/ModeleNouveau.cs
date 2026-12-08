@@ -46,4 +46,34 @@ public sealed class ModeleNouveau
     public List<DroitDeService> DroitsDeService { get; } = [];
     public List<Affectation> Affectations { get; } = [];
     public List<ExceptionDroit> Exceptions { get; } = [];
+
+    // Incohérences du modèle : doublons et références vers ce qui n'existe pas. Un modèle incohérent n'est jamais lu
+    // (SourceDroitsNouvelle le refuse) : une référence perdue ne doit ni donner un droit ni élargir une portée.
+    public IReadOnlyList<string> Erreurs()
+    {
+        var erreurs = new List<string>();
+        void Doublons<T>(IEnumerable<T> cles, string quoi) where T : notnull =>
+            erreurs.AddRange(cles.GroupBy(c => c).Where(g => g.Count() > 1).Select(g => $"{quoi} en double : {g.Key}."));
+
+        var utilisateurs = Utilisateurs.Select(u => u.Id).ToHashSet();
+        var services = Services.Select(s => s.Id).ToHashSet();
+        var presences = Presences.Select(p => (p.Utilisateur, p.Societe)).ToHashSet();
+        Doublons(Utilisateurs.Select(u => u.Id), "Utilisateur");
+        Doublons(Services.Select(s => s.Id), "Service");
+        Doublons(Presences.Select(p => (p.Societe, Code: p.Code.Trim().ToUpperInvariant())), "Code sur une société");
+        Doublons(Presences.Select(p => (p.Utilisateur, p.Societe)), "Présence d'un utilisateur sur une société");
+        Doublons(Affectations.Select(a => (a.Utilisateur, a.Societe, a.Service)), "Affectation");
+        Doublons(DroitsDeService.Select(d => (d.Service, d.Droit)), "Droit d'un service");
+        Doublons(Exceptions.Select(e => (e.Utilisateur, e.Societe, e.Droit)), "Exception");
+
+        erreurs.AddRange(Presences.Where(p => !utilisateurs.Contains(p.Utilisateur)).Select(p => $"Présence d'un utilisateur inconnu : {p.Utilisateur}, société {p.Societe}."));
+        erreurs.AddRange(Presences.Where(p => p.Code.Trim() == "").Select(p => $"Présence sans code : utilisateur {p.Utilisateur}, société {p.Societe}."));
+        erreurs.AddRange(DroitsDeService.Where(d => !services.Contains(d.Service)).Select(d => $"Droit d'un service inconnu : {d.Droit}, service {d.Service}."));
+        erreurs.AddRange(Affectations.Where(a => !services.Contains(a.Service)).Select(a => $"Affectation à un service inconnu : utilisateur {a.Utilisateur}, service {a.Service}."));
+        erreurs.AddRange(Affectations.Where(a => !presences.Contains((a.Utilisateur, a.Societe)))
+            .Select(a => $"Affectation sans présence sur la société : utilisateur {a.Utilisateur}, société {a.Societe}."));
+        erreurs.AddRange(Exceptions.Where(e => !presences.Contains((e.Utilisateur, e.Societe)))
+            .Select(e => $"Exception sans présence sur la société : utilisateur {e.Utilisateur}, société {e.Societe}, {e.Droit}."));
+        return erreurs;
+    }
 }

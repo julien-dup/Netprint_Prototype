@@ -69,6 +69,10 @@ public class SimulationRepriseTests(ITestOutputHelper sortie)
         Assert.True(rapport.DroitsRefusesAujourdhui > 0, "Aucun droit refusé aujourd'hui dans les données : la preuve serait vide.");
         Assert.True(rapport.SocietesRefuseesAujourdhui > 0, "Aucune société refusée aujourd'hui dans les données.");
 
+        // La portée limitée n'est prouvée ici que si la base a un profil AI00F limité dans B000F : sinon c'est dit, pas tu
+        if (rapport.PorteesLimiteesAujourdhui == 0)
+            sortie.WriteLine("ATTENTION : aucune portée limitée aujourd'hui sur cette base ; la limite au représentant n'est prouvée que par les tests sans base.");
+
         // Seuls écarts admis : la portée d'un profil que la reprise a signalé « à trancher » (plusieurs lignes B000F divergentes,
         // dont la lecture d'aujourd'hui prend une au hasard)
         var aTrancher = rapport.Reprise.Constats.Where(c => c.Nature == "Représentant à trancher").Select(c => c.Sujet).ToHashSet();

@@ -68,12 +68,11 @@ public class SourceDroitsNouvelleTests
     }
 
     [Fact]
-    public void Le_retrait_l_emporte_sur_le_service_et_sur_l_exception_en_plus()
+    public void Une_exception_decide_seule_le_retrait_l_emporte_sur_le_service()
     {
         var s = Source(m =>
         {
             m.Exceptions.Add(new(1, 8, "devis.creer", EnPlus: false));
-            m.Exceptions.Add(new(1, 8, "devis.creer", EnPlus: true));
             m.Exceptions.Add(new(1, 8, "commandes.creer", EnPlus: true));
         });
         Assert.False(s.Peut(8, "DUPONT", "devis.creer"));
@@ -103,6 +102,35 @@ public class SourceDroitsNouvelleTests
         Assert.True(s.Peut(8, "DUPONT", "commandes.creer"));
         Assert.False(s.Peut(9, "DUPONT", "commandes.creer"));
     }
+
+    // ---------- Modèle incohérent : jamais lu ----------
+    public static TheoryData<string, Action<ModeleNouveau>> Incoherences => new()
+    {
+        { "Code sur une société en double", m => { m.Utilisateurs.Add(new(2, "Autre")); m.Presences.Add(new(2, 8, "dupont ", null)); } },
+        { "Présence d'un utilisateur sur une société en double", m => m.Presences.Add(new(1, 8, "DUPONT2", null)) },
+        { "Exception en double", m => { m.Exceptions.Add(new(1, 8, "x.y", true)); m.Exceptions.Add(new(1, 8, "x.y", false)); } },
+        { "Droit d'un service en double", m => m.DroitsDeService.Add(new(Commercial, "devis.creer", NiveauService.Direction)) },
+        { "Affectation en double", m => m.Affectations.Add(new(1, 8, Commercial, NiveauService.Direction)) },
+        { "Affectation à un service inconnu", m => m.Affectations.Add(new(1, 8, 99)) },
+        { "Droit d'un service inconnu", m => m.DroitsDeService.Add(new(99, "devis.creer")) },
+        { "Affectation sans présence", m => m.Affectations.Add(new(1, 9, Adv)) },
+        { "Exception sans présence", m => m.Exceptions.Add(new(1, 9, "x.y", true)) },
+        { "Présence d'un utilisateur inconnu", m => m.Presences.Add(new(7, 8, "FANTOME", null)) },
+        { "Présence sans code", m => m.Presences.Add(new(1, 9, " ", null)) },
+        { "Utilisateur en double", m => m.Utilisateurs.Add(new(1, "Homonyme")) },
+    };
+
+    [Theory]
+    [MemberData(nameof(Incoherences))]
+    public void Un_modele_incoherent_est_refuse(string attendu, Action<ModeleNouveau> defaut)
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Source(defaut));
+        Assert.StartsWith("Modèle de droits incohérent : ", e.Message);
+        Assert.Contains(attendu, e.Message);
+    }
+
+    [Fact]
+    public void Le_modele_de_base_est_coherent() => Assert.Empty(Modele().Erreurs());
 
     // ---------- Portée ----------
     [Fact]
@@ -234,6 +262,35 @@ public class RepriseDroitsTests
         Assert.Equal(["commandes.supprimer"], r.Modele.Exceptions.Where(e => e.Utilisateur == 2 && !e.EnPlus).Select(e => e.Droit).Distinct());
     }
 
+    // Règles de DroitsSocietesDb2 : ligne du profil sans groupe, sinon ligne du groupe ; la ligne personnelle rouvre une
+    // société interdite au groupe ; une ligne à profil et groupe remplis est ignorée
+    [Fact]
+    public async Task Societes_la_ligne_du_groupe_interdit_la_ligne_personnelle_rouvre()
+    {
+        var (r, s) = await ReprendreAsync(
+            Groupe("ADV", "STE0009", 1),                                     // le groupe ADV n'a pas la société 9
+            Perso("ALICE", "STE0009"),                                       // Alice : ligne personnelle sans interdiction => rouverte
+            new LigneDroitsAncienne("BOB", "ADV", "STE0008", Interdit(1)));  // profil et groupe remplis : ignorée
+
+        Assert.NotNull(s.Presence(9, "ALICE"));
+        Assert.Null(s.Presence(9, "BOB"));
+        Assert.NotNull(s.Presence(8, "BOB"));
+        Assert.NotNull(s.Presence(9, "CLAIRE"));                              // sans groupe : pas concernée
+        Assert.Contains(r.Constats, c => c.Nature == "Ligne à profil et groupe" && c.Detail.StartsWith("Ignorée"));
+    }
+
+    [Fact]
+    public async Task Un_droit_a_refus_par_defaut_donne_par_la_ligne_du_groupe()
+    {
+        var (r, s) = await ReprendreAsync(Groupe("ADV", "DOS901"), Perso("BOB", "DOS901", 1));
+
+        Assert.True(s.Peut(8, "ALICE", "commandes.forcer-encours"));          // par son service
+        Assert.False(s.Peut(8, "BOB", "commandes.forcer-encours"));           // sa ligne personnelle l'interdit : exception en moins
+        Assert.False(s.Peut(8, "CLAIRE", "commandes.forcer-encours"));
+        Assert.Contains(r.Modele.DroitsDeService, d => d.Droit == "commandes.forcer-encours");
+        Assert.Contains(r.Modele.Exceptions, e => e.Utilisateur == 2 && e.Droit == "commandes.forcer-encours" && !e.EnPlus);
+    }
+
     [Fact]
     public async Task Une_societe_interdite_par_STE_ne_donne_aucune_presence()
     {
@@ -270,6 +327,36 @@ public class RepriseDroitsTests
         Assert.DoesNotContain(r.Constats, c => c.Nature == "Représentant à trancher" && c.Sujet.StartsWith("ALICE"));
     }
 
+    // La portée n'est réglée que là où elle diffère de celle d'un simple membre du service : promouvoir un membre limité
+    // « par défaut » lui ouvre tous les dossiers
+    [Fact]
+    public async Task La_portee_n_est_reglee_que_si_elle_differe_de_celle_du_service()
+    {
+        var ancien = new AncienSysteme
+        {
+            Profils = [new("A", "", "COM"), new("B", "", "COM"), new("C", "", "COM"), new("D", "", "")],
+            Societes = [new(8, "HUIT")],
+            Lignes = [],
+            Representants = [new(8, "A", 1, true), new(8, "B", 0, true), new(8, "C", 3, false), new(8, "ZOE", 9, true), new(31, "A", 1, true)],
+        };
+        var r = await RepriseDroits.ConstruireAsync(ancien, Catalogue);
+        var s = new SourceDroitsNouvelle(r.Modele);
+
+        Assert.True(r.Modele.Services.Single(x => x.Nom == "COM").MembresLimites);          // 2 limités sur 3
+        Assert.False(r.Modele.Services.Single(x => x.Nom == RepriseDroits.ServiceSansGroupe).MembresLimites);
+        Assert.Equal(PorteeReglee.ParDefaut, s.Presence(8, "A")!.Portee);
+        Assert.Equal(PorteeReglee.TousLesDossiers, s.Presence(8, "C")!.Portee);              // diffère du service : réglée
+        Assert.Equal(PorteeReglee.ParDefaut, s.Presence(8, "D")!.Portee);
+        Assert.Equal(new Portee(true, 1), s.Portee(8, "A"));
+        Assert.Equal(new Portee(true, 0), s.Portee(8, "B"));                                 // limité sans représentant : 0
+        Assert.Equal(Portee.Tout, s.Portee(8, "C"));
+        Assert.Equal(Portee.Tout, s.Portee(8, "D"));
+
+        // Liens B000F qui ne tombent sur aucun utilisateur ou aucune société : dits, pas perdus
+        Assert.Contains(r.Constats, c => c.Nature == "Lien B000F non repris" && c.Sujet == "ZOE" && c.Detail.Contains("limité"));
+        Assert.Contains(r.Constats, c => c.Nature == "Lien B000F non repris" && c.Sujet == "A" && c.Detail.Contains("société 31"));
+    }
+
     [Fact]
     public async Task Ce_qui_n_est_pas_repris_est_dit()
     {
@@ -280,7 +367,10 @@ public class RepriseDroitsTests
             Groupe("FANTOME", "DEV100", 1),                                  // groupe sans membre
             new LigneDroitsAncienne("BOB", "ADV", "DEV100", Interdit()));    // profil et groupe remplis
 
-        Assert.Contains(r.Constats, c => c.Nature == "Interdiction non reprise" && c.Sujet == "EXP010" && c.Detail.Contains("ALICE") && c.Detail.Contains("groupe ADV"));
+        Assert.Contains(r.Constats, c => c.Nature == RepriseDroits.InterdictionHorsWeb && c.Sujet == "EXP010" && c.Detail.Contains("ALICE") && c.Detail.Contains("groupe ADV"));
+        var avecModule = await RepriseDroits.ConstruireAsync(Ancien(Perso("ALICE", "EXP010", 1), Perso("ALICE", "XYZ", 1)), Catalogue, ["EXP010"]);
+        Assert.Contains(avecModule.Constats, c => c.Nature == RepriseDroits.InterdictionModuleAConvertir && c.Sujet == "EXP010");
+        Assert.Contains(avecModule.Constats, c => c.Nature == RepriseDroits.InterdictionHorsWeb && c.Sujet == "XYZ");
         Assert.DoesNotContain(r.Constats, c => c.Sujet == "FAC999");
         Assert.Contains(r.Constats, c => c.Nature == "Profil absent d'AI00F" && c.Sujet == "ZOE");
         Assert.Contains(r.Constats, c => c.Nature == "Groupe sans membre" && c.Sujet == "FANTOME");
@@ -300,5 +390,67 @@ public class RepriseDroitsTests
         Assert.Equal(a.Modele.DroitsDeService, b.Modele.DroitsDeService);
         Assert.Equal(a.Modele.Exceptions, b.Modele.Exceptions);
         Assert.Equal(a.Modele.Affectations, b.Modele.Affectations);
+    }
+}
+
+// Le rapport de reprise sait trouver un écart (sans base) : de faux lecteurs « d'aujourd'hui » contredisent la photographie
+public class RapportRepriseTests
+{
+    private static IReadOnlyList<string> Interdit(params int[] rangs) => [.. Enumerable.Range(1, 8).Select(r => rangs.Contains(r) ? "**" : "")];
+
+    private static readonly Droit[] Catalogue =
+    [
+        new("devis.acceder", "Accéder", "Devis", new TraductionAncienne.AucunTotal("DEV100"), SensiblePortee: true),
+        new("devis.creer", "Créer", "Devis", new TraductionAncienne.OptionEtTotal("DEV100", 2)),
+    ];
+
+    // Alice : création de devis interdite, société 9 interdite, limitée au représentant 12 sur la 8
+    private static readonly AncienSysteme Ancien = new()
+    {
+        Profils = [new("ALICE", "Alice", "")],
+        Societes = [new(8, "HUIT"), new(9, "NEUF")],
+        Lignes = [new("ALICE", "", "DEV100", Interdit(2)), new("ALICE", "", "STE0009", Interdit(1))],
+        Representants = [new(8, "ALICE", 12, Limite: true)],
+    };
+
+    private sealed class Lecteurs(bool creer, bool societe9, Portee portee) : NetPrint.Noyau.Droits.ISourceDroits, NetPrint.Noyau.Societes.IDroitsSocietes
+    {
+        public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) => Task.FromResult(droit.Code != "devis.creer" || creer);
+        public Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) => Task.FromResult(portee);
+        public Task<bool> ProfilAutoriseAsync(int societe, string profil, CancellationToken ct = default) => Task.FromResult(societe != 9 || societe9);
+    }
+
+    private static async Task<RapportReprise> RapportAsync(Lecteurs aujourdhui)
+    {
+        var reprise = await RepriseDroits.ConstruireAsync(Ancien, Catalogue);
+        return await RapportReprise.ComparerAsync(Ancien, reprise, aujourdhui, aujourdhui);
+    }
+
+    [Fact]
+    public async Task Des_lecteurs_qui_repondent_comme_la_photographie_ne_donnent_aucun_ecart()
+    {
+        var r = await RapportAsync(new Lecteurs(creer: false, societe9: false, new Portee(true, 12)));
+
+        Assert.Empty(r.Ecarts);
+        Assert.Equal(2, r.ComparaisonsSocietes);
+        Assert.Equal(1, r.SocietesRefuseesAujourdhui);
+        Assert.Equal(2, r.ComparaisonsDroits);            // deux droits, sur la seule société permise
+        Assert.Equal(1, r.DroitsRefusesAujourdhui);
+        Assert.Equal(1, r.ComparaisonsPortee);
+        Assert.Equal(1, r.PorteesLimiteesAujourdhui);
+        Assert.Contains("ÉCARTS : 0", r.Texte());
+        Assert.Contains("Périmètre de la comparaison", r.Texte());
+    }
+
+    [Fact]
+    public async Task Un_droit_une_societe_ou_une_portee_qui_different_sont_des_ecarts()
+    {
+        var r = await RapportAsync(new Lecteurs(creer: true, societe9: true, Portee.Tout));
+
+        Assert.Equal(3, r.Ecarts.Count);
+        Assert.Contains(new EcartReprise("ALICE", 9, "accès à la société", "permis", "refusé"), r.Ecarts);
+        Assert.Contains(new EcartReprise("ALICE", 8, "devis.creer", "permis", "refusé"), r.Ecarts);
+        Assert.Contains(new EcartReprise("ALICE", 8, "portée des données", "tous les dossiers", "ses dossiers (représentant 12)"), r.Ecarts);
+        Assert.Contains("ALICE, société 8, devis.creer : aujourd'hui permis, demain refusé", r.Texte());
     }
 }
