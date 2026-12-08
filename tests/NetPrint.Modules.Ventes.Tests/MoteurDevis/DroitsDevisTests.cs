@@ -26,6 +26,29 @@ public sealed class DroitsDevisTests
         Assert.Equal(new DroitsEcranDevis(Acces: false, Creation: false, Modification: false, Visualisation: false, Edition: false), d);
     }
 
+    // Écart voulu n° 4 : devis.acceder regarde aussi PCCONSDEVI. DEV100 sans interdiction, PCCONSDEVI à « ** » en Total :
+    // l'accès au module est refusé (donc la recherche des devis), mais devis.creer ne regarde que DEV100.
+    [Fact]
+    public async Task Total_interdit_sur_PCCONSDEVI_seul_refuse_l_acces_et_la_recherche_mais_pas_la_creation()
+    {
+        var droits = new DroitsSimules
+        {
+            Options = [],
+            OptionsParProgramme = new Dictionary<string, IReadOnlyList<string>?> { ["PCCONSDEVI"] = TotalInterdit },
+        };
+        var service = new DroitsDevis(droits);
+
+        var d = await service.LireAsync("DLP");
+        Assert.False(d.Acces);
+        Assert.True(d.Creation);
+        Assert.True(await droits.PeutAsync(DroitsDevisCatalogue.Creer));
+        Assert.False(await droits.PeutAsync(DroitsDevisCatalogue.Acceder));
+
+        var consultation = new ConsultationDevisService(null!, new ConsultationCommandesServiceTests.UtilisateurFactice(), service);
+        var ex = await Assert.ThrowsAsync<AccesRefuseException>(() => consultation.RechercherAsync(new CriteresDevis()));
+        Assert.Equal("Votre profil n'a pas le droit d'accéder aux devis.", ex.Message);
+    }
+
     [Fact]
     public async Task Creation_interdite_ne_refuse_que_la_creation()
     {

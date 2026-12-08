@@ -14,6 +14,8 @@ namespace NetPrint.Modules.Ventes.Tests.Commandes;
 // vers l'ancien système) sur des options PRT000P1 et une portée B000F simulées. Un code de droit non déclaré, un mauvais rang
 // d'option ou une portée oubliée font donc échouer les tests comme ils échoueraient dans l'application.
 //   - Options : les 8 options PRT000P1 lues pour tout programme (DOS500C, DOS901, DOS500…) ; null = aucune ligne ;
+//   - OptionsParProgramme : options propres à un programme (priment sur Options pour lui) ; un programme absent du dictionnaire
+//     prend Options ;
 //   - RepresentantImpose : profil limité (B000F.ILIMIT = 'O') à ce représentant ; null = pas de restriction.
 internal sealed class DroitsSimules(IUtilisateurCourant? courant = null) : IDroits
 {
@@ -22,6 +24,7 @@ internal sealed class DroitsSimules(IUtilisateurCourant? courant = null) : IDroi
         .Where(d => d.ServiceType == typeof(DescriptionModule)).Select(d => d.ImplementationInstance).OfType<DescriptionModule>());
 
     public IReadOnlyList<string>? Options { get; init; }
+    public IReadOnlyDictionary<string, IReadOnlyList<string>?>? OptionsParProgramme { get; init; }
     public int? RepresentantImpose { get; init; }
     public List<string> ProgrammesLus { get; } = [];
 
@@ -47,7 +50,9 @@ internal sealed class DroitsSimules(IUtilisateurCourant? courant = null) : IDroi
         public Task<OptionsProgramme?> LireExplicitesAsync(string programme, string profil, CancellationToken ct = default)
         {
             droits.ProgrammesLus.Add(programme);
-            return Task.FromResult(droits.Options is { } o ? new OptionsProgramme(o) : null);
+            var options = droits.OptionsParProgramme is { } parProgramme && parProgramme.TryGetValue(programme, out var propres)
+                ? propres : droits.Options;
+            return Task.FromResult(options is { } o ? new OptionsProgramme(o) : null);
         }
     }
 

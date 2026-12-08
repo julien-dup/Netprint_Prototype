@@ -45,7 +45,7 @@ public sealed class DroitsProduitsTests
 
         await Service(droits).DroitsAsync();
 
-        Assert.Equal(["MOD500"], droits.ProgrammesLus.Distinct());
+        Assert.Equal(["MOD500"], droits.ProgrammesLus);
     }
 
     [Theory]

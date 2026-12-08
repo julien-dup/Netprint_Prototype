@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Utilisateurs;
 using NetPrint.Socle.Droits;
+using NetPrint.Socle.Modules;
 using NetPrint.Socle.Session;
 using NetPrint.Tests.Droits;
 using NSubstitute;
@@ -24,12 +26,11 @@ public class EquivalenceVentesTests(ITestOutputHelper sortie)
 {
     private static readonly int[] SocietesPortee = [1, 8, 25];
 
-    private static IReadOnlyList<Droit> Droits =>
-    [
-        .. DroitsDevisCatalogue.Tous, .. DroitsVentesCatalogue.Documents, .. DroitsVentesCatalogue.Produits,
-        .. DroitsVentesCatalogue.Disponibilite, .. DroitsVentesCatalogue.Proformas, .. DroitsVentesCatalogue.Clients,
-        .. DroitsVentesCatalogue.Articles,
-    ];
+    // Tous les droits déclarés par les modules de AddModuleVentes() (Ventes, commandes, EDI) : un droit ajouté au catalogue
+    // sans ligne dans la table écrite à la main fait échouer La_traduction_des_droits_est_celle_d_aujourd_hui
+    private static IReadOnlyList<Droit> Droits { get; } =
+        [.. new ServiceCollection().AddModuleVentes().Where(d => d.ServiceType == typeof(DescriptionModule))
+            .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().SelectMany(m => m.DroitsDeclares)];
 
     private static string[] ProgrammesALire() => Droits.SelectMany(EquivalenceAncienne.ProgrammesDuDroit).Distinct().ToArray();
 
@@ -60,6 +61,15 @@ public class EquivalenceVentesTests(ITestOutputHelper sortie)
             ["proformas.acceder"] = "AucunTotal(PCPROFORMA)",
             ["clients.acceder"] = "ToujoursPermis",
             ["articles.acceder"] = "AucunTotal(PCCONSART)",
+            // Commandes et EDI (recopiés de EquivalenceCommandesTests)
+            ["commandes.acceder"] = "AucunTotal(DOS500, DOSMEN) + portée",
+            ["commandes.creer"] = "Option(DOS500C, 2)",
+            ["commandes.solder"] = "Option(DOS500C, 2)",
+            ["commandes.modifier"] = "Option(DOS500C, 3)",
+            ["commandes.supprimer"] = "Option(DOS500C, 4)",
+            ["commandes.editer"] = "Option(DOS500C, 7)",
+            ["commandes.forcer-encours"] = "LigneExigee(DOS901)",
+            ["edi.acceder"] = "AucunTotal(PCTABBORDE)",
         };
 
         var ecarts = EquivalenceAncienne.EcartsDeTraduction(attendu, Droits);

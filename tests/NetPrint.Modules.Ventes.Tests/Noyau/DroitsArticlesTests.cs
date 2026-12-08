@@ -43,7 +43,7 @@ public sealed class DroitsArticlesTests
 
         await Service(droits).DroitsAsync();
 
-        Assert.Equal(["SPF010"], droits.ProgrammesLus.Distinct());
+        Assert.Equal(["SPF010"], droits.ProgrammesLus);
     }
 
     [Theory]
@@ -86,9 +86,11 @@ public sealed class DroitsArticlesTests
     [Fact]
     public async Task Cloturer_ne_demande_pas_le_droit_de_modifier_ni_l_inverse()
     {
-        // Le droit passe : le contrôle suivant lit l'article, ce qui échoue ici faute de source de données
-        await Assert.ThrowsAsync<NullReferenceException>(() => Service(new DroitsSimules { Options = ModificationInterdite }).CloturerAsync("111485", ""));
-        await Assert.ThrowsAsync<NullReferenceException>(() => Service(new DroitsSimules { Options = ClotureInterdite }).ReactiverAsync("111485", ""));
+        // Le droit passe : la suite échoue faute de source de données, mais jamais par un refus d'accès
+        var cloture = await Record.ExceptionAsync(() => Service(new DroitsRefuses(DroitsNoyau.ModifierArticles)).CloturerAsync("111485", ""));
+        var reactivation = await Record.ExceptionAsync(() => Service(new DroitsRefuses(DroitsNoyau.CloturerArticles)).ReactiverAsync("111485", ""));
+        Assert.IsNotType<AccesRefuseException>(cloture);
+        Assert.IsNotType<AccesRefuseException>(reactivation);
     }
 
     [Fact]
