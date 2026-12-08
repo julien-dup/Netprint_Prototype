@@ -44,7 +44,8 @@ public class ConsultationFacturesTests(ITestOutputHelper sortie)
         public Task<UtilisateurConnecte> LireAsync() => Task.FromResult(new UtilisateurConnecte("NP11", 8, "TEST", 411100));
     }
 
-    private static ConsultationFacturesService Service() => new(new ConsultationFacturesDb2(BaseDeTest.Configuration), new Utilisateur());
+    private static ConsultationFacturesService Service() =>
+        new(new ConsultationFacturesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
 
     [FactDb2(Skip = "DONNÉES DB2 (03/12) : jeu d'essai de la base de test changé, test à revoir. Échec : System.InvalidOperationException : Sequence contains no elements")]
     public async Task Recherche_et_fiche()

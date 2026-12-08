@@ -277,7 +277,7 @@ public class FacturationAutoBaseTests(Xunit.Abstractions.ITestOutputHelper sorti
                 Assert.Equal(numero + 1, Convert.ToInt32(Assert.Single(compteurs).Valeurs[0]));
                 // Facture lue par la consultation : éditée, même montant que la simulation
                 var fiche = await new ConsultationFacturesService(new NetPrint.Modules.Facturation.Donnees.ConsultationFacturesDb2(BaseDeTest.Configuration),
-                    new Utilisateur(societe)).LireAsync(numero!.Value, date);
+                    DroitsSimules.Base(new Utilisateur(societe)), new Utilisateur(societe)).LireAsync(numero!.Value, date);
                 Assert.Equal((StatutsFacture.Editee, cible.Montant), (fiche!.Facture.Statut, fiche.Facture.Ht + fiche.Facture.Port));
 
                 // Le BL est facturé : une nouvelle simulation ne le reprend plus

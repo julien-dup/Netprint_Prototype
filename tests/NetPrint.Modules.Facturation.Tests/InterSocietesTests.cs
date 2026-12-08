@@ -175,7 +175,8 @@ public class InterSocietesBaseTests(ITestOutputHelper sortie)
     {
         var config = BaseDeTest.Configuration;
         var u = new Utilisateur();
-        var edition = new EditionFacturesService(new ConsultationFacturesService(new ConsultationFacturesDb2(config), u), new CalculFacturesDb2(config),
+        var edition = new EditionFacturesService(new ConsultationFacturesService(new ConsultationFacturesDb2(config), DroitsSimules.Base(u), u),
+            new ConsultationFacturesDb2(config), new CalculFacturesDb2(config),
             new EditionFacturesDb2(config), new EditionDefinitiveDb2(config, new CalculFacturesDb2(config)), DroitsSimules.Base(u),
             new SansSociete(), u);
         var donnees = new ComptabilisationDb2(config);

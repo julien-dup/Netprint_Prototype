@@ -329,7 +329,8 @@ public class SaisieFactureBaseTests(Xunit.Abstractions.ITestOutputHelper sortie)
             Assert.Null(creee.Avertissement);
             Assert.Equal(controle.Anomalies.Count == 0, creee.EditeeDefinitif);
             var fiche = await new ConsultationFacturesService(new ConsultationFacturesDb2(BaseDeTest.Configuration),
-                new FacturationAutoBaseTests.Utilisateur(societe)).LireAsync(numero.Value, date);
+                DroitsSimules.Base(new FacturationAutoBaseTests.Utilisateur(societe)), new FacturationAutoBaseTests.Utilisateur(societe))
+                .LireAsync(numero.Value, date);
             Assert.Contains(fiche!.Lignes, l => l.Textes.Contains("Ligne ajoutée à la saisie"));   // texte rattaché à la ligne qui précède
             if (creee.EditeeDefinitif) Assert.Equal(controle.Ventes, fiche.Facture.Ht + fiche.Facture.Port);   // totaux posés par l'édition
             // Le BL est facturé : il n'est plus proposé, et une deuxième création est refusée

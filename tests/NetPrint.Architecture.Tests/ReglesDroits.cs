@@ -100,8 +100,6 @@ public class ReglesDroits
         "src/NetPrint.Web/Compte/EndpointsCompte.cs",
         "src/NetPrint.Web/Composants/Layout/MainLayout.razor",
         "src/NetPrint.Web/Composants/Pages/AdministrationEntra.razor",
-        // Facturation
-        "src/Modules/NetPrint.Modules.Facturation/Donnees/ConsultationFacturesDb2.cs",
         // Logistique
         "src/Modules/NetPrint.Modules.Logistique/Donnees/ConsultationBlDb2.cs",
         "src/Modules/NetPrint.Modules.Logistique/Donnees/OprDb2.cs",

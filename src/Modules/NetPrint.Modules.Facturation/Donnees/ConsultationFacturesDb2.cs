@@ -11,7 +11,7 @@ namespace NetPrint.Modules.Facturation.Donnees;
 // =====================================================================
 // Lecture des factures (ConsultationFactures) : FAC080 (en-tête, adresse figée, totaux posés à l'édition), FAC090 (éléments),
 // FAC100 (lignes), AA0003 (clients ; adresse de la fiche si la facture n'en a pas figé), AB001 (commandes), EXP009 (date de livraison du BL), NEG100 (appel), FAC020 (type de
-// ligne). Factures supprimées (FDEDIT = 'S') exclues. Représentant limité (B000F.ILIMIT) : ses factures seulement.
+// ligne). Factures supprimées (FDEDIT = 'S') exclues. Représentant limité (portée lue par le service) : ses factures seulement.
 // =====================================================================
 internal sealed class ConsultationFacturesDb2(IConfiguration config)
 {
@@ -27,27 +27,15 @@ internal sealed class ConsultationFacturesDb2(IConfiguration config)
     private Task<Lecteur> Lire(OdbcConnection cnx, string sql, CancellationToken ct, params object?[] valeurs) =>
         Lecteur.ExecuterAsync(cnx, sql.Replace("{b}", Bib), ct, valeurs);
 
-    // Représentant imposé au profil (B000F.ILIMIT = O) : il ne voit que ses factures (FDREP) ; null sinon
-    public async Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        return await RepresentantImposeAsync(cnx, societe, profil, ct);
-    }
+    // representant : représentant imposé au profil (PorteeFactures, lu par l'appelant) ; null = pas de restriction, 0 = profil
+    // limité sans représentant (seulement les factures sans représentant)
 
-    private async Task<int?> RepresentantImposeAsync(OdbcConnection cnx, int societe, string profil, CancellationToken ct)
-    {
-        await using var rd = await Lire(cnx, "SELECT RREPR, ILIMIT FROM {b}.B000F WHERE RSOC = ? AND IPROF = ? AND ITAG <> '*' FETCH FIRST 1 ROW ONLY", ct,
-            societe, profil.ToUpperInvariant());
-        if (!await rd.ReadAsync(ct)) return null;
-        return rd.Texte(1) == "O" ? rd.Entier(0) : null;
-    }
-
-    // Représentant limité (B000F.ILIMIT) : seules ses factures (FDREP) lui sont accessibles, aussi pour les modifier (FAC080S *IN07) ;
+    // Représentant limité : seules ses factures (FDREP) lui sont accessibles, aussi pour les modifier (FAC080S *IN07) ;
     // facture introuvable : vrai, l'appelant la dit inexistante
-    public async Task<bool> AccessibleAsync(int societe, string profil, int numero, DateOnly date, CancellationToken ct)
+    public async Task<bool> AccessibleAsync(int societe, int? representant, int numero, DateOnly date, CancellationToken ct)
     {
+        if (representant is not { } r) return true;
         await using var cnx = await OuvrirAsync(ct);
-        if (await RepresentantImposeAsync(cnx, societe, profil, ct) is not { } r) return true;
         await using var rd = await Lire(cnx, "SELECT FDREP FROM {b}.FAC080 WHERE RSOC = ? AND RNFAC = ? AND FDANNE = ? AND FDMOIS = ? AND FDJOUR = ?",
             ct, societe, numero, date.Year, date.Month, date.Day);
         return !await rd.ReadAsync(ct) || rd.Entier(0) == r;
@@ -76,10 +64,9 @@ internal sealed class ConsultationFacturesDb2(IConfiguration config)
     }
 
     // ---------- Liste : les plus récentes d'abord, garde-fou de 10 000 lignes ----------
-    public async Task<ResultatRecherche<FactureListe>> RechercherAsync(int societe, string profil, CriteresFactures c, CancellationToken ct)
+    public async Task<ResultatRecherche<FactureListe>> RechercherAsync(int societe, int? representant, CriteresFactures c, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
-        var representant = await RepresentantImposeAsync(cnx, societe, profil, ct);
         var sql = new StringBuilder($"""
             SELECT {ColonnesEnTete}
             FROM {"{b}"}.FAC080 a
@@ -135,10 +122,9 @@ internal sealed class ConsultationFacturesDb2(IConfiguration config)
     }
 
     // ---------- Fiche : en-tête, éléments, lignes (textes rattachés à la ligne qui les précède) ----------
-    public async Task<FicheFacture?> LireAsync(int societe, string profil, int numero, DateOnly date, CancellationToken ct)
+    public async Task<FicheFacture?> LireAsync(int societe, int? representant, int numero, DateOnly date, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
-        var representant = await RepresentantImposeAsync(cnx, societe, profil, ct);
         var cle = new object[] { societe, numero, date.Year, date.Month, date.Day };
         FactureListe facture;
         (string Fj, string Rue1, string Rue2, string Cp, string Reglement, string Attention, string Ref, string Tva) adresse;

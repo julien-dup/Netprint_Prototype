@@ -53,7 +53,7 @@ public class DroitsFacturationTests
     }
 
     private static EditionFacturesService Edition(IDroits droits) =>
-        new(new SansFacture(), new CalculFacturesDb2(SansBase), new EditionFacturesDb2(SansBase),
+        new(new SansFacture(), new ConsultationFacturesDb2(SansBase), new CalculFacturesDb2(SansBase), new EditionFacturesDb2(SansBase),
             new EditionDefinitiveDb2(SansBase, new CalculFacturesDb2(SansBase)), droits, null!, Courant);
 
     private static FacturationAutomatiqueService FacturationAuto(IDroits droits) =>
@@ -72,7 +72,7 @@ public class DroitsFacturationTests
     }
 
     private static EnvoiFacturesService Envoi(IDroits droits) =>
-        new(new EnvoiFacturesDb2(SansBase), new ConsultationFacturesDb2(SansBase), droits, null!, null!, null!, null!, null!, null!, Courant,
+        new(new EnvoiFacturesDb2(SansBase), droits, null!, null!, null!, null!, null!, null!, Courant,
             NullLogger<EnvoiFacturesService>.Instance);
 
     // Critères qui s'arrêtent avant la base, une fois le droit passé

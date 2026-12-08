@@ -15,7 +15,7 @@ namespace NetPrint.Modules.Facturation.Services;
 // ex-option MAJ). Pas de limite au représentant : la comptabilisation porte sur toutes les factures de la société.
 // =====================================================================
 internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, IDroits droits, ISocietes societes,
-    IUtilisateurCourant utilisateur, IEditionFactures edition) : IComptabilisationFactures
+    IUtilisateurCourant utilisateur, EditionFacturesService edition) : IComptabilisationFactures
 {
     public const int Maxi = LimitesRecherche.Maximum;
 
@@ -95,10 +95,13 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, IDroi
         return await EchangesAsync(groupe, internes, inter, ct);
     }
 
-    // Un message par société acheteuse et compte fournisseur : écritures d'achat (CSV) et PDF des factures (FAC450CLP)
+    // Un message par société acheteuse et compte fournisseur : écritures d'achat (CSV) et PDF des factures (FAC450CLP). PDF : même
+    // périmètre que l'édition (représentant limité), représentant imposé lu une fois ici, avant la boucle (appelé seulement s'il y a
+    // des factures inter-sociétés ; après l'écriture, dans le try de ComptabiliserAsync)
     private async Task<List<DocumentGenere>> EchangesAsync(IReadOnlyList<PieceAEcrire> lot, IReadOnlyDictionary<(int, DateOnly), long> internes,
         ParametresInterSocietes inter, CancellationToken ct)
     {
+        var representant = await droits.RepresentantImposeAsync(ct);
         var messages = new List<DocumentGenere>();
         foreach (var g in lot.Where(p => inter.Client(p.Piece) is not null).GroupBy(p => inter.Client(p.Piece)!)
                      .OrderBy(g => g.Key.SocieteAcheteuse).ThenBy(g => g.Key.Fournisseur.General).ThenBy(g => g.Key.Fournisseur.Auxiliaire))
@@ -113,7 +116,7 @@ internal sealed class ComptabilisationService(ComptabilisationDb2 donnees, IDroi
             };
             foreach (var p in pieces)
             {
-                var pdf = await edition.EditerAsync(p.Facture.Numero, p.Facture.Date, ct);
+                var pdf = await edition.EditerAsync(p.Facture.Numero, p.Facture.Date, representant, ct);
                 jointes.Add(new PieceJointe(pdf.Nom, pdf.Contenu));
             }
             var message = new MessageBrouillon(c.Destinataire.Length > 0 ? [c.Destinataire] : [], c.Copie.Length > 0 ? [c.Copie] : [],

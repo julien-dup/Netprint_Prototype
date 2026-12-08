@@ -44,7 +44,8 @@ public static class FacturationModule
         services.AddScoped<CalculFacturesDb2>();                                    // FAC199 / FAC201 (calcul)
         services.AddScoped<EditionFacturesDb2>();
         services.AddScoped<EditionDefinitiveDb2>();
-        services.AddScoped<IEditionFactures, EditionFacturesService>();             // FAC202P5 (PDF)
+        services.AddScoped<EditionFacturesService>();                               // FAC202P5 (PDF) ; envoi et inter-sociétés :
+        services.AddScoped<IEditionFactures>(sp => sp.GetRequiredService<EditionFacturesService>());   // variante interne (représentant déjà lu)
         services.AddScoped<EnvoiFacturesDb2>();
         services.AddScoped<IEnvoiFactures, EnvoiFacturesService>();                 // EnvoideFactures (mail, PDF)
         services.AddScoped<ComptabilisationDb2>();

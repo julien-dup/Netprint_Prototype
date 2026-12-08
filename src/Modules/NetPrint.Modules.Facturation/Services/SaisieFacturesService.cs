@@ -48,7 +48,7 @@ internal sealed class SaisieFacturesService(FacturationAutoDb2 bls, SaisieFactur
     private async Task<UtilisateurConnecte> ExigerFactureAsync(int numero, DateOnly date, ActionFacture action, CancellationToken ct)
     {
         var u = await ExigerDroitAsync(ct, action);
-        if (!await consultation.AccessibleAsync(u.Societe, u.Profil, numero, date, ct))
+        if (!await consultation.AccessibleAsync(u.Societe, await droits.RepresentantImposeAsync(ct), numero, date, ct))
             throw new RegleMetierException($"Vous n'avez pas accès à la facture {numero} (factures de votre représentant seulement).");
         return u;
     }
