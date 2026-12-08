@@ -54,6 +54,23 @@ public class CatalogueDroitsTests
             new CatalogueDroits([Module("a", "b.acces", D("a.x")), Module("b", "", D("b.acces"))]));
 
     [Fact]
+    public void Droit_d_acces_de_forme_Atelier_refuse()
+    {
+        var atelier = new Droit("a.acces", "Accès", "Groupe", new TraductionAncienne.Atelier("AUTO_PF"));
+        var e = Assert.Throws<InvalidOperationException>(() => new CatalogueDroits([Module("a", "a.acces", atelier)]));
+        Assert.Contains("forme Atelier", e.Message);
+        Assert.Contains("a.acces", e.Message);
+    }
+
+    [Fact]
+    public void Droit_de_forme_Atelier_accepte_hors_droit_d_acces()
+    {
+        var atelier = new Droit("a.saisir", "Saisir", "Groupe", new TraductionAncienne.Atelier("AUTO_PF"));
+        var catalogue = new CatalogueDroits([Module("a", "a.acces", D("a.acces"), atelier)]);
+        Assert.Same(atelier, catalogue.Lire("a.saisir"));
+    }
+
+    [Fact]
     public void Lire_un_droit_inconnu_leve()
     {
         var e = Assert.Throws<InvalidOperationException>(() => new CatalogueDroits([]).Lire("inconnu.droit"));

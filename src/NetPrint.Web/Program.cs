@@ -28,6 +28,9 @@ builder.Services.AddScoped<ModulesAutorises>();   // modules du menu selon les d
 // ---------- Socle (session, utilisateur courant) et Noyau ----------
 builder.AjouterSocle();
 builder.Services.AddNoyau();
+// Droits:Modele lu avant Build(), comme ReglagesEntra : une valeur refusée arrête le démarrage avant tout service de fond
+// (FileTravaux, JournalIncidents). Le catalogue des droits est validé ensuite par le service hébergé ValidationReglagesDroits.
+NetPrint.Noyau.Droits.ReglagesDroits.Lire(builder.Configuration);
 builder.Services.AddLimiteConnexion(builder.Configuration);   // essais de mot de passe par minute et par adresse IP : 5 par défaut, configurable (audit M7)
 
 // ---------- Modules : une ligne par module ----------

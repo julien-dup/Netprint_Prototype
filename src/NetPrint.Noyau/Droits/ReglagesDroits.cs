@@ -21,8 +21,9 @@ public static class ReglagesDroits
     }
 }
 
-// Lit le réglage au démarrage de l'application : une valeur refusée empêche le démarrage (AddNoyau n'a pas accès à la configuration)
-// Résout aussi le catalogue : un doublon ou un droit d'accès non déclaré empêche de démarrer, au lieu d'apparaître au premier usage
+// Program.cs lit déjà le réglage avant Build() (échec avant les services de fond) ; il est relu ici pour tout autre hôte qui
+// appelle AddNoyau (AddNoyau n'a pas accès à la configuration). Résout aussi le catalogue : un doublon, un droit d'accès non
+// déclaré ou de forme Atelier empêche de démarrer, au lieu d'apparaître au premier usage
 internal sealed class ValidationReglagesDroits(IConfiguration config, IServiceProvider services) : IHostedService
 {
     public Task StartAsync(CancellationToken ct)
