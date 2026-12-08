@@ -144,6 +144,38 @@ public class DroitsFacturationTests
         Assert.Equal("Indiquez une période de factures ou une plage de n°.", Assert.Single(journal.Erreurs).Message);
         Assert.True(await droits.PeutAsync(DroitsFacturationCatalogue.PreparerComptabilisation));
         Assert.False(await droits.PeutAsync(DroitsFacturationCatalogue.Comptabiliser));
+
+        // Critères valides, MAJ à « ** » : préparer et messages inter-sociétés passent le droit (Total seul) et vont lire les
+        // factures ; sans base, c'est cette lecture qui échoue, pas un refus
+        var preparation = await Record.ExceptionAsync(() => Comptabilisation(Droits(Interdit(8))).PreparerAsync(CriteresValides));
+        Assert.NotNull(preparation);
+        Assert.IsNotType<AccesRefuseException>(preparation);
+        var messages = await Record.ExceptionAsync(() => Comptabilisation(Droits(Interdit(8)))
+            .MessagesInterSocietesAsync(new CriteresComptabilisation { NumeroDu = 1, NumeroAu = 1, Regeneration = true }));
+        Assert.NotNull(messages);
+        Assert.IsNotType<AccesRefuseException>(messages);
+    }
+
+    // FAC200 n'est exigé que si l'édition définitive est demandée : simuler, ou créer sans éditer, ne le lisent pas
+    [Fact]
+    public async Task L_edition_definitive_n_est_exigee_que_si_elle_est_demandee()
+    {
+        var fac200 = Droits(parProgramme: new Dictionary<string, IReadOnlyList<string>?> { ["FAC200"] = Interdit(1) });
+        var simulation = await Record.ExceptionAsync(() => FacturationAuto(fac200).SimulerAsync(new CriteresFacturationAuto()));
+        Assert.IsNotType<AccesRefuseException>(simulation);
+        Assert.Equal(["FAC400"], fac200.ProgrammesLus);
+
+        var creation = await Record.ExceptionAsync(() =>
+            Saisie(new DroitsRefuses(DroitsFacturationCatalogue.EditerDefinitif)).CreerAsync(new FactureSaisie(), false));
+        Assert.IsNotType<AccesRefuseException>(creation);
+    }
+
+    // Copie et avoir, création et modification toutes deux refusées : c'est la création qui est contrôlée d'abord (avant toute lecture)
+    [Fact]
+    public async Task Copier_sans_aucun_des_deux_droits_refuse_d_abord_la_creation()
+    {
+        Assert.Equal(RefusCreer, (await RefusAsync(() => Saisie(Droits(Interdit(2, 3))).CopierAsync(1, Jour))).Message);
+        Assert.Equal(RefusCreer, (await RefusAsync(() => Saisie(Droits(Interdit(2, 3))).CreerAvoirAsync(1, Jour))).Message);
     }
 
     // ---------- Saisie des factures (FAC150) ----------
@@ -169,7 +201,9 @@ public class DroitsFacturationTests
         Assert.Equal(!supprimer, permis.Contains(DroitsFacturationCatalogue.Supprimer));
     }
 
-    // Copie et avoir : création, accès à la facture, puis modification (la copie s'ouvre en modification)
+    // Copie et avoir : création, accès à la facture, puis modification (la copie s'ouvre en modification).
+    // Ce test et le suivant atteignent le second droit parce que la facture 1 du 01/01/2026 n'existe pas et qu'une facture
+    // introuvable est tenue pour accessible (comportement conservé, signalé à David) : si cela change, les adapter.
     [FactDb2]
     public async Task Copier_une_facture_exige_creer_et_modifier()
     {
@@ -245,8 +279,8 @@ public class DroitsFacturationTests
         // Création permise, édition définitive refusée : message de l'édition (avant toute lecture)
         Assert.Equal(RefusEdition, (await RefusAsync(() =>
             Saisie(new DroitsRefuses(DroitsFacturationCatalogue.EditerDefinitif)).CreerAsync(new FactureSaisie(), true))).Message);
-        // Annulation d'une édition : message propre, vérifié par Remettre_a_editer_exige_modifier_puis_editer_en_definitif (facture lue)
-        Assert.NotEqual(RefusEdition, RefusAnnulation);
+        // Annulation d'une édition : message propre, vérifié seulement sur la base (FactDb2, ignoré en CI) par
+        // Remettre_a_editer_exige_modifier_puis_editer_en_definitif, l'accès à la facture passant par une lecture
     }
 
     // ---------- Sans paramétrage ----------

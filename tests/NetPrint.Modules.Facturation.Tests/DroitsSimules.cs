@@ -39,10 +39,12 @@ internal sealed class DroitsSimules(IUtilisateurCourant? courant = null) : IDroi
     public Task<IReadOnlySet<string>> DroitsAsync(IEnumerable<string> droits, CancellationToken ct = default) => Service.DroitsAsync(droits, ct);
 
     // Même service sur la base de test (PRT000P1 et B000F de NP11F), pour les tests d'intégration
-    public static IDroits Base(IUtilisateurCourant courant) =>
-        new ServiceDroits(courant, Catalogue, new SourceDroitsAncienne(
-            new DroitsProgrammesDb2(BaseDeTest.Configuration, new EnvironnementProduction()),
-            new PorteeAncienneDb2(BaseDeTest.Configuration)));
+    public static IDroits Base(IUtilisateurCourant courant) => new ServiceDroits(courant, Catalogue, SourceBase());
+
+    // Source des droits sur la base de test, pour les preuves d'équivalence (profil par profil, sans session)
+    internal static SourceDroitsAncienne SourceBase() => new(
+        new DroitsProgrammesDb2(BaseDeTest.Configuration, new EnvironnementProduction()),
+        new PorteeAncienneDb2(BaseDeTest.Configuration));
 
     internal sealed class UtilisateurFactice(UtilisateurConnecte? u = null) : IUtilisateurCourant
     {
