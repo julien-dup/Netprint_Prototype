@@ -90,6 +90,7 @@ nav:
           - Tablettes SSCC (atelier):
               - Conception (six versions): atelier/conception-tablettes-sscc.md
               - Lot S0 socle et versions (plan): atelier/plan-S0-socle-versions.md
+              - StocksArticles (analyse SA0): atelier/stocks-articles/analyse.md
           - Tablette d'atelier « Produits finis »:
               - Analyse: atelier/analyse-produits-finis-ppg.md
               - T0 Socle: atelier/analyse-T0.md
