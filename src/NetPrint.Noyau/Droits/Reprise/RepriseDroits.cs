@@ -51,8 +51,7 @@ public static class RepriseDroits
         async Task<ServiceModele> ServiceAsync(string groupe)
         {
             if (services.TryGetValue(groupe, out var existant)) return existant;
-            var service = new ServiceModele(services.Count + 1, groupe == "" ? ServiceSansGroupe : groupe,
-                Origine: groupe == "" ? "profils AI00F sans groupe" : $"groupe AI00F {groupe}");
+            var service = new ServiceModele(services.Count + 1, groupe == "" ? ServiceSansGroupe : groupe, Origine: OrigineService(groupe));
             services[groupe] = service;
             var permis = await PermisAsync(ancien, droits, profil: "", groupe, ct);
             droitsDuService[service.Id] = permis;
@@ -64,7 +63,9 @@ public static class RepriseDroits
         var presences = new List<(PresenceSociete Presence, int Service, bool Limite)>();
         foreach (var profil in ancien.Profils)
         {
-            var utilisateur = new UtilisateurModele(modele.Utilisateurs.Count + 1, profil.Nom == "" ? profil.Profil : profil.Nom);
+            var utilisateur = new UtilisateurModele(modele.Utilisateurs.Count + 1, profil.Nom == "" ? profil.Profil : profil.Nom,
+                Origine: OrigineUtilisateur(profil.Profil), Initiales: profil.Initiales, Fabricant: profil.Fabricant, Mel: profil.Mel,
+                MelExterne: profil.MelExterne);
             modele.Utilisateurs.Add(utilisateur);
             var service = await ServiceAsync(profil.Groupe);
             var permis = await PermisAsync(ancien, droits, profil.Profil, profil.Groupe, ct);
@@ -99,8 +100,42 @@ public static class RepriseDroits
                 : p.Limite ? PorteeReglee.MesDossiers : PorteeReglee.TousLesDossiers,
         }));
 
+        ProposerLesFusions(ancien, constats);
+        ProposerLesRegroupements(ancien, modele, constats);
         ConstaterCeQuiNEstPasRepris(ancien, droits, programmesEncoreLus ?? [], constats);
         return new ResultatReprise(modele, constats, droits);
+    }
+
+    public static string OrigineUtilisateur(string profil) => "AI00F:" + profil;
+    public static string OrigineService(string groupe) => "AI00F:" + groupe;   // groupe vide : le service « Sans groupe »
+
+    // Une même personne a souvent un profil par société (même nom, profils différents) : la reprise garde un utilisateur par
+    // profil et propose la fusion, que l'administrateur décide (un utilisateur, un code par société : conception § 5.1)
+    private static void ProposerLesFusions(AncienSysteme ancien, List<ConstatReprise> constats)
+    {
+        static string Cle(string nom) => string.Join(" ", nom.ToUpperInvariant().Split([(' '), ('.'), (','), ('-')], StringSplitOptions.RemoveEmptyEntries)
+            .Where(mot => mot.Length > 1).Order(StringComparer.Ordinal));
+
+        foreach (var memePersonne in ancien.Profils.Where(p => Cle(p.Nom).Contains(' ')).GroupBy(p => Cle(p.Nom))
+                     .Where(g => g.Count() > 1).OrderBy(g => g.Key, StringComparer.Ordinal))
+            constats.Add(new("Fusion proposée", string.Join(" + ", memePersonne.Select(p => p.Profil)),
+                $"Même nom (« {memePersonne.First().Nom} ») : " + string.Join(", ", memePersonne.Select(p =>
+                    $"{p.Profil} (société par défaut {p.SocieteParDefaut}" + (p.Groupe == "" ? "" : $", groupe {p.Groupe}") + ")")) + "."));
+    }
+
+    // Un groupe fourre-tout, ou l'absence de groupe, ne fait pas un service : la reprise signale, dans chaque service repris,
+    // les membres qui ont exactement les mêmes exceptions (candidats à un service à eux)
+    private static void ProposerLesRegroupements(AncienSysteme ancien, ModeleNouveau modele, List<ConstatReprise> constats)
+    {
+        var codes = ancien.Profils.Select((p, i) => (Id: i + 1, p.Profil)).ToDictionary(x => x.Id, x => x.Profil);
+        var service = modele.Affectations.GroupBy(a => a.Utilisateur).ToDictionary(g => g.Key, g => g.First().Service);
+        var signature = modele.Exceptions.GroupBy(e => e.Utilisateur).ToDictionary(g => g.Key,
+            g => string.Join(", ", g.Select(e => (e.EnPlus ? "+" : "-") + e.Droit).Distinct().Order(StringComparer.Ordinal)));
+        foreach (var groupe in signature.Where(s => service.ContainsKey(s.Key)).GroupBy(s => (Service: service[s.Key], Signature: s.Value))
+                     .Where(g => g.Count() > 1).OrderBy(g => g.Key.Service).ThenBy(g => g.Key.Signature, StringComparer.Ordinal))
+            constats.Add(new("Regroupement proposé", string.Join(", ", groupe.Select(s => codes[s.Key]).Order(StringComparer.Ordinal)),
+                $"{groupe.Count()} membres du service « {modele.Services.First(s => s.Id == groupe.Key.Service).Nom} » ont les mêmes exceptions "
+                + $"({groupe.Key.Signature}) : un service à eux les supprimerait."));
     }
 
     // Droits permis à (profil, groupe) d'après la photographie, par la traduction de chaque droit (SourceDroitsAncienne)

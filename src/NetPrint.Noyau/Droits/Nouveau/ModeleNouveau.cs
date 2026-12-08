@@ -22,12 +22,15 @@ public enum PorteeReglee
     TousLesDossiers = 2,
 }
 
-public sealed record UtilisateurModele(int Id, string Nom, bool Actif = true);
+// Origine : d'où il vient (« AI00F:DUPONT » pour un profil repris), clé de la reprise rejouée ; vide = créé dans le web
+public sealed record UtilisateurModele(int Id, string Nom, bool Actif = true, string Origine = "", string Initiales = "",
+    bool Fabricant = false, string Mel = "", string MelExterne = "");
 
 // L'utilisateur sur une société : Code = celui écrit dans les tables métier (le profil qu'il y utilisait)
 public sealed record PresenceSociete(int Utilisateur, int Societe, string Code, int? Representant, PorteeReglee Portee = PorteeReglee.ParDefaut);
 
 // MembresLimites : ses simples membres ne voient par défaut que leurs dossiers (service à portefeuille, ex. Commercial)
+// Origine : « AI00F:groupe » pour un service repris d'un groupe, clé de la reprise rejouée ; vide = créé dans le web
 public sealed record ServiceModele(int Id, string Nom, bool MembresLimites = false, string Origine = "");
 
 // Le service donne ce droit à partir de ce niveau

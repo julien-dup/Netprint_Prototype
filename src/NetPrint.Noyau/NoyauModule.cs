@@ -39,7 +39,8 @@ public static class NoyauModule
         services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits>(sp => sp.GetRequiredService<NetPrint.Noyau.Droits.SourceDroitsAncienne>());
         // Reprise de l'ancien système vers le nouveau modèle de droits : simulation en lecture seule (rapport d'écarts)
         services.AddScoped<NetPrint.Noyau.Droits.Reprise.LectureAncienSystemeDb2>();
-        services.AddScoped<NetPrint.Noyau.Droits.Reprise.ISimulationReprise, NetPrint.Noyau.Droits.Reprise.SimulationReprise>();
+        services.AddScoped<NetPrint.Noyau.Droits.Nouveau.ModeleNouveauDb2>();   // tables DRT* du nouveau modèle
+        services.AddScoped<NetPrint.Noyau.Droits.Reprise.IRepriseDroits, NetPrint.Noyau.Droits.Reprise.RepriseDroitsService>();
         services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.ServiceDroits>();
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
