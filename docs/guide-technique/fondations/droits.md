@@ -83,7 +83,8 @@ avertissement quand la position `Nouveau` existera).
 En position `Ancien` :
 
 - **aucun cache** dans `IDroits` : PRT000P1 est relu à chaque contrôle, comme avant (`ModulesAutorises` garde sa mémoire
-  par circuit, comme avant) ;
+  par circuit, comme avant). Un écran qui demande plusieurs droits d'un coup (`DroitsAsync`) ne lit chaque programme
+  qu'une fois pour cet appel (`ISourceDroitsGroupee`) ; rien n'est gardé d'un appel à l'autre ;
 - **lecture impossible = comme avant** : un contrôle de service laisse remonter l'exception ; le masquage des modules
   (`ModulesAutorises`) garde le module affiché, le service du module contrôlant encore. Le refus sur échec de lecture
   (« droits indisponibles ») viendra avec la position `Nouveau` ;
@@ -94,22 +95,26 @@ En position `Ancien` :
 ### Règle de lecture d'une ligne PRT000P1
 
 Pour (programme, profil) : **la ligne du profil** (`AUSR` = profil) ; sinon **la ligne du groupe sans profil** (`AUSR` à
-blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. **Correction de ce lot, seul changement de
-comportement connu** : l'ancienne lecture des Commandes prenait la ligne du groupe par `AGROUP` seul, donc pouvait retenir
-(au hasard du `FETCH FIRST`) la ligne personnelle d'un autre profil du groupe. Un profil du groupe sans ligne personnelle
-reçoit maintenant la ligne du groupe, ou aucune. L'effet peut aller dans les deux sens :
+blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. C'est **la règle standard, appliquée partout depuis
+le 08/12/2026** (décision de David) : par `IDroits`, et par les lecteurs pas encore convertis (`DroitsFacturationDb2`,
+`OprDb2`, `SaisieEnteteDossierDb2`, `ComplementsDevisDb2`, `ProduitsDb2`, `ArticlesDb2`). Les anciennes lectures prenaient
+la ligne du groupe par `AGROUP` seul, donc pouvaient retenir (au hasard du `FETCH FIRST`) la ligne personnelle d'un autre
+profil du groupe. Un profil du groupe sans ligne personnelle reçoit maintenant la ligne du groupe, ou aucune. C'est le
+seul changement de comportement connu ; l'effet peut aller dans les deux sens :
 
-- **élargissement** (`DOS500C`) : s'il n'y a pas de ligne de groupe à `AUSR` blanc, le profil passe de « restreint comme
+- **élargissement** (`DOS500C` et tout programme où l'absence de ligne vaut « permis ») : s'il n'y a pas de ligne de groupe à `AUSR` blanc, le profil passe de « restreint comme
   le collègue » à « tout permis » ;
 - **perte** (`DOS901`, refus par défaut) : un profil qui forçait l'encours grâce à la ligne d'un collègue ne le peut plus.
 
-Sur NP11F, aucun profil n'est concerné : `EquivalenceCommandesTests` l'**exige** (le test échoue si un profil est exposé ;
-ne pas retirer ce contrôle, le dire à David). NP11F ne dit rien des bases des clients : **avant de livrer sur une base**,
-y passer cette requête (`<bib>` = bibliothèque de fichiers du client) :
+Sur NP11F, aucune ligne de PRT000P1 n'a à la fois un profil et un groupe (constat du 08/12/2026, tous programmes) ; pour
+les Commandes, `EquivalenceCommandesTests` l'**exige** (le test échoue si un profil est exposé ; ne pas retirer ce
+contrôle, le dire à David). NP11F ne dit rien des bases des clients : **avant de livrer sur une base**, y passer cette
+requête (`<bib>` = bibliothèque de fichiers du client), qui couvre tous les programmes :
 
 ```sql
 SELECT APGM, AGROUP, AUSR FROM <bib>.PRT000P1
-WHERE APGM IN ('DOS500C','DOS901') AND AUSR <> ' ' AND AGROUP <> ' '
+WHERE AUSR <> ' ' AND AGROUP <> ' '
+ORDER BY APGM, AGROUP, AUSR
 ```
 
 Une ligne rendue : les profils de ce groupe `AGROUP` qui n'ont pas de ligne personnelle pour ce programme changent de
@@ -193,11 +198,9 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
    représentant. Un droit d'accès par module (jamais de forme `Atelier` : refusé au démarrage).
 
    **Une lecture d'aujourd'hui qui ne s'exprime par aucune des cinq formes** (exemples : la Production lit `DOS500C` en
-   appliquant aussi le Total ; `ProduitsDb2`, `ComplementsDevisDb2`, `SaisieEnteteDossierDb2` prennent la ligne de groupe
-   par `AGROUP` seul) : **ne pas la forcer** dans une forme approchée. Le signaler (demande de fusion, suivi du module) :
+   appliquant aussi le Total) : **ne pas la forcer** dans une forme approchée. Le signaler (demande de fusion, suivi du module) :
    une forme de traduction sera ajoutée avec ce module (dans `TraductionAncienne`, sa lecture dans `SourceDroitsAncienne`
-   **et** sa référence dans `EquivalenceAncienne.Permis`, qui lève sinon). La règle de groupe corrigée (§ 3) s'appliquera
-   aussi à ce module : passer la requête du § 3 sur ses programmes.
+   **et** sa référence dans `EquivalenceAncienne.Permis`, qui lève sinon).
 2. **`DescriptionModule`** : renseigner `DroitAcces` (code du droit d'accès) et `Droits` (la liste), et **retirer
    `Programme`** (les deux ne se mélangent pas) :
 
