@@ -62,6 +62,8 @@ public sealed partial class AdministrationDroitsService
     {
         if (m.Presences.FirstOrDefault(p => p.Utilisateur == utilisateur && p.Societe == societe) is not { } presence
             || presence.Portee != lu.Portee
+            || (lu.Code is not null && NormaliserCode(lu.Code) != NormaliserCode(presence.Code))
+            || (lu.Representant is not null && lu.Representant.Numero != presence.Representant)
             || !m.Affectations.Where(a => a.Utilisateur == utilisateur && a.Societe == societe).Select(a => (a.Service, a.Niveau)).Order()
                 .SequenceEqual(lu.Services.Select(s => (s.Service, s.Niveau)).Order())
             || !m.Exceptions.Where(e => e.Utilisateur == utilisateur && e.Societe == societe).Select(e => (e.Droit, e.EnPlus)).Order()
@@ -91,10 +93,17 @@ public sealed partial class AdministrationDroitsService
         if (voulu.Exceptions.GroupBy(e => e.Droit, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } doublon)
             throw new RegleMetierException($"Le droit {doublon.Key} a deux exceptions : une seule par droit.");
 
+        var code = voulu.Code is null ? presence.Code : NormaliserCode(voulu.Code);
+        var representant = voulu.Representant is null ? presence.Representant : voulu.Representant.Numero;
+        if (code != presence.Code) ControlerCode(m, societe, code, utilisateur);
+        if (representant != presence.Representant) ControlerRepresentant(representant);
+
         var libelles = catalogue.ToDictionary(d => d.Code, d => d.Libelle, StringComparer.Ordinal);
         string Libelle(string droit) => libelles.TryGetValue(droit, out var libelle) ? $"{libelle} ({droit})" : droit;   // le code : un libellé peut changer
         var changements = new List<ChangementDroits>();
 
+        if (code != presence.Code) changements.Add(new ChangementDroits.CodeChange(code, presence.Code));
+        if (representant != presence.Representant) changements.Add(new ChangementDroits.RepresentantChange(representant, presence.Representant));
         if (voulu.Portee != presence.Portee)
             changements.Add(new ChangementDroits.PorteeChangee(voulu.Portee, LibellePortee(presence.Portee), LibellePortee(voulu.Portee)));
 
@@ -119,7 +128,7 @@ public sealed partial class AdministrationDroitsService
         }
 
         var apres = m.Copier();
-        apres.Presences[apres.Presences.IndexOf(presence)] = presence with { Portee = voulu.Portee };
+        apres.Presences[apres.Presences.IndexOf(presence)] = presence with { Portee = voulu.Portee, Code = code, Representant = representant };
         apres.Affectations.RemoveAll(a => a.Utilisateur == utilisateur && a.Societe == societe);
         apres.Affectations.AddRange(voulu.Services.Select(s => new Affectation(utilisateur, societe, s.Service, s.Niveau)));
         apres.Exceptions.RemoveAll(e => e.Utilisateur == utilisateur && e.Societe == societe);
@@ -231,37 +240,197 @@ public sealed partial class AdministrationDroitsService
         return (apres, changements);
     }
 
-    // Même règle que ControlerAdministration, quand le changement touche toutes les sociétés (droits d'un service) :
-    // je ne perds mon droit d'administration nulle part, et aucune société ne perd son dernier administrateur.
+    // Personne ne se retire son propre droit d'administration ; aucune société ne perd son dernier administrateur (§ 5.8).
+    // Jugé dans le nouveau modèle, sur toutes les sociétés (un service, une désactivation touchent tout le serveur), par
+    // présence (utilisateur, société) : le droit suit la personne quand son code change.
+    // Moi = la présence de la session (société et code). Ma session tient à ce couple : je ne change pas mon propre code
+    // sur la société où je suis connecté, et je ne m'en retire pas (je me couperais l'accès sans le voir).
     internal static void ControlerAdministrationPartout(ModeleNouveau avant, ModeleNouveau apres, int maSociete, string monCode)
     {
         const string droit = DroitsNoyau.Utilisateurs;
         var sAvant = new SourceDroitsNouvelle(avant);
         var sApres = new SourceDroitsNouvelle(apres);
-        var code = monCode.Trim().ToUpperInvariant();
-        var moi = avant.Presences.FirstOrDefault(p => p.Societe == maSociete && p.Code.Trim().ToUpperInvariant() == code)?.Utilisateur;
-        var perdants = avant.Presences.Where(p => sAvant.Peut(p.Societe, p.Code, droit) && !sApres.Peut(p.Societe, p.Code, droit)).ToList();
+        var code = NormaliserCode(monCode);
+        var moi = avant.Presences.FirstOrDefault(p => p.Societe == maSociete && NormaliserCode(p.Code) == code)?.Utilisateur;
+        var codesApres = apres.Presences.ToDictionary(p => (p.Utilisateur, p.Societe), p => p.Code);
+        if (moi is { } m0)
+        {
+            if (!codesApres.TryGetValue((m0, maSociete), out var monCodeApres))
+                throw new RegleMetierException("Vous ne pouvez pas vous retirer de la société où vous êtes connecté.");
+            if (NormaliserCode(monCodeApres) != code)
+                throw new RegleMetierException("Vous ne pouvez pas changer votre propre code sur la société où vous êtes connecté.");
+        }
+        bool Garde(PresenceSociete p) => codesApres.TryGetValue((p.Utilisateur, p.Societe), out var c) && sApres.Peut(p.Societe, c, droit);
+        var perdants = avant.Presences.Where(p => sAvant.Peut(p.Societe, p.Code, droit) && !Garde(p)).ToList();
         if (perdants.Any(p => p.Utilisateur == moi)) throw new RegleMetierException("Vous ne pouvez pas vous retirer votre propre droit d'administration.");
         foreach (var societe in perdants.Select(p => p.Societe).Distinct().Order())
             if (!apres.Presences.Any(p => p.Societe == societe && sApres.Peut(societe, p.Code, droit)))
                 throw new RegleMetierException($"Ce réglage retirerait son droit au dernier administrateur de la société {societe}.");
     }
 
-    // Personne ne se retire son propre droit d'administration ; le dernier administrateur d'une société le reste (§ 5.8).
-    // Jugé dans le nouveau modèle, sur la société réglée ; moi = la présence (société et code) de la session.
-    internal static void ControlerAdministration(ModeleNouveau avant, ModeleNouveau apres, int societe, int utilisateur, int maSociete, string monCode)
+    // Même contrôle, appelé pour le réglage d'un utilisateur sur une société
+    internal static void ControlerAdministration(ModeleNouveau avant, ModeleNouveau apres, int societe, int utilisateur, int maSociete, string monCode) =>
+        ControlerAdministrationPartout(avant, apres, maSociete, monCode);
+
+    private static string NormaliserCode(string code) => (code ?? "").Trim().ToUpperInvariant();
+
+    // Code d'un utilisateur sur une société : 1 à 10 caractères sans espace, unique sur la société (il signe les dossiers)
+    private static void ControlerCode(ModeleNouveau m, int societe, string code, int utilisateur)
     {
-        const string droit = DroitsNoyau.Utilisateurs;
-        var sAvant = new SourceDroitsNouvelle(avant);
-        var sApres = new SourceDroitsNouvelle(apres);
-        // Moi : par ma présence, même désactivé dans le nouveau modèle (en position Ancien je reste connecté)
-        var code = monCode.Trim().ToUpperInvariant();
-        var moi = avant.Presences.FirstOrDefault(p => p.Societe == maSociete && p.Code.Trim().ToUpperInvariant() == code)?.Utilisateur;
-        var cible = avant.Presences.First(p => p.Utilisateur == utilisateur && p.Societe == societe);
-        if (!sAvant.Peut(societe, cible.Code, droit) || sApres.Peut(societe, cible.Code, droit)) return;   // il ne perd pas ce droit (ou est désactivé)
-        if (moi == utilisateur) throw new RegleMetierException("Vous ne pouvez pas vous retirer votre propre droit d'administration.");
-        if (!apres.Presences.Any(p => p.Societe == societe && sApres.Peut(societe, p.Code, droit)))
-            throw new RegleMetierException($"Ce réglage retirerait son droit au dernier administrateur de la société {societe}.");
+        if (code == "") throw new RegleMetierException("Le code est obligatoire : c'est lui qui est écrit dans les dossiers.");
+        if (code.Length > 10 || code.Any(char.IsWhiteSpace)) throw new RegleMetierException("Le code fait au plus 10 caractères, sans espace.");
+        // Comme un profil : lettres sans accent, chiffres et _ # $ @ . - (la base exige des majuscules, les mêmes pour .NET et DB2)
+        if (code.Any(c => !(c is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '#' or '$' or '@' or '.' or '-')))
+            throw new RegleMetierException("Le code ne contient que des lettres sans accent, des chiffres et _ # $ @ . -");
+        if (m.Presences.Any(p => p.Societe == societe && p.Utilisateur != utilisateur && NormaliserCode(p.Code) == code))
+            throw new RegleMetierException($"Le code {code} est déjà pris sur la société {societe}.");
+    }
+
+    private static void ControlerRepresentant(int? representant)
+    {
+        if (representant is < 1 or > 999) throw new RegleMetierException("Le représentant est un numéro de 1 à 999 (vide = aucun).");
+    }
+
+    // ------------------------------------------------------------------
+    // Présence d'un utilisateur sur une société : l'ajouter (il y gagne un code, pas encore de droit), le retirer
+    // ------------------------------------------------------------------
+    public async Task AjouterSocieteAsync(int utilisateur, int societe, string code, int? representant, CancellationToken ct = default)
+    {
+        var perimetre = await PerimetreAsync(ct);
+        ExigerSociete(perimetre, societe);
+        var moi = await _courant.LireAsync();
+        await _tables.EcrireChangementsAsync(utilisateur, societe, moi.Profil, moi.Societe, m =>
+        {
+            ExigerVisible(m, utilisateur, perimetre.Societes);
+            return AjouterSociete(m, utilisateur, societe, code, representant).Changements;
+        }, ct);
+    }
+
+    // L'utilisateur doit être de ceux que l'administrateur voit : présent sur une de ses sociétés, ou tout le serveur (null).
+    // Même réponse que s'il n'existait pas.
+    internal static void ExigerVisible(ModeleNouveau m, int utilisateur, IReadOnlySet<int>? societes)
+    {
+        if (societes is not null && !m.Presences.Any(p => p.Utilisateur == utilisateur && societes.Contains(p.Societe)))
+            throw new RegleMetierException("Cet utilisateur n'existe plus : relancez la recherche.");
+    }
+
+    internal static (ModeleNouveau Apres, IReadOnlyList<ChangementDroits> Changements) AjouterSociete(ModeleNouveau m, int utilisateur, int societe,
+        string code, int? representant)
+    {
+        if (m.Utilisateurs.All(u => u.Id != utilisateur)) throw new RegleMetierException("Cet utilisateur n'existe plus : relancez la recherche.");
+        if (m.Presences.Any(p => p.Utilisateur == utilisateur && p.Societe == societe))
+            throw new RegleMetierException($"Cet utilisateur est déjà présent sur la société {societe} : rouvrez sa fiche.");
+        code = NormaliserCode(code);
+        ControlerCode(m, societe, code, utilisateur);
+        ControlerRepresentant(representant);
+        var apres = m.Copier();
+        apres.Presences.Add(new PresenceSociete(utilisateur, societe, code, representant));
+        if (apres.Erreurs() is { Count: > 0 } erreurs) throw new RegleMetierException("Ajout impossible : " + string.Join(" ", erreurs.Take(5)));
+        return (apres, [new ChangementDroits.SocieteAjoutee(code, representant)]);
+    }
+
+    // Retire l'utilisateur de la société : sa présence, ses services et ses exceptions sur cette société
+    public async Task RetirerSocieteAsync(int utilisateur, int societe, CancellationToken ct = default)
+    {
+        var perimetre = await PerimetreAsync(ct);
+        ExigerSociete(perimetre, societe);
+        var moi = await _courant.LireAsync();
+        await _tables.EcrireChangementsAsync(utilisateur, societe, moi.Profil, moi.Societe, m =>
+        {
+            var (apres, changements) = RetirerSociete(m, utilisateur, societe);
+            ControlerAdministrationPartout(m, apres, moi.Societe, moi.Profil);
+            return changements;
+        }, ct);
+    }
+
+    internal static (ModeleNouveau Apres, IReadOnlyList<ChangementDroits> Changements) RetirerSociete(ModeleNouveau m, int utilisateur, int societe)
+    {
+        if (m.Presences.FirstOrDefault(p => p.Utilisateur == utilisateur && p.Societe == societe) is not { } presence)
+            throw new RegleMetierException($"Cet utilisateur n'est pas présent sur la société {societe} : rouvrez sa fiche.");
+        var apres = m.Copier();
+        apres.Presences.Remove(presence);
+        apres.Affectations.RemoveAll(a => a.Utilisateur == utilisateur && a.Societe == societe);
+        apres.Exceptions.RemoveAll(e => e.Utilisateur == utilisateur && e.Societe == societe);
+        return (apres, [new ChangementDroits.SocieteRetiree(presence.Code)]);
+    }
+
+    // ------------------------------------------------------------------
+    // Identité d'un utilisateur, activation, création : communes au serveur, donc réservées à qui l'administre en entier
+    // ------------------------------------------------------------------
+    public const string MessageServeurUtilisateur = "L'identité d'un utilisateur est commune à toutes les sociétés : la modifier, le créer ou le désactiver demande le droit d'administration sur toutes les sociétés du serveur.";
+
+    public async Task<int> EnregistrerIdentiteAsync(int utilisateur, IdentiteUtilisateur lu, IdentiteUtilisateur voulu, CancellationToken ct = default)
+    {
+        if ((await PerimetreAsync(ct)).Societes is not null) throw new AccesRefuseException(MessageServeurUtilisateur);
+        var moi = await _courant.LireAsync();
+        return await _tables.EcrireChangementsUtilisateurAsync(utilisateur, moi.Profil, moi.Societe, m =>
+        {
+            if (m.Utilisateurs.FirstOrDefault(u => u.Id == utilisateur) is not { } u) throw new RegleMetierException("Cet utilisateur n'existe plus : relancez la recherche.");
+            if (Identite(u) != Normaliser(lu)) throw new RegleMetierException(MessageConcurrence);
+            var (apres, changements) = AppliquerIdentite(m, utilisateur, voulu);
+            if (changements.Count == 0) return changements;
+            ControlerDesactivation(m, utilisateur, voulu, moi.Societe, moi.Profil);
+            ControlerAdministrationPartout(m, apres, moi.Societe, moi.Profil);
+            return changements;
+        }, ct);
+    }
+
+    internal static void ControlerDesactivation(ModeleNouveau m, int utilisateur, IdentiteUtilisateur voulu, int maSociete, string monCode)
+    {
+        var code = NormaliserCode(monCode);
+        if (!voulu.Actif && m.Presences.Any(p => p.Utilisateur == utilisateur && p.Societe == maSociete && NormaliserCode(p.Code) == code))
+            throw new RegleMetierException("Vous ne pouvez pas vous désactiver vous-même.");
+    }
+
+    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, CancellationToken ct = default)
+    {
+        if ((await PerimetreAsync(ct)).Societes is not null) throw new AccesRefuseException(MessageServeurUtilisateur);
+        var moi = await _courant.LireAsync();
+        identite = Normaliser(identite) with { Actif = true };
+        ControlerIdentite(identite);
+        return await _tables.CreerUtilisateurAsync(identite, moi.Profil, moi.Societe, _ => { }, ct);
+    }
+
+    internal static IdentiteUtilisateur Identite(UtilisateurModele u) =>
+        Normaliser(new(u.Nom, u.Initiales, u.Fabricant, u.Mel, u.MelExterne, u.Actif));
+
+    private static IdentiteUtilisateur Normaliser(IdentiteUtilisateur i) =>
+        i with { Nom = (i.Nom ?? "").Trim(), Initiales = (i.Initiales ?? "").Trim().ToUpperInvariant(), Mel = (i.Mel ?? "").Trim(), MelExterne = (i.MelExterne ?? "").Trim() };
+
+    private static void ControlerIdentite(IdentiteUtilisateur i)
+    {
+        if (i.Nom == "") throw new RegleMetierException("Le nom est obligatoire.");
+        if (i.Nom.Length > 80) throw new RegleMetierException("Le nom ne dépasse pas 80 caractères.");
+        if (i.Initiales.Length > 3) throw new RegleMetierException("Les initiales ne dépassent pas 3 caractères.");
+        if (i.Mel.Length > 80 || i.MelExterne.Length > 80) throw new RegleMetierException("Une adresse mail ne dépasse pas 80 caractères.");
+    }
+
+    // Le modèle après le changement d'identité, et les changements (un par champ modifié, pour l'historique)
+    internal static (ModeleNouveau Apres, IReadOnlyList<ChangementDroits> Changements) AppliquerIdentite(ModeleNouveau m, int utilisateur, IdentiteUtilisateur voulu)
+    {
+        if (m.Utilisateurs.FirstOrDefault(x => x.Id == utilisateur) is not { } u) throw new RegleMetierException("Cet utilisateur n'existe plus : relancez la recherche.");
+        voulu = Normaliser(voulu);
+        ControlerIdentite(voulu);
+        var avant = Identite(u);
+        var changements = new List<ChangementDroits>();
+        void Champ(string colonne, string champ, string ancien, string nouveau, string? valeur = null)
+        {
+            if (ancien != nouveau) changements.Add(new ChangementDroits.IdentiteChangee(colonne, valeur ?? nouveau, champ, ancien, nouveau));
+        }
+        static string OuiNon(bool b) => b ? "oui" : "non";
+        Champ("UNOM", "Nom", avant.Nom, voulu.Nom);
+        Champ("UINI", "Initiales", avant.Initiales, voulu.Initiales);
+        Champ("UFAB", "Fabricant", OuiNon(avant.Fabricant), OuiNon(voulu.Fabricant), voulu.Fabricant ? "O" : "N");
+        Champ("UMEL", "Mail interne", avant.Mel, voulu.Mel);
+        Champ("UMELE", "Mail externe", avant.MelExterne, voulu.MelExterne);
+        Champ("UACTIF", voulu.Actif ? "Utilisateur réactivé" : "Utilisateur désactivé", OuiNon(avant.Actif), OuiNon(voulu.Actif), voulu.Actif ? "O" : "N");
+
+        var apres = m.Copier();
+        apres.Utilisateurs[apres.Utilisateurs.IndexOf(u)] = u with
+        {
+            Nom = voulu.Nom, Initiales = voulu.Initiales, Fabricant = voulu.Fabricant, Mel = voulu.Mel, MelExterne = voulu.MelExterne, Actif = voulu.Actif,
+        };
+        return (apres, changements);
     }
 
     public static string LibellePortee(PorteeReglee portee) => portee switch

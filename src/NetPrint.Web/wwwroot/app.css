@@ -1309,6 +1309,11 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
   border-radius: 6px; background: var(--jaune-clair); }
 .page-admin-droits .confirmation span { flex: 1 1 320px; min-width: 0; }
 .page-admin-droits .succes { color: var(--vert); }
+.page-admin-droits .identite-saisie, .page-admin-droits .actions-identite, .page-admin-droits .ajout-societe, .page-admin-droits .nouvel-utilisateur { gap: 6px 14px; margin: 6px 0 10px; }
+.page-admin-droits input.code { width: 11ch; text-transform: uppercase; }
+.page-admin-droits input.representant, .page-admin-droits input.initiales { width: 5ch; }
+.page-admin-droits input.initiales { text-transform: uppercase; }
+.page-admin-droits .bouton-retrait, .page-admin-droits .bouton-activation { color: var(--danger); }
 /* Fiche d'un service : grille droits × niveaux en ronds (plein = donné à ce niveau, clair = hérité du niveau en dessous).
    Le texte du rond (« donné », « hérité ») n'est pas montré : il sert à l'export Excel et aux lecteurs d'écran. */
 .page-admin-services .colonnes-service { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }

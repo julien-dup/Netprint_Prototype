@@ -7,6 +7,8 @@
    Réglage d'une société (portée, services et niveaux, exceptions) : saisi dans un brouillon, avec l'aperçu des droits
    résultants avant d'enregistrer ; ● tant que ce n'est pas enregistré, confirmation dans l'écran avant de quitter la
    société, la fiche ou l'écran par ses boutons, et avant le premier enregistrement (il ferme la reprise de l'ancien système).
+   Aussi : code et représentant sur la société, ajout et retrait d'une société (sur les sociétés administrées) ; identité,
+   désactivation et création d'un utilisateur (réservées à qui administre toutes les sociétés du serveur).
    Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
    Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026) : le service filtre, l'écran l'annonce.
@@ -53,6 +55,31 @@
             {
                 <p class="succes" role="status">@message</p>
             }
+            @if (enAttente is not null)
+            {
+                <div class="confirmation" role="alertdialog" aria-label="Modifications non enregistrées">
+                    <span>Des modifications de cette fiche ne sont pas enregistrées.</span>
+                    <button @onclick="AbandonnerAsync">Abandonner les modifications</button>
+                    <button class="bouton-principal" @onclick="() => enAttente = null">Continuer la saisie</button>
+                </div>
+            }
+            @if (aConfirmer is { } demande)
+            {
+                <div class="confirmation" role="alertdialog" aria-label="Confirmation">
+                    <span>@demande.Texte</span>
+                    <button @onclick="() => aConfirmer = null">Annuler</button>
+                    <button class="bouton-principal" disabled="@enCours" @onclick="ConfirmerAsync">@demande.Bouton</button>
+                </div>
+            }
+            @if (apresConfirmationReprise is not null)
+            {
+                <div class="confirmation" role="alertdialog" aria-label="Premier changement dans NetPrint">
+                    <span>C'est le premier changement fait dans NetPrint : après lui, la reprise de l'ancien système ne pourra plus être rejouée
+                        (elle écraserait vos réglages).</span>
+                    <button @onclick="() => apresConfirmationReprise = null">Annuler</button>
+                    <button class="bouton-principal" disabled="@enCours" @onclick="ConfirmerRepriseAsync">Continuer quand même</button>
+                </div>
+            }
 
             <section class="carte">
                 <form class="ligne-champs" @onsubmit="() => AvecAbandonAsync(RechercherAsync)">
@@ -63,6 +90,13 @@
                 @if (perimetre is not null)
                 {
                     <p class="aide perimetre">@perimetre</p>
+                }
+                @if (toutLeServeur)
+                {
+                    <form class="ligne-champs nouvel-utilisateur" @onsubmit="() => AvecAbandonAsync(() => CreerAsync(false))">
+                        <label class="champ-ligne">Nouvel utilisateur (nom) <input @bind="nouveauNom" @bind:event="oninput" maxlength="80" /></label>
+                        <button type="submit" disabled="@(enCours || string.IsNullOrWhiteSpace(nouveauNom))">Créer</button>
+                    </form>
                 }
             </section>
 
@@ -99,14 +133,39 @@
             @if (fiche is not null)
             {
                 <section class="carte fiche-utilisateur">
-                    <h3>@fiche.Utilisateur.Nom <span class="badge @(fiche.Utilisateur.Actif ? "badge-commande" : "badge-echec")">@(fiche.Utilisateur.Actif ? "Actif" : "Désactivé")</span></h3>
-                    <dl class="identite">
-                        <div><dt>Initiales</dt><dd>@Vide(fiche.Utilisateur.Initiales)</dd></div>
-                        <div><dt>Fabricant</dt><dd>@(fiche.Utilisateur.Fabricant ? "Oui" : "Non")</dd></div>
-                        <div><dt>Mail interne</dt><dd>@Vide(fiche.Utilisateur.Mel)</dd></div>
-                        <div><dt>Mail externe</dt><dd>@Vide(fiche.Utilisateur.MelExterne)</dd></div>
-                        <div><dt>Origine</dt><dd>@Origine(fiche.Utilisateur.Origine)</dd></div>
-                    </dl>
+                    <h3>@fiche.Utilisateur.Nom <span class="badge @(fiche.Utilisateur.Actif ? "badge-commande" : "badge-echec")">@(fiche.Utilisateur.Actif ? "Actif" : "Désactivé")</span>
+                        @if (ModifieIdentite) { <span class="non-enregistre" title="Identité non enregistrée">●</span> }</h3>
+                    @if (fiche.IdentiteModifiable)
+                    {
+                        <div class="ligne-champs identite-saisie">
+                            <label class="champ-ligne @(iNom.Trim() != fiche.Utilisateur.Nom.Trim() ? "modifie" : "")">Nom
+                                <input class="nom-utilisateur" maxlength="80" @bind="iNom" @bind:event="oninput" disabled="@enCours" /></label>
+                            <label class="champ-ligne @(iInitiales.Trim().ToUpperInvariant() != fiche.Utilisateur.Initiales.Trim().ToUpperInvariant() ? "modifie" : "")">Initiales
+                                <input class="initiales" maxlength="3" size="3" @bind="iInitiales" @bind:event="oninput" disabled="@enCours" /></label>
+                            <label class="champ-ligne @(iFabricant != fiche.Utilisateur.Fabricant ? "modifie" : "")">
+                                <input type="checkbox" @bind="iFabricant" disabled="@enCours" /> fabricant</label>
+                            <label class="champ-ligne @(iMel.Trim() != fiche.Utilisateur.Mel.Trim() ? "modifie" : "")">Mail interne
+                                <input type="email" maxlength="80" @bind="iMel" @bind:event="oninput" disabled="@enCours" /></label>
+                            <label class="champ-ligne @(iMelExterne.Trim() != fiche.Utilisateur.MelExterne.Trim() ? "modifie" : "")">Mail externe
+                                <input type="email" maxlength="80" @bind="iMelExterne" @bind:event="oninput" disabled="@enCours" /></label>
+                        </div>
+                        <div class="ligne-champs actions-identite">
+                            <button class="bouton-principal" disabled="@(!ModifieIdentite || enCours)" @onclick="() => EnregistrerIdentiteAsync()">Enregistrer l'identité</button>
+                            <button disabled="@(!ModifieIdentite || enCours)" @onclick="ChargerIdentite">Annuler</button>
+                            <button class="bouton-activation" disabled="@enCours" @onclick="() => AvecAbandonAsync(DemanderActivation)">@(fiche.Utilisateur.Actif ? "Désactiver…" : "Réactiver…")</button>
+                            <span class="origine">@Origine(fiche.Utilisateur.Origine)</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <dl class="identite">
+                            <div><dt>Initiales</dt><dd>@Vide(fiche.Utilisateur.Initiales)</dd></div>
+                            <div><dt>Fabricant</dt><dd>@(fiche.Utilisateur.Fabricant ? "Oui" : "Non")</dd></div>
+                            <div><dt>Mail interne</dt><dd>@Vide(fiche.Utilisateur.Mel)</dd></div>
+                            <div><dt>Mail externe</dt><dd>@Vide(fiche.Utilisateur.MelExterne)</dd></div>
+                            <div><dt>Origine</dt><dd>@Origine(fiche.Utilisateur.Origine)</dd></div>
+                        </dl>
+                    }
 
                     @if (!fiche.Utilisateur.Actif)
                     {
@@ -127,38 +186,39 @@
                             }
                         </div>
                     }
-
-                    @if (enAttente is not null)
+                    @if (fiche.SocietesAjoutables is { Count: > 0 } ajoutables)
                     {
-                        <div class="confirmation" role="alertdialog" aria-label="Modifications non enregistrées">
-                            <span>Les réglages de la société @societe ne sont pas enregistrés.</span>
-                            <button @onclick="AbandonnerAsync">Abandonner les modifications</button>
-                            <button class="bouton-principal" @onclick="() => enAttente = null">Continuer la saisie</button>
-                        </div>
-                    }
-                    @if (confirmerReprise)
-                    {
-                        <div class="confirmation" role="alertdialog" aria-label="Premier changement dans NetPrint">
-                            <span>C'est le premier changement fait dans NetPrint : après lui, la reprise de l'ancien système ne pourra plus être rejouée
-                                (elle écraserait vos réglages).</span>
-                            <button @onclick="() => confirmerReprise = false">Annuler</button>
-                            <button class="bouton-principal" disabled="@enCours" @onclick="() => EnregistrerAsync(true)">Enregistrer quand même</button>
-                        </div>
+                        <form class="ligne-champs ajout-societe" @onsubmit="SoumettreAjoutSociete">
+                            <select aria-label="Société à ajouter" @bind="ajoutSociete">
+                                <option value="0">Ajouter une société…</option>
+                                @foreach (var x in ajoutables)
+                                {
+                                    <option value="@x.Societe">@x.Societe · @x.Nom</option>
+                                }
+                            </select>
+                            <label class="champ-ligne">Code <input class="code" maxlength="10" size="10" @bind="ajoutCode" @bind:event="oninput" /></label>
+                            <label class="champ-ligne">Représentant <input class="representant" inputmode="numeric" maxlength="3" size="3" @bind="ajoutRepresentant" @bind:event="oninput" /></label>
+                            <button type="submit" disabled="@(enCours || ajoutSociete == 0 || string.IsNullOrWhiteSpace(ajoutCode))">Ajouter</button>
+                        </form>
                     }
 
                     @if (Presence is { } p && Vue is { } vue)
                     {
                         <div class="deux-colonnes">
                             <div class="reglage-societe">
-                                <h4>Sur la société @p.Societe · @p.NomSociete @if (Modifie) { <span class="non-enregistre" title="Réglages non enregistrés">●</span> }</h4>
+                                <h4>Sur la société @p.Societe · @p.NomSociete @if (ModifieSociete) { <span class="non-enregistre" title="Réglages non enregistrés">●</span> }</h4>
                                 <div class="ligne-champs actions-reglage">
-                                    <button class="bouton-principal" disabled="@(!Modifie || enCours)" @onclick="() => EnregistrerAsync(false)">Enregistrer</button>
-                                    <button disabled="@(!Modifie || enCours)" @onclick="AnnulerBrouillon">Annuler les modifications</button>
+                                    <button class="bouton-principal" disabled="@(!ModifieSociete || enCours)" @onclick="() => EnregistrerAsync()">Enregistrer</button>
+                                    <button class="bouton-annuler" disabled="@(!ModifieSociete || enCours)" @onclick="AnnulerBrouillon">Annuler les modifications</button>
+                                    <button class="bouton-retrait" disabled="@enCours" @onclick="() => AvecAbandonAsync(DemanderRetrait)" title="Retirer l'utilisateur de cette société">Retirer de la société…</button>
                                 </div>
-                                <dl class="identite">
-                                    <div><dt>Code (écrit dans les dossiers)</dt><dd>@p.Code</dd></div>
-                                    <div><dt>Représentant</dt><dd>@(p.Representant?.ToString() ?? "aucun")</dd></div>
-                                </dl>
+                                <div class="ligne-champs">
+                                    <label class="champ-ligne @(bCode.Trim().ToUpperInvariant() != p.Code.Trim() ? "modifie" : "")">Code (écrit dans les dossiers)
+                                        <input class="code" maxlength="10" size="10" disabled="@enCours" value="@bCode" @onchange="e => ChangerAsync(() => bCode = (string)e.Value!)" /></label>
+                                    <label class="champ-ligne @(bRepresentant.Trim() != (p.Representant?.ToString() ?? "") ? "modifie" : "")">Représentant
+                                        <input class="representant" inputmode="numeric" maxlength="3" size="3" disabled="@enCours" value="@bRepresentant"
+                                               @onchange="e => ChangerAsync(() => bRepresentant = (string)e.Value!)" /></label>
+                                </div>
                                 <label class="champ-ligne @(bPortee != p.PorteeReglee ? "modifie" : "")">Portée des données
                                     <select class="choix-portee" disabled="@enCours" value="@((int)bPortee)" @onchange="e => ChangerAsync(() => bPortee = (PorteeReglee)int.Parse((string)e.Value!))">
                                         <option value="0">Par défaut (celle de ses services)</option>
@@ -255,8 +315,8 @@
                             </div>
                             <div>
                                 <h4>Droits résultants sur cette société (@vue.Droits.Count(d => d.Permis) permis sur @vue.Droits.Count)
-                                    @if (Modifie && apercu is not null) { <span class="badge badge-modifie">aperçu, non enregistré</span> }</h4>
-                                @if (Modifie && apercu is null && !enCours)
+                                    @if (ModifieSociete && apercu is not null) { <span class="badge badge-modifie">aperçu, non enregistré</span> }</h4>
+                                @if (ModifieSociete && apercu is null && !enCours)
                                 {
                                     <p class="erreur" role="status">Aperçu indisponible pour ce réglage : les droits ci-dessous sont ceux qui sont enregistrés.</p>
                                 }
@@ -315,12 +375,44 @@
     private NiveauService ajoutNiveau = NiveauService.Membre;
     private string ajoutDroit = "";
     private string ajoutSens = "+";
-    private Func<Task>? enAttente;            // action demandée alors que le brouillon n'est pas enregistré
-    private bool confirmerReprise;
+    private string bCode = "";
+    private string bRepresentant = "";
+    private Func<Task>? enAttente;                    // action demandée alors qu'un brouillon n'est pas enregistré
+    private Func<Task>? apresConfirmationReprise;     // écriture en attente de la confirmation de reprise
+    private (string Texte, string Bouton, Func<Task> Action)? aConfirmer;   // désactivation, retrait d'une société
     private string? message;
+    private bool toutLeServeur;
+    private string nouveauNom = "";
+    private int ajoutSociete;
+    private string ajoutCode = "";
+    private string ajoutRepresentant = "";
+
+    // ---- Brouillon de l'identité (commune au serveur) ----
+    private string iNom = "", iInitiales = "", iMel = "", iMelExterne = "";
+    private bool iFabricant;
+
+    private IdentiteUtilisateur? IdentiteLue => fiche is null ? null
+        : new(fiche.Utilisateur.Nom.Trim(), fiche.Utilisateur.Initiales.Trim().ToUpperInvariant(), fiche.Utilisateur.Fabricant, fiche.Utilisateur.Mel.Trim(),
+            fiche.Utilisateur.MelExterne.Trim(), fiche.Utilisateur.Actif);
+
+    private IdentiteUtilisateur IdentiteSaisie => new(iNom.Trim(), iInitiales.Trim().ToUpperInvariant(), iFabricant, iMel.Trim(), iMelExterne.Trim(), fiche?.Utilisateur.Actif ?? true);
+
+    private bool ModifieIdentite => fiche is { IdentiteModifiable: true } && IdentiteLue != IdentiteSaisie;
+
+    private bool Modifie => ModifieSociete || ModifieIdentite;
+
+    private void ChargerIdentite()
+    {
+        iNom = fiche?.Utilisateur.Nom.Trim() ?? "";
+        iInitiales = fiche?.Utilisateur.Initiales.Trim() ?? "";
+        iFabricant = fiche?.Utilisateur.Fabricant ?? false;
+        iMel = fiche?.Utilisateur.Mel.Trim() ?? "";
+        iMelExterne = fiche?.Utilisateur.MelExterne.Trim() ?? "";
+        erreur = null;
+    }
 
     // Brouillon dont l'aperçu a échoué : on retombe sur ce qui est enregistré, et l'écran le dit
-    private PresenceFiche? Vue => Modifie ? apercu ?? Presence : Presence;
+    private PresenceFiche? Vue => ModifieSociete ? apercu ?? Presence : Presence;
 
     private async Task RetourAsync() => await JS.InvokeVoidAsync("history.back");
 
@@ -330,8 +422,9 @@
         return Task.CompletedTask;
     }
 
-    private bool Modifie => Presence is { } p
+    private bool ModifieSociete => Presence is { } p
         && (bPortee != p.PorteeReglee
+            || bCode.Trim().ToUpperInvariant() != p.Code.Trim() || bRepresentant.Trim() != (p.Representant?.ToString() ?? "")
             || !bServices.Select(x => (x.Service, x.Niveau)).Order().SequenceEqual(p.Services.Select(x => (x.Service, x.Niveau)).Order())
             || !bExceptions.Select(x => (x.Droit, x.EnPlus)).Order().SequenceEqual(p.Exceptions.Select(x => (x.Droit, x.EnPlus)).Order()));
 
@@ -351,11 +444,19 @@
         bPortee = p?.PorteeReglee ?? PorteeReglee.ParDefaut;
         bServices = [.. p?.Services.Select(x => new ServiceRegle(x.Service, x.Niveau)) ?? []];
         bExceptions = [.. p?.Exceptions.Select(x => new ExceptionReglee(x.Droit, x.EnPlus)) ?? []];
+        bCode = p?.Code.Trim() ?? "";
+        bRepresentant = p?.Representant?.ToString() ?? "";
         apercu = null;
         ajoutService = 0;
         ajoutDroit = "";
+        ajoutSociete = 0;
+        // Code proposé pour une nouvelle société : celui qu'il porte déjà ailleurs
+        ajoutCode = fiche?.Societes.FirstOrDefault()?.Code.Trim() ?? "";
+        ajoutRepresentant = "";
         enAttente = null;
-        confirmerReprise = false;
+        apresConfirmationReprise = null;
+        aConfirmer = null;
+        ChargerIdentite();
     }
 
     private void AnnulerBrouillon()
@@ -410,32 +511,158 @@
     {
         retouche();
         message = null;
-        confirmerReprise = false;
+        apresConfirmationReprise = null;
+        aConfirmer = null;
         enAttente = null;
         apercu = null;                       // si l'aperçu échoue, on ne garde pas celui d'avant la retouche
-        apercu = Modifie && fiche is not null ? await Service.ApercuAsync(fiche.Utilisateur.Id, societe, Brouillon()) : null;
+        apercu = ModifieSociete && fiche is not null ? await Service.ApercuAsync(fiche.Utilisateur.Id, societe, Brouillon()) : null;
     });
 
-    private ReglageSociete Brouillon() => new(bPortee, [.. bServices], [.. bExceptions]);
+    // Représentant saisi : vide = aucun ; autre chose qu'un nombre est refusé avant tout appel
+    private static ReglageRepresentant Representant(string saisie) =>
+        saisie.Trim() == "" ? new(null)
+        : int.TryParse(saisie.Trim(), out var n) ? new(n)
+        : throw new InvalidOperationException("le représentant est un numéro (vide = aucun).");
 
-    private Task EnregistrerAsync(bool repriseAcceptee) => AgirAsync(async () =>
+    private ReglageSociete Brouillon() => new(bPortee, [.. bServices], [.. bExceptions], bCode, Representant(bRepresentant));
+
+    // Toute écriture : confirmation dans l'écran si c'est le premier changement fait dans NetPrint (il ferme la reprise)
+    private Task EcrireAsync(Func<Task<string>> ecriture, bool repriseAcceptee = false) => AgirAsync(async () =>
     {
-        if (fiche is null || !Modifie) return;
         if (!repriseAcceptee && await Service.RepriseRejouableAsync())
         {
-            confirmerReprise = true;
+            apresConfirmationReprise = () => EcrireAsync(ecriture, true);
             return;
         }
-        confirmerReprise = false;
-        var utilisateur = fiche.Utilisateur.Id;
-        var p = Presence!;
-        var lu = new ReglageSociete(p.PorteeReglee, [.. p.Services.Select(x => new ServiceRegle(x.Service, x.Niveau))],
-            [.. p.Exceptions.Select(x => new ExceptionReglee(x.Droit, x.EnPlus))]);
-        var ecrits = await Service.EnregistrerAsync(utilisateur, societe, lu, Brouillon());
-        fiche = await Service.LireAsync(utilisateur);
-        ChargerBrouillon();
-        message = ecrits == 0 ? "Rien à enregistrer." : $"{ecrits} changement(s) enregistré(s) sur la société {societe}.";
+        apresConfirmationReprise = null;
+        message = await ecriture();
     });
+
+    private async Task ConfirmerRepriseAsync()
+    {
+        var action = apresConfirmationReprise;
+        apresConfirmationReprise = null;
+        if (action is not null) await action();
+    }
+
+    private async Task ConfirmerAsync()
+    {
+        var action = aConfirmer?.Action;
+        aConfirmer = null;
+        // Un brouillon retouché pendant que la confirmation était affichée ne se perd pas
+        if (AutreBrouillon(Modifie, "de la fiche")) return;
+        if (action is not null) await action();
+    }
+
+    // Fiche et liste relues après une écriture
+    private async Task RelireAsync(int utilisateur)
+    {
+        liste = [.. (await Service.RechercherAsync(critere, avecInactifs)).Lignes];
+        fiche = await Service.LireAsync(utilisateur);
+        if (fiche is not null && fiche.Societes.All(s => s.Societe != societe)) societe = fiche.Societes.FirstOrDefault()?.Societe ?? 0;
+        ChargerBrouillon();
+    }
+
+    // Deux brouillons sur la fiche (société, identité) : enregistrer l'un rechargerait l'autre ; on le dit au lieu de le perdre
+    private bool AutreBrouillon(bool autre, string lequel)
+    {
+        if (autre) erreur = $"Enregistrez ou annulez d'abord les modifications {lequel}.";
+        return autre;
+    }
+
+    private Task EnregistrerAsync()
+    {
+        if (fiche is null || Presence is not { } p || !ModifieSociete) return Task.CompletedTask;
+        if (AutreBrouillon(ModifieIdentite, "de l'identité")) return Task.CompletedTask;
+        var utilisateur = fiche.Utilisateur.Id;
+        var numero = societe;
+        return EcrireAsync(async () =>
+        {
+            var lu = new ReglageSociete(p.PorteeReglee, [.. p.Services.Select(x => new ServiceRegle(x.Service, x.Niveau))],
+                [.. p.Exceptions.Select(x => new ExceptionReglee(x.Droit, x.EnPlus))], p.Code, new(p.Representant));
+            var ecrits = await Service.EnregistrerAsync(utilisateur, numero, lu, Brouillon());
+            await RelireAsync(utilisateur);
+            return ecrits == 0 ? "Rien à enregistrer." : $"{ecrits} changement(s) enregistré(s) sur la société {numero}.";
+        });
+    }
+
+    private Task EnregistrerIdentiteAsync(bool? actif = null)
+    {
+        if (fiche is null || IdentiteLue is not { } lue) return Task.CompletedTask;
+        if (AutreBrouillon(ModifieSociete, $"de la société {societe}")) return Task.CompletedTask;
+        if (actif is not null && AutreBrouillon(ModifieIdentite, "de l'identité")) return Task.CompletedTask;
+        var utilisateur = fiche.Utilisateur.Id;
+        // Activation : seule, sur l'identité enregistrée ; sinon l'identité saisie
+        var voulue = actif is { } a ? lue with { Actif = a } : IdentiteSaisie;
+        return EcrireAsync(async () =>
+        {
+            var ecrits = await Service.EnregistrerIdentiteAsync(utilisateur, lue, voulue);
+            await RelireAsync(utilisateur);
+            return actif switch
+            {
+                true => $"{voulue.Nom} est réactivé.",
+                false => $"{voulue.Nom} est désactivé : il ne se connecte plus et n'a plus aucun droit.",
+                _ => ecrits == 0 ? "Rien à enregistrer." : $"Identité enregistrée ({ecrits} changement(s)).",
+            };
+        });
+    }
+
+    private Task DemanderActivation()
+    {
+        if (fiche is null) return Task.CompletedTask;
+        var actif = fiche.Utilisateur.Actif;
+        aConfirmer = actif
+            ? ($"Désactiver {fiche.Utilisateur.Nom} ? Il ne pourra plus se connecter, sur aucune société. Ses réglages sont gardés.", "Désactiver", () => EnregistrerIdentiteAsync(false))
+            : ($"Réactiver {fiche.Utilisateur.Nom} ? Il retrouve ses droits sur toutes ses sociétés.", "Réactiver", () => EnregistrerIdentiteAsync(true));
+        return Task.CompletedTask;
+    }
+
+    private Task DemanderRetrait()
+    {
+        if (fiche is null || Presence is not { } p) return Task.CompletedTask;
+        var (utilisateur, nom, numero) = (fiche.Utilisateur.Id, fiche.Utilisateur.Nom, p.Societe);
+        aConfirmer = ($"Retirer {nom} de la société {numero} · {p.NomSociete} ? Il n'y aura plus accès ; ses services et ses exceptions sur cette société sont effacés.",
+            "Retirer de la société", () => EcrireAsync(async () =>
+            {
+                await Service.RetirerSocieteAsync(utilisateur, numero);
+                await RelireAsync(utilisateur);
+                if (fiche is null) erreur = "Cet utilisateur n'est plus sur aucune de vos sociétés : il ne vous est plus montré.";
+                return $"{nom} est retiré de la société {numero}.";
+            }));
+        return Task.CompletedTask;
+    }
+
+    // La saisie est retenue avant la confirmation d'abandon, qui recharge les brouillons
+    private Task SoumettreAjoutSociete()
+    {
+        if (fiche is null || ajoutSociete == 0) return Task.CompletedTask;
+        var (utilisateur, numero, code, saisie) = (fiche.Utilisateur.Id, ajoutSociete, ajoutCode, ajoutRepresentant);
+        return AvecAbandonAsync(() => AjouterSocieteAsync(utilisateur, numero, code, saisie));
+    }
+
+    private Task AjouterSocieteAsync(int utilisateur, int numero, string code, string saisie)
+    {
+        return EcrireAsync(async () =>
+        {
+            await Service.AjouterSocieteAsync(utilisateur, numero, code, Representant(saisie).Numero);
+            societe = numero;
+            await RelireAsync(utilisateur);
+            return $"Société {numero} ajoutée : donnez-lui maintenant un service, ou des droits en exception.";
+        });
+    }
+
+    private Task CreerAsync(bool _)
+    {
+        var nom = nouveauNom.Trim();
+        return EcrireAsync(async () =>
+        {
+            var utilisateur = await Service.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "", false, "", ""));
+            nouveauNom = "";
+            critere = nom;
+            await RelireAsync(utilisateur);
+            return $"{nom} est créé, sans aucune société : ajoutez-lui une société pour lui donner un accès.";
+        });
+    }
 
     private Task RechercherAsync() => AgirAsync(async () =>
     {
@@ -445,6 +672,7 @@
         var resultat = await Service.RechercherAsync(critere, avecInactifs);
         liste = [.. resultat.Lignes];
         perimetre = resultat.Perimetre;
+        toutLeServeur = resultat.ToutLeServeur;
     });
 
     private Task OuvrirAsync(int utilisateur) => AgirAsync(async () =>

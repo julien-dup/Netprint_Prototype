@@ -9,7 +9,12 @@ public sealed record UtilisateurResume(int Id, string Nom, bool Actif, string Co
 
 // Fiche d'un utilisateur : son identité et, société par société, ce qu'il y est et ce qu'il y peut
 // Services : tous ceux du serveur, pour en ajouter un à l'utilisateur
-public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes, IReadOnlyList<ServiceChoix> Services);
+// IdentiteModifiable : l'administrateur administre tout le serveur (identité, activation : communes au serveur).
+// SocietesAjoutables : celles qu'il administre et où l'utilisateur n'est pas encore.
+public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes, IReadOnlyList<ServiceChoix> Services,
+    bool IdentiteModifiable = false, IReadOnlyList<SocieteChoix>? SocietesAjoutables = null);
+
+public sealed record SocieteChoix(int Societe, string Nom);
 
 public sealed record ServiceChoix(int Id, string Nom);
 
@@ -126,7 +131,7 @@ public sealed partial class AdministrationDroitsService
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
         return new(Rechercher(m, texte, avecInactifs, perimetre.Societes),
-            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les autres sociétés ne vous sont pas montrées."));
+            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les autres sociétés ne vous sont pas montrées."), perimetre.Societes is null);
     }
 
     // societes : celles que l'administrateur administre (null = tout le serveur). Hors de ces sociétés, rien n'est compté
@@ -155,7 +160,14 @@ public sealed partial class AdministrationDroitsService
     {
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
-        return Fiche(m, utilisateur, _catalogue.Tous, perimetre.Noms, perimetre.Societes);
+        if (Fiche(m, utilisateur, _catalogue.Tous, perimetre.Noms, perimetre.Societes) is not { } fiche) return null;
+        var presentes = m.Presences.Where(p => p.Utilisateur == utilisateur).Select(p => p.Societe).ToHashSet();
+        return fiche with
+        {
+            IdentiteModifiable = perimetre.Societes is null,
+            SocietesAjoutables = [.. perimetre.Noms.Where(s => Dans(perimetre.Societes, s.Key) && !presentes.Contains(s.Key)).OrderBy(s => s.Key)
+                .Select(s => new SocieteChoix(s.Key, s.Value))],
+        };
     }
 
     // societes : celles que l'administrateur administre (null = tout le serveur) ; la fiche ne montre que celles-là, et

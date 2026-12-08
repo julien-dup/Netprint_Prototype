@@ -471,8 +471,21 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   transaction verrouille d'abord les services (mise à jour à vide de `DRTSRV`, verrous rendus à la validation), ce qui
   met tous les changements d'administration l'un derrière l'autre. **Le premier enregistrement ferme la reprise** (elle écraserait les réglages) : l'écran le dit
   et le fait confirmer (`RepriseRejouableAsync`). En position `Ancien`, ces réglages préparent la bascule et ne
-  s'appliquent pas. Pas encore faits : créer ou désactiver un utilisateur, l'ajouter à une société, changer son code ou
-  son représentant, copier ses droits.
+  s'appliquent pas.
+- **Utilisateur : société, code, représentant, identité, activation, création** (08/12). Sur les sociétés qu'il
+  administre, un administrateur **ajoute** l'utilisateur à une société (code obligatoire, 10 caractères sans espace, unique
+  sur la société ; représentant de 1 à 999 ou aucun ; il n'y a encore aucun droit), règle son **code** et son
+  **représentant** (dans le brouillon de la société) et le **retire** de la société (présence, services et exceptions de
+  cette société ; confirmation dans l'écran). **Identité** (nom, initiales, fabricant, mails), **désactivation /
+  réactivation** et **création** sont communes au serveur : réservées à qui administre toutes les sociétés
+  (`FicheUtilisateur.IdentiteModifiable`, `MessageServeurUtilisateur`). Un utilisateur créé n'a aucune société : seul
+  l'administrateur du serveur le voit, jusqu'à ce qu'il lui en ajoute une. On ne se désactive pas soi-même ; la
+  désactivation, le retrait d'une société et le changement de code passent le même contrôle du droit d'administration,
+  jugé par présence (le droit suit la personne quand un autre change son code) ; mais on ne change pas son propre code
+  sur la société où l'on est connecté, et on ne s'en retire pas (la session tient à ce couple société + code). Un code
+  ne prend que des lettres sans accent, des chiffres et `_ # $ @ . -`. Historique : une ligne par champ d'identité modifié, par
+  société ajoutée ou retirée. Non vérifié : que le représentant existe dans B000F. Pas encore fait : copier les droits
+  d'un utilisateur sur un autre.
 - **Modifier et créer un service** (08/12) : nom, « membres limités à leurs dossiers », et droits par niveau en cliquant
   les ronds de la grille (un clic donne le droit à partir de ce niveau, le rond plein le retire) ; création d'un service
   vide depuis la recherche. Réservé à qui **administre toutes les sociétés du serveur** (un service leur est commun,

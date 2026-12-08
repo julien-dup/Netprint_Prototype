@@ -6,7 +6,9 @@ namespace NetPrint.Noyau.Tests.Droits;
 // Écriture réelle d'un changement d'administration dans les tables DRT* de la base d'essai : à la demande
 // (NETPRINT_TESTS_ECRITURE=1), et défaite à la fin. À lancer seul (filtre sur la classe) : pendant l'essai la reprise est
 // fermée, et l'essai d'écriture de la reprise (SimulationRepriseTests) lancé en même temps serait refusé. Si le processus
-// est tué au milieu, la portée et l'exception d'essai restent : rejouer la reprise les efface.
+// est tué au milieu, des restes d'essai demeurent et la reprise reste fermée : relancer ces essais (chacun commence par
+// retirer ses restes : historique de l'auteur TESTSADM, service et utilisateur « Essai TESTSADM ») ; la portée et
+// l'exception du premier essai, elles, ne s'effacent qu'en rejouant ensuite la reprise.
 public class ReglageAdministrationEcritureTests
 {
     // Un réglage d'administration écrit pour de bon (portée et exception d'un utilisateur sur une société), relu, tracé dans
@@ -139,6 +141,83 @@ public class ReglageAdministrationEcritureTests
         }
 
         Assert.Equal(servicesAvant, (await tables.LireAsync()).Services.Count);
+        Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
+    }
+
+    // Un utilisateur créé, ajouté à une société, réglé (code, représentant, identité), désactivé, retiré de la société,
+    // relu et tracé à chaque pas, puis RETIRÉ avec son historique. Ne touche que l'utilisateur de l'essai.
+    [FactDb2Ecriture]
+    public async Task Un_utilisateur_est_cree_regle_desactive_trace_puis_retire()
+    {
+        const string auteur = "TESTSADM";
+        const string nom = "Essai TESTSADM (à retirer)";
+        const string code = "ZZTESTADM";
+        var configuration = BaseDeTest.Configuration;
+        var tables = new ModeleNouveauDb2(configuration);
+        var catalogue = new CatalogueDroits([]).Tous;
+        var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(configuration);
+
+        async Task<int> SqlAsync(string sql, bool scalaire, params object[] valeurs)
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var v in valeurs) cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { Value = v });
+            return scalaire ? Convert.ToInt32(await cmd.ExecuteScalarAsync()) : await cmd.ExecuteNonQueryAsync();
+        }
+        async Task NettoyerAsync()
+        {
+            // Présence, affectations et exceptions suivent la suppression de l'utilisateur (ON DELETE CASCADE)
+            await SqlAsync($"DELETE FROM {bib}.DRTUTI WHERE UNOM LIKE ? AND UORIG IS NULL", false, "Essai TESTSADM%");
+            await SqlAsync($"DELETE FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ?", false, auteur);
+        }
+
+        await NettoyerAsync();                                             // restes d'un essai interrompu
+        var avant = await tables.LireAsync();
+        var administreAvant = await tables.AdministreDepuisAsync();
+        var societe = avant.Presences.Select(p => p.Societe).First();
+        try
+        {
+            var uid = await tables.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "ZZ", false, "", ""), auteur, 0, _ => { });
+            var cree = (await tables.LireAsync()).Utilisateurs.Single(u => u.Id == uid);
+            Assert.Equal((nom, true, "", "ZZ"), (cree.Nom, cree.Actif, cree.Origine, cree.Initiales));
+
+            // Ajouté à une société, avec un représentant
+            Assert.Equal(1, await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.AjouterSociete(m, uid, societe, code, 7).Changements));
+            Assert.Equal(new PresenceSociete(uid, societe, code, 7), (await tables.LireAsync()).Presences.Single(p => p.Utilisateur == uid));
+
+            // Code changé, représentant retiré, une exception donnée
+            var droit = catalogue[0].Code;
+            var voulu = new ReglageSociete(PorteeReglee.ParDefaut, [], [new(droit, true)], code + "2", new(null));
+            Assert.Equal(3, await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, voulu, catalogue).Changements));
+            var regle = await tables.LireAsync();
+            Assert.Equal(new PresenceSociete(uid, societe, code + "2", null), regle.Presences.Single(p => p.Utilisateur == uid));
+            Assert.True(new SourceDroitsNouvelle(regle).Peut(societe, code + "2", droit));
+
+            // Identité modifiée et désactivation
+            var identite = AdministrationDroitsService.Identite(regle.Utilisateurs.Single(u => u.Id == uid)) with { Nom = nom + " 2", Fabricant = true, Mel = "essai@exemple.fr", Actif = false };
+            Assert.Equal(4, await tables.EcrireChangementsUtilisateurAsync(uid, auteur, 0, m => AdministrationDroitsService.AppliquerIdentite(m, uid, identite).Changements));
+            var desactive = await tables.LireAsync();
+            var u2 = desactive.Utilisateurs.Single(u => u.Id == uid);
+            Assert.Equal((nom + " 2", false, true, "essai@exemple.fr"), (u2.Nom, u2.Actif, u2.Fabricant, u2.Mel));
+            Assert.False(new SourceDroitsNouvelle(desactive).Peut(societe, code + "2", droit));
+
+            // Retiré de la société : présence et exception parties
+            Assert.Equal(1, await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.RetirerSociete(m, uid, societe).Changements));
+            var retire = await tables.LireAsync();
+            Assert.DoesNotContain(retire.Presences, p => p.Utilisateur == uid);
+            Assert.DoesNotContain(retire.Exceptions, e => e.Utilisateur == uid);
+            Assert.Equal(10, await SqlAsync($"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HUID = ?", true, auteur, uid));   // création + 9 changements
+        }
+        finally
+        {
+            await NettoyerAsync();
+        }
+
+        var apres = await tables.LireAsync();
+        Assert.Equal(avant.Utilisateurs.Count, apres.Utilisateurs.Count);
+        Assert.Equal(avant.Presences.Count, apres.Presences.Count);
         Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
     }
 }

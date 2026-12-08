@@ -244,6 +244,44 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
         EcrireAsync(utilisateur, societe, null, auteur, societeAuteur, calculer, ct);
 
+    // Changements de l'identité d'un utilisateur (commune au serveur) : HUID renseigné, pas de société
+    public Task<int> EcrireChangementsUtilisateurAsync(int utilisateur, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
+        EcrireAsync(utilisateur, null, null, auteur, societeAuteur, calculer, ct);
+
+    // Crée un utilisateur (actif, sans société : il n'a encore aucun accès) et renvoie son identifiant
+    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
+    {
+        var b = Bib;
+        auteur = auteur.Trim().ToUpperInvariant();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
+            var m = await LireAsync(cnx, tx, ct);
+            controler(m);
+            var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
+            await using var cmd = Commande(cnx, tx,
+                $"SELECT UID FROM FINAL TABLE (INSERT INTO {b}.DRTUTI (UNOM, UACTIF, UINI, UFAB, UMEL, UMELE) VALUES (?, 'O', ?, ?, ?, ?))",
+                Tronquer(identite.Nom, 80), Tronquer(identite.Initiales, 3), identite.Fabricant ? "O" : "N", Tronquer(identite.Mel, 80), Tronquer(identite.MelExterne, 80));
+            var uid = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID) VALUES (?, ?, 'Utilisateur créé', '', ?, ?, ?)", ct,
+                Tronquer(auteur, 10), ActionModification, Tronquer(identite.Nom, 4000), auteurUid, uid);
+            await tx.CommitAsync(ct);
+            return uid;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    // Colonnes de DRTUTI qu'un changement d'identité peut écrire (le nom de colonne ne vient jamais d'ailleurs)
+    private static readonly HashSet<string> ColonnesIdentite = new(StringComparer.Ordinal) { "UNOM", "UINI", "UFAB", "UMEL", "UMELE", "UACTIF" };
+
     // Changements d'un service (commun au serveur) : même transaction, même historique, HSID renseigné
     public Task<int> EcrireChangementsServiceAsync(int service, string auteur, int societeAuteur,
         Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
@@ -309,6 +347,15 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                         utilisateur, societe, x.Droit),
                     ChangementDroits.SensChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTEXC SET ESENS = ? WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
                         x.EnPlus ? "+" : "-", utilisateur, societe, x.Droit),
+                    ChangementDroits.IdentiteChangee x when ColonnesIdentite.Contains(x.Colonne) =>
+                        await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTUTI SET {x.Colonne} = ? WHERE UID = ?", ct, x.Valeur, utilisateur),
+                    ChangementDroits.SocieteAjoutee x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTPRE (UID, RSOC, UCODE, RREPR, UPORTE) VALUES (?, ?, ?, ?, ' ')", ct,
+                        utilisateur, societe, x.Code, x.Representant),
+                    // Ses affectations et ses exceptions sur la société partent avec sa présence (ON DELETE CASCADE)
+                    ChangementDroits.SocieteRetiree => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID = ? AND RSOC = ?", ct, utilisateur, societe),
+                    ChangementDroits.CodeChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UCODE = ? WHERE UID = ? AND RSOC = ?", ct, x.Code, utilisateur, societe),
+                    ChangementDroits.RepresentantChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET RREPR = ? WHERE UID = ? AND RSOC = ?", ct,
+                        x.Representant, utilisateur, societe),
                     ChangementDroits.ServiceRenomme x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SNOM = ? WHERE SID = ?", ct, Tronquer(x.Nom, 60), serviceRegle),
                     ChangementDroits.LimiteChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = ? WHERE SID = ?", ct,
                         x.MembresLimites ? "O" : "N", serviceRegle),
