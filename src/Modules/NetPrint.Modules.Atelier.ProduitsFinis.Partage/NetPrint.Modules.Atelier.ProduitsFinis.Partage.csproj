@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
-  <!-- Partage du module Atelier (tablette « Produits finis », reprise de l'application WinDev Mobile ProduitsFinisPPG ;
-       analyse : docs/atelier/analyse-produits-finis-ppg.md). Adresses, contrat du service, objets échangés.
-       Ce projet tourne aussi dans le navigateur de la tablette : seule dépendance, les composants Blazor
-       (Microsoft.AspNetCore.Components.Web) ; ni Socle, ni Noyau, ni Web.Commun, ni ASP.NET serveur
+  <!-- Partage de la famille « Produits finis » de la tablette (reprise de ProduitsFinisPPG ; analyse :
+       docs/atelier/analyse-produits-finis-ppg.md) : adresses, version PPG et son menu, contrat IProduitsFinis, objets échangés.
+       Ce projet tourne aussi dans le navigateur de la tablette : seules dépendances, les composants Blazor
+       (Microsoft.AspNetCore.Components.Web) et le Partage du socle ; ni Socle, ni Noyau, ni Web.Commun, ni ASP.NET serveur
        (vérifié par NetPrint.Architecture.Tests, ReglesAtelier). Aucune règle métier ici : elles sont dans le serveur. -->
 
   <ItemGroup>

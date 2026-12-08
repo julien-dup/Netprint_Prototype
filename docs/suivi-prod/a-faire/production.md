@@ -54,13 +54,16 @@ Légende : 🔴 bloquant ou prioritaire · 🟠 important · ⚪ plus tard.
 
 ## Tablette d'atelier (module Atelier, « Produits finis »)
 
-_Lots T0 à T6 faits le 07/12 ; détail dans l'[analyse](../../atelier/analyse-produits-finis-ppg.md) § 7 et § 8._
+_Lots T0 à T6 faits le 07/12 ; détail dans l'[analyse](../../atelier/analyse-produits-finis-ppg.md) § 7 et § 8. Lot S0 (socle des six
+versions de tablette SSCC) fait le 08/12 : [conception](../../atelier/conception-tablettes-sscc.md) § 7._
 
 | Prio | Sujet | Notes |
 |---|---|---|
 | 🟠 | Recette sur une vraie tablette | Mode portrait, comptes `USERS_TAB` de la société 8 sur NP11F. Parcours Playwright en lecture seule : `tests/NetPrint.Parcours/Atelier` (variables `NETPRINT_PARCOURS_ATELIER_*`) ; un parcours qui écrit reste à écrire si besoin |
 | ❓ | Fonction 3 « Réception déstockage » | Non reprise : copie inachevée de l'écran de fusion dans le WinDev ([T4](../../atelier/analyse-T4.md) § 3). Décision de Julien |
+| 🟠 | StocksArticles (famille Stocks articles, société 8) | Lot SA0 : analyse `docs/atelier/stocks-articles/analyse.md`, puis lots SA1… ; `VERSIONS` de la société 8 = `PPG,STOCKSARTICLES` à la livraison (essai réel de l'écran de choix) |
+| ⚪ | Versions GraphiDecor (29), PET (31), CFP (20), Palette (1) | Une analyse par version d'abord (conception § 7) ; pas d'ordre de préférence |
 | ❓ | Fonctions 12, 16, 19 (lot T7) | Boutons masqués dans le WinDev : à faire seulement s'ils servent |
 | ❓ | Libellés 5 et 6 (Stockage / Rangement Kimmel) et fenêtres orphelines | À confirmer sur un terminal |
-| 🟠 | Déploiement sur les autres bibliothèques | Scripts `db/db2/20261207-1200` à `-1800` (paramètres `ATELIER` : PROFILIMPR, codes de mouvement TD / ES / TK / TP), valeurs SAASPARVAL de la société, tables écrites journalisées (PROD_ENTITE, A700F, A900F, EXP5xx, SPF010, AB0020, SYN100…) : faits sur NP11F |
+| 🟠 | Déploiement sur les autres bibliothèques | Scripts `db/db2/20261207-1200` à `-1800` et `20261208-1200` (`VERSIONS`) (paramètres `ATELIER` : PROFILIMPR, codes de mouvement TD / ES / TK / TP), valeurs SAASPARVAL de la société, tables écrites journalisées (PROD_ENTITE, A700F, A900F, EXP5xx, SPF010, AB0020, SYN100…) : faits sur NP11F |
 | ⚪ | Tests sur données DB2 en échec, sans lien avec l'atelier | `Outil_8206` (laize utile 253 au lieu de 237) et `Elements_reels_acceptes_par_SPMACH` : sortie détaillée attendue |
