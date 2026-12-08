@@ -1,4 +1,5 @@
-using System.Reflection;
+﻿using System.Reflection;
+using NetPrint.Socle.Droits;
 
 namespace NetPrint.Socle.Modules;
 
@@ -10,6 +11,8 @@ namespace NetPrint.Socle.Modules;
 //     5250 et l'application WinDev remplacée) : option Total à « ** » pour le profil sur l'un d'eux = module masqué
 //     (menu, accueil, recherche) et refusé (écrans et API) (règle 7, 27/11) ; vide = pas de contrôle (exception
 //     justifiée dans tests/NetPrint.Architecture.Tests/ReglesAdresses.cs) ;
+//   - DroitAcces, Droits = module converti au service unique de droits : code du droit d'accès et droits déclarés ;
+//     Programme reste alors vide ;
 //   - Icone = clé d'une icône au trait de NetPrint.Web (IconesTrait, ex. « file-text ») ; plus d'emoji (lot unslop, 09/11/2026) ;
 public sealed record DescriptionModule(
     string Code,
@@ -20,8 +23,13 @@ public sealed record DescriptionModule(
     Assembly Assemblage,
     string Description = "",
     string Domaine = "",
-    string Programme = "")
+    string Programme = "",
+    string DroitAcces = "",
+    IReadOnlyList<Droit>? Droits = null)
 {
+    // Droits déclarés par le module (service unique de droits) ; vide pour un module non converti
+    public IReadOnlyList<Droit> DroitsDeclares => Droits ?? [];
+
     public IReadOnlyList<string> Programmes =>
         Programme.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
