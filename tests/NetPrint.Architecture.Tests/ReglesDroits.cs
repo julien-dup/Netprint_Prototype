@@ -176,9 +176,13 @@ public class ReglesDroits
         [
             "@* début du commentaire",
             "   fin du commentaire *@ var o = Lire(\"PRT000P1\");",
+            "@* commentaire sur une ligne *@ var p = Lire(\"ILIMIT\");",
         ];
 
-        Assert.Contains("PRT000P1", string.Join("\n", HorsCommentaires(lignes)));
+        var code = string.Join("\n", HorsCommentaires(lignes));
+
+        Assert.Contains("PRT000P1", code);
+        Assert.Contains("ILIMIT", code);
     }
 
     // Comportement écrit : un bloc @* jamais fermé masque toute la suite du fichier (Razor refuserait de le compiler)

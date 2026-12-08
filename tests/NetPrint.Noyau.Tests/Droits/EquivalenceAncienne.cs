@@ -185,7 +185,15 @@ public sealed class EquivalenceAncienne
         foreach (var droit in droits)
         {
             var (refuses, permis) = c.ParDroit[droit.Code];
-            yield return $"  {droit.Code} [{Decrire(droit)}] : {refuses} profil(s) refusé(s), {permis} permis";
+            var detail = "";
+            if (droit.Ancien is TraductionAncienne.OptionEtTotal ot)
+            {
+                // Refus venu du Total ou de l'option elle-même : seul le second prouve le rang sur la base
+                var refusesProfils = c.Profils.Where(p => !Ambigu(droit, p) && !Permis(droit, p)).ToList();
+                var parTotal = refusesProfils.Count(p => Interdit(ot.Programme, p, 1));
+                detail = $" (dont {parTotal} par le Total, {refusesProfils.Count - parTotal} par l'option {ot.Rang} seule)";
+            }
+            yield return $"  {droit.Code} [{Decrire(droit)}] : {refuses} profil(s) refusé(s){detail}, {permis} permis";
         }
     }
 

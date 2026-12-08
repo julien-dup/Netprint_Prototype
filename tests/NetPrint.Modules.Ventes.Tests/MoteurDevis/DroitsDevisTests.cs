@@ -9,7 +9,8 @@ using NetPrint.Socle.Session;
 namespace NetPrint.Modules.Ventes.Tests.MoteurDevis;
 
 // Droits des devis par le service unique IDroits (DroitsDevisCatalogue), sur des options PRT000P1 et une portée B000F
-// simulées (DroitsSimules : les mêmes options pour tous les programmes, DEV100 comme PCCONSDEVI). Sans base.
+// simulées (DroitsSimules : les mêmes options pour tous les programmes, DEV100 comme PCCONSDEVI). Sans base, sauf le refus du
+// récapitulatif (FactDb2, lecture seule : l'en-tête du devis est lu avant le contrôle du droit).
 public sealed class DroitsDevisTests
 {
     //                                       Total  Création Modif  Suppr  Visu  Calcul Édition MAJ
