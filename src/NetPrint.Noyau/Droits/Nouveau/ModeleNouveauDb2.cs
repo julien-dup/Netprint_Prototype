@@ -225,6 +225,72 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         }
     }
 
+    // ------------------------------------------------------------------
+    // Changements d'administration sur (utilisateur, société) : le modèle est relu dans la transaction, « calculer » en déduit
+    // les changements (et refuse par exception), chacun est écrit puis tracé dans DRTHIS, action M.
+    // Deux administrateurs en même temps sur une société : la transaction commence par verrouiller les présences de la
+    // société (mise à jour à vide : verrous de lignes, rendus à la validation, pas un LOCK TABLE) ; la seconde attend, puis
+    // relit le modèle après la première. C'est ce qui garantit « dernier administrateur » et la détection d'un réglage
+    // changé entre-temps (faite par « calculer »). Rien de mis à jour ou clé en double : tout est annulé.
+    // ------------------------------------------------------------------
+    private const string ActionModification = "M";
+    private const string MessageConcurrence = "Ces droits ont été modifiés entre-temps : rouvrez la fiche.";
+
+    public async Task<int> EcrireChangementsAsync(int utilisateur, int societe, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default)
+    {
+        var b = Bib;
+        auteur = auteur.Trim().ToUpperInvariant();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = UPORTE WHERE RSOC = ?", ct, societe);
+            var m = await LireAsync(cnx, tx, ct);
+            var changements = calculer(m);
+            var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
+            foreach (var c in changements)
+            {
+                int? service = null;
+                var ecrites = c switch
+                {
+                    ChangementDroits.PorteeChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = ? WHERE UID = ? AND RSOC = ?", ct,
+                        EcrirePortee(x.Portee), utilisateur, societe),
+                    ChangementDroits.ServiceAjoute x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTAFF (UID, RSOC, SID, ANIV) VALUES (?, ?, ?, ?)", ct,
+                        utilisateur, societe, (service = x.Service).Value, (int)x.Niveau),
+                    ChangementDroits.ServiceRetire x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTAFF WHERE UID = ? AND RSOC = ? AND SID = ?", ct,
+                        utilisateur, societe, (service = x.Service).Value),
+                    ChangementDroits.NiveauChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTAFF SET ANIV = ? WHERE UID = ? AND RSOC = ? AND SID = ?", ct,
+                        (int)x.Niveau, utilisateur, societe, (service = x.Service).Value),
+                    ChangementDroits.ExceptionAjoutee x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTEXC (UID, RSOC, DCODE, ESENS) VALUES (?, ?, ?, ?)", ct,
+                        utilisateur, societe, x.Droit, x.EnPlus ? "+" : "-"),
+                    ChangementDroits.ExceptionRetiree x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTEXC WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
+                        utilisateur, societe, x.Droit),
+                    ChangementDroits.SensChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTEXC SET ESENS = ? WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
+                        x.EnPlus ? "+" : "-", utilisateur, societe, x.Droit),
+                    _ => throw new NotSupportedException($"Changement de droits inconnu : {c.GetType().Name}."),
+                };
+                if (ecrites != 1) throw new RegleMetierException(MessageConcurrence);
+                await ExecuterAsync(cnx, tx,
+                    $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID, HRSOC, HSID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", ct,
+                    Tronquer(auteur, 10), ActionModification, Tronquer(c.Sujet, 80), Tronquer(c.Avant, 4000), Tronquer(c.Apres, 4000),
+                    auteurUid, utilisateur, societe, service);
+            }
+            await tx.CommitAsync(ct);
+            return changements.Count;
+        }
+        catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState is "23505" or "23503" || e.NativeError is -803 or -530))
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw new RegleMetierException(MessageConcurrence);
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
     private async Task RefuserSiAdministreAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
     {
         if (await AdministreDepuisAsync(cnx, tx, ct) is { } depuis)
