@@ -1,0 +1,456 @@
+using NetPrint.Noyau.Droits.Nouveau;
+using NetPrint.Noyau.Droits.Reprise;
+using NetPrint.Socle.Droits;
+using NetPrint.Socle.Session;
+
+namespace NetPrint.Noyau.Tests.Droits;
+
+// Lecture des droits dans le nouveau modèle (sans base) : refus par défaut, niveaux, exceptions, portée
+public class SourceDroitsNouvelleTests
+{
+    private const int Commercial = 1, Adv = 2;
+
+    // Dupont (1) : membre du Commercial sur la société 8 ; le Commercial limite ses membres à leurs dossiers
+    private static ModeleNouveau Modele(Action<ModeleNouveau>? plus = null)
+    {
+        var m = new ModeleNouveau();
+        m.Utilisateurs.Add(new(1, "Dupont"));
+        m.Presences.Add(new(1, 8, "DUPONT", 12));
+        m.Services.Add(new(Commercial, "Commercial", MembresLimites: true));
+        m.Services.Add(new(Adv, "ADV"));
+        m.DroitsDeService.Add(new(Commercial, "devis.creer"));
+        m.DroitsDeService.Add(new(Commercial, "devis.supprimer", NiveauService.ChefDeService));
+        m.DroitsDeService.Add(new(Adv, "commandes.creer"));
+        m.Affectations.Add(new(1, 8, Commercial));
+        plus?.Invoke(m);
+        return m;
+    }
+
+    private static SourceDroitsNouvelle Source(Action<ModeleNouveau>? plus = null) => new(Modele(plus));
+
+    [Fact]
+    public void Ce_qui_n_est_pas_donne_est_refuse()
+    {
+        var s = Source();
+        Assert.True(s.Peut(8, "DUPONT", "devis.creer"));
+        Assert.True(s.Peut(8, " dupont ", "devis.creer"));           // code de la session, sans casse ni espaces
+        Assert.False(s.Peut(8, "DUPONT", "commandes.creer"));         // droit d'un service qu'il n'a pas
+        Assert.False(s.Peut(8, "DUPONT", "droit.inconnu"));
+        Assert.False(s.Peut(9, "DUPONT", "devis.creer"));             // aucune présence sur la société 9
+        Assert.False(s.Peut(8, "MARTIN", "devis.creer"));             // inconnu
+    }
+
+    [Fact]
+    public void Un_utilisateur_desactive_n_a_plus_rien()
+    {
+        var s = Source(m => m.Utilisateurs[0] = m.Utilisateurs[0] with { Actif = false });
+        Assert.False(s.Peut(8, "DUPONT", "devis.creer"));
+        Assert.Null(s.Presence(8, "DUPONT"));
+    }
+
+    [Theory]
+    [InlineData(NiveauService.Membre, false)]
+    [InlineData(NiveauService.ChefDeService, true)]
+    [InlineData(NiveauService.Direction, true)]
+    public void Un_niveau_donne_les_droits_des_niveaux_en_dessous(NiveauService niveau, bool supprimer)
+    {
+        var s = Source(m => m.Affectations[0] = m.Affectations[0] with { Niveau = niveau });
+        Assert.True(s.Peut(8, "DUPONT", "devis.creer"));
+        Assert.Equal(supprimer, s.Peut(8, "DUPONT", "devis.supprimer"));
+    }
+
+    [Fact]
+    public void Plusieurs_services_les_droits_se_reunissent()
+    {
+        var s = Source(m => m.Affectations.Add(new(1, 8, Adv)));
+        Assert.True(s.Peut(8, "DUPONT", "devis.creer"));
+        Assert.True(s.Peut(8, "DUPONT", "commandes.creer"));
+    }
+
+    [Fact]
+    public void Une_exception_decide_seule_le_retrait_l_emporte_sur_le_service()
+    {
+        var s = Source(m =>
+        {
+            m.Exceptions.Add(new(1, 8, "devis.creer", EnPlus: false));
+            m.Exceptions.Add(new(1, 8, "commandes.creer", EnPlus: true));
+        });
+        Assert.False(s.Peut(8, "DUPONT", "devis.creer"));
+        Assert.True(s.Peut(8, "DUPONT", "commandes.creer"));          // en plus de ses services
+    }
+
+    [Fact]
+    public void Acces_restreint_quelques_droits_sans_service()
+    {
+        var s = Source(m =>
+        {
+            m.Affectations.Clear();
+            m.Exceptions.Add(new(1, 8, "commandes.creer", EnPlus: true));
+        });
+        Assert.True(s.Peut(8, "DUPONT", "commandes.creer"));
+        Assert.False(s.Peut(8, "DUPONT", "devis.creer"));
+    }
+
+    [Fact]
+    public void Une_exception_ne_vaut_que_sur_sa_societe()
+    {
+        var s = Source(m =>
+        {
+            m.Presences.Add(new(1, 9, "DUPONT", null));
+            m.Exceptions.Add(new(1, 8, "commandes.creer", EnPlus: true));
+        });
+        Assert.True(s.Peut(8, "DUPONT", "commandes.creer"));
+        Assert.False(s.Peut(9, "DUPONT", "commandes.creer"));
+    }
+
+    // ---------- Modèle incohérent : jamais lu ----------
+    public static TheoryData<string, Action<ModeleNouveau>> Incoherences => new()
+    {
+        { "Code sur une société en double", m => { m.Utilisateurs.Add(new(2, "Autre")); m.Presences.Add(new(2, 8, "dupont ", null)); } },
+        { "Présence d'un utilisateur sur une société en double", m => m.Presences.Add(new(1, 8, "DUPONT2", null)) },
+        { "Exception en double", m => { m.Exceptions.Add(new(1, 8, "x.y", true)); m.Exceptions.Add(new(1, 8, "x.y", false)); } },
+        { "Droit d'un service en double", m => m.DroitsDeService.Add(new(Commercial, "devis.creer", NiveauService.Direction)) },
+        { "Affectation en double", m => m.Affectations.Add(new(1, 8, Commercial, NiveauService.Direction)) },
+        { "Affectation à un service inconnu", m => m.Affectations.Add(new(1, 8, 99)) },
+        { "Droit d'un service inconnu", m => m.DroitsDeService.Add(new(99, "devis.creer")) },
+        { "Affectation sans présence", m => m.Affectations.Add(new(1, 9, Adv)) },
+        { "Exception sans présence", m => m.Exceptions.Add(new(1, 9, "x.y", true)) },
+        { "Présence d'un utilisateur inconnu", m => m.Presences.Add(new(7, 8, "FANTOME", null)) },
+        { "Présence sans code", m => m.Presences.Add(new(1, 9, " ", null)) },
+        { "Utilisateur en double", m => m.Utilisateurs.Add(new(1, "Homonyme")) },
+    };
+
+    [Theory]
+    [MemberData(nameof(Incoherences))]
+    public void Un_modele_incoherent_est_refuse(string attendu, Action<ModeleNouveau> defaut)
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Source(defaut));
+        Assert.StartsWith("Modèle de droits incohérent : ", e.Message);
+        Assert.Contains(attendu, e.Message);
+    }
+
+    [Fact]
+    public void Le_modele_de_base_est_coherent() => Assert.Empty(Modele().Erreurs());
+
+    // ---------- Portée ----------
+    [Fact]
+    public void Portee_par_defaut_membre_d_un_service_a_portefeuille_voit_ses_dossiers()
+    {
+        Assert.Equal(new Portee(true, 12), Source().Portee(8, "DUPONT"));
+        // Sans représentant : limité au représentant 0, comme l'ancien système (jamais « tout »)
+        Assert.Equal(new Portee(true, 0), Source(m => m.Presences[0] = m.Presences[0] with { Representant = null }).Portee(8, "DUPONT"));
+    }
+
+    [Fact]
+    public void Portee_par_defaut_chef_de_service_ou_autre_service_voit_tout()
+    {
+        Assert.Equal(Portee.Tout, Source(m => m.Affectations[0] = m.Affectations[0] with { Niveau = NiveauService.ChefDeService }).Portee(8, "DUPONT"));
+        Assert.Equal(Portee.Tout, Source(m => m.Affectations[0] = new(1, 8, Adv)).Portee(8, "DUPONT"));
+        Assert.Equal(Portee.Tout, Source(m => m.Affectations.Add(new(1, 8, Adv))).Portee(8, "DUPONT"));   // la plus large l'emporte
+    }
+
+    [Fact]
+    public void Portee_reglee_l_emporte_sur_celle_du_niveau()
+    {
+        Assert.Equal(Portee.Tout, Source(m => m.Presences[0] = m.Presences[0] with { Portee = PorteeReglee.TousLesDossiers }).Portee(8, "DUPONT"));
+        var chefLimite = Source(m =>
+        {
+            m.Affectations[0] = m.Affectations[0] with { Niveau = NiveauService.Direction };
+            m.Presences[0] = m.Presences[0] with { Portee = PorteeReglee.MesDossiers };
+        });
+        Assert.Equal(new Portee(true, 12), chefLimite.Portee(8, "DUPONT"));
+    }
+
+    [Fact]
+    public void Portee_d_un_acces_restreint_ses_dossiers_s_il_a_un_representant()
+    {
+        Assert.Equal(new Portee(true, 12), Source(m => m.Affectations.Clear()).Portee(8, "DUPONT"));
+        Assert.Equal(Portee.Tout, Source(m =>
+        {
+            m.Affectations.Clear();
+            m.Presences[0] = m.Presences[0] with { Representant = null };
+        }).Portee(8, "DUPONT"));
+    }
+
+    [Fact]
+    public async Task Par_l_interface_la_portee_ne_se_lit_que_sur_un_droit_sensible()
+    {
+        var s = Source();
+        var u = new UtilisateurConnecte("DUPONT", 8, "Société 8", 0);
+        var sensible = new Droit("devis.acceder", "Devis", "Devis", new TraductionAncienne.ToujoursPermis(), SensiblePortee: true);
+        var autre = new Droit("devis.creer", "Créer", "Devis", new TraductionAncienne.ToujoursPermis());
+
+        Assert.Equal(new Portee(true, 12), await s.PorteeAsync(u, sensible, default));
+        Assert.Equal(Portee.Tout, await s.PorteeAsync(u, autre, default));
+        Assert.True(await s.PeutAsync(u, autre, default));
+        Assert.Equal(["devis.creer"], await s.PermisAsync(u, [autre, sensible], default));
+    }
+}
+
+// Reprise de l'ancien système (sans base) : photographie écrite à la main
+public class RepriseDroitsTests
+{
+    private static IReadOnlyList<string> Interdit(params int[] rangs) => [.. Enumerable.Range(1, 8).Select(r => rangs.Contains(r) ? "**" : "")];
+
+    private static readonly Droit[] Catalogue =
+    [
+        new("devis.acceder", "Accéder", "Devis", new TraductionAncienne.AucunTotal("DEV100"), SensiblePortee: true),
+        new("devis.creer", "Créer", "Devis", new TraductionAncienne.OptionEtTotal("DEV100", 2)),
+        new("commandes.supprimer", "Supprimer", "Commandes", new TraductionAncienne.Option("DOS500C", 4)),
+        new("commandes.forcer-encours", "Forcer", "Commandes", new TraductionAncienne.LigneExigee("DOS901")),
+        new("clients.acceder", "Clients", "Clients", new TraductionAncienne.ToujoursPermis()),
+        new("tablette.inventaire", "Inventaire", "Atelier", new TraductionAncienne.Atelier("AUTO_INVENTAIRE")),
+    ];
+
+    private static AncienSysteme Ancien(params LigneDroitsAncienne[] lignes) => new()
+    {
+        Profils = [new("ALICE", "Alice Martin", "ADV"), new("BOB", "", "ADV"), new("CLAIRE", "Claire", "")],
+        Societes = [new(8, "HUIT"), new(9, "NEUF")],
+        Lignes = lignes,
+        Representants = [new(8, "ALICE", 12, Limite: true), new(9, "ALICE", 12, Limite: false), new(8, "BOB", 5, true), new(8, "BOB", 7, false)],
+    };
+
+    private static LigneDroitsAncienne Groupe(string groupe, string programme, params int[] interdits) => new("", groupe, programme, Interdit(interdits));
+    private static LigneDroitsAncienne Perso(string profil, string programme, params int[] interdits) => new(profil, "", programme, Interdit(interdits));
+
+    private static async Task<(ResultatReprise Reprise, SourceDroitsNouvelle Source)> ReprendreAsync(params LigneDroitsAncienne[] lignes)
+    {
+        var r = await RepriseDroits.ConstruireAsync(Ancien(lignes), Catalogue);
+        return (r, new SourceDroitsNouvelle(r.Modele));
+    }
+
+    [Fact]
+    public async Task Un_service_par_groupe_et_un_pour_les_profils_sans_groupe()
+    {
+        var (r, s) = await ReprendreAsync(Groupe("ADV", "DEV100", 1));
+
+        Assert.Equal(["ADV", RepriseDroits.ServiceSansGroupe], r.Modele.Services.Select(x => x.Nom));
+        Assert.Equal(3, r.Modele.Utilisateurs.Count);
+        Assert.Equal("Alice Martin", r.Modele.Utilisateurs[0].Nom);
+        Assert.Equal("BOB", r.Modele.Utilisateurs[1].Nom);                    // nom vide dans AI00F : le profil
+        Assert.All(r.Modele.Affectations, a => Assert.Equal(NiveauService.Membre, a.Niveau));
+
+        // Groupe ADV : Total de DEV100 interdit => ni accès ni création ; sans groupe et sans ligne : tout sauf le refus par défaut
+        Assert.False(s.Peut(8, "ALICE", "devis.acceder"));
+        Assert.False(s.Peut(8, "ALICE", "devis.creer"));
+        Assert.True(s.Peut(8, "ALICE", "commandes.supprimer"));
+        Assert.True(s.Peut(8, "CLAIRE", "devis.creer"));
+        Assert.True(s.Peut(8, "CLAIRE", "clients.acceder"));
+        Assert.False(s.Peut(8, "CLAIRE", "commandes.forcer-encours"));
+        Assert.Empty(r.Modele.Exceptions);
+    }
+
+    [Fact]
+    public async Task La_ligne_personnelle_remplace_celle_du_groupe_en_plus_et_en_moins()
+    {
+        var (r, s) = await ReprendreAsync(
+            Groupe("ADV", "DEV100", 1), Perso("ALICE", "DEV100"),            // Alice : ligne sans interdiction => devis rendus
+            Perso("BOB", "DOS500C", 4),                                      // Bob : suppression retirée
+            Perso("CLAIRE", "DOS901"));                                      // Claire : ligne DOS901 => forçage donné
+
+        Assert.True(s.Peut(8, "ALICE", "devis.acceder"));
+        Assert.True(s.Peut(8, "ALICE", "devis.creer"));
+        Assert.False(s.Peut(8, "BOB", "devis.creer"));
+        Assert.False(s.Peut(8, "BOB", "commandes.supprimer"));
+        Assert.True(s.Peut(8, "ALICE", "commandes.supprimer"));
+        Assert.True(s.Peut(8, "CLAIRE", "commandes.forcer-encours"));
+
+        var alice = r.Modele.Exceptions.Where(e => e.Utilisateur == 1).ToList();
+        Assert.All(alice, e => Assert.True(e.EnPlus));
+        Assert.Equal(["devis.acceder", "devis.creer"], alice.Where(e => e.Societe == 8).Select(e => e.Droit));
+        Assert.Equal(alice.Count(e => e.Societe == 8), alice.Count(e => e.Societe == 9));   // répétées sur chaque société
+        Assert.Equal(["commandes.supprimer"], r.Modele.Exceptions.Where(e => e.Utilisateur == 2 && !e.EnPlus).Select(e => e.Droit).Distinct());
+    }
+
+    // Règles de DroitsSocietesDb2 : ligne du profil sans groupe, sinon ligne du groupe ; la ligne personnelle rouvre une
+    // société interdite au groupe ; une ligne à profil et groupe remplis est ignorée
+    [Fact]
+    public async Task Societes_la_ligne_du_groupe_interdit_la_ligne_personnelle_rouvre()
+    {
+        var (r, s) = await ReprendreAsync(
+            Groupe("ADV", "STE0009", 1),                                     // le groupe ADV n'a pas la société 9
+            Perso("ALICE", "STE0009"),                                       // Alice : ligne personnelle sans interdiction => rouverte
+            new LigneDroitsAncienne("BOB", "ADV", "STE0008", Interdit(1)));  // profil et groupe remplis : ignorée
+
+        Assert.NotNull(s.Presence(9, "ALICE"));
+        Assert.Null(s.Presence(9, "BOB"));
+        Assert.NotNull(s.Presence(8, "BOB"));
+        Assert.NotNull(s.Presence(9, "CLAIRE"));                              // sans groupe : pas concernée
+        Assert.Contains(r.Constats, c => c.Nature == "Ligne à profil et groupe" && c.Detail.StartsWith("Ignorée"));
+    }
+
+    [Fact]
+    public async Task Un_droit_a_refus_par_defaut_donne_par_la_ligne_du_groupe()
+    {
+        var (r, s) = await ReprendreAsync(Groupe("ADV", "DOS901"), Perso("BOB", "DOS901", 1));
+
+        Assert.True(s.Peut(8, "ALICE", "commandes.forcer-encours"));          // par son service
+        Assert.False(s.Peut(8, "BOB", "commandes.forcer-encours"));           // sa ligne personnelle l'interdit : exception en moins
+        Assert.False(s.Peut(8, "CLAIRE", "commandes.forcer-encours"));
+        Assert.Contains(r.Modele.DroitsDeService, d => d.Droit == "commandes.forcer-encours");
+        Assert.Contains(r.Modele.Exceptions, e => e.Utilisateur == 2 && e.Droit == "commandes.forcer-encours" && !e.EnPlus);
+    }
+
+    [Fact]
+    public async Task Une_societe_interdite_par_STE_ne_donne_aucune_presence()
+    {
+        var (r, s) = await ReprendreAsync(Perso("ALICE", "STE0009", 1), Groupe("ADV", "STE0008", 2));   // option 2 : sans effet
+
+        Assert.NotNull(s.Presence(8, "ALICE"));
+        Assert.Null(s.Presence(9, "ALICE"));
+        Assert.NotNull(s.Presence(9, "BOB"));
+        Assert.False(s.Peut(9, "ALICE", "clients.acceder"));
+        Assert.DoesNotContain(r.Modele.Exceptions, e => e.Utilisateur == 1 && e.Societe == 9);
+    }
+
+    [Fact]
+    public async Task Tout_interdit_par_STE_est_signale()
+    {
+        var (r, _) = await ReprendreAsync(Perso("CLAIRE", "STE0008", 1), Perso("CLAIRE", "STE0009", 1));
+        Assert.Contains(r.Constats, c => c.Nature == "Utilisateur sans société" && c.Sujet == "CLAIRE");
+    }
+
+    [Fact]
+    public async Task La_portee_vient_de_B000F_societe_par_societe()
+    {
+        var (r, s) = await ReprendreAsync();
+
+        Assert.Equal(new Portee(true, 12), s.Portee(8, "ALICE"));            // limitée sur la 8
+        Assert.Equal(Portee.Tout, s.Portee(9, "ALICE"));                      // non limitée sur la 9, représentant gardé
+        Assert.Equal(12, s.Presence(9, "ALICE")!.Representant);
+        Assert.Equal(Portee.Tout, s.Portee(8, "CLAIRE"));                     // absente de B000F
+        Assert.Null(s.Presence(8, "CLAIRE")!.Representant);
+
+        // Bob, société 8 : deux lignes divergentes => la plus restrictive, et un constat
+        Assert.Equal(new Portee(true, 5), s.Portee(8, "BOB"));
+        Assert.Contains(r.Constats, c => c.Nature == "Représentant à trancher" && c.Sujet == "BOB, société 8");
+        Assert.DoesNotContain(r.Constats, c => c.Nature == "Représentant à trancher" && c.Sujet.StartsWith("ALICE"));
+    }
+
+    // La portée n'est réglée que là où elle diffère de celle d'un simple membre du service : promouvoir un membre limité
+    // « par défaut » lui ouvre tous les dossiers
+    [Fact]
+    public async Task La_portee_n_est_reglee_que_si_elle_differe_de_celle_du_service()
+    {
+        var ancien = new AncienSysteme
+        {
+            Profils = [new("A", "", "COM"), new("B", "", "COM"), new("C", "", "COM"), new("D", "", "")],
+            Societes = [new(8, "HUIT")],
+            Lignes = [],
+            Representants = [new(8, "A", 1, true), new(8, "B", 0, true), new(8, "C", 3, false), new(8, "ZOE", 9, true), new(31, "A", 1, true)],
+        };
+        var r = await RepriseDroits.ConstruireAsync(ancien, Catalogue);
+        var s = new SourceDroitsNouvelle(r.Modele);
+
+        Assert.True(r.Modele.Services.Single(x => x.Nom == "COM").MembresLimites);          // 2 limités sur 3
+        Assert.False(r.Modele.Services.Single(x => x.Nom == RepriseDroits.ServiceSansGroupe).MembresLimites);
+        Assert.Equal(PorteeReglee.ParDefaut, s.Presence(8, "A")!.Portee);
+        Assert.Equal(PorteeReglee.TousLesDossiers, s.Presence(8, "C")!.Portee);              // diffère du service : réglée
+        Assert.Equal(PorteeReglee.ParDefaut, s.Presence(8, "D")!.Portee);
+        Assert.Equal(new Portee(true, 1), s.Portee(8, "A"));
+        Assert.Equal(new Portee(true, 0), s.Portee(8, "B"));                                 // limité sans représentant : 0
+        Assert.Equal(Portee.Tout, s.Portee(8, "C"));
+        Assert.Equal(Portee.Tout, s.Portee(8, "D"));
+
+        // Liens B000F qui ne tombent sur aucun utilisateur ou aucune société : dits, pas perdus
+        Assert.Contains(r.Constats, c => c.Nature == "Lien B000F non repris" && c.Sujet == "ZOE" && c.Detail.Contains("limité"));
+        Assert.Contains(r.Constats, c => c.Nature == "Lien B000F non repris" && c.Sujet == "A" && c.Detail.Contains("société 31"));
+    }
+
+    [Fact]
+    public async Task Ce_qui_n_est_pas_repris_est_dit()
+    {
+        var (r, _) = await ReprendreAsync(
+            Perso("ALICE", "EXP010", 1), Groupe("ADV", "EXP010", 3),         // programme hors catalogue
+            Perso("ALICE", "FAC999"),                                        // hors catalogue mais sans interdiction : rien à dire
+            Perso("ZOE", "DEV100", 1),                                       // profil absent d'AI00F
+            Groupe("FANTOME", "DEV100", 1),                                  // groupe sans membre
+            new LigneDroitsAncienne("BOB", "ADV", "DEV100", Interdit()));    // profil et groupe remplis
+
+        Assert.Contains(r.Constats, c => c.Nature == RepriseDroits.InterdictionHorsWeb && c.Sujet == "EXP010" && c.Detail.Contains("ALICE") && c.Detail.Contains("groupe ADV"));
+        var avecModule = await RepriseDroits.ConstruireAsync(Ancien(Perso("ALICE", "EXP010", 1), Perso("ALICE", "XYZ", 1)), Catalogue, ["EXP010"]);
+        Assert.Contains(avecModule.Constats, c => c.Nature == RepriseDroits.InterdictionModuleAConvertir && c.Sujet == "EXP010");
+        Assert.Contains(avecModule.Constats, c => c.Nature == RepriseDroits.InterdictionHorsWeb && c.Sujet == "XYZ");
+        Assert.DoesNotContain(r.Constats, c => c.Sujet == "FAC999");
+        Assert.Contains(r.Constats, c => c.Nature == "Profil absent d'AI00F" && c.Sujet == "ZOE");
+        Assert.Contains(r.Constats, c => c.Nature == "Groupe sans membre" && c.Sujet == "FANTOME");
+        Assert.Contains(r.Constats, c => c.Nature == "Ligne à profil et groupe");
+        Assert.Contains(r.Constats, c => c.Nature == "Droit non repris" && c.Sujet == "tablette.inventaire");
+        Assert.DoesNotContain(r.DroitsRepris, d => d.Code == "tablette.inventaire");
+    }
+
+    [Fact]
+    public async Task La_reprise_est_rejouable_meme_photographie_meme_modele()
+    {
+        var lignes = new[] { Groupe("ADV", "DEV100", 2), Perso("BOB", "DOS500C", 4) };
+        var (a, _) = await ReprendreAsync(lignes);
+        var (b, _) = await ReprendreAsync(lignes);
+
+        Assert.Equal(a.Modele.Presences, b.Modele.Presences);
+        Assert.Equal(a.Modele.DroitsDeService, b.Modele.DroitsDeService);
+        Assert.Equal(a.Modele.Exceptions, b.Modele.Exceptions);
+        Assert.Equal(a.Modele.Affectations, b.Modele.Affectations);
+    }
+}
+
+// Le rapport de reprise sait trouver un écart (sans base) : de faux lecteurs « d'aujourd'hui » contredisent la photographie
+public class RapportRepriseTests
+{
+    private static IReadOnlyList<string> Interdit(params int[] rangs) => [.. Enumerable.Range(1, 8).Select(r => rangs.Contains(r) ? "**" : "")];
+
+    private static readonly Droit[] Catalogue =
+    [
+        new("devis.acceder", "Accéder", "Devis", new TraductionAncienne.AucunTotal("DEV100"), SensiblePortee: true),
+        new("devis.creer", "Créer", "Devis", new TraductionAncienne.OptionEtTotal("DEV100", 2)),
+    ];
+
+    // Alice : création de devis interdite, société 9 interdite, limitée au représentant 12 sur la 8
+    private static readonly AncienSysteme Ancien = new()
+    {
+        Profils = [new("ALICE", "Alice", "")],
+        Societes = [new(8, "HUIT"), new(9, "NEUF")],
+        Lignes = [new("ALICE", "", "DEV100", Interdit(2)), new("ALICE", "", "STE0009", Interdit(1))],
+        Representants = [new(8, "ALICE", 12, Limite: true)],
+    };
+
+    private sealed class Lecteurs(bool creer, bool societe9, Portee portee) : NetPrint.Noyau.Droits.ISourceDroits, NetPrint.Noyau.Societes.IDroitsSocietes
+    {
+        public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) => Task.FromResult(droit.Code != "devis.creer" || creer);
+        public Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) => Task.FromResult(portee);
+        public Task<bool> ProfilAutoriseAsync(int societe, string profil, CancellationToken ct = default) => Task.FromResult(societe != 9 || societe9);
+    }
+
+    private static async Task<RapportReprise> RapportAsync(Lecteurs aujourdhui)
+    {
+        var reprise = await RepriseDroits.ConstruireAsync(Ancien, Catalogue);
+        return await RapportReprise.ComparerAsync(Ancien, reprise, aujourdhui, aujourdhui);
+    }
+
+    [Fact]
+    public async Task Des_lecteurs_qui_repondent_comme_la_photographie_ne_donnent_aucun_ecart()
+    {
+        var r = await RapportAsync(new Lecteurs(creer: false, societe9: false, new Portee(true, 12)));
+
+        Assert.Empty(r.Ecarts);
+        Assert.Equal(2, r.ComparaisonsSocietes);
+        Assert.Equal(1, r.SocietesRefuseesAujourdhui);
+        Assert.Equal(2, r.ComparaisonsDroits);            // deux droits, sur la seule société permise
+        Assert.Equal(1, r.DroitsRefusesAujourdhui);
+        Assert.Equal(1, r.ComparaisonsPortee);
+        Assert.Equal(1, r.PorteesLimiteesAujourdhui);
+        Assert.Contains("ÉCARTS : 0", r.Texte());
+        Assert.Contains("Périmètre de la comparaison", r.Texte());
+    }
+
+    [Fact]
+    public async Task Un_droit_une_societe_ou_une_portee_qui_different_sont_des_ecarts()
+    {
+        var r = await RapportAsync(new Lecteurs(creer: true, societe9: true, Portee.Tout));
+
+        Assert.Equal(3, r.Ecarts.Count);
+        Assert.Contains(new EcartReprise("ALICE", 9, "accès à la société", "permis", "refusé"), r.Ecarts);
+        Assert.Contains(new EcartReprise("ALICE", 8, "devis.creer", "permis", "refusé"), r.Ecarts);
+        Assert.Contains(new EcartReprise("ALICE", 8, "portée des données", "tous les dossiers", "ses dossiers (représentant 12)"), r.Ecarts);
+        Assert.Contains("ALICE, société 8, devis.creer : aujourd'hui permis, demain refusé", r.Texte());
+    }
+}

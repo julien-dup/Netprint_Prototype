@@ -112,6 +112,9 @@ public class ReglesDroits
     [
         "src/NetPrint.Noyau/Droits/CatalogueDroits.cs",         // journal « modèle Ancien (PRT000P1) » : à retirer avec la position Ancien
         "src/NetPrint.Noyau/Droits/PorteeAncienneDb2.cs",       // lecteur de B000F : à retirer avec la position Ancien
+        "src/NetPrint.Noyau/Droits/Reprise/AncienSysteme.cs",   // photographie de l'ancien système, lue par la reprise seule (conception § 5.10)
+        "src/NetPrint.Noyau/Droits/Reprise/RapportReprise.cs",  // texte du rapport de reprise (nomme les anciennes tables)
+        "src/NetPrint.Noyau/Droits/Reprise/RepriseDroits.cs",   // texte des constats de la reprise (nomme les anciennes tables)
         "src/NetPrint.Noyau/Droits/SourceDroitsAncienne.cs",    // source des droits ancienne : à retirer avec la position Ancien
         "src/NetPrint.Noyau/Utilisateurs/DroitsProgrammes.cs",  // lecteur de PRT000P1 : à retirer avec la position Ancien
         "src/NetPrint.Socle/Droits/TraductionAncienne.cs",      // vocabulaire de traduction (messages d'exception) : à retirer avec la position Ancien
