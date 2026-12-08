@@ -1,0 +1,248 @@
+@page "/administration/services"
+@* =====================================================================
+   Administration › Services (conception 2026-12-08-administration-droits-design, § 5.2 et 5.8) : liste des services du
+   nouveau modèle de droits (tables DRT*, écrites par la reprise) et fiche d'un service : ses droits par niveau (grille
+   droits × membre / chef de service / direction, en ronds de deux couleurs : donné à ce niveau, hérité du niveau en
+   dessous) et ses membres. Les services sont communs à toutes les sociétés du serveur ; les membres montrés sont ceux
+   des sociétés que l'administrateur administre.
+   LECTURE SEULE pour l'instant : les droits qui s'appliquent sont ceux de l'ancien système (Droits:Modele = Ancien).
+   Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
+   Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
+   ===================================================================== *@
+@using NetPrint.Noyau.Droits.Nouveau
+@inject AdministrationDroitsService Service
+@inject NavigationManager Navigation
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Services et droits · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/utilisateurs")' title="Utilisateurs et droits">Utilisateurs</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-admin-droits page-admin-services">
+        <h2>Services et droits</h2>
+
+        @if (indisponible is not null)
+        {
+            <p class="erreur" role="alert">⚠ Droits indisponibles : @indisponible</p>
+        }
+        else if (autorise is null)
+        {
+            <p class="aide">Vérification des droits…</p>
+        }
+        else if (autorise == false)
+        {
+            <p class="erreur" role="alert">@AdministrationDroitsService.MessageRefus</p>
+        }
+        else
+        {
+            <p class="aide">Lecture seule. Un service est une équipe, commune à toutes les sociétés : il donne des droits à ses membres selon leur niveau.
+                Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore.</p>
+
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+
+            <section class="carte">
+                <form class="ligne-champs" @onsubmit="RechercherAsync">
+                    <label class="champ-ligne">Nom du service <input @bind="critere" autofocus /></label>
+                    <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
+                </form>
+                @if (perimetre is not null)
+                {
+                    <p class="aide perimetre">@perimetre</p>
+                }
+            </section>
+
+            @if (liste is not null)
+            {
+                <section class="carte">
+                    <h3>@liste.Count.ToString("N0") service(s)</h3>
+                    <DefilementHorizontal ClasseContenu="zone-utilisateurs">
+                        <table class="grille grille-services">
+                            <thead>
+                                <tr><th>Service</th><th class="nombre">Droits donnés</th><th class="nombre">Membres</th><th>Membres limités à leurs dossiers</th><th>Origine</th></tr>
+                            </thead>
+                            <tbody>
+                                @if (liste.Count == 0)
+                                {
+                                    <tr class="ligne-vide"><td colspan="5">Aucun service.</td></tr>
+                                }
+                                <LignesGrille Items="liste" Context="s">
+                                    <tr class="@(s.Id == fiche?.Service.Id ? "selection" : "")" @onclick="() => OuvrirAsync(s.Id)">
+                                        <td>@s.Nom</td>
+                                        <td class="nombre">@s.Droits</td>
+                                        <td class="nombre">@s.Membres</td>
+                                        <td>@(s.MembresLimites ? "Oui" : "Non")</td>
+                                        <td>@Origine(s.Origine)</td>
+                                    </tr>
+                                </LignesGrille>
+                            </tbody>
+                        </table>
+                    </DefilementHorizontal>
+                </section>
+            }
+
+            @if (fiche is not null)
+            {
+                <section class="carte fiche-service">
+                    <h3>@fiche.Service.Nom <span class="badge">@fiche.Membres.Select(m => m.Utilisateur).Distinct().Count() membre(s)</span></h3>
+                    <dl class="identite">
+                        <div><dt>Origine</dt><dd>@Origine(fiche.Service.Origine)</dd></div>
+                        <div><dt>Membres limités à leurs dossiers</dt><dd>@(fiche.Service.MembresLimites ? "Oui (service à portefeuille)" : "Non")</dd></div>
+                        <div><dt>Droits donnés</dt><dd>@fiche.Droits.Count(d => d.Niveau is not null) sur @fiche.Droits.Count</dd></div>
+                    </dl>
+
+                    <div class="deux-colonnes colonnes-service">
+                        <div>
+                            <h4>Droits donnés, par niveau</h4>
+                            <p class="aide legende-ronds">
+                                <span class="rond plein" aria-hidden="true"></span> donné à partir de ce niveau
+                                <span class="rond herite" aria-hidden="true"></span> hérité du niveau en dessous
+                                <span class="rond" aria-hidden="true"></span> pas donné
+                            </p>
+                            <label class="champ-ligne"><input type="checkbox" @bind="seulementDonnes" /> seulement les droits donnés</label>
+                            <DefilementHorizontal ClasseContenu="zone-droits">
+                                <table class="grille grille-droits-service">
+                                    <thead>
+                                        <tr><th>Domaine</th><th>Droit</th><th class="centre">Membre</th><th class="centre">Chef de service</th><th class="centre">Direction</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @if (!DroitsAffiches.Any())
+                                        {
+                                            <tr class="ligne-vide"><td colspan="5">Ce service ne donne aucun droit.</td></tr>
+                                        }
+                                        @foreach (var d in DroitsAffiches)
+                                        {
+                                            <tr @key="d.Code">
+                                                <td>@d.Groupe</td>
+                                                <td title="@d.Code">@d.Libelle</td>
+                                                @foreach (var n in Niveaux)
+                                                {
+                                                    <td class="centre">
+                                                        @if (d.DonneA(n))
+                                                        {
+                                                            <span class="rond plein" title="Donné à partir de @n.Libelle()">donné</span>
+                                                        }
+                                                        else if (d.HeriteA(n))
+                                                        {
+                                                            <span class="rond herite" title="Hérité : donné à partir de @d.Niveau!.Value.Libelle()">hérité</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="rond" title="Pas donné au niveau @n.Libelle()"></span>
+                                                        }
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </DefilementHorizontal>
+                            @if (fiche.DroitsInconnus.Count > 0)
+                            {
+                                <p class="erreur" role="status">Ce service cite @fiche.DroitsInconnus.Count droit(s) qui n'existent plus dans NetPrint et ne donnent plus rien :
+                                    @string.Join(", ", fiche.DroitsInconnus).</p>
+                            }
+                        </div>
+                        <div>
+                            <h4>Membres</h4>
+                            <DefilementHorizontal ClasseContenu="zone-droits">
+                                <table class="grille grille-membres">
+                                    <thead><tr><th>Utilisateur</th><th>Niveau</th><th>Sociétés</th><th>Code(s)</th><th>Exceptions</th></tr></thead>
+                                    <tbody>
+                                        @if (fiche.Membres.Count == 0)
+                                        {
+                                            <tr class="ligne-vide"><td colspan="5">Aucun membre sur les sociétés que vous administrez.</td></tr>
+                                        }
+                                        <LignesGrille Items="membres" Context="m">
+                                            <tr>
+                                                <td>@m.Nom @if (!m.Actif) { <span class="badge badge-echec">Désactivé</span> }</td>
+                                                <td>@Majuscule(m.Niveau.Libelle())</td>
+                                                <td>@m.Societes</td>
+                                                <td>@m.Codes</td>
+                                                <td>@Exceptions(m)</td>
+                                            </tr>
+                                        </LignesGrille>
+                                    </tbody>
+                                </table>
+                            </DefilementHorizontal>
+                        </div>
+                    </div>
+                </section>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly NiveauService[] Niveaux = [NiveauService.Membre, NiveauService.ChefDeService, NiveauService.Direction];
+
+    private bool? autorise;
+    private string? indisponible;
+    private bool enCours;
+    private string? erreur;
+    private string? perimetre;
+    private string critere = "";
+    private bool seulementDonnes;
+    private List<ServiceResume>? liste;
+    private FicheService? fiche;
+    private List<MembreService> membres = [];
+
+    private IEnumerable<DroitDuService> DroitsAffiches =>
+        fiche is null ? [] : seulementDonnes ? fiche.Droits.Where(d => d.Niveau is not null) : fiche.Droits;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { autorise = await Service.AutoriseAsync(); }
+        catch (Exception ex) { indisponible = ex.Message; }   // lecture du droit impossible : rien n'est proposé
+    }
+
+    private Task RechercherAsync() => AgirAsync(async () =>
+    {
+        fiche = null;
+        var resultat = await Service.RechercherServicesAsync(critere);
+        liste = [.. resultat.Lignes];
+        perimetre = resultat.Perimetre;
+    });
+
+    private Task OuvrirAsync(int service) => AgirAsync(async () =>
+    {
+        fiche = await Service.LireServiceAsync(service);
+        membres = [.. fiche?.Membres ?? []];
+        if (fiche is null) erreur = "Ce service n'existe plus : relancez la recherche.";
+    });
+
+    // Une action à la fois ; refus (droit retiré entre-temps) et pannes affichés dans l'écran
+    private async Task AgirAsync(Func<Task> action)
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { autorise = false; }
+        catch (Exception ex) { erreur = $"Opération impossible : {ex.Message}"; }
+        finally { enCours = false; }
+    }
+
+    private static string Origine(string origine) =>
+        origine == "" ? "créé dans NetPrint"
+        : !origine.StartsWith("AI00F:", StringComparison.Ordinal) ? origine
+        : origine.Length == "AI00F:".Length ? "repris des profils sans groupe"
+        : $"repris du groupe {origine["AI00F:".Length..]}";
+
+    private static string Majuscule(string texte) => texte.Length == 0 ? texte : char.ToUpper(texte[0]) + texte[1..];
+
+    private static string Exceptions(MembreService m) =>
+        (m.EnPlus, m.EnMoins) switch
+        {
+            (0, 0) => "",
+            (_, 0) => $"+ {m.EnPlus}",
+            (0, _) => $"− {m.EnMoins}",
+            _ => $"+ {m.EnPlus}, − {m.EnMoins}",
+        };
+}

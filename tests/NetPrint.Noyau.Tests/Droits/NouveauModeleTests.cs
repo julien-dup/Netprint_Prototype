@@ -646,12 +646,138 @@ public class AdministrationDroitsTests
         NSubstitute.SubstituteExtensions.Returns(droits.PeutAsync(NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, NSubstitute.Arg.Any<CancellationToken>()), droitDonne);
         var courant = NSubstitute.Substitute.For<IUtilisateurCourant>();
         NSubstitute.SubstituteExtensions.Returns(courant.LireAsync(), connecte ? new UtilisateurConnecte("DUPONT", 8, "HUIT", 0) : UtilisateurConnecte.Anonyme);
-        var service = new AdministrationDroitsService(new ModeleNouveauDb2(config), null!, null!, droits, courant);
+        var service = new AdministrationDroitsService(new ModeleNouveauDb2(config), null!, null!, droits, courant, null!, null!);
 
         Assert.False(await service.AutoriseAsync());
         var e = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RechercherAsync("", false));
         Assert.Equal(AdministrationDroitsService.MessageRefus, e.Message);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.LireAsync(1));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RechercherServicesAsync(""));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.LireServiceAsync(1));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PerimetreAsync(default));
+    }
+
+    // Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026)
+    [Fact]
+    public void L_administrateur_d_une_societe_ne_voit_que_cette_societe()
+    {
+        var m = Modele();
+        m.Utilisateurs.Add(new(4, "Blanc Emma"));
+        m.Presences.Add(new(4, 9, "BLANC", null));
+        m.Exceptions.Add(new(1, 9, "factures.creer", EnPlus: true));
+        var noms = new Dictionary<int, string> { [8] = "HUIT", [9] = "NEUF" };
+        HashSet<int> neuf = [9], huit = [8];
+
+        // Liste : seulement qui est présent sur la 9, avec ce qu'il y a sur la 9
+        var liste = AdministrationDroitsService.Rechercher(m, "", avecInactifs: true, neuf);
+        Assert.Equal(["Blanc Emma", "Martin Alice"], liste.Select(u => u.Nom));
+        var alice = liste[1];
+        Assert.Equal(("MARTINAG", 1, "Commercial", 1), (alice.Codes, alice.Societes, alice.Services, alice.Exceptions));
+        Assert.Empty(AdministrationDroitsService.Rechercher(m, "martina ", true, huit).Where(u => u.Codes.Contains("MARTINAG")));
+        Assert.Empty(AdministrationDroitsService.Rechercher(m, "MARTINAG", true, huit));          // un code d'une autre société ne se cherche pas
+        Assert.DoesNotContain("Blanc Emma", AdministrationDroitsService.Rechercher(m, "", true, huit).Select(u => u.Nom));
+
+        // Fiche : la 9 seule ; qui n'est sur aucune de ses sociétés est introuvable
+        var fiche = AdministrationDroitsService.Fiche(m, 1, Catalogue, noms, neuf)!;
+        Assert.Equal([9], fiche.Societes.Select(s => s.Societe));
+        Assert.Null(AdministrationDroitsService.Fiche(m, 3, Catalogue, noms, neuf));
+        Assert.NotNull(AdministrationDroitsService.Fiche(m, 3, Catalogue, noms, huit));
+
+        // Tout le serveur (null) : tout le monde, même sans aucune société
+        m.Utilisateurs.Add(new(5, "Noir Paul"));
+        Assert.Contains("Noir Paul", AdministrationDroitsService.Rechercher(m, "", true).Select(u => u.Nom));
+        Assert.DoesNotContain("Noir Paul", AdministrationDroitsService.Rechercher(m, "", true, new HashSet<int> { 8, 9 }).Select(u => u.Nom));
+        Assert.Empty(AdministrationDroitsService.Fiche(m, 5, Catalogue, noms)!.Societes);
+        Assert.Null(AdministrationDroitsService.Fiche(m, 5, Catalogue, noms, huit));
+    }
+
+    // Sociétés administrées : la sienne (sans la redemander), plus celles où il a accès et où la source lui donne le droit
+    // d'administration ; les méthodes publiques filtrent bien sur ce périmètre
+    [Fact]
+    public async Task Le_perimetre_est_celui_des_societes_ou_il_a_acces_et_le_droit()
+    {
+        var u = new UtilisateurConnecte("DUPONT", 8, "HUIT", 0);
+        var droits = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.IDroits>();
+        NSubstitute.SubstituteExtensions.Returns(droits.PeutAsync(NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, NSubstitute.Arg.Any<CancellationToken>()), true);
+        var courant = NSubstitute.Substitute.For<IUtilisateurCourant>();
+        NSubstitute.SubstituteExtensions.Returns(courant.LireAsync(), u);
+        var liste = new List<(int, string)> { (8, "HUIT"), (9, "NEUF"), (25, "VINGT-CINQ"), (31, "TRENTE ET UN") };
+        var societes = NSubstitute.Substitute.For<NetPrint.Noyau.Societes.ISocietes>();
+        NSubstitute.SubstituteExtensions.Returns(societes.ListerAsync(NSubstitute.Arg.Any<CancellationToken>()), _ => liste);
+        var interdites = new HashSet<int> { 31 };                                                // STE0031 interdit
+        var acces = NSubstitute.Substitute.For<NetPrint.Noyau.Societes.IDroitsSocietes>();
+        NSubstitute.SubstituteExtensions.Returns(acces.ProfilAutoriseAsync(NSubstitute.Arg.Any<int>(), "DUPONT", NSubstitute.Arg.Any<CancellationToken>()),
+            appel => !interdites.Contains(appel.Arg<int>()));
+        var sansDroit = new HashSet<int> { 8, 25 };                                              // la 8 n'est jamais demandée à la source
+        var source = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.ISourceDroits>();
+        NSubstitute.SubstituteExtensions.Returns(
+            source.PeutAsync(NSubstitute.Arg.Any<UtilisateurConnecte>(), NSubstitute.Arg.Any<Droit>(), NSubstitute.Arg.Any<CancellationToken>()),
+            appel => appel.Arg<Droit>().Code == NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs && !sansDroit.Contains(appel.Arg<UtilisateurConnecte>().Societe));
+        var catalogue = new NetPrint.Noyau.Droits.CatalogueDroits([]);
+        var service = new AdministrationDroitsService(new ModeleNouveauDb2(new ConfigurationBuilder().Build()), catalogue, societes, droits, courant, source, acces);
+
+        var perimetre = await service.PerimetreAsync(default);
+        Assert.Equal([8, 9], perimetre.Societes!.Order());
+        Assert.Equal("Vous administrez les sociétés 8 · HUIT, 9 · NEUF.", AdministrationDroitsService.Lisible(perimetre));
+
+        // Aucune société listée (mode démo sans base) : la sienne seulement, jamais « tout le serveur »
+        liste = [];
+        Assert.Equal([8], (await service.PerimetreAsync(default)).Societes!);
+
+        liste = [(8, "HUIT"), (9, "NEUF"), (31, "TRENTE ET UN")];
+        interdites.Clear();
+        perimetre = await service.PerimetreAsync(default);
+        Assert.Null(perimetre.Societes);
+        Assert.Equal("Vous administrez toutes les sociétés du serveur.", AdministrationDroitsService.Lisible(perimetre));
+    }
+
+    [Fact]
+    public void La_liste_des_services_compte_droits_et_membres()
+    {
+        var m = Modele();
+        m.DroitsDeService.Add(new(Adv, "droit.retire"));                 // plus au catalogue : pas compté
+
+        var liste = AdministrationDroitsService.Services(m, "", Catalogue);
+        Assert.Equal(["ADV", "Commercial"], liste.Select(s => s.Nom));
+        Assert.Equal((2, 2, false), (liste[0].Droits, liste[0].Membres, liste[0].MembresLimites));
+        Assert.Equal((1, 1, true), (liste[1].Droits, liste[1].Membres, liste[1].MembresLimites));   // Alice sur la 8 et la 9 : un membre
+        Assert.Equal(["Commercial"], AdministrationDroitsService.Services(m, " comm ", Catalogue).Select(s => s.Nom));
+        // Administrateur de la 9 seule : l'ADV n'y a aucun membre, mais le service reste listé (commun au serveur)
+        Assert.Equal([0, 1], AdministrationDroitsService.Services(m, "", Catalogue, new HashSet<int> { 9 }).Select(s => s.Membres));
+    }
+
+    [Fact]
+    public void La_fiche_d_un_service_donne_ses_droits_par_niveau_et_ses_membres()
+    {
+        var m = Modele();
+        m.DroitsDeService.Add(new(Adv, "droit.retire"));
+        var fiche = AdministrationDroitsService.FicheDuService(m, Adv, Catalogue)!;
+
+        Assert.Equal("ADV", fiche.Service.Nom);
+        Assert.Equal(Catalogue.Length, fiche.Droits.Count);              // tout le catalogue, donné ou non
+        Assert.Equal(["droit.retire"], fiche.DroitsInconnus);
+        var supprimer = fiche.Droits.Single(d => d.Code == "commandes.supprimer");
+        Assert.True(supprimer.DonneA(NiveauService.Membre));
+        Assert.True(supprimer.HeriteA(NiveauService.ChefDeService) && supprimer.HeriteA(NiveauService.Direction));
+        var forcer = fiche.Droits.Single(d => d.Code == "commandes.forcer");
+        Assert.False(forcer.DonneA(NiveauService.Membre) || forcer.HeriteA(NiveauService.Membre));
+        Assert.True(forcer.DonneA(NiveauService.ChefDeService) && forcer.HeriteA(NiveauService.Direction));
+        var devis = fiche.Droits.Single(d => d.Code == "devis.creer");
+        Assert.Null(devis.Niveau);
+        Assert.False(devis.DonneA(NiveauService.Direction) || devis.HeriteA(NiveauService.Direction));
+
+        Assert.Equal([("Martin Alice", true, NiveauService.Membre, "8", "MARTINA", 1, 1), ("Petit Bruno", false, NiveauService.ChefDeService, "8", "PETIT", 0, 0)],
+            fiche.Membres.Select(x => (x.Nom, x.Actif, x.Niveau, x.Societes, x.Codes, x.EnPlus, x.EnMoins)));
+
+        // Commercial : Alice membre sur la 8 et la 9, une seule ligne
+        var commercial = AdministrationDroitsService.FicheDuService(m, Commercial, Catalogue)!;
+        Assert.Equal(("8, 9", "MARTINA, MARTINAG"), (commercial.Membres.Single().Societes, commercial.Membres.Single().Codes));
+        // … et pour l'administrateur de la 9 seule, la 9 seulement ; l'ADV n'a plus de membre à lui montrer
+        HashSet<int> neuf = [9];
+        Assert.Equal(("9", "MARTINAG", 0, 0), AdministrationDroitsService.FicheDuService(m, Commercial, Catalogue, neuf)!.Membres.Select(x => (x.Societes, x.Codes, x.EnPlus, x.EnMoins)).Single());
+        Assert.Empty(AdministrationDroitsService.FicheDuService(m, Adv, Catalogue, neuf)!.Membres);
+
+        Assert.Null(AdministrationDroitsService.FicheDuService(m, 99, Catalogue));
     }
 
     // Le seuil le plus bas parmi ses services est celui qu'on lui annonce

@@ -33,8 +33,8 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
 
         // Recherche sans critère : tous les utilisateurs actifs repris
         await ecran.AgirAsync(() => zone.Locator("form button[type=submit]").ClickAsync());
-        // La liste est virtualisée : ses lignes d'espacement (aria-hidden) ne sont pas des utilisateurs
-        var lignes = zone.Locator(".grille-utilisateurs tbody tr:not(.ligne-vide):not([aria-hidden])");
+        // Lignes de données seulement (LISEZMOI : ni lignes d'espacement, ni ligne cachée de l'export)
+        var lignes = zone.Locator(".grille-utilisateurs tbody tr:not(.ligne-vide):has(td):visible");
         if (await lignes.CountAsync() == 0) return;   // tables DRT* vides sur cette base : rien de plus à lire
 
         // Fiche du premier : une société choisie, des droits résultants, chacun avec son origine
