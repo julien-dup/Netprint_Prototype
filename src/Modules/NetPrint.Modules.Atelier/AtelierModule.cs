@@ -84,6 +84,22 @@ public static class AtelierModule
         return groupe;
     }
 
+    // API propre à une version (écrans que seule cette version a, sous /api/atelier/<famille>/<version>/…) : seulement si la
+    // version de la session est celle-là (une autre version de la même famille reçoit 403, conception § 6.4)
+    public static RouteGroupBuilder ExigerVersion(this RouteGroupBuilder groupe, string code)
+    {
+        groupe.AddEndpointFilter(async (contexte, suite) =>
+        {
+            var version = await contexte.HttpContext.RequestServices.GetRequiredService<IVersionCourante>()
+                .LireAsync(contexte.HttpContext.RequestAborted);
+            return string.Equals(version?.Code, code, StringComparison.OrdinalIgnoreCase)
+                ? await suite(contexte)
+                : Results.Text("Cette fonction n'appartient pas à l'application de tablette de la session.",
+                    "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+        });
+        return groupe;
+    }
+
     // Réponse d'un appel à l'API : refus métier → 400 (RefusApi), accès refusé → 403 (texte)
     public static async Task<IResult> RepondreAtelier(Func<Task<IResult>> traitement)
     {

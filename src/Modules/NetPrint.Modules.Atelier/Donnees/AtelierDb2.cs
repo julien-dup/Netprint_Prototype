@@ -59,6 +59,8 @@ internal class AtelierDb2(IConfiguration config, ILogger journal, VersionsDeclar
         params object?[] autres)
     {
         var droits = versions.ColonnesDroits.Keys.ToList();
+        if (droits.Count == 0)
+            throw new InvalidOperationException("Aucune version de tablette déclarée (AddVersionAtelier) : droits AUTO_* inconnus.");
         var colonnes = string.Join(", ", droits.Select(d => versions.ColonnesDroits[d]));
         await using var rd = await Lire(cnx, $"SELECT NOM, {colonnes} FROM {{b}}.USERS_TAB WHERE LOGIN = ? {filtre}", ct,
             [login, .. autres]);
