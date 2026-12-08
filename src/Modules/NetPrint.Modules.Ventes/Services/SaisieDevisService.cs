@@ -432,7 +432,7 @@ internal sealed class SaisieDevisService(
                 }
             }
             catch (InvalidOperationException ex) { erreurHypothese = ex.Message; }
-            catch (RegleMetierException ex) { erreurHypothese = ex.Message; }   // droit de créer refusé (AccesRefuseException)
+            catch (AccesRefuseException ex) { erreurHypothese = ex.Message; }   // droit de créer refusé
             catch (System.Data.Odbc.OdbcException ex)
             {
                 // Le devis source est déjà enregistré : base indisponible, les hypothèses restantes ne sont pas tentées
