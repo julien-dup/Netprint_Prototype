@@ -6,6 +6,7 @@ using NetPrint.Modules.Ventes.Services;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
+using NetPrint.Modules.Ventes.Tests.Commandes;
 using Xunit.Abstractions;
 
 namespace NetPrint.Modules.Ventes.Tests.Proformas;
@@ -49,8 +50,8 @@ public class PassageEnCommandeTests(ITestOutputHelper sortie)
         var u = new Utilisateur();
         var tiers = new TiersService(new TiersDb2(BaseDeTest.Configuration), u);
         var donnees = new ProformasDb2(BaseDeTest.Configuration);
-        var lignes = new SaisieLignesService(Lignes, Consultation, u, Production());
-        var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, u);
+        var lignes = new SaisieLignesService(Lignes, DroitsSimules.Base(u), u, Production());
+        var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(u), u);
         return (new ProformasService(donnees, Lignes, tiers, u), new PassageEnCommandeProformaService(donnees, tiers, u, commandes, lignes), lignes);
     }
 

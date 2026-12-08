@@ -1,4 +1,4 @@
-﻿using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
 using NetPrint.Socle.Session;
@@ -16,7 +16,7 @@ public class LancementCommandeDb2Tests(ITestOutputHelper sortie)
     }
 
     private static LancementCommandeService Service() =>
-        new(new LancementCommandeDb2(BaseDeTest.Configuration), new ConsultationCommandesDb2(BaseDeTest.Configuration),
+        new(new LancementCommandeDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()),
         null!, new Utilisateur());
 
     [FactDb2]

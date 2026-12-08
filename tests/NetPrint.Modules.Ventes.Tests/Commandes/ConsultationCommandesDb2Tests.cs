@@ -1,6 +1,7 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Socle.Session;
 using Xunit.Abstractions;
 
 namespace NetPrint.Modules.Ventes.Tests.Commandes;
@@ -99,11 +100,14 @@ public class ConsultationCommandesDb2Tests(ITestOutputHelper sortie)
     public async Task Fiche_inexistante() =>
         Assert.Null(await Donnees.LireFicheAsync(BaseDeTest.Societe, new CleCommande(99999, "Z"), null, default));
 
+    // Représentant imposé et droits des commandes lus par IDroits (PRT000P1 et B000F de la base de test)
     [FactDb2]
     public async Task Representant_et_droits_lisibles()
     {
-        _ = await Donnees.RepresentantImposeAsync(BaseDeTest.Societe, "QSECOFR", default);
-        var options = await Donnees.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, "QSECOFR", default);
-        if (options is not null) Assert.Equal(8, options.Count);
+        var droits = DroitsSimules.Base(new ConsultationCommandesServiceTests.UtilisateurFactice(
+            new UtilisateurConnecte("QSECOFR", BaseDeTest.Societe, "", BaseDeTest.CompteGeneral)));
+        _ = await droits.RepresentantImposeAsync(default);
+        _ = await droits.DroitsCommandesAsync(default);
+        _ = await droits.PeutAsync(DroitsCommandesCatalogue.ForcerEncours);
     }
 }

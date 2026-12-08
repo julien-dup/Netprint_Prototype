@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -117,7 +118,7 @@ public static class AvertissementsEdi
 }
 
 internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, TraitementAppelsEdiDb2 donnees, SaisieLignesService lignes,
-    ISourceCommandes commandes, IUtilisateurCourant utilisateur) : ITraitementAppelsEdi
+    IDroits droits, IUtilisateurCourant utilisateur) : ITraitementAppelsEdi
 {
     public async Task<TraitementAppelEdi?> PreparerAsync(long id, CancellationToken ct = default)
     {
@@ -131,7 +132,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         bool complet = true)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche) return (null, 0, 0);
         var l = fiche.Ligne;
         var mode = l.TypeMessage == "3" ? ModeTraitementEdi.Suppression : ModeTraitementEdi.Reponse;
@@ -144,7 +145,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
         // Articles à traiter à la main (AOPT8) : affectations LATYPE = 'S' entre les blocs
         var affectations = complet && blocs.Count > 0 && await donnees.TraitementManuelAsync(u.Societe, l.Article, l.Indice, ct)
             ? await donnees.AffectationsAsync(u.Societe, l.Article, l.Indice, surplus, ct) : [];
-        var modifiable = complet && ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier;
+        var modifiable = complet && await droits.PeutAsync(DroitsCommandesCatalogue.Modifier, ct);
         return (Composer(l, mode, blocs, mouvements, liens, tnumEdi, affectations, DateOnly.FromDateTime(DateTime.Today)) with { Modifiable = modifiable },
             fiche.NumeroAdresse, fiche.NonRattachees.Count);
     }
@@ -372,15 +373,12 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
 
         if (saisie.Empreinte != t.Empreinte)
             throw new RegleMetierException("La situation a changé depuis l'affichage (OF, appels rattachés ou modifiés par un autre poste) : la réponse a été relue, vérifiez-la puis validez de nouveau.");
-        await ExigerDroitAsync(u, ct);
+        await ExigerDroitAsync(ct);
         return await AppliquerAsync(u, id, t, adresse, saisie, null, ct);
     }
 
-    private async Task ExigerDroitAsync(UtilisateurConnecte u, CancellationToken ct)
-    {
-        if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
-    }
+    private Task ExigerDroitAsync(CancellationToken ct) =>
+        droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
 
     // Réponses contrôlées puis écrites, statut EDI100 mis à jour ; statutSelon (Analyse) : statut, anomalie et « à fabriquer »
     // d'après la quantité rattachée, au lieu de la règle de la saisie
@@ -460,8 +458,8 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     public async Task<bool?> ControlerPrixAsync(long id, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, ct);
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        await ExigerDroitAsync(ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { Ligne: var l } || l.TypeMessage == "3" || l.Statut == "SU") return null;
         var liens = await donnees.LiensAsync(u.Societe, id, ct);
         if (liens.Count == 0) return null;
@@ -487,7 +485,7 @@ internal sealed class TraitementAppelsEdiService(TableauBordEdiDb2 tableau, Trai
     {
         var u = await utilisateur.ExigerAsync();
         if (assistante.Trim() == "") throw new RegleMetierException("Le code assistante doit être renseigné.");
-        await ExigerDroitAsync(u, ct);
+        await ExigerDroitAsync(ct);
         var aujourdhui = DateOnly.FromDateTime(DateTime.Today);
         var resultats = new List<ResultatAnalyseEdi>();
         foreach (var id in ids)

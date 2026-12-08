@@ -1,6 +1,7 @@
 using NetPrint.Modules.Production.Contrats;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 using A = NetPrint.Modules.Ventes.Contrats.AvertissementsLigne;
@@ -18,7 +19,7 @@ namespace NetPrint.Modules.Ventes.Services;
 //   - non repris : articles libres « 999… » (abandonnés). L'import Excel est dans Services/Import (ImportCommandeService) ;
 //   - nomenclatures (SaisieLignesService.Composants) : composants écrits dans la transaction de l'article composé.
 // =====================================================================
-internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur,
+internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, IDroits droits, IUtilisateurCourant utilisateur,
     IInitialisationProduction production, Microsoft.Extensions.Logging.ILogger<SaisieLignesService>? journalTechnique = null)
     : ISaisieLignesCommande, IActionsCommande
 {
@@ -28,14 +29,12 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         bool soldeeAdmise = false)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         var c = await donnees.ContexteAsync(u.Societe, cle, impose, ct)
             ?? throw new RegleMetierException("Cette commande n'existe pas ou ne vous est pas accessible.");
         if (ecriture)
         {
-            var droits = ConsultationCommandesService.Droits(
-                await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-            if (!droits.Modifier) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+            await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
             if (c.Soldee && !soldeeAdmise) throw new RegleMetierException("Option impossible, dossier soldé.");
             if (c.NonModifiable) throw new RegleMetierException("Commande sous-traitée. Modification impossible.");
         }
@@ -367,7 +366,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         }
         var v = await donnees.VerifierAsync(u.Societe, commande, c, l, a, ct);
         var encours = EncoursDepasse(l, v, ancienne);
-        if (l.ForcerEncours && encours is not null) await SaisieCommandesService.ExigerForcageEncoursAsync(commandes, u.Profil, ct);
+        if (l.ForcerEncours && encours is not null) await SaisieCommandesService.ExigerForcageEncoursAsync(droits, ct);
         var (erreurs, avertissements) = Controler(c, l, a, v, ancienne, Aujourdhui);
         if (erreurs.Count > 0) throw new SaisieInvalideException(erreurs) { EncoursDepasse = encours is not null && !l.ForcerEncours };
         if (avertissements.Count > 0) throw new SaisieInvalideException(avertissements) { Forcable = true };
@@ -462,7 +461,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
     // ------------------------------------------------------------------
     async Task IActionsCommande.SolderAsync(CleCommande commande, CancellationToken ct)
     {
-        var (u, c) = await ContexteActionAsync(commande, d => d.Creer, ct);
+        var (u, c) = await ContexteActionAsync(commande, DroitsCommandesCatalogue.Solder, ct);
         if (c.Soldee) throw new RegleMetierException("Cette commande est déjà soldée.");
         await donnees.SolderCommandeAsync(u.Societe, u.Profil, commande, c, ct);
         await RecalculerStocksCommandeAsync(u, c, await donnees.ArticlesAsync(u.Societe, commande, ct), ct);
@@ -470,14 +469,14 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
 
     async Task IActionsCommande.ReactiverAsync(CleCommande commande, CancellationToken ct)
     {
-        var (u, c) = await ContexteActionAsync(commande, d => d.Creer, ct);
+        var (u, c) = await ContexteActionAsync(commande, DroitsCommandesCatalogue.Solder, ct);
         if (!c.Soldee) throw new RegleMetierException("Cette commande n'est pas soldée.");
         await donnees.ReactiverCommandeAsync(u.Societe, u.Profil, commande, c, ct);
     }
 
     async Task IActionsCommande.SupprimerAsync(CleCommande commande, CancellationToken ct)
     {
-        var (u, c) = await ContexteActionAsync(commande, d => d.Supprimer, ct);
+        var (u, c) = await ContexteActionAsync(commande, DroitsCommandesCatalogue.Supprimer, ct);
         var articles = await donnees.ArticlesAsync(u.Societe, commande, ct);
         var ofs = await donnees.SupprimerCommandeAsync(u.Societe, u.Profil, commande, c, RefusSuppressionCommande, ct);
         // OF à ouvrir devenus orphelins (DOS500S les laissait) : après la validation, la suppression de la commande étant acquise
@@ -489,7 +488,7 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
     // même suppression que DOS500S, sans exiger le droit de suppression (l'utilisateur annule sa propre création)
     internal async Task AnnulerCreationAsync(CleCommande commande, CancellationToken ct)
     {
-        var (u, c) = await ContexteActionAsync(commande, _ => true, ct);
+        var (u, c) = await ContexteActionAsync(commande, null, ct);
         var articles = await donnees.ArticlesAsync(u.Societe, commande, ct);
         var ofs = await donnees.SupprimerCommandeAsync(u.Societe, u.Profil, commande, c, RefusSuppressionCommande, ct);
         if (ofs.Count > 0) await production.SupprimerOfsSansCommandeAsync(ofs, CancellationToken.None);
@@ -502,15 +501,14 @@ internal sealed partial class SaisieLignesService(LignesCommandeDb2 donnees, ISo
         : facture ? "Suppression impossible : une facture existe pour cette commande."
         : null;
 
-    private async Task<(UtilisateurConnecte U, ContexteLigne C)> ContexteActionAsync(CleCommande cle, Func<DroitsCommandes, bool> droit,
-        CancellationToken ct)
+    // droit : code de DroitsCommandesCatalogue exigé ; null = aucun (annulation de sa propre création)
+    private async Task<(UtilisateurConnecte U, ContexteLigne C)> ContexteActionAsync(CleCommande cle, string? droit, CancellationToken ct)
     {
         var (u, c) = await ContexteAsync(cle, false, ct);
         // Commande sous-traitée reçue (CCOP11) : ni solde, ni réactivation, ni suppression
         if (c.NonModifiable) throw new RegleMetierException("Commande sous-traitée. Modification impossible.");
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        if (!droit(droits)) throw new RegleMetierException("Vous n'êtes pas autorisé à faire cette opération sur les commandes.");
+        if (droit is not null)
+            await droits.ExigerAsync(droit, "Vous n'êtes pas autorisé à faire cette opération sur les commandes.", ct);
         return (u, c);
     }
 

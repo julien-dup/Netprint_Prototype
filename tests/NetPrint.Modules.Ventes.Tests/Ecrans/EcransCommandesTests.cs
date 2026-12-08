@@ -104,7 +104,7 @@ public sealed class EcransCommandesTests : ContexteEcran
     public void Sans_droit_de_creation_ni_d_edition_les_boutons_sont_grises()
     {
         consultation.LireContexteAsync(Arg.Any<CancellationToken>())
-            .Returns(new ContexteCommandes(null, new DroitsCommandes(Creer: false, Modifier: true, Supprimer: true, Editer: false)));
+            .Returns(new ContexteCommandes(null, new DroitsCommandes(Creer: false, Modifier: true, Supprimer: true, Editer: false, Solder: true)));
         Resultat(Commande(1));
         var ecran = Rechercher(Render<ListeCommandes>());
 
@@ -320,6 +320,23 @@ public sealed class EcransCommandesTests : ContexteEcran
 
         var soldee = MenuPlus(Ouvrir(Fiche(EtatCommande.Soldee, lignes: Ligne(1, soldee: true))));
         Assert.False(Inactive(Entree(soldee, "Réactiver la commande")));
+    }
+
+    // Solder et réactiver suivent le droit « commandes.solder », plus celui de créer
+    [Fact]
+    public void Solder_et_reactiver_suivent_le_droit_solder()
+    {
+        var sansSolder = MenuPlus(Ouvrir(Fiche(droits: DroitsCommandes.Tous with { Solder = false }, lignes: Ligne(1))));
+        Assert.True(Inactive(Entree(sansSolder, "Solder la commande")));
+        Assert.False(Inactive(Entree(sansSolder, "Copier la commande")));
+
+        var soldee = MenuPlus(Ouvrir(Fiche(EtatCommande.Soldee, droits: DroitsCommandes.Tous with { Solder = false },
+            lignes: Ligne(1, soldee: true))));
+        Assert.True(Inactive(Entree(soldee, "Réactiver la commande")));
+
+        var sansCreer = MenuPlus(Ouvrir(Fiche(droits: DroitsCommandes.Tous with { Creer = false }, lignes: Ligne(1))));
+        Assert.False(Inactive(Entree(sansCreer, "Solder la commande")));
+        Assert.True(Inactive(Entree(sansCreer, "Copier la commande")));
     }
 
     [Fact]

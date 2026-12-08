@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -14,17 +15,17 @@ namespace NetPrint.Modules.Ventes.Services;
 //   - modification : refus si l'en-tête a changé depuis sa lecture (le RPG réécrivait tout, solde compris).
 // =====================================================================
 internal sealed class SaisieCommandesService(
-    ISourceSaisieCommandes donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur) : ISaisieCommandes
+    ISourceSaisieCommandes donnees, IDroits droits, IUtilisateurCourant utilisateur) : ISaisieCommandes
 {
     public async Task<ContexteSaisieCommande> LireContexteAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var p = await donnees.ParametresAsync(u.Societe, ct);
         var listes = await donnees.ListesAsync(u.Societe, ct);
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
+        var droitsCommandes = await droits.DroitsCommandesAsync(ct);
         return new ContexteSaisieCommande(p.Enseignes, p.SousTraitance, listes.Enseignes, listes.ModesReglement,
-            listes.CodesVente, listes.Unites, droits) { PeutForcerEncours = await PeutForcerEncoursAsync(commandes, u.Profil, ct) };
+            listes.CodesVente, listes.Unites, droitsCommandes)
+        { PeutForcerEncours = await droits.PeutAsync(DroitsCommandesCatalogue.ForcerEncours, ct) };
     }
 
     // ------------------------------------------------------------------
@@ -33,7 +34,7 @@ internal sealed class SaisieCommandesService(
     public async Task<EnteteSaisie> PreparerAsync(DebutCommande debut, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, d => d.Creer, "Vous n'êtes pas autorisé à créer des commandes.", ct);
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Creer, "Vous n'êtes pas autorisé à créer des commandes.", ct);
         var p = await donnees.ParametresAsync(u.Societe, ct);
         var erreurs = new List<ErreurSaisie>();
         if (debut.CompteGeneral is null or 0) erreurs.Add(new(nameof(DebutCommande.CompteGeneral), Messages.Obligatoire));
@@ -54,37 +55,19 @@ internal sealed class SaisieCommandesService(
         var proposition = Proposer(debut, client!, defauts, p, categorie);
         proposition.ForcerEncours = debut.ForcerEncours && Encours(client!) is not null;
         // Représentant limité (B000F.ILIMIT) : la commande est à lui
-        if (await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose) proposition.Representant = impose;
+        if (await droits.RepresentantImposeAsync(ct) is { } impose) proposition.Representant = impose;
         return proposition;
     }
 
-    // Droits PRT000P1 du programme DOS500C, vérifiés côté serveur (l'écran ne fait que griser les boutons)
-    private async Task ExigerDroitAsync(UtilisateurConnecte u, Func<DroitsCommandes, bool> droit, string message, CancellationToken ct)
-    {
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        if (!droit(droits)) throw new RegleMetierException(message);
-    }
-
-    // Forçage de l'encours dépassé (décision de David du 19/11, comme la touche Origine de DOS901) : réservé aux profils qui
-    // ont une ligne PRT000P1 pour le programme DOS901 sans « ** » en option 1 (Total) ; sans ligne, personne ne force
-    public const string ProgrammeForcageEncours = "DOS901";
-
-    internal static bool ForcageEncoursPermis(IReadOnlyList<string>? options) => options is { } o && (o.Count == 0 || o[0] != "**");
-
-    internal static async Task<bool> PeutForcerEncoursAsync(ISourceCommandes commandes, string profil, CancellationToken ct) =>
-        ForcageEncoursPermis(await commandes.OptionsProgrammeAsync(ProgrammeForcageEncours, profil, ct));
-
-    internal static async Task ExigerForcageEncoursAsync(ISourceCommandes commandes, string profil, CancellationToken ct)
-    {
-        if (!await PeutForcerEncoursAsync(commandes, profil, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à forcer l'encours du client.");
-    }
+    // Forçage de l'encours dépassé (décision de David du 19/11, comme la touche Origine de DOS901) : droit
+    // « commandes.forcer-encours » (ancien système : une ligne PRT000P1 DOS901 sans « ** » en Total ; sans ligne, personne ne force)
+    internal static Task ExigerForcageEncoursAsync(IDroits droits, CancellationToken ct) =>
+        droits.ExigerAsync(DroitsCommandesCatalogue.ForcerEncours, "Vous n'êtes pas autorisé à forcer l'encours du client.", ct);
 
     // Représentant limité : il ne peut ni créer ni déplacer une commande vers un autre représentant
-    private async Task ImposerRepresentantAsync(UtilisateurConnecte u, EnteteSaisie s, CancellationToken ct)
+    private async Task ImposerRepresentantAsync(EnteteSaisie s, CancellationToken ct)
     {
-        if (await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose) s.Representant = impose;
+        if (await droits.RepresentantImposeAsync(ct) is { } impose) s.Representant = impose;
     }
 
     private async Task ControlerClientAsync(UtilisateurConnecte u, ParametresSaisie p, DebutCommande debut, ClientSaisie? client,
@@ -107,7 +90,7 @@ internal sealed class SaisieCommandesService(
         var encoursDepasse = false;
         if (Encours(client) is { } depassement)
         {
-            if (debut.ForcerEncours) await ExigerForcageEncoursAsync(commandes, u.Profil, ct);
+            if (debut.ForcerEncours) await ExigerForcageEncoursAsync(droits, ct);
             else
             {
                 encoursDepasse = true;
@@ -262,9 +245,9 @@ internal sealed class SaisieCommandesService(
     public async Task<CleCommande> CreerAsync(EnteteSaisie saisie, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, d => d.Creer, "Vous n'êtes pas autorisé à créer des commandes.", ct);
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Creer, "Vous n'êtes pas autorisé à créer des commandes.", ct);
         var s = Normaliser(saisie);
-        await ImposerRepresentantAsync(u, s, ct);
+        await ImposerRepresentantAsync(s, ct);
         var p = await donnees.ParametresAsync(u.Societe, ct);
 
         // Client recontrôlé à l'enregistrement (clôture, qualité, enseigne, encours)
@@ -288,7 +271,7 @@ internal sealed class SaisieCommandesService(
     public async Task<EnteteSaisie?> LireAsync(CleCommande cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         var e = await donnees.LireAsync(u.Societe, cle, impose, ct);
         if (e is not null) e.Empreinte = Empreinte(e);
         return e;
@@ -297,7 +280,7 @@ internal sealed class SaisieCommandesService(
     public async Task ModifierAsync(CleCommande cle, EnteteSaisie saisie, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, d => d.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
         var actuel = await LireAsync(cle, ct) ?? throw new RegleMetierException("Cette commande n'existe pas ou ne vous est pas accessible.");
         if (actuel.Soldee) throw new RegleMetierException("Option impossible, dossier soldé.");
         if (actuel.Bloquee) throw new RegleMetierException("Commande sous-traitée. Modification impossible.");
@@ -310,7 +293,7 @@ internal sealed class SaisieCommandesService(
         s.Enseigne = actuel.Enseigne;
         s.TypeCommande = actuel.TypeCommande;
         if (actuel.AvecLignes) s.TypeFacturation = actuel.TypeFacturation;
-        await ImposerRepresentantAsync(u, s, ct);
+        await ImposerRepresentantAsync(s, ct);
 
         var p = await donnees.ParametresAsync(u.Societe, ct);
         var client = await donnees.ClientAsync(u.Societe, s.CompteGeneral, s.CompteClient, ct);

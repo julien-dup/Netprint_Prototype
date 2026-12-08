@@ -74,7 +74,8 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Commandes de négoce et de produit fini : lignes, livraisons",
-            Programme: "DOS500,DOSMEN"));
+            DroitAcces: DroitsCommandesCatalogue.Acceder,   // service unique de droits (ex-programmes DOS500, DOSMEN)
+            Droits: DroitsCommandesCatalogue.Commandes));
         services.AddScoped<IConsultationCommandes, ConsultationCommandesService>();
         services.AddScoped<IRechercheModule, RechercheVentes>();   // recherche unique de la barre d'application (Portail-b)
         services.AddScoped<ISourceCommandes, ConsultationCommandesDb2>();
@@ -124,7 +125,8 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Commandes reçues par EDI : appels de livraison, commandes fermes, réponses",
-            Programme: "PCTABBORDE"));
+            DroitAcces: DroitsCommandesCatalogue.AccederEdi,   // service unique de droits (ex-programme PCTABBORDE)
+            Droits: DroitsCommandesCatalogue.Edi));
         services.AddScoped<ITableauBordEdi, TableauBordEdiService>();
         services.AddScoped<TableauBordEdiDb2>();
         services.AddScoped<ITraitementAppelsEdi, TraitementAppelsEdiService>();   // appel EDI traité à la main (FEN_TraitementNonCouvert)
@@ -373,11 +375,15 @@ public static class VentesModule
                         soldees switch { "O" or "o" => true, "N" or "n" => false, _ => null }, apercu == 1, ct);
                     return DocumentsPdf.Reponse(http, doc);
                 }
+                catch (AccesRefuseException ex)
+                {
+                    // Droit « commandes.editer » manquant (IDroits)
+                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+                }
                 catch (RegleMetierException ex)
                 {
-                    // Commande inexistante ou hors du périmètre du représentant : 404 ; droit « Édition » manquant : 403
-                    var statut = ex.Message.Contains("autorisé") ? StatusCodes.Status403Forbidden : StatusCodes.Status404NotFound;
-                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: statut);
+                    // Commande inexistante ou hors du périmètre du représentant : 404
+                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
                 }
                 catch (System.Data.Odbc.OdbcException ex)
                 {
@@ -408,6 +414,10 @@ public static class VentesModule
                     http.Response.Headers.ContentDisposition =
                         new ContentDispositionHeaderValue("attachment") { FileNameStar = eml.Nom }.ToString();
                     return Results.File(eml.Contenu, MessageBrouillon.TypeEml);
+                }
+                catch (AccesRefuseException ex)
+                {
+                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
                 }
                 catch (RegleMetierException ex)
                 {

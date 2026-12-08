@@ -53,12 +53,12 @@
                 <li class="separateur"></li>
                 @if (fiche.Entete.Soldee)
                 {
-                    @Action("↺ Réactiver la commande", fiche.Droits.Creer && !fiche.Entete.NonModifiable,
+                    @Action("↺ Réactiver la commande", fiche.Droits.Solder && !fiche.Entete.NonModifiable,
                         "Remettre la commande en cours (ses lignes soldées le restent)", ReactiverCommandeAsync)
                 }
                 else
                 {
-                    @Action("✔ Solder la commande", fiche.Droits.Creer && !fiche.Entete.NonModifiable, "Solder toutes les lignes et la commande",
+                    @Action("✔ Solder la commande", fiche.Droits.Solder && !fiche.Entete.NonModifiable, "Solder toutes les lignes et la commande",
                         SolderCommandeAsync)
                 }
                 @Action("🗑 Supprimer la commande", fiche.Droits.Supprimer && !fiche.Entete.NonModifiable,

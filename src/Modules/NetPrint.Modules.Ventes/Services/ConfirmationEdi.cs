@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
@@ -154,16 +155,15 @@ public static class RegleConfirmationEdi
 }
 
 internal sealed class ConfirmationEdiService(TableauBordEdiDb2 tableau, ConfirmationEdiDb2 donnees, DepotOrdrsp depot,
-    ISourceCommandes commandes, IUtilisateurCourant utilisateur) : IConfirmationEdi
+    IDroits droits, IUtilisateurCourant utilisateur) : IConfirmationEdi
 {
     public async Task<IReadOnlyList<ResultatConfirmationEdi>> ConfirmerAsync(IReadOnlyList<long> ids, bool reemission, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
         // Dossier vérifié avant toute transaction : un partage injoignable ne garde pas de verrou sur le compteur
         var dossier = depot.Verifier(await donnees.CheminIfsAsync(u.Societe, ct));
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         var resultats = new List<ResultatConfirmationEdi>();
         foreach (var id in ids.Distinct())
         {

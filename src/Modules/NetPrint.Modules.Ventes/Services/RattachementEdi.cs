@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -103,12 +104,12 @@ public static class RegleRattachementEdi
 }
 
 internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, RattachementEdiDb2 donnees, TraitementAppelsEdiDb2 appels,
-    ISourceCommandes commandes, IUtilisateurCourant utilisateur) : IRattachementEdi
+    IDroits droits, IUtilisateurCourant utilisateur) : IRattachementEdi
 {
     public async Task<PreparationRattachementEdi?> PreparerAsync(long id, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (await tableau.LireAsync(u.Societe, id, impose, ct) is not { } fiche) return null;
         var l = fiche.Ligne;
         var refus = RegleRattachementEdi.Refus(l);
@@ -131,8 +132,7 @@ internal sealed class RattachementEdiService(TableauBordEdiDb2 tableau, Rattache
     public async Task<ResultatRattachementEdi> EnregistrerAsync(long id, SaisieRattachementEdi saisie, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
         if (await PreparerAsync(id, ct) is not { } p) throw new RegleMetierException("Ligne EDI introuvable.");
         if (p.Refus is { } refus) throw new RegleMetierException($"Rattachement impossible : {refus}");
         if (p.StockNegatif is { } negatif) throw new RegleMetierException(negatif);

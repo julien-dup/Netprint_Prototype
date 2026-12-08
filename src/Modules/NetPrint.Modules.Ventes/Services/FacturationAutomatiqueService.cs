@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -11,7 +12,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // Sert aussi aux commandes simples (dossiers de fabrication de type 1, F13 de DOS500, même table AB001FA) : leur en-tête et
 // leur accès sont donnés par le module Production (IDossiersFabrication).
 // =====================================================================
-internal sealed class FacturationAutomatiqueService(FacturationAutomatiqueDb2 donnees, ISaisieCommandes saisie, ISourceCommandes commandes,
+internal sealed class FacturationAutomatiqueService(FacturationAutomatiqueDb2 donnees, ISaisieCommandes saisie, IDroits droits,
     IUtilisateurCourant utilisateur, NetPrint.Modules.Production.Contrats.IDossiersFabrication dossiers) : IFacturationAutomatique
 {
     // Client, solde, blocage de la commande (types 3 et 4) ou de la commande simple (type 1) ; null si ni l'une ni l'autre
@@ -35,9 +36,7 @@ internal sealed class FacturationAutomatiqueService(FacturationAutomatiqueDb2 do
     public async Task EnregistrerAsync(CleCommande commande, FacturationAutomatique facturation, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        if (!droits.Modifier) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
         var e = await EnteteAsync(commande, ct) ?? throw new RegleMetierException("Ce dossier n'existe pas ou ne vous est pas accessible.");
         if (e.Soldee) throw new RegleMetierException("Option impossible, dossier soldé.");
         if (e.Bloquee) throw new RegleMetierException("Dossier sous-traité. Modification impossible.");

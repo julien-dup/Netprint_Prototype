@@ -10,7 +10,7 @@ namespace NetPrint.Modules.Ventes.Contrats;
 // =====================================================================
 public interface IConsultationCommandes
 {
-    // Contexte de l'écran : représentant imposé (B000F.ILIMIT = 'O'), droits PRT000P1 du programme DOS500C
+    // Contexte de l'écran : représentant imposé (portée de « commandes.acceder ») et droits (DroitsCommandesCatalogue)
     Task<ContexteCommandes> LireContexteAsync(CancellationToken ct = default);
 
     // Recherche multicritère : une ligne par ligne de commande (NEG100), regroupées par commande
@@ -39,10 +39,10 @@ public static class TypesCommande
     };
 }
 
-// Droits de la gestion des dossiers (PRT000P1, programme DOS500C ; « ** » = interdit)
-public sealed record DroitsCommandes(bool Creer, bool Modifier, bool Supprimer, bool Editer)
+// Droits de l'utilisateur sur les commandes (IDroits, codes de DroitsCommandesCatalogue), pour griser les boutons des écrans
+public sealed record DroitsCommandes(bool Creer, bool Modifier, bool Supprimer, bool Editer, bool Solder)
 {
-    public static readonly DroitsCommandes Tous = new(true, true, true, true);
+    public static readonly DroitsCommandes Tous = new(true, true, true, true, true);
 }
 
 public sealed record ContexteCommandes(int? RepresentantImpose, DroitsCommandes Droits);

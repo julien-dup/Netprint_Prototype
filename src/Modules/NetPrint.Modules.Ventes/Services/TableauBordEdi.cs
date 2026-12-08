@@ -1,4 +1,5 @@
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -182,14 +183,15 @@ public static class CodesEdi
     }
 }
 
-internal sealed class TableauBordEdiService(TableauBordEdiDb2 donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur)
+internal sealed class TableauBordEdiService(TableauBordEdiDb2 donnees, IDroits droits, IUtilisateurCourant utilisateur)
     : ITableauBordEdi
 {
     public async Task<ResultatTableauBordEdi> RechercherAsync(CriteresEdi criteres, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var c = Normaliser(criteres);
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        // Représentant imposé : celui des commandes
+        var impose = await droits.RepresentantImposeAsync(ct);
         var (lignes, tronque) = await donnees.RechercherAsync(u.Societe, c, impose, ct);
         return new(lignes, tronque);
     }
@@ -197,7 +199,7 @@ internal sealed class TableauBordEdiService(TableauBordEdiDb2 donnees, ISourceCo
     public async Task<FicheLigneEdi?> LireAsync(long id, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         return await donnees.LireAsync(u.Societe, id, impose, ct);
     }
 

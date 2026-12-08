@@ -1,6 +1,7 @@
 ﻿using NetPrint.Modules.Production.Contrats;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -9,18 +10,17 @@ namespace NetPrint.Modules.Ventes.Services;
 // Écran de lancement d'une commande (NEG515, NEG510 F10) : lecture et calculs, puis les actions. Toute action exige une
 // commande modifiable (droit de modification, ni soldée ni sous-traitée) et se contrôle sur les quantités relues.
 // Les OF sont demandés à la production ; l'affectation de stock est écrite ici.
-internal sealed class LancementCommandeService(LancementCommandeDb2 donnees, ISourceCommandes commandes, IInitialisationProduction production,
+internal sealed class LancementCommandeService(LancementCommandeDb2 donnees, IDroits droits, IInitialisationProduction production,
     IUtilisateurCourant utilisateur) : ILancementCommande
 {
     public async Task<LancementCommande?> LireAsync(CleCommande commande, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
+        var impose = await droits.RepresentantImposeAsync(ct);
+        var modifier = await droits.PeutAsync(DroitsCommandesCatalogue.Modifier, ct);
         if (await donnees.LireAsync(u.Societe, commande, impose, ct) is not var (entete, d)) return null;
         // NEG510 R3 / R7 : commande sous-traitée (CCOP11) ou soldée : consultation seulement
-        var raison = !droits.Modifier ? "Vous n'êtes pas autorisé à modifier les commandes."
+        var raison = !modifier ? "Vous n'êtes pas autorisé à modifier les commandes."
             : entete.NonModifiable ? "Commande sous-traitée. Modification impossible."
             : entete.Soldee ? "Option impossible, dossier soldé."
             : "";

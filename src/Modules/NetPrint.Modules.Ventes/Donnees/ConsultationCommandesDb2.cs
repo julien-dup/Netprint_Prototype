@@ -6,14 +6,10 @@ using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Modules.Ventes.Donnees;
 
-// Accès aux données de la consultation des commandes : interface pour tester le service sans base
+// Accès aux données de la consultation des commandes : interface pour tester le service sans base.
+// Droits et représentant imposé : IDroits (DroitsCommandesCatalogue), plus lus ici.
 internal interface ISourceCommandes
 {
-    Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct);
-
-    // Les 8 options PRT000P1 d'un programme pour le profil (le profil prime sur son groupe) ; null = aucun paramétrage
-    Task<IReadOnlyList<string>?> OptionsProgrammeAsync(string programme, string profil, CancellationToken ct);
-
     Task<IReadOnlyList<LigneCommandeBrute>> RechercherAsync(int societe, CriteresCommandes criteres, CancellationToken ct);
 
     // Fiche d'une commande (types 3 et 4) ; null si elle n'existe pas ou n'est pas au représentant imposé
@@ -32,44 +28,6 @@ internal sealed record LigneCommandeBrute(
 internal sealed partial class ConsultationCommandesDb2(IConfiguration config) : ISourceCommandes
 {
     private string Bib => BaseDb2.Bibliotheque(config);
-
-    // Restriction représentant (B000F, comme InitVarGlobales de HistoriqueDossiers et ConsultationDevis)
-    public async Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        await using var cmd = Commande(cnx,
-            $"SELECT RREPR, ILIMIT FROM {Bib}.B000F WHERE RSOC = ? AND IPROF = ? AND ITAG <> '*' FETCH FIRST 1 ROW ONLY",
-            societe, profil.ToUpperInvariant());
-        await using var rd = await cmd.ExecuteReaderAsync(ct);
-        if (!await rd.ReadAsync(ct)) return null;
-        return rd.Texte(1) == "O" ? rd.Entier(0) : null;
-    }
-
-    public async Task<IReadOnlyList<string>?> OptionsProgrammeAsync(string programme, string profil, CancellationToken ct)
-    {
-        var b = Bib;
-        profil = profil.ToUpperInvariant();
-        const string options = "AOPT01, AOPT02, AOPT03, AOPT04, AOPT05, AOPT06, AOPT07, AOPT08";
-        await using var cnx = await OuvrirAsync(ct);
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {b}.PRT000P1 WHERE APGM = ? AND AUSR = ? FETCH FIRST 1 ROW ONLY",
-                         programme, profil))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            if (await rd.ReadAsync(ct)) return Options(rd);
-
-        var groupe = "";
-        await using (var cmd = Commande(cnx, $"SELECT AGROUP FROM {b}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", profil))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
-        if (groupe == "") return null;
-
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {b}.PRT000P1 WHERE APGM = ? AND AGROUP = ? FETCH FIRST 1 ROW ONLY",
-                         programme, groupe))
-        await using (var rd = await cmd.ExecuteReaderAsync(ct))
-            if (await rd.ReadAsync(ct)) return Options(rd);
-        return null;
-
-        static List<string> Options(DbDataReader rd) => Enumerable.Range(0, 8).Select(rd.Texte).ToList();
-    }
 
     public async Task<IReadOnlyList<LigneCommandeBrute>> RechercherAsync(int societe, CriteresCommandes criteres, CancellationToken ct)
     {

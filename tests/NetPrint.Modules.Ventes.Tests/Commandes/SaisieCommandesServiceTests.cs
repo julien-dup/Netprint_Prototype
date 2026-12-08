@@ -298,7 +298,7 @@ public class SaisieCommandesServiceTests
         debut.ForcerEncours = true;
         // Sans ligne PRT000P1 pour DOS901 : personne ne force ; « ** » en option 1 : interdit
         foreach (var options in new[] { null, new[] { "**" } })
-            Assert.Equal("Vous n'êtes pas autorisé à forcer l'encours du client.", (await Assert.ThrowsAsync<RegleMetierException>(() =>
+            Assert.Equal("Vous n'êtes pas autorisé à forcer l'encours du client.", (await Assert.ThrowsAsync<AccesRefuseException>(() =>
                 Service(new SourceSaisieFactice { Client = ClientEnDepassement() }, options).PreparerAsync(debut))).Message);
     }
 
@@ -321,13 +321,41 @@ public class SaisieCommandesServiceTests
         Assert.Null(autre.ForcageTrace);
     }
 
+    // Droit « commandes.forcer-encours » : une ligne PRT000P1 DOS901 sans « ** » en Total ; sans ligne, personne ne force
     [Theory]
     [InlineData(null, false)]
     [InlineData(new[] { "**" }, false)]
     [InlineData(new[] { "  " }, true)]
     [InlineData(new string[0], true)]
-    public void Droit_de_forcer_l_encours(string[]? options, bool permis) =>
-        Assert.Equal(permis, SaisieCommandesService.ForcageEncoursPermis(options));
+    public async Task Droit_de_forcer_l_encours(string[]? options, bool permis)
+    {
+        var droits = new DroitsSimules { Options = options };
+        Assert.Equal(permis, await droits.PeutAsync(DroitsCommandesCatalogue.ForcerEncours));
+        Assert.Equal(["DOS901"], droits.ProgrammesLus);
+    }
+
+    [Fact]
+    public async Task Forcer_l_encours_sans_le_droit_leve_AccesRefuse()
+    {
+        var debut = Debut();
+        debut.ForcerEncours = true;
+        var ex = await Assert.ThrowsAsync<AccesRefuseException>(() =>
+            Service(new SourceSaisieFactice { Client = ClientEnDepassement() }).PreparerAsync(debut));
+        Assert.Equal("Vous n'êtes pas autorisé à forcer l'encours du client.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Un_refus_garde_le_message_d_origine()
+    {
+        var droits = new DroitsRefuses(DroitsCommandesCatalogue.Creer, DroitsCommandesCatalogue.Modifier);
+        var service = new SaisieCommandesService(new SourceSaisieFactice { Lue = Valide() }, droits,
+            new ConsultationCommandesServiceTests.UtilisateurFactice());
+        // AccesRefuseException est une RegleMetierException : les écrans affichent ce message comme avant
+        RegleMetierException creation = await Assert.ThrowsAsync<AccesRefuseException>(() => service.CreerAsync(Valide()));
+        Assert.Equal("Vous n'êtes pas autorisé à créer des commandes.", creation.Message);
+        Assert.Equal("Vous n'êtes pas autorisé à modifier les commandes.",
+            (await Assert.ThrowsAsync<AccesRefuseException>(() => service.ModifierAsync(new CleCommande(1, "9"), Valide()))).Message);
+    }
 
     [Fact]
     public async Task Preparation_client_cloture_ou_inexistant_refusee()
@@ -401,21 +429,21 @@ public class SaisieCommandesServiceTests
     [Fact]
     public async Task Creation_et_modification_refusees_sans_droit()
     {
-        var sansDroits = new ConsultationCommandesServiceTests.SourceFactice { Options = ["", "**", "**", "", "", "", "", ""] };
+        var sansDroits = new DroitsSimules { Options = ["", "**", "**", "", "", "", "", ""] };
         var service = new SaisieCommandesService(new SourceSaisieFactice { Lue = Valide() }, sansDroits,
             new ConsultationCommandesServiceTests.UtilisateurFactice());
         Assert.Equal("Vous n'êtes pas autorisé à créer des commandes.",
-            (await Assert.ThrowsAsync<RegleMetierException>(() => service.CreerAsync(Valide()))).Message);
-        await Assert.ThrowsAsync<RegleMetierException>(() => service.PreparerAsync(Debut()));
+            (await Assert.ThrowsAsync<AccesRefuseException>(() => service.CreerAsync(Valide()))).Message);
+        await Assert.ThrowsAsync<AccesRefuseException>(() => service.PreparerAsync(Debut()));
         Assert.Equal("Vous n'êtes pas autorisé à modifier les commandes.",
-            (await Assert.ThrowsAsync<RegleMetierException>(() => service.ModifierAsync(new CleCommande(1, "9"), Valide()))).Message);
+            (await Assert.ThrowsAsync<AccesRefuseException>(() => service.ModifierAsync(new CleCommande(1, "9"), Valide()))).Message);
     }
 
     [Fact]
     public async Task Representant_impose_a_la_creation()
     {
         var source = new SourceSaisieFactice();
-        var limite = new ConsultationCommandesServiceTests.SourceFactice { RepresentantImpose = 12 };
+        var limite = new DroitsSimules { RepresentantImpose = 12 };
         var service = new SaisieCommandesService(source, limite, new ConsultationCommandesServiceTests.UtilisateurFactice());
         Assert.Equal(12, (await service.PreparerAsync(Debut())).Representant);
         await service.CreerAsync(Valide().Avec(s => s.Representant = 34));
@@ -459,7 +487,7 @@ public class SaisieCommandesServiceTests
     });
 
     private static SaisieCommandesService Service(SourceSaisieFactice source, IReadOnlyList<string>? options = null) =>
-        new(source, new ConsultationCommandesServiceTests.SourceFactice { Options = options }, new ConsultationCommandesServiceTests.UtilisateurFactice());
+        new(source, new DroitsSimules { Options = options }, new ConsultationCommandesServiceTests.UtilisateurFactice());
 
     internal sealed class SourceSaisieFactice : ISourceSaisieCommandes
     {
