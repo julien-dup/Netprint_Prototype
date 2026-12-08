@@ -12,8 +12,8 @@ namespace NetPrint.Modules.Facturation.Tests;
 // Contrôles de droits des services de la facturation par IDroits (DroitsSimules : vrai service, options PRT000P1 simulées).
 // Chaque refus garde son message d'avant la conversion. Un droit accordé se prouve en s'arrêtant au contrôle suivant, qui ne
 // lit pas la base (critères, n° de compteur, facture introuvable) : les données des tests sans base n'ont pas de connexion.
-// Les tests qui passent par l'accès à une facture (représentant limité) lisent la base de test (FactDb2) et refusent toujours
-// le dernier droit exigé : la méthode s'arrête avant toute écriture.
+// Les tests qui passent par l'accès à une facture n'imposent aucun représentant : l'accès est alors accordé sans lecture, et
+// le dernier droit exigé est toujours refusé (la méthode s'arrête avant toute lecture et toute écriture).
 public class DroitsFacturationTests
 {
     // Données sans connexion : un contrôle oublié qui irait en base échoue au lieu de lire ou d'écrire NP11F
@@ -202,12 +202,12 @@ public class DroitsFacturationTests
     }
 
     // Copie et avoir : création, accès à la facture, puis modification (la copie s'ouvre en modification).
-    // Ce test et le suivant atteignent le second droit parce que la facture 1 du 01/01/2026 n'existe pas et qu'une facture
-    // introuvable est tenue pour accessible (comportement conservé, signalé à David) : si cela change, les adapter.
-    [FactDb2]
+    // Sans base : un profil non limité accède à toute facture sans lecture, et le dernier droit est toujours refusé ici ; un
+    // contrôle qui sauterait irait en base et échouerait sur la connexion absente.
+    [Fact]
     public async Task Copier_une_facture_exige_creer_et_modifier()
     {
-        var config = BaseDeTest.Configuration;
+        IConfiguration? config = null;
         // Création refusée : refus avant toute lecture
         Assert.Equal(RefusCreer, (await RefusAsync(() => Saisie(Droits(Interdit(2)), config).CopierAsync(1, Jour))).Message);
         Assert.Equal(RefusCreer, (await RefusAsync(() => Saisie(Droits(Interdit(2)), config).CreerAvoirAsync(1, Jour))).Message);
@@ -225,10 +225,10 @@ public class DroitsFacturationTests
     }
 
     // Remettre « à éditer » : modification (FAC150), accès, puis édition définitive (FAC200) avec le message de l'annulation
-    [FactDb2]
+    [Fact]
     public async Task Remettre_a_editer_exige_modifier_puis_editer_en_definitif()
     {
-        var config = BaseDeTest.Configuration;
+        IConfiguration? config = null;   // sans base, comme le test précédent
         Assert.Equal(RefusModifier, (await RefusAsync(() => Saisie(Droits(Interdit(3)), config).RemettreAEditerAsync(1, Jour))).Message);
 
         var droits = Droits(parProgramme: new Dictionary<string, IReadOnlyList<string>?> { ["FAC200"] = Interdit(1) });
@@ -279,8 +279,7 @@ public class DroitsFacturationTests
         // Création permise, édition définitive refusée : message de l'édition (avant toute lecture)
         Assert.Equal(RefusEdition, (await RefusAsync(() =>
             Saisie(new DroitsRefuses(DroitsFacturationCatalogue.EditerDefinitif)).CreerAsync(new FactureSaisie(), true))).Message);
-        // Annulation d'une édition : message propre, vérifié seulement sur la base (FactDb2, ignoré en CI) par
-        // Remettre_a_editer_exige_modifier_puis_editer_en_definitif, l'accès à la facture passant par une lecture
+        // Annulation d'une édition : message propre, vérifié par Remettre_a_editer_exige_modifier_puis_editer_en_definitif
     }
 
     // ---------- Sans paramétrage ----------

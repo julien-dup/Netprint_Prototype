@@ -291,7 +291,7 @@ propre, et la préparation d'une modification de produit, de tarif ou d'article 
 ### Facturation : conversion et limites des preuves (08/12/2026)
 
 Un seul lecteur de PRT000P1 (`DroitsFacturationDb2`, supprimé) et un seul du représentant limité (dans
-`ConsultationFacturesDb2`, supprimé) servaient cinq services : toutes leurs règles s'expriment par les formes existantes.
+`ConsultationFacturesDb2`, supprimé) servaient six services : toutes leurs règles s'expriment par les formes existantes.
 Chaque refus garde son message d'avant, mot pour mot (« … (FAC200). », « … (FAC150). »…). Le représentant imposé se lit par
 `IDroits.RepresentantImposeAsync` (`Services/PorteeFactures.cs`), **une fois par action** : les envois groupés et les pièces
 inter-sociétés ne le relisent plus à chaque facture (`EditionFacturesService.EditerAsync` a une variante interne qui le
@@ -311,8 +311,11 @@ comparaisons sans écart (mêmes trois couples à lignes B000F divergentes que p
 Ce que NP11F ne prouve **pas** : **`FAC150`, `FAC200`, `FAC400`, `FAC210` et `FAC040` n'ont aucune ligne** sur la base.
 Créer, modifier, supprimer une facture, éditer en définitif, lancer la facturation automatique, préparer et comptabiliser,
 créer un compteur ne sont prouvés que par les tests sans base (`DroitsFacturationTests`, avec la table de traduction écrite
-à la main de `DroitsFacturationCatalogueTests`). Copier une facture, créer un avoir et annuler une édition (deux droits et
-l'accès à la facture) ne sont prouvés que sur un poste qui a la base (`FactDb2`). Le 403 de l'API n'a pas de test.
+à la main de `DroitsFacturationCatalogueTests`). La portée sur la base passerait aussi avec une lecture qui ne limiterait
+jamais (aucun profil limité à ligne B000F unique) : la limite au représentant est prouvée sans base
+(`PorteeAncienneDb2Tests`) et par `PorteeFacturesTests` (portée simulée sur des factures réelles). Sans test : le 403 de
+l'API, l'envoi automatique et les pièces inter-sociétés avec un profil limité (même variante d'édition que l'envoi manuel,
+qui est testé), le refus d'accès à une facture au niveau du service de saisie.
 
 Comportements conservés tels quels (signalés à David dans `docs/suivi-prod/a-faire/facturation.md`) : « éditer en
 définitif » et « lancer la facturation automatique » lisent l'option Total, pas l'option Édition ; la recherche globale

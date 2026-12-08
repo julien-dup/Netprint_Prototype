@@ -36,7 +36,8 @@ NSubstitute ni équivalent de `DroitsSimules` : la tâche 1 lui en donne un.
 2. **API `/journal-partiel` refusée par le droit** : 403 au lieu de 400.
 3. **Mode démo sans base** : les droits de facturation y sont permis (le lecteur tentait une connexion).
 4. **Profil avec des espaces en trop** : lu sans eux pour PRT000P1 (sans effet attendu).
-5. **Une lecture de `FAC150` au lieu de deux** pour copier une facture, créer un avoir et chercher des BL à ajouter.
+5. ~~Une lecture de `FAC150` au lieu de deux pour copier une facture, créer un avoir et chercher des BL à ajouter.~~
+   Erreur du plan : ces actions exigent deux droits, donc deux lectures, comme avant. À ne pas citer.
 
 ## Comportements conservés tels quels, signalés à David (ne pas corriger ici)
 
