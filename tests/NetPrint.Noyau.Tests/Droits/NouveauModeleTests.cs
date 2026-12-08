@@ -513,3 +513,169 @@ public class RapportRepriseTests
         Assert.Contains("ALICE, société 8, devis.creer : aujourd'hui permis, demain refusé", r.Texte());
     }
 }
+
+// « Droits résultants » de l'administration (sans base) : la réponse, d'où elle vient, la liste et la fiche
+public class AdministrationDroitsTests
+{
+    private const int Commercial = 1, Adv = 2;
+
+    private static readonly Droit[] Catalogue =
+    [
+        new("devis.creer", "Devis : créer", "Devis", new TraductionAncienne.ToujoursPermis()),
+        new("commandes.supprimer", "Commandes : supprimer", "Commandes", new TraductionAncienne.ToujoursPermis()),
+        new("commandes.forcer", "Encours : forcer", "Commandes", new TraductionAncienne.ToujoursPermis()),
+        new("factures.creer", "Factures : créer", "Facturation", new TraductionAncienne.ToujoursPermis()),
+    ];
+
+    private static ModeleNouveau Modele()
+    {
+        var m = new ModeleNouveau();
+        m.Utilisateurs.Add(new(1, "Martin Alice", Origine: "AI00F:MARTINA", Initiales: "AM"));
+        m.Utilisateurs.Add(new(2, "Petit Bruno", Actif: false, Origine: "AI00F:PETIT"));
+        m.Utilisateurs.Add(new(3, "Roux David"));
+        m.Presences.Add(new(1, 8, "MARTINA", 12));
+        m.Presences.Add(new(1, 9, "MARTINAG", null, PorteeReglee.TousLesDossiers));
+        m.Presences.Add(new(2, 8, "PETIT", null));
+        m.Presences.Add(new(3, 8, "ROUX", 7));
+        m.Services.Add(new(Commercial, "Commercial", MembresLimites: true));
+        m.Services.Add(new(Adv, "ADV"));
+        m.DroitsDeService.Add(new(Commercial, "devis.creer"));
+        m.DroitsDeService.Add(new(Adv, "commandes.supprimer"));
+        m.DroitsDeService.Add(new(Adv, "commandes.forcer", NiveauService.ChefDeService));
+        m.Affectations.Add(new(1, 8, Commercial));
+        m.Affectations.Add(new(1, 8, Adv));
+        m.Affectations.Add(new(1, 9, Commercial));
+        m.Affectations.Add(new(2, 8, Adv, NiveauService.ChefDeService));
+        m.Exceptions.Add(new(1, 8, "commandes.supprimer", EnPlus: false));
+        m.Exceptions.Add(new(1, 8, "factures.creer", EnPlus: true));
+        m.Exceptions.Add(new(3, 8, "devis.creer", EnPlus: true));
+        return m;
+    }
+
+    [Fact]
+    public void Chaque_reponse_dit_d_ou_elle_vient()
+    {
+        var s = new SourceDroitsNouvelle(Modele());
+
+        Assert.Equal((true, "service Commercial (membre)"), s.Expliquer(8, "MARTINA", "devis.creer"));
+        Assert.Equal((false, "retiré par exception (le service ADV le donne)"), s.Expliquer(8, "MARTINA", "commandes.supprimer"));
+        Assert.Equal((false, "service ADV : à partir de chef de service"), s.Expliquer(8, "MARTINA", "commandes.forcer"));
+        Assert.Equal((true, "exception en plus"), s.Expliquer(8, "MARTINA", "factures.creer"));
+        Assert.Equal((false, "aucun de ses services ne le donne"), s.Expliquer(9, "MARTINAG", "commandes.supprimer"));
+        Assert.Equal((true, "exception en plus"), s.Expliquer(8, "ROUX", "devis.creer"));
+        Assert.Equal((false, "accès restreint : droit non donné"), s.Expliquer(8, "ROUX", "factures.creer"));
+        Assert.Equal((false, "aucun accès à cette société"), s.Expliquer(9, "ROUX", "devis.creer"));
+    }
+
+    // L'explication ne contredit jamais la réponse qui s'applique
+    [Fact]
+    public void L_explication_donne_la_meme_reponse_que_la_lecture()
+    {
+        var m = Modele();
+        m.Utilisateurs[1] = m.Utilisateurs[1] with { Actif = true };
+        var s = new SourceDroitsNouvelle(m);
+        foreach (var p in m.Presences)
+            foreach (var d in Catalogue)
+                Assert.Equal(s.Peut(p.Societe, p.Code, d.Code), s.Expliquer(p.Societe, p.Code, d.Code).Permis);
+        foreach (var p in m.Presences) Assert.Equal(s.Portee(p.Societe, p.Code), s.ExpliquerPortee(p.Societe, p.Code).Portee);
+    }
+
+    [Fact]
+    public void La_portee_dit_d_ou_elle_vient()
+    {
+        var m = Modele();
+        m.Utilisateurs[1] = m.Utilisateurs[1] with { Actif = true };
+        var s = new SourceDroitsNouvelle(m);
+
+        // Alice sur la 8 : membre du Commercial (à portefeuille) et de l'ADV (qui ne limite pas) : la plus large l'emporte
+        Assert.Equal((Portee.Tout, "membre du service ADV, qui ne limite pas ses membres"), s.ExpliquerPortee(8, "MARTINA"));
+        Assert.Equal((Portee.Tout, "réglée sur cette société"), s.ExpliquerPortee(9, "MARTINAG"));
+        Assert.Equal((Portee.Tout, "chef de service du service ADV"), s.ExpliquerPortee(8, "PETIT"));
+        Assert.Equal((new Portee(true, 7), "accès restreint, avec un représentant"), s.ExpliquerPortee(8, "ROUX"));
+
+        m.Affectations.RemoveAll(a => a.Utilisateur == 1 && a.Service == Adv);
+        Assert.Equal((new Portee(true, 12), "membre du service Commercial, service à portefeuille"), new SourceDroitsNouvelle(m).ExpliquerPortee(8, "MARTINA"));
+    }
+
+    [Fact]
+    public void La_liste_cherche_par_nom_ou_par_code_et_cache_les_desactives()
+    {
+        var m = Modele();
+
+        Assert.Equal(["Martin Alice", "Roux David"], AdministrationDroitsService.Rechercher(m, "", avecInactifs: false).Select(u => u.Nom));
+        Assert.Equal(3, AdministrationDroitsService.Rechercher(m, null, avecInactifs: true).Count);
+        Assert.Equal(["Martin Alice"], AdministrationDroitsService.Rechercher(m, "martinag", false).Select(u => u.Nom));   // par un de ses codes
+        Assert.Equal(["Roux David"], AdministrationDroitsService.Rechercher(m, " ROUX ", false).Select(u => u.Nom));
+        Assert.Empty(AdministrationDroitsService.Rechercher(m, "petit", false));                                           // désactivé
+
+        var alice = AdministrationDroitsService.Rechercher(m, "alice", false).Single();
+        Assert.Equal("MARTINA, MARTINAG", alice.Codes);
+        Assert.Equal(2, alice.Societes);
+        Assert.Equal("ADV, Commercial", alice.Services);
+        Assert.Equal(2, alice.Exceptions);
+    }
+
+    [Fact]
+    public void La_fiche_donne_chaque_societe_avec_ses_droits_resultants()
+    {
+        var noms = new Dictionary<int, string> { [8] = "HUIT", [9] = "NEUF" };
+        var fiche = AdministrationDroitsService.Fiche(Modele(), 1, Catalogue, noms)!;
+
+        Assert.Equal("Martin Alice", fiche.Utilisateur.Nom);
+        Assert.Equal([8, 9], fiche.Societes.Select(s => s.Societe));
+        var huit = fiche.Societes[0];
+        Assert.Equal(("HUIT", "MARTINA", 12), (huit.NomSociete, huit.Code, huit.Representant));
+        Assert.Equal(["ADV", "Commercial"], huit.Services.Select(a => a.Nom));
+        Assert.Equal([("Commandes : supprimer", false), ("Factures : créer", true)], huit.Exceptions.Select(e => (e.Libelle, e.EnPlus)));
+        Assert.Equal(Catalogue.Length, huit.Droits.Count);                                   // tout le catalogue, permis ou non
+        Assert.Equal(["Commandes", "Commandes", "Devis", "Facturation"], huit.Droits.Select(d => d.Groupe));
+        Assert.Equal(["devis.creer", "factures.creer"], huit.Droits.Where(d => d.Permis).Select(d => d.Code).Order());
+        Assert.Equal(["devis.creer"], fiche.Societes[1].Droits.Where(d => d.Permis).Select(d => d.Code));
+
+        Assert.Null(AdministrationDroitsService.Fiche(Modele(), 99, Catalogue, noms));
+    }
+
+    // Le service contrôle le droit à chaque appel, avant toute lecture (ici aucune base : une lecture échouerait autrement)
+    [Theory]
+    [InlineData(false, true)]    // connecté, sans le droit
+    [InlineData(true, false)]    // personne de connecté
+    public async Task Le_service_refuse_sans_le_droit_d_administration(bool droitDonne, bool connecte)
+    {
+        var config = new ConfigurationBuilder().Build();
+        var droits = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.IDroits>();
+        NSubstitute.SubstituteExtensions.Returns(droits.PeutAsync(NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, NSubstitute.Arg.Any<CancellationToken>()), droitDonne);
+        var courant = NSubstitute.Substitute.For<IUtilisateurCourant>();
+        NSubstitute.SubstituteExtensions.Returns(courant.LireAsync(), connecte ? new UtilisateurConnecte("DUPONT", 8, "HUIT", 0) : UtilisateurConnecte.Anonyme);
+        var service = new AdministrationDroitsService(new ModeleNouveauDb2(config), null!, null!, droits, courant);
+
+        Assert.False(await service.AutoriseAsync());
+        var e = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RechercherAsync("", false));
+        Assert.Equal(AdministrationDroitsService.MessageRefus, e.Message);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.LireAsync(1));
+    }
+
+    // Le seuil le plus bas parmi ses services est celui qu'on lui annonce
+    [Fact]
+    public void Un_droit_donne_plus_haut_par_deux_services_annonce_le_seuil_le_plus_bas()
+    {
+        var m = Modele();
+        m.Utilisateurs[1] = m.Utilisateurs[1] with { Actif = true };
+        m.DroitsDeService.Add(new(Commercial, "commandes.forcer", NiveauService.Direction));
+        m.Exceptions.Add(new(1, 9, "devis.creer", EnPlus: true));
+        var s = new SourceDroitsNouvelle(m);
+
+        Assert.Equal((false, "service ADV : à partir de chef de service"), s.Expliquer(8, "MARTINA", "commandes.forcer"));
+        Assert.Equal((true, "exception en plus (le service Commercial le donne déjà)"), s.Expliquer(9, "MARTINAG", "devis.creer"));
+        Assert.Equal((true, "service ADV (chef de service)"), s.Expliquer(8, "PETIT", "commandes.forcer"));
+    }
+    // Un utilisateur désactivé n'a plus aucun droit ; sa fiche montre ceux qu'il retrouverait
+    [Fact]
+    public void La_fiche_d_un_utilisateur_desactive_montre_ce_qu_il_aurait()
+    {
+        var fiche = AdministrationDroitsService.Fiche(Modele(), 2, Catalogue, new Dictionary<int, string>())!;
+
+        Assert.False(fiche.Utilisateur.Actif);
+        Assert.Equal(["commandes.forcer", "commandes.supprimer"], fiche.Societes.Single().Droits.Where(d => d.Permis).Select(d => d.Code).Order());
+        Assert.False(new SourceDroitsNouvelle(Modele()).Peut(8, "PETIT", "commandes.supprimer"));
+    }
+}

@@ -65,6 +65,45 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
         return tout ? Socle.Droits.Portee.Tout : limitee;
     }
 
+    // ------------------------------------------------------------------
+    // « Droits résultants » : la réponse et d'où elle vient, pour l'écran d'administration (même règle que Peut et Portee)
+    // ------------------------------------------------------------------
+    public (bool Permis, string Origine) Expliquer(int societe, string code, string droit)
+    {
+        if (Presence(societe, code) is not { } p) return (false, "aucun accès à cette société");
+        var affectations = _affectations[(p.Utilisateur, societe)].ToList();
+        // Service qui donne le droit à son niveau ; à défaut, celui qui le donnerait à un niveau plus élevé
+        var donne = affectations.Where(a => _droitsDeService.TryGetValue((a.Service, droit), out var n) && n <= a.Niveau).Select(a => (Affectation?)a).FirstOrDefault();
+        // … le service où le seuil est le plus bas : c'est celui qui le lui donnerait le plus tôt
+        var plusHaut = affectations.Where(a => _droitsDeService.ContainsKey((a.Service, droit)))
+            .OrderBy(a => _droitsDeService[(a.Service, droit)]).Select(a => (Affectation?)a).FirstOrDefault();
+        string Nom(int service) => _services.TryGetValue(service, out var s) ? s.Nom : service.ToString();
+
+        if (_exceptions.TryGetValue((p.Utilisateur, societe, droit), out var exception))
+            return exception.EnPlus
+                ? (true, "exception en plus" + (donne is { } d0 ? $" (le service {Nom(d0.Service)} le donne déjà)" : ""))
+                : (false, "retiré par exception" + (donne is { } d1 ? $" (le service {Nom(d1.Service)} le donne)" : ""));
+        if (donne is { } d) return (true, $"service {Nom(d.Service)} ({d.Niveau.Libelle()})");
+        if (plusHaut is { } h) return (false, $"service {Nom(h.Service)} : à partir de {_droitsDeService[(h.Service, droit)].Libelle()}");
+        return (false, affectations.Count == 0 ? "accès restreint : droit non donné" : "aucun de ses services ne le donne");
+    }
+
+    public (Portee Portee, string Origine) ExpliquerPortee(int societe, string code)
+    {
+        var portee = Portee(societe, code);
+        if (Presence(societe, code) is not { } p) return (portee, "aucun accès à cette société");
+        if (p.Portee != PorteeReglee.ParDefaut) return (portee, "réglée sur cette société");
+        var affectations = _affectations[(p.Utilisateur, societe)].ToList();
+        if (affectations.Count == 0) return (portee, p.Representant is null ? "accès restreint, sans représentant" : "accès restreint, avec un représentant");
+        string NomService(int service) => _services.TryGetValue(service, out var s) ? s.Nom : service.ToString();
+        if (affectations.Where(a => a.Niveau >= NiveauService.ChefDeService).Select(a => (Affectation?)a).FirstOrDefault() is { } chef)
+            return (portee, $"{chef.Niveau.Libelle()} du service {NomService(chef.Service)}");
+        var libre = affectations.Where(a => !(_services.TryGetValue(a.Service, out var s) && s.MembresLimites)).ToList();
+        return libre.Count > 0
+            ? (portee, $"membre du service {NomService(libre[0].Service)}, qui ne limite pas ses membres")
+            : (portee, $"membre du service {NomService(affectations[0].Service)}, service à portefeuille");
+    }
+
     public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         Task.FromResult(Peut(utilisateur.Societe, utilisateur.Profil, droit.Code));
 

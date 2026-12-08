@@ -36,6 +36,7 @@ public class EquivalenceNoyauTests(ITestOutputHelper sortie)
         var attendu = new Dictionary<string, string>
         {
             ["administration.connexions"] = "LigneExigee(PRTENTRA)",
+            ["administration.utilisateurs"] = "LigneExigee(PRTENTRA)",   // faute de droit d'administrateur dans l'ancien système
             ["articles.modifier"] = "OptionEtTotal(SPF010, 3)",
             ["articles.cloturer"] = "OptionEtTotal(SPF010, 4)",
             ["tiers.consulter"] = "ToujoursPermis + portée",

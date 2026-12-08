@@ -14,6 +14,17 @@ public enum NiveauService
     Direction = 3,
 }
 
+public static class Niveaux
+{
+    // Libellé d'un niveau dans une phrase (« membre », « chef de service », « direction »)
+    public static string Libelle(this NiveauService niveau) => niveau switch
+    {
+        NiveauService.Membre => "membre",
+        NiveauService.ChefDeService => "chef de service",
+        _ => "direction",
+    };
+}
+
 // Portée réglée par l'administrateur sur une société : l'emporte sur celle que donnent les niveaux (§ 5.5)
 public enum PorteeReglee
 {
