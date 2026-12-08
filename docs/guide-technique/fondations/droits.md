@@ -113,8 +113,7 @@ WHERE APGM IN ('DOS500C','DOS901') AND AUSR <> ' ' AND AGROUP <> ' '
 ```
 
 Une ligne rendue : les profils de ce groupe `AGROUP` qui n'ont pas de ligne personnelle pour ce programme changent de
-réponse. À traiter avec le client avant la mise en service (ajouter une ligne de groupe à `AUSR` blanc, ou des lignes
-personnelles).
+réponse. À traiter avec David et le client avant la mise en service.
 
 ## 4. La portée des données
 
@@ -155,7 +154,8 @@ traduction.
 Constat sur NP11F au 08/12/2026 :
 
 - **droits d'accès** (`DOS500`, `DOSMEN`, `PCTABBORDE`), lus par ligne du profil ou ligne de groupe : prouvés par la base
-  (45 profils, 360 comparaisons) ;
+  (45 profils, 90 comparaisons sur les 2 droits d'accès). Les 270 autres comparaisons (droits sur `DOS500C` et `DOS901`) ne
+  prouvent que le cas « pas de ligne » : aucune ligne `DOS500C` = permis, aucune ligne `DOS901` = forçage refusé ;
 - **règle de groupe corrigée** : aucun profil exposé, **exigé** par le test (voir § 3) ;
 - **portée** : profil absent de B000F (185) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
   (société, profil) ont plusieurs lignes B000F aux réponses différentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO) : la portée obtenue
