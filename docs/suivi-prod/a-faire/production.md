@@ -50,3 +50,17 @@ Légende : 🔴 bloquant ou prioritaire · 🟠 important · ⚪ plus tard.
 | ⚪ | Lecture des droits PRT000P1 dupliquée | Profil puis groupe, « ** » = interdit : la même lecture existe dans Ventes (commandes, produits), Logistique (OPR), Facturation, Noyau (articles) et Production (en-tête). À regrouper dans le Noyau (avec la règle « Total » AOPT01 interdit = tout interdit) |
 | ✅ | ~~Lancement en fabrication, création auto des OF~~ | Fait le 20/11 : après l'OF automatique (F10), l'écran « OF à ouvrir » s'ouvre sur cette demande pour le choix de la source (comme DOS50004 ; l'ouverture directe sans écran a été retirée le même jour à la demande de David). Voir 1.2 des Ventes |
 | ⚪ | Liens commande → OF (AB0020) supprimés par les Ventes | À la suppression d'une commande, les Ventes suppriment encore elles-mêmes ses liens AB0020 (dans leur transaction), puis la production nettoie les OF à ouvrir restés sans lien. À terme, la production devrait libérer elle-même les liens d'une commande (méthode du contrat) |
+
+
+## Tablette d'atelier (module Atelier, « Produits finis »)
+
+_Lots T0 à T6 faits le 07/12 ; détail dans l'[analyse](../../atelier/analyse-produits-finis-ppg.md) § 7 et § 8._
+
+| Prio | Sujet | Notes |
+|---|---|---|
+| 🟠 | Recette sur une vraie tablette | Mode portrait, comptes `USERS_TAB` de la société 8 sur NP11F. Parcours Playwright en lecture seule : `tests/NetPrint.Parcours/Atelier` (variables `NETPRINT_PARCOURS_ATELIER_*`) ; un parcours qui écrit reste à écrire si besoin |
+| ❓ | Fonction 3 « Réception déstockage » | Non reprise : copie inachevée de l'écran de fusion dans le WinDev ([T4](../../atelier/analyse-T4.md) § 3). Décision de Julien |
+| ❓ | Fonctions 12, 16, 19 (lot T7) | Boutons masqués dans le WinDev : à faire seulement s'ils servent |
+| ❓ | Libellés 5 et 6 (Stockage / Rangement Kimmel) et fenêtres orphelines | À confirmer sur un terminal |
+| 🟠 | Déploiement sur les autres bibliothèques | Scripts `db/db2/20261207-1200` à `-1800` (paramètres `ATELIER` : PROFILIMPR, codes de mouvement TD / ES / TK / TP), valeurs SAASPARVAL de la société, tables écrites journalisées (PROD_ENTITE, A700F, A900F, EXP5xx, SPF010, AB0020, SYN100…) : faits sur NP11F |
+| ⚪ | Tests sur données DB2 en échec, sans lien avec l'atelier | `Outil_8206` (laize utile 253 au lieu de 237) et `Elements_reels_acceptes_par_SPMACH` : sortie détaillée attendue |
