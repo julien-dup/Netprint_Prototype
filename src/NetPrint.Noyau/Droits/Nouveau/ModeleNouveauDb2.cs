@@ -129,11 +129,11 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         await using var tx = cnx.BeginTransaction();
         try
         {
-            // Une seule écriture du modèle à la fois : deux reprises, ou une reprise et un changement d'administration (qui écrit
-            // toujours sa ligne d'historique dans sa transaction), ne se croisent pas ; le verrou tombe à la fin de la transaction
-            await ExecuterAsync(cnx, tx, $"LOCK TABLE {b}.DRTHIS IN EXCLUSIVE MODE", ct);
-            if (await AdministreDepuisAsync(cnx, tx, ct) is { } depuis)
-                throw new RegleMetierException($"La reprise ne se rejoue plus : les droits sont administrés dans NetPrint depuis le {depuis:dd/MM/yyyy}.");
+            // Pas de verrou de table (sur l'IBM i il survit à la transaction quand la connexion retourne dans la réserve, et la
+            // reprise suivante se bloquerait elle-même). Deux reprises en même temps : l'origine est unique, la seconde échoue et
+            // s'annule. Reprise et changement d'administration en même temps : le changement écrit sa ligne d'historique dans sa
+            // transaction, et la reprise revérifie juste avant de valider.
+            await RefuserSiAdministreAsync(cnx, tx, ct);
 
             // Ce que portaient les utilisateurs et services déjà repris est réécrit (les affectations et exceptions suivent les présences)
             await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID IN (SELECT UID FROM {b}.DRTUTI WHERE UORIG LIKE ?)", ct, OrigineReprise);
@@ -209,14 +209,26 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 Tronquer($"utilisateurs {crees} créés, {gardes} gardés, {retires} retirés ; services {servicesCrees} créés, {servicesGardes} gardés, "
                          + $"{servicesRetires} retirés ; {bilan.Presences} présences, {bilan.Affectations} affectations, {bilan.DroitsDeService} droits de "
                          + $"service, {bilan.Exceptions} exceptions", 400));
+            await RefuserSiAdministreAsync(cnx, tx, ct);   // un changement d'administration validé pendant la reprise l'annule
             await tx.CommitAsync(ct);
             return bilan;
+        }
+        catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState == "23505" || e.NativeError == -803))
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw new RegleMetierException("La reprise n'a pas été écrite : une autre reprise, ou un changement des droits, est en cours. Réessayez.");
         }
         catch
         {
             await tx.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    private async Task RefuserSiAdministreAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
+    {
+        if (await AdministreDepuisAsync(cnx, tx, ct) is { } depuis)
+            throw new RegleMetierException($"La reprise ne se rejoue plus : les droits sont administrés dans NetPrint depuis le {depuis:dd/MM/yyyy}.");
     }
 
     private static async Task<Dictionary<string, int>> OriginesAsync(OdbcConnection cnx, OdbcTransaction tx, string sql, CancellationToken ct) =>
