@@ -71,7 +71,9 @@ public static class AdressesProtegeesWeb
             {
                 http.Response.StatusCode = StatusCodes.Status403Forbidden;
                 http.Response.ContentType = "text/plain; charset=utf-8";
-                await http.Response.WriteAsync($"Votre profil n'a pas accès au module « {module.Nom} » ({module.Programme}, PRT000P1).");
+                await http.Response.WriteAsync(module.DroitAcces != ""
+                    ? $"Vous n'avez pas accès au module « {module.Nom} »."
+                    : $"Votre profil n'a pas accès au module « {module.Nom} » ({module.Programme}, PRT000P1).");
                 return;
             }
             await suite(http);
@@ -85,7 +87,7 @@ public static class AdressesProtegeesWeb
         var chemin = (http.Request.Path.Value ?? "").TrimStart('/');
         if (!chemin.StartsWith("api/", StringComparison.OrdinalIgnoreCase) || !http.User.Utilisateur().EstConnecte) return null;
         var modules = http.RequestServices.GetServices<DescriptionModule>();
-        if (DescriptionModule.DeLAdresse(modules, chemin["api/".Length..]) is not { Programmes.Count: > 0 } module) return null;
+        if (DescriptionModule.DeLAdresse(modules, chemin["api/".Length..]) is not { } module || (module.Programmes.Count == 0 && module.DroitAcces == "")) return null;
         var autorises = await http.RequestServices.GetRequiredService<ModulesAutorises>().LireAsync();
         return autorises.Contains(module) ? null : module;
     }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Societes;
 using NetPrint.Noyau.Utilisateurs;
 using NetPrint.Socle.Session;
@@ -37,8 +38,18 @@ public class AdministrationEntraServiceTests
     private void Administration(OptionsProgramme? options) =>
         droitsProgrammes.LireExplicitesAsync(FamillesMcp.ProgrammeAdministration, Admin, Arg.Any<CancellationToken>()).Returns(options);
 
+    // Le vrai service de droits sur la source ancienne : PRTENTRA lu par IDroitsProgrammes, comme en production
+    private IDroits Droits() => new ServiceDroits(new CourantReel(courant), new CatalogueDroits([]),
+        new SourceDroitsAncienne(droitsProgrammes, Substitute.For<IPorteeAncienne>()));
+
+    // Le substitut NSubstitute n'exécute pas ExigerAsync (méthode d'interface par défaut) : on la rétablit
+    private sealed class CourantReel(IUtilisateurCourant courant) : IUtilisateurCourant
+    {
+        public Task<UtilisateurConnecte> LireAsync() => courant.LireAsync();
+    }
+
     private AdministrationEntraService Service() =>
-        new(correspondances, droitsProgrammes, utilisateurs, courant, societes,
+        new(correspondances, droitsProgrammes, Droits(), utilisateurs, courant, societes,
             new ControleAcces(utilisateurs, societes, droitsSocietes, NullLogger<ControleAcces>.Instance));
 
     [Fact]
@@ -67,6 +78,15 @@ public class AdministrationEntraServiceTests
     public async Task Ligne_PRTENTRA_sans_etoiles_autorise()
     {
         Assert.True(await Service().AutoriseAsync());
+    }
+
+    [Fact]
+    public async Task Personne_de_connecte_refuse_sans_lever()
+    {
+        courant.LireAsync().Returns(UtilisateurConnecte.Anonyme);
+        var service = Service();
+        Assert.False(await service.AutoriseAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.OrganisationsAsync());
     }
 
     [Fact]

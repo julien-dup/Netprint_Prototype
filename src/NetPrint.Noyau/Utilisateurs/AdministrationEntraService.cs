@@ -1,3 +1,4 @@
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Societes;
 using NetPrint.Socle.Session;
 
@@ -12,12 +13,12 @@ public sealed record DroitsResultants(IReadOnlyList<(int Societe, string Nom)> S
 // =====================================================================
 // Administration des connexions Microsoft (spec 2026-12-04-connexion-entra-id-design, § 5.5) : organisations (PRTENTT) et
 // correspondances (PRTENTU), historique PRTENTH tenu par ICorrespondancesEntra.
-// Accès : programme PRT000P1 PRTENTRA, à refus par défaut (une ligne explicite du profil ou de son groupe, Total ≠ « ** »).
+// Accès : droit « administration.connexions » (IDroits), traduit vers PRT000P1 PRTENTRA, à refus par défaut (une ligne explicite du profil ou de son groupe, Total ≠ « ** »).
 // Contrôlé ici à chaque appel, pas seulement à l'écran ; l'auteur des modifications est le profil de la session.
 // Toute saisie est contrôlée avant l'écriture : un message, jamais une erreur DB2.
 // =====================================================================
 public sealed class AdministrationEntraService(ICorrespondancesEntra correspondances, IDroitsProgrammes droitsProgrammes,
-    IUtilisateurs utilisateurs, IUtilisateurCourant utilisateurCourant, ISocietes societes, ControleAcces controle)
+    IDroits droits, IUtilisateurs utilisateurs, IUtilisateurCourant utilisateurCourant, ISocietes societes, ControleAcces controle)
 {
     private const int LongueurNomOrganisation = 80;   // PRTENTT.ENOM
     private const int LongueurNomUtilisateur = 120;   // PRTENTU.ENOMU
@@ -26,8 +27,8 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
     {
         var u = await utilisateurCourant.LireAsync();
         if (!u.EstConnecte) return false;
-        // OptionsProgramme.Total est VRAI quand l'option est interdite (« ** »)
-        return await droitsProgrammes.LireExplicitesAsync(FamillesMcp.ProgrammeAdministration, u.Profil, ct) is { Total: false };
+        // Droit à refus par défaut (ligne PRTENTRA explicite, Total ≠ « ** ») : lu par le service unique de droits
+        return await droits.PeutAsync(DroitsNoyau.ConnexionsMicrosoft, ct);
     }
 
     public async Task<IReadOnlyList<CorrespondanceEntra>> RechercherAsync(CriteresCorrespondances c, CancellationToken ct = default)
