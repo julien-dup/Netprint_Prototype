@@ -669,6 +669,7 @@ public class AdministrationDroitsTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.AjouterSocieteAsync(1, 8, "X", null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RetirerSocieteAsync(1, 8));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CopierDroitsAsync(1, 2, "X"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.JournalAsync(new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), ""));
     }
 
     // Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026)
@@ -1307,5 +1308,46 @@ public class AdministrationDroitsTests
         Assert.Contains("aucune société à copier", Refus(1, 3, "X", new HashSet<int> { 9 }));
         Assert.Equal("Le code MARTINAG est déjà pris sur la société 9.", Refus(3, 1, "martinag"));     // code pris là où il faut l'ajouter
         Assert.Contains("obligatoire", Refus(3, 1, " "));
+    }
+
+    // Journal des droits : noms à la place des identifiants, et ce qu'un administrateur d'une partie des sociétés en voit
+    [Fact]
+    public void Le_journal_montre_a_chacun_ce_qui_concerne_ses_societes()
+    {
+        var m = Modele();
+        m.Utilisateurs.Add(new(4, "Blanc Emma"));
+        m.Presences.Add(new(4, 9, "BLANC", null));
+        var jour = new DateTime(2026, 12, 8, 10, 0, 0);
+        LigneHistorique[] lignes =
+        [
+            new(7, jour.AddMinutes(6), "ROUX", "M", "Utilisateur désactivé", "oui", "non", 4, null, null),          // identité d'Emma (9 seulement)
+            new(6, jour.AddMinutes(5), "ROUX", "M", "Droit Devis : créer (devis.creer)", "", "à partir de membre", null, null, Adv),
+            new(5, jour.AddMinutes(4), "ROUX", "M", "Service ADV", "", "membre", 1, 9, Adv),
+            new(4, jour.AddMinutes(3), "ROUX", "M", "Portée des données", "par défaut", "ses dossiers", 1, 8, null),
+            new(3, jour.AddMinutes(2), "ROUX", "M", "Nom", "Martin Alice", "Martin-Durand Alice", 1, null, null),   // identité d'Alice (8 et 9)
+            new(2, jour.AddMinutes(1), "ROUX", "M", "Société retirée", "code X", "", 77, 8, 99),                    // utilisateur et service disparus
+            new(1, jour, "TESTS", "R", "Reprise de l'ancien système", "", "45 utilisateurs", null, null, null),
+        ];
+
+        var tout = AdministrationDroitsService.Journal(lignes, m, null, "");
+        Assert.Equal(7, tout.Count);
+        Assert.Equal(("Modification", "Blanc Emma", (int?)null, ""), (tout[0].Nature, tout[0].Utilisateur, tout[0].Societe, tout[0].Service));
+        Assert.Equal(("", "ADV"), (tout[1].Utilisateur, tout[1].Service));
+        Assert.Equal(("Martin Alice", 9, "ADV"), (tout[2].Utilisateur, tout[2].Societe, tout[2].Service));
+        Assert.Equal(("utilisateur n° 77 (retiré)", "service n° 99 (retiré)"), (tout[5].Utilisateur, tout[5].Service));
+        Assert.Equal("Reprise", tout[6].Nature);
+
+        // Administrateur de la 8 seule : ses sociétés, les services et la reprise, l'identité de ceux qu'il voit (Alice, pas Emma)
+        var huit = AdministrationDroitsService.Journal(lignes, m, new HashSet<int> { 8 }, "");
+        Assert.Equal(["Droit Devis : créer (devis.creer)", "Portée des données", "Nom", "Société retirée", "Reprise de l'ancien système"], huit.Select(l => l.Sujet));
+        // Administrateur de la 9 seule : Emma et Alice, la 9, pas la 8
+        Assert.Equal(["Utilisateur désactivé", "Droit Devis : créer (devis.creer)", "Service ADV", "Nom", "Reprise de l'ancien système"],
+            AdministrationDroitsService.Journal(lignes, m, new HashSet<int> { 9 }, "").Select(l => l.Sujet));
+
+        // Le texte se cherche dans toutes les colonnes, sans casse
+        Assert.Equal(["Service ADV", "Nom"], AdministrationDroitsService.Journal(lignes, m, new HashSet<int> { 9 }, " martin ").Select(l => l.Sujet));
+        Assert.Equal(["Droit Devis : créer (devis.creer)", "Service ADV"], AdministrationDroitsService.Journal(lignes, m, null, "adv").Select(l => l.Sujet));
+        Assert.Single(AdministrationDroitsService.Journal(lignes, m, null, "reprise de"));
+        Assert.Empty(AdministrationDroitsService.Journal(lignes, m, null, "introuvable"));
     }
 }

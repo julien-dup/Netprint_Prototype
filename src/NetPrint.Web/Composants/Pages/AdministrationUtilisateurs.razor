@@ -25,6 +25,7 @@
 <fieldset class="barre-outils">
     <button @onclick="() => AvecAbandonAsync(RetourAsync)" title="Revenir à l'écran précédent">← Retour</button>
     <button @onclick="() => AvecAbandonAsync(VersServices)" title="Services et droits">Services</button>
+    <button @onclick="() => AvecAbandonAsync(VersJournal)" title="Journal des droits">Journal</button>
 </fieldset>
 
 <div class="contenu contenu-detail">
@@ -434,6 +435,12 @@
     private PresenceFiche? Vue => ModifieSociete ? apercu ?? Presence : Presence;
 
     private async Task RetourAsync() => await JS.InvokeVoidAsync("history.back");
+
+    private Task VersJournal()
+    {
+        Navigation.NavigateTo("administration/journal");
+        return Task.CompletedTask;
+    }
 
     private Task VersServices()
     {

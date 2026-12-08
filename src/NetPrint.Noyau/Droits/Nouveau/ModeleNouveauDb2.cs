@@ -5,6 +5,10 @@ using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Noyau.Droits.Nouveau;
 
+// Une ligne de DRTHIS telle qu'elle est en base (identifiants, pas encore de noms)
+public sealed record LigneHistorique(int Id, DateTime Date, string Auteur, string Action, string Sujet, string Avant, string Apres,
+    int? Utilisateur, int? Societe, int? Service);
+
 // Ce qu'une écriture de la reprise a fait
 public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes, int UtilisateursRetires, int ServicesCrees, int ServicesGardes,
     int ServicesRetires, int Presences, int Affectations, int DroitsDeService, int Exceptions);
@@ -97,6 +101,18 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         PorteeReglee.TousLesDossiers => "T",
         _ => " ",
     };
+
+    // Lignes d'historique d'une période, les plus récentes d'abord ; au plus « max » lignes (l'appelant en demande une de
+    // plus que son garde-fou pour savoir s'il y en avait davantage)
+    public async Task<List<LigneHistorique>> LireHistoriqueAsync(DateTime du, DateTime avant, int max, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await ListeAsync(cnx, null,
+            $"SELECT HID, HDATE, HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HUID, HRSOC, HSID FROM {Bib}.DRTHIS WHERE HDATE >= ? AND HDATE < ? "
+            + $"ORDER BY HDATE DESC, HID DESC FETCH FIRST {Math.Clamp(max, 1, 100_000)} ROWS ONLY",
+            rd => new LigneHistorique(rd.Entier(0), Convert.ToDateTime(rd.GetValue(1)), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
+                rd.IsDBNull(7) ? null : rd.Entier(7), rd.IsDBNull(8) ? null : rd.Entier(8), rd.IsDBNull(9) ? null : rd.Entier(9)), ct, du, avant);
+    }
 
     // Date du premier changement fait à l'administration (toute action d'historique autre que la reprise) ; null = aucun
     public async Task<DateTime?> AdministreDepuisAsync(CancellationToken ct = default)

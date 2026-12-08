@@ -502,6 +502,13 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   plus au catalogue ne se règlent pas et ne sont pas touchés. **Rien ne s'écrit avant la première reprise** (utilisateurs
   comme services : `ModeleNouveauDb2.MessageSansReprise`), et la reprise prend le même verrou que ces écritures. Pas encore faits : supprimer ou dupliquer un service,
   modèles types, « comparer au modèle type ».
+- **Écran Administration › Journal des droits** (`/administration/journal`, menu utilisateur ; 08/12, lecture seule) :
+  l'historique `DRTHIS` sur une période (30 derniers jours proposés), avec un texte cherché dans toutes les colonnes : date,
+  par qui, nature (reprise ou modification), utilisateur, société, service, sujet, avant, après ; les identifiants sont
+  remplacés par les noms. Garde-fou : les 10 000 changements les plus récents de la période sont examinés (périmètre et
+  texte compris), et l'écran le dit s'il y en avait davantage. La visibilité se juge au présent. Un administrateur d'une partie des
+  sociétés voit les changements faits sur ses sociétés, ceux des services et la reprise (communs au serveur), et
+  l'identité des seuls utilisateurs qu'il voit (`AdministrationDroitsService.JournalAsync`, `Journal`).
 - Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage et d'un service, défaite à
   la fin, lignes d'historique de l'essai retirées pour garder la reprise rejouable ; `NETPRINT_TESTS_ECRITURE=1`) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).

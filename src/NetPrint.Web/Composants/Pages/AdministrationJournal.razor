@@ -1,0 +1,134 @@
+@page "/administration/journal"
+@* =====================================================================
+   Administration › Journal des droits (conception 2026-12-08-administration-droits-design, § 5.8 et 5.12) : l'historique
+   des changements de droits (table DRTHIS) : la reprise, puis chaque changement fait dans l'espace Administration, avec
+   qui, quand, sur qui, sur quelle société ou quel service, avant et après. Lecture seule.
+   Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel ; un
+   administrateur d'une partie des sociétés ne voit que ce qui les concerne (le service filtre, l'écran l'annonce).
+   Rien n'est lu à l'ouverture (charte) en dehors de ce droit ; garde-fou de 10 000 lignes, pas de pagination.
+   ===================================================================== *@
+@using NetPrint.Noyau.Droits.Nouveau
+@inject AdministrationDroitsService Service
+@inject NavigationManager Navigation
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Journal des droits · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/utilisateurs")' title="Utilisateurs et droits">Utilisateurs</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/services")' title="Services et droits">Services</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-admin-droits page-admin-journal">
+        <h2>Journal des droits</h2>
+
+        @if (indisponible is not null)
+        {
+            <p class="erreur" role="alert">⚠ Droits indisponibles : @indisponible</p>
+        }
+        else if (autorise is null)
+        {
+            <p class="aide">Vérification des droits…</p>
+        }
+        else if (autorise == false)
+        {
+            <p class="erreur" role="alert">@AdministrationDroitsService.MessageRefus</p>
+        }
+        else
+        {
+            <p class="aide">Qui a changé quoi dans les droits, et quand : la reprise de l'ancien système, puis chaque changement fait ici.</p>
+
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+
+            <section class="carte">
+                <form class="ligne-champs" @onsubmit="RechercherAsync">
+                    <label class="champ-ligne">Du <input type="date" @bind="du" /></label>
+                    <label class="champ-ligne">au <input type="date" @bind="au" /></label>
+                    <label class="champ-ligne">Texte <input @bind="texte" placeholder="nom, code, droit, service…" /></label>
+                    <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
+                </form>
+                @if (journal is not null)
+                {
+                    <p class="aide perimetre">@journal.Perimetre</p>
+                }
+            </section>
+
+            @if (journal is not null)
+            {
+                <section class="carte">
+                    <h3>@journal.Lignes.Count.ToString("N0") ligne(s)</h3>
+                    @if (journal.Tronque)
+                    {
+                        <p class="erreur" role="status">Cette période compte plus de @AdministrationDroitsService.GardeFouJournal.ToString("N0") changements : seuls les plus
+                            récents ont été examinés, pour le texte cherché comme pour vos sociétés. Réduisez la période.</p>
+                    }
+                    <DefilementHorizontal ClasseContenu="zone-defilement zone-journal">
+                        <table class="grille grille-journal">
+                            <thead>
+                                <tr><th>Date</th><th>Par</th><th>Nature</th><th>Utilisateur</th><th class="nombre">Société</th><th>Service</th><th>Sujet</th><th>Avant</th><th>Après</th></tr>
+                            </thead>
+                            <tbody>
+                                @if (journal.Lignes.Count == 0)
+                                {
+                                    <tr class="ligne-vide"><td colspan="9">Aucun changement sur cette période.</td></tr>
+                                }
+                                <LignesGrille Items="lignes" Context="l">
+                                    <tr>
+                                        <td>@l.Date.ToString("dd/MM/yyyy HH:mm")</td>
+                                        <td>@l.Par</td>
+                                        <td>@l.Nature</td>
+                                        <td>@l.Utilisateur</td>
+                                        <td class="nombre">@l.Societe</td>
+                                        <td>@l.Service</td>
+                                        <td>@l.Sujet</td>
+                                        <td>@l.Avant</td>
+                                        <td>@l.Apres</td>
+                                    </tr>
+                                </LignesGrille>
+                            </tbody>
+                        </table>
+                    </DefilementHorizontal>
+                </section>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private bool? autorise;
+    private string? indisponible;
+    private bool enCours;
+    private string? erreur;
+    private DateOnly du = DateOnly.FromDateTime(DateTime.Today).AddDays(-30);
+    private DateOnly au = DateOnly.FromDateTime(DateTime.Today);
+    private string texte = "";
+    private JournalDroits? journal;
+    private List<LigneJournal> lignes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { autorise = await Service.AutoriseAsync(); }
+        catch (Exception ex) { indisponible = ex.Message; }   // lecture du droit impossible : rien n'est proposé
+    }
+
+    // Une recherche à la fois ; refus (droit retiré entre-temps) et pannes affichés dans l'écran
+    private async Task RechercherAsync()
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try
+        {
+            journal = await Service.JournalAsync(du, au, texte);
+            lignes = [.. journal.Lignes];
+        }
+        catch (UnauthorizedAccessException) { autorise = false; }
+        catch (Exception ex) { erreur = $"Opération impossible : {ex.Message}"; }
+        finally { enCours = false; }
+    }
+}
