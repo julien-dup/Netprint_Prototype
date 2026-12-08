@@ -22,7 +22,12 @@ internal sealed class PorteeAncienneDb2(IConfiguration config) : IPorteeAncienne
         cmd.Parameters.Valeur(societe);
         cmd.Parameters.Valeur(profil.ToUpperInvariant());
         await using var rd = await cmd.ExecuteReaderAsync(ct);
-        if (!await rd.ReadAsync(ct)) return Portee.Tout;
-        return rd.Texte(1) == "O" ? new Portee(true, rd.Entier(0)) : Portee.Tout;
+        if (!await rd.ReadAsync(ct)) return Depuis(null, 0);
+        return Depuis(rd.Texte(1), rd.Entier(0));
     }
+
+    // Traduction d'une ligne B000F en portée, sans base (testée par PorteeAncienneDb2Tests) : ilimit null = pas de ligne ;
+    // rrepr = RREPR lu par Entier (0 si la zone est vide)
+    internal static Portee Depuis(string? ilimit, int rrepr) =>
+        ilimit == "O" ? new Portee(true, rrepr) : Portee.Tout;
 }
