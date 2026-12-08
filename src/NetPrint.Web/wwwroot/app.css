@@ -1309,7 +1309,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
   border-radius: 6px; background: var(--jaune-clair); }
 .page-admin-droits .confirmation span { flex: 1 1 320px; min-width: 0; }
 .page-admin-droits .succes { color: var(--vert); }
-.page-admin-droits .identite-saisie, .page-admin-droits .actions-identite, .page-admin-droits .ajout-societe, .page-admin-droits .nouvel-utilisateur { gap: 6px 14px; margin: 6px 0 10px; }
+.page-admin-droits .identite-saisie, .page-admin-droits .actions-identite, .page-admin-droits .ajout-societe, .page-admin-droits .copie-droits, .page-admin-droits .nouvel-utilisateur { gap: 6px 14px; margin: 6px 0 10px; }
 .page-admin-droits input.code { width: 11ch; text-transform: uppercase; }
 .page-admin-droits input.representant, .page-admin-droits input.initiales { width: 5ch; }
 .page-admin-droits input.initiales { text-transform: uppercase; }

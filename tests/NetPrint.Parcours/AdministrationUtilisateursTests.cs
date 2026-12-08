@@ -130,6 +130,18 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
         await confirmation.Locator("button:not(.bouton-principal)").ClickAsync();
         await Assertions.Expect(confirmation).ToHaveCountAsync(0);
         Assert.Equal(1, await reglage.CountAsync());
+
+        // Copier les droits d'un autre utilisateur de la liste : confirmation dans l'écran, « Annuler » ne copie rien
+        var copie = zone.Locator("form.copie-droits");
+        if (await copie.Locator("select option").CountAsync() > 1)
+        {
+            await copie.Locator("select").SelectOptionAsync(new SelectOptionValue { Index = 1 });
+            await copie.Locator("button[type=submit]").ClickAsync();
+            await Assertions.Expect(confirmation).ToContainTextAsync("Copier sur");
+            await Assertions.Expect(confirmation).ToContainTextAsync("remplacent");
+            await confirmation.Locator("button:not(.bouton-principal)").ClickAsync();
+            await Assertions.Expect(confirmation).ToHaveCountAsync(0);
+        }
         await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(0);
         await Assertions.Expect(zone.Locator(".badge-modifie")).ToHaveCountAsync(0);
         Assert.Equal(avant, await portee.InputValueAsync());

@@ -355,6 +355,66 @@ public sealed partial class AdministrationDroitsService
     }
 
     // ------------------------------------------------------------------
+    // Copier les droits d'un utilisateur sur un autre (§ 5.4) : sur chaque société de la source que l'administrateur
+    // administre, la cible reçoit ses services et niveaux, sa portée et ses exceptions, à la place des siens. Là où la
+    // cible n'est pas encore, elle est ajoutée avec le code donné, sans représentant. Copie à un instant donné, pas un
+    // lien ; les sociétés de la cible où la source n'est pas ne bougent pas.
+    // ------------------------------------------------------------------
+    public async Task<int> CopierDroitsAsync(int cible, int source, string code, CancellationToken ct = default)
+    {
+        var perimetre = await PerimetreAsync(ct);
+        var moi = await _courant.LireAsync();
+        return await _tables.EcrireChangementsUtilisateurAsync(cible, moi.Profil, moi.Societe, m =>
+        {
+            // La source doit être visible ; la cible aussi, sauf pour qui administre tout le serveur (utilisateur sans société)
+            ExigerVisible(m, source, perimetre.Societes);
+            ExigerVisible(m, cible, perimetre.Societes);
+            var (apres, changements) = CopierDroits(m, cible, source, code, perimetre.Societes, _catalogue.Tous);
+            if (changements.Count > 0) ControlerAdministrationPartout(m, apres, moi.Societe, moi.Profil);
+            return changements;
+        }, ct);
+    }
+
+    internal static (ModeleNouveau Apres, IReadOnlyList<ChangementDroits> Changements) CopierDroits(ModeleNouveau m, int cible, int source, string code,
+        IReadOnlySet<int>? societes, IReadOnlyList<Droit> catalogue)
+    {
+        if (cible == source) throw new RegleMetierException("Choisissez un autre utilisateur que celui de la fiche.");
+        if (m.Utilisateurs.All(u => u.Id != cible) || m.Utilisateurs.All(u => u.Id != source))
+            throw new RegleMetierException("Cet utilisateur n'existe plus : relancez la recherche.");
+        var connus = catalogue.Select(d => d.Code).ToHashSet(StringComparer.Ordinal);
+        var modeles = m.Presences.Where(p => p.Utilisateur == source && Dans(societes, p.Societe)).OrderBy(p => p.Societe).ToList();
+        if (modeles.Count == 0) throw new RegleMetierException("Cet utilisateur n'a aucune société à copier parmi celles que vous administrez.");
+
+        // L'historique dit que c'est une copie, et de qui
+        var origine = $"Copie de {m.Utilisateurs.First(u => u.Id == source).Nom.Trim()} · ";
+        ChangementDroits Tracer(ChangementDroits c, int societe) => c with { SurSociete = societe, Sujet = origine + c.Sujet };
+        var courant = m;
+        var changements = new List<ChangementDroits>();
+        foreach (var modele in modeles)
+        {
+            var societe = modele.Societe;
+            if (!courant.Presences.Any(p => p.Utilisateur == cible && p.Societe == societe))
+            {
+                var (avec, ajout) = AjouterSociete(courant, cible, societe, code, null);
+                courant = avec;
+                changements.AddRange(ajout.Select(c => Tracer(c, societe)));
+            }
+            // Les exceptions de la source sur un droit disparu du catalogue ne se copient pas ; celles que la cible a
+            // déjà sur un tel droit restent (Appliquer ne les retire que si on les omet : on les garde)
+            var gardees = courant.Exceptions.Where(e => e.Utilisateur == cible && e.Societe == societe && !connus.Contains(e.Droit))
+                .Select(e => new ExceptionReglee(e.Droit, e.EnPlus));
+            var voulu = new ReglageSociete(modele.Portee,
+                [.. m.Affectations.Where(a => a.Utilisateur == source && a.Societe == societe).Select(a => new ServiceRegle(a.Service, a.Niveau))],
+                [.. m.Exceptions.Where(e => e.Utilisateur == source && e.Societe == societe && connus.Contains(e.Droit)).Select(e => new ExceptionReglee(e.Droit, e.EnPlus)),
+                    .. gardees]);
+            var (apres, regles) = Appliquer(courant, cible, societe, voulu, catalogue);
+            courant = apres;
+            changements.AddRange(regles.Select(c => Tracer(c, societe)));
+        }
+        return (courant, changements);
+    }
+
+    // ------------------------------------------------------------------
     // Identité d'un utilisateur, activation, création : communes au serveur, donc réservées à qui l'administre en entier
     // ------------------------------------------------------------------
     public const string MessageServeurUtilisateur = "L'identité d'un utilisateur est commune à toutes les sociétés : la modifier, le créer ou le désactiver demande le droit d'administration sur toutes les sociétés du serveur.";

@@ -668,6 +668,7 @@ public class AdministrationDroitsTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreerUtilisateurAsync(personne));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.AjouterSocieteAsync(1, 8, "X", null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RetirerSocieteAsync(1, 8));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CopierDroitsAsync(1, 2, "X"));
     }
 
     // Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026)
@@ -1264,5 +1265,47 @@ public class AdministrationDroitsTests
         Assert.Equal("Vous n'administrez pas la société 9.",
             (await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.AjouterSocieteAsync(1, 9, "X", null))).Message);
         await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.RetirerSocieteAsync(1, 9));
+    }
+
+    // Copier les droits d'Alice (8 : Commercial + ADV, deux exceptions ; 9 : Commercial, portée réglée) sur David (8 seulement)
+    [Fact]
+    public void Les_droits_d_un_utilisateur_se_copient_sur_un_autre()
+    {
+        var m = Modele();
+        m.Exceptions.Add(new(1, 8, "droit.retire", EnPlus: true));        // disparu du catalogue : pas copié
+        m.Exceptions.Add(new(3, 8, "droit.ancien", EnPlus: true));        // idem chez la cible : gardé tel quel
+        var (apres, changements) = AdministrationDroitsService.CopierDroits(m, 3, 1, "rouxd", null, Catalogue);
+
+        Assert.Equal(Reglage(m, 1, 8).Services.OrderBy(s => s.Service), Reglage(apres, 3, 8).Services.OrderBy(s => s.Service));
+        Assert.Equal([("commandes.supprimer", false), ("droit.ancien", true), ("factures.creer", true)],
+            Reglage(apres, 3, 8).Exceptions.Select(e => (e.Droit, e.EnPlus)).Order());                 // « devis.creer » en plus de David : remplacé
+        // Sur la 9 David n'était pas : ajouté avec le code donné, sans représentant, puis réglé comme Alice
+        Assert.Equal(new PresenceSociete(3, 9, "ROUXD", null, PorteeReglee.TousLesDossiers), apres.Presences.Single(p => p.Utilisateur == 3 && p.Societe == 9));
+        Assert.Equal([new ServiceRegle(Commercial, NiveauService.Membre)], Reglage(apres, 3, 9).Services);
+        // Son code et son représentant de la 8 n'ont pas bougé ; Alice non plus ; chaque changement dit sa société
+        Assert.Equal(("ROUX", 7), (apres.Presences.Single(p => p.Utilisateur == 3 && p.Societe == 8).Code, apres.Presences.Single(p => p.Utilisateur == 3 && p.Societe == 8).Representant));
+        Assert.Equal(Reglage(m, 1, 8), Reglage(apres, 1, 8), ReglagesEgaux);
+        Assert.All(changements, c => Assert.NotNull(c.SurSociete));
+        Assert.Equal([8, 9], changements.Select(c => c.SurSociete!.Value).Distinct());
+        Assert.Equal("Copie de Martin Alice · Société ajoutée", changements.First(c => c.SurSociete == 9).Sujet);
+        Assert.All(changements, c => Assert.StartsWith("Copie de Martin Alice · ", c.Sujet));
+        Assert.Empty(apres.Erreurs());
+        var s = new SourceDroitsNouvelle(apres);
+        foreach (var d in Catalogue) Assert.Equal(s.Peut(8, "MARTINA", d.Code), s.Peut(8, "ROUX", d.Code));     // mêmes réponses qu'Alice
+        // Rejouée : plus rien à changer
+        Assert.Empty(AdministrationDroitsService.CopierDroits(apres, 3, 1, "ROUXD", null, Catalogue).Changements);
+
+        // Administrateur de la 8 seule : la 9 n'est ni lue ni touchée
+        var (huit, sur8) = AdministrationDroitsService.CopierDroits(m, 3, 1, "ROUXD", new HashSet<int> { 8 }, Catalogue);
+        Assert.DoesNotContain(huit.Presences, p => p.Utilisateur == 3 && p.Societe == 9);
+        Assert.All(sur8, c => Assert.Equal(8, c.SurSociete));
+
+        string Refus(int cible, int source, string code, IReadOnlySet<int>? societes = null) =>
+            Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.CopierDroits(m, cible, source, code, societes, Catalogue)).Message;
+        Assert.Contains("un autre utilisateur", Refus(1, 1, "X"));
+        Assert.Contains("n'existe plus", Refus(3, 99, "X"));
+        Assert.Contains("aucune société à copier", Refus(1, 3, "X", new HashSet<int> { 9 }));
+        Assert.Equal("Le code MARTINAG est déjà pris sur la société 9.", Refus(3, 1, "martinag"));     // code pris là où il faut l'ajouter
+        Assert.Contains("obligatoire", Refus(3, 1, " "));
     }
 }

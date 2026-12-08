@@ -484,8 +484,13 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   jugé par présence (le droit suit la personne quand un autre change son code) ; mais on ne change pas son propre code
   sur la société où l'on est connecté, et on ne s'en retire pas (la session tient à ce couple société + code). Un code
   ne prend que des lettres sans accent, des chiffres et `_ # $ @ . -`. Historique : une ligne par champ d'identité modifié, par
-  société ajoutée ou retirée. Non vérifié : que le représentant existe dans B000F. Pas encore fait : copier les droits
-  d'un utilisateur sur un autre.
+  société ajoutée ou retirée. Non vérifié : que le représentant existe dans B000F.
+- **Copier les droits d'un utilisateur sur un autre** (§ 5.4, `CopierDroitsAsync`, `CopierDroits`) : sur chaque société
+  de la source que l'administrateur administre, la cible reçoit ses services et niveaux, sa portée et ses exceptions, **à
+  la place** des siens ; là où elle n'est pas encore, elle est ajoutée avec le code saisi, sans représentant. Son code et
+  son représentant existants ne bougent pas, ni ses autres sociétés. Une seule transaction, une ligne d'historique par
+  changement avec sa société (`ChangementDroits.SurSociete`), dont le sujet commence par « Copie de … ». C'est une copie,
+  pas un lien. La source se choisit parmi les utilisateurs actifs que l'administrateur voit (`FicheUtilisateur.SourcesCopie`).
 - **Modifier et créer un service** (08/12) : nom, « membres limités à leurs dossiers », et droits par niveau en cliquant
   les ronds de la grille (un clic donne le droit à partir de ce niveau, le rond plein le retire) ; création d'un service
   vide depuis la recherche. Réservé à qui **administre toutes les sociétés du serveur** (un service leur est commun,

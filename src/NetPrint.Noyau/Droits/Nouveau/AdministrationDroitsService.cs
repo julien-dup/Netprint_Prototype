@@ -12,7 +12,7 @@ public sealed record UtilisateurResume(int Id, string Nom, bool Actif, string Co
 // IdentiteModifiable : l'administrateur administre tout le serveur (identité, activation : communes au serveur).
 // SocietesAjoutables : celles qu'il administre et où l'utilisateur n'est pas encore.
 public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes, IReadOnlyList<ServiceChoix> Services,
-    bool IdentiteModifiable = false, IReadOnlyList<SocieteChoix>? SocietesAjoutables = null);
+    bool IdentiteModifiable = false, IReadOnlyList<SocieteChoix>? SocietesAjoutables = null, IReadOnlyList<UtilisateurResume>? SourcesCopie = null);
 
 public sealed record SocieteChoix(int Societe, string Nom);
 
@@ -167,6 +167,8 @@ public sealed partial class AdministrationDroitsService
             IdentiteModifiable = perimetre.Societes is null,
             SocietesAjoutables = [.. perimetre.Noms.Where(s => Dans(perimetre.Societes, s.Key) && !presentes.Contains(s.Key)).OrderBy(s => s.Key)
                 .Select(s => new SocieteChoix(s.Key, s.Value))],
+            // Dont on peut copier les droits : les utilisateurs actifs que l'administrateur voit, sur ses sociétés
+            SourcesCopie = [.. Rechercher(m, "", avecInactifs: false, perimetre.Societes).Where(u => u.Id != utilisateur && u.Societes > 0)],
         };
     }
 

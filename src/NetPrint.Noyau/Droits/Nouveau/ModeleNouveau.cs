@@ -76,6 +76,9 @@ public sealed record DroitRegle(string Droit, NiveauService Niveau);
 // Un changement d'administration, sur (utilisateur, société) ou sur un service, tel qu'il est écrit et tracé dans l'historique
 public abstract record ChangementDroits(string Sujet, string Avant, string Apres)
 {
+    // Société du changement quand l'écriture en touche plusieurs (copie des droits) ; sinon celle de l'écriture
+    public int? SurSociete { get; init; }
+
     public sealed record PorteeChangee(PorteeReglee Portee, string Avant, string Apres) : ChangementDroits("Portée des données", Avant, Apres);
     public sealed record ServiceAjoute(int Service, NiveauService Niveau, string Nom) : ChangementDroits($"Service {Nom}", "", Niveau.Libelle());
     public sealed record ServiceRetire(int Service, string Nom, NiveauService Niveau) : ChangementDroits($"Service {Nom}", Niveau.Libelle(), "");

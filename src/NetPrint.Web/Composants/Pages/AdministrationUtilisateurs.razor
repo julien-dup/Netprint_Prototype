@@ -7,7 +7,8 @@
    Réglage d'une société (portée, services et niveaux, exceptions) : saisi dans un brouillon, avec l'aperçu des droits
    résultants avant d'enregistrer ; ● tant que ce n'est pas enregistré, confirmation dans l'écran avant de quitter la
    société, la fiche ou l'écran par ses boutons, et avant le premier enregistrement (il ferme la reprise de l'ancien système).
-   Aussi : code et représentant sur la société, ajout et retrait d'une société (sur les sociétés administrées) ; identité,
+   Aussi : code et représentant sur la société, ajout et retrait d'une société, copie des droits d'un autre utilisateur
+   (sur les sociétés administrées) ; identité,
    désactivation et création d'un utilisateur (réservées à qui administre toutes les sociétés du serveur).
    Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
@@ -202,6 +203,22 @@
                         </form>
                     }
 
+                    @if (fiche.SourcesCopie is { Count: > 0 } sources)
+                    {
+                        <form class="ligne-champs copie-droits" @onsubmit="SoumettreCopie">
+                            <select aria-label="Utilisateur dont copier les droits" @bind="copieSource">
+                                <option value="0">Copier les droits depuis…</option>
+                                @foreach (var x in sources)
+                                {
+                                    <option value="@x.Id">@x.Nom (@x.Codes)</option>
+                                }
+                            </select>
+                            <label class="champ-ligne" title="Code donné sur les sociétés où il n'est pas encore">Code sur les nouvelles sociétés
+                                <input class="code" maxlength="10" size="10" @bind="copieCode" @bind:event="oninput" /></label>
+                            <button type="submit" disabled="@(enCours || copieSource == 0 || string.IsNullOrWhiteSpace(copieCode))">Copier…</button>
+                        </form>
+                    }
+
                     @if (Presence is { } p && Vue is { } vue)
                     {
                         <div class="deux-colonnes">
@@ -383,6 +400,8 @@
     private string? message;
     private bool toutLeServeur;
     private string nouveauNom = "";
+    private int copieSource;
+    private string copieCode = "";
     private int ajoutSociete;
     private string ajoutCode = "";
     private string ajoutRepresentant = "";
@@ -453,6 +472,8 @@
         // Code proposé pour une nouvelle société : celui qu'il porte déjà ailleurs
         ajoutCode = fiche?.Societes.FirstOrDefault()?.Code.Trim() ?? "";
         ajoutRepresentant = "";
+        copieSource = 0;
+        copieCode = ajoutCode;
         enAttente = null;
         apresConfirmationReprise = null;
         aConfirmer = null;
@@ -630,6 +651,27 @@
                 return $"{nom} est retiré de la société {numero}.";
             }));
         return Task.CompletedTask;
+    }
+
+    // Copier les droits d'un autre utilisateur (actif, visible de l'administrateur) : confirmation dans l'écran, puis une seule écriture
+    private Task SoumettreCopie()
+    {
+        if (fiche is null || copieSource == 0 || fiche.SourcesCopie?.FirstOrDefault(x => x.Id == copieSource) is not { } modele) return Task.CompletedTask;
+        var (cible, nom, source, code) = (fiche.Utilisateur.Id, fiche.Utilisateur.Nom, copieSource, copieCode);
+        return AvecAbandonAsync(() =>
+        {
+            aConfirmer = ($"Copier sur {nom} les droits de {modele.Nom} ? Sur chaque société de {modele.Nom} que vous administrez, ses services, sa portée et "
+                + $"ses exceptions remplacent ceux de {nom}. Là où {nom} n'est pas encore, il est ajouté avec le code {code.Trim().ToUpperInvariant()}, sans "
+                + "représentant : avec une portée « ses dossiers », il n'y verra que les dossiers sans représentant tant que vous ne lui en donnez pas un. "
+                + "C'est une copie : les deux fiches restent indépendantes.",
+                "Copier les droits", () => EcrireAsync(async () =>
+                {
+                    var ecrits = await Service.CopierDroitsAsync(cible, source, code);
+                    await RelireAsync(cible);
+                    return ecrits == 0 ? $"{nom} avait déjà les mêmes droits que {modele.Nom}." : $"Droits de {modele.Nom} copiés sur {nom} ({ecrits} changement(s)).";
+                }));
+            return Task.CompletedTask;
+        });
     }
 
     // La saisie est retenue avant la confirmation d'abandon, qui recharge les brouillons

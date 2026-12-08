@@ -220,4 +220,69 @@ public class ReglageAdministrationEcritureTests
         Assert.Equal(avant.Presences.Count, apres.Presences.Count);
         Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
     }
+
+    // Les droits d'un utilisateur repris copiés sur un utilisateur créé pour l'essai : une seule transaction sur toutes ses
+    // sociétés, relue et tracée société par société, puis l'utilisateur d'essai est RETIRÉ avec son historique.
+    [FactDb2Ecriture]
+    public async Task Les_droits_sont_copies_sur_un_utilisateur_d_essai_puis_retires()
+    {
+        const string auteur = "TESTSADM";
+        const string nom = "Essai TESTSADM copie (à retirer)";
+        const string code = "ZZTESTCOP";
+        var configuration = BaseDeTest.Configuration;
+        var tables = new ModeleNouveauDb2(configuration);
+        var catalogue = new CatalogueDroits([]).Tous;
+        var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(configuration);
+
+        async Task<int> SqlAsync(string sql, bool scalaire, params object[] valeurs)
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var v in valeurs) cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { Value = v });
+            return scalaire ? Convert.ToInt32(await cmd.ExecuteScalarAsync()) : await cmd.ExecuteNonQueryAsync();
+        }
+        async Task NettoyerAsync()
+        {
+            await SqlAsync($"DELETE FROM {bib}.DRTUTI WHERE UNOM LIKE ? AND UORIG IS NULL", false, "Essai TESTSADM%");
+            await SqlAsync($"DELETE FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ?", false, auteur);
+        }
+
+        await NettoyerAsync();
+        var avant = await tables.LireAsync();
+        var administreAvant = await tables.AdministreDepuisAsync();
+        // La source : l'utilisateur repris qui a le plus de sociétés
+        var source = avant.Presences.GroupBy(p => p.Utilisateur).OrderByDescending(g => g.Count()).First().Key;
+        var societes = avant.Presences.Where(p => p.Utilisateur == source).Select(p => p.Societe).Order().ToList();
+        try
+        {
+            var uid = await tables.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "", false, "", ""), auteur, 0, _ => { });
+            var ecrits = await tables.EcrireChangementsUtilisateurAsync(uid, auteur, 0, m => AdministrationDroitsService.CopierDroits(m, uid, source, code, null, catalogue).Changements);
+
+            var relu = await tables.LireAsync();
+            Assert.Equal(societes, relu.Presences.Where(p => p.Utilisateur == uid).Select(p => p.Societe).Order());
+            Assert.All(relu.Presences.Where(p => p.Utilisateur == uid), p => Assert.Equal((code, (int?)null), (p.Code, p.Representant)));
+            Assert.Equal(relu.Affectations.Where(a => a.Utilisateur == source).Select(a => (a.Societe, a.Service, a.Niveau)).Order(),
+                relu.Affectations.Where(a => a.Utilisateur == uid).Select(a => (a.Societe, a.Service, a.Niveau)).Order());
+            // Mêmes réponses que la source, société par société, pour les droits du catalogue de l'essai
+            var s = new SourceDroitsNouvelle(relu);
+            foreach (var p in relu.Presences.Where(p => p.Utilisateur == source))
+                foreach (var d in catalogue)
+                    Assert.Equal(s.Peut(p.Societe, p.Code, d.Code), s.Peut(p.Societe, code, d.Code));
+            // Une ligne d'historique par changement, chacune avec sa société
+            Assert.Equal(ecrits, await SqlAsync($"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HUID = ? AND HRSOC IS NOT NULL", true, auteur, uid));
+            Assert.Equal(societes.Count, await SqlAsync($"SELECT COUNT(DISTINCT HRSOC) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HUID = ?", true, auteur, uid));
+            Assert.Equal(0, await tables.EcrireChangementsUtilisateurAsync(uid, auteur, 0, m => AdministrationDroitsService.CopierDroits(m, uid, source, code, null, catalogue).Changements));
+        }
+        finally
+        {
+            await NettoyerAsync();
+        }
+
+        var apres = await tables.LireAsync();
+        Assert.Equal((avant.Utilisateurs.Count, avant.Presences.Count, avant.Affectations.Count, avant.Exceptions.Count),
+            (apres.Utilisateurs.Count, apres.Presences.Count, apres.Affectations.Count, apres.Exceptions.Count));
+        Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
+    }
 }

@@ -331,31 +331,38 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             foreach (var c in changements)
             {
                 var service = serviceRegle;
+                var soc = c.SurSociete ?? societe;
+                // Une écriture bornée à une société n'en touche pas une autre ; un changement de société a toujours la sienne
+                if (societe is { } bornee && soc != bornee) throw new NotSupportedException("Changement de droits hors de la société de l'écriture.");
+                if (soc is null && c is ChangementDroits.PorteeChangee or ChangementDroits.ServiceAjoute or ChangementDroits.ServiceRetire
+                        or ChangementDroits.NiveauChange or ChangementDroits.ExceptionAjoutee or ChangementDroits.ExceptionRetiree or ChangementDroits.SensChange
+                        or ChangementDroits.SocieteAjoutee or ChangementDroits.SocieteRetiree or ChangementDroits.CodeChange or ChangementDroits.RepresentantChange)
+                    throw new NotSupportedException("Changement de droits sans société.");
                 var ecrites = c switch
                 {
                     ChangementDroits.PorteeChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = ? WHERE UID = ? AND RSOC = ?", ct,
-                        EcrirePortee(x.Portee), utilisateur, societe),
+                        EcrirePortee(x.Portee), utilisateur, soc),
                     ChangementDroits.ServiceAjoute x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTAFF (UID, RSOC, SID, ANIV) VALUES (?, ?, ?, ?)", ct,
-                        utilisateur, societe, (service = x.Service).Value, (int)x.Niveau),
+                        utilisateur, soc, (service = x.Service).Value, (int)x.Niveau),
                     ChangementDroits.ServiceRetire x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTAFF WHERE UID = ? AND RSOC = ? AND SID = ?", ct,
-                        utilisateur, societe, (service = x.Service).Value),
+                        utilisateur, soc, (service = x.Service).Value),
                     ChangementDroits.NiveauChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTAFF SET ANIV = ? WHERE UID = ? AND RSOC = ? AND SID = ?", ct,
-                        (int)x.Niveau, utilisateur, societe, (service = x.Service).Value),
+                        (int)x.Niveau, utilisateur, soc, (service = x.Service).Value),
                     ChangementDroits.ExceptionAjoutee x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTEXC (UID, RSOC, DCODE, ESENS) VALUES (?, ?, ?, ?)", ct,
-                        utilisateur, societe, x.Droit, x.EnPlus ? "+" : "-"),
+                        utilisateur, soc, x.Droit, x.EnPlus ? "+" : "-"),
                     ChangementDroits.ExceptionRetiree x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTEXC WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
-                        utilisateur, societe, x.Droit),
+                        utilisateur, soc, x.Droit),
                     ChangementDroits.SensChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTEXC SET ESENS = ? WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
-                        x.EnPlus ? "+" : "-", utilisateur, societe, x.Droit),
+                        x.EnPlus ? "+" : "-", utilisateur, soc, x.Droit),
                     ChangementDroits.IdentiteChangee x when ColonnesIdentite.Contains(x.Colonne) =>
                         await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTUTI SET {x.Colonne} = ? WHERE UID = ?", ct, x.Valeur, utilisateur),
                     ChangementDroits.SocieteAjoutee x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTPRE (UID, RSOC, UCODE, RREPR, UPORTE) VALUES (?, ?, ?, ?, ' ')", ct,
-                        utilisateur, societe, x.Code, x.Representant),
+                        utilisateur, soc, x.Code, x.Representant),
                     // Ses affectations et ses exceptions sur la société partent avec sa présence (ON DELETE CASCADE)
-                    ChangementDroits.SocieteRetiree => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID = ? AND RSOC = ?", ct, utilisateur, societe),
-                    ChangementDroits.CodeChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UCODE = ? WHERE UID = ? AND RSOC = ?", ct, x.Code, utilisateur, societe),
+                    ChangementDroits.SocieteRetiree => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID = ? AND RSOC = ?", ct, utilisateur, soc),
+                    ChangementDroits.CodeChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UCODE = ? WHERE UID = ? AND RSOC = ?", ct, x.Code, utilisateur, soc),
                     ChangementDroits.RepresentantChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET RREPR = ? WHERE UID = ? AND RSOC = ?", ct,
-                        x.Representant, utilisateur, societe),
+                        x.Representant, utilisateur, soc),
                     ChangementDroits.ServiceRenomme x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SNOM = ? WHERE SID = ?", ct, Tronquer(x.Nom, 60), serviceRegle),
                     ChangementDroits.LimiteChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = ? WHERE SID = ?", ct,
                         x.MembresLimites ? "O" : "N", serviceRegle),
@@ -370,7 +377,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 await ExecuterAsync(cnx, tx,
                     $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID, HRSOC, HSID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", ct,
                     Tronquer(auteur, 10), ActionModification, Tronquer(c.Sujet, 80), Tronquer(c.Avant, 4000), Tronquer(c.Apres, 4000),
-                    auteurUid, utilisateur, societe, service);
+                    auteurUid, utilisateur, soc, service);
             }
             await tx.CommitAsync(ct);
             return changements.Count;
