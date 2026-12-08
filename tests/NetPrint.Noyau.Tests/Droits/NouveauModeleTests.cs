@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using NetPrint.Noyau.Droits.Nouveau;
 using NetPrint.Noyau.Droits.Reprise;
 using NetPrint.Socle.Droits;
@@ -118,6 +119,8 @@ public class SourceDroitsNouvelleTests
         { "Présence d'un utilisateur inconnu", m => m.Presences.Add(new(7, 8, "FANTOME", null)) },
         { "Présence sans code", m => m.Presences.Add(new(1, 9, " ", null)) },
         { "Utilisateur en double", m => m.Utilisateurs.Add(new(1, "Homonyme")) },
+        { "Niveau inconnu (5) pour l'affectation", m => m.Affectations[0] = m.Affectations[0] with { Niveau = (NiveauService)5 } },
+        { "Niveau inconnu (0) pour le droit", m => m.DroitsDeService[0] = m.DroitsDeService[0] with { Niveau = 0 } },
     };
 
     [Theory]
@@ -379,6 +382,43 @@ public class RepriseDroitsTests
         Assert.DoesNotContain(r.DroitsRepris, d => d.Code == "tablette.inventaire");
     }
 
+    // Une même personne avec un profil par société (même nom, écrit dans un ordre ou une casse différents) : fusion proposée,
+    // jamais faite d'office ; les postes partagés au nom d'un seul mot ne sont pas proposés
+    [Fact]
+    public async Task Les_profils_d_une_meme_personne_sont_proposes_a_la_fusion()
+    {
+        var ancien = new AncienSysteme
+        {
+            Profils =
+            [
+                new("MARTINA", "MARTIN Alice", "TOUS", SocieteParDefaut: 8), new("MARTINAG", "Mme Alice Mârtin", "TOUS", SocieteParDefaut: 9),
+                new("DURAND", "Durand Paul", "ADV", 8), new("MAGASIN1", "MAGASIN", "TOUS", 8), new("MAGASIN2", "MAGASIN", "TOUS", 8),
+            ],
+            Societes = [new(8, "HUIT"), new(9, "NEUF")],
+            Lignes = [],
+            Representants = [],
+        };
+        var r = await RepriseDroits.ConstruireAsync(ancien, Catalogue);
+
+        var fusion = Assert.Single(r.Constats, c => c.Nature == "Fusion proposée");
+        Assert.Equal("MARTINA + MARTINAG", fusion.Sujet);
+        Assert.Contains("société par défaut 8", fusion.Detail);
+        Assert.Contains("société par défaut 9", fusion.Detail);
+        Assert.Equal(5, r.Modele.Utilisateurs.Count);                         // rien n'est fusionné d'office
+        Assert.Equal("AI00F:MARTINA", r.Modele.Utilisateurs[0].Origine);
+        Assert.Equal("AI00F:TOUS", r.Modele.Services.Single(s => s.Nom == "TOUS").Origine);
+    }
+
+    // Membres d'un même service aux exceptions identiques : candidats à un service à eux
+    [Fact]
+    public async Task Les_membres_aux_memes_exceptions_sont_proposes_au_regroupement()
+    {
+        var (r, _) = await ReprendreAsync(Perso("ALICE", "DOS500C", 4), Perso("BOB", "DOS500C", 4), Perso("CLAIRE", "DOS500C", 4));
+
+        var regroupement = Assert.Single(r.Constats, c => c.Nature == "Regroupement proposé");
+        Assert.Equal("ALICE, BOB", regroupement.Sujet);                       // même service ADV ; Claire est dans « Sans groupe »
+        Assert.Contains("-commandes.supprimer", regroupement.Detail);
+    }
     [Fact]
     public async Task La_reprise_est_rejouable_meme_photographie_meme_modele()
     {
@@ -390,6 +430,25 @@ public class RepriseDroitsTests
         Assert.Equal(a.Modele.DroitsDeService, b.Modele.DroitsDeService);
         Assert.Equal(a.Modele.Exceptions, b.Modele.Exceptions);
         Assert.Equal(a.Modele.Affectations, b.Modele.Affectations);
+    }
+}
+
+// La reprise ne s'écrit qu'en position « Ancien » : après la bascule, l'ancien système n'est plus la référence
+public class RepriseDroitsServiceTests
+{
+    [Theory]
+    [InlineData("Nouveau")]
+    [InlineData("nouveau ")]
+    [InlineData("autre")]
+    public async Task La_reprise_ne_s_ecrit_pas_hors_de_la_position_Ancien(string modele)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = modele }).Build();
+        // Aucune base : le refus tombe avant toute lecture
+        var service = new RepriseDroitsService(new LectureAncienSystemeDb2(config), null!, null!, null!, [], new ModeleNouveauDb2(config), config);
+
+        var e = await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => service.ExecuterAsync("TESTS"));
+        Assert.StartsWith("La reprise ne s'écrit qu'en position « Ancien »", e.Message);
     }
 }
 

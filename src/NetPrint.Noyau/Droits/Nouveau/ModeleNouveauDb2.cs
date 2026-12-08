@@ -1,0 +1,238 @@
+using System.Data.Odbc;
+using Microsoft.Extensions.Configuration;
+using NetPrint.Socle;
+using NetPrint.Socle.Donnees;
+
+namespace NetPrint.Noyau.Droits.Nouveau;
+
+// Ce qu'une écriture de la reprise a fait
+public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes, int UtilisateursRetires, int ServicesCrees, int ServicesGardes,
+    int ServicesRetires, int Presences, int Affectations, int DroitsDeService, int Exceptions);
+
+// =====================================================================
+// Tables du nouveau modèle de droits : DRTUTI, DRTPRE, DRTSRV, DRTSRD, DRTAFF, DRTEXC, DRTHIS
+// (script db/db2/20261208-1700_DRT_modele_de_droits.sql), journalisées : chaque écriture part en transaction.
+// La reprise se rejoue par fusion : un utilisateur ou un service déjà repris est retrouvé par son origine (« AI00F:… ») et
+// garde son identifiant ; ce qu'il porte (présences, affectations, exceptions, droits du service) est réécrit ; ceux qui ont
+// disparu de l'ancien système sont retirés. Ce qui a été créé dans le web (origine vide) n'est pas touché. Dès qu'un
+// changement a été fait à l'administration, la reprise est refusée : elle écraserait ce changement.
+// =====================================================================
+internal sealed class ModeleNouveauDb2(IConfiguration config)
+{
+    private const string OrigineReprise = "AI00F:%";
+    private const string ActionReprise = "R";   // action d'historique de la reprise ; toute autre action = changement d'administration
+
+    private string Bib => BaseDb2.Bibliotheque(config);
+
+    private async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
+    {
+        var cnx = BaseDb2.Connexion(config);
+        await cnx.OuvrirAsync(ct);
+        return cnx;
+    }
+
+    private static OdbcCommand Commande(OdbcConnection cnx, OdbcTransaction? tx, string sql, params object?[] valeurs)
+    {
+        var cmd = cnx.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        foreach (var v in valeurs) cmd.Parameters.Valeur(v);
+        return cmd;
+    }
+
+    private static async Task<List<T>> ListeAsync<T>(OdbcConnection cnx, OdbcTransaction? tx, string sql, Func<System.Data.Common.DbDataReader, T> ligne,
+        CancellationToken ct, params object?[] valeurs)
+    {
+        await using var cmd = Commande(cnx, tx, sql, valeurs);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        var liste = new List<T>();
+        while (await rd.ReadAsync(ct)) liste.Add(ligne(rd));
+        return liste;
+    }
+
+    private static async Task<int> ExecuterAsync(OdbcConnection cnx, OdbcTransaction tx, string sql, CancellationToken ct, params object?[] valeurs)
+    {
+        await using var cmd = Commande(cnx, tx, sql, valeurs);
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    // ------------------------------------------------------------------
+    // Lecture du modèle entier (reprise, administration ; la lecture par utilisateur viendra avec la position Nouveau)
+    // ------------------------------------------------------------------
+    public async Task<ModeleNouveau> LireAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await LireAsync(cnx, null, ct);
+    }
+
+    private async Task<ModeleNouveau> LireAsync(OdbcConnection cnx, OdbcTransaction? tx, CancellationToken ct)
+    {
+        var b = Bib;
+        var m = new ModeleNouveau();
+        m.Utilisateurs.AddRange(await ListeAsync(cnx, tx, $"SELECT UID, UNOM, UACTIF, UORIG, UINI, UFAB, UMEL, UMELE FROM {b}.DRTUTI ORDER BY UID",
+            rd => new UtilisateurModele(rd.Entier(0), rd.Texte(1), rd.Texte(2) == "O", rd.Texte(3), rd.Texte(4), rd.Texte(5) == "O", rd.Texte(6), rd.Texte(7)), ct));   // actif seulement si « O »
+        m.Presences.AddRange(await ListeAsync(cnx, tx, $"SELECT UID, RSOC, UCODE, RREPR, UPORTE FROM {b}.DRTPRE ORDER BY UID, RSOC",
+            rd => new PresenceSociete(rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.IsDBNull(3) ? null : rd.Entier(3), LirePortee(rd.Texte(4))), ct));
+        m.Services.AddRange(await ListeAsync(cnx, tx, $"SELECT SID, SNOM, SLIMIT, SORIG FROM {b}.DRTSRV ORDER BY SID",
+            rd => new ServiceModele(rd.Entier(0), rd.Texte(1), rd.Texte(2) == "O", rd.Texte(3)), ct));
+        m.DroitsDeService.AddRange(await ListeAsync(cnx, tx, $"SELECT SID, DCODE, DNIV FROM {b}.DRTSRD ORDER BY SID, DCODE",
+            rd => new DroitDeService(rd.Entier(0), rd.Texte(1), (NiveauService)rd.Entier(2)), ct));
+        m.Affectations.AddRange(await ListeAsync(cnx, tx, $"SELECT UID, RSOC, SID, ANIV FROM {b}.DRTAFF ORDER BY UID, RSOC, SID",
+            rd => new Affectation(rd.Entier(0), rd.Entier(1), rd.Entier(2), (NiveauService)rd.Entier(3)), ct));
+        m.Exceptions.AddRange(await ListeAsync(cnx, tx, $"SELECT UID, RSOC, DCODE, ESENS FROM {b}.DRTEXC ORDER BY UID, RSOC, DCODE",
+            rd => new ExceptionDroit(rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.Texte(3) == "+"), ct));
+        return m;
+    }
+
+    private static PorteeReglee LirePortee(string code) => code switch
+    {
+        "M" => PorteeReglee.MesDossiers,
+        "T" => PorteeReglee.TousLesDossiers,
+        _ => PorteeReglee.ParDefaut,
+    };
+
+    private static string EcrirePortee(PorteeReglee portee) => portee switch
+    {
+        PorteeReglee.MesDossiers => "M",
+        PorteeReglee.TousLesDossiers => "T",
+        _ => " ",
+    };
+
+    // Date du premier changement fait à l'administration (toute action d'historique autre que la reprise) ; null = aucun
+    public async Task<DateTime?> AdministreDepuisAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await AdministreDepuisAsync(cnx, null, ct);
+    }
+
+    private async Task<DateTime?> AdministreDepuisAsync(OdbcConnection cnx, OdbcTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = Commande(cnx, tx, $"SELECT MIN(HDATE) FROM {Bib}.DRTHIS WHERE HACTION <> ?", ActionReprise);
+        var date = await cmd.ExecuteScalarAsync(ct);
+        return date is null or DBNull ? null : Convert.ToDateTime(date);
+    }
+
+    // ------------------------------------------------------------------
+    // Écriture de la reprise (rejouable, par fusion sur l'origine)
+    // ------------------------------------------------------------------
+    public async Task<BilanReprise> EcrireRepriseAsync(ModeleNouveau repris, string auteur, CancellationToken ct = default)
+    {
+        if (repris.Erreurs() is { Count: > 0 } erreurs)
+            throw new InvalidOperationException("Modèle de droits incohérent, reprise non écrite : " + string.Join(" ", erreurs.Take(10)));
+        if (repris.Utilisateurs.FirstOrDefault(u => !u.Origine.StartsWith("AI00F:", StringComparison.Ordinal)) is { } sansOrigine)
+            throw new InvalidOperationException($"Utilisateur sans origine dans la reprise : {sansOrigine.Nom}.");
+        if (repris.Services.FirstOrDefault(s => !s.Origine.StartsWith("AI00F:", StringComparison.Ordinal)) is { } serviceSansOrigine)
+            throw new InvalidOperationException($"Service sans origine dans la reprise : {serviceSansOrigine.Nom}.");
+
+        var b = Bib;
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            // Pas de verrou de table (sur l'IBM i il survit à la transaction quand la connexion retourne dans la réserve, et la
+            // reprise suivante se bloquerait elle-même). Deux reprises en même temps : l'origine est unique, la seconde échoue et
+            // s'annule. Reprise et changement d'administration en même temps : le changement écrit sa ligne d'historique dans sa
+            // transaction, et la reprise revérifie juste avant de valider.
+            await RefuserSiAdministreAsync(cnx, tx, ct);
+
+            // Ce que portaient les utilisateurs et services déjà repris est réécrit (les affectations et exceptions suivent les présences)
+            await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID IN (SELECT UID FROM {b}.DRTUTI WHERE UORIG LIKE ?)", ct, OrigineReprise);
+            await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTSRD WHERE SID IN (SELECT SID FROM {b}.DRTSRV WHERE SORIG LIKE ?)", ct, OrigineReprise);
+
+            // ---- Utilisateurs : gardés (même origine), créés, retirés ----
+            var dejaLa = await OriginesAsync(cnx, tx, $"SELECT UORIG, UID FROM {b}.DRTUTI WHERE UORIG LIKE ?", ct);
+            int crees = 0, gardes = 0;
+            foreach (var u in repris.Utilisateurs)
+            {
+                if (dejaLa.ContainsKey(u.Origine))
+                {
+                    gardes++;   // identifiant, état actif et dernière connexion conservés
+                    await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTUTI SET UNOM = ?, UINI = ?, UFAB = ?, UMEL = ?, UMELE = ? WHERE UORIG = ?", ct,
+                        Tronquer(u.Nom, 80), Tronquer(u.Initiales, 3), u.Fabricant ? "O" : "N", Tronquer(u.Mel, 80), Tronquer(u.MelExterne, 80), u.Origine);
+                }
+                else
+                {
+                    crees++;
+                    await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTUTI (UNOM, UACTIF, UORIG, UINI, UFAB, UMEL, UMELE) VALUES (?, 'O', ?, ?, ?, ?, ?)", ct,
+                        Tronquer(u.Nom, 80), u.Origine, Tronquer(u.Initiales, 3), u.Fabricant ? "O" : "N", Tronquer(u.Mel, 80), Tronquer(u.MelExterne, 80));
+                }
+            }
+            var origines = repris.Utilisateurs.Select(u => u.Origine).ToHashSet(StringComparer.Ordinal);
+            var retires = 0;
+            foreach (var disparu in dejaLa.Where(d => !origines.Contains(d.Key)))
+                retires += await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTUTI WHERE UID = ?", ct, disparu.Value);
+            var uid = await OriginesAsync(cnx, tx, $"SELECT UORIG, UID FROM {b}.DRTUTI WHERE UORIG LIKE ?", ct);
+
+            // ---- Services ----
+            var servicesDejaLa = await OriginesAsync(cnx, tx, $"SELECT SORIG, SID FROM {b}.DRTSRV WHERE SORIG LIKE ?", ct);
+            int servicesCrees = 0, servicesGardes = 0;
+            foreach (var s in repris.Services)
+            {
+                if (servicesDejaLa.ContainsKey(s.Origine))
+                {
+                    servicesGardes++;
+                    await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SNOM = ?, SLIMIT = ? WHERE SORIG = ?", ct,
+                        Tronquer(s.Nom, 60), s.MembresLimites ? "O" : "N", s.Origine);
+                }
+                else
+                {
+                    servicesCrees++;
+                    await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTSRV (SNOM, SLIMIT, SORIG) VALUES (?, ?, ?)", ct,
+                        Tronquer(s.Nom, 60), s.MembresLimites ? "O" : "N", s.Origine);
+                }
+            }
+            var originesServices = repris.Services.Select(s => s.Origine).ToHashSet(StringComparer.Ordinal);
+            var servicesRetires = 0;
+            foreach (var disparu in servicesDejaLa.Where(d => !originesServices.Contains(d.Key)))
+                servicesRetires += await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTSRV WHERE SID = ?", ct, disparu.Value);
+            var sid = await OriginesAsync(cnx, tx, $"SELECT SORIG, SID FROM {b}.DRTSRV WHERE SORIG LIKE ?", ct);
+
+            // ---- Ce qu'ils portent, avec les identifiants de la base ----
+            var utilisateur = repris.Utilisateurs.ToDictionary(u => u.Id, u => uid[u.Origine]);
+            var service = repris.Services.ToDictionary(s => s.Id, s => sid[s.Origine]);
+            foreach (var p in repris.Presences)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTPRE (UID, RSOC, UCODE, RREPR, UPORTE) VALUES (?, ?, ?, ?, ?)", ct,
+                    utilisateur[p.Utilisateur], p.Societe, p.Code.Trim().ToUpperInvariant(), p.Representant, EcrirePortee(p.Portee));
+            foreach (var d in repris.DroitsDeService)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTSRD (SID, DCODE, DNIV) VALUES (?, ?, ?)", ct, service[d.Service], d.Droit, (int)d.Niveau);
+            foreach (var a in repris.Affectations)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTAFF (UID, RSOC, SID, ANIV) VALUES (?, ?, ?, ?)", ct,
+                    utilisateur[a.Utilisateur], a.Societe, service[a.Service], (int)a.Niveau);
+            foreach (var e in repris.Exceptions)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTEXC (UID, RSOC, DCODE, ESENS) VALUES (?, ?, ?, ?)", ct,
+                    utilisateur[e.Utilisateur], e.Societe, e.Droit, e.EnPlus ? "+" : "-");
+
+            var bilan = new BilanReprise(crees, gardes, retires, servicesCrees, servicesGardes, servicesRetires, repris.Presences.Count,
+                repris.Affectations.Count, repris.DroitsDeService.Count, repris.Exceptions.Count);
+            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAPRES) VALUES (?, ?, 'Reprise de l''ancien système', ?)", ct,
+                Tronquer(auteur.Trim().ToUpperInvariant(), 10), ActionReprise,
+                Tronquer($"utilisateurs {crees} créés, {gardes} gardés, {retires} retirés ; services {servicesCrees} créés, {servicesGardes} gardés, "
+                         + $"{servicesRetires} retirés ; {bilan.Presences} présences, {bilan.Affectations} affectations, {bilan.DroitsDeService} droits de "
+                         + $"service, {bilan.Exceptions} exceptions", 400));
+            await RefuserSiAdministreAsync(cnx, tx, ct);   // un changement d'administration validé pendant la reprise l'annule
+            await tx.CommitAsync(ct);
+            return bilan;
+        }
+        catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState == "23505" || e.NativeError == -803))
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw new RegleMetierException("La reprise n'a pas été écrite : une autre reprise, ou un changement des droits, est en cours. Réessayez.");
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task RefuserSiAdministreAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
+    {
+        if (await AdministreDepuisAsync(cnx, tx, ct) is { } depuis)
+            throw new RegleMetierException($"La reprise ne se rejoue plus : les droits sont administrés dans NetPrint depuis le {depuis:dd/MM/yyyy}.");
+    }
+
+    private static async Task<Dictionary<string, int>> OriginesAsync(OdbcConnection cnx, OdbcTransaction tx, string sql, CancellationToken ct) =>
+        (await ListeAsync(cnx, tx, sql, rd => (Origine: rd.Texte(0), Id: rd.Entier(1)), ct, OrigineReprise)).ToDictionary(x => x.Origine, x => x.Id, StringComparer.Ordinal);
+
+    private static string Tronquer(string texte, int longueur) => texte.Length <= longueur ? texte : texte[..longueur];
+}

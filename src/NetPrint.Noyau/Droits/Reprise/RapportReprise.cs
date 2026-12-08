@@ -28,6 +28,9 @@ public sealed class RapportReprise
     public int DroitsRefusesAujourdhui { get; set; }
     public int PorteesLimiteesAujourdhui { get; set; }
 
+    // Renseigné quand la reprise a été écrite dans les tables (null : simulation)
+    public BilanReprise? Ecriture { get; set; }
+
     public static async Task<RapportReprise> ComparerAsync(AncienSysteme ancien, ResultatReprise reprise, ISourceDroits aujourdhui,
         IDroitsSocietes societesAujourdhui, CancellationToken ct = default)
     {
@@ -85,7 +88,10 @@ public sealed class RapportReprise
     {
         var m = Reprise.Modele;
         var t = new StringBuilder();
-        t.AppendLine("REPRISE DES DROITS — SIMULATION (rien n'est écrit)");
+        t.AppendLine(Ecriture is null ? "REPRISE DES DROITS — SIMULATION (rien n'est écrit)" : "REPRISE DES DROITS — ÉCRITE DANS LES TABLES");
+        if (Ecriture is { } e0)
+            t.AppendLine($"  utilisateurs : {e0.UtilisateursCrees} créés, {e0.UtilisateursGardes} gardés, {e0.UtilisateursRetires} retirés ; services : "
+                         + $"{e0.ServicesCrees} créés, {e0.ServicesGardes} gardés, {e0.ServicesRetires} retirés ; la comparaison porte sur le modèle relu dans la base");
         t.AppendLine();
         t.AppendLine("Périmètre de la comparaison");
         t.AppendLine($"  {Reprise.DroitsRepris.Count} droits du catalogue (modules déjà convertis au service unique), l'accès aux sociétés et la portée.");
@@ -148,21 +154,46 @@ public sealed class RapportReprise
     }
 }
 
-// Simulation de la reprise sur la base de l'application : lit, construit, compare ; n'écrit rien
-public interface ISimulationReprise
+// Reprise sur la base de l'application. Simuler : lit, construit, compare, n'écrit rien. Exécuter : écrit en plus le modèle
+// dans ses tables (rejouable tant que les droits ne sont pas administrés dans le web), puis compare les réponses
+// d'aujourd'hui à celles du modèle RELU dans la base, pas à celui qui vient d'être construit en mémoire.
+public interface IRepriseDroits
 {
     Task<RapportReprise> SimulerAsync(CancellationToken ct = default);
+
+    Task<RapportReprise> ExecuterAsync(string auteur, CancellationToken ct = default);
 }
 
-internal sealed class SimulationReprise(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui,
-    IDroitsSocietes societes, IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules) : ISimulationReprise
+internal sealed class RepriseDroitsService(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui,
+    IDroitsSocietes societes, IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables,
+    Microsoft.Extensions.Configuration.IConfiguration config) : IRepriseDroits
 {
     public async Task<RapportReprise> SimulerAsync(CancellationToken ct = default)
+    {
+        var (ancien, reprise) = await ConstruireAsync(ct);
+        return await RapportReprise.ComparerAsync(ancien, reprise, aujourdhui, societes, ct);
+    }
+
+    public async Task<RapportReprise> ExecuterAsync(string auteur, CancellationToken ct = default)
+    {
+        // Après la bascule, l'ancien système n'est plus tenu à jour : la reprise écraserait le modèle vivant (conception § 5.9)
+        if (!string.Equals((config["Droits:Modele"] ?? "").Trim(), "", StringComparison.Ordinal)
+            && !string.Equals(config["Droits:Modele"]!.Trim(), nameof(ModeleDroits.Ancien), StringComparison.OrdinalIgnoreCase))
+            throw new NetPrint.Socle.RegleMetierException("La reprise ne s'écrit qu'en position « Ancien » de Droits:Modele : après la bascule, "
+                                                         + "l'ancien système n'est plus la référence.");
+        var (ancien, reprise) = await ConstruireAsync(ct);
+        var bilan = await tables.EcrireRepriseAsync(reprise.Modele, auteur, ct);
+        var relu = await tables.LireAsync(ct);
+        var rapport = await RapportReprise.ComparerAsync(ancien, reprise with { Modele = relu }, aujourdhui, societes, ct);
+        rapport.Ecriture = bilan;
+        return rapport;
+    }
+
+    private async Task<(AncienSysteme Ancien, ResultatReprise Reprise)> ConstruireAsync(CancellationToken ct)
     {
         var ancien = await lecture.LireAsync(ct);
         // Programmes d'accès des modules pas encore convertis (les droits fins de leurs services ne sont pas connus ici)
         var encoreLus = modules.SelectMany(m => m.Programmes).ToHashSet(StringComparer.Ordinal);
-        var reprise = await RepriseDroits.ConstruireAsync(ancien, catalogue.Tous, encoreLus, ct);
-        return await RapportReprise.ComparerAsync(ancien, reprise, aujourdhui, societes, ct);
+        return (ancien, await RepriseDroits.ConstruireAsync(ancien, catalogue.Tous, encoreLus, ct));
     }
 }

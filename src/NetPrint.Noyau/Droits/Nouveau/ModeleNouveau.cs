@@ -22,12 +22,15 @@ public enum PorteeReglee
     TousLesDossiers = 2,
 }
 
-public sealed record UtilisateurModele(int Id, string Nom, bool Actif = true);
+// Origine : d'où il vient (« AI00F:DUPONT » pour un profil repris), clé de la reprise rejouée ; vide = créé dans le web
+public sealed record UtilisateurModele(int Id, string Nom, bool Actif = true, string Origine = "", string Initiales = "",
+    bool Fabricant = false, string Mel = "", string MelExterne = "");
 
 // L'utilisateur sur une société : Code = celui écrit dans les tables métier (le profil qu'il y utilisait)
 public sealed record PresenceSociete(int Utilisateur, int Societe, string Code, int? Representant, PorteeReglee Portee = PorteeReglee.ParDefaut);
 
 // MembresLimites : ses simples membres ne voient par défaut que leurs dossiers (service à portefeuille, ex. Commercial)
+// Origine : « AI00F:groupe » pour un service repris d'un groupe, clé de la reprise rejouée ; vide = créé dans le web
 public sealed record ServiceModele(int Id, string Nom, bool MembresLimites = false, string Origine = "");
 
 // Le service donne ce droit à partir de ce niveau
@@ -74,6 +77,10 @@ public sealed class ModeleNouveau
             .Select(a => $"Affectation sans présence sur la société : utilisateur {a.Utilisateur}, société {a.Societe}."));
         erreurs.AddRange(Exceptions.Where(e => !presences.Contains((e.Utilisateur, e.Societe)))
             .Select(e => $"Exception sans présence sur la société : utilisateur {e.Utilisateur}, société {e.Societe}, {e.Droit}."));
+        // Un niveau hors de l'énumération (donnée abîmée) ne doit pas valoir « direction »
+        erreurs.AddRange(DroitsDeService.Where(d => !Enum.IsDefined(d.Niveau)).Select(d => $"Niveau inconnu ({(int)d.Niveau}) pour le droit {d.Droit} du service {d.Service}."));
+        erreurs.AddRange(Affectations.Where(a => !Enum.IsDefined(a.Niveau))
+            .Select(a => $"Niveau inconnu ({(int)a.Niveau}) pour l'affectation de l'utilisateur {a.Utilisateur}, société {a.Societe}, service {a.Service}."));
         return erreurs;
     }
 }

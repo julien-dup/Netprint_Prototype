@@ -8,7 +8,9 @@ namespace NetPrint.Noyau.Droits.Reprise;
 // (PRT000P1, dont les « STEssss » des sociétés), représentants des profils (B000F) et sociétés (AA0007).
 // La reprise travaille sur cette photographie ; son rapport d'écarts, lui, interroge les vrais lecteurs de l'application.
 // =====================================================================
-public sealed record ProfilAncien(string Profil, string Nom, string Groupe);
+// SocieteParDefaut = AI00F.ACSOC (société proposée au profil à la connexion)
+public sealed record ProfilAncien(string Profil, string Nom, string Groupe, int SocieteParDefaut = 0, string Initiales = "",
+    bool Fabricant = false, string Mel = "", string MelExterne = "");
 
 // Ligne PRT000P1 : Profil (AUSR) et Groupe (AGROUP) tels que lus, les 8 options (« ** » = interdit)
 public sealed record LigneDroitsAncienne(string Profil, string Groupe, string Programme, IReadOnlyList<string> Options)
@@ -66,8 +68,9 @@ internal sealed class LectureAncienSystemeDb2(IConfiguration config)
             return liste;
         }
 
-        var profils = await ListeAsync($"SELECT RPRF, ACNOM, AGROUP FROM {b}.AI00F ORDER BY RPRF",
-            rd => new ProfilAncien(rd.Texte(0).ToUpperInvariant(), rd.Texte(1), rd.Texte(2).ToUpperInvariant()));
+        var profils = await ListeAsync($"SELECT RPRF, ACNOM, AGROUP, ACSOC, ACINI, ACFAB, ACMEL, ACMELE FROM {b}.AI00F ORDER BY RPRF",
+            rd => new ProfilAncien(rd.Texte(0).ToUpperInvariant(), rd.Texte(1), rd.Texte(2).ToUpperInvariant(), rd.Entier(3), rd.Texte(4),
+                rd.Texte(5) == "O", rd.Texte(6), rd.Texte(7)));
         var lignes = await ListeAsync(
             $"SELECT AUSR, AGROUP, APGM, AOPT01, AOPT02, AOPT03, AOPT04, AOPT05, AOPT06, AOPT07, AOPT08 FROM {b}.PRT000P1 ORDER BY APGM, AUSR, AGROUP",
             rd => new LigneDroitsAncienne(rd.Texte(0).ToUpperInvariant(), rd.Texte(1).ToUpperInvariant(), rd.Texte(2),

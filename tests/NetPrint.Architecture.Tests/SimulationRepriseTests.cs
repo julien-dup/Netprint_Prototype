@@ -56,7 +56,7 @@ public class SimulationRepriseTests(ITestOutputHelper sortie)
     {
         await using var fournisseur = Fournisseur();
         await using var portee = fournisseur.CreateAsyncScope();
-        var rapport = await portee.ServiceProvider.GetRequiredService<ISimulationReprise>().SimulerAsync();
+        var rapport = await portee.ServiceProvider.GetRequiredService<IRepriseDroits>().SimulerAsync();
 
         var texte = rapport.Texte();
         var fichier = Path.Combine(Path.GetTempPath(), "netprint-reprise-simulation.txt");
@@ -77,6 +77,44 @@ public class SimulationRepriseTests(ITestOutputHelper sortie)
         // dont la lecture d'aujourd'hui prend une au hasard)
         var aTrancher = rapport.Reprise.Constats.Where(c => c.Nature == "Représentant à trancher").Select(c => c.Sujet).ToHashSet();
         var inattendus = rapport.Ecarts.Where(e => e.Sujet != "portée des données" || !aTrancher.Contains($"{e.Profil}, société {e.Societe}")).ToList();
+        Assert.True(inattendus.Count == 0, $"{inattendus.Count} écart(s) inattendu(s) :\n" + string.Join("\n", inattendus.Take(40)));
+    }
+
+    // Écrit dans les tables DRT* de la base de test (données d'essai : rien d'autre n'est touché) : à la demande
+    private sealed class EcritureSurLaBaseAttribute : FactAttribute
+    {
+        public EcritureSurLaBaseAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Configuration.GetConnectionString("Db2")))
+                Skip = "Pas de connexion DB2 de test (ConnectionStrings:Db2) sur ce poste.";
+            else if (Environment.GetEnvironmentVariable("NETPRINT_TESTS_ECRITURE") != "1")
+                Skip = "Écrit dans les tables DRT* de NP11F : lancer avec NETPRINT_TESTS_ECRITURE=1 (tables créées par le script db/db2/20261208-1700).";
+        }
+    }
+
+    // La reprise écrite, relue dans la base et rejouée : mêmes réponses qu'aujourd'hui, mêmes identifiants au second passage
+    [EcritureSurLaBase]
+    public async Task La_reprise_ecrite_puis_rejouee_repond_comme_aujourd_hui()
+    {
+        await using var fournisseur = Fournisseur();
+        await using var portee = fournisseur.CreateAsyncScope();
+        var reprise = portee.ServiceProvider.GetRequiredService<IRepriseDroits>();
+
+        var premier = await reprise.ExecuterAsync("TESTS");
+        var second = await reprise.ExecuterAsync("TESTS");
+        sortie.WriteLine(second.Texte());
+
+        Assert.NotNull(premier.Ecriture);
+        Assert.Equal(0, second.Ecriture!.UtilisateursCrees);                  // rejouée : tout le monde est retrouvé par son origine
+        Assert.Equal(0, second.Ecriture.UtilisateursRetires);
+        Assert.Equal(0, second.Ecriture.ServicesCrees);
+        Assert.Equal(premier.Reprise.Modele.Utilisateurs.Select(u => (u.Id, u.Origine)), second.Reprise.Modele.Utilisateurs.Select(u => (u.Id, u.Origine)));
+        Assert.Equal(premier.Reprise.Modele.Presences.Count, second.Reprise.Modele.Presences.Count);
+        Assert.Equal(premier.Reprise.Modele.Exceptions.Count, second.Reprise.Modele.Exceptions.Count);
+        Assert.True(second.ComparaisonsDroits > 0 && second.DroitsRefusesAujourdhui > 0, "Comparaison vide.");
+
+        var aTrancher = second.Reprise.Constats.Where(c => c.Nature == "Représentant à trancher").Select(c => c.Sujet).ToHashSet();
+        var inattendus = second.Ecarts.Where(e => e.Sujet != "portée des données" || !aTrancher.Contains($"{e.Profil}, société {e.Societe}")).ToList();
         Assert.True(inattendus.Count == 0, $"{inattendus.Count} écart(s) inattendu(s) :\n" + string.Join("\n", inattendus.Take(40)));
     }
 }
