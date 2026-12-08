@@ -36,7 +36,7 @@ public static class NoyauModule
         services.AddSingleton<NetPrint.Noyau.Droits.CatalogueDroits>();
         services.AddScoped<NetPrint.Noyau.Droits.IPorteeAncienne, NetPrint.Noyau.Droits.PorteeAncienneDb2>();
         services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits, NetPrint.Noyau.Droits.SourceDroitsAncienne>();
-        services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.Droits>();
+        services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.ServiceDroits>();
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
         return services;

@@ -28,7 +28,7 @@ public interface ISourceDroits
 }
 
 // Implémentation de IDroits (une instance par circuit ou requête)
-internal sealed class Droits(IUtilisateurCourant courant, CatalogueDroits catalogue, ISourceDroits source) : IDroits
+internal sealed class ServiceDroits(IUtilisateurCourant courant, CatalogueDroits catalogue, ISourceDroits source) : IDroits
 {
     public async Task<bool> PeutAsync(string droit, CancellationToken ct = default) =>
         await source.PeutAsync(await courant.ExigerAsync(), catalogue.Lire(droit), ct);

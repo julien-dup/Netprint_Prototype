@@ -4,7 +4,6 @@ using NetPrint.Socle.Droits;
 using NetPrint.Socle.Session;
 using NetPrint.Socle.Modules;
 using NSubstitute;
-using ServiceDroits = NetPrint.Noyau.Droits.Droits;
 
 namespace NetPrint.Noyau.Tests.Droits;
 
@@ -84,6 +83,20 @@ public class DroitsTests
     public async Task Droit_inconnu_leve()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => Service().PeutAsync("a.z"));
+    }
+
+    [Fact]
+    public async Task DroitsAsync_avec_un_code_inconnu_leve() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DroitsAsync(["a.x", "a.z"]));
+
+    [Fact]
+    public async Task Exiger_propage_NotSupportedException_d_un_droit_Atelier()
+    {
+        var module = new DescriptionModule("a", "A", "/a", "x", 1, typeof(DroitsTests).Assembly,
+            Droits: [new Droit("a.auto", "Auto", "G", new TraductionAncienne.Atelier("AUTO_X"))]);
+        var source = new SourceDroitsAncienne(Substitute.For<NetPrint.Noyau.Utilisateurs.IDroitsProgrammes>(), Substitute.For<IPorteeAncienne>());
+        var droits = new ServiceDroits(new Courant(Dupont), new CatalogueDroits([module]), source);
+        await Assert.ThrowsAsync<NotSupportedException>(() => droits.ExigerAsync("a.auto"));
     }
 
     [Fact]

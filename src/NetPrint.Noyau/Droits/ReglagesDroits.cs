@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace NetPrint.Noyau.Droits;
@@ -21,11 +22,13 @@ public static class ReglagesDroits
 }
 
 // Lit le réglage au démarrage de l'application : une valeur refusée empêche le démarrage (AddNoyau n'a pas accès à la configuration)
-internal sealed class ValidationReglagesDroits(IConfiguration config) : IHostedService
+// Résout aussi le catalogue : un doublon ou un droit d'accès non déclaré empêche de démarrer, au lieu d'apparaître au premier usage
+internal sealed class ValidationReglagesDroits(IConfiguration config, IServiceProvider services) : IHostedService
 {
     public Task StartAsync(CancellationToken ct)
     {
         ReglagesDroits.Lire(config);
+        _ = services.GetRequiredService<CatalogueDroits>();
         return Task.CompletedTask;
     }
 

@@ -18,7 +18,7 @@ public sealed class CatalogueDroits
                 throw new InvalidOperationException($"Droit déclaré deux fois : « {droit.Code} ».");
 
         foreach (var m in liste.Where(m => m.DroitAcces != ""))
-            if (!_parCode.ContainsKey(m.DroitAcces))
+            if (!m.DroitsDeclares.Any(d => d.Code == m.DroitAcces))
                 throw new InvalidOperationException($"Le droit d'accès « {m.DroitAcces} » du module {m.Code} n'est pas déclaré dans ses droits.");
 
         Tous = [.. _parCode.Values];

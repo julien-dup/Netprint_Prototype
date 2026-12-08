@@ -49,6 +49,11 @@ public class CatalogueDroitsTests
         Assert.Throws<InvalidOperationException>(() => new CatalogueDroits([Module("a", "a.acces", D("a.x"))]));
 
     [Fact]
+    public void Droit_d_acces_declare_par_un_autre_module_refuse() =>
+        Assert.Throws<InvalidOperationException>(() =>
+            new CatalogueDroits([Module("a", "b.acces", D("a.x")), Module("b", "", D("b.acces"))]));
+
+    [Fact]
     public void Lire_un_droit_inconnu_leve()
     {
         var e = Assert.Throws<InvalidOperationException>(() => new CatalogueDroits([]).Lire("inconnu.droit"));

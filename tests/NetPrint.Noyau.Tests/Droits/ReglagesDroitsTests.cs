@@ -36,7 +36,6 @@ public class ReglagesDroitsTests
     public void Valeur_inconnue_refusee(string valeur)
     {
         var e = Assert.Throws<InvalidOperationException>(() => ReglagesDroits.Lire(Config(valeur)));
-        Assert.StartsWith("Droits:Modele inconnu", e.Message);
-        Assert.Contains($"« {valeur} »", e.Message);
+        Assert.Equal($"Droits:Modele inconnu : « {valeur} » (Ancien ou Nouveau).", e.Message);
     }
 }
