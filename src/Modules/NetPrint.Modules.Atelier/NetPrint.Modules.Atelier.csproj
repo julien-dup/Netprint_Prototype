@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Socle de la tablette d'atelier, commun aux six versions de tablette SSCC (docs/atelier/conception-tablettes-sscc.md) :
+       versions et choix de la version par société, connexion USERS_TAB, session, accès DB2 de base, API commune.
+       Les écrans et les règles d'une famille (Produits finis, Stocks articles, Palette) sont dans
+       NetPrint.Modules.Atelier.<Famille>, qui référence ce socle ; le socle ne référence JAMAIS une famille
+       (vérifié par NetPrint.Architecture.Tests, ReglesAtelier). -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
+    <InternalsVisibleTo Include="NetPrint.Modules.Atelier.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.Atelier.Partage\NetPrint.Modules.Atelier.Partage.csproj" />
+    <ProjectReference Include="..\..\NetPrint.Noyau\NetPrint.Noyau.csproj" />
+  </ItemGroup>
+
+</Project>

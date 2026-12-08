@@ -86,11 +86,18 @@ public partial class ReglesAtelier
         Assert.Empty(Inclusions("FrameworkReference", client));
         Assert.Equal(new[] { "Microsoft.AspNetCore.Components.WebAssembly" }, Inclusions("PackageReference", client));
 
+        // Partages (socle et famille) : lus par la tablette, donc les seuls composants Blazor (qui tournent dans le navigateur) ;
+        // le Partage d'une famille ne référence que celui du socle, le Partage du socle rien
+        var partageSocle = Lire("src/Modules/NetPrint.Modules.Atelier.Partage/NetPrint.Modules.Atelier.Partage.csproj");
+        Assert.Empty(Inclusions("ProjectReference", partageSocle));
         var partage = Lire("src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Partage/NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj");
-        Assert.Empty(Inclusions("ProjectReference", partage));
-        Assert.Empty(Inclusions("FrameworkReference", partage));
-        // Partage : lu par la tablette, donc les seuls composants Blazor (qui tournent dans le navigateur)
-        Assert.Equal(new[] { "Microsoft.AspNetCore.Components.Web" }, Inclusions("PackageReference", partage));
+        Assert.True(Inclusions("ProjectReference", partage).All(p => p.EndsWith(@"\NetPrint.Modules.Atelier.Partage.csproj")),
+            "Le Partage d'une famille ne doit référencer que le Partage du socle : " + string.Join(", ", Inclusions("ProjectReference", partage)));
+        foreach (var csproj in new[] { partageSocle, partage })
+        {
+            Assert.Empty(Inclusions("FrameworkReference", csproj));
+            Assert.Equal(new[] { "Microsoft.AspNetCore.Components.Web" }, Inclusions("PackageReference", csproj));
+        }
     }
 
     [GeneratedRegex(@"<(?<balise>\w+)\s+Include=""(?<valeur>[^""]+)""")]

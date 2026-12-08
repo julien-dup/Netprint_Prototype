@@ -1,3 +1,5 @@
+using NetPrint.Modules.Atelier.Partage;
+
 namespace NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 
 // Droits de USERS_TAB (noms renvoyés par PPGlogin au terminal, colonnes AUTO_* : voir AtelierDb2.ColonnesDroits)
@@ -16,14 +18,6 @@ public static class DroitsAtelier
     public const string Destruction = "auto_destruction";
     public const string TransfertSurplus = "auto_transfert_surplus";
     public const string Inventaire = "auto_inventaire";
-}
-
-// Une fonction du menu « Produits finis » (FEN_Menu de ProduitsFinisPPG) : rang et libellé du bouton, droit qui l'affiche,
-// adresse de l'écran (vide tant que la fonction n'est pas livrée : bouton grisé « bientôt »), masquée (bouton jamais visible
-// dans le WinDev : non affichée tant que son usage n'est pas confirmé).
-public sealed record FonctionAtelier(int Rang, string Libelle, string Droit, string Adresse = "", bool Masquee = false)
-{
-    public bool Livree => Adresse != "";
 }
 
 public static class FonctionsAtelier
@@ -53,6 +47,14 @@ public static class FonctionsAtelier
     ];
 
     // Boutons du menu pour un opérateur : ceux de ses droits, sauf les masqués
-    public static IEnumerable<FonctionAtelier> Visibles(IReadOnlyCollection<string> droits) =>
-        Toutes.Where(f => !f.Masquee && droits.Contains(f.Droit));
+    public static IEnumerable<FonctionAtelier> Visibles(IReadOnlyCollection<string> droits) => VersionsProduitsFinis.Ppg.Visibles(droits);
+}
+
+// Versions de la famille Produits finis (docs/atelier/conception-tablettes-sscc.md § 2) : PPG (société 8) ; GraphiDecor et
+// CFP viendront s'y ajouter.
+public static class VersionsProduitsFinis
+{
+    public const string Famille = "PRODUITS_FINIS";
+
+    public static readonly VersionAtelier Ppg = new("PPG", "Produits finis", Famille, AdressesAtelier.Menu, FonctionsAtelier.Toutes);
 }
