@@ -14,7 +14,7 @@ public class SaisieCommandesDb2Tests(ITestOutputHelper sortie)
 {
     private static readonly SaisieCommandesDb2 Donnees = new(BaseDeTest.Configuration);
 
-    private static SaisieCommandesService Service() => new(Donnees, new ConsultationCommandesDb2(BaseDeTest.Configuration),
+    private static SaisieCommandesService Service() => new(Donnees, DroitsSimules.Base(new Utilisateur()),
         new Utilisateur());
 
     private sealed class Utilisateur : IUtilisateurCourant
@@ -71,7 +71,7 @@ public class SaisieCommandesDb2Tests(ITestOutputHelper sortie)
         {
             var service = Service();
             var changement = new ChangementClientService(new ChangementClientDb2(BaseDeTest.Configuration), Donnees, service,
-                new ConsultationCommandesDb2(BaseDeTest.Configuration), new Utilisateur());
+                DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             int autreGen, autreCli;
             await using (var cmd = new OdbcCommand("""
                 SELECT RGEN, RCLI FROM NP11F.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI <> ? AND CDFERM = 0 AND CTAG <> '*' ORDER BY RCLI FETCH FIRST 1 ROW ONLY
@@ -181,7 +181,7 @@ public class SaisieCommandesDb2Tests(ITestOutputHelper sortie)
                 ("TEST NETPRINT SAAS FACTURATION - A SUPPRIMER", DateOnly.FromDateTime(DateTime.Today.AddDays(15)), "TEST SAAS", "LEN");
             cle = await service.CreerAsync(e);
             var facturation = new FacturationAutomatiqueService(new FacturationAutomatiqueDb2(BaseDeTest.Configuration), service,
-                new ConsultationCommandesDb2(BaseDeTest.Configuration), new Utilisateur(),
+                DroitsSimules.Base(new Utilisateur()), new Utilisateur(),
                 NSubstitute.Substitute.For<NetPrint.Modules.Production.Contrats.IDossiersFabrication>());
 
             var f = (await facturation.LireAsync(cle))!;
@@ -266,7 +266,7 @@ public class SaisieCommandesDb2Tests(ITestOutputHelper sortie)
             Assert.Empty((await new ArcCommandeDb2(BaseDeTest.Configuration).LireAsync(BaseDeTest.Societe, cle, null, default))!.TexteComplementaire);
 
             // La commande apparaît dans la consultation
-            var fiche = await new ConsultationCommandesService(new ConsultationCommandesDb2(BaseDeTest.Configuration), new Utilisateur())
+            var fiche = await new ConsultationCommandesService(new ConsultationCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur())
                 .LireAsync(cle);
             Assert.NotNull(fiche);
             Assert.Equal(EtatCommande.EnCours, fiche.Entete.Etat);

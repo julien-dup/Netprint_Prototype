@@ -50,18 +50,39 @@ public class ConsultationCommandesServiceTests
     [MemberData(nameof(CriteresAcceptes))]
     public void Criteres_acceptes(CriteresCommandes c) => ConsultationCommandesService.Controler(c);
 
-    // ---------- Droits PRT000P1 (DOS500C) ----------
+    // ---------- Droits (IDroits, traduits vers PRT000P1 DOS500C) ----------
     [Fact]
-    public void Sans_parametrage_tout_est_permis() =>
-        Assert.Equal(DroitsCommandes.Tous, ConsultationCommandesService.Droits(null));
+    public async Task Sans_parametrage_tout_est_permis() =>
+        Assert.Equal(DroitsCommandes.Tous, await new DroitsSimules().DroitsCommandesAsync(default));
 
     [Fact]
-    public void Options_interdites_par_double_etoile()
+    public async Task Options_interdites_par_double_etoile()
     {
-        //                              Total  Création Modif  Suppr  Visu  Calcul Édition MAJ
-        var d = ConsultationCommandesService.Droits(["", "**", "", "**", "", "", "**", ""]);
-        Assert.Equal(new DroitsCommandes(Creer: false, Modifier: true, Supprimer: false, Editer: false), d);
+        //                         Total  Création Modif  Suppr  Visu  Calcul Édition MAJ
+        var d = await new DroitsSimules { Options = ["", "**", "", "**", "", "", "**", ""] }.DroitsCommandesAsync(default);
+        // Solder et réactiver suivent la création (même option AOPT02 dans l'ancien système)
+        Assert.Equal(new DroitsCommandes(Creer: false, Modifier: true, Supprimer: false, Editer: false, Solder: false), d);
     }
+
+    [Fact]
+    public async Task Options_lues_sur_le_programme_DOS500C()
+    {
+        var droits = new DroitsSimules { Options = ["", "", "**", "", "", "", "", ""] };
+        Assert.Equal(new DroitsCommandes(Creer: true, Modifier: false, Supprimer: true, Editer: true, Solder: true),
+            await droits.DroitsCommandesAsync(default));
+        Assert.All(droits.ProgrammesLus, p => Assert.Equal("DOS500C", p));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(12, 12)]
+    [InlineData(0, 0)]   // profil limité, RREPR à 0 lu tel quel : reste limité
+    public async Task Representant_impose_lu_sur_la_portee_des_commandes(int? limite, int? attendu) =>
+        Assert.Equal(attendu, await new DroitsSimules { RepresentantImpose = limite }.RepresentantImposeAsync(default));
+
+    [Fact]
+    public void Portee_limitee_sans_representant_reste_limitee() =>
+        Assert.Equal(0, LectureDroitsCommandes.RepresentantImpose(new NetPrint.Socle.Droits.Portee(true, null)));
 
     // ---------- Valeur d'une ligne ----------
     [Theory]
@@ -202,7 +223,7 @@ public class ConsultationCommandesServiceTests
     public async Task Le_representant_impose_remplace_la_saisie()
     {
         var source = new SourceFactice { RepresentantImpose = 12 };
-        var service = new ConsultationCommandesService(source, new UtilisateurFactice());
+        var service = Service(source);
         await service.RechercherAsync(new CriteresCommandes { Representant = 99 });
         Assert.Equal(12, source.DerniersCriteres!.Representant);
     }
@@ -211,7 +232,7 @@ public class ConsultationCommandesServiceTests
     public async Task Le_representant_impose_suffit_comme_critere()
     {
         var source = new SourceFactice { RepresentantImpose = 12 };
-        var service = new ConsultationCommandesService(source, new UtilisateurFactice());
+        var service = Service(source);
         await service.RechercherAsync(new CriteresCommandes());
         Assert.Equal(55, source.DerniereSociete);
     }
@@ -220,7 +241,7 @@ public class ConsultationCommandesServiceTests
     public async Task Compte_general_de_la_session_si_seul_l_auxiliaire_est_saisi()
     {
         var source = new SourceFactice();
-        var service = new ConsultationCommandesService(source, new UtilisateurFactice());
+        var service = Service(source);
         await service.RechercherAsync(new CriteresCommandes { CompteClient = 1234 });
         Assert.Equal(411000, source.DerniersCriteres!.CompteGeneral);
     }
@@ -229,7 +250,7 @@ public class ConsultationCommandesServiceTests
     public async Task Les_criteres_de_l_ecran_ne_sont_pas_modifies()
     {
         var source = new SourceFactice { RepresentantImpose = 12 };
-        var service = new ConsultationCommandesService(source, new UtilisateurFactice());
+        var service = Service(source);
         var criteres = new CriteresCommandes { Numero = 1, Representant = 99 };
         await service.RechercherAsync(criteres);
         Assert.Equal(99, criteres.Representant);
@@ -242,7 +263,7 @@ public class ConsultationCommandesServiceTests
         {
             Lignes = Enumerable.Range(1, LimitesRecherche.Maximum + 1).Select(i => Brut(i, "A", 1)).ToList(),
         };
-        var service = new ConsultationCommandesService(source, new UtilisateurFactice());
+        var service = Service(source);
         var r = await service.RechercherAsync(new CriteresCommandes { Representant = 1 });
         Assert.True(r.Tronque);
         Assert.Equal(LimitesRecherche.Maximum, r.Lignes.Count());
@@ -252,7 +273,7 @@ public class ConsultationCommandesServiceTests
     public async Task Controle_avant_toute_lecture()
     {
         var source = new SourceFactice();
-        var service = new ConsultationCommandesService(source, new UtilisateurFactice());
+        var service = Service(source);
         await Assert.ThrowsAsync<RegleMetierException>(() => service.RechercherAsync(new CriteresCommandes()));
         Assert.Null(source.DerniersCriteres);
     }
@@ -260,18 +281,19 @@ public class ConsultationCommandesServiceTests
     [Fact]
     public async Task Contexte_representant_et_droits_du_programme_DOS500C()
     {
-        var source = new SourceFactice { RepresentantImpose = 7, Options = ["", "", "**", "", "", "", "", ""] };
-        var contexte = await new ConsultationCommandesService(source, new UtilisateurFactice()).LireContexteAsync();
+        var u = new UtilisateurFactice();
+        var droits = new DroitsSimules(u) { RepresentantImpose = 7, Options = ["", "", "**", "", "", "", "", ""] };
+        var contexte = await new ConsultationCommandesService(new SourceFactice(), droits, u).LireContexteAsync();
         Assert.Equal(7, contexte.RepresentantImpose);
         Assert.False(contexte.Droits.Modifier);
         Assert.True(contexte.Droits.Creer);
-        Assert.Equal("DOS500C", source.DernierProgramme);
+        Assert.Contains("DOS500C", droits.ProgrammesLus);
     }
 
     [Fact]
     public async Task Sans_session_refuse()
     {
-        var service = new ConsultationCommandesService(new SourceFactice(), new UtilisateurFactice(UtilisateurConnecte.Anonyme));
+        var service = Service(new SourceFactice(), new UtilisateurFactice(UtilisateurConnecte.Anonyme));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RechercherAsync(new CriteresCommandes { Numero = 1 }));
     }
 
@@ -279,7 +301,7 @@ public class ConsultationCommandesServiceTests
     [Fact]
     public async Task Fiche_introuvable()
     {
-        var service = new ConsultationCommandesService(new SourceFactice(), new UtilisateurFactice());
+        var service = Service(new SourceFactice());
         Assert.Null(await service.LireAsync(new CleCommande(1, "A")));
     }
 
@@ -287,14 +309,14 @@ public class ConsultationCommandesServiceTests
     public async Task Fiche_d_un_autre_representant_invisible_si_representant_impose()
     {
         var source = new SourceFactice { RepresentantImpose = 99, Fiche = Fiche(Brut(1, "A", 1)) };   // commande du représentant 12
-        Assert.Null(await new ConsultationCommandesService(source, new UtilisateurFactice()).LireAsync(new CleCommande(1, "A")));
+        Assert.Null(await Service(source).LireAsync(new CleCommande(1, "A")));
     }
 
     [Fact]
     public async Task Fiche_du_representant_impose_visible_et_cle_en_majuscules()
     {
         var source = new SourceFactice { RepresentantImpose = 12, Fiche = Fiche(Brut(1, "A", 1)) };
-        var fiche = await new ConsultationCommandesService(source, new UtilisateurFactice()).LireAsync(new CleCommande(1, " a "));
+        var fiche = await Service(source).LireAsync(new CleCommande(1, " a "));
         Assert.NotNull(fiche);
         Assert.Equal("A", source.DerniereCle!.Cle);
         Assert.Equal(12, source.DernierRepresentant);   // le filtre est passé à la lecture
@@ -370,22 +392,21 @@ public class ConsultationCommandesServiceTests
         public Task<UtilisateurConnecte> LireAsync() => Task.FromResult(u ?? new UtilisateurConnecte("DLP", 55, "TEST", 411000));
     }
 
+    // Service sur la source factice ; ses droits (DroitsSimules) reprennent le représentant imposé et les options de la source
+    private static ConsultationCommandesService Service(SourceFactice source, UtilisateurFactice? u = null)
+    {
+        u ??= new UtilisateurFactice();
+        return new(source, new DroitsSimules(u) { RepresentantImpose = source.RepresentantImpose, Options = source.Options }, u);
+    }
+
     internal sealed class SourceFactice : ISourceCommandes
     {
+        // Lus par les droits simulés (Service), plus par la source
         public int? RepresentantImpose { get; init; }
         public IReadOnlyList<string>? Options { get; init; }
         public List<LigneCommandeBrute> Lignes { get; init; } = [];
         public CriteresCommandes? DerniersCriteres { get; private set; }
         public int DerniereSociete { get; private set; }
-        public string? DernierProgramme { get; private set; }
-
-        public Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct) => Task.FromResult(RepresentantImpose);
-
-        public Task<IReadOnlyList<string>?> OptionsProgrammeAsync(string programme, string profil, CancellationToken ct)
-        {
-            DernierProgramme = programme;
-            return Task.FromResult(Options);
-        }
 
         public Task<IReadOnlyList<LigneCommandeBrute>> RechercherAsync(int societe, CriteresCommandes criteres, CancellationToken ct)
         {

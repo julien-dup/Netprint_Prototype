@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -13,14 +14,12 @@ namespace NetPrint.Modules.Ventes.Services;
 // changeait le client sans le signaler. Le changement est tracé dans l'audit des dossiers (EVE200 « MO »).
 // =====================================================================
 internal sealed class ChangementClientService(ChangementClientDb2 donnees, ISourceSaisieCommandes saisieDonnees, ISaisieCommandes saisie,
-    ISourceCommandes commandes, IUtilisateurCourant utilisateur) : IChangementClientCommande
+    IDroits droits, IUtilisateurCourant utilisateur) : IChangementClientCommande
 {
     public async Task<bool> ChangerAsync(CleCommande commande, ChangementClient changement, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        if (!droits.Modifier) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
         var e = await saisie.LireAsync(commande, ct) ?? throw new RegleMetierException("Cette commande n'existe pas ou ne vous est pas accessible.");
         if (e.Soldee) throw new RegleMetierException("Option impossible, dossier soldé.");
         if (e.Bloquee) throw new RegleMetierException("Commande sous-traitée. Modification impossible.");

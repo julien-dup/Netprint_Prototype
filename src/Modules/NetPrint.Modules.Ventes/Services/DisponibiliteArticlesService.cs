@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
@@ -20,7 +21,7 @@ namespace NetPrint.Modules.Ventes.Services;
 //  - même règle « ligne ouverte » (non soldée, reste à livrer) sous un OF et sans OF, quel que soit le statut ;
 //  - surplus, qualité, avance : tous les lots de l'article (la fenêtre ne voyait que les lots des OF affichés).
 // =====================================================================
-internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees, ISourceCommandes commandes, IUtilisateurCourant utilisateur)
+internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees, IDroits droits, IUtilisateurCourant utilisateur)
     : IDisponibiliteArticles
 {
     public async Task<ResultatDisponibilite> RechercherAsync(CriteresDisponibilite criteres, CancellationToken ct = default)
@@ -46,8 +47,8 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
         var cli = c.CompteClient ?? 0;
         if (await donnees.LireClientAsync(u.Societe, gen, cli, ct) is not { } client)
             throw new RegleMetierException("Client inexistant.");
-        // Périmètre représentant (R3)
-        if (await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose && client.Representant != impose)
+        // Périmètre représentant (R3), celui des commandes
+        if (await droits.RepresentantImposeAsync(ct) is { } impose && client.Representant != impose)
             throw new RegleMetierException($"Vous n'avez pas accès aux données du client {gen} {cli}.");
 
         // Présentation : celle du client (Traitement du navigateur), sauf choix explicite
@@ -55,9 +56,9 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
             c.Presentation = client.CommandeFerme ? PresentationDisponibilite.CommandeFerme : PresentationDisponibilite.CommandeOuverte;
         var brut = await donnees.LireAsync(u.Societe, c, ct);
         var (articles, tronque) = Composer(brut, c.Presentation == PresentationDisponibilite.CommandeFerme);
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        return new(gen, cli, client.Nom, articles, tronque, droits.Modifier, c.Presentation == PresentationDisponibilite.CommandeFerme);
+        // Actions sur les commandes depuis la disponibilité : droit de modifier les commandes
+        var modifier = await droits.PeutAsync(DroitsCommandesCatalogue.Modifier, ct);
+        return new(gen, cli, client.Nom, articles, tronque, modifier, c.Presentation == PresentationDisponibilite.CommandeFerme);
     }
 
     // ------------------------------------------------------------------
@@ -97,7 +98,7 @@ internal sealed class DisponibiliteArticlesService(ISourceDisponibilite donnees,
         var client = compteClient ?? 0;
         // Approvisionneurs seulement pour un client existant et dans le périmètre du représentant (comme la recherche)
         if (client != 0 && (await donnees.LireClientAsync(u.Societe, general, client, ct) is not { } fiche
-            || await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose && fiche.Representant != impose))
+            || await droits.RepresentantImposeAsync(ct) is { } impose && fiche.Representant != impose))
             client = 0;
         return await donnees.LireListesAsync(u.Societe, general, client, ct);
     }

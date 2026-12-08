@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -96,7 +97,7 @@ public static class RegleEditionsEdi
     }
 }
 
-internal sealed class EditionsEdiService(TableauBordEdiDb2 donnees, ActionsEdiDb2 actions, ISourceCommandes commandes,
+internal sealed class EditionsEdiService(TableauBordEdiDb2 donnees, ActionsEdiDb2 actions, IDroits droits,
     IUtilisateurCourant utilisateur) : IEditionsEdi
 {
     public async Task<ResultatEditionEdi> LireAsync(CriteresEditionEdi criteres, CancellationToken ct = default)
@@ -104,7 +105,7 @@ internal sealed class EditionsEdiService(TableauBordEdiDb2 donnees, ActionsEdiDb
         var u = await utilisateur.ExigerAsync();
         var c = RegleEditionsEdi.Normaliser(criteres);
         if (!await actions.AssistanteExisteAsync(c.Assistante, ct)) throw new RegleMetierException("Le code assistante n'existe pas.");
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         var (lignes, tronque) = await donnees.EditionAsync(u.Societe, c, impose, ct);
         return new(c.Type, RegleEditionsEdi.Grouper(c.Type, RegleEditionsEdi.SansDoublons(c.Type, lignes)), tronque);
     }

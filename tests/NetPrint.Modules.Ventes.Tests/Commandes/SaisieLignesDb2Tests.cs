@@ -4,6 +4,7 @@ using NetPrint.Modules.Production.Contrats;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Socle;
 using NetPrint.Socle.Session;
 using Xunit.Abstractions;
 
@@ -21,6 +22,26 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
     private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
+    // Lecture seule : sans « commandes.solder » (même avec le droit de créer), ni solde ni réactivation ; le refus tombe avant
+    // toute écriture et garde le message d'origine
+    [FactDb2]
+    public async Task Solder_une_commande_exige_le_droit_solder()
+    {
+        var u = await new Utilisateur().LireAsync();
+        var commandes = await Consultation.RechercherAsync(u.Societe,
+            new CriteresCommandes { CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient }, default);
+        CleCommande? cle = null;
+        foreach (var c in commandes.Select(l => new CleCommande(l.Rdoss, l.Ccdcle)).Distinct().Take(20))
+            if (await Lignes.ContexteAsync(u.Societe, c, null, default) is { NonModifiable: false }) { cle = c; break; }
+        Assert.NotNull(cle);
+
+        IActionsCommande actions = new SaisieLignesService(Lignes, new DroitsRefuses(DroitsCommandesCatalogue.Solder), new Utilisateur(),
+            NSubstitute.Substitute.For<IInitialisationProduction>());
+        foreach (var action in new Func<Task>[] { () => actions.SolderAsync(cle), () => actions.ReactiverAsync(cle) })
+            Assert.Equal("Vous n'êtes pas autorisé à faire cette opération sur les commandes.",
+                (await Assert.ThrowsAsync<AccesRefuseException>(action)).Message);
+    }
+
     [FactDb2Ecriture]
     public async Task Lignes_d_une_commande_de_bout_en_bout()
     {
@@ -36,7 +57,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         try
         {
             // En-tête
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -49,7 +70,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             sortie.WriteLine($"Commande {cle.Libelle}, article {article.Value.Article} {article.Value.Indice}");
 
             // Ligne : valeurs par défaut, compléments, avertissements acceptés
-            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var service = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
             var l = await service.NouvelleAsync(cle);
             l.Article = article.Value.Article;
             l.Indice = article.Value.Indice;
@@ -131,7 +152,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         CleCommande? cle = null;
         try
         {
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -143,7 +164,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             cle = await entete.CreerAsync(e);
             sortie.WriteLine($"Commande {cle.Libelle}");
 
-            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var service = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
             IAppelsLivraison appels = service;
             async Task<(int Qteo, int Qtea, int Qtec, string Sold)> Origine()
             {
@@ -245,7 +266,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             BaseDeTest.Societe, idEdi, cle!.Numero, cle.Cle, ligne))[0]);
         try
         {
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -256,7 +277,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             e.Fabricant = "LEN";
             cle = await entete.CreerAsync(e);
             sortie.WriteLine($"Commande {cle.Libelle}");
-            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var service = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
 
             var o = await service.NouvelleAsync(cle);
             (o.Article, o.Indice, o.Statut, o.Quantite, o.PrixBrut, o.PrixSaisi) = (article.Value.Article, article.Value.Indice, StatutsLigne.ALaDemande, 10000, 49, true);
@@ -414,7 +435,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         CleCommande? cle = null;
         try
         {
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -426,7 +447,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             cle = await entete.CreerAsync(e);
             sortie.WriteLine($"Commande {cle.Libelle}, article {code}");
 
-            var saisie = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var saisie = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
             var import = new NetPrint.Modules.Ventes.Services.Import.ImportCommandeService(saisie, Lignes,
                 new ModelesImportDb2(BaseDeTest.Configuration), new Utilisateur());
             var d1 = NextWorkingDay(DateOnly.FromDateTime(DateTime.Today.AddDays(15)));
@@ -560,14 +581,14 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         var adtcde = await ValeursAsync(cnx, "SELECT ADTCDE FROM NP11F.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
             BaseDeTest.Societe, article.Value.Article, article.Value.Indice);
         var production = Production();
-        var lancement = new LancementCommandeService(new LancementCommandeDb2(BaseDeTest.Configuration), Consultation, production, new Utilisateur());
+        var lancement = new LancementCommandeService(new LancementCommandeDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), production, new Utilisateur());
         var crees = new List<NumeroOf>();
         var commandes = new List<CleCommande>();
         var livraison = DateOnly.FromDateTime(DateTime.Today.AddDays(25));
         // Commande d'essai d'une ligne de l'article
         async Task<CleCommande> CommandeAsync(int quantite)
         {
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -575,7 +596,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             (e.Designation1, e.DateLivraison, e.Interlocuteur, e.Fabricant) = ("TEST NETPRINT SAAS LANCEMENT - A SUPPRIMER", livraison, "TEST SAAS", "LEN");
             var c = await entete.CreerAsync(e);
             commandes.Add(c);
-            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var service = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
             var l = await service.NouvelleAsync(c);
             (l.Article, l.Indice, l.Quantite, l.PrixBrut, l.PrixSaisi, l.AdresseSiege) = (article.Value.Article, article.Value.Indice, quantite, 49, true, true);
             l.DateLivraison = NextWorkingDay(DateOnly.FromDateTime(DateTime.Today.AddDays(15)));
@@ -676,7 +697,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             crees.Add(ofSupprime);
             var partage = await CommandeAsync(300);
             await lancement.RattacherAsync(partage, ofSupprime, reference);
-            IActionsCommande actions = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), production);
+            IActionsCommande actions = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), production);
             await actions.SupprimerAsync(supprimee);
             Assert.Equal(EtatOf.AOuvrir, await production.EtatAsync(ofSupprime));
             await actions.SupprimerAsync(partage);
@@ -721,7 +742,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         CleCommande? cle = null;
         try
         {
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -729,7 +750,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             (e.Designation1, e.DateLivraison, e.Interlocuteur, e.Fabricant) =
                 ("TEST NETPRINT SAAS DATES - A SUPPRIMER", DateOnly.FromDateTime(DateTime.Today.AddDays(20)), "TEST SAAS", "LEN");
             cle = await entete.CreerAsync(e);
-            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var service = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
             var d1 = NextWorkingDay(DateOnly.FromDateTime(DateTime.Today.AddDays(15)));
             var d2 = NextWorkingDay(d1.AddDays(3));
             var d3 = NextWorkingDay(d2.AddDays(5));
@@ -781,7 +802,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
         CleCommande? cle = null;
         try
         {
-            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, new Utilisateur());
+            var entete = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Utilisateur());
             var e = await entete.PreparerAsync(new DebutCommande
             {
                 CompteGeneral = BaseDeTest.CompteGeneral, CompteClient = BaseDeTest.CompteClient, TypeCommande = "4", Enseigne = "1",
@@ -789,7 +810,7 @@ public class SaisieLignesDb2Tests(ITestOutputHelper sortie)
             (e.Designation1, e.DateLivraison, e.Interlocuteur, e.Fabricant) =
                 ("TEST NETPRINT SAAS DEVIS - A SUPPRIMER", DateOnly.FromDateTime(DateTime.Today.AddDays(20)), "TEST SAAS", "LEN");
             cle = await entete.CreerAsync(e);
-            var service = new SaisieLignesService(Lignes, Consultation, new Utilisateur(), Production());
+            var service = new SaisieLignesService(Lignes, DroitsSimules.Base(new Utilisateur()), new Utilisateur(), Production());
 
             // Devis du client : les plus récents d'abord, recherche par n°
             var devis = await service.DevisAReprendreAsync(cle, null);

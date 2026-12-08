@@ -59,7 +59,7 @@ public sealed record ListesDisponibilite(
 
 public enum PresentationDisponibilite { SelonClient, CommandeOuverte, CommandeFerme }
 
-// PeutModifier : droit de modification des commandes (PRT000P1 DOS500C) ; chaque ligne dit en plus si sa commande l'est.
+// PeutModifier : droit de modification des commandes (« commandes.modifier ») ; chaque ligne dit en plus si sa commande l'est.
 // CommandeFerme : présentation retenue (par commande puis par OF) ; sinon commande ouverte (par OF)
 public sealed record ResultatDisponibilite(
     int CompteGeneral, int CompteClient, string NomClient, IReadOnlyList<DisponibiliteArticle> Articles, bool Tronque,

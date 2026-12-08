@@ -14,7 +14,8 @@ namespace NetPrint.Web.Compte;
 //      - venue de NetPrint (lien ouvert dans un nouvel onglet, clic du milieu, retour de connexion : Sec-Fetch-Site
 //        « same-origin ») : redirigée vers son jeton ;
 //      - tapée dans la barre d'adresse, favori, lien collé ou venu d'ailleurs (« none », « cross-site »…) : refusée.
-//   3. API d'un module dont un programme PRT000P1 est interdit au profil (option Total à « ** », ModulesAutorises) : 403.
+//   3. API d'un module dont un programme PRT000P1 est interdit au profil (option Total à « ** ») ou dont le droit d'accès
+//      est refusé (ModulesAutorises) : 403.
 //   La navigation interne de Blazor ne passe pas par ici : MainLayout la convertit en jeton (et refuse les écrans d'un
 //   module interdit).
 // =====================================================================
@@ -67,25 +68,31 @@ public static class AdressesProtegeesWeb
                 }
                 // Session absente : la connexion reprend la main (retour sur cette adresse, alors venue de NetPrint)
             }
-            if (await ModuleInterditAsync(http) is { } module)
-            {
-                http.Response.StatusCode = StatusCodes.Status403Forbidden;
-                http.Response.ContentType = "text/plain; charset=utf-8";
-                await http.Response.WriteAsync($"Votre profil n'a pas accès au module « {module.Nom} » ({module.Programme}, PRT000P1).");
-                return;
-            }
+            if (await RefuserModuleInterditAsync(http)) return;
             await suite(http);
         });
         return app;
     }
 
-    // API d'un module interdit au profil (programme PRT000P1 à « ** » en Total) : le module, sinon null
+    // API d'un module interdit au profil : réponse 403 écrite et vrai ; sinon faux (la requête continue)
+    internal static async Task<bool> RefuserModuleInterditAsync(HttpContext http)
+    {
+        if (await ModuleInterditAsync(http) is not { } module) return false;
+        http.Response.StatusCode = StatusCodes.Status403Forbidden;
+        http.Response.ContentType = "text/plain; charset=utf-8";
+        await http.Response.WriteAsync(module.DroitAcces != ""
+            ? $"Vous n'avez pas accès au module « {module.Nom} »."
+            : $"Votre profil n'a pas accès au module « {module.Nom} » ({module.Programme}, PRT000P1).");
+        return true;
+    }
+
+    // API d'un module interdit au profil (programme PRT000P1 à « ** » en Total, ou droit d'accès refusé) : le module, sinon null
     private static async Task<DescriptionModule?> ModuleInterditAsync(HttpContext http)
     {
         var chemin = (http.Request.Path.Value ?? "").TrimStart('/');
         if (!chemin.StartsWith("api/", StringComparison.OrdinalIgnoreCase) || !http.User.Utilisateur().EstConnecte) return null;
         var modules = http.RequestServices.GetServices<DescriptionModule>();
-        if (DescriptionModule.DeLAdresse(modules, chemin["api/".Length..]) is not { Programmes.Count: > 0 } module) return null;
+        if (DescriptionModule.DeLAdresse(modules, chemin["api/".Length..]) is not { } module || (module.Programmes.Count == 0 && module.DroitAcces == "")) return null;
         var autorises = await http.RequestServices.GetRequiredService<ModulesAutorises>().LireAsync();
         return autorises.Contains(module) ? null : module;
     }

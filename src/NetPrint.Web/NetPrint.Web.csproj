@@ -8,6 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\NetPrint.Socle\NetPrint.Socle.csproj" />
     <ProjectReference Include="..\NetPrint.Noyau\NetPrint.Noyau.csproj" />
     <ProjectReference Include="..\NetPrint.Web.Commun\NetPrint.Web.Commun.csproj" />

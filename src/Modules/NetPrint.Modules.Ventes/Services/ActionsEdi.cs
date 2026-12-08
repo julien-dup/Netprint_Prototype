@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -113,7 +114,7 @@ public static class RegleActionsEdi
 }
 
 internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2 donnees, TraitementAppelsEdiDb2 traitement,
-    SaisieLignesService lignes, ISourceCommandes commandes, IUtilisateurCourant utilisateur) : IActionsEdi
+    SaisieLignesService lignes, IDroits droits, IUtilisateurCourant utilisateur) : IActionsEdi
 {
     public async Task<ResultatActionEdi> RafraichirAsync(long id, CancellationToken ct = default)
     {
@@ -256,8 +257,7 @@ internal sealed class ActionsEdiService(TableauBordEdiDb2 tableau, ActionsEdiDb2
     private async Task<(UtilisateurConnecte U, int? Impose)> ContexteAsync(CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!ConsultationCommandesService.Droits(await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct)).Modifier)
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les commandes.");
-        return (u, await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct));
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les commandes.", ct);
+        return (u, await droits.RepresentantImposeAsync(ct));
     }
 }

@@ -22,7 +22,7 @@ public sealed class FacturationAutoDossierTests
     private readonly IDossiersFabrication dossiers = Substitute.For<IDossiersFabrication>();
 
     private FacturationAutomatiqueService Service() =>
-        new(new FacturationAutomatiqueDb2(BaseDeTest.Configuration), saisie, new ConsultationCommandesDb2(BaseDeTest.Configuration),
+        new(new FacturationAutomatiqueDb2(BaseDeTest.Configuration), saisie, DroitsSimules.Base(new Utilisateur()),
             new Utilisateur(), dossiers);
 
     // Client réel du dossier d'essai 62400/1 (société 8)

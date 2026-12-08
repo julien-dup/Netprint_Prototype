@@ -20,7 +20,6 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
         public Task<UtilisateurConnecte> LireAsync() => Task.FromResult(new UtilisateurConnecte("NP11", Societe, "TEST", CompteGeneral));
     }
 
-    private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
     private static (SaisieCommandesService Commandes, SaisieLignesService Lignes) Services()
@@ -30,8 +29,8 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
             new NetPrint.Modules.Production.Donnees.DemandesOfDb2(BaseDeTest.Configuration),
             new NetPrint.Modules.Production.Donnees.ReferencesProductionDb2(BaseDeTest.Configuration), u,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<NetPrint.Modules.Production.Services.InitialisationProductionService>.Instance);
-        return (new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, u),
-            new SaisieLignesService(Lignes, Consultation, u, production));
+        return (new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(u), u),
+            new SaisieLignesService(Lignes, DroitsSimules.Base(u), u, production));
     }
 
     // Article composé du client d'essai dont tous les composants existent

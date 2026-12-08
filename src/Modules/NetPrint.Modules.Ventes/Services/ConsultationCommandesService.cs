@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
@@ -10,27 +11,18 @@ namespace NetPrint.Modules.Ventes.Services;
 // Consultation des commandes : règles de DOS500S et de HistoriqueDossiers (Controle, représentant imposé, droits,
 // valeur d'une ligne, état de la commande). Le SQL est dans Donnees/RequeteListeCommandes, l'affichage dans Ecrans/Commandes.
 // =====================================================================
-internal sealed class ConsultationCommandesService(ISourceCommandes donnees, IUtilisateurCourant utilisateur) : IConsultationCommandes
+internal sealed class ConsultationCommandesService(ISourceCommandes donnees, IDroits droits, IUtilisateurCourant utilisateur)
+    : IConsultationCommandes
 {
-    // Programme dont les options PRT000P1 donnent les droits de la gestion des dossiers (menu PRTMEN → DOS500C)
-    public const string ProgrammeDroits = "DOS500C";
     private const long TnumLeTout = 999999999;   // unité de vente « Le tout » (prix forfaitaire)
 
+    // Droits : DroitsCommandesCatalogue (DOS500S : création et solde/réactivation = PAUTO2, modification = PAUTO3,
+    // suppression = PAUTO4, édition = PAUTO7 du programme DOS500C)
     public async Task<ContexteCommandes> LireContexteAsync(CancellationToken ct = default)
     {
-        var u = await utilisateur.ExigerAsync();
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        var options = await donnees.OptionsProgrammeAsync(ProgrammeDroits, u.Profil, ct);
-        return new(impose, Droits(options));
-    }
-
-    // PAUTO1 à 8 = AOPT01 à 08 : Total, Création, Modification, Suppression, Visualisation, Calcul, Édition, MAJ ; « ** » = interdit.
-    // DOS500S : création et solde/réactivation = PAUTO2, modification = PAUTO3, suppression = PAUTO4, édition = PAUTO7.
-    internal static DroitsCommandes Droits(IReadOnlyList<string>? options)
-    {
-        if (options is null) return DroitsCommandes.Tous;
-        bool Permis(int n) => n >= options.Count || options[n] != "**";
-        return new DroitsCommandes(Creer: Permis(1), Modifier: Permis(2), Supprimer: Permis(3), Editer: Permis(6));
+        await utilisateur.ExigerAsync();
+        var impose = await droits.RepresentantImposeAsync(ct);
+        return new(impose, await droits.DroitsCommandesAsync(ct));
     }
 
     // ------------------------------------------------------------------
@@ -42,7 +34,7 @@ internal sealed class ConsultationCommandesService(ISourceCommandes donnees, IUt
         var c = criteres.Copier();
 
         // Restriction commerciale : le représentant imposé remplace toujours la saisie (le WinDev grisait la zone)
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is not null) c.Representant = impose;
         if (c.CompteClient is > 0 && c.CompteGeneral is null or 0) c.CompteGeneral = u.CompteGeneral;
 
@@ -85,12 +77,11 @@ internal sealed class ConsultationCommandesService(ISourceCommandes donnees, IUt
         var u = await utilisateur.ExigerAsync();
         // Représentant limité : une commande d'un autre représentant n'est pas visible (DOS500S R6, FEN_commandes) ;
         // le filtre est dans la requête, rien d'autre n'est lu pour une commande interdite
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         var brut = await donnees.LireFicheAsync(u.Societe, cle with { Cle = cle.Cle.Trim().ToUpperInvariant() }, impose, ct);
         if (brut is null) return null;
 
-        var droits = Droits(await donnees.OptionsProgrammeAsync(ProgrammeDroits, u.Profil, ct));
-        return VersFiche(brut, droits);
+        return VersFiche(brut, await droits.DroitsCommandesAsync(ct));
     }
 
     internal static FicheCommande VersFiche(FicheBrute brut, DroitsCommandes droits)

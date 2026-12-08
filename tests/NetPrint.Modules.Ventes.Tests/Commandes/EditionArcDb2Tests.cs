@@ -74,7 +74,7 @@ public class EditionArcDb2Tests(ITestOutputHelper sortie)
     }
 
     private static EditionArcService Service(Messagerie? messagerie = null, Journal? journal = null) =>
-        new(new ArcCommandeDb2(BaseDeTest.Configuration), new ConsultationCommandesDb2(BaseDeTest.Configuration), new Societes(), new Contacts(),
+        new(new ArcCommandeDb2(BaseDeTest.Configuration), DroitsSimules.Base(new Utilisateur()), new Societes(), new Contacts(),
             messagerie ?? new Messagerie(), journal ?? new Journal(), new Utilisateurs(), new Utilisateur(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<EditionArcService>.Instance);
 

@@ -130,12 +130,12 @@ public partial class ReglesAdresses
         var modules = services.Where(d => d.ServiceType == typeof(DescriptionModule))
             .Select(d => d.ImplementationInstance).OfType<DescriptionModule>().ToList();
         Assert.NotEmpty(modules);
-        var fautifs = modules.Where(m => m.Programmes.Count == 0 && !ModulesSansProgramme.ContainsKey(m.Code))
+        var fautifs = modules.Where(m => m.Programmes.Count == 0 && m.DroitAcces == "" && !ModulesSansProgramme.ContainsKey(m.Code))
             .Select(m => $"{m.Code} ({m.Nom})").ToList();
         Assert.True(fautifs.Count == 0,
             "Déclarer le programme PRT000P1 du module (DescriptionModule.Programme : programme 5250 et/ou code PCxxx de l'application "
-            + "WinDev remplacée), ou l'ajouter à ModulesSansProgramme avec la raison : " + string.Join(", ", fautifs));
-        Assert.All(ModulesSansProgramme.Keys, code => Assert.Contains(modules, m => m.Code == code && m.Programmes.Count == 0));
+            + "WinDev remplacée) ou son droit d'accès (DescriptionModule.DroitAcces, service unique de droits), ou l'ajouter à ModulesSansProgramme avec la raison : " + string.Join(", ", fautifs));
+        Assert.All(ModulesSansProgramme.Keys, code => Assert.Contains(modules, m => m.Code == code && m.Programmes.Count == 0 && m.DroitAcces == ""));
     }
 
     [Theory]

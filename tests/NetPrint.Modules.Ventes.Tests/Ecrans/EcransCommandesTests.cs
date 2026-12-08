@@ -104,7 +104,7 @@ public sealed class EcransCommandesTests : ContexteEcran
     public void Sans_droit_de_creation_ni_d_edition_les_boutons_sont_grises()
     {
         consultation.LireContexteAsync(Arg.Any<CancellationToken>())
-            .Returns(new ContexteCommandes(null, new DroitsCommandes(Creer: false, Modifier: true, Supprimer: true, Editer: false)));
+            .Returns(new ContexteCommandes(null, new DroitsCommandes(Creer: false, Modifier: true, Supprimer: true, Editer: false, Solder: true)));
         Resultat(Commande(1));
         var ecran = Rechercher(Render<ListeCommandes>());
 
@@ -322,6 +322,23 @@ public sealed class EcransCommandesTests : ContexteEcran
         Assert.False(Inactive(Entree(soldee, "Réactiver la commande")));
     }
 
+    // Solder et réactiver suivent le droit « commandes.solder », plus celui de créer
+    [Fact]
+    public void Solder_et_reactiver_suivent_le_droit_solder()
+    {
+        var sansSolder = MenuPlus(Ouvrir(Fiche(droits: DroitsCommandes.Tous with { Solder = false }, lignes: Ligne(1))));
+        Assert.True(Inactive(Entree(sansSolder, "Solder la commande")));
+        Assert.False(Inactive(Entree(sansSolder, "Copier la commande")));
+
+        var soldee = MenuPlus(Ouvrir(Fiche(EtatCommande.Soldee, droits: DroitsCommandes.Tous with { Solder = false },
+            lignes: Ligne(1, soldee: true))));
+        Assert.True(Inactive(Entree(soldee, "Réactiver la commande")));
+
+        var sansCreer = MenuPlus(Ouvrir(Fiche(droits: DroitsCommandes.Tous with { Creer = false }, lignes: Ligne(1))));
+        Assert.False(Inactive(Entree(sansCreer, "Solder la commande")));
+        Assert.True(Inactive(Entree(sansCreer, "Copier la commande")));
+    }
+
     [Fact]
     public void Sans_droit_de_suppression_ni_d_edition()
     {
@@ -371,6 +388,22 @@ public sealed class EcransCommandesTests : ContexteEcran
         ecran.WaitForAssertion(() => Assert.Contains("Soldée le 05/11/2026", ecran.Find(".entete-commande").TextContent));
         await actions.Received(1).SolderAsync(Cle, Arg.Any<CancellationToken>());
         Assert.True(Etat.APerimer, "la liste conservée doit être relue au retour");
+    }
+
+    // Un refus de droit (AccesRefuseException, IDroits) s'affiche dans l'écran, comme une règle métier
+    [Fact]
+    public async Task Solde_de_la_commande_refuse_par_les_droits_affiche_le_message()
+    {
+        actions.SolderAsync(Cle, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AccesRefuseException("Vous n'êtes pas autorisé à faire cette opération sur les commandes."));
+        var ecran = MenuPlus(Ouvrir(Fiche(lignes: Ligne(1))));
+
+        Clic(Entree(ecran, "Solder la commande"));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+
+        ecran.WaitForAssertion(() =>
+            Assert.Equal("Vous n'êtes pas autorisé à faire cette opération sur les commandes.", Dialogues.Courante?.Message));
+        Assert.DoesNotContain(Notifications.Liste, n => n.Genre == "succes");
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Impressions;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Messagerie;
 using NetPrint.Noyau.Societes;
 using NetPrint.Noyau.Tiers;
@@ -14,7 +15,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // ARC d'une commande (ARC105P) : droits, données, modèle, PDF, message. L'édition n'écrit rien (comme le RPG) ; chaque
 // envoi, ou brouillon préparé pour Outlook, est tracé dans le journal des envois avec le PDF (ENV100).
 // Expéditeur : l'utilisateur (AI00F.ACMELE), à défaut la société (FAC010.PEXPEN).
-internal sealed class EditionArcService(ArcCommandeDb2 donnees, ISourceCommandes commandes, ISocietes societes, IContactsTiers contacts,
+internal sealed class EditionArcService(ArcCommandeDb2 donnees, IDroits droits, ISocietes societes, IContactsTiers contacts,
     IMessagerie messagerie, IJournalEnvois journal, NetPrint.Noyau.Utilisateurs.IUtilisateurs utilisateurs, IUtilisateurCourant utilisateur,
     Microsoft.Extensions.Logging.ILogger<EditionArcService> journalTechnique) : IEditionArc
 {
@@ -24,7 +25,7 @@ internal sealed class EditionArcService(ArcCommandeDb2 donnees, ISourceCommandes
 
     public async Task<OptionsArc> LireOptionsAsync(IReadOnlyList<CleCommande> commandes, CancellationToken ct = default)
     {
-        var (u, impose, droits) = await ContexteAsync(ct);
+        var (u, impose, editer) = await ContexteAsync(ct);
         (bool AvecSoldees, int CompteGeneral, int CompteClient, string Nom)? lu = null;
         foreach (var cle in commandes)
             if ((lu = await donnees.OptionsAsync(u.Societe, cle, impose, ct)) is not null) break;
@@ -34,7 +35,7 @@ internal sealed class EditionArcService(ArcCommandeDb2 donnees, ISourceCommandes
         var proposes = a.Concat(cc).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var etat = await messagerie.EtatAsync(u.Societe, await utilisateurs.EmailAsync(u.Profil, ct), ct);
         return new OptionsArc(o.AvecSoldees, liste.Select(c => new ContactArc(c.Nom, c.Email, c.ParDefaut, proposes.Contains(c.Email))).ToList(),
-            droits.Editer, etat.Disponible, etat.Raison, etat.Expediteur, etat.Redirection);
+            editer, etat.Disponible, etat.Raison, etat.Expediteur, etat.Redirection);
     }
 
     // ------------------------------------------------------------------
@@ -228,8 +229,8 @@ internal sealed class EditionArcService(ArcCommandeDb2 donnees, ISourceCommandes
     public async Task<DocumentGenere> EditerAsync(CleCommande commande, bool? avecLignesSoldees = null, bool apercu = false,
         CancellationToken ct = default)
     {
-        var (u, impose, droits) = await ContexteAsync(ct);
-        if (!apercu && !droits.Editer) throw new RegleMetierException("Vous n'êtes pas autorisé à éditer les commandes.");
+        // Aperçu (filigrane) sans le droit « Édition »
+        var (u, impose, _) = apercu ? await ContexteAsync(ct) : await ContexteEditionAsync(ct);
         var d = await donnees.LireAsync(u.Societe, commande, impose, ct)
             ?? throw new RegleMetierException("Cette commande n'existe pas ou ne vous est pas accessible.");
         var modele = ArcCommande.Construire(d, avecLignesSoldees ?? d.AvecSoldeesParDefaut, DateOnly.FromDateTime(DateTime.Today));
@@ -244,19 +245,19 @@ internal sealed class EditionArcService(ArcCommandeDb2 donnees, ISourceCommandes
 
     private static string NomPdf(CleCommande cle, bool apercu) => $"ARC {cle.Numero:00000}-{cle.Cle}{(apercu ? " (aperçu)" : "")}.pdf";
 
-    private async Task<(UtilisateurConnecte U, int? Impose, DroitsCommandes Droits)> ContexteEditionAsync(CancellationToken ct)
-    {
-        var contexte = await ContexteAsync(ct);
-        if (!contexte.Droits.Editer) throw new RegleMetierException("Vous n'êtes pas autorisé à éditer les commandes.");
-        return contexte;
-    }
-
-    private async Task<(UtilisateurConnecte U, int? Impose, DroitsCommandes Droits)> ContexteAsync(CancellationToken ct)
+    // Droit « Édition » exigé (AccesRefuseException, 403 pour l'API)
+    private async Task<(UtilisateurConnecte U, int? Impose, bool Editer)> ContexteEditionAsync(CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await commandes.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-        var droits = ConsultationCommandesService.Droits(
-            await commandes.OptionsProgrammeAsync(ConsultationCommandesService.ProgrammeDroits, u.Profil, ct));
-        return (u, impose, droits);
+        var impose = await droits.RepresentantImposeAsync(ct);
+        await droits.ExigerAsync(DroitsCommandesCatalogue.Editer, "Vous n'êtes pas autorisé à éditer les commandes.", ct);
+        return (u, impose, true);
+    }
+
+    private async Task<(UtilisateurConnecte U, int? Impose, bool Editer)> ContexteAsync(CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var impose = await droits.RepresentantImposeAsync(ct);
+        return (u, impose, await droits.PeutAsync(DroitsCommandesCatalogue.Editer, ct));
     }
 }

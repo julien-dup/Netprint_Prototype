@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Modules.Ventes.Tests.Commandes;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -36,7 +37,6 @@ public class PassageEnCommandeTests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
     private static NetPrint.Modules.Production.Services.InitialisationProductionService Production() => new(
@@ -49,8 +49,8 @@ public class PassageEnCommandeTests(ITestOutputHelper sortie)
         var u = new Utilisateur();
         var tiers = new TiersService(new TiersDb2(BaseDeTest.Configuration), u);
         var donnees = new ProformasDb2(BaseDeTest.Configuration);
-        var lignes = new SaisieLignesService(Lignes, Consultation, u, Production());
-        var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, u);
+        var lignes = new SaisieLignesService(Lignes, DroitsSimules.Base(u), u, Production());
+        var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(u), u);
         return (new ProformasService(donnees, Lignes, tiers, u), new PassageEnCommandeProformaService(donnees, tiers, u, commandes, lignes), lignes);
     }
 

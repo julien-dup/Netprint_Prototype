@@ -20,7 +20,6 @@ public class CopieCommandeDb2Tests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
     private static NetPrint.Modules.Production.Services.InitialisationProductionService Production() => new(
@@ -31,9 +30,9 @@ public class CopieCommandeDb2Tests(ITestOutputHelper sortie)
     private static (SaisieCommandesService Commandes, SaisieLignesService Lignes, CopieCommandeService Copie) Services()
     {
         var u = new Utilisateur();
-        var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), Consultation, u);
-        var lignes = new SaisieLignesService(Lignes, Consultation, u, Production());
-        var facturation = new FacturationAutomatiqueService(new FacturationAutomatiqueDb2(BaseDeTest.Configuration), commandes, Consultation, u,
+        var commandes = new SaisieCommandesService(new SaisieCommandesDb2(BaseDeTest.Configuration), DroitsSimules.Base(u), u);
+        var lignes = new SaisieLignesService(Lignes, DroitsSimules.Base(u), u, Production());
+        var facturation = new FacturationAutomatiqueService(new FacturationAutomatiqueDb2(BaseDeTest.Configuration), commandes, DroitsSimules.Base(u), u,
             Substitute.For<IDossiersFabrication>());
         return (commandes, lignes, new CopieCommandeService(commandes, lignes, facturation, Lignes, u));
     }

@@ -31,7 +31,7 @@ demandes de fusion.
    refusée. Automatique pour les écrans et API ; identifiants dans le chemin, pas après le `?` ; chaque service
    contrôle quand même société et représentant limité ; un écran ne lit jamais `Navigation.Uri` brute
    (`JetonsAdresses.Lisible`). Chaque module déclare son ou ses programmes PRT000P1 (`DescriptionModule.Programme`) :
-   option Total `**` = module masqué et refusé ; options fines dans ses services.
+   option Total `**` = module masqué et refusé ; options fines dans ses services. Un module converti déclare `DroitAcces` et ses `Droits` à la place de `Programme` (service unique `IDroits`, `docs/guide-technique/fondations/droits.md`).
    Détail : `docs/guide-technique/fondations/adresses-protegees.md`.
 
 ## Base de données
