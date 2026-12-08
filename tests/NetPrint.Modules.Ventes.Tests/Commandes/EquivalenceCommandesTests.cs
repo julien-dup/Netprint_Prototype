@@ -15,6 +15,10 @@ namespace NetPrint.Modules.Ventes.Tests.Commandes;
 // Preuve, sur NP11F (lecture seule), que les droits des commandes rendent la même réponse que les anciennes tables :
 // PRT000P1 (+ AI00F pour le groupe) et B000F (représentant imposé). Les réponses de référence sont calculées en mémoire par
 // EquivalenceAncienne, sans réutiliser le code testé. Un écart est un défaut de la traduction, pas du test.
+// Ce que la base prouve : la règle de lecture des lignes (ligne du profil, sinon ligne de son groupe, sinon aucune), les droits
+// d'accès (DOSMEN, DOS500, PCTABBORDE) et la portée non limitée (profil absent de B000F ou non limité). Ce qu'elle ne prouve pas
+// (NP11F n'a ni ligne DOS500C ni ligne DOS901, ni profil limité exploitable) n'est prouvé que par les tests sans base :
+// rangs d'option de DOS500C, refus par défaut de DOS901, profil limité (SourceDroitsAncienneTests).
 public class EquivalenceCommandesTests(ITestOutputHelper sortie)
 {
     private static readonly int[] SocietesPortee = [1, 8, 25];
@@ -74,19 +78,29 @@ public class EquivalenceCommandesTests(ITestOutputHelper sortie)
         Assert.True(r.Ecarts.Count == 0, $"{r.Ecarts.Count} écart(s) (profil, droit, attendu, obtenu) :\n" + string.Join("\n", r.Ecarts));
     }
 
-    // L'équivalence n'est prouvée que si les données contiennent un cas de chaque sorte : sinon ce test le dit
+    // Cas exigés des données : une réponse venue d'une ligne personnelle et une venue d'une ligne de groupe (tous programmes des
+    // droits des commandes). Les autres cas absents sont constatés dans la sortie, sans échec : couverts par SourceDroitsAncienneTests.
     [FactDb2]
     public async Task Les_donnees_couvrent_les_cas_des_droits_des_commandes()
     {
         var eq = await EquivalenceAncienne.ChargerAsync(BaseDeTest.Configuration, ProgrammesComptes);
         var profils = await eq.ProfilsAsync();
-        var manques = new List<string>();
+        var programmes = Droits.SelectMany(EquivalenceAncienne.ProgrammesDuDroit).Distinct().ToList();
+        var duProfil = profils.Any(p => programmes.Any(g => eq.ALignePersonnelle(g, p)));
+        var duGroupe = profils.Any(p => programmes.Any(g => !eq.ALignePersonnelle(g, p) && eq.ALigneDeGroupe(g, p)));
+
+        const string Couvert = "couvert par SourceDroitsAncienneTests";
         if (!profils.Any(p => eq.ALignePersonnelle("DOS500C", p) && eq.ALigneDeGroupe("DOS500C", p)))
-            manques.Add("profil avec ligne personnelle et ligne de groupe sur DOS500C");
-        if (!profils.Any(p => eq.Reference("DOS500C", p) is null)) manques.Add("profil sans aucune ligne DOS500C");
-        if (!profils.Any(p => eq.Reference("DOS901", p) is not null)) manques.Add("profil avec une ligne DOS901");
-        if (!profils.Any(p => eq.Reference("DOS901", p) is null)) manques.Add("profil sans ligne DOS901");
-        Assert.True(manques.Count == 0, "Cas absents des données de NP11F, l'équivalence n'est pas prouvée pour : " + string.Join(" ; ", manques));
+            sortie.WriteLine($"Ligne personnelle + ligne de groupe sur DOS500C : non couvert par les données de NP11F, {Couvert}.");
+        if (!profils.Any(p => eq.Reference("DOS500C", p) is not null))
+            sortie.WriteLine($"Ligne DOS500C : non couvert par les données de NP11F, {Couvert}.");
+        if (!profils.Any(p => eq.Reference("DOS901", p) is not null))
+            sortie.WriteLine($"Ligne DOS901 : non couvert par les données de NP11F, {Couvert}.");
+
+        var manques = new List<string>();
+        if (!duProfil) manques.Add("profil dont la réponse vient d'une ligne personnelle");
+        if (!duGroupe) manques.Add("profil dont la réponse vient d'une ligne de groupe");
+        Assert.True(manques.Count == 0, "Cas absents des données de NP11F : " + string.Join(" ; ", manques));
     }
 
     // Lecture directe de B000F, SQL recopié de l'ancienne lecture (TiersDb2) : en une fois, pour toutes les sociétés
@@ -110,7 +124,7 @@ public class EquivalenceCommandesTests(ITestOutputHelper sortie)
         return lignes;
     }
 
-    private sealed record ResultatPortee(List<string> Ecarts, int Compares, int Limites, int Absents);
+    private sealed record ResultatPortee(List<string> Ecarts, int Compares, int Limites, int Absents, int NonLimites, List<string> Indetermines);
 
     private async Task<ResultatPortee> ComparerPorteeAsync()
     {
@@ -124,7 +138,7 @@ public class EquivalenceCommandesTests(ITestOutputHelper sortie)
 
         var ecarts = new List<string>();
         var indetermines = new List<string>();
-        int compares = 0, limites = 0, absents = 0;
+        int compares = 0, limites = 0, absents = 0, nonLimites = 0;
         var chrono = Stopwatch.StartNew();
         foreach (var societe in SocietesPortee)
             foreach (var profil in profils)
@@ -135,7 +149,7 @@ public class EquivalenceCommandesTests(ITestOutputHelper sortie)
                 else
                 {
                     attendu = lignes[0].Limite ? new Portee(true, lignes[0].Representant) : Portee.Tout;
-                    if (lignes[0].Limite) limites++;
+                    if (lignes[0].Limite) limites++; else nonLimites++;
                 }
                 var obtenu = await source.PorteeAsync(new UtilisateurConnecte(profil, societe, "Société " + societe, 0), droit, default);
                 compares++;
@@ -144,7 +158,7 @@ public class EquivalenceCommandesTests(ITestOutputHelper sortie)
         sortie.WriteLine($"Portée : {profils.Count} profils x {SocietesPortee.Length} sociétés, {compares} comparés ({limites} limités, {absents} absents de B000F) en {chrono.Elapsed.TotalSeconds:F0} s");
         if (indetermines.Count > 0)
             sortie.WriteLine($"Exclus : plusieurs lignes B000F aux réponses différentes (lecture d'origine indéterminée), {indetermines.Count} : {string.Join(", ", indetermines)}");
-        return new(ecarts, compares, limites, absents);
+        return new(ecarts, compares, limites, absents, nonLimites, indetermines);
     }
 
     [FactDb2]
@@ -154,14 +168,18 @@ public class EquivalenceCommandesTests(ITestOutputHelper sortie)
         Assert.True(r.Ecarts.Count == 0, $"{r.Ecarts.Count} écart(s) :\n" + string.Join("\n", r.Ecarts));
     }
 
-    // Les données doivent contenir un profil limité (non indéterminé) et un profil absent de B000F, sinon la portée n'est pas prouvée
+    // Cas exigés : un profil absent de B000F et un profil présent non limité. L'absence de profil limité exploitable est constatée
+    // dans la sortie, sans échec : le profil limité est couvert par SourceDroitsAncienneTests.
     [FactDb2]
     public async Task Les_donnees_couvrent_les_cas_de_portee_des_commandes()
     {
         var r = await ComparerPorteeAsync();
+        if (r.Limites == 0)
+            sortie.WriteLine("Profil limité (ILIMIT = 'O') exploitable : non couvert par les données de NP11F, couvert par SourceDroitsAncienneTests. "
+                             + $"Cas exclus (lignes B000F aux réponses divergentes) : {string.Join(", ", r.Indetermines)}.");
         var manques = new List<string>();
-        if (r.Limites == 0) manques.Add("profil limité (ILIMIT = 'O', ligne unique ou sans réponses divergentes) pour les sociétés 1, 8 et 25");
         if (r.Absents == 0) manques.Add("profil absent de B000F");
-        Assert.True(manques.Count == 0, "Cas absents des données de NP11F, la portée n'est pas prouvée pour : " + string.Join(" ; ", manques));
+        if (r.NonLimites == 0) manques.Add("profil présent dans B000F et non limité");
+        Assert.True(manques.Count == 0, "Cas absents des données de NP11F : " + string.Join(" ; ", manques));
     }
 }
