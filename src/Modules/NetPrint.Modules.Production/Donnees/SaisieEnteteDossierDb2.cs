@@ -80,7 +80,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
             if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
         if (groupe == "") return true;
         await using (var rd = await Db2Production.Lire(cnx, null,
-                         $"SELECT {options} FROM {b}.PRT000P1 WHERE APGM = ? AND AGROUP = ? FETCH FIRST 1 ROW ONLY", ct, programme, groupe))
+                         $"SELECT {options} FROM {b}.PRT000P1 WHERE APGM = ? AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", ct, programme, groupe))
             if (await rd.ReadAsync(ct)) return Permis(rd, option);
         return true;
     }

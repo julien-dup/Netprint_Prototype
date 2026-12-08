@@ -27,6 +27,13 @@ public interface ISourceDroits
     Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct);
 }
 
+// Source qui répond pour plusieurs droits d'un coup (écran qui grise ses boutons), sans relire deux fois la même donnée.
+// Ce n'est pas un cache : rien n'est gardé d'un appel à l'autre.
+public interface ISourceDroitsGroupee
+{
+    Task<IReadOnlySet<string>> PermisAsync(UtilisateurConnecte utilisateur, IReadOnlyList<Droit> droits, CancellationToken ct);
+}
+
 // Implémentation de IDroits (une instance par circuit ou requête)
 internal sealed class ServiceDroits(IUtilisateurCourant courant, CatalogueDroits catalogue, ISourceDroits source) : IDroits
 {
@@ -47,9 +54,12 @@ internal sealed class ServiceDroits(IUtilisateurCourant courant, CatalogueDroits
     public async Task<IReadOnlySet<string>> DroitsAsync(IEnumerable<string> droits, CancellationToken ct = default)
     {
         var utilisateur = await courant.ExigerAsync();
+        var demandes = droits.Distinct().Select(catalogue.Lire).ToList();
+        // Source qui sait répondre en une fois : chaque programme PRT000P1 n'est lu qu'une fois pour tous les droits demandés
+        if (source is ISourceDroitsGroupee groupee) return await groupee.PermisAsync(utilisateur, demandes, ct);
         var permis = new HashSet<string>();
-        foreach (var code in droits.Distinct())
-            if (await source.PeutAsync(utilisateur, catalogue.Lire(code), ct)) permis.Add(code);
+        foreach (var d in demandes)
+            if (await source.PeutAsync(utilisateur, d, ct)) permis.Add(d.Code);
         return permis;
     }
 }

@@ -170,7 +170,7 @@ internal sealed partial class ProduitsDb2
         await using (var cmd = Commande(cnx, $"SELECT AGROUP FROM {Bib}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", [profil]))
             groupe = Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
         if (groupe == "") return null;
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'MOD500' AND AGROUP = ? FETCH FIRST 1 ROW ONLY", [groupe]))
+        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'MOD500' AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", [groupe]))
             return await Lire(cmd, ct);
     }
 }

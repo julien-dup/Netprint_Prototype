@@ -12,11 +12,37 @@ public interface IPorteeAncienne
 
 // Source des droits en position « Ancien » : PRT000P1 (par IDroitsProgrammes) et B000F. Aucun cache : relu à chaque contrôle,
 // comme aujourd'hui.
-internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPorteeAncienne portee) : ISourceDroits
+internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPorteeAncienne portee) : ISourceDroits, ISourceDroitsGroupee
 {
-    public async Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct)
+    public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
+        PeutAsync(utilisateur.Profil, droit, programmes, ct);
+
+    // Plusieurs droits d'un coup : chaque lecture de PRT000P1 (programme, avec ou sans ligne exigée) n'est faite qu'une fois
+    // pour cet appel ; rien n'est gardé ensuite.
+    public async Task<IReadOnlySet<string>> PermisAsync(UtilisateurConnecte utilisateur, IReadOnlyList<Droit> droits, CancellationToken ct)
     {
-        var profil = utilisateur.Profil;
+        var lectures = new LecturesUneFois(programmes);
+        var permis = new HashSet<string>();
+        foreach (var droit in droits)
+            if (await PeutAsync(utilisateur.Profil, droit, lectures, ct)) permis.Add(droit.Code);
+        return permis;
+    }
+
+    // Lectures de PRT000P1 retenues le temps d'un appel
+    private sealed class LecturesUneFois(IDroitsProgrammes source) : IDroitsProgrammes
+    {
+        private readonly Dictionary<string, OptionsProgramme> _lues = [];
+        private readonly Dictionary<string, OptionsProgramme?> _explicites = [];
+
+        public async Task<OptionsProgramme> LireAsync(string programme, string profil, CancellationToken ct = default) =>
+            _lues.TryGetValue(programme, out var o) ? o : _lues[programme] = await source.LireAsync(programme, profil, ct);
+
+        public async Task<OptionsProgramme?> LireExplicitesAsync(string programme, string profil, CancellationToken ct = default) =>
+            _explicites.TryGetValue(programme, out var o) ? o : _explicites[programme] = await source.LireExplicitesAsync(programme, profil, ct);
+    }
+
+    private static async Task<bool> PeutAsync(string profil, Droit droit, IDroitsProgrammes programmes, CancellationToken ct)
+    {
         switch (droit.Ancien)
         {
             case TraductionAncienne.Option o:

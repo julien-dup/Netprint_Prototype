@@ -86,7 +86,7 @@ internal sealed partial class ComplementsDevisDb2
             if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
         if (groupe == "") return true;
 
-        await using (var cmd = Commande(cnx, $"SELECT AOPT01 FROM {b}.PRT000P1 WHERE APGM = 'PCDOCUMENT' AND AGROUP = ? FETCH FIRST 1 ROW ONLY", groupe))
+        await using (var cmd = Commande(cnx, $"SELECT AOPT01 FROM {b}.PRT000P1 WHERE APGM = 'PCDOCUMENT' AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", groupe))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))
             if (await rd.ReadAsync(ct)) return rd.Texte(0) != "**";
         return true;

@@ -70,7 +70,7 @@ internal sealed partial class OprDb2(IConfiguration config, ILogger<OprDb2>? jou
         await using (var rd = await Lire(cnx, null, "SELECT AGROUP FROM {b}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", ct, profil))
             if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
         if (groupe == "") return null;
-        await using (var rd = await Lire(cnx, null, $"SELECT {options} FROM {{b}}.PRT000P1 WHERE APGM = ? AND AGROUP = ? FETCH FIRST 1 ROW ONLY", ct,
+        await using (var rd = await Lire(cnx, null, $"SELECT {options} FROM {{b}}.PRT000P1 WHERE APGM = ? AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", ct,
                          programme, groupe))
             if (await rd.ReadAsync(ct)) return Options(rd);
         return null;

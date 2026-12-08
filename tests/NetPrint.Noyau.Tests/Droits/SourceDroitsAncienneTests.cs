@@ -131,4 +131,63 @@ public class SourceDroitsAncienneTests
 
         Assert.Equal(new Portee(true, 42), portee);
     }
+    [Fact]
+    public async Task Plusieurs_droits_d_un_coup_ne_lisent_chaque_programme_qu_une_fois()
+    {
+        Ligne("DOS500C", Interdit(4));   // suppression interdite
+        Ligne("DOS901", null);           // aucune ligne : forçage refusé
+        Droit[] droits =
+        [
+            new("c.creer", "Créer", "G", new TraductionAncienne.Option("DOS500C", 2)),
+            new("c.solder", "Solder", "G", new TraductionAncienne.Option("DOS500C", 2)),
+            new("c.modifier", "Modifier", "G", new TraductionAncienne.Option("DOS500C", 3)),
+            new("c.supprimer", "Supprimer", "G", new TraductionAncienne.Option("DOS500C", 4)),
+            new("c.editer", "Éditer", "G", new TraductionAncienne.Option("DOS500C", 7)),
+            new("c.forcer", "Forcer", "G", new TraductionAncienne.LigneExigee("DOS901")),
+            new("c.forcer-bis", "Forcer", "G", new TraductionAncienne.LigneExigee("DOS901")),
+        ];
+
+        var permis = await _source.PermisAsync(Dupont, droits, default);
+
+        Assert.Equal(["c.creer", "c.editer", "c.modifier", "c.solder"], permis.Order());
+        await _programmes.Received(1).LireAsync("DOS500C", "DUPONT", Arg.Any<CancellationToken>());
+        await _programmes.Received(1).LireExplicitesAsync("DOS901", "DUPONT", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Plusieurs_droits_d_un_coup_repondent_comme_un_par_un()
+    {
+        Ligne("DOS500", Interdit(1));
+        Ligne("DOSMEN", null);
+        Ligne("DOS500C", Interdit(2, 7));
+        Ligne("DOS901", Interdit());
+        Droit[] droits =
+        [
+            new("c.acceder", "Accéder", "G", new TraductionAncienne.AucunTotal("DOS500", "DOSMEN")),
+            new("c.creer", "Créer", "G", new TraductionAncienne.Option("DOS500C", 2)),
+            new("c.modifier", "Modifier", "G", new TraductionAncienne.Option("DOS500C", 3)),
+            new("c.editer", "Éditer", "G", new TraductionAncienne.Option("DOS500C", 7)),
+            new("c.forcer", "Forcer", "G", new TraductionAncienne.LigneExigee("DOS901")),
+            new("c.libre", "Libre", "G", new TraductionAncienne.ToujoursPermis()),
+        ];
+        var unParUn = new List<string>();
+        foreach (var d in droits)
+            if (await _source.PeutAsync(Dupont, d, default)) unParUn.Add(d.Code);
+
+        var permis = await _source.PermisAsync(Dupont, droits, default);
+
+        Assert.Equal(unParUn.Order(), permis.Order());
+    }
+
+    [Fact]
+    public async Task Deux_appels_groupes_relisent_la_base()
+    {
+        Ligne("DOS500C", null);
+        Droit[] droits = [new("c.creer", "Créer", "G", new TraductionAncienne.Option("DOS500C", 2))];
+
+        await _source.PermisAsync(Dupont, droits, default);
+        await _source.PermisAsync(Dupont, droits, default);
+
+        await _programmes.Received(2).LireAsync("DOS500C", "DUPONT", Arg.Any<CancellationToken>());
+    }
 }
