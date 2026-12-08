@@ -3,33 +3,25 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 using NetPrint.Modules.Atelier.ProduitsFinis.Services;
-using NetPrint.Socle.Donnees;
+using NetPrint.Modules.Atelier.Services;
 
 namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 
 // =====================================================================
 // Tablette « Produits finis » : lectures DB2. Règles et requêtes reprises du service PHP rest_netprint (contrôleur
-// ArticlesControllerGRAPPG : PPGlogin, PPGcontroleSSCC, GRAGetEntite), mais paramétrées (le PHP concatène les valeurs) et
-// toujours limitées à la société de la session (le PHP l'oublie parfois).
+// ArticlesControllerGRAPPG : PPGcontroleSSCC, GRAGetEntite…), mais paramétrées (le PHP concatène les valeurs) et
+// toujours limitées à la société de la session (le PHP l'oublie parfois). La connexion, les comptes USERS_TAB et les
+// paramètres de la société sont lus par le socle (AtelierDb2 de NetPrint.Modules.Atelier).
 // =====================================================================
-
-// Compte d'un utilisateur des terminaux (USERS_TAB) : nom et droits AUTO_* à « O » (noms de DroitsAtelier)
-internal sealed record CompteAtelier(string Login, string Nom, IReadOnlyList<string> Droits);
 
 // Unité lue pour un contrôle (PPGcontroleSSCC) ; Transit : son emplacement est un emplacement de transit (STO050.ESOPT2 = O)
 internal sealed record UniteLue(
     string Sscc, string Statut, decimal Quantite, string PaletteGroupee, UniteControlee Unite, bool Transit = false);
 
-internal sealed partial class AtelierDb2(IConfiguration config, ILogger<AtelierDb2> journal)
+internal sealed partial class ProduitsFinisDb2(IConfiguration config, ILogger<ProduitsFinisDb2> journal, VersionsDeclarees versions)
+    : AtelierDb2(config, journal, versions)
 {
-    private string Bib => BaseDb2.Bibliotheque(config);
-
-    // Bibliothèque des programmes de l'IBM i (STOREVNAV…), comme les sorties de fabrication
-    private string BibliothequePgm => BaseDb2.Bibliotheque(config["Db2:BibliothequePgm"] ?? "NP11P");
-
-    private ILogger Journal => journal;
-
-    // Droits AUTO_* de USERS_TAB lus par PPGlogin (GRAPPG) : nom renvoyé au terminal → colonne. AUTO_PARAM (paramétrage du
+    // Droits AUTO_* de USERS_TAB lus par PPGlogin (GRAPPG) : nom renvoyé au terminal → colonne (déclarés au socle avec la version PPG). AUTO_PARAM (paramétrage du
     // terminal) n'est pas repris : les paramètres sont ceux de la société (SAASPARDEF / SAASPARVAL, domaine ATELIER).
     public static readonly IReadOnlyDictionary<string, string> ColonnesDroits = new Dictionary<string, string>
     {
@@ -47,95 +39,6 @@ internal sealed partial class AtelierDb2(IConfiguration config, ILogger<AtelierD
         [DroitsAtelier.TransfertSurplus] = "AUTO_TRANSFERT_SURPLUS",
         [DroitsAtelier.Inventaire] = "AUTO_INVENTAIRE",
     };
-
-    private static readonly string[] Droits = [.. ColonnesDroits.Keys];
-
-    // Bibliothèque de la fonction MD5HASH_HEX (mot de passe de USERS_TAB, comme le PHP) : celle des données si elle y est,
-    // sinon la première trouvée au catalogue (lue une fois)
-    private static string? schemaMd5;
-
-    public async Task<OdbcConnection> OuvrirAsync(CancellationToken ct)
-    {
-        var cnx = BaseDb2.Connexion(config);
-        await cnx.OuvrirAsync(ct);
-        return cnx;
-    }
-
-    private Task<Lecteur> Lire(OdbcConnection cnx, string sql, CancellationToken ct, params object?[] valeurs) =>
-        Lecteur.ExecuterAsync(cnx, null, sql.Replace("{b}", Bib), ct, valeurs);
-
-    private static string Marques(int nombre) => string.Join(", ", Enumerable.Repeat("?", nombre));
-
-    // ---------- Comptes (USERS_TAB) ----------
-
-    // Connexion (PPGlogin) : login et mot de passe (MD5HASH_HEX du mot de passe débarrassé de ses blancs) ; null si refusé
-    public async Task<CompteAtelier?> VerifierAsync(OdbcConnection cnx, string login, string motDePasse, CancellationToken ct)
-    {
-        var md5 = await SchemaMd5Async(cnx, ct);
-        return await CompteAsync(cnx, login, $"AND MDP = {md5}.MD5HASH_HEX(CAST(? AS VARCHAR(128)))", ct, motDePasse.Trim());
-    }
-
-    // Compte d'une session ouverte (droits relus à chaque appel : un droit retiré s'applique aussitôt) ; null s'il n'existe plus
-    public Task<CompteAtelier?> CompteAsync(OdbcConnection cnx, string login, CancellationToken ct) =>
-        CompteAsync(cnx, login, "", ct);
-
-    private async Task<CompteAtelier?> CompteAsync(OdbcConnection cnx, string login, string filtre, CancellationToken ct,
-        params object?[] autres)
-    {
-        var colonnes = string.Join(", ", Droits.Select(d => ColonnesDroits[d]));
-        await using var rd = await Lire(cnx, $"SELECT NOM, {colonnes} FROM {{b}}.USERS_TAB WHERE LOGIN = ? {filtre}", ct,
-            [login, .. autres]);
-        if (!await rd.ReadAsync(ct)) return null;
-        var droits = Droits.Where((_, i) => rd.Texte(i + 1).Equals("O", StringComparison.OrdinalIgnoreCase)).ToList();
-        return new CompteAtelier(login, rd.Texte(0), droits);
-    }
-
-    // Date de dernière connexion (comme PPGlogin)
-    public async Task DerniereConnexionAsync(OdbcConnection cnx, string login, CancellationToken ct)
-    {
-        await using var cmd = cnx.CreateCommand();
-        cmd.CommandText = $"UPDATE {Bib}.USERS_TAB SET LASTCONNECTION = CURRENT DATE WHERE LOGIN = ?";
-        cmd.Parameters.Valeur(login);
-        await cmd.ExecuteNonQueryAsync(ct);
-    }
-
-    private async Task<string> SchemaMd5Async(OdbcConnection cnx, CancellationToken ct)
-    {
-        if (schemaMd5 is not null) return schemaMd5;
-        await using var rd = await Lire(cnx, """
-            SELECT TRIM(ROUTINE_SCHEMA) FROM QSYS2.SYSROUTINES WHERE ROUTINE_NAME = 'MD5HASH_HEX'
-            ORDER BY CASE WHEN ROUTINE_SCHEMA = CAST(? AS VARCHAR(128)) THEN 0 ELSE 1 END FETCH FIRST 1 ROW ONLY
-            """, ct, Bib);
-        if (!await rd.ReadAsync(ct))
-            throw new InvalidOperationException("Fonction MD5HASH_HEX introuvable sur l'IBM i (mots de passe de USERS_TAB).");
-        var schema = BaseDb2.Bibliotheque(rd.Texte(0));   // contrôle du nom avant de l'insérer dans le SQL
-        schemaMd5 = schema;
-        return schema;
-    }
-
-    // ---------- Société : dépôt (B100F), paramètres (SAASPARDEF / SAASPARVAL, domaine ATELIER) ----------
-
-    public async Task<string> NomDepotAsync(OdbcConnection cnx, int societe, int depot, CancellationToken ct)
-    {
-        await using var rd = await Lire(cnx, "SELECT DDIR FROM {b}.B100F WHERE RSOC = ? AND RDEP = ?", ct, societe, depot);
-        return await rd.ReadAsync(ct) ? rd.Texte(0) : "";
-    }
-
-    // Valeur de la société (PAUSER à blanc), sinon la valeur par défaut de la définition ; null si vide ou non définie.
-    // Lue ici et non par IParametresSaas : la connexion de l'atelier la demande avant que la session existe.
-    // Profil : login de l'opérateur, dont la valeur (PAUSER = login) passe avant celle de la société (comme IParametresSaas).
-    public async Task<string?> ParametreAsync(OdbcConnection cnx, int societe, string cle, CancellationToken ct, string profil = "")
-    {
-        await using var rd = await Lire(cnx, """
-            SELECT COALESCE(
-                     (SELECT v.PAVAL FROM {b}.SAASPARVAL v WHERE v.RSOC = ? AND v.PADOM = d.PADOM AND v.PACLE = d.PACLE
-                      AND v.PAUSER IN (CAST(? AS VARCHAR(30)), ' ')
-                      ORDER BY CASE WHEN v.PAUSER = ' ' THEN 1 ELSE 0 END FETCH FIRST 1 ROW ONLY),
-                     d.PADEF)
-            FROM {b}.SAASPARDEF d WHERE d.PADOM = ? AND d.PACLE = ?
-            """, ct, societe, profil, ParametresAtelier.Domaine, cle);
-        return await rd.ReadAsync(ct) && rd.Texte(0) is { Length: > 0 } v ? v : null;
-    }
 
     // ---------- Unités (PROD_ENTITE) ----------
 

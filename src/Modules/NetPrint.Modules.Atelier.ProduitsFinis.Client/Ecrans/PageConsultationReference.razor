@@ -3,7 +3,7 @@
    1. saisie ou scan de la référence (15 caractères : recherche aussitôt, comme le terminal) ;
    2. l'article et son stock produits finis par OF, dépôt et emplacement, total ; filtre dépôt principal / surplus / tous ;
    3. une ligne touchée : ses unités ; une unité touchée ouvre sa fiche (Informations unité). *@
-@inject IAtelier Service
+@inject IProduitsFinis Service
 @inject NavigationManager Navigation
 
 <PageTitle>Consultation d'une référence · Atelier · NetPrint</PageTitle>
@@ -152,5 +152,5 @@
     }
 
     private void Ouvrir(string sscc) =>
-        Navigation.NavigateTo($"{AdressesAtelier.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
+        Navigation.NavigateTo($"{AdressesProduitsFinis.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
 }

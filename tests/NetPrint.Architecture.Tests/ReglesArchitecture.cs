@@ -23,7 +23,8 @@ public class ReglesArchitecture
         typeof(NetPrint.Modules.Logistique.LogistiqueModule).Assembly,
         typeof(NetPrint.Modules.Facturation.FacturationModule).Assembly,
         typeof(NetPrint.Modules.SortiesFabrication.SortiesFabricationModule).Assembly,
-        typeof(NetPrint.Modules.Atelier.ProduitsFinis.AtelierModule).Assembly,
+        typeof(NetPrint.Modules.Atelier.AtelierModule).Assembly,
+        typeof(NetPrint.Modules.Atelier.ProduitsFinis.ProduitsFinisModule).Assembly,
     ];
 
     public static TheoryData<string> NomsModules()
@@ -58,7 +59,9 @@ public class ReglesArchitecture
             .Where(n => n.StartsWith("NetPrint.Modules.")
                         && !n.EndsWith(".Contrats")
                         && !n.EndsWith(".Partage")   // Partage d'un module à client WebAssembly : contrats lisibles par le navigateur
-                        && n != nomModule)
+                        && n != nomModule
+                        // Famille de la tablette d'atelier (NetPrint.Modules.Atelier.<Famille>) : extension de son socle
+                        && !(nomModule.StartsWith("NetPrint.Modules.Atelier.") && n == "NetPrint.Modules.Atelier"))
             .ToList();
         Assert.True(interdits.Count == 0, $"{nomModule} référence directement : {string.Join(", ", interdits)}");
     }

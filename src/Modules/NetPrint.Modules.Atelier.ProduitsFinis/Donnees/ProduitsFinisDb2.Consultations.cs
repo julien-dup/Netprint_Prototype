@@ -17,7 +17,7 @@ internal sealed record LigneStockLue(
     int Depot, string NomDepot, string Lot, int NumeroOf, string CleOf, string Emplacement, string Indice, decimal Quantite,
     int NombreUnites, string RefImprime, string Designation, string Client);
 
-internal sealed partial class AtelierDb2
+internal sealed partial class ProduitsFinisDb2
 {
     private static readonly string StatutsHorsStock = string.Join(", ", ReglesConsultation.StatutsHorsStock.Select(s => $"'{s}'"));
 

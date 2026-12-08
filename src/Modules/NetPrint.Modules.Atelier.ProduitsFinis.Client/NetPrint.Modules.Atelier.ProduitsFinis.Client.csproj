@@ -20,4 +20,8 @@
     <ProjectReference Include="..\NetPrint.Modules.Atelier.ProduitsFinis.Partage\NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Using Include="NetPrint.Modules.Atelier.Partage" />
+  </ItemGroup>
+
 </Project>

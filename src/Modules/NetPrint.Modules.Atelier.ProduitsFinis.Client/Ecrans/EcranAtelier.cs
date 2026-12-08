@@ -10,7 +10,7 @@ public abstract class EcranAtelier : ComponentBase
 {
     public const string ServeurAbsent = "Le serveur NetPrint ne répond pas. Vérifiez le Wi-Fi de la tablette, puis réessayez.";
 
-    [Inject] protected IAtelier Service { get; set; } = default!;
+    [Inject] protected IProduitsFinis Service { get; set; } = default!;
     [Inject] protected NavigationManager Navigation { get; set; } = default!;
 
     protected string? Erreur { get; set; }

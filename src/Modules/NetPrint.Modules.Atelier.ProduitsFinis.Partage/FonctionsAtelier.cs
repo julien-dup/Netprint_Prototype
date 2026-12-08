@@ -25,24 +25,24 @@ public static class FonctionsAtelier
     // Ordre, libellés et droits de FEN_Menu (ZM_Boutons 1 à 19) ; analyse § 3
     public static readonly IReadOnlyList<FonctionAtelier> Toutes =
     [
-        new(1, "Déclaration de fabrication", DroitsAtelier.DeclarationFab, AdressesAtelier.DeclarationFabrication),
-        new(2, "Envoi", DroitsAtelier.EnvoiLog, AdressesAtelier.EnvoiKimmel),
+        new(1, "Déclaration de fabrication", DroitsAtelier.DeclarationFab, AdressesProduitsFinis.DeclarationFabrication),
+        new(2, "Envoi", DroitsAtelier.EnvoiLog, AdressesProduitsFinis.EnvoiKimmel),
         new(3, "Réception déstockage", DroitsAtelier.ReceptionDestockage),
-        new(4, "Réception", DroitsAtelier.ReceptionLog, AdressesAtelier.ReceptionKimmel),
-        new(5, "Stockage", DroitsAtelier.RangementLog, AdressesAtelier.Stockage),
-        new(6, "Rangement Kimmel", DroitsAtelier.RangementLog, AdressesAtelier.RangementKimmel),
-        new(7, "Fusion palettes", DroitsAtelier.GroupeRef, AdressesAtelier.FusionPalettes),
-        new(8, "Reconditionnement/Groupage", DroitsAtelier.GroupeRef, AdressesAtelier.Groupage),
-        new(9, "Prépa", DroitsAtelier.SortiePrepa, AdressesAtelier.Prepa),
-        new(10, "Picking prépa", DroitsAtelier.SortiePrepa, AdressesAtelier.PickingPrepa),
-        new(11, "Chargement expédition", DroitsAtelier.Expedition, AdressesAtelier.Chargement),
+        new(4, "Réception", DroitsAtelier.ReceptionLog, AdressesProduitsFinis.ReceptionKimmel),
+        new(5, "Stockage", DroitsAtelier.RangementLog, AdressesProduitsFinis.Stockage),
+        new(6, "Rangement Kimmel", DroitsAtelier.RangementLog, AdressesProduitsFinis.RangementKimmel),
+        new(7, "Fusion palettes", DroitsAtelier.GroupeRef, AdressesProduitsFinis.FusionPalettes),
+        new(8, "Reconditionnement/Groupage", DroitsAtelier.GroupeRef, AdressesProduitsFinis.Groupage),
+        new(9, "Prépa", DroitsAtelier.SortiePrepa, AdressesProduitsFinis.Prepa),
+        new(10, "Picking prépa", DroitsAtelier.SortiePrepa, AdressesProduitsFinis.PickingPrepa),
+        new(11, "Chargement expédition", DroitsAtelier.Expedition, AdressesProduitsFinis.Chargement),
         new(12, "Déstockage", DroitsAtelier.Destock, Masquee: true),
-        new(13, "Informations unité", DroitsAtelier.Consultation, AdressesAtelier.InformationsUnite),
-        new(14, "Consultation d'une référence", DroitsAtelier.Consultation, AdressesAtelier.ConsultationReference),
-        new(15, "Consultation d'un emplacement", DroitsAtelier.Consultation, AdressesAtelier.ConsultationEmplacement),
+        new(13, "Informations unité", DroitsAtelier.Consultation, AdressesProduitsFinis.InformationsUnite),
+        new(14, "Consultation d'une référence", DroitsAtelier.Consultation, AdressesProduitsFinis.ConsultationReference),
+        new(15, "Consultation d'un emplacement", DroitsAtelier.Consultation, AdressesProduitsFinis.ConsultationEmplacement),
         new(16, "Sortie - Destruction", DroitsAtelier.Destruction, Masquee: true),
-        new(17, "Transfert de dépôt", DroitsAtelier.TransfertSurplus, AdressesAtelier.TransfertDepot),
-        new(18, "Entrée simple", DroitsAtelier.Destruction, AdressesAtelier.EntreeSimple),
+        new(17, "Transfert de dépôt", DroitsAtelier.TransfertSurplus, AdressesProduitsFinis.TransfertDepot),
+        new(18, "Entrée simple", DroitsAtelier.Destruction, AdressesProduitsFinis.EntreeSimple),
         new(19, "Inventaire", DroitsAtelier.Inventaire, Masquee: true),
     ];
 
@@ -56,5 +56,5 @@ public static class VersionsProduitsFinis
 {
     public const string Famille = "PRODUITS_FINIS";
 
-    public static readonly VersionAtelier Ppg = new("PPG", "Produits finis", Famille, AdressesAtelier.Menu, FonctionsAtelier.Toutes);
+    public static readonly VersionAtelier Ppg = new("PPG", "Produits finis", Famille, AdressesProduitsFinis.Menu, FonctionsAtelier.Toutes);
 }

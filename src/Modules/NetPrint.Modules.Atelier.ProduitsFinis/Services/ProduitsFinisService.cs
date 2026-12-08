@@ -1,28 +1,17 @@
 using System.Data.Odbc;
 using NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
+using NetPrint.Modules.Atelier.Donnees;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
-using NetPrint.Noyau.Societes;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Atelier.ProduitsFinis.Services;
 
 // =====================================================================
-// Service serveur de la tablette « Produits finis » (IAtelier), appelé par l'API du module. Session d'atelier exigée
+// Service serveur de la tablette « Produits finis » (IProduitsFinis), appelé par l'API du module. Session d'atelier exigée
 // (connexion par USERS_TAB, claim « poste » = « atelier ») ; les droits AUTO_* sont relus et contrôlés à chaque appel.
 // =====================================================================
-internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisateur, ISocietes societes) : IAtelier
+internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCourant utilisateur) : IProduitsFinis
 {
-    public async Task<SessionAtelier> SessionAsync(CancellationToken ct = default)
-    {
-        var u = await utilisateur.ExigerAsync();
-        await using var cnx = await db.OuvrirAsync(ct);
-        var compte = await CompteAsync(cnx, u, ct);
-        var depot = await DepotReceptionAsync(db, cnx, u.Societe, ct);
-        var nomDepot = depot == 0 ? "" : await db.NomDepotAsync(cnx, u.Societe, depot, ct);
-        var nomSociete = u.NomSociete != "" ? u.NomSociete : await societes.LireNomAsync(u.Societe, ct) ?? "";
-        return new SessionAtelier(compte.Login, compte.Nom, u.Societe, nomSociete, depot, nomDepot, compte.Droits);
-    }
-
     public async Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
@@ -566,11 +555,11 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
     {
         if (!compte.Droits.Contains(droit))
             throw new AccesAtelierRefuseException(
-                $"Cette fonction n'est pas autorisée à {compte.Login} ({AtelierDb2.ColonnesDroits[droit]} de USERS_TAB).");
+                $"Cette fonction n'est pas autorisée à {compte.Login} ({ProduitsFinisDb2.ColonnesDroits[droit]} de USERS_TAB).");
     }
 
     // Dépôt de réception de la tablette (dépôt de PPGlogin) : stock non payé, sinon dépôt principal ; 0 si aucun
-    internal static async Task<int> DepotReceptionAsync(AtelierDb2 db, OdbcConnection cnx, int societe, CancellationToken ct)
+    internal static async Task<int> DepotReceptionAsync(ProduitsFinisDb2 db, OdbcConnection cnx, int societe, CancellationToken ct)
     {
         foreach (var cle in new[] { ParametresAtelier.DepotReceptionNonPaye, ParametresAtelier.DepotPrincipal })
             if (int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var depot) && depot > 0)

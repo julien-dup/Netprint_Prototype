@@ -20,7 +20,7 @@ internal sealed record EnvoiAEcrire(int Societe, string Operateur, string TypeSt
 internal sealed record ReceptionAEcrire(
     int Societe, string Operateur, string TypeStock, string CodeMouvement, IReadOnlyList<string> Sscc, int DepotPaye, int DepotNonPaye);
 
-internal sealed partial class AtelierDb2
+internal sealed partial class ProduitsFinisDb2
 {
     public async Task<List<EmplacementAtelier>> EmplacementsTransitAsync(OdbcConnection cnx, int societe, CancellationToken ct)
     {

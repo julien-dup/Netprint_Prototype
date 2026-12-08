@@ -18,6 +18,8 @@ public static class SessionNetPrint
     public const string ClaimCompteClient = "compteClient";
     // Poste de la session : « atelier » pour la tablette des sorties de fabrication (PosteAtelier), absent sinon
     public const string ClaimPoste = "poste";
+    // Version de tablette choisie (PPG, STOCKSARTICLES…), sessions d'atelier seulement ; absente tant qu'aucune n'est choisie
+    public const string ClaimVersionAtelier = "versionAtelier";
 
     // Connexion Entra ID : organisation et utilisateur Microsoft ; absents des sessions IBM i et atelier
     public const string ClaimTenant = "tid";
@@ -47,6 +49,9 @@ public static class SessionNetPrint
     public static bool EstPosteAtelier(this ClaimsPrincipal u) =>
         u.Identity?.IsAuthenticated == true && u.FindFirstValue(ClaimPoste) == PosteAtelier.Valeur;
 
+    // Version de tablette de la session d'atelier ; "" si aucune (choix à faire, ou session ouverte avant le 08/12/2026)
+    public static string VersionAtelier(this ClaimsPrincipal u) => u.FindFirstValue(ClaimVersionAtelier) ?? "";
+
     // Identité Microsoft de la session ; null pour une session IBM i ou atelier (le nom d'affichage n'est pas conservé)
     public static IdentiteEntra? IdentiteEntraSession(this ClaimsPrincipal u)
     {
@@ -64,8 +69,9 @@ public static class SessionNetPrint
     // atelier : session de la tablette (03/12/2026), limitée aux sorties de fabrication et sans déconnexion automatique
     // (cookie conservé un an, renouvelé à l'usage) ; un autre opérateur se connecte par « Changer d'opérateur ».
     // entra : session ouverte après une connexion Microsoft (claims tid, oid ; propriété verifieLe) ; null pour IBM i.
+    // versionAtelier : version de tablette choisie (session d'atelier) ; null ou vide : aucune.
     public static Task OuvrirAsync(HttpContext http, UtilisateurConnecte u, bool resterConnecte, bool atelier = false,
-        IdentiteEntra? entra = null)
+        IdentiteEntra? entra = null, string? versionAtelier = null)
     {
         var compteGeneral = u.CompteGeneral > 0 ? u.CompteGeneral : CompteGeneralParDefaut;
         var identite = new ClaimsIdentity(
@@ -77,6 +83,7 @@ public static class SessionNetPrint
             new Claim(ClaimCompteClient, Math.Max(0, u.CompteClient).ToString()),
         ], CookieAuthenticationDefaults.AuthenticationScheme);
         if (atelier) identite.AddClaim(new Claim(ClaimPoste, PosteAtelier.Valeur));
+        if (atelier && !string.IsNullOrEmpty(versionAtelier)) identite.AddClaim(new Claim(ClaimVersionAtelier, versionAtelier));
         if (entra is not null)
         {
             identite.AddClaim(new Claim(ClaimTenant, entra.Tenant));

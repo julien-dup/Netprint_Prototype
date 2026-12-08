@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using System.Text.RegularExpressions;
-using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
+using NetPrint.Modules.Atelier.Partage;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Architecture.Tests;

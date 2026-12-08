@@ -28,7 +28,7 @@ internal sealed record ChargementAEcrire(
     int Societe, string Operateur, string TypeStock, string CodeMouvement, int PreBl, IReadOnlyList<string> Sscc,
     string EmplacementPreBl, string EmplacementPrepa);
 
-internal sealed partial class AtelierDb2
+internal sealed partial class ProduitsFinisDb2
 {
     // Palettes prévues au pré-BL, tous dépôts (PPGpreBL), en stock (quantité > 0), pré-BL non livré ; null si aucune
     public async Task<PreBl?> PreBlAsync(OdbcConnection cnx, int societe, int numero, CancellationToken ct)

@@ -14,7 +14,7 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 
 internal sealed record PrelevementAEcrire(int Societe, string Operateur, string Sscc, decimal Quantite, string PaletteGroupee);
 
-internal sealed partial class AtelierDb2
+internal sealed partial class ProduitsFinisDb2
 {
     // Fusion : unités contrôlées (statut, même article / lot / dépôt), soldées (statut 6, quantité 0), remplacées par une palette
     // « P » de leur quantité totale, au dépôt et à l'emplacement de la première unité scannée

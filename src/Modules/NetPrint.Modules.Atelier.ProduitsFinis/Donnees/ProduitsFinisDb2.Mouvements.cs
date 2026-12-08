@@ -50,7 +50,7 @@ internal sealed record MouvementEcrit(
     int Unites, decimal Quantite, IReadOnlyList<string> PalettesCreees,
     IReadOnlyList<(string TypeStock, int Depot, string Article, string Indice)> Stocks);
 
-internal sealed partial class AtelierDb2
+internal sealed partial class ProduitsFinisDb2
 {
     // ---------- Lectures ----------
 

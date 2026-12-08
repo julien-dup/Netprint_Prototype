@@ -3,7 +3,7 @@
    1. saisie ou scan de l'emplacement (9 caractères : recherche aussitôt ; moins : tous les emplacements qui commencent ainsi) ;
    2. ses unités en stock : SSCC, article, désignation, quantité, OF, client, dépôt, groupage, conditionnement final ; une unité
       touchée ouvre sa fiche (Informations unité). *@
-@inject IAtelier Service
+@inject IProduitsFinis Service
 @inject NavigationManager Navigation
 
 <PageTitle>Consultation d'un emplacement · Atelier · NetPrint</PageTitle>
@@ -113,5 +113,5 @@
     }
 
     private void Ouvrir(string sscc) =>
-        Navigation.NavigateTo($"{AdressesAtelier.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
+        Navigation.NavigateTo($"{AdressesProduitsFinis.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
 }

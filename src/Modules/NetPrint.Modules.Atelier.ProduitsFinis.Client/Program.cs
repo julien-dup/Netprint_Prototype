@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using NetPrint.Modules.Atelier.ProduitsFinis.Client.Services;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
@@ -11,6 +12,8 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 
 // Appels à l'API du module, même origine : le navigateur joint le cookie de session (NetPrint.Session)
 builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
-builder.Services.AddScoped<IAtelier, AtelierHttp>();
+builder.Services.AddScoped<AtelierHttp>();
+builder.Services.AddScoped<IAtelier>(sp => sp.GetRequiredService<AtelierHttp>());
+builder.Services.AddScoped<IProduitsFinis>(sp => sp.GetRequiredService<AtelierHttp>());
 
 await builder.Build().RunAsync();

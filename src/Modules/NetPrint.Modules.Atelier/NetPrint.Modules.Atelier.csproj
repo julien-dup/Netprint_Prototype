@@ -12,6 +12,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
     <InternalsVisibleTo Include="NetPrint.Modules.Atelier.Tests" />
+    <!-- Familles : héritent de AtelierDb2 et lisent par Lecteur (une famille est une extension du socle) -->
+    <InternalsVisibleTo Include="NetPrint.Modules.Atelier.ProduitsFinis" />
+    <InternalsVisibleTo Include="NetPrint.Modules.Atelier.ProduitsFinis.Tests" />
   </ItemGroup>
 
   <ItemGroup>

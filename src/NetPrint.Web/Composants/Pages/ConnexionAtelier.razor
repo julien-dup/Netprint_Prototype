@@ -3,7 +3,7 @@
    ProduitsFinisPPG : utilisateur et mot de passe des terminaux (USERS_TAB, 07/12/2026), société du lien.
    Rendu statique : le formulaire est posté à /compte/atelier/connexion (EndpointsAtelier), qui ouvre une session limitée
    aux fonctions de la tablette. Sert aussi à « Changer d'opérateur » : une nouvelle connexion remplace la session en cours. *@
-@using NetPrint.Modules.Atelier.ProduitsFinis.Partage
+@using NetPrint.Modules.Atelier.Partage
 @using NetPrint.Web.Compte
 @layout LayoutConnexion
 @attribute [AllowAnonymous]
@@ -35,7 +35,7 @@
     <div class="pied-fenetre">
         @if (Connecte is not null)
         {
-            <a class="bouton" href="@AdressesAtelier.Menu">Retour au menu</a>
+            <a class="bouton" href="@AdressesAtelier.Atelier">Retour au menu</a>
         }
         <button type="submit" class="bouton-principal">Se connecter</button>
     </div>

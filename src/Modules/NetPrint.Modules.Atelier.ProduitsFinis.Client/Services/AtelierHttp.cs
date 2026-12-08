@@ -7,7 +7,7 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Client.Services;
 // Service de la tablette : appels à l'API du module (même origine, cookie de session joint par le navigateur).
 // 401 = pas ou plus de session (retour à la connexion de l'atelier) ; 403 = droit refusé ; 400 = refus métier
 // (RefusApi : message et SSCC en cause).
-internal sealed class AtelierHttp(HttpClient http) : IAtelier
+internal sealed class AtelierHttp(HttpClient http) : IAtelier, IProduitsFinis
 {
     private static string Adresse(string chemin) => (AdressesAtelier.Api + chemin).TrimStart('/');
 

@@ -1,16 +1,12 @@
 namespace NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 
-// Service de la tablette « Produits finis », vu par les écrans. Implémentations :
+// Service de la famille « Produits finis » de la tablette (version PPG), vu par les écrans ; la session est dans IProduitsFinis (socle). Implémentations :
 //   - serveur (NetPrint.Modules.Atelier.ProduitsFinis) : règles et DB2 ;
 //   - tablette (NetPrint.Modules.Atelier.ProduitsFinis.Client) : appels HTTP à l'API du module, qui délègue au serveur.
 // Les règles ne sont jamais dans le client : le code WebAssembly est téléchargé dans le navigateur. Les droits AUTO_* sont
 // contrôlés par le serveur à chaque appel (le PHP laissait ce contrôle au terminal).
-public interface IAtelier
+public interface IProduitsFinis
 {
-    // Opérateur, société, dépôt et droits de la session (bandeau et menu). Session absente ou expirée :
-    // SessionAtelierExpireeException.
-    Task<SessionAtelier> SessionAsync(CancellationToken ct = default);
-
     // Fiche d'une unité (GRAGetEntite) : l'unité, ou une palette groupée « G » et ses unités. Droit : consultation.
     // Unité absente : RefusAtelierException (« Unité inexistante »).
     Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default);
@@ -119,10 +115,6 @@ public interface IAtelier
     // Fiche d'expédition du pré-BL envoyée à l'impression (editeFicheExpedition, DOS156NAV). Droit : prépa ou expédition.
     Task<string> EditerFicheExpeditionAsync(FicheExpedition fiche, CancellationToken ct = default);
 }
-
-// Utilisateur = login USERS_TAB ; Depot = dépôt de réception du paramétrage de la société (comme le terminal)
-public sealed record SessionAtelier(
-    string Utilisateur, string Nom, int Societe, string NomSociete, int Depot, string NomDepot, IReadOnlyList<string> Droits);
 
 // Types de contrôle (typeControle de PPGcontroleSSCC, GRAPPG) ; chaque lot ajoute les siens
 public static class TypesControle
@@ -274,15 +266,4 @@ public sealed record UniteAtelier(
         "7" => "retournée",
         _ => $"statut {Statut}",
     };
-}
-
-// Réponses de l'API traduites pour les écrans de la tablette
-public sealed class SessionAtelierExpireeException() : Exception("Session expirée : reconnectez-vous.");
-
-public sealed class AccesAtelierRefuseException(string message) : Exception(message);
-
-// Refus métier (unité absente, statut interdit…) ; Sscc = unité en cause, pour remettre le curseur dessus
-public sealed class RefusAtelierException(string message, string sscc = "") : Exception(message)
-{
-    public string Sscc { get; } = sscc;
 }

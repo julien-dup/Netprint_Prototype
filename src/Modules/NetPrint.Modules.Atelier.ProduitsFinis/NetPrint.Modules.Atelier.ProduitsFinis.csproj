@@ -16,9 +16,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.Atelier\NetPrint.Modules.Atelier.csproj" />
     <ProjectReference Include="..\NetPrint.Modules.Atelier.ProduitsFinis.Partage\NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj" />
     <ProjectReference Include="..\..\NetPrint.Noyau\NetPrint.Noyau.csproj" />
     <ProjectReference Include="..\..\NetPrint.Web.Commun\NetPrint.Web.Commun.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NetPrint.Modules.Atelier.Partage" />
+    <Using Include="NetPrint.Modules.Atelier.Donnees" />
   </ItemGroup>
 
 </Project>

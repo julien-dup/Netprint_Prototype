@@ -26,7 +26,7 @@ internal sealed record DeclarationAEcrire(
 
 internal sealed record DeclarationEcrite(int NumeroSortie, decimal Quantite, bool Soldee, IReadOnlyList<string> Avertissements);
 
-internal sealed partial class AtelierDb2
+internal sealed partial class ProduitsFinisDb2
 {
     private const string MessageVerrou = "L'OF est en cours de modification par";
 

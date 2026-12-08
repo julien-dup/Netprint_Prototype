@@ -109,6 +109,6 @@ public class ReglesDeclarationTests
     {
         var f = Assert.Single(FonctionsAtelier.Visibles([DroitsAtelier.DeclarationFab]));
         Assert.Equal(1, f.Rang);
-        Assert.Equal(AdressesAtelier.DeclarationFabrication, f.Adresse);
+        Assert.Equal(AdressesProduitsFinis.DeclarationFabrication, f.Adresse);
     }
 }
