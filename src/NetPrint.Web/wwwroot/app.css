@@ -1298,6 +1298,17 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits .exceptions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 1000px) { .page-admin-droits .deux-colonnes { grid-template-columns: minmax(0, 1fr); } }
 .page-admin-droits .perimetre { margin: 8px 0 0; }
+/* Réglage d'une société : brouillon (● et fond jaune sur ce qui est modifié), ajouts sous les listes, confirmations dans l'écran */
+.page-admin-droits .non-enregistre { color: var(--orange); }
+.page-admin-droits .actions-reglage, .page-admin-droits .ajout-reglage { gap: 6px; margin: 6px 0; }
+.page-admin-droits .ajout-reglage select { max-width: 100%; min-width: 0; }
+.page-admin-droits .reglage-societe tr.modifie td, .page-admin-droits .exceptions li.modifie { background: var(--jaune-clair); }
+.page-admin-droits .exceptions li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.page-admin-droits .exceptions li button { margin-left: auto; }
+.page-admin-droits .confirmation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin: 8px 0; border: 1px solid var(--orange);
+  border-radius: 6px; background: var(--jaune-clair); }
+.page-admin-droits .confirmation span { flex: 1 1 320px; min-width: 0; }
+.page-admin-droits .succes { color: var(--vert); }
 /* Fiche d'un service : grille droits × niveaux en ronds (plein = donné à ce niveau, clair = hérité du niveau en dessous).
    Le texte du rond (« donné », « hérité ») n'est pas montré : il sert à l'export Excel et aux lecteurs d'écran. */
 .page-admin-services .colonnes-service { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

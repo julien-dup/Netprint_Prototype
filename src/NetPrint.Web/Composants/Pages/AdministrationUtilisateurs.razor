@@ -4,7 +4,10 @@
    nouveau modèle de droits (tables DRT*, écrites par la reprise) et fiche d'un utilisateur, une société à la fois :
    son code, son représentant, sa portée, ses services et leur niveau, ses exceptions, et ses « droits résultants » (la
    réponse du nouveau modèle pour chaque droit du catalogue, avec d'où elle vient).
-   LECTURE SEULE pour l'instant : les droits qui s'appliquent sont ceux de l'ancien système (Droits:Modele = Ancien).
+   Réglage d'une société (portée, services et niveaux, exceptions) : saisi dans un brouillon, avec l'aperçu des droits
+   résultants avant d'enregistrer ; ● tant que ce n'est pas enregistré, confirmation dans l'écran avant de quitter la
+   société, la fiche ou l'écran par ses boutons, et avant le premier enregistrement (il ferme la reprise de l'ancien système).
+   Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
    Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026) : le service filtre, l'écran l'annonce.
    Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
@@ -17,8 +20,8 @@
 <PageTitle>Utilisateurs et droits · NetPrint</PageTitle>
 
 <fieldset class="barre-outils">
-    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
-    <button @onclick='() => Navigation.NavigateTo("administration/services")' title="Services et droits">Services</button>
+    <button @onclick="() => AvecAbandonAsync(RetourAsync)" title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick="() => AvecAbandonAsync(VersServices)" title="Services et droits">Services</button>
 </fieldset>
 
 <div class="contenu contenu-detail">
@@ -39,16 +42,20 @@
         }
         else
         {
-            <p class="aide">Lecture seule. Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore,
-                NetPrint lit toujours l'ancien système.</p>
+            <p class="aide">Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore,
+                NetPrint lit toujours l'ancien système. Ce que vous réglez ici prépare la bascule.</p>
 
             @if (erreur is not null)
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
             }
+            @if (message is not null)
+            {
+                <p class="succes" role="status">@message</p>
+            }
 
             <section class="carte">
-                <form class="ligne-champs" @onsubmit="RechercherAsync">
+                <form class="ligne-champs" @onsubmit="() => AvecAbandonAsync(RechercherAsync)">
                     <label class="champ-ligne">Nom ou code <input @bind="critere" autofocus /></label>
                     <label class="champ-ligne"><input type="checkbox" @bind="avecInactifs" /> avec les désactivés</label>
                     <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
@@ -74,7 +81,7 @@
                                     <tr class="ligne-vide"><td colspan="6">Aucun utilisateur.</td></tr>
                                 }
                                 <LignesGrille Items="liste" Context="u">
-                                    <tr class="@(u.Id == fiche?.Utilisateur.Id ? "selection" : "")" @onclick="() => OuvrirAsync(u.Id)">
+                                    <tr class="@(u.Id == fiche?.Utilisateur.Id ? "selection" : "")" @onclick="() => AvecAbandonAsync(() => OuvrirAsync(u.Id))">
                                         <td>@u.Nom</td>
                                         <td>@u.Codes</td>
                                         <td class="nombre">@u.Societes</td>
@@ -116,59 +123,148 @@
                         <div class="choix-societe" role="group" aria-label="Société">
                             @foreach (var s in fiche.Societes)
                             {
-                                <button class="@(s.Societe == societe ? "actif" : "")" aria-pressed="@(s.Societe == societe ? "true" : "false")" @onclick="() => societe = s.Societe">@s.Societe · @s.NomSociete</button>
+                                <button class="@(s.Societe == societe ? "actif" : "")" aria-pressed="@(s.Societe == societe ? "true" : "false")" @onclick="() => AvecAbandonAsync(() => ChoisirSociete(s.Societe))">@s.Societe · @s.NomSociete</button>
                             }
                         </div>
                     }
 
-                    @if (Presence is { } p)
+                    @if (enAttente is not null)
+                    {
+                        <div class="confirmation" role="alertdialog" aria-label="Modifications non enregistrées">
+                            <span>Les réglages de la société @societe ne sont pas enregistrés.</span>
+                            <button @onclick="AbandonnerAsync">Abandonner les modifications</button>
+                            <button class="bouton-principal" @onclick="() => enAttente = null">Continuer la saisie</button>
+                        </div>
+                    }
+                    @if (confirmerReprise)
+                    {
+                        <div class="confirmation" role="alertdialog" aria-label="Premier changement dans NetPrint">
+                            <span>C'est le premier changement fait dans NetPrint : après lui, la reprise de l'ancien système ne pourra plus être rejouée
+                                (elle écraserait vos réglages).</span>
+                            <button @onclick="() => confirmerReprise = false">Annuler</button>
+                            <button class="bouton-principal" disabled="@enCours" @onclick="() => EnregistrerAsync(true)">Enregistrer quand même</button>
+                        </div>
+                    }
+
+                    @if (Presence is { } p && Vue is { } vue)
                     {
                         <div class="deux-colonnes">
-                            <div>
-                                <h4>Sur la société @p.Societe · @p.NomSociete</h4>
+                            <div class="reglage-societe">
+                                <h4>Sur la société @p.Societe · @p.NomSociete @if (Modifie) { <span class="non-enregistre" title="Réglages non enregistrés">●</span> }</h4>
+                                <div class="ligne-champs actions-reglage">
+                                    <button class="bouton-principal" disabled="@(!Modifie || enCours)" @onclick="() => EnregistrerAsync(false)">Enregistrer</button>
+                                    <button disabled="@(!Modifie || enCours)" @onclick="AnnulerBrouillon">Annuler les modifications</button>
+                                </div>
                                 <dl class="identite">
                                     <div><dt>Code (écrit dans les dossiers)</dt><dd>@p.Code</dd></div>
                                     <div><dt>Représentant</dt><dd>@(p.Representant?.ToString() ?? "aucun")</dd></div>
-                                    <div><dt>Portée des données</dt><dd>@LibellePortee(p) <span class="origine">@p.OriginePortee</span></dd></div>
                                 </dl>
+                                <label class="champ-ligne @(bPortee != p.PorteeReglee ? "modifie" : "")">Portée des données
+                                    <select class="choix-portee" disabled="@enCours" value="@((int)bPortee)" @onchange="e => ChangerAsync(() => bPortee = (PorteeReglee)int.Parse((string)e.Value!))">
+                                        <option value="0">Par défaut (celle de ses services)</option>
+                                        <option value="1">Ses dossiers</option>
+                                        <option value="2">Tous les dossiers</option>
+                                    </select>
+                                </label>
+                                <p class="aide">Résultat : @LibellePortee(vue) <span class="origine">(@vue.OriginePortee)</span></p>
 
                                 <h4>Services</h4>
-                                <table class="grille">
-                                    <thead><tr><th>Service</th><th>Niveau</th></tr></thead>
+                                <table class="grille grille-services-utilisateur">
+                                    <thead><tr><th>Service</th><th>Niveau</th><th></th></tr></thead>
                                     <tbody>
-                                        @if (p.Services.Count == 0)
+                                        @if (bServices.Count == 0)
                                         {
-                                            <tr class="ligne-vide"><td colspan="2">Aucun service : accès restreint aux droits donnés en exception.</td></tr>
+                                            <tr class="ligne-vide"><td colspan="3">Aucun service : accès restreint aux droits donnés en exception.</td></tr>
                                         }
-                                        @foreach (var a in p.Services)
+                                        @foreach (var a in bServices.OrderBy(x => NomService(x.Service), StringComparer.CurrentCultureIgnoreCase))
                                         {
-                                            <tr><td>@a.Nom</td><td>@Majuscule(a.Niveau.Libelle())</td></tr>
+                                            var service = a.Service;
+                                            <tr @key="service" class="@(ServiceModifie(p, a) ? "modifie" : "")">
+                                                <td>@NomService(service)</td>
+                                                <td>
+                                                    <select aria-label="Niveau dans @NomService(service)" disabled="@enCours" value="@((int)a.Niveau)"
+                                                            @onchange="e => ChangerAsync(() => ReglerNiveau(service, (NiveauService)int.Parse((string)e.Value!)))">
+                                                        @foreach (var n in TousNiveaux)
+                                                        {
+                                                            <option value="@((int)n)">@Majuscule(n.Libelle())</option>
+                                                        }
+                                                    </select>
+                                                </td>
+                                                <td><button title="Retirer ce service" disabled="@enCours" @onclick="() => ChangerAsync(() => bServices.RemoveAll(x => x.Service == service))">Retirer</button></td>
+                                            </tr>
                                         }
                                     </tbody>
                                 </table>
+                                @if (ServicesAjoutables.Any())
+                                {
+                                    <div class="ligne-champs ajout-reglage">
+                                        <select aria-label="Service à ajouter" @bind="ajoutService">
+                                            <option value="0">Ajouter un service…</option>
+                                            @foreach (var x in ServicesAjoutables)
+                                            {
+                                                <option value="@x.Id">@x.Nom</option>
+                                            }
+                                        </select>
+                                        <select aria-label="Niveau du service à ajouter" @bind="ajoutNiveau">
+                                            @foreach (var n in TousNiveaux)
+                                            {
+                                                <option value="@n">@Majuscule(n.Libelle())</option>
+                                            }
+                                        </select>
+                                        <button disabled="@(ajoutService == 0 || enCours)" @onclick="AjouterServiceAsync">Ajouter</button>
+                                    </div>
+                                }
 
                                 <h4>Exceptions personnelles</h4>
-                                @if (p.Exceptions.Count == 0)
+                                @if (bExceptions.Count == 0)
                                 {
                                     <p class="aide">Aucune.</p>
                                 }
                                 else
                                 {
                                     <ul class="exceptions">
-                                        @foreach (var e in p.Exceptions)
+                                        @foreach (var e in bExceptions.OrderBy(x => LibelleDroit(p, x.Droit), StringComparer.CurrentCultureIgnoreCase))
                                         {
-                                            <li><span class="badge @(e.EnPlus ? "badge-commande" : "badge-echec")">@(e.EnPlus ? "+" : "−")</span> @e.Libelle</li>
+                                            var droit = e.Droit;
+                                            <li @key="droit" class="@(ExceptionModifiee(p, e) ? "modifie" : "")">
+                                                <span class="badge @(e.EnPlus ? "badge-commande" : "badge-echec")">@(e.EnPlus ? "+" : "−")</span> @LibelleDroit(p, droit)
+                                                <button title="Retirer cette exception" disabled="@enCours" @onclick="() => ChangerAsync(() => bExceptions.RemoveAll(x => x.Droit == droit))">Retirer</button>
+                                            </li>
                                         }
                                     </ul>
                                 }
+                                <div class="ligne-champs ajout-reglage">
+                                    <select aria-label="Droit de l'exception à ajouter" @bind="ajoutDroit">
+                                        <option value="">Ajouter une exception…</option>
+                                        @foreach (var g in p.Droits.Where(d => bExceptions.All(x => x.Droit != d.Code)).GroupBy(d => d.Groupe))
+                                        {
+                                            <optgroup label="@g.Key">
+                                                @foreach (var d in g)
+                                                {
+                                                    <option value="@d.Code">@d.Libelle</option>
+                                                }
+                                            </optgroup>
+                                        }
+                                    </select>
+                                    <select aria-label="Sens de l'exception à ajouter" @bind="ajoutSens">
+                                        <option value="+">en plus</option>
+                                        <option value="-">en moins</option>
+                                    </select>
+                                    <button disabled="@(ajoutDroit == "" || enCours)" @onclick="AjouterExceptionAsync">Ajouter</button>
+                                </div>
                             </div>
                             <div>
-                                <h4>Droits résultants sur cette société (@p.Droits.Count(d => d.Permis) permis sur @p.Droits.Count)</h4>
+                                <h4>Droits résultants sur cette société (@vue.Droits.Count(d => d.Permis) permis sur @vue.Droits.Count)
+                                    @if (Modifie && apercu is not null) { <span class="badge badge-modifie">aperçu, non enregistré</span> }</h4>
+                                @if (Modifie && apercu is null && !enCours)
+                                {
+                                    <p class="erreur" role="status">Aperçu indisponible pour ce réglage : les droits ci-dessous sont ceux qui sont enregistrés.</p>
+                                }
                                 <DefilementHorizontal ClasseContenu="zone-droits">
                                     <table class="grille grille-droits">
                                         <thead><tr><th>Domaine</th><th>Droit</th><th>Réponse</th><th>D'où ça vient</th></tr></thead>
                                         <tbody>
-                                            @foreach (var d in p.Droits)
+                                            @foreach (var d in vue.Droits)
                                             {
                                                 <tr>
                                                     <td>@d.Groupe</td>
@@ -209,9 +305,143 @@
         catch (Exception ex) { indisponible = ex.Message; }   // lecture du droit impossible : rien n'est proposé
     }
 
+    // ---- Brouillon du réglage de la société affichée ----
+    private static readonly NiveauService[] TousNiveaux = [NiveauService.Membre, NiveauService.ChefDeService, NiveauService.Direction];
+    private PorteeReglee bPortee;
+    private List<ServiceRegle> bServices = [];
+    private List<ExceptionReglee> bExceptions = [];
+    private PresenceFiche? apercu;            // ce que donnerait le brouillon (null = rien de modifié)
+    private int ajoutService;
+    private NiveauService ajoutNiveau = NiveauService.Membre;
+    private string ajoutDroit = "";
+    private string ajoutSens = "+";
+    private Func<Task>? enAttente;            // action demandée alors que le brouillon n'est pas enregistré
+    private bool confirmerReprise;
+    private string? message;
+
+    // Brouillon dont l'aperçu a échoué : on retombe sur ce qui est enregistré, et l'écran le dit
+    private PresenceFiche? Vue => Modifie ? apercu ?? Presence : Presence;
+
+    private async Task RetourAsync() => await JS.InvokeVoidAsync("history.back");
+
+    private Task VersServices()
+    {
+        Navigation.NavigateTo("administration/services");
+        return Task.CompletedTask;
+    }
+
+    private bool Modifie => Presence is { } p
+        && (bPortee != p.PorteeReglee
+            || !bServices.Select(x => (x.Service, x.Niveau)).Order().SequenceEqual(p.Services.Select(x => (x.Service, x.Niveau)).Order())
+            || !bExceptions.Select(x => (x.Droit, x.EnPlus)).Order().SequenceEqual(p.Exceptions.Select(x => (x.Droit, x.EnPlus)).Order()));
+
+    private IEnumerable<ServiceChoix> ServicesAjoutables => fiche?.Services.Where(x => bServices.All(b => b.Service != x.Id)) ?? [];
+
+    private string NomService(int service) => fiche?.Services.FirstOrDefault(x => x.Id == service)?.Nom ?? service.ToString();
+
+    private static string LibelleDroit(PresenceFiche p, string droit) => p.Droits.FirstOrDefault(d => d.Code == droit)?.Libelle ?? droit;
+
+    private static bool ServiceModifie(PresenceFiche p, ServiceRegle a) => !p.Services.Any(x => x.Service == a.Service && x.Niveau == a.Niveau);
+
+    private static bool ExceptionModifiee(PresenceFiche p, ExceptionReglee e) => !p.Exceptions.Any(x => x.Droit == e.Droit && x.EnPlus == e.EnPlus);
+
+    private void ChargerBrouillon()
+    {
+        var p = Presence;
+        bPortee = p?.PorteeReglee ?? PorteeReglee.ParDefaut;
+        bServices = [.. p?.Services.Select(x => new ServiceRegle(x.Service, x.Niveau)) ?? []];
+        bExceptions = [.. p?.Exceptions.Select(x => new ExceptionReglee(x.Droit, x.EnPlus)) ?? []];
+        apercu = null;
+        ajoutService = 0;
+        ajoutDroit = "";
+        enAttente = null;
+        confirmerReprise = false;
+    }
+
+    private void AnnulerBrouillon()
+    {
+        ChargerBrouillon();
+        erreur = null;
+    }
+
+    private Task ChoisirSociete(int numero)
+    {
+        societe = numero;
+        ChargerBrouillon();
+        return Task.CompletedTask;
+    }
+
+    // Brouillon non enregistré : l'action attend la réponse de l'utilisateur (confirmation dans l'écran)
+    private Task AvecAbandonAsync(Func<Task> action)
+    {
+        if (!Modifie) return action();
+        enAttente = action;
+        return Task.CompletedTask;
+    }
+
+    private async Task AbandonnerAsync()
+    {
+        var action = enAttente;
+        ChargerBrouillon();
+        if (action is not null) await action();
+    }
+
+    private void ReglerNiveau(int service, NiveauService niveau)
+    {
+        var i = bServices.FindIndex(x => x.Service == service);
+        if (i >= 0) bServices[i] = new ServiceRegle(service, niveau);
+    }
+
+    private Task AjouterServiceAsync() => ChangerAsync(() =>
+    {
+        if (ajoutService != 0 && bServices.All(x => x.Service != ajoutService)) bServices.Add(new ServiceRegle(ajoutService, ajoutNiveau));
+        ajoutService = 0;
+        ajoutNiveau = NiveauService.Membre;
+    });
+
+    private Task AjouterExceptionAsync() => ChangerAsync(() =>
+    {
+        if (ajoutDroit != "" && bExceptions.All(x => x.Droit != ajoutDroit)) bExceptions.Add(new ExceptionReglee(ajoutDroit, ajoutSens == "+"));
+        ajoutDroit = "";
+    });
+
+    // Chaque retouche du brouillon redemande l'aperçu des droits résultants (rien n'est écrit)
+    private Task ChangerAsync(Action retouche) => AgirAsync(async () =>
+    {
+        retouche();
+        message = null;
+        confirmerReprise = false;
+        enAttente = null;
+        apercu = null;                       // si l'aperçu échoue, on ne garde pas celui d'avant la retouche
+        apercu = Modifie && fiche is not null ? await Service.ApercuAsync(fiche.Utilisateur.Id, societe, Brouillon()) : null;
+    });
+
+    private ReglageSociete Brouillon() => new(bPortee, [.. bServices], [.. bExceptions]);
+
+    private Task EnregistrerAsync(bool repriseAcceptee) => AgirAsync(async () =>
+    {
+        if (fiche is null || !Modifie) return;
+        if (!repriseAcceptee && await Service.RepriseRejouableAsync())
+        {
+            confirmerReprise = true;
+            return;
+        }
+        confirmerReprise = false;
+        var utilisateur = fiche.Utilisateur.Id;
+        var p = Presence!;
+        var lu = new ReglageSociete(p.PorteeReglee, [.. p.Services.Select(x => new ServiceRegle(x.Service, x.Niveau))],
+            [.. p.Exceptions.Select(x => new ExceptionReglee(x.Droit, x.EnPlus))]);
+        var ecrits = await Service.EnregistrerAsync(utilisateur, societe, lu, Brouillon());
+        fiche = await Service.LireAsync(utilisateur);
+        ChargerBrouillon();
+        message = ecrits == 0 ? "Rien à enregistrer." : $"{ecrits} changement(s) enregistré(s) sur la société {societe}.";
+    });
+
     private Task RechercherAsync() => AgirAsync(async () =>
     {
         fiche = null;
+        message = null;
+        ChargerBrouillon();
         var resultat = await Service.RechercherAsync(critere, avecInactifs);
         liste = [.. resultat.Lignes];
         perimetre = resultat.Perimetre;
@@ -219,10 +449,12 @@
 
     private Task OuvrirAsync(int utilisateur) => AgirAsync(async () =>
     {
+        message = null;
         fiche = await Service.LireAsync(utilisateur);
         if (fiche is null) erreur = "Cet utilisateur n'existe plus : relancez la recherche.";
         // La société déjà regardée si l'utilisateur y est présent, sinon sa première
         if (fiche is not null && fiche.Societes.All(s => s.Societe != societe)) societe = fiche.Societes.FirstOrDefault()?.Societe ?? 0;
+        ChargerBrouillon();
     });
 
     // Une action à la fois ; refus (droit retiré entre-temps) et pannes affichés dans l'écran

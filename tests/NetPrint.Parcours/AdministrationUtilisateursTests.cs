@@ -2,7 +2,7 @@ using Microsoft.Playwright;
 
 namespace NetPrint.Parcours;
 
-// Administration › Utilisateurs et droits (/administration/utilisateurs, conception 2026-12-08, § 5.8), en lecture seule.
+// Administration › Utilisateurs et droits (/administration/utilisateurs, conception 2026-12-08, § 5.8).
 // Droit « administration.utilisateurs », à refus par défaut (en position Ancien : ligne PRTENTRA du profil) :
 //   - profil sans ce droit (cas ordinaire du mode démo) : le parcours vérifie le message de refus, et rien d'autre ;
 //   - profil autorisé : rien n'est chargé à l'ouverture (charte) ; la recherche liste les utilisateurs repris ; ouvrir une
@@ -48,6 +48,71 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
             Assert.True(await droits.CountAsync() > 0, "Aucun droit résultant affiché.");
             Assert.Equal(await droits.CountAsync(), await fiche.Locator(".grille-droits td.origine:not(:empty)").CountAsync());
         }
+        Assert.Empty(ecran.Incidents);
+    }
+
+    // Réglage d'une société : le parcours retouche le brouillon (portée, exception), lit l'aperçu, puis ANNULE. Il n'enregistre
+    // jamais : le premier enregistrement fermerait la reprise de l'ancien système sur la base d'essai.
+    [FactParcoursDemo]
+    public async Task Retoucher_le_reglage_d_une_societe_puis_annuler()
+    {
+        await using var ecran = await navigateur.OuvrirAsync();
+        await ecran.AllerAsync("/administration/utilisateurs");
+        var page = ecran.Page;
+        var zone = page.Locator(".page-admin-droits");
+        await zone.Locator("p.erreur[role=alert], form.ligne-champs").First.WaitForAsync();
+        if (await zone.Locator("p.erreur", new() { HasText = "Accès refusé" }).CountAsync() > 0) return;
+
+        await ecran.AgirAsync(() => zone.Locator("form button[type=submit]").ClickAsync());
+        var lignes = zone.Locator(".grille-utilisateurs tbody tr:not(.ligne-vide):has(td):visible");
+        if (await lignes.CountAsync() == 0) return;
+        await ecran.AgirAsync(() => lignes.First.ClickAsync());
+        var reglage = zone.Locator(".reglage-societe");
+        if (await reglage.CountAsync() == 0) return;   // utilisateur sans société
+        var enregistrer = reglage.Locator(".actions-reglage button.bouton-principal");
+        var annuler = reglage.Locator(".actions-reglage button:not(.bouton-principal)");
+
+        // Rien de modifié : rien à enregistrer
+        await Assertions.Expect(enregistrer).ToBeDisabledAsync();
+        Assert.Equal(0, await reglage.Locator(".non-enregistre").CountAsync());
+
+        // Portée changée : ●, aperçu annoncé, enregistrement possible
+        var portee = reglage.Locator("select.choix-portee");
+        var avant = await portee.InputValueAsync();
+        await ecran.AgirAsync(() => portee.SelectOptionAsync(avant == "1" ? "2" : "1"));
+        await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(1);
+        await Assertions.Expect(zone.Locator(".badge-modifie")).ToHaveCountAsync(1);
+        await Assertions.Expect(enregistrer).ToBeEnabledAsync();
+
+        // Une exception en moins sur le premier droit permis : l'aperçu le montre refusé, « retiré par exception »
+        var permis = zone.Locator(".grille-droits tbody tr", new() { Has = page.Locator(".badge-commande") });
+        if (await permis.CountAsync() > 0 && await reglage.Locator(".exceptions li").CountAsync() == 0)
+        {
+            var libelle = (await permis.First.Locator("td").Nth(1).InnerTextAsync()).Trim();
+            var ajout = reglage.Locator(".ajout-reglage").Last;
+            await ajout.Locator("select").First.SelectOptionAsync(new SelectOptionValue { Label = libelle });
+            await ajout.Locator("select").Nth(1).SelectOptionAsync("-");
+            await ecran.AgirAsync(() => ajout.Locator("button").ClickAsync());
+            await Assertions.Expect(reglage.Locator(".exceptions li.modifie")).ToHaveCountAsync(1);
+            var ligne = zone.Locator(".grille-droits tbody tr", new() { Has = page.Locator($"td:text-is(\"{libelle.Replace("\"", "\\\"")}\")") }).First;
+            await Assertions.Expect(ligne.Locator(".badge-echec")).ToHaveCountAsync(1);
+            await Assertions.Expect(ligne.Locator("td.origine")).ToContainTextAsync("retiré par exception");
+        }
+
+        // Ouvrir un utilisateur avec un brouillon non enregistré : confirmation dans l'écran, « Continuer la saisie » garde tout
+        await lignes.First.ClickAsync();
+        var confirmation = zone.Locator(".confirmation");
+        await Assertions.Expect(confirmation).ToHaveCountAsync(1);
+        await confirmation.Locator("button.bouton-principal").ClickAsync();
+        await Assertions.Expect(confirmation).ToHaveCountAsync(0);
+        await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(1);
+
+        // Annuler : le brouillon revient à ce qui est enregistré
+        await annuler.ClickAsync();
+        await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(0);
+        await Assertions.Expect(zone.Locator(".badge-modifie")).ToHaveCountAsync(0);
+        Assert.Equal(avant, await portee.InputValueAsync());
+        await Assertions.Expect(enregistrer).ToBeDisabledAsync();
         Assert.Empty(ecran.Incidents);
     }
 }

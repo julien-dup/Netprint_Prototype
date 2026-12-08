@@ -52,8 +52,41 @@ public sealed record Affectation(int Utilisateur, int Societe, int Service, Nive
 // Exception personnelle : EnPlus = droit donné en plus des services ; sinon retiré (le retrait l'emporte sur tout)
 public sealed record ExceptionDroit(int Utilisateur, int Societe, string Droit, bool EnPlus);
 
+// Ce qu'un utilisateur est sur une société, tel que l'administrateur le règle d'un bloc : portée, services et niveaux,
+// exceptions personnelles (l'état voulu, pas une liste de changements)
+public sealed record ReglageSociete(PorteeReglee Portee, IReadOnlyList<ServiceRegle> Services, IReadOnlyList<ExceptionReglee> Exceptions);
+
+public sealed record ServiceRegle(int Service, NiveauService Niveau);
+
+public sealed record ExceptionReglee(string Droit, bool EnPlus);
+
+// Un changement d'administration sur (utilisateur, société), tel qu'il est écrit et tracé dans l'historique
+public abstract record ChangementDroits(string Sujet, string Avant, string Apres)
+{
+    public sealed record PorteeChangee(PorteeReglee Portee, string Avant, string Apres) : ChangementDroits("Portée des données", Avant, Apres);
+    public sealed record ServiceAjoute(int Service, NiveauService Niveau, string Nom) : ChangementDroits($"Service {Nom}", "", Niveau.Libelle());
+    public sealed record ServiceRetire(int Service, string Nom, NiveauService Niveau) : ChangementDroits($"Service {Nom}", Niveau.Libelle(), "");
+    public sealed record NiveauChange(int Service, NiveauService Niveau, string Nom, NiveauService Ancien) : ChangementDroits($"Service {Nom}", Ancien.Libelle(), Niveau.Libelle());
+    public sealed record ExceptionAjoutee(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", "", EnPlus ? "en plus" : "en moins");
+    public sealed record ExceptionRetiree(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", EnPlus ? "en plus" : "en moins", "");
+    public sealed record SensChange(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", EnPlus ? "en moins" : "en plus", EnPlus ? "en plus" : "en moins");
+}
+
 public sealed class ModeleNouveau
 {
+    // Copie indépendante (les lignes sont immuables) : pour essayer un changement sans toucher au modèle lu
+    public ModeleNouveau Copier()
+    {
+        var c = new ModeleNouveau();
+        c.Utilisateurs.AddRange(Utilisateurs);
+        c.Presences.AddRange(Presences);
+        c.Services.AddRange(Services);
+        c.DroitsDeService.AddRange(DroitsDeService);
+        c.Affectations.AddRange(Affectations);
+        c.Exceptions.AddRange(Exceptions);
+        return c;
+    }
+
     public List<UtilisateurModele> Utilisateurs { get; } = [];
     public List<PresenceSociete> Presences { get; } = [];
     public List<ServiceModele> Services { get; } = [];

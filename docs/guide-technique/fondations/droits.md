@@ -435,8 +435,8 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   (1 306 refus), 405 d'accès aux sociétés, 400 de portée : **aucun écart**. Limites : la comparaison ne porte que sur les
   droits du catalogue ; aucun profil AI00F n'est limité à son représentant sur cette base (portée limitée prouvée sans
   base) ; tablettes et connexions Microsoft viennent à l'étape 4.
-- **Écran Administration › Utilisateurs et droits** (`/administration/utilisateurs`, menu utilisateur ; 08/12, **lecture
-  seule**) : liste des utilisateurs du modèle et fiche d'un utilisateur, une société à la fois (code, représentant, portée,
+- **Écran Administration › Utilisateurs et droits** (`/administration/utilisateurs`, menu utilisateur ; 08/12, consultation,
+  puis réglage d'une société, voir plus bas) : liste des utilisateurs du modèle et fiche d'un utilisateur, une société à la fois (code, représentant, portée,
   services et niveau, exceptions) avec ses **droits résultants** : pour chaque droit du catalogue, la réponse du nouveau
   modèle et d'où elle vient (`SourceDroitsNouvelle.Expliquer`, `AdministrationDroitsService`). Accès : droit
   `administration.utilisateurs` (en position `Ancien` : la ligne `PRTENTRA` du profil, comme les connexions Microsoft).
@@ -457,7 +457,24 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   sont plus au catalogue, et ses **membres** sur les sociétés administrées (une ligne par personne et par niveau, avec ses
   sociétés, ses codes et le nombre de ses exceptions). `AdministrationDroitsService.RechercherServicesAsync`,
   `LireServiceAsync`.
-- Tests : `NouveauModeleTests` (sans base) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
+- **Réglage d'un utilisateur sur une société** (08/12, premières écritures de l'administration) : portée, services et
+  niveaux, exceptions personnelles. L'écran tient un **brouillon** (● et fond jaune sur ce qui est modifié), montre
+  l'**aperçu** des droits résultants avant d'enregistrer (`ApercuAsync`, rien n'est écrit), et demande confirmation dans
+  l'écran avant de quitter une société ou une fiche non enregistrée. Il envoie l'état voulu d'un bloc
+  (`ReglageSociete`) ; `AdministrationDroitsService.EnregistrerAsync` en déduit les changements (`Appliquer`, fonction
+  pure), les contrôle et `ModeleNouveauDb2.EcrireChangementsAsync` les écrit et les trace dans `DRTHIS` (action `M`, une
+  ligne par changement : sujet, avant, après, administrateur, utilisateur, société, service) **dans la même
+  transaction**, le modèle étant relu dans cette transaction. Règles : société dans le périmètre de l'administrateur
+  (`AccesRefuseException` sinon) ; personne ne se retire son propre droit d'administration ; le dernier administrateur
+  actif d'une société le reste (contrôlés dès l'aperçu) ; le modèle obtenu doit rester cohérent ; l'écran envoie aussi le
+  réglage qu'il a lu, et s'il a changé depuis (autre administrateur) rien n'est écrit (« rouvrez la fiche ») ; la
+  transaction verrouille d'abord les présences de la société (mise à jour à vide, verrous rendus à la validation), ce qui
+  met deux administrateurs l'un derrière l'autre. **Le premier enregistrement ferme la reprise** (elle écraserait les réglages) : l'écran le dit
+  et le fait confirmer (`RepriseRejouableAsync`). En position `Ancien`, ces réglages préparent la bascule et ne
+  s'appliquent pas. Pas encore faits : créer ou désactiver un utilisateur, l'ajouter à une société, changer son code ou
+  son représentant, copier ses droits, modifier un service.
+- Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage, défaite à
+  la fin, lignes d'historique de l'essai retirées pour garder la reprise rejouable ; `NETPRINT_TESTS_ECRITURE=1`) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).
 
 ## 8. Ce qui reste

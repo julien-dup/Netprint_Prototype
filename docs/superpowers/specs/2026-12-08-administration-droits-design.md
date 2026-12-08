@@ -215,7 +215,9 @@ Administration
 
 - « Droits résultants » répond à la question du support : *pourquoi Paul ne peut-il pas supprimer cette commande ?*
 - **L'espace n'est utilisable qu'en position `Nouveau`**, sauf l'écran Reprise et la consultation, ouverts en
-  position `Ancien` pour préparer la bascule. Tant que l'interrupteur est sur `Ancien`, l'écran actuel des
+  position `Ancien` pour préparer la bascule. *(Écart du 08/12, à confirmer par David : les écrans de modification
+  enregistrent aussi en position `Ancien`, pour pouvoir être essayés et pour préparer la bascule ; le premier
+  enregistrement ferme la reprise, l'écran le fait confirmer ; rien de ce qui est réglé ne s'applique avant `Nouveau`.)* Tant que l'interrupteur est sur `Ancien`, l'écran actuel des
   connexions Microsoft (droit `PRTENTRA`) reste en service.
 - **Droits d'administration**, eux-mêmes dans le catalogue, **donnés par société** (David, réponse 5) : « gérer les
   utilisateurs » sur la société 8 permet de régler les affectations, la portée et les exceptions sur la société 8

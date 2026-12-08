@@ -1,0 +1,84 @@
+using NetPrint.Noyau.Droits;
+using NetPrint.Noyau.Droits.Nouveau;
+
+namespace NetPrint.Noyau.Tests.Droits;
+
+// Écriture réelle d'un changement d'administration dans les tables DRT* de la base d'essai : à la demande
+// (NETPRINT_TESTS_ECRITURE=1), et défaite à la fin. À lancer seul (filtre sur la classe) : pendant l'essai la reprise est
+// fermée, et l'essai d'écriture de la reprise (SimulationRepriseTests) lancé en même temps serait refusé. Si le processus
+// est tué au milieu, la portée et l'exception d'essai restent : rejouer la reprise les efface.
+public class ReglageAdministrationEcritureTests
+{
+    // Un réglage d'administration écrit pour de bon (portée et exception d'un utilisateur sur une société), relu, tracé dans
+    // l'historique, puis DÉFAIT : le réglage inverse est écrit et les lignes d'historique de l'essai sont retirées, pour que
+    // la reprise reste rejouable sur la base d'essai. Ne touche que DRTPRE, DRTEXC et DRTHIS.
+    [FactDb2Ecriture]
+    public async Task Un_reglage_d_administration_est_ecrit_trace_puis_defait()
+    {
+        const string auteur = "TESTSADM";
+        var Configuration = BaseDeTest.Configuration;
+        var tables = new ModeleNouveauDb2(Configuration);
+        var catalogue = new CatalogueDroits([]).Tous;                     // les droits du Noyau suffisent
+        var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(Configuration);
+
+        async Task<int> ScalaireAsync(string sql)
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(Configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        }
+
+        async Task RetirerHistoriqueDeLEssaiAsync()
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(Configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = $"DELETE FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = '{auteur}'";
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        await RetirerHistoriqueDeLEssaiAsync();                           // restes d'un essai interrompu
+        var avant = await tables.LireAsync();
+        var administreAvant = await tables.AdministreDepuisAsync();
+        var dernier = await ScalaireAsync($"SELECT COALESCE(MAX(HID), 0) FROM {bib}.DRTHIS");
+        // Un utilisateur à la portée par défaut, et un droit du catalogue sur lequel il n'a pas d'exception
+        var presence = avant.Presences.First(p => p.Portee == PorteeReglee.ParDefaut);
+        var (uid, soc) = (presence.Utilisateur, presence.Societe);
+        ReglageSociete Reglage(ModeleNouveau m) => new(
+            m.Presences.Single(p => p.Utilisateur == uid && p.Societe == soc).Portee,
+            [.. m.Affectations.Where(a => a.Utilisateur == uid && a.Societe == soc).Select(a => new ServiceRegle(a.Service, a.Niveau))],
+            [.. m.Exceptions.Where(e => e.Utilisateur == uid && e.Societe == soc).Select(e => new ExceptionReglee(e.Droit, e.EnPlus)).OrderBy(e => e.Droit, StringComparer.Ordinal)]);
+        var initial = Reglage(avant);
+        var droit = catalogue.First(d => initial.Exceptions.All(e => e.Droit != d.Code)).Code;
+        var voulu = initial with { Portee = PorteeReglee.TousLesDossiers, Exceptions = [.. initial.Exceptions, new(droit, false)] };
+
+        try
+        {
+            var ecrits = await tables.EcrireChangementsAsync(uid, soc, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, soc, voulu, catalogue).Changements);
+
+            Assert.Equal(2, ecrits);
+            var relu = Reglage(await tables.LireAsync());
+            Assert.Equal(PorteeReglee.TousLesDossiers, relu.Portee);
+            Assert.Contains(new ExceptionReglee(droit, false), relu.Exceptions);
+            Assert.Equal(initial.Services.Order(), relu.Services.Order());
+            Assert.Equal(2, await ScalaireAsync(
+                $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HID > {dernier} AND HACTION = 'M' AND HAUTEUR = '{auteur}' AND HUID = {uid} AND HRSOC = {soc}"));
+            Assert.NotNull(await tables.AdministreDepuisAsync());            // la reprise est fermée tant que ces lignes existent
+            // Rien à enregistrer la seconde fois
+            Assert.Equal(0, await tables.EcrireChangementsAsync(uid, soc, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, soc, voulu, catalogue).Changements));
+        }
+        finally
+        {
+            // Même si la remise en place échoue, l'historique de l'essai est retiré : la reprise ne reste pas fermée
+            try { await tables.EcrireChangementsAsync(uid, soc, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, soc, initial, catalogue).Changements); }
+            finally { await RetirerHistoriqueDeLEssaiAsync(); }
+        }
+
+        var remis = Reglage(await tables.LireAsync());
+        Assert.Equal(initial.Portee, remis.Portee);
+        Assert.Equal(initial.Exceptions, remis.Exceptions);
+        Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
+    }
+}

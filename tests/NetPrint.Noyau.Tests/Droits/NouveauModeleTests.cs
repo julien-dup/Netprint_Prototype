@@ -655,6 +655,10 @@ public class AdministrationDroitsTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RechercherServicesAsync(""));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.LireServiceAsync(1));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PerimetreAsync(default));
+        var rien = new ReglageSociete(PorteeReglee.ParDefaut, [], []);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ApercuAsync(1, 8, rien));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EnregistrerAsync(1, 8, rien, rien));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RepriseRejouableAsync());
     }
 
     // Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026)
@@ -803,5 +807,164 @@ public class AdministrationDroitsTests
         Assert.False(fiche.Utilisateur.Actif);
         Assert.Equal(["commandes.forcer", "commandes.supprimer"], fiche.Societes.Single().Droits.Where(d => d.Permis).Select(d => d.Code).Order());
         Assert.False(new SourceDroitsNouvelle(Modele()).Peut(8, "PETIT", "commandes.supprimer"));
+    }
+
+    // ------------------------------------------------------------------
+    // Modifications : régler ce qu'un utilisateur est sur une société
+    // ------------------------------------------------------------------
+    private static ReglageSociete Reglage(ModeleNouveau m, int utilisateur, int societe) => new(
+        m.Presences.Single(p => p.Utilisateur == utilisateur && p.Societe == societe).Portee,
+        [.. m.Affectations.Where(a => a.Utilisateur == utilisateur && a.Societe == societe).Select(a => new ServiceRegle(a.Service, a.Niveau))],
+        [.. m.Exceptions.Where(e => e.Utilisateur == utilisateur && e.Societe == societe).Select(e => new ExceptionReglee(e.Droit, e.EnPlus))]);
+
+    [Fact]
+    public void Un_reglage_identique_ne_change_rien()
+    {
+        var m = Modele();
+        var (apres, changements) = AdministrationDroitsService.Appliquer(m, 1, 8, Reglage(m, 1, 8), Catalogue);
+
+        Assert.Empty(changements);
+        Assert.Equal(m.Affectations.Order(Comparer<Affectation>.Create((a, b) => (a.Utilisateur, a.Societe, a.Service).CompareTo((b.Utilisateur, b.Societe, b.Service)))),
+            apres.Affectations.Order(Comparer<Affectation>.Create((a, b) => (a.Utilisateur, a.Societe, a.Service).CompareTo((b.Utilisateur, b.Societe, b.Service)))));
+    }
+
+    [Fact]
+    public void Un_reglage_donne_les_changements_et_le_modele_obtenu()
+    {
+        var m = Modele();
+        // Alice sur la 8 : portée réglée, ADV retiré, Commercial chef de service, exception en moins retirée, en plus inversée, une ajoutée
+        var voulu = new ReglageSociete(PorteeReglee.MesDossiers, [new(Commercial, NiveauService.ChefDeService)],
+            [new("factures.creer", false), new("commandes.forcer", true)]);
+        var (apres, changements) = AdministrationDroitsService.Appliquer(m, 1, 8, voulu, Catalogue);
+
+        Assert.Equal(
+        [
+            ("Portée des données", "par défaut", "ses dossiers"),
+            ("Service ADV", "membre", ""),
+            ("Service Commercial", "membre", "chef de service"),
+            ("Exception Commandes : supprimer", "en moins", ""),
+            ("Exception Factures : créer", "en plus", "en moins"),
+            ("Exception Encours : forcer", "", "en plus"),
+        ], changements.Select(c => (c.Sujet, c.Avant, c.Apres)));
+        Assert.IsType<ChangementDroits.ServiceRetire>(changements[1]);
+        Assert.Equal((Commercial, NiveauService.ChefDeService), changements.OfType<ChangementDroits.NiveauChange>().Select(c => (c.Service, c.Niveau)).Single());
+
+        var s = new SourceDroitsNouvelle(apres);
+        Assert.True(s.Peut(8, "MARTINA", "commandes.forcer"));
+        Assert.False(s.Peut(8, "MARTINA", "factures.creer"));
+        Assert.False(s.Peut(8, "MARTINA", "commandes.supprimer"));          // plus à l'ADV
+        Assert.Equal(new Portee(true, 12), s.Portee(8, "MARTINA"));         // réglée, bien que chef de service
+        // Le reste n'a pas bougé : sa société 9, les autres utilisateurs, et le modèle lu
+        Assert.Equal(Reglage(m, 1, 9), Reglage(apres, 1, 9), ReglagesEgaux);
+        Assert.Equal(Reglage(m, 3, 8), Reglage(apres, 3, 8), ReglagesEgaux);
+        Assert.Equal(2, m.Affectations.Count(a => a.Utilisateur == 1 && a.Societe == 8));
+    }
+
+    private static bool ReglagesEgaux(ReglageSociete a, ReglageSociete b) =>
+        a.Portee == b.Portee && a.Services.SequenceEqual(b.Services) && a.Exceptions.SequenceEqual(b.Exceptions);
+
+    [Fact]
+    public void Un_reglage_impossible_est_refuse()
+    {
+        var m = Modele();
+        var rien = new ReglageSociete(PorteeReglee.ParDefaut, [], []);
+        string Refus(int utilisateur, int societe, ReglageSociete voulu) =>
+            Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.Appliquer(m, utilisateur, societe, voulu, Catalogue)).Message;
+
+        Assert.Contains("n'est pas présent sur la société 9", Refus(3, 9, rien));
+        Assert.Contains("n'existe plus", Refus(1, 8, rien with { Services = [new(99, NiveauService.Membre)] }));
+        Assert.Contains("deux fois", Refus(1, 8, rien with { Services = [new(Adv, NiveauService.Membre), new(Adv, NiveauService.Direction)] }));
+        Assert.Contains("Niveau inconnu", Refus(1, 8, rien with { Services = [new(Adv, (NiveauService)7)] }));
+        Assert.Contains("Portée inconnue", Refus(1, 8, rien with { Portee = (PorteeReglee)9 }));
+        Assert.Contains("une seule par droit", Refus(1, 8, rien with { Exceptions = [new("devis.creer", true), new("devis.creer", false)] }));
+        Assert.Contains("n'existe pas", Refus(1, 8, rien with { Exceptions = [new("droit.invente", true)] }));
+
+        // Une exception ancienne sur un droit disparu du catalogue peut rester telle quelle, ou partir
+        m.Exceptions.Add(new(3, 8, "droit.retire", EnPlus: true));
+        Assert.Empty(AdministrationDroitsService.Appliquer(m, 3, 8, Reglage(m, 3, 8), Catalogue).Changements);
+        Assert.Equal(2, AdministrationDroitsService.Appliquer(m, 3, 8, rien, Catalogue).Changements.Count);
+    }
+
+    // Le réglage qu'un autre administrateur a changé depuis la lecture n'est pas écrasé
+    [Fact]
+    public void Un_reglage_change_depuis_la_lecture_est_refuse()
+    {
+        var m = Modele();
+        var lu = Reglage(m, 1, 8);
+        AdministrationDroitsService.ExigerInchange(m, 1, 8, lu);
+        AdministrationDroitsService.ExigerInchange(m, 1, 8, lu with { Services = [.. lu.Services.Reverse()], Exceptions = [.. lu.Exceptions.Reverse()] });   // l'ordre ne compte pas
+
+        string Refus(ModeleNouveau modele, int societe = 8) =>
+            Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.ExigerInchange(modele, 1, societe, lu)).Message;
+        var autre = Modele();
+        autre.Exceptions.Add(new(1, 8, "devis.creer", EnPlus: true));                      // une exception ajoutée par quelqu'un d'autre
+        Assert.Equal(AdministrationDroitsService.MessageConcurrence, Refus(autre));
+        autre = Modele();
+        autre.Affectations[1] = autre.Affectations[1] with { Niveau = NiveauService.Direction };
+        Refus(autre);
+        autre = Modele();
+        autre.Affectations.RemoveAll(a => a.Utilisateur == 1 && a.Societe == 8 && a.Service == Adv);
+        Refus(autre);
+        autre = Modele();
+        autre.Presences[0] = autre.Presences[0] with { Portee = PorteeReglee.MesDossiers };
+        Refus(autre);
+        autre = Modele();
+        autre.Presences.RemoveAll(p => p.Utilisateur == 1 && p.Societe == 8);              // retiré de la société
+        Refus(autre);
+        Refus(m, societe: 9);
+    }
+
+    // Personne ne se retire son droit d'administration ; le dernier administrateur d'une société le reste
+    [Fact]
+    public void Le_droit_d_administration_ne_se_perd_pas_par_megarde()
+    {
+        const string admin = NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs;
+        Droit[] catalogue = [.. Catalogue, new(admin, "Administrer", "Administration", new TraductionAncienne.ToujoursPermis())];
+        var m = Modele();
+        m.Exceptions.Add(new(1, 8, admin, EnPlus: true));     // Alice et David administrent la 8
+        m.Exceptions.Add(new(3, 8, admin, EnPlus: true));
+        var sansAdmin = Reglage(m, 1, 8) with { Exceptions = [.. Reglage(m, 1, 8).Exceptions.Where(e => e.Droit != admin)] };
+        string? Refus(ModeleNouveau modele, int utilisateur, ReglageSociete voulu, string monCode)
+        {
+            var (apres, _) = AdministrationDroitsService.Appliquer(modele, utilisateur, 8, voulu, catalogue);
+            return Record.Exception(() => AdministrationDroitsService.ControlerAdministration(modele, apres, 8, utilisateur, 8, monCode))?.Message;
+        }
+
+        Assert.Equal("Vous ne pouvez pas vous retirer votre propre droit d'administration.", Refus(m, 1, sansAdmin, "martina "));
+        Assert.Null(Refus(m, 1, sansAdmin, "ROUX"));                                       // David le retire à Alice : il reste David
+        Assert.Null(Refus(m, 1, Reglage(m, 1, 8) with { Portee = PorteeReglee.MesDossiers }, "MARTINA"));   // elle se règle autre chose
+
+        m.Exceptions.RemoveAll(e => e.Utilisateur == 3 && e.Droit == admin);               // Alice seule administratrice de la 8
+        Assert.Equal("Ce réglage retirerait son droit au dernier administrateur de la société 8.", Refus(m, 1, sansAdmin, "AUTRE"));
+        // Un administrateur désactivé ne compte pas : le retirer à Bruno (désactivé) ne retire rien à personne
+        m.Exceptions.Add(new(2, 8, admin, EnPlus: true));
+        Assert.Null(Refus(m, 2, Reglage(m, 2, 8) with { Exceptions = [] }, "MARTINA"));
+        // Bruno, désactivé dans le nouveau modèle mais connecté (position Ancien), reste « moi » : s'il était actif il ne
+        // pourrait pas se le retirer ; désactivé, il ne perd rien (il n'a déjà plus le droit) et le contrôle laisse passer
+        Assert.Null(Refus(m, 2, Reglage(m, 2, 8) with { Exceptions = [] }, "PETIT"));
+        m.Utilisateurs[1] = m.Utilisateurs[1] with { Actif = true };
+        Assert.Equal("Vous ne pouvez pas vous retirer votre propre droit d'administration.", Refus(m, 2, Reglage(m, 2, 8) with { Exceptions = [] }, "PETIT"));
+    }
+
+    // Hors de ses sociétés, un administrateur ne règle rien, et ne voit pas l'aperçu
+    [Fact]
+    public async Task Le_reglage_est_refuse_hors_des_societes_administrees()
+    {
+        var droits = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.IDroits>();
+        NSubstitute.SubstituteExtensions.Returns(droits.PeutAsync(NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, NSubstitute.Arg.Any<CancellationToken>()), true);
+        var courant = NSubstitute.Substitute.For<IUtilisateurCourant>();
+        NSubstitute.SubstituteExtensions.Returns(courant.LireAsync(), new UtilisateurConnecte("DUPONT", 8, "HUIT", 0));
+        var societes = NSubstitute.Substitute.For<NetPrint.Noyau.Societes.ISocietes>();
+        NSubstitute.SubstituteExtensions.Returns(societes.ListerAsync(NSubstitute.Arg.Any<CancellationToken>()), new List<(int, string)> { (8, "HUIT"), (9, "NEUF") });
+        var acces = NSubstitute.Substitute.For<NetPrint.Noyau.Societes.IDroitsSocietes>();   // aucune autre société ne lui est ouverte
+        var source = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.ISourceDroits>();
+        var service = new AdministrationDroitsService(new ModeleNouveauDb2(new ConfigurationBuilder().Build()), new NetPrint.Noyau.Droits.CatalogueDroits([]),
+            societes, droits, courant, source, acces);
+        var rien = new ReglageSociete(PorteeReglee.ParDefaut, [], []);
+
+        // Refus avant toute lecture des tables (ici aucune base : une lecture échouerait autrement)
+        var e = await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.EnregistrerAsync(1, 9, rien, rien));
+        Assert.Equal("Vous n'administrez pas la société 9.", e.Message);
+        await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.ApercuAsync(1, 9, rien));
     }
 }

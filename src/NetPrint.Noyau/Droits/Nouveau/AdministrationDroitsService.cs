@@ -8,7 +8,10 @@ namespace NetPrint.Noyau.Droits.Nouveau;
 public sealed record UtilisateurResume(int Id, string Nom, bool Actif, string Codes, int Societes, string Services, int Exceptions);
 
 // Fiche d'un utilisateur : son identité et, société par société, ce qu'il y est et ce qu'il y peut
-public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes);
+// Services : tous ceux du serveur, pour en ajouter un à l'utilisateur
+public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes, IReadOnlyList<ServiceChoix> Services);
+
+public sealed record ServiceChoix(int Id, string Nom);
 
 public sealed record PresenceFiche(int Societe, string NomSociete, string Code, int? Representant, PorteeReglee PorteeReglee, Portee Portee,
     string OriginePortee, IReadOnlyList<AffectationFiche> Services, IReadOnlyList<ExceptionFiche> Exceptions, IReadOnlyList<DroitResultant> Droits);
@@ -42,15 +45,15 @@ public sealed record DroitDuService(string Code, string Libelle, string Groupe, 
 public sealed record MembreService(int Utilisateur, string Nom, bool Actif, NiveauService Niveau, string Societes, string Codes, int EnPlus, int EnMoins);
 
 // =====================================================================
-// Espace Administration, utilisateurs et services (conception § 5.8) : pour l'instant en LECTURE SEULE, sur le modèle écrit par la
-// reprise (tables DRT*). Les droits affichés sont ceux que donnerait le nouveau modèle ; ceux qui s'appliquent restent
+// Espace Administration, utilisateurs et services (conception § 5.8), sur le modèle écrit par la reprise (tables DRT*).
+// Consultation ici ; modifications dans AdministrationDroitsService.Modifications.cs. Les droits affichés sont ceux que donnerait le nouveau modèle ; ceux qui s'appliquent restent
 // ceux de l'ancien système tant que Droits:Modele vaut Ancien.
 // Accès : droit « administration.utilisateurs », contrôlé à chaque appel (l'écran ne fait que masquer).
 // Le droit d'administration est donné PAR SOCIÉTÉ (§ 5.8) : un administrateur ne voit, chez un utilisateur, que les
 // sociétés qu'il administre (David, 08/12/2026) ; un utilisateur qui n'est présent sur aucune d'elles ne lui est pas
 // montré. Les services sont communs au serveur : tout administrateur les voit, avec leurs membres sur ses sociétés.
 // =====================================================================
-public sealed class AdministrationDroitsService
+public sealed partial class AdministrationDroitsService
 {
     public const string MessageRefus = "Accès refusé : l'administration des utilisateurs et des droits demande le droit d'administration.";
 
@@ -160,36 +163,42 @@ public sealed class AdministrationDroitsService
     {
         if (m.Utilisateurs.FirstOrDefault(u => u.Id == utilisateur) is not { } u) return null;
         if (societesAdministrees is not null && !m.Presences.Any(p => p.Utilisateur == utilisateur && societesAdministrees.Contains(p.Societe))) return null;
-        // Un utilisateur désactivé n'a plus aucun droit : la fiche montre ce qu'il aurait s'il était actif
-        var actif = new ModeleNouveau();
-        actif.Utilisateurs.AddRange(m.Utilisateurs.Select(x => x.Id == utilisateur ? x with { Actif = true } : x));
-        actif.Presences.AddRange(m.Presences);
-        actif.Services.AddRange(m.Services);
-        actif.DroitsDeService.AddRange(m.DroitsDeService);
-        actif.Affectations.AddRange(m.Affectations);
-        actif.Exceptions.AddRange(m.Exceptions);
-        var source = new SourceDroitsNouvelle(actif);
+        var source = SourceCommeActif(m, utilisateur);
+        var societes = m.Presences.Where(p => p.Utilisateur == utilisateur && Dans(societesAdministrees, p.Societe)).OrderBy(p => p.Societe)
+            .Select(p => FichePresence(m, source, p, catalogue, nomsSocietes)).ToList();
+        return new FicheUtilisateur(u, societes,
+            [.. m.Services.OrderBy(s => s.Nom, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.Id).Select(s => new ServiceChoix(s.Id, s.Nom))]);
+    }
+
+    // Un utilisateur désactivé n'a plus aucun droit : la fiche montre ce qu'il aurait s'il était actif
+    private static SourceDroitsNouvelle SourceCommeActif(ModeleNouveau m, int utilisateur)
+    {
+        var actif = m.Copier();
+        for (var i = 0; i < actif.Utilisateurs.Count; i++)
+            if (actif.Utilisateurs[i].Id == utilisateur) actif.Utilisateurs[i] = actif.Utilisateurs[i] with { Actif = true };
+        return new SourceDroitsNouvelle(actif);
+    }
+
+    // Ce qu'un utilisateur est et peut sur une société : sa présence, ses services, ses exceptions, ses droits résultants
+    private static PresenceFiche FichePresence(ModeleNouveau m, SourceDroitsNouvelle source, PresenceSociete p, IReadOnlyList<Droit> catalogue,
+        IReadOnlyDictionary<int, string> nomsSocietes)
+    {
         var services = m.Services.ToDictionary(s => s.Id, s => s.Nom);
         var libelles = catalogue.ToDictionary(d => d.Code, d => d.Libelle);
-        var droits = catalogue.OrderBy(d => d.Groupe, StringComparer.CurrentCultureIgnoreCase).ThenBy(d => d.Libelle, StringComparer.CurrentCultureIgnoreCase).ToList();
-
-        var societes = m.Presences.Where(p => p.Utilisateur == utilisateur && Dans(societesAdministrees, p.Societe)).OrderBy(p => p.Societe).Select(p =>
-        {
-            var (portee, originePortee) = source.ExpliquerPortee(p.Societe, p.Code);
-            return new PresenceFiche(p.Societe, nomsSocietes.GetValueOrDefault(p.Societe, ""), p.Code, p.Representant, p.Portee, portee, originePortee,
-                [.. m.Affectations.Where(a => a.Utilisateur == utilisateur && a.Societe == p.Societe)
-                    .Select(a => new AffectationFiche(a.Service, services.GetValueOrDefault(a.Service, a.Service.ToString()), a.Niveau))
-                    .OrderBy(a => a.Nom, StringComparer.CurrentCultureIgnoreCase)],
-                [.. m.Exceptions.Where(e => e.Utilisateur == utilisateur && e.Societe == p.Societe)
-                    .Select(e => new ExceptionFiche(e.Droit, libelles.GetValueOrDefault(e.Droit, e.Droit), e.EnPlus))
-                    .OrderBy(e => e.Libelle, StringComparer.CurrentCultureIgnoreCase)],
-                [.. droits.Select(d =>
+        var (portee, originePortee) = source.ExpliquerPortee(p.Societe, p.Code);
+        return new PresenceFiche(p.Societe, nomsSocietes.GetValueOrDefault(p.Societe, ""), p.Code, p.Representant, p.Portee, portee, originePortee,
+            [.. m.Affectations.Where(a => a.Utilisateur == p.Utilisateur && a.Societe == p.Societe)
+                .Select(a => new AffectationFiche(a.Service, services.GetValueOrDefault(a.Service, a.Service.ToString()), a.Niveau))
+                .OrderBy(a => a.Nom, StringComparer.CurrentCultureIgnoreCase)],
+            [.. m.Exceptions.Where(e => e.Utilisateur == p.Utilisateur && e.Societe == p.Societe)
+                .Select(e => new ExceptionFiche(e.Droit, libelles.GetValueOrDefault(e.Droit, e.Droit), e.EnPlus))
+                .OrderBy(e => e.Libelle, StringComparer.CurrentCultureIgnoreCase)],
+            [.. catalogue.OrderBy(d => d.Groupe, StringComparer.CurrentCultureIgnoreCase).ThenBy(d => d.Libelle, StringComparer.CurrentCultureIgnoreCase)
+                .Select(d =>
                 {
                     var (permis, origine) = source.Expliquer(p.Societe, p.Code, d.Code);
                     return new DroitResultant(d.Code, d.Libelle, d.Groupe, permis, origine);
                 })]);
-        }).ToList();
-        return new FicheUtilisateur(u, societes);
     }
 
     // ------------------------------------------------------------------
