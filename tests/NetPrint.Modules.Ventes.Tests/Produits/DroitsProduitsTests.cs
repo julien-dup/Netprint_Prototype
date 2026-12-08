@@ -88,9 +88,13 @@ public sealed class DroitsProduitsTests
     [Fact]
     public async Task Cloturer_ne_demande_pas_le_droit_de_modifier_ni_l_inverse()
     {
-        // Le droit passe : le contrôle suivant lit le produit, ce qui échoue ici faute de source de données
-        await Assert.ThrowsAsync<NullReferenceException>(() => Service(new DroitsSimules { Options = ModificationInterdite }).CloturerAsync(17386));
-        await Assert.ThrowsAsync<NullReferenceException>(() => Service(new DroitsSimules { Options = ClotureInterdite }).ReactiverAsync(17386));
+        // Seul l'autre droit est refusé : le contrôle passe. La suite (lecture du produit, sans source de données ici) peut
+        // échouer autrement, jamais par un refus d'accès.
+        var cloture = await Record.ExceptionAsync(() => Service(new DroitsRefuses(DroitsVentesCatalogue.ModifierProduits)).CloturerAsync(17386));
+        var reactivation = await Record.ExceptionAsync(() => Service(new DroitsRefuses(DroitsVentesCatalogue.CloturerProduits)).ReactiverAsync(17386));
+
+        Assert.IsNotType<AccesRefuseException>(cloture);
+        Assert.IsNotType<AccesRefuseException>(reactivation);
     }
 
     [Theory]

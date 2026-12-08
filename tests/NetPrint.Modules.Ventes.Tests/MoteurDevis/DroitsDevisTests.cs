@@ -1,8 +1,10 @@
 using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Moteur;
 using NetPrint.Modules.Ventes.Services;
 using NetPrint.Modules.Ventes.Tests.Commandes;
 using NetPrint.Socle;
+using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Ventes.Tests.MoteurDevis;
 
@@ -29,6 +31,52 @@ public sealed class DroitsDevisTests
         var d = await new DroitsDevis(new DroitsSimules { Options = CreationInterdite }).LireAsync("DLP");
 
         Assert.Equal(new DroitsEcranDevis(Acces: true, Creation: false, Modification: true, Visualisation: true, Edition: true), d);
+    }
+
+    // Chaque rang de DEV100 ne retire que sa propriété : 2 = création, 3 = modification, 5 = détail, 7 = édition
+    [Theory]
+    [InlineData(2, nameof(DroitsEcranDevis.Creation))]
+    [InlineData(3, nameof(DroitsEcranDevis.Modification))]
+    [InlineData(5, nameof(DroitsEcranDevis.Visualisation))]
+    [InlineData(7, nameof(DroitsEcranDevis.Edition))]
+    public async Task Une_option_interdite_ne_retire_que_sa_propriete(int rang, string propriete)
+    {
+        var options = Enumerable.Range(1, 8).Select(r => r == rang ? "**" : "").ToArray();
+
+        var d = await new DroitsDevis(new DroitsSimules { Options = options }).LireAsync("DLP");
+
+        var attendu = DroitsEcranDevis.Tous with
+        {
+            Creation = propriete != nameof(DroitsEcranDevis.Creation),
+            Modification = propriete != nameof(DroitsEcranDevis.Modification),
+            Visualisation = propriete != nameof(DroitsEcranDevis.Visualisation),
+            Edition = propriete != nameof(DroitsEcranDevis.Edition),
+        };
+        Assert.Equal(attendu, d);
+        Assert.True(d.Acces);
+    }
+
+    // Récapitulatif PDF : l'en-tête du devis est lu sur NP11F avant le contrôle du droit (lecture seule). Un retour null au lieu
+    // de l'exception voudrait dire que le devis n'a pas été lu, pas que le droit passe.
+    [FactDb2]
+    public async Task Editer_le_recapitulatif_sans_le_droit_leve_AccesRefuse()
+    {
+        var cle = ChargementDevisDb2Tests.DevisRecents(1)[0];
+        //                       Total  Création Modif  Suppr  Visu  Calcul Édition MAJ
+        string[] editionInterdite = ["", "", "", "", "", "", "**", ""];
+        var droits = new DroitsSimules(new UtilisateurBase()) { Options = editionInterdite };
+        var service = new ComplementsDevisService(new ComplementsDevisDb2(BaseDeTest.Configuration), new UtilisateurBase(), null!,
+            new DroitsDevis(droits), droits);
+
+        var ex = await Assert.ThrowsAsync<AccesRefuseException>(() => service.EditerRecapitulatifAsync(cle));
+
+        Assert.Equal("Votre profil n'a pas le droit d'éditer les devis.", ex.Message);
+    }
+
+    private sealed class UtilisateurBase : IUtilisateurCourant
+    {
+        public Task<UtilisateurConnecte> LireAsync() =>
+            Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
     [Fact]

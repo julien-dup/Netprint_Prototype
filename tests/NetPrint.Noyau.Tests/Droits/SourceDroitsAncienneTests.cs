@@ -67,11 +67,18 @@ public class SourceDroitsAncienneTests
             Assert.Equal(r != rang, await Peut(new TraductionAncienne.Option("PRG", r)));
     }
 
-    [Fact]
-    public async Task OptionEtTotal_refusee_quand_le_total_vaut_etoiles()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public async Task OptionEtTotal_refusee_quand_le_total_vaut_etoiles(int rang)
     {
         Ligne("DEV100", Interdit(1));
-        Assert.False(await Peut(new TraductionAncienne.OptionEtTotal("DEV100", 2)));
+        Assert.False(await Peut(new TraductionAncienne.OptionEtTotal("DEV100", rang)));
     }
 
     [Fact]
@@ -208,6 +215,26 @@ public class SourceDroitsAncienneTests
         var permis = await _source.PermisAsync(Dupont, droits, default);
 
         Assert.Equal(unParUn.Order(), permis.Order());
+    }
+
+    // Lecture groupée : le Total à « ** » refuse un droit OptionEtTotal dont l'option elle-même est à blanc ; une Option seule
+    // d'un autre rang, sur la même ligne, reste permise (seul OptionEtTotal regarde le Total)
+    [Fact]
+    public async Task Plusieurs_droits_d_un_coup_refusent_OptionEtTotal_quand_le_total_vaut_etoiles()
+    {
+        Ligne("DEV100", Interdit(1));
+        Ligne("MOD500", null);
+        Droit[] droits =
+        [
+            new("d.creer", "Créer", "G", new TraductionAncienne.OptionEtTotal("DEV100", 2)),
+            new("d.editer", "Éditer", "G", new TraductionAncienne.OptionEtTotal("DEV100", 7)),
+            new("d.option", "Option seule", "G", new TraductionAncienne.Option("DEV100", 3)),
+            new("p.modifier", "Modifier", "G", new TraductionAncienne.OptionEtTotal("MOD500", 3)),
+        ];
+
+        var permis = await _source.PermisAsync(Dupont, droits, default);
+
+        Assert.Equal(["d.option", "p.modifier"], permis.Order());
     }
 
     [Fact]
