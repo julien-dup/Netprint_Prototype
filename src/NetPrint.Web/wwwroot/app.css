@@ -1299,6 +1299,11 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 @media (max-width: 1000px) { .page-admin-droits .deux-colonnes { grid-template-columns: minmax(0, 1fr); } }
 .page-admin-droits .perimetre { margin: 8px 0 0; }
 .page-admin-journal .zone-journal { max-height: 68vh; }
+.page-admin-reprise .compteurs dd { font-variant-numeric: tabular-nums; }
+.page-admin-reprise .zone-ecarts { max-height: 40vh; }
+.page-admin-reprise .zone-constats { max-height: 60vh; }
+.page-admin-reprise .grille td { vertical-align: top; }
+.page-admin-reprise .grille-constats td:last-child, .page-admin-journal .grille-journal td:nth-last-child(-n+2) { white-space: normal; overflow-wrap: anywhere; min-width: 28ch; }
 .page-admin-journal .grille-journal td { vertical-align: top; }
 /* Réglage d'une société : brouillon (● et fond jaune sur ce qui est modifié), ajouts sous les listes, confirmations dans l'écran */
 .page-admin-droits .non-enregistre { color: var(--orange); }

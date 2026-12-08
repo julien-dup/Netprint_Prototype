@@ -1,0 +1,238 @@
+@page "/administration/reprise"
+@* =====================================================================
+   Administration › Reprise de l'ancien système (conception 2026-12-08-administration-droits-design, § 5.8 et 5.9) :
+   l'état de la reprise sur cette base, sa simulation (rien n'est écrit) et son rejeu, avec la comparaison aux réponses
+   d'aujourd'hui, les écarts et les constats. Les fusions et regroupements proposés ne se décident pas encore ici.
+   Accès : droit « administration.utilisateurs » pour l'état ; simuler et rejouer demandent d'administrer toutes les
+   sociétés du serveur (AdministrationRepriseService contrôle à chaque appel).
+   Rien n'est lu à l'ouverture (charte) en dehors du droit ; confirmation dans l'écran avant de rejouer.
+   ===================================================================== *@
+@using NetPrint.Noyau.Droits.Reprise
+@inject AdministrationRepriseService Service
+@inject NavigationManager Navigation
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Reprise des droits · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/utilisateurs")' title="Utilisateurs et droits">Utilisateurs</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/services")' title="Services et droits">Services</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/journal")' title="Journal des droits">Journal</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-admin-droits page-admin-reprise">
+        <h2>Reprise de l'ancien système</h2>
+
+        @if (indisponible is not null)
+        {
+            <p class="erreur" role="alert">⚠ Droits indisponibles : @indisponible</p>
+        }
+        else if (autorise is null)
+        {
+            <p class="aide">Vérification des droits…</p>
+        }
+        else if (autorise == false)
+        {
+            <p class="erreur" role="alert">@NetPrint.Noyau.Droits.Nouveau.AdministrationDroitsService.MessageRefus</p>
+        }
+        else
+        {
+            <p class="aide">La reprise construit les utilisateurs, les services et les droits du nouveau modèle à partir de l'ancien système, de façon à
+                répondre comme lui. Elle se rejoue tant qu'aucun changement n'a été fait dans l'espace Administration.</p>
+
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+            @if (confirmer)
+            {
+                <div class="confirmation" role="alertdialog" aria-label="Rejouer la reprise">
+                    <span>Rejouer la reprise ? Les utilisateurs et les services repris de l'ancien système sont réécrits d'après ses droits
+                        d'aujourd'hui. Cela prend une vingtaine de secondes.</span>
+                    <button @onclick="() => confirmer = false">Annuler</button>
+                    <button class="bouton-principal" disabled="@enCours" @onclick="RejouerAsync">Rejouer la reprise</button>
+                </div>
+            }
+
+            <section class="carte">
+                <div class="ligne-champs">
+                    <button class="bouton-principal bouton-etat" disabled="@enCours" @onclick="LireEtatAsync">Lire l'état de la reprise</button>
+                    @if (etat is { PeutRejouer: true })
+                    {
+                        <button class="bouton-simuler" disabled="@enCours" @onclick="SimulerAsync" title="Lit l'ancien système et compare, sans rien écrire">Simuler</button>
+                        <button class="bouton-rejouer" disabled="@(enCours || !etat.Rejouable)" @onclick="() => confirmer = true">Rejouer la reprise…</button>
+                    }
+                    @if (enCours)
+                    {
+                        <span class="aide" role="status">Traitement en cours…</span>
+                    }
+                </div>
+                @if (etat is { PeutRejouer: false })
+                {
+                    <p class="aide lecture-seule">@AdministrationRepriseService.MessageServeur</p>
+                }
+            </section>
+
+            @if (etat is not null)
+            {
+                <section class="carte etat-reprise">
+                    <h3>État
+                        <span class="badge @(!etat.Faite ? "badge-echec" : etat.Rejouable ? "badge-commande" : "badge-modifie")">@(!etat.Faite ? "jamais faite" : etat.Rejouable ? "rejouable" : "fermée")</span></h3>
+                    @if (!etat.Faite)
+                    {
+                        <p class="aide">Aucune reprise n'a été écrite sur cette base : les tables du nouveau modèle sont vides, et rien ne s'y modifie avant elle.</p>
+                    }
+                    else
+                    {
+                        <p class="aide">Dernière reprise le @etat.DerniereReprise!.Value.ToString("dd/MM/yyyy à HH:mm") par @etat.Par (@etat.Bilan).
+                            @if (etat.Rejouable)
+                            {
+                                <text> Elle reste rejouable tant qu'aucun changement n'est enregistré dans l'espace Administration.</text>
+                            }
+                            else
+                            {
+                                <text> Elle ne se rejoue plus : les droits sont administrés dans NetPrint depuis le @etat.AdministreDepuis!.Value.ToString("dd/MM/yyyy à HH:mm")
+                                    (elle écraserait ces changements).</text>
+                            }
+                        </p>
+                    }
+                    <dl class="identite compteurs">
+                        <div><dt>Utilisateurs</dt><dd>@etat.Utilisateurs.ToString("N0")</dd></div>
+                        <div><dt>Services</dt><dd>@etat.Services.ToString("N0")</dd></div>
+                        <div><dt>Présences sur une société</dt><dd>@etat.Presences.ToString("N0")</dd></div>
+                        <div><dt>Affectations à un service</dt><dd>@etat.Affectations.ToString("N0")</dd></div>
+                        <div><dt>Exceptions personnelles</dt><dd>@etat.Exceptions.ToString("N0")</dd></div>
+                    </dl>
+                </section>
+            }
+
+            @if (apercu is not null)
+            {
+                <section class="carte resultat-reprise">
+                    <h3>@(apercu.Ecrite ? "Reprise rejouée" : "Simulation (rien n'a été écrit)")
+                        <span class="badge @(apercu.Ecarts.Count == 0 ? "badge-commande" : "badge-echec")">@apercu.Ecarts.Count.ToString("N0") écart(s) avec aujourd'hui</span></h3>
+                    @if (apercu.Bilan != "")
+                    {
+                        <p class="aide">@apercu.Bilan.</p>
+                    }
+                    <dl class="identite compteurs">
+                        <div><dt>Utilisateurs</dt><dd>@apercu.Utilisateurs.ToString("N0")</dd></div>
+                        <div><dt>Services</dt><dd>@apercu.Services.ToString("N0")</dd></div>
+                        <div><dt>Présences</dt><dd>@apercu.Presences.ToString("N0")</dd></div>
+                        <div><dt>Exceptions</dt><dd>@apercu.Exceptions.ToString("N0")</dd></div>
+                        <div><dt>Droits comparés</dt><dd>@apercu.ComparaisonsDroits.ToString("N0") (dont @apercu.DroitsRefuses.ToString("N0") refus)</dd></div>
+                        <div><dt>Accès aux sociétés comparés</dt><dd>@apercu.ComparaisonsSocietes.ToString("N0") (dont @apercu.SocietesRefusees.ToString("N0") refus)</dd></div>
+                        <div><dt>Portées comparées</dt><dd>@apercu.ComparaisonsPortee.ToString("N0") (dont @apercu.PorteesLimitees.ToString("N0") limitées)</dd></div>
+                    </dl>
+
+                    <h4>Écarts : ce que le nouveau modèle répondrait autrement qu'aujourd'hui</h4>
+                    <DefilementHorizontal ClasseContenu="zone-defilement zone-ecarts">
+                        <table class="grille grille-ecarts">
+                            <thead><tr><th>Profil</th><th class="nombre">Société</th><th>Sujet</th><th>Aujourd'hui</th><th>Demain</th></tr></thead>
+                            <tbody>
+                                @if (ecarts.Count == 0)
+                                {
+                                    <tr class="ligne-vide"><td colspan="5">Aucun écart : le nouveau modèle répond comme l'ancien système.</td></tr>
+                                }
+                                <LignesGrille Items="ecarts" Context="e">
+                                    <tr><td>@e.Profil</td><td class="nombre">@e.Societe</td><td>@e.Sujet</td><td>@e.Aujourdhui</td><td>@e.Demain</td></tr>
+                                </LignesGrille>
+                            </tbody>
+                        </table>
+                    </DefilementHorizontal>
+
+                    <h4>Constats : @constats.Count.ToString("N0") sur @apercu.Constats.Count.ToString("N0")</h4>
+                    <div class="ligne-champs">
+                        <label class="champ-ligne">Nature
+                            <select class="choix-nature" value="@nature" @onchange="e => ChoisirNature((string)e.Value!)">
+                                <option value="">Toutes</option>
+                                @foreach (var n in apercu.Constats.GroupBy(c => c.Nature))
+                                {
+                                    <option value="@n.Key">@n.Key (@n.Count())</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <DefilementHorizontal ClasseContenu="zone-defilement zone-constats">
+                        <table class="grille grille-constats">
+                            <thead><tr><th>Nature</th><th>Sujet</th><th>Détail</th></tr></thead>
+                            <tbody>
+                                @if (constats.Count == 0)
+                                {
+                                    <tr class="ligne-vide"><td colspan="3">Aucun constat.</td></tr>
+                                }
+                                <LignesGrille Items="constats" Context="c">
+                                    <tr><td>@c.Nature</td><td>@c.Sujet</td><td>@c.Detail</td></tr>
+                                </LignesGrille>
+                            </tbody>
+                        </table>
+                    </DefilementHorizontal>
+                    <p class="aide">Les fusions de profils d'une même personne et les regroupements proposés ici ne se décident pas encore dans cet écran.</p>
+                </section>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private bool? autorise;
+    private string? indisponible;
+    private bool enCours;
+    private bool confirmer;
+    private string? erreur;
+    private EtatReprise? etat;
+    private ApercuReprise? apercu;
+    private List<EcartReprise> ecarts = [];
+    private List<ConstatReprise> constats = [];
+    private string nature = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { autorise = await Service.AutoriseAsync(); }
+        catch (Exception ex) { indisponible = ex.Message; }   // lecture du droit impossible : rien n'est proposé
+    }
+
+    private Task LireEtatAsync() => AgirAsync(async () => etat = await Service.EtatAsync());
+
+    private Task SimulerAsync() => AgirAsync(async () => Montrer(await Service.SimulerAsync()));
+
+    private Task RejouerAsync() => AgirAsync(async () =>
+    {
+        confirmer = false;
+        try { Montrer(await Service.RejouerAsync()); }
+        finally
+        {
+            // Rejouée ou refusée (fermée entre-temps), l'état affiché est relu ; son échec ne masque pas le résultat du rejeu
+            try { etat = await Service.EtatAsync(); }
+            catch (Exception) { etat = null; }
+        }
+    });
+
+    private void Montrer(ApercuReprise resultat)
+    {
+        apercu = resultat;
+        ecarts = [.. resultat.Ecarts];
+        ChoisirNature("");
+    }
+
+    private void ChoisirNature(string choix)
+    {
+        nature = choix;
+        constats = [.. apercu?.Constats.Where(c => nature == "" || c.Nature == nature) ?? []];
+    }
+
+    // Une action à la fois ; refus (droit retiré entre-temps), règles et pannes affichés dans l'écran
+    private async Task AgirAsync(Func<Task> action)
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        StateHasChanged();
+        try { await action(); }
+        catch (UnauthorizedAccessException) { autorise = false; }
+        catch (Exception ex) { erreur = $"Opération impossible : {ex.Message}"; }
+        finally { enCours = false; }
+    }
+}

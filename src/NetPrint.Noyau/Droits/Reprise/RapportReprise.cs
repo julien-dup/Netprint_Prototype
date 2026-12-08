@@ -157,7 +157,8 @@ public sealed class RapportReprise
 // Reprise sur la base de l'application. Simuler : lit, construit, compare, n'écrit rien. Exécuter : écrit en plus le modèle
 // dans ses tables (rejouable tant que les droits ne sont pas administrés dans le web), puis compare les réponses
 // d'aujourd'hui à celles du modèle RELU dans la base, pas à celui qui vient d'être construit en mémoire.
-public interface IRepriseDroits
+// Interne au Noyau : elle ne contrôle aucun droit ; les écrans passent par AdministrationRepriseService
+internal interface IRepriseDroits
 {
     Task<RapportReprise> SimulerAsync(CancellationToken ct = default);
 

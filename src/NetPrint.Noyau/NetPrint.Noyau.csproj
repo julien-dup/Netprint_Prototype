@@ -17,6 +17,8 @@
     <InternalsVisibleTo Include="NetPrint.Modules.Facturation.Tests" />
     <InternalsVisibleTo Include="NetPrint.Modules.Ventes.Tests" />
     <InternalsVisibleTo Include="NetPrint.Noyau.Tests" />
+    <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 
 </Project>

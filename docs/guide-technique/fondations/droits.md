@@ -509,6 +509,13 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   texte compris), et l'écran le dit s'il y en avait davantage. La visibilité se juge au présent. Un administrateur d'une partie des
   sociétés voit les changements faits sur ses sociétés, ceux des services et la reprise (communs au serveur), et
   l'identité des seuls utilisateurs qu'il voit (`AdministrationDroitsService.JournalAsync`, `Journal`).
+- **Écran Administration › Reprise des droits** (`/administration/reprise`, menu utilisateur ; 08/12) : l'**état** de la
+  reprise sur la base (jamais faite, rejouable, fermée depuis telle date ; dernier passage, compteurs), sa **simulation**
+  (rien n'est écrit) et son **rejeu** (confirmation dans l'écran), avec la comparaison aux réponses d'aujourd'hui, la
+  grille des **écarts** et celle des **constats**, filtrable par nature. `AdministrationRepriseService` contrôle les
+  droits (`IRepriseDroits` n'en contrôle aucun) : l'état pour tout administrateur ; simuler et rejouer seulement pour qui
+  administre **toutes** les sociétés du serveur (la reprise porte sur tous les profils et son rapport les cite). Les
+  fusions de profils et les regroupements proposés par les constats ne se décident pas encore dans l'écran.
 - Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage et d'un service, défaite à
   la fin, lignes d'historique de l'essai retirées pour garder la reprise rejouable ; `NETPRINT_TESTS_ECRITURE=1`) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).

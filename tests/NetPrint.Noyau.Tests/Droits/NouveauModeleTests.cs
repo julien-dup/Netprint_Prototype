@@ -1350,4 +1350,40 @@ public class AdministrationDroitsTests
         Assert.Single(AdministrationDroitsService.Journal(lignes, m, null, "reprise de"));
         Assert.Empty(AdministrationDroitsService.Journal(lignes, m, null, "introuvable"));
     }
+
+    // Reprise : l'état pour tout administrateur ; simuler et rejouer seulement en administrant tout le serveur
+    [Theory]
+    [InlineData(false)]   // sans le droit d'administration : tout est refusé
+    [InlineData(true)]    // administrateur de la 8 seule : ni simulation ni rejeu
+    public async Task La_reprise_ne_se_simule_et_ne_se_rejoue_qu_en_administrant_tout_le_serveur(bool administrateur)
+    {
+        var droits = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.IDroits>();
+        NSubstitute.SubstituteExtensions.Returns(droits.PeutAsync(NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, NSubstitute.Arg.Any<CancellationToken>()), administrateur);
+        var courant = NSubstitute.Substitute.For<IUtilisateurCourant>();
+        NSubstitute.SubstituteExtensions.Returns(courant.LireAsync(), new UtilisateurConnecte("DUPONT", 8, "HUIT", 0));
+        var societes = NSubstitute.Substitute.For<NetPrint.Noyau.Societes.ISocietes>();
+        NSubstitute.SubstituteExtensions.Returns(societes.ListerAsync(NSubstitute.Arg.Any<CancellationToken>()), new List<(int, string)> { (8, "HUIT"), (9, "NEUF") });
+        var tables = new ModeleNouveauDb2(new ConfigurationBuilder().Build());
+        var administration = new AdministrationDroitsService(tables, new NetPrint.Noyau.Droits.CatalogueDroits([]), societes, droits, courant,
+            NSubstitute.Substitute.For<NetPrint.Noyau.Droits.ISourceDroits>(), NSubstitute.Substitute.For<NetPrint.Noyau.Societes.IDroitsSocietes>());
+        var reprise = NSubstitute.Substitute.For<NetPrint.Noyau.Droits.Reprise.IRepriseDroits>();
+        var service = new NetPrint.Noyau.Droits.Reprise.AdministrationRepriseService(administration, reprise, tables, courant);
+
+        Assert.Equal(administrateur, await service.AutoriseAsync());
+        if (administrateur)
+        {
+            Assert.Equal(NetPrint.Noyau.Droits.Reprise.AdministrationRepriseService.MessageServeur,
+                (await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.SimulerAsync())).Message);
+            await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.RejouerAsync());
+        }
+        else
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EtatAsync());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SimulerAsync());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RejouerAsync());
+        }
+        // La reprise elle-même n'a jamais été appelée
+        await NSubstitute.SubstituteExtensions.DidNotReceiveWithAnyArgs(reprise).SimulerAsync();
+        await NSubstitute.SubstituteExtensions.DidNotReceiveWithAnyArgs(reprise).ExecuterAsync(default!);
+    }
 }

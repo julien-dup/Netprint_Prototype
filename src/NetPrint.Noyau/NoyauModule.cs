@@ -47,6 +47,9 @@ public static class NoyauModule
             sp.GetRequiredService<ISocietes>(), sp.GetRequiredService<NetPrint.Noyau.Droits.IDroits>(),
             sp.GetRequiredService<NetPrint.Socle.Session.IUtilisateurCourant>(),
             sp.GetRequiredService<NetPrint.Noyau.Droits.ISourceDroits>(), sp.GetRequiredService<IDroitsSocietes>()));
+        services.AddScoped(sp => new NetPrint.Noyau.Droits.Reprise.AdministrationRepriseService(
+            sp.GetRequiredService<NetPrint.Noyau.Droits.Nouveau.AdministrationDroitsService>(), sp.GetRequiredService<NetPrint.Noyau.Droits.Reprise.IRepriseDroits>(),
+            sp.GetRequiredService<NetPrint.Noyau.Droits.Nouveau.ModeleNouveauDb2>(), sp.GetRequiredService<NetPrint.Socle.Session.IUtilisateurCourant>()));
         services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.ServiceDroits>();
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)

@@ -114,6 +114,16 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 rd.IsDBNull(7) ? null : rd.Entier(7), rd.IsDBNull(8) ? null : rd.Entier(8), rd.IsDBNull(9) ? null : rd.Entier(9)), ct, du, avant);
     }
 
+    // Dernière reprise écrite (date, auteur, bilan) ; null = jamais
+    public async Task<LigneHistorique?> DerniereRepriseAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return (await ListeAsync(cnx, null,
+            $"SELECT HID, HDATE, HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES FROM {Bib}.DRTHIS WHERE HACTION = ? ORDER BY HDATE DESC, HID DESC FETCH FIRST 1 ROW ONLY",
+            rd => new LigneHistorique(rd.Entier(0), Convert.ToDateTime(rd.GetValue(1)), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6), null, null, null),
+            ct, ActionReprise)).FirstOrDefault();
+    }
+
     // Date du premier changement fait à l'administration (toute action d'historique autre que la reprise) ; null = aucun
     public async Task<DateTime?> AdministreDepuisAsync(CancellationToken ct = default)
     {
