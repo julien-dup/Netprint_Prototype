@@ -29,7 +29,7 @@ internal sealed class DroitsFacturationDb2(IConfiguration config)
         await using (var rd = await Lecteur.ExecuterAsync(cnx, $"SELECT AGROUP FROM {Bib}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", ct, profil))
             if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
         if (groupe == "") return null;
-        await using (var rd = await Lecteur.ExecuterAsync(cnx, $"{options} AND AGROUP = ? FETCH FIRST 1 ROW ONLY", ct, programme, groupe))
+        await using (var rd = await Lecteur.ExecuterAsync(cnx, $"{options} AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", ct, programme, groupe))
             if (await rd.ReadAsync(ct)) return Options(rd);
         return null;
 
