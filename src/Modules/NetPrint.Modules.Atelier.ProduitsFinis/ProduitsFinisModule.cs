@@ -44,8 +44,6 @@ public static class ProduitsFinisModule
         api.MapPost("/declaration", (DeclarationFabrication declaration, IProduitsFinis s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.DeclarerFabricationAsync(declaration, ct))));
 
-        api.MapGet("/reference", (string? article, IProduitsFinis s, CancellationToken ct) =>
-            RepondreAtelier(async () => Results.Ok(await s.StockReferenceAsync(article ?? "", ct))));
 
         api.MapGet("/emplacement", (string? code, IProduitsFinis s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ContenuEmplacementAsync(code ?? "", ct))));

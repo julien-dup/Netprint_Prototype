@@ -26,7 +26,8 @@ public static class AtelierModule
         services.AddSingleton<VersionsDeclarees>();
         services.AddScoped<IVersionCourante, VersionCourante>();
         services.AddScoped<IComptesAtelier, ComptesAtelier>();
-        services.AddScoped<IAtelier, SessionAtelierService>();
+        services.AddScoped<AtelierService>();
+        services.AddScoped<IAtelier>(sp => sp.GetRequiredService<AtelierService>());
         return services;
     }
 
@@ -48,11 +49,18 @@ public static class AtelierModule
             await suite(http);
         });
 
-    // API du socle : session de la tablette (bandeau, menu, choix de l'application)
+    // API du socle : session de la tablette (bandeau, menu, choix de l'application) et fonctions communes aux versions
     public static IEndpointRouteBuilder MapModuleAtelier(this IEndpointRouteBuilder app)
     {
         var api = app.MapApiAtelier();
         api.MapGet("/session", (IAtelier s, CancellationToken ct) => RepondreAtelier(async () => Results.Ok(await s.SessionAsync(ct))));
+        // Fonctions communes aux versions (lot SA1) : consultation d'une référence, image d'un article (404 sans image)
+        api.MapGet("/reference", (string? article, IAtelier s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.StockReferenceAsync(article ?? "", ct))));
+        api.MapGet("/article/image", (string? article, AtelierService s, CancellationToken ct) =>
+            RepondreAtelier(async () => await s.ImageArticleAsync(article ?? "", ct) is { } image
+                ? Results.File(image, "image/jpeg")
+                : Results.NotFound()));
         return app;
     }
 

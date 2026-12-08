@@ -14,9 +14,13 @@ public sealed record SessionAtelier(
     IReadOnlyList<VersionAtelier> Versions,
     IReadOnlyList<string> Droits);
 
-// Service commun de la tablette, vu par la coque. Implémentations : serveur (NetPrint.Modules.Atelier) et tablette
+// Service commun de la tablette (session, fonctions communes aux versions), vu par la coque et les écrans des familles. Implémentations : serveur (NetPrint.Modules.Atelier) et tablette
 // (appel HTTP à l'API). Session absente ou expirée : SessionAtelierExpireeException.
 public interface IAtelier
 {
     Task<SessionAtelier> SessionAsync(CancellationToken ct = default);
+
+    // Consultation d'une référence (getEmplacementsArticle) : stock produits finis de l'article par lot (OF), dépôt et
+    // emplacement, et ses unités. Droit : consultation. Rien en stock : RefusAtelierException.
+    Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default);
 }

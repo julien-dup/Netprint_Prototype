@@ -10,4 +10,10 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
         using var reponse = await http.GetAsync(AdressesAtelier.Session.TrimStart('/'), ct);
         return await ReponsesAtelier.LireAsync<SessionAtelier>(reponse, ct);
     }
+
+    public async Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync($"{AdressesAtelier.Reference.TrimStart('/')}?article={Uri.EscapeDataString(article ?? "")}", ct);
+        return await ReponsesAtelier.LireAsync<StockReference>(reponse, ct);
+    }
 }

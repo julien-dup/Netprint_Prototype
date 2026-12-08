@@ -1,0 +1,30 @@
+@* Image d'un article (SPF019.AIMAGE, FEN_Image des WinDev PPG et StocksArticles) : bouton « Image », puis l'image ; article
+   sans image : message. L'image est servie par l'API du socle (cookie de session joint par le navigateur). *@
+
+@if (!ouverte)
+{
+    <button type="button" class="bouton" @onclick="() => ouverte = true">Image</button>
+}
+else if (absente)
+{
+    <p class="avertissement">Pas d'image pour cet article.</p>
+}
+else
+{
+    <img class="image-article" src="@Adresse" alt="Image de l'article @Article" @onerror="() => absente = true" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Article { get; set; } = "";
+
+    private bool ouverte;
+    private bool absente;
+
+    private string Adresse => $"{AdressesAtelier.ImageArticle.TrimStart('/')}?article={Uri.EscapeDataString(Article)}";
+
+    protected override void OnParametersSet()
+    {
+        ouverte = false;
+        absente = false;
+    }
+}
