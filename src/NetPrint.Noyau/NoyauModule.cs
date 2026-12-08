@@ -31,6 +31,12 @@ public static class NoyauModule
         services.AddScoped<NetPrint.Noyau.Utilisateurs.ConnexionEntraService>();    // ouverture de session par Microsoft
         services.AddScoped<NetPrint.Noyau.Utilisateurs.AdministrationEntraService>();   // écran d'administration des connexions Microsoft (PRTENTRA)
         services.AddScoped<NetPrint.Socle.Session.IControleSessionEntra, NetPrint.Noyau.Utilisateurs.ControleSessionEntra>();   // revérification des sessions Entra (15 min)
+        // Service unique des droits, position « Ancien » (PRT000P1, B000F) ; Droits:Modele est lu au démarrage (valeur refusée = démarrage refusé)
+        services.AddHostedService<NetPrint.Noyau.Droits.ValidationReglagesDroits>();
+        services.AddSingleton<NetPrint.Noyau.Droits.CatalogueDroits>();
+        services.AddScoped<NetPrint.Noyau.Droits.IPorteeAncienne, NetPrint.Noyau.Droits.PorteeAncienneDb2>();
+        services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits, NetPrint.Noyau.Droits.SourceDroitsAncienne>();
+        services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.Droits>();
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
         return services;

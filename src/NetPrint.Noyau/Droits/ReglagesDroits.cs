@@ -1,0 +1,33 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+namespace NetPrint.Noyau.Droits;
+
+public enum ModeleDroits { Ancien, Nouveau }
+
+// Droits:Modele (insensible à la casse, Ancien si absent ou vide). Nouveau n'existe pas encore : démarrage refusé, comme
+// pour toute valeur inconnue. Seuls les noms sont acceptés (pas de nombre ni de liste qu'Enum.TryParse laisserait passer).
+public static class ReglagesDroits
+{
+    public static ModeleDroits Lire(IConfiguration config)
+    {
+        var texte = config["Droits:Modele"]?.Trim();
+        if (string.IsNullOrEmpty(texte)) return ModeleDroits.Ancien;
+        if (string.Equals(texte, nameof(ModeleDroits.Ancien), StringComparison.OrdinalIgnoreCase)) return ModeleDroits.Ancien;
+        if (string.Equals(texte, nameof(ModeleDroits.Nouveau), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Droits:Modele = Nouveau : le nouveau modèle n'est pas encore disponible.");
+        throw new InvalidOperationException($"Droits:Modele inconnu : « {texte} » (Ancien ou Nouveau).");
+    }
+}
+
+// Lit le réglage au démarrage de l'application : une valeur refusée empêche le démarrage (AddNoyau n'a pas accès à la configuration)
+internal sealed class ValidationReglagesDroits(IConfiguration config) : IHostedService
+{
+    public Task StartAsync(CancellationToken ct)
+    {
+        ReglagesDroits.Lire(config);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+}
