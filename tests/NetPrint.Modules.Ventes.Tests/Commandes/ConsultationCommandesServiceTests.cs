@@ -76,7 +76,7 @@ public class ConsultationCommandesServiceTests
     [Theory]
     [InlineData(null, null)]
     [InlineData(12, 12)]
-    [InlineData(0, 0)]   // profil limité sans représentant (RREPR vide) : reste limité, comme l'ancienne lecture
+    [InlineData(0, 0)]   // profil limité, RREPR à 0 lu tel quel : reste limité
     public async Task Representant_impose_lu_sur_la_portee_des_commandes(int? limite, int? attendu) =>
         Assert.Equal(attendu, await new DroitsSimules { RepresentantImpose = limite }.RepresentantImposeAsync(default));
 

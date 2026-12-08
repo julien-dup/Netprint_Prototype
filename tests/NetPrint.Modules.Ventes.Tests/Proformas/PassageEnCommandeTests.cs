@@ -3,10 +3,10 @@ using Microsoft.Extensions.Configuration;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
 using NetPrint.Modules.Ventes.Services;
+using NetPrint.Modules.Ventes.Tests.Commandes;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
-using NetPrint.Modules.Ventes.Tests.Commandes;
 using Xunit.Abstractions;
 
 namespace NetPrint.Modules.Ventes.Tests.Proformas;
@@ -37,7 +37,6 @@ public class PassageEnCommandeTests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
     private static NetPrint.Modules.Production.Services.InitialisationProductionService Production() => new(

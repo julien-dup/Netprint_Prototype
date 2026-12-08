@@ -20,7 +20,6 @@ public class CopieCommandeDb2Tests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
     private static NetPrint.Modules.Production.Services.InitialisationProductionService Production() => new(

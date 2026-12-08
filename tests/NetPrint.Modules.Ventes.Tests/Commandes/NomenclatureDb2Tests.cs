@@ -20,7 +20,6 @@ public class NomenclatureDb2Tests(ITestOutputHelper sortie)
         public Task<UtilisateurConnecte> LireAsync() => Task.FromResult(new UtilisateurConnecte("NP11", Societe, "TEST", CompteGeneral));
     }
 
-    private static readonly ConsultationCommandesDb2 Consultation = new(BaseDeTest.Configuration);
     private static readonly LignesCommandeDb2 Lignes = new(BaseDeTest.Configuration);
 
     private static (SaisieCommandesService Commandes, SaisieLignesService Lignes) Services()
