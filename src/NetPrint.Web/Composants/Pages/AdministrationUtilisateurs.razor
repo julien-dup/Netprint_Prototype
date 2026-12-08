@@ -6,16 +6,19 @@
    réponse du nouveau modèle pour chaque droit du catalogue, avec d'où elle vient).
    LECTURE SEULE pour l'instant : les droits qui s'appliquent sont ceux de l'ancien système (Droits:Modele = Ancien).
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
+   Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026) : le service filtre, l'écran l'annonce.
    Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
    ===================================================================== *@
 @using NetPrint.Noyau.Droits.Nouveau
 @inject AdministrationDroitsService Service
+@inject NavigationManager Navigation
 @inject Microsoft.JSInterop.IJSRuntime JS
 
 <PageTitle>Utilisateurs et droits · NetPrint</PageTitle>
 
 <fieldset class="barre-outils">
     <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+    <button @onclick='() => Navigation.NavigateTo("administration/services")' title="Services et droits">Services</button>
 </fieldset>
 
 <div class="contenu contenu-detail">
@@ -50,6 +53,10 @@
                     <label class="champ-ligne"><input type="checkbox" @bind="avecInactifs" /> avec les désactivés</label>
                     <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
                 </form>
+                @if (perimetre is not null)
+                {
+                    <p class="aide perimetre">@perimetre</p>
+                }
             </section>
 
             @if (liste is not null)
@@ -187,6 +194,7 @@
     private string? indisponible;
     private bool enCours;
     private string? erreur;
+    private string? perimetre;
     private string critere = "";
     private bool avecInactifs;
     private List<UtilisateurResume>? liste;
@@ -204,7 +212,9 @@
     private Task RechercherAsync() => AgirAsync(async () =>
     {
         fiche = null;
-        liste = [.. await Service.RechercherAsync(critere, avecInactifs)];
+        var resultat = await Service.RechercherAsync(critere, avecInactifs);
+        liste = [.. resultat.Lignes];
+        perimetre = resultat.Perimetre;
     });
 
     private Task OuvrirAsync(int utilisateur) => AgirAsync(async () =>

@@ -41,11 +41,12 @@ public static class NoyauModule
         services.AddScoped<NetPrint.Noyau.Droits.Reprise.LectureAncienSystemeDb2>();
         services.AddScoped<NetPrint.Noyau.Droits.Nouveau.ModeleNouveauDb2>();   // tables DRT* du nouveau modèle
         services.AddScoped<NetPrint.Noyau.Droits.Reprise.IRepriseDroits, NetPrint.Noyau.Droits.Reprise.RepriseDroitsService>();
-        // Espace Administration : utilisateurs et droits (lecture seule pour l'instant)
+        // Espace Administration : utilisateurs, services et droits (lecture seule pour l'instant)
         services.AddScoped(sp => new NetPrint.Noyau.Droits.Nouveau.AdministrationDroitsService(
             sp.GetRequiredService<NetPrint.Noyau.Droits.Nouveau.ModeleNouveauDb2>(), sp.GetRequiredService<NetPrint.Noyau.Droits.CatalogueDroits>(),
             sp.GetRequiredService<ISocietes>(), sp.GetRequiredService<NetPrint.Noyau.Droits.IDroits>(),
-            sp.GetRequiredService<NetPrint.Socle.Session.IUtilisateurCourant>()));
+            sp.GetRequiredService<NetPrint.Socle.Session.IUtilisateurCourant>(),
+            sp.GetRequiredService<NetPrint.Noyau.Droits.ISourceDroits>(), sp.GetRequiredService<IDroitsSocietes>()));
         services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.ServiceDroits>();
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)

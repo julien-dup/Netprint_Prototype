@@ -441,6 +441,22 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   modèle et d'où elle vient (`SourceDroitsNouvelle.Expliquer`, `AdministrationDroitsService`). Accès : droit
   `administration.utilisateurs` (en position `Ancien` : la ligne `PRTENTRA` du profil, comme les connexions Microsoft).
   Maquettes des écrans suivants (modification, services, reprise, connexions) validées par David le 08/12.
+- **Sociétés administrées** (David, 08/12) : le droit d'administration est donné par société, et un administrateur ne
+  voit, chez un utilisateur, **que les sociétés qu'il administre** : la sienne, plus celles où il a accès (`STEssss`) et où
+  la source lui donne `administration.utilisateurs` (`AdministrationDroitsService.PerimetreAsync`, relu à chaque appel).
+  Liste, recherche par code, compteurs et fiche sont filtrés par le service ; un utilisateur présent sur aucune de ces
+  sociétés n'est pas listé et sa fiche est introuvable. Qui administre toutes les sociétés du serveur voit tout, y compris
+  les utilisateurs sans aucune société et les présences sur une société qui n'existe plus ; si la liste des sociétés est vide,
+  le périmètre reste la société de la session. L'écran annonce le périmètre sous la recherche (calculé une fois par recherche). Limite connue : en position
+  `Nouveau`, la question est posée avec le code de la session, donc refusée là où la personne porte un autre code ; à
+  reprendre avec la lecture par utilisateur.
+- **Écran Administration › Services et droits** (`/administration/services`, menu utilisateur ; 08/12, **lecture seule**) :
+  liste des services (communs au serveur, donc montrés à tout administrateur) et fiche d'un service : la grille **droits ×
+  niveaux** en ronds de deux couleurs (plein = donné à partir de ce niveau, clair = hérité du niveau en dessous ; le texte
+  caché du rond sert à l'export Excel), tout le catalogue ou seulement les droits donnés, les codes du service qui ne
+  sont plus au catalogue, et ses **membres** sur les sociétés administrées (une ligne par personne et par niveau, avec ses
+  sociétés, ses codes et le nombre de ses exceptions). `AdministrationDroitsService.RechercherServicesAsync`,
+  `LireServiceAsync`.
 - Tests : `NouveauModeleTests` (sans base) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).
 

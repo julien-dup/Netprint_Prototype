@@ -1297,6 +1297,18 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits h4 { margin: 12px 0 6px; font-size: 13px; }
 .page-admin-droits .exceptions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 1000px) { .page-admin-droits .deux-colonnes { grid-template-columns: minmax(0, 1fr); } }
+.page-admin-droits .perimetre { margin: 8px 0 0; }
+/* Fiche d'un service : grille droits × niveaux en ronds (plein = donné à ce niveau, clair = hérité du niveau en dessous).
+   Le texte du rond (« donné », « hérité ») n'est pas montré : il sert à l'export Excel et aux lecteurs d'écran. */
+.page-admin-services .colonnes-service { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.page-admin-services th.centre, .page-admin-services td.centre { text-align: center; }
+.page-admin-services .rond { display: inline-block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--bord-fort);
+  vertical-align: middle; overflow: hidden; font-size: 0; color: transparent; }
+.page-admin-services .rond.plein { background: var(--accent); border-color: var(--accent); }
+.page-admin-services .rond.herite { background: var(--accent-clair); border-color: var(--accent); }
+.page-admin-services .legende-ronds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.page-admin-services .legende-ronds .rond:not(:first-child) { margin-left: 12px; }
+@media (max-width: 1000px) { .page-admin-services .colonnes-service { grid-template-columns: minmax(0, 1fr); } }
 .page-journal .fiche-incident {
   margin: 0; padding: 10px 12px; max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
   font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--surface); border: 1px solid var(--bord); border-radius: 6px;
