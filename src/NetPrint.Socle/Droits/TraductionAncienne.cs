@@ -1,4 +1,4 @@
-﻿namespace NetPrint.Socle.Droits;
+namespace NetPrint.Socle.Droits;
 
 // Comment un droit se lit dans l'ancienne source de droits
 public abstract record TraductionAncienne

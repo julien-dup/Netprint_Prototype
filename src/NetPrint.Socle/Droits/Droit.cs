@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 
 namespace NetPrint.Socle.Droits;
 
@@ -8,7 +8,7 @@ namespace NetPrint.Socle.Droits;
 public sealed record Droit(string Code, string Libelle, string Groupe, TraductionAncienne Ancien, bool SensiblePortee = false)
 {
     // Forme « module.action » : minuscules, chiffres, points et tirets, au moins un point
-    private static readonly Regex FormeCode = new(@"^[a-z0-9-]+(\.[a-z0-9-]+)+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex FormeCode = new(@"^[a-z0-9-]+(\.[a-z0-9-]+)+\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public string Code { get; } = Code is not null && FormeCode.IsMatch(Code)
         ? Code

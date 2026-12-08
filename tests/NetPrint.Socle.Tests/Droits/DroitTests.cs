@@ -12,7 +12,7 @@ public class DroitTests
     [InlineData("commandes")]
     public void Droit_refuse_un_code_mal_forme(string code)
     {
-        Assert.Throws<ArgumentException>(() => new Droit(code, "Libellé", "Groupe", new TraductionAncienne.ToujoursPermis()));
+        Assert.Throws<ArgumentException>(() => new Droit(code, "LibellÃ©", "Groupe", new TraductionAncienne.ToujoursPermis()));
     }
 
     [Theory]
@@ -20,7 +20,7 @@ public class DroitTests
     [InlineData("commandes.forcer-encours")]
     public void Droit_accepte_un_code_bien_forme(string code)
     {
-        var droit = new Droit(code, "Libellé", "Groupe", new TraductionAncienne.ToujoursPermis());
+        var droit = new Droit(code, "LibellÃ©", "Groupe", new TraductionAncienne.ToujoursPermis());
         Assert.Equal(code, droit.Code);
     }
 
@@ -31,6 +31,23 @@ public class DroitTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new TraductionAncienne.Option("DOS500C", rang));
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    public void Option_accepte_les_rangs_1_et_8(int rang) => Assert.Equal(rang, new TraductionAncienne.Option("DOS500C", rang).Rang);
+
+    [Fact]
+    public void Option_refuse_un_programme_vide() =>
+        Assert.Throws<ArgumentException>(() => new TraductionAncienne.Option("", 1));
+
+    [Fact]
+    public void AucunTotal_refuse_un_programme_vide() =>
+        Assert.Throws<ArgumentException>(() => new TraductionAncienne.AucunTotal(""));
+
+    [Fact]
+    public void Droit_refuse_un_code_null() =>
+        Assert.Throws<ArgumentException>(() => new Droit(null!, "L", "G", new TraductionAncienne.ToujoursPermis()));
 
     [Fact]
     public void AucunTotal_exige_au_moins_un_programme()

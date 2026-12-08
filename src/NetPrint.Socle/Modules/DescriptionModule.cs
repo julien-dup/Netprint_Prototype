@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using NetPrint.Socle.Droits;
 
 namespace NetPrint.Socle.Modules;

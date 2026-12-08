@@ -1,4 +1,4 @@
-﻿namespace NetPrint.Socle;
+namespace NetPrint.Socle;
 
 // Résultat d'une recherche : pas de pagination (charte d'interface), mais un garde-fou côté serveur.
 public sealed record ResultatRecherche<T>(IReadOnlyList<T> Lignes, bool Tronque);
