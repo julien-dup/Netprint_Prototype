@@ -13,6 +13,7 @@
 @inject TableRoutes Ecrans
 @inject ModulesAutorises ModulesAutorises
 @inject NetPrint.Noyau.Utilisateurs.AdministrationEntraService AdministrationEntra
+@inject NetPrint.Noyau.Droits.Nouveau.AdministrationDroitsService AdministrationDroits
 
 <div class="ecran">
     <header class="barre-appli">
@@ -84,6 +85,10 @@
                         @if (ReglagesJournal.Autorise(utilisateur.Profil))
                         {
                             <li @onclick='() => Aller("journal")'><IconeTrait Nom="triangle-alert" /> Journal des incidents</li>
+                        }
+                        @if (administrationDroits)
+                        {
+                            <li @onclick='() => Aller("administration/utilisateurs")'><IconeTrait Nom="users" /> Utilisateurs et droits</li>
                         }
                         @if (administrationEntra)
                         {
@@ -215,6 +220,7 @@
     private IReadOnlyList<DescriptionModule> modulesVisibles = [];
     private bool droitsLus;
     private bool administrationEntra;
+    private bool administrationDroits;
     private bool menuOuvert;
     private string saisieRecherche = "";
     private bool suggestionsVisibles;
@@ -231,6 +237,8 @@
         // « Connexions Microsoft » : droit PRTENTRA (refus par défaut) ; une panne de lecture masque l'entrée, sans gêner l'écran
         try { administrationEntra = await AdministrationEntra.AutoriseAsync(); }
         catch (Exception) { administrationEntra = false; }
+        try { administrationDroits = await AdministrationDroits.AutoriseAsync(); }
+        catch (Exception) { administrationDroits = false; }
         Navigation.LocationChanged += Changement;
         Fil.Noter("ouvre /" + Jetons.Lisible(Navigation.ToBaseRelativePath(Navigation.Uri)));
         TrouverModule();

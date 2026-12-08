@@ -12,6 +12,9 @@ namespace NetPrint.Noyau.Droits;
 public static class DroitsNoyau
 {
     public const string ConnexionsMicrosoft = "administration.connexions";
+    // Espace Administration (utilisateurs, services, reprise). En position Ancien : la même ligne PRTENTRA que les connexions
+    // Microsoft (refus par défaut), faute de droit d'administrateur dans l'ancien système.
+    public const string Utilisateurs = "administration.utilisateurs";
     public const string ModifierArticles = "articles.modifier";
     public const string CloturerArticles = "articles.cloturer";
     public const string ConsulterTiers = "tiers.consulter";
@@ -21,6 +24,7 @@ public static class DroitsNoyau
     public static readonly IReadOnlyList<Droit> Tous =
     [
         new(ConnexionsMicrosoft, "Administrer les connexions Microsoft", "Administration", new TraductionAncienne.LigneExigee("PRTENTRA")),
+        new(Utilisateurs, "Administrer les utilisateurs, les services et les droits", "Administration", new TraductionAncienne.LigneExigee("PRTENTRA")),
         new(ModifierArticles, "Articles : modifier (dont réactivation)", "Articles", new TraductionAncienne.OptionEtTotal(ProgrammeArticles, 3)),
         new(CloturerArticles, "Articles : clôturer", "Articles", new TraductionAncienne.OptionEtTotal(ProgrammeArticles, 4)),
         new(ConsulterTiers, "Clients et prospects : consulter", "Clients", new TraductionAncienne.ToujoursPermis(), SensiblePortee: true),

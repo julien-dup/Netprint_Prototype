@@ -1,0 +1,236 @@
+@page "/administration/utilisateurs"
+@* =====================================================================
+   Administration › Utilisateurs (conception 2026-12-08-administration-droits-design, § 5.8) : liste des utilisateurs du
+   nouveau modèle de droits (tables DRT*, écrites par la reprise) et fiche d'un utilisateur, une société à la fois :
+   son code, son représentant, sa portée, ses services et leur niveau, ses exceptions, et ses « droits résultants » (la
+   réponse du nouveau modèle pour chaque droit du catalogue, avec d'où elle vient).
+   LECTURE SEULE pour l'instant : les droits qui s'appliquent sont ceux de l'ancien système (Droits:Modele = Ancien).
+   Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
+   Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
+   ===================================================================== *@
+@using NetPrint.Noyau.Droits.Nouveau
+@inject AdministrationDroitsService Service
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Utilisateurs et droits · NetPrint</PageTitle>
+
+<fieldset class="barre-outils">
+    <button @onclick='async () => await JS.InvokeVoidAsync("history.back")' title="Revenir à l'écran précédent">← Retour</button>
+</fieldset>
+
+<div class="contenu contenu-detail">
+    <div class="zone-detail page-admin-droits">
+        <h2>Utilisateurs et droits</h2>
+
+        @if (autorise is null)
+        {
+            <p class="aide">Vérification des droits…</p>
+        }
+        else if (autorise == false)
+        {
+            <p class="erreur" role="alert">@AdministrationDroitsService.MessageRefus</p>
+        }
+        else
+        {
+            <p class="aide">Lecture seule. Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore,
+                NetPrint lit toujours l'ancien système.</p>
+
+            @if (erreur is not null)
+            {
+                <p class="erreur" role="alert">⚠ @erreur</p>
+            }
+
+            <section class="carte">
+                <form class="ligne-champs" @onsubmit="RechercherAsync">
+                    <label class="champ-ligne">Nom ou code <input @bind="critere" autofocus /></label>
+                    <label class="champ-ligne"><input type="checkbox" @bind="avecInactifs" /> avec les désactivés</label>
+                    <button type="submit" class="bouton-principal" disabled="@enCours">🔎 Rechercher</button>
+                </form>
+            </section>
+
+            @if (liste is not null)
+            {
+                <section class="carte">
+                    <h3>@liste.Count.ToString("N0") utilisateur(s)</h3>
+                    <DefilementHorizontal ClasseContenu="zone-utilisateurs">
+                        <table class="grille grille-utilisateurs">
+                            <thead>
+                                <tr><th>Nom</th><th>Code(s)</th><th class="nombre">Sociétés</th><th>Service(s)</th><th class="nombre">Exceptions</th><th>État</th></tr>
+                            </thead>
+                            <tbody>
+                                @if (liste.Count == 0)
+                                {
+                                    <tr class="ligne-vide"><td colspan="6">Aucun utilisateur.</td></tr>
+                                }
+                                <LignesGrille Items="liste" Context="u">
+                                    <tr class="@(u.Id == fiche?.Utilisateur.Id ? "selection" : "")" @onclick="() => OuvrirAsync(u.Id)">
+                                        <td>@u.Nom</td>
+                                        <td>@u.Codes</td>
+                                        <td class="nombre">@u.Societes</td>
+                                        <td>@u.Services</td>
+                                        <td class="nombre">@(u.Exceptions == 0 ? "" : u.Exceptions.ToString())</td>
+                                        <td>@(u.Actif ? "Actif" : "Désactivé")</td>
+                                    </tr>
+                                </LignesGrille>
+                            </tbody>
+                        </table>
+                    </DefilementHorizontal>
+                </section>
+            }
+
+            @if (fiche is not null)
+            {
+                <section class="carte fiche-utilisateur">
+                    <h3>@fiche.Utilisateur.Nom <span class="badge @(fiche.Utilisateur.Actif ? "badge-commande" : "badge-echec")">@(fiche.Utilisateur.Actif ? "Actif" : "Désactivé")</span></h3>
+                    <dl class="identite">
+                        <div><dt>Initiales</dt><dd>@Vide(fiche.Utilisateur.Initiales)</dd></div>
+                        <div><dt>Fabricant</dt><dd>@(fiche.Utilisateur.Fabricant ? "Oui" : "Non")</dd></div>
+                        <div><dt>Mail interne</dt><dd>@Vide(fiche.Utilisateur.Mel)</dd></div>
+                        <div><dt>Mail externe</dt><dd>@Vide(fiche.Utilisateur.MelExterne)</dd></div>
+                        <div><dt>Origine</dt><dd>@Origine(fiche.Utilisateur.Origine)</dd></div>
+                    </dl>
+
+                    @if (fiche.Societes.Count == 0)
+                    {
+                        <p class="erreur">Aucune société : cet utilisateur n'a aucun accès.</p>
+                    }
+                    else
+                    {
+                        <div class="choix-societe" role="group" aria-label="Société">
+                            @foreach (var s in fiche.Societes)
+                            {
+                                <button class="@(s.Societe == societe ? "actif" : "")" @onclick="() => societe = s.Societe">@s.Societe · @s.NomSociete</button>
+                            }
+                        </div>
+                    }
+
+                    @if (Presence is { } p)
+                    {
+                        <div class="deux-colonnes">
+                            <div>
+                                <h4>Sur la société @p.Societe · @p.NomSociete</h4>
+                                <dl class="identite">
+                                    <div><dt>Code (écrit dans les dossiers)</dt><dd>@p.Code</dd></div>
+                                    <div><dt>Représentant</dt><dd>@(p.Representant?.ToString() ?? "aucun")</dd></div>
+                                    <div><dt>Portée des données</dt><dd>@LibellePortee(p) <span class="origine">@p.OriginePortee</span></dd></div>
+                                </dl>
+
+                                <h4>Services</h4>
+                                <table class="grille">
+                                    <thead><tr><th>Service</th><th>Niveau</th></tr></thead>
+                                    <tbody>
+                                        @if (p.Services.Count == 0)
+                                        {
+                                            <tr class="ligne-vide"><td colspan="2">Aucun service : accès restreint aux droits donnés en exception.</td></tr>
+                                        }
+                                        @foreach (var a in p.Services)
+                                        {
+                                            <tr><td>@a.Nom</td><td>@Majuscule(SourceNiveau(a.Niveau))</td></tr>
+                                        }
+                                    </tbody>
+                                </table>
+
+                                <h4>Exceptions personnelles</h4>
+                                @if (p.Exceptions.Count == 0)
+                                {
+                                    <p class="aide">Aucune.</p>
+                                }
+                                else
+                                {
+                                    <ul class="exceptions">
+                                        @foreach (var e in p.Exceptions)
+                                        {
+                                            <li><span class="badge @(e.EnPlus ? "badge-commande" : "badge-echec")">@(e.EnPlus ? "+" : "−")</span> @e.Libelle</li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+                            <div>
+                                <h4>Droits résultants sur cette société (@p.Droits.Count(d => d.Permis) permis sur @p.Droits.Count)</h4>
+                                <DefilementHorizontal ClasseContenu="zone-droits">
+                                    <table class="grille grille-droits">
+                                        <thead><tr><th>Domaine</th><th>Droit</th><th>Réponse</th><th>D'où ça vient</th></tr></thead>
+                                        <tbody>
+                                            @foreach (var d in p.Droits)
+                                            {
+                                                <tr>
+                                                    <td>@d.Groupe</td>
+                                                    <td title="@d.Code">@d.Libelle</td>
+                                                    <td><span class="badge @(d.Permis ? "badge-commande" : "badge-echec")">@(d.Permis ? "permis" : "refusé")</span></td>
+                                                    <td class="origine">@d.Origine</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </DefilementHorizontal>
+                            </div>
+                        </div>
+                    }
+                </section>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private bool? autorise;
+    private bool enCours;
+    private string? erreur;
+    private string critere = "";
+    private bool avecInactifs;
+    private List<UtilisateurResume>? liste;
+    private FicheUtilisateur? fiche;
+    private int societe;
+
+    private PresenceFiche? Presence => fiche?.Societes.FirstOrDefault(s => s.Societe == societe);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { autorise = await Service.AutoriseAsync(); }
+        catch (Exception ex) { autorise = true; erreur = $"Lecture des droits impossible : {ex.Message}"; }
+    }
+
+    private Task RechercherAsync() => AgirAsync(async () =>
+    {
+        fiche = null;
+        liste = [.. await Service.RechercherAsync(critere, avecInactifs)];
+    });
+
+    private Task OuvrirAsync(int utilisateur) => AgirAsync(async () =>
+    {
+        fiche = await Service.LireAsync(utilisateur);
+        // La société déjà regardée si l'utilisateur y est présent, sinon sa première
+        if (fiche is not null && fiche.Societes.All(s => s.Societe != societe)) societe = fiche.Societes.FirstOrDefault()?.Societe ?? 0;
+    });
+
+    // Une action à la fois ; refus (droit retiré entre-temps) et pannes affichés dans l'écran
+    private async Task AgirAsync(Func<Task> action)
+    {
+        if (enCours) return;
+        enCours = true;
+        erreur = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { autorise = false; }
+        catch (Exception ex) { erreur = $"Opération impossible : {ex.Message}"; }
+        finally { enCours = false; }
+    }
+
+    private static string Vide(string texte) => string.IsNullOrWhiteSpace(texte) ? "—" : texte;
+
+    private static string Origine(string origine) =>
+        origine.StartsWith("AI00F:", StringComparison.Ordinal) ? $"repris du profil {origine["AI00F:".Length..]}" : origine == "" ? "créé dans NetPrint" : origine;
+
+    private static string SourceNiveau(NiveauService niveau) => SourceLibelle(niveau);
+
+    private static string SourceLibelle(NiveauService niveau) => niveau switch
+    {
+        NiveauService.Membre => "membre",
+        NiveauService.ChefDeService => "chef de service",
+        _ => "direction",
+    };
+
+    private static string Majuscule(string texte) => texte.Length == 0 ? texte : char.ToUpper(texte[0]) + texte[1..];
+
+    private static string LibellePortee(PresenceFiche p) =>
+        !p.Portee.Limitee ? "Tous les dossiers" : $"Ses dossiers (représentant {p.Portee.Representant ?? 0})";
+}
