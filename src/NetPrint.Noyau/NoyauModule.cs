@@ -35,7 +35,11 @@ public static class NoyauModule
         services.AddHostedService<NetPrint.Noyau.Droits.ValidationReglagesDroits>();
         services.AddSingleton<NetPrint.Noyau.Droits.CatalogueDroits>();
         services.AddScoped<NetPrint.Noyau.Droits.IPorteeAncienne, NetPrint.Noyau.Droits.PorteeAncienneDb2>();
-        services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits, NetPrint.Noyau.Droits.SourceDroitsAncienne>();
+        services.AddScoped<NetPrint.Noyau.Droits.SourceDroitsAncienne>();
+        services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits>(sp => sp.GetRequiredService<NetPrint.Noyau.Droits.SourceDroitsAncienne>());
+        // Reprise de l'ancien système vers le nouveau modèle de droits : simulation en lecture seule (rapport d'écarts)
+        services.AddScoped<NetPrint.Noyau.Droits.Reprise.LectureAncienSystemeDb2>();
+        services.AddScoped<NetPrint.Noyau.Droits.Reprise.ISimulationReprise, NetPrint.Noyau.Droits.Reprise.SimulationReprise>();
         services.AddScoped<NetPrint.Noyau.Droits.IDroits, NetPrint.Noyau.Droits.ServiceDroits>();
         services.AddScoped<EvenementsDb2>();
         services.AddScoped<IEvenements, EvenementsService>();   // événements et commentaires (EVE300)
