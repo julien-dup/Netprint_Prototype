@@ -152,25 +152,4 @@ internal sealed partial class ProduitsDb2
         await using var cmd = Commande(cnx, $"SELECT TNATD FROM {Bib}.AA0009 WHERE RSOC = ? AND RCAT = ?", [societe, categorie]);
         return Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
     }
-
-    // PRT000P1 du programme MOD500 pour le profil, sinon pour son groupe (AI00F) ; null : aucun paramétrage
-    public async Task<IReadOnlyList<string>?> OptionsDroitsAsync(string profil, CancellationToken ct)
-    {
-        profil = profil.ToUpperInvariant();
-        const string options = "AOPT01, AOPT02, AOPT03, AOPT04";
-        await using var cnx = await OuvrirAsync(ct);
-        static async Task<List<string>?> Lire(OdbcCommand cmd, CancellationToken ct)
-        {
-            await using var rd = await cmd.ExecuteReaderAsync(ct);
-            return await rd.ReadAsync(ct) ? [.. Enumerable.Range(0, 4).Select(rd.Texte)] : null;
-        }
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'MOD500' AND AUSR = ? FETCH FIRST 1 ROW ONLY", [profil]))
-            if (await Lire(cmd, ct) is { } u) return u;
-        string groupe;
-        await using (var cmd = Commande(cnx, $"SELECT AGROUP FROM {Bib}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", [profil]))
-            groupe = Convert.ToString(await cmd.ExecuteScalarAsync(ct))?.Trim() ?? "";
-        if (groupe == "") return null;
-        await using (var cmd = Commande(cnx, $"SELECT {options} FROM {Bib}.PRT000P1 WHERE APGM = 'MOD500' AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", [groupe]))
-            return await Lire(cmd, ct);
-    }
 }

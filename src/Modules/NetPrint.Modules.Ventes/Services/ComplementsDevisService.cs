@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
 using NetPrint.Socle.Session;
@@ -17,7 +18,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // =====================================================================
 internal sealed class ComplementsDevisService(
     ComplementsDevisDb2 donnees, IUtilisateurCourant utilisateur,
-    RecapitulatifDevisService recapitulatif, DroitsDevis droits) : IComplementsDevis
+    RecapitulatifDevisService recapitulatif, DroitsDevis droits, IDroits droitsUnique) : IComplementsDevis
 {
     private const int TnumLeTout = 999999999;   // unité de vente « Le tout » (prix forfaitaire)
 
@@ -177,10 +178,9 @@ internal sealed class ComplementsDevisService(
     {
         var (societe, entete) = await EnteteAsync(cle, ct);
         if (entete is null) return null;
-        var u = await utilisateur.ExigerAsync();
         return new DocumentsDevis(entete,
             await donnees.LireDocumentsAsync(societe, cle.Numero, ct),
-            await donnees.PeutSupprimerDocumentsAsync(u.Profil, ct));
+            await droitsUnique.PeutAsync(DroitsVentesCatalogue.SupprimerDocuments, ct));   // droit documents.supprimer
     }
 
     public async Task<DocumentDevis> AjouterDocumentAsync(CleDevis cle, string nomFichier, byte[] contenu, CancellationToken ct = default)
@@ -214,9 +214,7 @@ internal sealed class ComplementsDevisService(
     {
         var (societe, entete) = await EnteteAsync(cle, ct);
         if (entete is null) throw new RegleMetierException($"Le devis {cle.Libelle} n'existe pas ou ne vous est pas accessible.");
-        var u = await utilisateur.ExigerAsync();
-        if (!await donnees.PeutSupprimerDocumentsAsync(u.Profil, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à supprimer des documents.");
+        await droitsUnique.ExigerAsync(DroitsVentesCatalogue.SupprimerDocuments, "Vous n'êtes pas autorisé à supprimer des documents.", ct);
         await donnees.SupprimerDocumentAsync(societe, cle.Numero, id, ct);
     }
 

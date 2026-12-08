@@ -1,5 +1,6 @@
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Modules.Ventes.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Donnees;
@@ -100,7 +101,7 @@ public sealed record PrixDevisProduit(int Ligne, DateOnly? Date, bool TarifGener
 public sealed record IndiceProduit(string Indice, DateOnly? Date, string Observation);
 public sealed record ArticleProduit(string Article, string Indice, string Designation, string ReferenceImprimee, string Statut);
 
-internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilisateurCourant utilisateur) : IProduits
+internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilisateurCourant utilisateur, IDroits droits) : IProduits
 {
     public async Task<ResultatRecherche<ProduitResume>> RechercherAsync(CriteresProduits criteres, CancellationToken ct = default)
     {
@@ -138,8 +139,11 @@ internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilis
 
     public async Task<DroitsProduit> DroitsAsync(CancellationToken ct = default)
     {
-        var u = await utilisateur.ExigerAsync();
-        return DroitsProduit.Lire(await donnees.OptionsDroitsAsync(u.Profil, ct));
+        // Une seule lecture pour griser les boutons de l'écran
+        var permis = await droits.DroitsAsync([DroitsVentesCatalogue.ModifierProduits, DroitsVentesCatalogue.CloturerProduits], ct);
+        return new DroitsProduit(
+            Modification: permis.Contains(DroitsVentesCatalogue.ModifierProduits),
+            Cloture: permis.Contains(DroitsVentesCatalogue.CloturerProduits));
     }
 
     public async Task<ModificationProduit?> PreparerModificationAsync(int numero, CancellationToken ct = default)
@@ -154,7 +158,7 @@ internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilis
     public async Task ModifierAsync(ModificationProduit m, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous ne pouvez pas modifier les produits.");
+        await droits.ExigerAsync(DroitsVentesCatalogue.ModifierProduits, "Vous ne pouvez pas modifier les produits.", ct);
         if (!await AccessiblePourEcrireAsync(u.Societe, m.Numero, ct)) throw new RegleMetierException("Ce produit ne vous est pas accessible.");
         NormaliserSaisie(m);
         var modifiees = ProduitsDb2.ZonesModifiees(m);
@@ -180,9 +184,9 @@ internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilis
     private async Task ChangerEtatAsync(int numero, bool cloturer, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        var droits = await DroitsAsync(ct);
-        if (cloturer ? !droits.Cloture : !droits.Modification)
-            throw new RegleMetierException(cloturer ? "Vous ne pouvez pas clôturer les produits." : "Vous ne pouvez pas modifier les produits.");
+        // Clôturer = droit de clôturer ; réactiver = droit de modifier
+        if (cloturer) await droits.ExigerAsync(DroitsVentesCatalogue.CloturerProduits, "Vous ne pouvez pas clôturer les produits.", ct);
+        else await droits.ExigerAsync(DroitsVentesCatalogue.ModifierProduits, "Vous ne pouvez pas modifier les produits.", ct);
         if (!await AccessiblePourEcrireAsync(u.Societe, numero, ct)) throw new RegleMetierException("Ce produit ne vous est pas accessible.");
         if (!await donnees.ChangerEtatAsync(u.Societe, numero, cloturer, ct))
             throw new RegleMetierException(cloturer ? "Le produit n'existe pas ou est déjà clôturé." : "Le produit n'existe pas ou n'est pas clôturé.");
@@ -259,7 +263,7 @@ internal sealed class ProduitsService(ProduitsDb2 donnees, ITiers tiers, IUtilis
     // Les tarifs se saisissent depuis la fiche en modification (FEN_SaisieProduit) : droit de modification MOD500 (R16)
     private async Task ExigerTarifModifiableAsync(int societe, int produit, int? impose, CancellationToken ct)
     {
-        if (!(await DroitsAsync(ct)).Modification) throw new RegleMetierException("Vous ne pouvez pas modifier les produits.");
+        await droits.ExigerAsync(DroitsVentesCatalogue.ModifierProduits, "Vous ne pouvez pas modifier les produits.", ct);
         if (await donnees.LireClientAsync(societe, produit, ct) is not { } client || !await AccessibleAsync(client, impose, ct)) throw new RegleMetierException("Ce produit ne vous est pas accessible.");
     }
 

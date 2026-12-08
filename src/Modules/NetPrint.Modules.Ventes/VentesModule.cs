@@ -34,7 +34,7 @@ public static class VentesModule
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Consultation, saisie et contrôle du calcul des devis",
             DroitAcces: DroitsDevisCatalogue.Acceder,   // service unique de droits (ex-programmes DEV100, PCCONSDEVI)
-            Droits: DroitsDevisCatalogue.Tous));
+            Droits: [.. DroitsDevisCatalogue.Tous, .. DroitsVentesCatalogue.Documents]));   // documents.supprimer : devis, clients, prospects
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
         services.AddScoped<DroitsDevis>();   // droits des devis pour les écrans et les services (DroitsDevisCatalogue)
@@ -112,7 +112,8 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Stock par lot et par dépôt, OF, commandes et appels de livraison",
-            Programme: "PCNAVIG"));
+            DroitAcces: DroitsVentesCatalogue.AccederDisponibilite,   // service unique de droits (ex-programme PCNAVIG)
+            Droits: DroitsVentesCatalogue.Disponibilite));
         services.AddScoped<IDisponibiliteArticles, DisponibiliteArticlesService>();
         services.AddScoped<ISourceDisponibilite, DisponibiliteArticlesDb2>();
 
@@ -151,7 +152,9 @@ public static class VentesModule
             Ordre: 5,
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
-            Description: "Clients et prospects : fiche, encours, CA, historique"));
+            Description: "Clients et prospects : fiche, encours, CA, historique",
+            DroitAcces: DroitsVentesCatalogue.AccederClients,   // service unique de droits (aucun programme PRT000P1 : toujours permis)
+            Droits: DroitsVentesCatalogue.Clients));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Clients.EtatListeClients>();
         services.AddScoped<VueCommercialeClientDb2>();
         services.AddScoped<IVueCommercialeClient, VueCommercialeClientService>();
@@ -179,7 +182,8 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Fiche produit : tarifs quantités, prix devis, indices",
-            Programme: "MOD500"));
+            DroitAcces: DroitsVentesCatalogue.AccederProduits,   // service unique de droits (ex-programme MOD500)
+            Droits: DroitsVentesCatalogue.Produits));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Produits.EtatListeProduits>();
 
         // Proformas (ex-projet Proforma, PRO200) : recherche et consultation
@@ -192,7 +196,8 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Factures proforma des clients et des prospects",
-            Programme: "PCPROFORMA"));
+            DroitAcces: DroitsVentesCatalogue.AccederProformas,   // service unique de droits (ex-programme PCPROFORMA)
+            Droits: DroitsVentesCatalogue.Proformas));
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Proformas.EtatListeProformas>();
         services.AddScoped<ProformasDb2>();
         services.AddScoped<IProformas, ProformasService>();

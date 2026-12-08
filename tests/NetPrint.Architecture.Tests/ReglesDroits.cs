@@ -109,9 +109,6 @@ public class ReglesDroits
         "src/Modules/NetPrint.Modules.Logistique/Donnees/OprDb2.cs",
         // Production
         "src/Modules/NetPrint.Modules.Production/Donnees/SaisieEnteteDossierDb2.cs",
-        // Ventes (devis, articles, clients, produits)
-        "src/Modules/NetPrint.Modules.Ventes/Donnees/ComplementsDevisDb2.Ecritures.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Donnees/ProduitsDb2.Ecritures.cs",
     ];
 
     // Fichiers qui citent les mots hors commentaire et ne sont pas des lecteurs à convertir : un par un, jamais un dossier entier
