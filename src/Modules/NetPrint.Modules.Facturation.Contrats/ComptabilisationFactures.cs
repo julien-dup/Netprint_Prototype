@@ -7,7 +7,7 @@ namespace NetPrint.Modules.Facturation.Contrats;
 // Comptabilisation des factures de vente (FAC210 → FAC212 → FAC21C) : factures éditées pas encore comptabilisées, ou déjà
 // comptabilisées pour une regénération (critère « comptabilisées le » pour retrouver un passage raté). Le journal partiel
 // (FAC211P2) liste les factures et le récapitulatif des comptes utilisés, pour vérifier avant de comptabiliser ; il n'écrit rien.
-// Droit PRT000P1 du programme FAC210 (AOPT01 = « ** » : interdit).
+// Droits : DroitsFacturationCatalogue.PreparerComptabilisation et Comptabiliser (ex-programme FAC210).
 // =====================================================================
 public interface IComptabilisationFactures
 {

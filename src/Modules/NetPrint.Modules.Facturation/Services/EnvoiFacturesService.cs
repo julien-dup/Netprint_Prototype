@@ -2,6 +2,7 @@ using System.Net.Mail;
 using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Facturation.Contrats;
 using NetPrint.Modules.Facturation.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Messagerie;
 using NetPrint.Noyau.Societes;
 using NetPrint.Noyau.Tiers;
@@ -20,7 +21,7 @@ namespace NetPrint.Modules.Facturation.Services;
 // marque d'envoi FAC080 après l'envoi réel seulement (le WinDev marquait avant, même si l'envoi échouait). Pour l'instant : mail
 // en PDF ; les clients en FTP, plateforme (SuperPDP) ou formats Factur-X / EDI / CSV sont signalés, pas encore pris en charge.
 // =====================================================================
-internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, ConsultationFacturesDb2 consultation, DroitsFacturationDb2 droits,
+internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, ConsultationFacturesDb2 consultation, IDroits droits,
     IEditionFactures edition, IContactsTiers contacts, IMessagerie messagerie,
     IJournalEnvois journal, IUtilisateurs utilisateurs, ISocietes societes, IUtilisateurCourant utilisateur,
     ILogger<EnvoiFacturesService> journalTechnique) : IEnvoiFactures
@@ -28,7 +29,6 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
     public const string TypeEnvoi = "FAC";   // ENV100.ENTYPE (CHAR 3) : envoi d'une facture
     public const int Maxi = LimitesRecherche.Maximum;   // factures listées pour un client (garde-fou de la charte)
     public const string FormatPdf = "PDF";
-    public const string ProgrammeEnvoiAuto = "PCFACAUTO";   // PRT000P1 : AOPT01 = « ** » interdit l'envoi automatique (WinDev)
 
     // Mail en PDF : canal N ou blanc, format blanc, PDF ou PDF1 (EDIP : PDF + fichier EDI, pas encore)
     internal static bool PrisEnCharge(ParametresEnvoiClient? p) => p is null || (p.Canal is "" or "N" && p.Format is "" or "PDF" or "PDF1");
@@ -134,11 +134,12 @@ internal sealed class EnvoiFacturesService(EnvoiFacturesDb2 donnees, Consultatio
     }
 
     // ---------- Envoi automatique ----------
+    // Droit de lancer l'envoi automatique (ex-PCFACAUTO du WinDev, option Total), lu une fois avant la boucle des clients
     private async Task<UtilisateurConnecte> ExigerDroitAutoAsync(CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (await droits.OptionsProgrammeAsync(ProgrammeEnvoiAuto, u.Profil, ct) is [var total, ..] && total == "**")
-            throw new RegleMetierException($"Vous n'avez pas le droit de lancer l'envoi automatique des factures ({ProgrammeEnvoiAuto}).");
+        await droits.ExigerAsync(DroitsFacturationCatalogue.EnvoiAutomatique,
+            "Vous n'avez pas le droit de lancer l'envoi automatique des factures (PCFACAUTO).", ct);
         return u;
     }
 

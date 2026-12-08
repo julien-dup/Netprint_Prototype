@@ -105,13 +105,7 @@ public class EditionDefinitiveTests
         }
     }
 
-    [Fact]
-    public void Interdiction_FAC200()
-    {
-        Assert.True(EditionFacturesService.EditionInterdite(["**", "", "", "", "", "", "", ""]));
-        Assert.False(EditionFacturesService.EditionInterdite(["", "", "", "", "", "", "", ""]));
-        Assert.False(EditionFacturesService.EditionInterdite(null));
-    }
+    // Droit d'éditer en définitif (Total de FAC200) : DroitsFacturationTests.Edition_definitive_refusee_par_le_total_de_FAC200_pas_par_son_option_edition
 
     [FactDb2Ecriture]
     public async Task Edition_definitive_puis_remise_a_l_identique()

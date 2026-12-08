@@ -144,7 +144,7 @@ public class FacturationAutoBaseTests(Xunit.Abstractions.ITestOutputHelper sorti
         var config = BaseDeTest.Configuration;
         return new FacturationAutomatiqueService(new NetPrint.Modules.Facturation.Donnees.FacturationAutoDb2(config),
             new NetPrint.Modules.Facturation.Donnees.EditionDefinitiveDb2(config, new NetPrint.Modules.Facturation.Donnees.CalculFacturesDb2(config)),
-            new NetPrint.Modules.Facturation.Donnees.DroitsFacturationDb2(config), new Utilisateur(societe));
+            DroitsSimules.Base(new Utilisateur(societe)), new Utilisateur(societe));
     }
 
     [FactDb2]
@@ -251,7 +251,7 @@ public class FacturationAutoBaseTests(Xunit.Abstractions.ITestOutputHelper sorti
             Assert.Equal((date.Year, numerotation.Mois(date)), (absent.Annee, absent.Mois));
             sortie.WriteLine($"{absent.Message} Proposé : {absent.PremierPropose}");
             var compteurs = new CompteursFacturesService(new NetPrint.Modules.Facturation.Donnees.FacturationAutoDb2(config),
-                new NetPrint.Modules.Facturation.Donnees.DroitsFacturationDb2(config), new Utilisateur(societe));
+                DroitsSimules.Base(new Utilisateur(societe)), new Utilisateur(societe));
             await compteurs.CreerAsync(absent.Annee, absent.Mois, absent.PremierPropose);
             compteurCree = absent.Mois;
             await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => compteurs.CreerAsync(absent.Annee, absent.Mois, absent.PremierPropose));   // existe

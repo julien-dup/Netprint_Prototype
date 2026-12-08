@@ -1,5 +1,6 @@
 using NetPrint.Modules.Facturation.Contrats;
 using NetPrint.Modules.Facturation.Donnees;
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -9,20 +10,19 @@ namespace NetPrint.Modules.Facturation.Services;
 // Facturation automatique (FAC400 → FAC401 → FAC402P, provisoire FAC412 / FAC412P) : critères contrôlés (FAC400), éléments de BL
 // lus, factures regroupées par le moteur commun (GenerationFactures). Simulation sans écriture ; génération une facture après
 // l'autre, chacune dans sa transaction (une facture refusée n'empêche pas les autres) ; édition définitive des factures sans
-// anomalie si demandé. Droits : interdiction PRT000P1 sur FAC400 pour lancer, sur FAC200 pour éditer en définitif (FAC400 R2).
-// Journal partiel et comptabilisation (FAC210CLP) : module comptable, plus tard (F7).
+// anomalie si demandé. Droits (IDroits) : lancer la facturation automatique (ex-FAC400), éditer en définitif (ex-FAC200, FAC400 R2),
+// lus avant la boucle des factures. Journal partiel et comptabilisation (FAC210CLP) : module comptable, plus tard (F7).
 // =====================================================================
-internal sealed class FacturationAutomatiqueService(FacturationAutoDb2 donnees, EditionDefinitiveDb2 definitive, DroitsFacturationDb2 droits,
+internal sealed class FacturationAutomatiqueService(FacturationAutoDb2 donnees, EditionDefinitiveDb2 definitive, IDroits droits,
     IUtilisateurCourant utilisateur) : IFacturationAutomatique
 {
-    public const string ProgrammeLancement = "FAC400";
     public const int Maxi = 10000;
 
     public async Task<ContexteFacturationAuto> PreparerAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var x = await donnees.ContexteAsync(u.Societe, "", ct);
-        var edition = !EditionFacturesService.EditionInterdite(await droits.OptionsProgrammeAsync(EditionFacturesService.ProgrammeEdition, u.Profil, ct));
+        var edition = await droits.PeutAsync(DroitsFacturationCatalogue.EditerDefinitif, ct);
         return new ContexteFacturationAuto(x.GereEnseignes, edition);
     }
 
@@ -37,11 +37,10 @@ internal sealed class FacturationAutomatiqueService(FacturationAutoDb2 donnees, 
         CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (EditionFacturesService.EditionInterdite(await droits.OptionsProgrammeAsync(ProgrammeLancement, u.Profil, ct)))
-            throw new RegleMetierException("Vous n'avez pas le droit de lancer la facturation automatique (FAC400).");
-        if (generer && editerDefinitif
-            && EditionFacturesService.EditionInterdite(await droits.OptionsProgrammeAsync(EditionFacturesService.ProgrammeEdition, u.Profil, ct)))
-            throw new RegleMetierException("Vous n'avez pas le droit d'éditer les factures en définitif (FAC200).");
+        await droits.ExigerAsync(DroitsFacturationCatalogue.FacturationAutomatique,
+            "Vous n'avez pas le droit de lancer la facturation automatique (FAC400).", ct);
+        if (generer && editerDefinitif)
+            await droits.ExigerAsync(DroitsFacturationCatalogue.EditerDefinitif, EditionFacturesService.MessageRefusEdition, ct);
 
         var contexte = await donnees.ContexteAsync(u.Societe, c.Enseigne, ct);
         var erreurs = ReglesFacturationAuto.Controler(c, contexte, DateOnly.FromDateTime(DateTime.Today));

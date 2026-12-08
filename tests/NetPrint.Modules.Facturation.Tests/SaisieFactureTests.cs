@@ -277,8 +277,8 @@ public class SaisieFactureBaseTests(Xunit.Abstractions.ITestOutputHelper sortie)
     {
         var config = BaseDeTest.Configuration;
         return new SaisieFacturesService(new FacturationAutoDb2(config), new SaisieFacturesDb2(config),
-            new EditionDefinitiveDb2(config, new CalculFacturesDb2(config)), new DroitsFacturationDb2(config), new ConsultationFacturesDb2(config),
-            new FacturationAutoBaseTests.Utilisateur(societe));
+            new EditionDefinitiveDb2(config, new CalculFacturesDb2(config)), DroitsSimules.Base(new FacturationAutoBaseTests.Utilisateur(societe)),
+            new ConsultationFacturesDb2(config), new FacturationAutoBaseTests.Utilisateur(societe));
     }
 
     [FactDb2(Skip = "DONNÉES DB2 (03/12) : jeu d'essai de la base de test changé, test à revoir. Échec : Assert.Empty() Failure: Collection was not empty ")]

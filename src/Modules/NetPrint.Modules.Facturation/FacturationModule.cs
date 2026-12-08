@@ -44,7 +44,6 @@ public static class FacturationModule
         services.AddScoped<CalculFacturesDb2>();                                    // FAC199 / FAC201 (calcul)
         services.AddScoped<EditionFacturesDb2>();
         services.AddScoped<EditionDefinitiveDb2>();
-        services.AddScoped<DroitsFacturationDb2>();                                 // PRT000P1
         services.AddScoped<IEditionFactures, EditionFacturesService>();             // FAC202P5 (PDF)
         services.AddScoped<EnvoiFacturesDb2>();
         services.AddScoped<IEnvoiFactures, EnvoiFacturesService>();                 // EnvoideFactures (mail, PDF)
@@ -87,6 +86,10 @@ public static class FacturationModule
             try
             {
                 return DocumentsPdf.Reponse(http, await compta.EditerJournalAsync(criteres, ct));
+            }
+            catch (AccesRefuseException ex)   // droit refusé : 403 (avant la conversion vers IDroits : 400)
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
             }
             catch (RegleMetierException ex)
             {

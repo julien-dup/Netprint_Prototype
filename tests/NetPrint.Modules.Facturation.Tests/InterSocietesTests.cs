@@ -176,10 +176,10 @@ public class InterSocietesBaseTests(ITestOutputHelper sortie)
         var config = BaseDeTest.Configuration;
         var u = new Utilisateur();
         var edition = new EditionFacturesService(new ConsultationFacturesService(new ConsultationFacturesDb2(config), u), new CalculFacturesDb2(config),
-            new EditionFacturesDb2(config), new EditionDefinitiveDb2(config, new CalculFacturesDb2(config)), new DroitsFacturationDb2(config),
+            new EditionFacturesDb2(config), new EditionDefinitiveDb2(config, new CalculFacturesDb2(config)), DroitsSimules.Base(u),
             new SansSociete(), u);
         var donnees = new ComptabilisationDb2(config);
-        var service = new ComptabilisationService(donnees, new DroitsFacturationDb2(config), new SansSociete(), u, edition);
+        var service = new ComptabilisationService(donnees, DroitsSimules.Base(u), new SansSociete(), u, edition);
         var criteres = new CriteresComptabilisation { NumeroDu = 300023, NumeroAu = 300024 };
 
         var lu = await donnees.LireAsync(Soc, new SelectionComptabilisation(NumeroDu: 300023, NumeroAu: 300024), 10, default);
