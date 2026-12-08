@@ -25,6 +25,7 @@ public class ReglesArchitecture
         typeof(NetPrint.Modules.SortiesFabrication.SortiesFabricationModule).Assembly,
         typeof(NetPrint.Modules.Atelier.AtelierModule).Assembly,
         typeof(NetPrint.Modules.Atelier.ProduitsFinis.ProduitsFinisModule).Assembly,
+        typeof(NetPrint.Modules.Atelier.StocksArticles.StocksArticlesModule).Assembly,
     ];
 
     public static TheoryData<string> NomsModules()

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Famille « Stocks articles » de la tablette d'atelier (reprise de l'application WinDev Mobile StocksArticles et des règles
+       du service PHP rest_netprint, ArticlesController ; analyse : docs/atelier/stocks-articles/ ; conception des versions :
+       docs/atelier/conception-tablettes-sscc.md). Partie serveur : règles, DB2 (StocksArticlesDb2 hérite de AtelierDb2 du
+       socle), API de la famille, ce qui est propre à chaque version (Versions/<Code>/). Les écrans sont dans
+       NetPrint.Modules.Atelier.StocksArticles.Client (WebAssembly).
+       Dépendances autorisées : le socle NetPrint.Modules.Atelier, son Partage, le Noyau, le Socle, Web.Commun, et les
+       Contrats des autres modules. JAMAIS un autre module ni une autre famille (vérifié par NetPrint.Architecture.Tests). -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetPrint.Architecture.Tests" />
+    <InternalsVisibleTo Include="NetPrint.Modules.Atelier.StocksArticles.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.Atelier\NetPrint.Modules.Atelier.csproj" />
+    <ProjectReference Include="..\NetPrint.Modules.Atelier.StocksArticles.Partage\NetPrint.Modules.Atelier.StocksArticles.Partage.csproj" />
+    <ProjectReference Include="..\..\NetPrint.Noyau\NetPrint.Noyau.csproj" />
+    <ProjectReference Include="..\..\NetPrint.Web.Commun\NetPrint.Web.Commun.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NetPrint.Modules.Atelier.Partage" />
+    <Using Include="NetPrint.Modules.Atelier.Donnees" />
+  </ItemGroup>
+
+</Project>

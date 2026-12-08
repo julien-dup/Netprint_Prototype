@@ -1,0 +1,13 @@
+namespace NetPrint.Modules.Atelier.StocksArticles.Partage;
+
+// Adresses de la version « Stocks articles » de la tablette : menu, fonctions et API de la famille. Les adresses communes
+// (connexion, choix de l'application, session) sont dans AdressesAtelier (socle). Les @page des écrans reprennent ces
+// valeurs en dur (un @page ne lit pas une constante).
+public static class AdressesStocksArticles
+{
+    // Menu « Stocks articles » (WebAssembly) et ses fonctions
+    public const string Menu = "/atelier/stocks-articles";
+
+    // API de la famille (session d'atelier et version de la famille exigées)
+    public const string Api = AdressesAtelier.Api + "/stocks-articles";
+}

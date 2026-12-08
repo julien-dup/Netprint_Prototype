@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Partage de la famille « Stocks articles » de la tablette (reprise de StocksArticles ; analyse :
+       docs/atelier/stocks-articles/analyse.md) : adresses, version STOCKSARTICLES et son menu, contrat IStocksArticles.
+       Ce projet tourne aussi dans le navigateur de la tablette : seules dépendances, les composants Blazor
+       (Microsoft.AspNetCore.Components.Web) et le Partage du socle ; ni Socle, ni Noyau, ni Web.Commun, ni ASP.NET serveur
+       (vérifié par NetPrint.Architecture.Tests, ReglesAtelier). Aucune règle métier ici : elles sont dans le serveur. -->
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetPrint.Modules.Atelier.Partage\NetPrint.Modules.Atelier.Partage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NetPrint.Modules.Atelier.Partage" />
+  </ItemGroup>
+
+</Project>

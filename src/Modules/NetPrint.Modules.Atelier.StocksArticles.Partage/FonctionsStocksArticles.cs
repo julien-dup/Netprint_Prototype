@@ -1,0 +1,49 @@
+namespace NetPrint.Modules.Atelier.StocksArticles.Partage;
+
+// Droits de USERS_TAB lus par login (ArticlesController de rest_netprint) : noms renvoyés au terminal (colonnes AUTO_* :
+// voir StocksArticlesDb2.ColonnesDroits). Six d'entre eux ont le même nom et la même colonne que dans PPG.
+public static class DroitsStocks
+{
+    public const string DeclarationFab = "auto_declaration_fab";
+    public const string MiseEnStock = "auto_mise_en_stock";
+    public const string SortiePrepa = "auto_sortie_prepa";
+    public const string MiseEnStockSurplus = "auto_mise_en_stock_surplus";
+    public const string TransfertSurplus = "auto_transfert_surplus";
+    public const string TransfertEmplacement = "auto_transfert_emplacement";
+    public const string Conditionnement = "auto_conditionnement";
+    public const string Consultation = "auto_consultation";
+    public const string Destruction = "auto_destruction";
+    public const string Inventaire = "auto_inventaire";
+}
+
+public static class FonctionsStocksArticles
+{
+    // Ordre, libellés (relevés sur le terminal le 08/12/2026) et droits de FEN_Menu (ZM_Boutons 1 à 13) ; analyse § 2.
+    // Adresse vide : fonction pas encore livrée (bouton grisé « bientôt »).
+    public static readonly IReadOnlyList<FonctionAtelier> Toutes =
+    [
+        new(1, "Déclaration de fabrication", DroitsStocks.DeclarationFab),
+        new(2, "Mise en stock magasin", DroitsStocks.MiseEnStock),
+        new(3, "Sortie de stock - Prépa", DroitsStocks.SortiePrepa),
+        new(4, "Mise en stock surplus", DroitsStocks.MiseEnStockSurplus),
+        new(5, "Transfert surplus", DroitsStocks.TransfertSurplus),
+        new(6, "Transfert total d'un emplacement", DroitsStocks.TransfertEmplacement),
+        new(7, "Conditionner", DroitsStocks.Conditionnement),
+        new(8, "Contenu d'un conditionnement", DroitsStocks.Conditionnement),
+        new(9, "Informations unité", DroitsStocks.Consultation),
+        new(10, "Consultation d'une référence", DroitsStocks.Consultation),
+        new(11, "Consultation d'un emplacement", DroitsStocks.Consultation),
+        new(12, "Sortie destruction", DroitsStocks.Destruction),
+        new(13, "Inventaire SSCC", DroitsStocks.Inventaire),
+    ];
+}
+
+// Versions de la famille Stocks articles (docs/atelier/conception-tablettes-sscc.md § 2) : STOCKSARTICLES (société 8) ; PET
+// viendra s'y ajouter.
+public static class VersionsStocksArticles
+{
+    public const string Famille = "STOCKS_ARTICLES";
+
+    public static readonly VersionAtelier StocksArticles =
+        new("STOCKSARTICLES", "Stocks articles", Famille, AdressesStocksArticles.Menu, FonctionsStocksArticles.Toutes);
+}

@@ -25,6 +25,9 @@
     <Project Path="src/Modules/NetPrint.Modules.Atelier.ProduitsFinis/NetPrint.Modules.Atelier.ProduitsFinis.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Partage/NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj" />
     <Project Path="src/Modules/NetPrint.Modules.Atelier.ProduitsFinis.Client/NetPrint.Modules.Atelier.ProduitsFinis.Client.csproj" />
+    <Project Path="src/Modules/NetPrint.Modules.Atelier.StocksArticles/NetPrint.Modules.Atelier.StocksArticles.csproj" />
+    <Project Path="src/Modules/NetPrint.Modules.Atelier.StocksArticles.Partage/NetPrint.Modules.Atelier.StocksArticles.Partage.csproj" />
+    <Project Path="src/Modules/NetPrint.Modules.Atelier.StocksArticles.Client/NetPrint.Modules.Atelier.StocksArticles.Client.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NetPrint.Architecture.Tests/NetPrint.Architecture.Tests.csproj" />
@@ -37,6 +40,7 @@
     <Project Path="tests/NetPrint.Modules.SortiesFabrication.Tests/NetPrint.Modules.SortiesFabrication.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Atelier.Tests/NetPrint.Modules.Atelier.Tests.csproj" />
     <Project Path="tests/NetPrint.Modules.Atelier.ProduitsFinis.Tests/NetPrint.Modules.Atelier.ProduitsFinis.Tests.csproj" />
+    <Project Path="tests/NetPrint.Modules.Atelier.StocksArticles.Tests/NetPrint.Modules.Atelier.StocksArticles.Tests.csproj" />
     <Project Path="tests/NetPrint.Charge/NetPrint.Charge.csproj" />
     <Project Path="tests/NetPrint.Parcours/NetPrint.Parcours.csproj" />
   </Folder>

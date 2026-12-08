@@ -26,6 +26,7 @@
     <ProjectReference Include="..\Modules\NetPrint.Modules.SortiesFabrication\NetPrint.Modules.SortiesFabrication.csproj" />
     <!-- Tablette d'atelier « Produits finis » : serveur (API) et écrans WebAssembly, servis sous /atelier -->
     <ProjectReference Include="..\Modules\NetPrint.Modules.Atelier.ProduitsFinis\NetPrint.Modules.Atelier.ProduitsFinis.csproj" />
+    <ProjectReference Include="..\Modules\NetPrint.Modules.Atelier.StocksArticles\NetPrint.Modules.Atelier.StocksArticles.csproj" />
     <ProjectReference Include="..\Modules\NetPrint.Modules.Atelier.Client\NetPrint.Modules.Atelier.Client.csproj" />
   </ItemGroup>
 

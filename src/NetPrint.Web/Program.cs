@@ -1,6 +1,7 @@
 using System.Globalization;
 using NetPrint.Modules.Atelier;
 using NetPrint.Modules.Atelier.ProduitsFinis;
+using NetPrint.Modules.Atelier.StocksArticles;
 using NetPrint.Modules.Facturation;
 using NetPrint.Modules.Logistique;
 using NetPrint.Modules.Production;
@@ -41,7 +42,8 @@ builder.Services.AddModuleLogistique();
 builder.Services.AddModuleFacturation();
 builder.Services.AddModuleSortiesFabrication();
 builder.Services.AddModuleAtelier();         // socle de la tablette d'atelier (08/12/2026)
-builder.Services.AddFamilleProduitsFinis();  // tablette « Produits finis » (07/12/2026) : version PPG
+builder.Services.AddFamilleProduitsFinis();
+builder.Services.AddFamilleStocksArticles(); // tablette « Stocks articles » (08/12/2026) : version STOCKSARTICLES  // tablette « Produits finis » (07/12/2026) : version PPG
 
 // Écrans à identifiant (adresses protégées par jeton, 27/11) : ceux de NetPrint.Web et des modules
 builder.Services.AddSingleton(sp => new TableRoutes(
@@ -93,6 +95,7 @@ app.MapModuleFacturation();
 app.MapModuleProduction();
 app.MapModuleAtelier();
 app.MapFamilleProduitsFinis();
+app.MapFamilleStocksArticles();
 
 // Écrans : ceux de NetPrint.Web + ceux de chaque module (trouvés via leur DescriptionModule)
 var assemblagesModules = app.Services.GetServices<DescriptionModule>()
@@ -104,6 +107,7 @@ app.MapRazorComponents<App>()
     .AddAdditionalAssemblies([.. assemblagesModules,
         // Tablette d'atelier : coque WebAssembly et écrans de chaque famille
         typeof(NetPrint.Modules.Atelier.Client.RoutesAtelier).Assembly,
-        typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.ServicesProduitsFinis).Assembly]);
+        typeof(NetPrint.Modules.Atelier.ProduitsFinis.Client.ServicesProduitsFinis).Assembly,
+        typeof(NetPrint.Modules.Atelier.StocksArticles.Client.ServicesStocksArticles).Assembly]);
 
 app.Run();
