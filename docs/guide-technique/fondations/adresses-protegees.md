@@ -67,8 +67,8 @@ le même que celui du cookie de session (`DataProtection:Dossier`).
 ### Programmes des modules (27/11, liste PRT000P1 relue avec Julien)
 
 Depuis le 08/12/2026, les Commandes clients, le Tableau de bord EDI et tous les modules de Ventes (Devis, Disponibilité,
-Articles, Produits, Proformas, Clients) sont convertis au service unique de droits : ils déclarent un `DroitAcces`
-(`commandes.acceder`, `edi.acceder`, `devis.acceder`…) qui se lit sur les programmes ci-dessous, et non plus
+Articles, Produits, Proformas, Clients) et la Facturation sont convertis au service unique de droits : ils déclarent un `DroitAcces`
+(`commandes.acceder`, `edi.acceder`, `devis.acceder`, `facturation.acceder`…) qui se lit sur les programmes ci-dessous, et non plus
 `DescriptionModule.Programme` (voir [droits.md](droits.md)).
 
 | Module | Programmes PRT000P1 |
