@@ -407,7 +407,38 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
    module** (`tests/NetPrint.Parcours`) sur l'application locale : seule vérification du graphe d'injection réel et des
    refus affichés dans les écrans.
 
-## 7. Ce qui reste
+## 7. Le nouveau modèle et la reprise (étape 3, en cours)
+
+Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse toujours de démarrer.
+
+- **Modèle** (`Noyau/Droits/Nouveau`, tables `DRT*`, script `db/db2/20261208-1700_DRT_modele_de_droits.sql`) : un
+  utilisateur commun au serveur (`DRTUTI`) ; sur chaque société où il travaille, une **présence** (`DRTPRE` : son code,
+  celui écrit dans les tables métier, son représentant, sa portée réglée) ; des **services** communs au serveur (`DRTSRV`)
+  qui donnent des droits par niveau (`DRTSRD` : 1 membre, 2 chef de service, 3 direction, cumulatifs) ; des
+  **affectations** par société (`DRTAFF`) ; des **exceptions personnelles** en plus ou en moins (`DRTEXC`) ; un
+  historique (`DRTHIS`). `ModeleNouveau.Erreurs()` : un modèle incohérent (doublon, référence perdue) n'est jamais lu.
+- **Lecture** (`SourceDroitsNouvelle`) : refus par défaut ; sans présence sur la société, ou désactivé, rien n'est permis ;
+  une exception décide seule, sinon un service doit donner le droit au niveau de l'utilisateur ; portée réglée sur la
+  présence, sinon celle du niveau (chef, direction ou service qui ne limite pas ses membres : tout ; sinon ses dossiers).
+- **Reprise** (`Noyau/Droits/Reprise`, `IRepriseDroits`) : `SimulerAsync` n'écrit rien ; `ExecuterAsync` écrit les
+  tables, **rejouable** (chacun est retrouvé par son origine « AI00F:… » et garde son identifiant) et **refusée dès
+  qu'un changement d'administration figure dans l'historique**. Un utilisateur par profil AI00F ; un service par groupe
+  AI00F, plus « Sans groupe » ; les exceptions sont la différence entre la réponse du profil et celle de son service ;
+  sociétés d'après `STEssss` ; portée d'après B000F, réglée seulement là où elle diffère de celle du service.
+- **Rapport** (`RapportReprise`) : ce qui est construit, les constats, et les écarts entre la réponse d'aujourd'hui (vrais
+  lecteurs) et celle du modèle **relu dans la base**. Constats à lire avant une bascule : interdictions non reprises
+  (modules à convertir, programmes que le web ne lit pas), liens B000F non repris, représentant à trancher, et deux
+  propositions que la reprise ne décide jamais seule : **fusion** des profils d'une même personne (même nom, un profil par
+  société) et **regroupement** des membres d'un service aux exceptions identiques (un groupe fourre-tout ne fait pas un
+  service).
+- **Sur NP11F** (08/12) : 45 utilisateurs, 400 présences, 7 services, 455 exceptions ; 14 000 comparaisons de droits
+  (1 306 refus), 405 d'accès aux sociétés, 400 de portée : **aucun écart**. Limites : la comparaison ne porte que sur les
+  droits du catalogue ; aucun profil AI00F n'est limité à son représentant sur cette base (portée limitée prouvée sans
+  base) ; tablettes et connexions Microsoft viennent à l'étape 4.
+- Tests : `NouveauModeleTests` (sans base) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
+  `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).
+
+## 8. Ce qui reste
 
 - **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes ni de la Facturation) :
   - **Logistique** (`ConsultationBlDb2`, `OprDb2`) ;
@@ -417,13 +448,14 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
   - **Atelier** : droits `AUTO_*` (forme `Atelier`, pas encore lue) ;
   - **connexion et sociétés** : société refusée (`STEssss`, `DroitsSocietes`), `ControleAcces` ; et dans le Web, messages
     d'accès (`AdressesProtegeesWeb`, `EndpointsCompte`, `MainLayout`), `AdministrationEntra`.
-- **Modèle neuf et écrans d'administration** : services, niveaux, affectations, exceptions, cache, refus « droits
-  indisponibles » sur échec de lecture.
+- **Écrans d'administration** (utilisateurs, services, reprise, journal) sur le modèle du § 7 ; modèles types de services ;
+  lecture par utilisateur avec cache et refus « droits indisponibles » sur échec de lecture ; puis ouverture de la
+  position `Nouveau`.
 - **Bascule par client** : reprise des anciens droits, rapport d'écarts, puis `Droits:Modele` = `Nouveau`.
 - **Nettoyage final** de la position `Ancien` (traduction, anciens services), inscrit dans
   `docs/suivi-prod/a-faire/commun.md`.
 
-## 8. Pièces
+## 9. Pièces
 
 | Pièce | Rôle |
 | --- | --- |

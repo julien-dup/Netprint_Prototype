@@ -101,7 +101,7 @@ public static class RepriseDroits
         }));
 
         ProposerLesFusions(ancien, constats);
-        ProposerLesRegroupements(ancien, modele, constats);
+        ProposerLesRegroupements(modele, constats);
         ConstaterCeQuiNEstPasRepris(ancien, droits, programmesEncoreLus ?? [], constats);
         return new ResultatReprise(modele, constats, droits);
     }
@@ -113,8 +113,12 @@ public static class RepriseDroits
     // profil et propose la fusion, que l'administrateur décide (un utilisateur, un code par société : conception § 5.1)
     private static void ProposerLesFusions(AncienSysteme ancien, List<ConstatReprise> constats)
     {
-        static string Cle(string nom) => string.Join(" ", nom.ToUpperInvariant().Split([(' '), ('.'), (','), ('-')], StringSplitOptions.RemoveEmptyEntries)
-            .Where(mot => mot.Length > 1).Order(StringComparer.Ordinal));
+        // Mots du nom sans accents, sans civilité ni mot d'une lettre, triés : « LEROUX Linda » = « Linda Leroux » = « Mme Léroux Linda »
+        static string Cle(string nom) => string.Join(" ", SansAccents(nom).ToUpperInvariant()
+            .Split([(' '), ('.'), (','), ('-'), ('\'')], StringSplitOptions.RemoveEmptyEntries)
+            .Where(mot => mot.Length > 1 && mot is not ("MR" or "MME" or "MLLE" or "MONSIEUR" or "MADAME")).Order(StringComparer.Ordinal));
+        static string SansAccents(string texte) => string.Concat(texte.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark));
 
         foreach (var memePersonne in ancien.Profils.Where(p => Cle(p.Nom).Contains(' ')).GroupBy(p => Cle(p.Nom))
                      .Where(g => g.Count() > 1).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -125,9 +129,9 @@ public static class RepriseDroits
 
     // Un groupe fourre-tout, ou l'absence de groupe, ne fait pas un service : la reprise signale, dans chaque service repris,
     // les membres qui ont exactement les mêmes exceptions (candidats à un service à eux)
-    private static void ProposerLesRegroupements(AncienSysteme ancien, ModeleNouveau modele, List<ConstatReprise> constats)
+    private static void ProposerLesRegroupements(ModeleNouveau modele, List<ConstatReprise> constats)
     {
-        var codes = ancien.Profils.Select((p, i) => (Id: i + 1, p.Profil)).ToDictionary(x => x.Id, x => x.Profil);
+        var codes = modele.Utilisateurs.ToDictionary(u => u.Id, u => u.Origine["AI00F:".Length..]);   // retrouvé par l'origine, pas par le rang
         var service = modele.Affectations.GroupBy(a => a.Utilisateur).ToDictionary(g => g.Key, g => g.First().Service);
         var signature = modele.Exceptions.GroupBy(e => e.Utilisateur).ToDictionary(g => g.Key,
             g => string.Join(", ", g.Select(e => (e.EnPlus ? "+" : "-") + e.Droit).Distinct().Order(StringComparer.Ordinal)));

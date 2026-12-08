@@ -77,6 +77,10 @@ public sealed class ModeleNouveau
             .Select(a => $"Affectation sans présence sur la société : utilisateur {a.Utilisateur}, société {a.Societe}."));
         erreurs.AddRange(Exceptions.Where(e => !presences.Contains((e.Utilisateur, e.Societe)))
             .Select(e => $"Exception sans présence sur la société : utilisateur {e.Utilisateur}, société {e.Societe}, {e.Droit}."));
+        // Un niveau hors de l'énumération (donnée abîmée) ne doit pas valoir « direction »
+        erreurs.AddRange(DroitsDeService.Where(d => !Enum.IsDefined(d.Niveau)).Select(d => $"Niveau inconnu ({(int)d.Niveau}) pour le droit {d.Droit} du service {d.Service}."));
+        erreurs.AddRange(Affectations.Where(a => !Enum.IsDefined(a.Niveau))
+            .Select(a => $"Niveau inconnu ({(int)a.Niveau}) pour l'affectation de l'utilisateur {a.Utilisateur}, société {a.Societe}, service {a.Service}."));
         return erreurs;
     }
 }

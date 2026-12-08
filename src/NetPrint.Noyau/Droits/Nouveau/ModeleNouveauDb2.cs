@@ -20,6 +20,7 @@ public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes,
 internal sealed class ModeleNouveauDb2(IConfiguration config)
 {
     private const string OrigineReprise = "AI00F:%";
+    private const string ActionReprise = "R";   // action d'historique de la reprise ; toute autre action = changement d'administration
 
     private string Bib => BaseDb2.Bibliotheque(config);
 
@@ -69,7 +70,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         var b = Bib;
         var m = new ModeleNouveau();
         m.Utilisateurs.AddRange(await ListeAsync(cnx, tx, $"SELECT UID, UNOM, UACTIF, UORIG, UINI, UFAB, UMEL, UMELE FROM {b}.DRTUTI ORDER BY UID",
-            rd => new UtilisateurModele(rd.Entier(0), rd.Texte(1), rd.Texte(2) != "N", rd.Texte(3), rd.Texte(4), rd.Texte(5) == "O", rd.Texte(6), rd.Texte(7)), ct));
+            rd => new UtilisateurModele(rd.Entier(0), rd.Texte(1), rd.Texte(2) == "O", rd.Texte(3), rd.Texte(4), rd.Texte(5) == "O", rd.Texte(6), rd.Texte(7)), ct));   // actif seulement si « O »
         m.Presences.AddRange(await ListeAsync(cnx, tx, $"SELECT UID, RSOC, UCODE, RREPR, UPORTE FROM {b}.DRTPRE ORDER BY UID, RSOC",
             rd => new PresenceSociete(rd.Entier(0), rd.Entier(1), rd.Texte(2), rd.IsDBNull(3) ? null : rd.Entier(3), LirePortee(rd.Texte(4))), ct));
         m.Services.AddRange(await ListeAsync(cnx, tx, $"SELECT SID, SNOM, SLIMIT, SORIG FROM {b}.DRTSRV ORDER BY SID",
@@ -106,7 +107,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
 
     private async Task<DateTime?> AdministreDepuisAsync(OdbcConnection cnx, OdbcTransaction? tx, CancellationToken ct)
     {
-        await using var cmd = Commande(cnx, tx, $"SELECT MIN(HDATE) FROM {Bib}.DRTHIS WHERE HACTION <> 'R'");
+        await using var cmd = Commande(cnx, tx, $"SELECT MIN(HDATE) FROM {Bib}.DRTHIS WHERE HACTION <> ?", ActionReprise);
         var date = await cmd.ExecuteScalarAsync(ct);
         return date is null or DBNull ? null : Convert.ToDateTime(date);
     }
@@ -128,6 +129,9 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         await using var tx = cnx.BeginTransaction();
         try
         {
+            // Une seule écriture du modèle à la fois : deux reprises, ou une reprise et un changement d'administration (qui écrit
+            // toujours sa ligne d'historique dans sa transaction), ne se croisent pas ; le verrou tombe à la fin de la transaction
+            await ExecuterAsync(cnx, tx, $"LOCK TABLE {b}.DRTHIS IN EXCLUSIVE MODE", ct);
             if (await AdministreDepuisAsync(cnx, tx, ct) is { } depuis)
                 throw new RegleMetierException($"La reprise ne se rejoue plus : les droits sont administrés dans NetPrint depuis le {depuis:dd/MM/yyyy}.");
 
@@ -200,8 +204,8 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
 
             var bilan = new BilanReprise(crees, gardes, retires, servicesCrees, servicesGardes, servicesRetires, repris.Presences.Count,
                 repris.Affectations.Count, repris.DroitsDeService.Count, repris.Exceptions.Count);
-            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAPRES) VALUES (?, 'R', 'Reprise de l''ancien système', ?)", ct,
-                Tronquer(auteur.Trim().ToUpperInvariant(), 10),
+            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAPRES) VALUES (?, ?, 'Reprise de l''ancien système', ?)", ct,
+                Tronquer(auteur.Trim().ToUpperInvariant(), 10), ActionReprise,
                 Tronquer($"utilisateurs {crees} créés, {gardes} gardés, {retires} retirés ; services {servicesCrees} créés, {servicesGardes} gardés, "
                          + $"{servicesRetires} retirés ; {bilan.Presences} présences, {bilan.Affectations} affectations, {bilan.DroitsDeService} droits de "
                          + $"service, {bilan.Exceptions} exceptions", 400));

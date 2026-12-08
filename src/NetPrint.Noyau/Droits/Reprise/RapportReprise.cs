@@ -165,7 +165,8 @@ public interface IRepriseDroits
 }
 
 internal sealed class RepriseDroitsService(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui,
-    IDroitsSocietes societes, IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables) : IRepriseDroits
+    IDroitsSocietes societes, IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables,
+    Microsoft.Extensions.Configuration.IConfiguration config) : IRepriseDroits
 {
     public async Task<RapportReprise> SimulerAsync(CancellationToken ct = default)
     {
@@ -175,6 +176,11 @@ internal sealed class RepriseDroitsService(LectureAncienSystemeDb2 lecture, Cata
 
     public async Task<RapportReprise> ExecuterAsync(string auteur, CancellationToken ct = default)
     {
+        // Après la bascule, l'ancien système n'est plus tenu à jour : la reprise écraserait le modèle vivant (conception § 5.9)
+        if (!string.Equals((config["Droits:Modele"] ?? "").Trim(), "", StringComparison.Ordinal)
+            && !string.Equals(config["Droits:Modele"]!.Trim(), nameof(ModeleDroits.Ancien), StringComparison.OrdinalIgnoreCase))
+            throw new NetPrint.Socle.RegleMetierException("La reprise ne s'écrit qu'en position « Ancien » de Droits:Modele : après la bascule, "
+                                                         + "l'ancien système n'est plus la référence.");
         var (ancien, reprise) = await ConstruireAsync(ct);
         var bilan = await tables.EcrireRepriseAsync(reprise.Modele, auteur, ct);
         var relu = await tables.LireAsync(ct);

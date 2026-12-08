@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using NetPrint.Noyau.Droits.Nouveau;
 using NetPrint.Noyau.Droits.Reprise;
 using NetPrint.Socle.Droits;
@@ -118,6 +119,8 @@ public class SourceDroitsNouvelleTests
         { "Présence d'un utilisateur inconnu", m => m.Presences.Add(new(7, 8, "FANTOME", null)) },
         { "Présence sans code", m => m.Presences.Add(new(1, 9, " ", null)) },
         { "Utilisateur en double", m => m.Utilisateurs.Add(new(1, "Homonyme")) },
+        { "Niveau inconnu (5) pour l'affectation", m => m.Affectations[0] = m.Affectations[0] with { Niveau = (NiveauService)5 } },
+        { "Niveau inconnu (0) pour le droit", m => m.DroitsDeService[0] = m.DroitsDeService[0] with { Niveau = 0 } },
     };
 
     [Theory]
@@ -388,7 +391,7 @@ public class RepriseDroitsTests
         {
             Profils =
             [
-                new("MARTINA", "MARTIN Alice", "TOUS", SocieteParDefaut: 8), new("MARTINAG", "Alice Martin", "TOUS", SocieteParDefaut: 9),
+                new("MARTINA", "MARTIN Alice", "TOUS", SocieteParDefaut: 8), new("MARTINAG", "Mme Alice Mârtin", "TOUS", SocieteParDefaut: 9),
                 new("DURAND", "Durand Paul", "ADV", 8), new("MAGASIN1", "MAGASIN", "TOUS", 8), new("MAGASIN2", "MAGASIN", "TOUS", 8),
             ],
             Societes = [new(8, "HUIT"), new(9, "NEUF")],
@@ -427,6 +430,25 @@ public class RepriseDroitsTests
         Assert.Equal(a.Modele.DroitsDeService, b.Modele.DroitsDeService);
         Assert.Equal(a.Modele.Exceptions, b.Modele.Exceptions);
         Assert.Equal(a.Modele.Affectations, b.Modele.Affectations);
+    }
+}
+
+// La reprise ne s'écrit qu'en position « Ancien » : après la bascule, l'ancien système n'est plus la référence
+public class RepriseDroitsServiceTests
+{
+    [Theory]
+    [InlineData("Nouveau")]
+    [InlineData("nouveau ")]
+    [InlineData("autre")]
+    public async Task La_reprise_ne_s_ecrit_pas_hors_de_la_position_Ancien(string modele)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = modele }).Build();
+        // Aucune base : le refus tombe avant toute lecture
+        var service = new RepriseDroitsService(new LectureAncienSystemeDb2(config), null!, null!, null!, [], new ModeleNouveauDb2(config), config);
+
+        var e = await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => service.ExecuterAsync("TESTS"));
+        Assert.StartsWith("La reprise ne s'écrit qu'en position « Ancien »", e.Message);
     }
 }
 
