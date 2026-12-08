@@ -33,7 +33,7 @@ public class ProduitsTests(ITestOutputHelper sortie)
     private static ProduitsService Service()
     {
         var u = new Utilisateur();
-        return new(new ProduitsDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u, new DroitsSimules(u));
+        return new(new ProduitsDb2(BaseDeTest.Configuration), new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u, new DroitsSimules(u));
     }
 
     [FactDb2]

@@ -168,7 +168,8 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Fiche article : stock, tarifs, nomenclature, références client",
-            Programme: "PCCONSART"));
+            DroitAcces: DroitsVentesCatalogue.AccederArticles,   // service unique de droits (ex-programme PCCONSART)
+            Droits: DroitsVentesCatalogue.Articles));            // modifier et clôturer : droits du Noyau (DroitsNoyau, SPF010)
         services.AddScoped<NetPrint.Modules.Ventes.Ecrans.Articles.EtatListeArticles>();
         services.AddScoped<AnnexesArticleDb2>();
 

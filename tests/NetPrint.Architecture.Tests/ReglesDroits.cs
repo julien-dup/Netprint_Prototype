@@ -91,10 +91,8 @@ public class ReglesDroits
     // retire ses fichiers de la liste. Le module concerné est indiqué en commentaire. La liste ne doit jamais s'allonger.
     private static readonly string[] LecteursRestants =
     [
-        // Noyau : droit SPF010 (écriture des articles), STE (société refusée), représentant imposé de TiersDb2, messages d'accès
-        "src/NetPrint.Noyau/Articles/ArticlesDb2.Ecritures.cs",
+        // Noyau : STE (société refusée), messages d'accès
         "src/NetPrint.Noyau/Societes/DroitsSocietes.cs",
-        "src/NetPrint.Noyau/Tiers/TiersDb2.cs",
         "src/NetPrint.Noyau/Utilisateurs/ControleAcces.cs",
         // Web : messages d'accès refusé (module, société), menu, administration des connexions Microsoft
         "src/NetPrint.Web/Compte/AdressesProtegeesWeb.cs",

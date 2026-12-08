@@ -1,3 +1,4 @@
+using NetPrint.Noyau.Droits;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
 
@@ -6,7 +7,8 @@ namespace NetPrint.Noyau.Tiers;
 // =====================================================================
 // Tiers unique (ConsultationClients) : recherche multicritère des clients (AA0003) et des prospects (AX00F), fiche
 // d'identité d'un client. La vue commerciale (encours, CA, commandes…) est fournie par le module Ventes.
-// Le périmètre représentant (B000F.ILIMIT) est appliqué ici, côté serveur (le WinDev ne grisait que la zone).
+// Le périmètre représentant (portée du droit tiers.consulter, IDroits ; ex-B000F) est appliqué ici, côté serveur (le WinDev ne
+// grisait que la zone).
 // =====================================================================
 public interface ITiers
 {
@@ -128,14 +130,18 @@ public static class LibellesTiers
     };
 }
 
-internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisateur) : ITiers
+internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisateur, IDroits droits) : ITiers
 {
+    // Représentant imposé à l'utilisateur : portée du droit de consulter les tiers ; profil limité sans représentant : 0
+    private async Task<int?> ImposeAsync(CancellationToken ct) =>
+        RepresentantImpose.Depuis(await droits.PorteeAsync(DroitsNoyau.ConsulterTiers, ct));
+
     public async Task<ResultatRecherche<TiersResume>> RechercherAsync(CriteresTiers criteres, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var c = Normaliser(criteres);
         // Périmètre représentant : imposé quelle que soit la saisie ; profil limité sans représentant : aucun tiers
-        if (await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct) is { } impose)
+        if (await ImposeAsync(ct) is { } impose)
         {
             if (impose == 0) return new([], false);
             c.Representant = impose;
@@ -149,26 +155,22 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
         var u = await utilisateur.ExigerAsync();
         var fiche = await donnees.LireClientAsync(u.Societe, compteGeneral, compteClient, ct);
         if (fiche is null) return null;
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await ImposeAsync(ct);
         return PerimetreRepresentant.Accessible(int.TryParse(fiche.Representant.Code, out var r) ? r : 0, impose) ? fiche : null;
     }
 
-    public async Task<int?> RepresentantImposeAsync(CancellationToken ct = default)
-    {
-        var u = await utilisateur.ExigerAsync();
-        return await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
-    }
+    public Task<int?> RepresentantImposeAsync(CancellationToken ct = default) => ImposeAsync(ct);
 
     public async Task<FicheProspect?> LireProspectAsync(int numero, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var fiche = await donnees.LireProspectAsync(u.Societe, numero, ct);
         if (fiche is null) return null;
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await ImposeAsync(ct);
         if (!PerimetreRepresentant.Accessible(int.TryParse(fiche.Representant.Code, out var r) ? r : 0, impose)) return null;
         // Client issu du prospect hors du périmètre : ni son nom ni le lien vers sa fiche
         if (impose is not null && fiche.Client is { } c && int.TryParse(c.Code.Split(' ')[^1], out var aux)
-            && !await donnees.EstAccessibleAsync(u.Societe, u.Profil, CleTiers.Client(int.Parse(c.Code.Split(' ')[0]), aux), ct))
+            && !await donnees.EstAccessibleAsync(u.Societe, impose, CleTiers.Client(int.Parse(c.Code.Split(' ')[0]), aux), ct))
             return fiche with { Client = c with { Libelle = "" }, ClientAccessible = false };
         return fiche;
     }
@@ -176,20 +178,20 @@ internal sealed class TiersService(TiersDb2 donnees, IUtilisateurCourant utilisa
     public async Task<DetailClient?> LireDetailProspectAsync(int numero, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await ImposeAsync(ct);
         return await donnees.LireDetailAsync(u.Societe, CleTiers.DuProspect(numero), impose, ct);
     }
 
     public async Task<bool> EstAccessibleAsync(CleTiers cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await donnees.EstAccessibleAsync(u.Societe, u.Profil, cle, ct);
+        return await donnees.EstAccessibleAsync(u.Societe, await ImposeAsync(ct), cle, ct);
     }
 
     public async Task<DetailClient?> LireDetailClientAsync(int compteGeneral, int compteClient, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await ImposeAsync(ct);
         return await donnees.LireDetailAsync(u.Societe, CleTiers.Client(compteGeneral, compteClient), impose, ct);
     }
 

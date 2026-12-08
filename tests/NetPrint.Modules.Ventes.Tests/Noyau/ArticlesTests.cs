@@ -49,7 +49,12 @@ public class ArticlesTests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static ArticlesService Service() => new(new ArticlesDb2(BaseDeTest.Configuration), new Utilisateur());
+    // Droits lus par le vrai service des droits sur PRT000P1 de NP11F (comme l'ancienne lecture de SPF010)
+    private static ArticlesService Service()
+    {
+        var u = new Utilisateur();
+        return new(new ArticlesDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u));
+    }
 
     [FactDb2]
     public async Task Articles_d_un_client_et_par_designation()

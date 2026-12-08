@@ -26,7 +26,7 @@ public class DocumentsTiersTests
     {
         var u = new Utilisateur();
         return new(new DocumentsTiersDb2(BaseDeTest.Configuration),
-            new TiersService(new TiersDb2(BaseDeTest.Configuration), u), u, new DroitsSimules(u));
+            new TiersService(new TiersDb2(BaseDeTest.Configuration), u, global::NetPrint.Modules.Ventes.Tests.Commandes.DroitsSimules.Base(u)), u, new DroitsSimules(u));
     }
 
     private static readonly CleTiers Clarins = CleTiers.Client(BaseDeTest.CompteGeneral, BaseDeTest.CompteClient);

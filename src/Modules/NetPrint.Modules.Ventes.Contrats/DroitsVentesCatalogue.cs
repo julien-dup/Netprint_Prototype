@@ -9,7 +9,8 @@ namespace NetPrint.Modules.Ventes.Contrats;
 //   - Produits (programme MOD500) : modification (dont tarifs et réactivation) = AOPT03, clôture = AOPT04, chacune refusée aussi
 //     quand le Total est à « ** » ; accès au module = aucun Total à « ** » sur MOD500. L'option Création (AOPT02) était lue et
 //     jamais utilisée : elle n'est pas reprise ;
-//   - accès à la Disponibilité (PCNAVIG) et aux Proformas (PCPROFORMA) = aucun Total à « ** » ;
+//   - accès à la Disponibilité (PCNAVIG), aux Proformas (PCPROFORMA) et aux Articles (PCCONSART) = aucun Total à « ** »
+//     (modifier et clôturer un article : droits du Noyau, DroitsNoyau) ;
 //   - accès aux Clients : aucun programme PRT000P1 (jamais refusé par ce système, comme avant).
 public static class DroitsVentesCatalogue
 {
@@ -20,6 +21,7 @@ public static class DroitsVentesCatalogue
     public const string AccederDisponibilite = "disponibilite.acceder";
     public const string AccederProformas = "proformas.acceder";
     public const string AccederClients = "clients.acceder";
+    public const string AccederArticles = "articles.acceder";
 
     private const string ProgrammeProduits = "MOD500";
 
@@ -49,5 +51,10 @@ public static class DroitsVentesCatalogue
     public static readonly IReadOnlyList<Droit> Clients =
     [
         new(AccederClients, "Clients : accéder", "Clients", new TraductionAncienne.ToujoursPermis()),
+    ];
+
+    public static readonly IReadOnlyList<Droit> Articles =
+    [
+        new(AccederArticles, "Articles : accéder", "Articles", new TraductionAncienne.AucunTotal("PCCONSART")),
     ];
 }

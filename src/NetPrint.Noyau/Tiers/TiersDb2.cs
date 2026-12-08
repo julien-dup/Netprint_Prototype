@@ -11,27 +11,11 @@ internal sealed class TiersDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    public async Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct)
+    // Le tiers existe et son représentant (AA0003.CREPRE ou AX00F.DREPR) entre dans le périmètre du représentant imposé
+    // (lu par le service, IDroits ; null = pas de restriction)
+    public async Task<bool> EstAccessibleAsync(int societe, int? impose, CleTiers cle, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
-        return await RepresentantImposeAsync(cnx, societe, profil, ct);
-    }
-
-    private async Task<int?> RepresentantImposeAsync(OdbcConnection cnx, int societe, string profil, CancellationToken ct)
-    {
-        await using var cmd = Commande(cnx,
-            $"SELECT RREPR, ILIMIT FROM {Bib}.B000F WHERE RSOC = ? AND IPROF = ? AND ITAG <> '*' FETCH FIRST 1 ROW ONLY",
-            societe, profil.ToUpperInvariant());
-        await using var rd = await cmd.ExecuteReaderAsync(ct);
-        if (!await rd.ReadAsync(ct)) return null;
-        return rd.Texte(1) == "O" ? rd.Entier(0) : null;
-    }
-
-    // Représentant imposé et représentant du tiers (AA0003.CREPRE ou AX00F.DREPR) lus sur une seule connexion
-    public async Task<bool> EstAccessibleAsync(int societe, string profil, CleTiers cle, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        var impose = await RepresentantImposeAsync(cnx, societe, profil, ct);
         await using var lecture = cle.EstProspect
             ? Commande(cnx, $"SELECT DREPR FROM {Bib}.AX00F WHERE RSOC = ? AND RPROSP = ?", societe, cle.Prospect)
             : Commande(cnx, $"SELECT CREPRE FROM {Bib}.AA0003 WHERE RSOC = ? AND RGEN = ? AND RCLI = ?", societe, cle.CompteGeneral, cle.CompteClient);
