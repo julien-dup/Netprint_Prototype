@@ -390,6 +390,22 @@ public sealed class EcransCommandesTests : ContexteEcran
         Assert.True(Etat.APerimer, "la liste conservée doit être relue au retour");
     }
 
+    // Un refus de droit (AccesRefuseException, IDroits) s'affiche dans l'écran, comme une règle métier
+    [Fact]
+    public async Task Solde_de_la_commande_refuse_par_les_droits_affiche_le_message()
+    {
+        actions.SolderAsync(Cle, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AccesRefuseException("Vous n'êtes pas autorisé à faire cette opération sur les commandes."));
+        var ecran = MenuPlus(Ouvrir(Fiche(lignes: Ligne(1))));
+
+        Clic(Entree(ecran, "Solder la commande"));
+        await ecran.InvokeAsync(() => Dialogues.Repondre(true));
+
+        ecran.WaitForAssertion(() =>
+            Assert.Equal("Vous n'êtes pas autorisé à faire cette opération sur les commandes.", Dialogues.Courante?.Message));
+        Assert.DoesNotContain(Notifications.Liste, n => n.Genre == "succes");
+    }
+
     [Fact]
     public async Task Actions_grisees_pendant_le_solde_de_la_commande()
     {
