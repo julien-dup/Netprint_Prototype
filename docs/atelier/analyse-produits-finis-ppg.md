@@ -139,19 +139,26 @@ l'unité (pas de saisie). **Livré au lot T1** : [analyse-T1.md](analyse-T1.md).
 
 ## 7. Lots
 
-| Lot | Contenu | Pourquoi dans cet ordre |
-|---|---|---|
-| **T0** Socle | Nouveau projet tablette (client WebAssembly + module serveur) ; retrait de la tablette des sorties de fabrication ; connexion par `USERS_TAB` (session, droits `AUTO_*`), paramétrage, menu des 19 fonctions filtré par les droits ; paramètres par société ; lecture et contrôle d'un SSCC (`PPGcontroleSSCC` : socle commun à tous les types) ; fiche d'une unité (`GRAGetEntite`, InformationsUnite2) | Tout le reste s'appuie dessus |
-| **T1** Déclaration de fabrication | Fonction 1 (MES, `GRAGenereSortieFab`), en réutilisant l'écriture des sorties de fabrication + passage de PROD_ENTITE au statut 1 | Le besoin qui a lancé le projet |
-| **T2** Consultations | Fonctions 14, 15 (et 13 si elle est utilisée) ; réédition de l'étiquette SSCC | Lecture seule, rapide, utile tout de suite |
-| **T3** Rangement et transferts | Fonctions 5, 6, 17, 18 (emplacements, transferts de dépôt détail / global, entrée simple) | Mouvements A700F / A900F de base |
-| **T4** Kimmel | Fonctions 2, 3, 4 (envoi en transit, réception, réception déstockage) | Dépend des transferts (T3) |
-| **T5** Palettes | Fonctions 7, 8 (fusion, groupage, picking dans un groupage, reconditionnement ; lots attribués) | Compteurs SSCC « P » / « G » |
-| **T6** Expédition | Fonctions 9, 10, 11 (pré-BL, picking, chargement ; fiche d'expédition) | Dépend des palettes (T5) |
-| **T7** Si utilisées | Fonctions 12, 16, 19 (déstockage, sortie / destruction, inventaire) | Boutons jamais affichés aujourd'hui (§ 3) |
+_État au 08/12/2026 : T0 à T6 faits le 07/12 et fusionnés dans `main` (#205 à #207). Détail et écarts au WinDev / PHP dans chaque analyse : [T0](analyse-T0.md), [T1](analyse-T1.md), [T2](analyse-T2.md), [T3](analyse-T3.md), [T4](analyse-T4.md), [T5](analyse-T5.md), [T6](analyse-T6.md)._
+
+| Lot | État | Contenu | Pourquoi dans cet ordre |
+|---|---|---|---|
+| **T0** Socle | ✅ 07/12 | Nouveau projet tablette (client WebAssembly + module serveur) ; retrait de la tablette des sorties de fabrication ; connexion par `USERS_TAB` (session, droits `AUTO_*`), paramétrage, menu des 19 fonctions filtré par les droits ; paramètres par société ; lecture et contrôle d'un SSCC (`PPGcontroleSSCC` : socle commun à tous les types) ; fiche d'une unité (`GRAGetEntite`, InformationsUnite2) | Tout le reste s'appuie dessus |
+| **T1** Déclaration de fabrication | ✅ 07/12 | Fonction 1 (MES, `GRAGenereSortieFab`), en réutilisant l'écriture des sorties de fabrication + passage de PROD_ENTITE au statut 1 | Le besoin qui a lancé le projet |
+| **T2** Consultations | ✅ 07/12 | Fonctions 14, 15 (et 13 si elle est utilisée) ; réédition de l'étiquette SSCC | Lecture seule, rapide, utile tout de suite |
+| **T3** Rangement et transferts | ✅ 07/12 | Fonctions 5, 6, 17, 18 (emplacements, transferts de dépôt détail / global, entrée simple) | Mouvements A700F / A900F de base |
+| **T4** Kimmel | ✅ 07/12 (sans la fonction 3) | Fonctions 2, 3, 4 (envoi en transit, réception, réception déstockage) | Dépend des transferts (T3) |
+| **T5** Palettes | ✅ 07/12 | Fonctions 7, 8 (fusion, groupage, picking dans un groupage, reconditionnement ; lots attribués) | Compteurs SSCC « P » / « G » |
+| **T6** Expédition | ✅ 07/12 | Fonctions 9, 10, 11 (pré-BL, picking, chargement ; fiche d'expédition) | Dépend des palettes (T5) |
+| **T7** Si utilisées | ⏳ si utilisées | Fonctions 12, 16, 19 (déstockage, sortie / destruction, inventaire) | Boutons jamais affichés aujourd'hui (§ 3) |
 
 ## 8. Points encore ouverts
 
-1. Boutons 12, 13, 16 et 19 : vraiment jamais affichés ? (si oui, T7 abandonné et la fonction 13 ne sert que de fiche).
-2. Libellés 5 et 6 (Stockage / Rangement Kimmel) : quel écran ouvre chacun ?
+_Mis à jour le 08/12/2026._
+
+1. Boutons 12, 13, 16 et 19 : vraiment jamais affichés ? La fonction 13 est livrée comme fiche d'unité ; 12, 16 et 19 restent masqués (T7 abandonné si la réponse est oui).
+2. Libellés 5 et 6 (Stockage / Rangement Kimmel) : écrans livrés d'après le PHP, à confirmer sur un terminal.
 3. Fenêtres orphelines (§ 3) : confirmer qu'elles ne servent plus.
+4. Fonction 3 « Réception déstockage » : non reprise (copie inachevée de l'écran de fusion dans le WinDev, [T4](analyse-T4.md) § 3). Décision de Julien attendue.
+5. Recette sur une vraie tablette (portrait) : retours à prendre. Le parcours Playwright en lecture seule est dans `tests/NetPrint.Parcours/Atelier` ; un parcours qui écrit (déclaration, transferts) reste à écrire si besoin.
+6. Déploiement sur une autre bibliothèque : scripts `db/db2/20261207-1200` à `-1800` (paramètres `ATELIER`), valeurs SAASPARVAL de la société, tables écrites journalisées (faits sur NP11F, société 8).

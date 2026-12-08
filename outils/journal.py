@@ -37,7 +37,7 @@ MODULES = {
 # Premier segment de la branche -> module
 PREFIXES = {
     "ventes": "ventes", "commandes": "ventes",
-    "production": "production",
+    "production": "production", "atelier": "production",
     "logistique": "logistique",
     "facturation": "facturation",
     "portail": "portail", "web": "portail",

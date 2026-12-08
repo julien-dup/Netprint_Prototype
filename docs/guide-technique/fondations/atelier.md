@@ -14,6 +14,10 @@
 > - l'API refuse une session du bureau (403) : elle n'est ouverte qu'aux sessions d'atelier ;
 > - paramètres de la tablette par société : `SAASPARDEF` / `SAASPARVAL`, domaine `ATELIER`.
 >
+> **07/12/2026 : lots T0 à T6 livrés** (15 fonctions du menu, voir l'[analyse](../../atelier/analyse-produits-finis-ppg.md) § 7). Mise en page portrait ;
+> la page de la tablette tient dans la hauteur de l'écran (`.page-atelier` en 100dvh) et seul le corps défile (`.corps-atelier`,
+> ascenseur vertical), la barre du haut reste fixe.
+>
 > Le reste de cette page décrit l'état du 03/12 (noms des sorties de fabrication) ; le principe est inchangé.
 
 ## Le besoin

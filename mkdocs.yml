@@ -86,6 +86,15 @@ nav:
           - guide-technique/modules/production.md
           - Vue d'ensemble: production-analyse.md
           - Sorties de fabrication — analyse: analyse-sorties-fabrication.md
+          - Tablette d'atelier « Produits finis »:
+              - Analyse: atelier/analyse-produits-finis-ppg.md
+              - T0 Socle: atelier/analyse-T0.md
+              - T1 Déclaration de fabrication: atelier/analyse-T1.md
+              - T2 Consultations: atelier/analyse-T2.md
+              - T3 Rangement et transferts: atelier/analyse-T3.md
+              - T4 Kimmel: atelier/analyse-T4.md
+              - T5 Palettes: atelier/analyse-T5.md
+              - T6 Expédition: atelier/analyse-T6.md
           - Fiches:
               - DOS500 En-tête: production/fiches/DOS500.md
               - DOS510 Dossier et chapitres: production/fiches/DOS510.md
