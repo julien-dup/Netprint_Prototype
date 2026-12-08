@@ -66,6 +66,10 @@ le même que celui du cookie de session (`DataProtection:Dossier`).
 
 ### Programmes des modules (27/11, liste PRT000P1 relue avec Julien)
 
+Depuis le 08/12/2026, les Commandes clients et le Tableau de bord EDI sont convertis au service unique de droits : ils
+déclarent un `DroitAcces` (`commandes.acceder`, `edi.acceder`) qui se lit sur les programmes ci-dessous, et non plus
+`DescriptionModule.Programme` (voir [droits.md](droits.md)).
+
 | Module | Programmes PRT000P1 |
 | --- | --- |
 | Devis | `DEV100`, `PCCONSDEVI` |
@@ -94,10 +98,12 @@ le même que celui du cookie de session (`DataProtection:Dossier`).
    aussitôt sous forme de jeton) et compare l'adresse lisible : voir `PageDossier` (Production).
 5. **Pas de lien construit à la main vers un autre hôte**, ni de `window.open` d'une adresse à identifiant hors
    d'un clic de l'utilisateur.
-6. **Tout nouveau module déclare son ou ses programmes PRT000P1** (`DescriptionModule.Programme`) : le menu, les écrans
-   et les API du module suivent alors l'option Total sans rien coder ; les options fines (Création, Modification,
-   Visualisation, Édition…) se contrôlent dans ses services. Sans code identifié : l'ajouter aux exceptions de
-   `ReglesAdresses` avec la raison (le test `Chaque_module_declare_son_programme_PRT000P1` échoue sinon).
+6. **Tout nouveau module déclare son ou ses programmes PRT000P1** (`DescriptionModule.Programme`) **ou, s'il est converti
+   au service unique de droits, son droit d'accès** (`DescriptionModule.DroitAcces` et ses `Droits`, sans `Programme` :
+   voir [droits.md](droits.md)) : le menu, les écrans et les API du module suivent alors l'option Total (ou le droit
+   d'accès) sans rien coder ; les options fines (Création, Modification, Visualisation, Édition…) se contrôlent dans ses
+   services (par `IDroits` pour un module converti). Sans code identifié : l'ajouter aux exceptions de `ReglesAdresses`
+   avec la raison (le test `Chaque_module_declare_son_programme_PRT000P1` échoue sinon).
 7. Un gabarit d'adresse nouveau (autre contrainte que `int`, `long`, texte, facultatif) : l'ajouter à `TableRoutes`
    (le test `Chaque_ecran_a_identifiant_est_retrouve_depuis_son_adresse_claire` échoue sinon).
 

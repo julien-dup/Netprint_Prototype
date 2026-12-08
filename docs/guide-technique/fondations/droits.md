@@ -21,8 +21,9 @@ L'utilisateur et la société viennent de la session (`IUtilisateurCourant`), ja
 | `DroitsAsync(droits)` | Parmi les droits demandés, ceux que l'utilisateur a : pour griser les boutons d'un écran |
 
 Un code de droit inconnu lève `InvalidOperationException` (« Droit inconnu : … ») : erreur de programmation, jamais un
-« permis » silencieux. Il en va de même d'un code **déclaré deux fois**, ou d'un `DroitAcces` de module absent de ses
-`Droits` : le démarrage échoue (`ValidationReglagesDroits` résout le catalogue au lancement).
+« permis » silencieux. Il en va de même d'un code **déclaré deux fois**, d'un `DroitAcces` de module absent de ses
+`Droits`, ou d'un `DroitAcces` de forme `Atelier` (pas encore lue : le module serait montré à tous) : le démarrage échoue
+(`ValidationReglagesDroits` résout le catalogue au lancement).
 
 ### Un refus
 
@@ -72,6 +73,10 @@ Le catalogue (`CatalogueDroits`, singleton) réunit les droits de tous les modul
 | `Nouveau` | **le démarrage échoue** : « Droits:Modele = Nouveau : le nouveau modèle n'est pas encore disponible. » |
 | toute autre valeur (faute de frappe, nombre) | **le démarrage échoue** : « Droits:Modele inconnu : « … » (Ancien ou Nouveau). » |
 
+Le réglage est lu par `Program.cs` avant `builder.Build()` (comme `ReglagesEntra`) : une valeur refusée arrête le démarrage
+avant tout service de fond (file des travaux, journal des incidents). Le service hébergé `ValidationReglagesDroits` le relit
+(pour tout autre hôte qui appelle `AddNoyau`) et valide le catalogue.
+
 Au démarrage, le journal note une ligne d'information « Droits : modèle Ancien (PRT000P1) » (elle deviendra un
 avertissement quand la position `Nouveau` existera).
 
@@ -89,9 +94,27 @@ En position `Ancien` :
 ### Règle de lecture d'une ligne PRT000P1
 
 Pour (programme, profil) : **la ligne du profil** (`AUSR` = profil) ; sinon **la ligne du groupe sans profil** (`AUSR` à
-blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. **Correction de ce lot** : l'ancienne lecture des
-Commandes prenait la ligne du groupe par `AGROUP` seul, donc pouvait retenir la ligne personnelle d'un autre profil du
-groupe. Aucun profil de NP11F n'est concerné (le test d'équivalence le constate).
+blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. **Correction de ce lot, seul changement de
+comportement connu** : l'ancienne lecture des Commandes prenait la ligne du groupe par `AGROUP` seul, donc pouvait retenir
+(au hasard du `FETCH FIRST`) la ligne personnelle d'un autre profil du groupe. Un profil du groupe sans ligne personnelle
+reçoit maintenant la ligne du groupe, ou aucune. L'effet peut aller dans les deux sens :
+
+- **élargissement** (`DOS500C`) : s'il n'y a pas de ligne de groupe à `AUSR` blanc, le profil passe de « restreint comme
+  le collègue » à « tout permis » ;
+- **perte** (`DOS901`, refus par défaut) : un profil qui forçait l'encours grâce à la ligne d'un collègue ne le peut plus.
+
+Sur NP11F, aucun profil n'est concerné : `EquivalenceCommandesTests` l'**exige** (le test échoue si un profil est exposé ;
+ne pas retirer ce contrôle, le dire à David). NP11F ne dit rien des bases des clients : **avant de livrer sur une base**,
+y passer cette requête (`<bib>` = bibliothèque de fichiers du client) :
+
+```sql
+SELECT APGM, AGROUP, AUSR FROM <bib>.PRT000P1
+WHERE APGM IN ('DOS500C','DOS901') AND AUSR <> ' ' AND AGROUP <> ' '
+```
+
+Une ligne rendue : les profils de ce groupe `AGROUP` qui n'ont pas de ligne personnelle pour ce programme changent de
+réponse. À traiter avec le client avant la mise en service (ajouter une ligne de groupe à `AUSR` blanc, ou des lignes
+personnelles).
 
 ## 4. La portée des données
 
@@ -111,7 +134,9 @@ pas de restriction).
 
 Ce qui est converti : `DescriptionModule` « Commandes clients » (`DroitAcces` = `commandes.acceder`, `Droits` =
 `DroitsCommandesCatalogue.Commandes`) et « Tableau de bord EDI » (`edi.acceder`, `DroitsCommandesCatalogue.Edi`), à la place
-de `Programme`. Les services, écrans et API des commandes et de l'EDI n'ouvrent plus ni PRT000P1 ni B000F.
+de `Programme`. Les services, écrans et API des commandes et de l'EDI ne lisent plus PRT000P1, ni B000F **pour les
+droits** (B000F reste lu pour le nom, le taux de commission et le type du représentant : `ArcCommandeDb2`,
+`SaisieCommandesDb2`, `LignesCommandeDb2`, `RequeteListeCommandes`).
 
 - Traduction : création et **solde / réactivation** = `DOS500C` option 2 (`commandes.creer`, `commandes.solder` : deux droits
   distincts qui se lisent pareil aujourd'hui), modification = 3, suppression = 4, édition = 7, forçage de l'encours = ligne
@@ -127,13 +152,36 @@ chaque droit des Commandes et de l'EDI à une réponse de référence recalculé
 réutiliser le code testé ; de même la portée, pour les sociétés 1, 8 et 25, contre B000F. Un écart est un défaut de la
 traduction.
 
-NP11F **n'a ni ligne `DOS500C`, ni ligne `DOS901`, ni profil limité exploitable**. Ces cas ne sont donc pas prouvés par la
-base : ils le sont par les tests sans base (`SourceDroitsAncienneTests` : lecture de chaque rang d'option, refus par défaut
-d'une `LigneExigee`, `AucunTotal` ; `ConsultationCommandesServiceTests` : profil limité sans représentant = représentant 0).
-Les tests d'équivalence le disent dans leur sortie, sans échouer. **Non prouvé sans base** : la règle « la ligne du profil
-remplace celle du groupe » (elle vit dans la requête de `DroitsProgrammesDb2`, que seule NP11F exerce, et seulement pour les
-profils qui s'y trouvent) et la lecture de B000F d'un profil limité (`PorteeAncienneDb2`) ; le SQL de cette lecture est
-celui d'origine.
+Constat sur NP11F au 08/12/2026 :
+
+- **droits d'accès** (`DOS500`, `DOSMEN`, `PCTABBORDE`), lus par ligne du profil ou ligne de groupe : prouvés par la base
+  (45 profils, 360 comparaisons) ;
+- **règle de groupe corrigée** : aucun profil exposé, **exigé** par le test (voir § 3) ;
+- **portée** : profil absent de B000F (185) et non limité, prouvés. Aucun profil limité à ligne B000F unique ; trois
+  (société, profil) ont plusieurs lignes B000F aux réponses différentes (1/MBRUN, 1/XTREMOSA, 8/BESSERO) : la portée obtenue
+  doit être **l'une** des réponses possibles, et deux d'entre elles sont limitées (représentants 120 et 56). La lecture d'un
+  profil limité par `PorteeAncienneDb2` est donc exercée sur la base, sans que la ligne retenue soit déterminée (la lecture
+  d'origine, `FETCH FIRST` sans ordre, ne l'était pas non plus) ;
+- **préséance de la ligne du profil sur celle du groupe** : aucun cas sur les programmes des Commandes, mais
+  `DroitsProgrammesDb2Tests.La_ligne_du_profil_remplace_celle_de_son_groupe` cherche dans tout PRT000P1 et vérifie que
+  `IDroitsProgrammes.LireExplicitesAsync` rend la ligne du profil (8 options comparées) : 8 cas, dont 6 aux options
+  différentes (`DEV100`, `PRT465`, `PRT510`). Même requête pour tous les programmes : prouvée sur la base ;
+- **NP11F n'a ni ligne `DOS500C`, ni ligne `DOS901`** : rangs d'option et refus par défaut ne sont prouvés que sans base
+  (`SourceDroitsAncienneTests` : chaque rang d'option, `LigneExigee`, `AucunTotal`).
+
+Prouvé sans base : traduction d'une ligne B000F en portée, profil limité sans représentant = représentant 0 compris
+(`PorteeAncienneDb2Tests`, sur `PorteeAncienneDb2.Depuis` ; `ConsultationCommandesServiceTests` côté service). Le SQL de
+la lecture B000F est celui d'origine.
+
+### Limites des preuves
+
+- **Seulement sur un poste qui a la base** (`[FactDb2]`, ignorés par l'intégration continue) : toute l'équivalence avec
+  PRT000P1 et B000F, la préséance, et « solder exige `commandes.solder` et non `commandes.creer` » côté service
+  (`SaisieLignesDb2Tests` ; le test bUnit ne couvre que le bouton).
+- **Nulle part** : le 403 des trois API d'ARC des Commandes (`VentesModule.cs`), faute de banc d'essai d'API ; la résolution
+  de `IDroits` dans l'application réelle (seul `CablageDroitsTests` construit le graphe, avec des substituts) : à vérifier
+  en rejouant les parcours Playwright des Commandes.
+- **Hors des données de test** : les bases des clients (requête du § 3 avant chaque livraison).
 
 ## 6. Convertir un module, pas à pas
 
@@ -142,7 +190,14 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
 1. **Déclarer le catalogue du module** : une classe dans son projet `.Contrats`, comme `DroitsCommandesCatalogue` : un
    code par contrôle d'aujourd'hui (même granularité), le libellé, le groupe, la traduction qui reproduit **exactement** la
    lecture actuelle (programme et option PRT000P1, ou `AucunTotal` pour l'accès), `SensiblePortee` si le module limite au
-   représentant. Un droit d'accès par module.
+   représentant. Un droit d'accès par module (jamais de forme `Atelier` : refusé au démarrage).
+
+   **Une lecture d'aujourd'hui qui ne s'exprime par aucune des cinq formes** (exemples : la Production lit `DOS500C` en
+   appliquant aussi le Total ; `ProduitsDb2`, `ComplementsDevisDb2`, `SaisieEnteteDossierDb2` prennent la ligne de groupe
+   par `AGROUP` seul) : **ne pas la forcer** dans une forme approchée. Le signaler (demande de fusion, suivi du module) :
+   une forme de traduction sera ajoutée avec ce module (dans `TraductionAncienne`, sa lecture dans `SourceDroitsAncienne`
+   **et** sa référence dans `EquivalenceAncienne.Permis`, qui lève sinon). La règle de groupe corrigée (§ 3) s'appliquera
+   aussi à ce module : passer la requête du § 3 sur ses programmes.
 2. **`DescriptionModule`** : renseigner `DroitAcces` (code du droit d'accès) et `Droits` (la liste), et **retirer
    `Programme`** (les deux ne se mélangent pas) :
 
@@ -168,20 +223,46 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
    }
    ```
 
-   Sans cela, le refus tombe dans le `catch` suivant (404, ou 500 s'il n'y en a pas). Un écran n'a rien à ajouter.
-5. **Test d'équivalence sur NP11F**, sur le modèle de `EquivalenceCommandesTests` : lier `EquivalenceAncienne` dans le projet
-   de tests du module (il vit dans `NetPrint.Noyau.Tests`, les projets de tests ne se référencent pas) :
+   Sans cela, le refus tombe dans le `catch` suivant (404, ou 500 s'il n'y en a pas).
 
-   ```xml
-   <Compile Include="..\NetPrint.Noyau.Tests\Droits\EquivalenceAncienne.cs" Link="Droits\EquivalenceAncienne.cs" />
-   ```
+   **Un écran** affiche le refus dans l'écran **à condition d'attraper `RegleMetierException`** autour de l'appel du service
+   (sinon : « Cet écran a rencontré une erreur »). Attention aux `catch (RegleMetierException) { }` vides (recherches
+   globales, `RechercheVentes`) : ils avalent désormais aussi un refus, en silence.
+5. **Test d'équivalence sur NP11F**, sur le modèle de `EquivalenceCommandesTests`.
+   - **`InternalsVisibleTo`** : `SourceDroitsAncienne`, `DroitsProgrammesDb2`, `PorteeAncienneDb2` et `ServiceDroits` sont
+     internes au Noyau, ouvert aujourd'hui à `NetPrint.Noyau.Tests` et `NetPrint.Modules.Ventes.Tests` seulement. Ajouter le
+     projet de tests du module dans `src/NetPrint.Noyau/NetPrint.Noyau.csproj` :
 
-   puis comparer, pour tous les profils, `source.PeutAsync` à `eq.Permis`, et la portée à B000F. Écrire à part, sans base, ce
-   que NP11F ne contient pas et que le code permet de tester (rangs d'option, refus par défaut, représentant d'un profil limité).
+     ```xml
+     <InternalsVisibleTo Include="NetPrint.Modules.Facturation.Tests" />
+     ```
+
+   - **`EquivalenceAncienne`** (référence indépendante) : la lier dans le projet de tests du module (elle vit dans
+     `NetPrint.Noyau.Tests`, les projets de tests ne se référencent pas) :
+
+     ```xml
+     <Compile Include="..\NetPrint.Noyau.Tests\Droits\EquivalenceAncienne.cs" Link="Droits\EquivalenceAncienne.cs" />
+     ```
+
+   - **`DroitsSimules` et `DroitsRefuses`** (`tests/NetPrint.Modules.Ventes.Tests/Commandes/DroitsSimules.cs`) : le vrai
+     `ServiceDroits` sur des options PRT000P1 et une portée simulées, et un `IDroits` qui refuse des codes choisis, pour les
+     tests des services et des écrans. Ils dépendent des Ventes (catalogue construit par `AddModuleVentes`, utilisateur
+     factice, `BaseDeTest`) : les **recopier** dans les tests du module en remplaçant le catalogue par celui du module ; si
+     un troisième module en a besoin, en sortir la partie commune dans `NetPrint.Noyau.Tests` et la lier par fichier comme
+     `EquivalenceAncienne`.
+
+   Comparer ensuite, pour tous les profils, `source.PeutAsync` à `eq.Permis`, et la portée à B000F ; garder les contrôles qui
+   empêchent la preuve de passer à vide (nombre de comparaisons, profils exposés à la règle de groupe). Écrire à part, sans
+   base, ce que NP11F ne contient pas et que le code permet de tester (rangs d'option, refus par défaut, représentant d'un
+   profil limité).
 6. **Retirer de `LecteursRestants`** (`tests/NetPrint.Architecture.Tests/ReglesDroits.cs`) les fichiers du module qui ne
    lisent plus `PRT000P1` ni `ILIMIT`. Le test d'architecture échoue dans les deux sens : un **nouveau** fichier qui lit ces
    tables, ou un fichier de la liste qui ne les lit plus (le retirer).
-7. `dotnet build NetPrint_Prototype.slnx`, `dotnet test NetPrint_Prototype.slnx`.
+7. **Ajouter le code du module** à la liste des modules convertis de `Un_module_converti_n_a_plus_de_programme`
+   (`ReglesDroits.cs`), qui échoue si un module attendu n'est plus converti.
+8. `dotnet build NetPrint_Prototype.slnx`, `dotnet test NetPrint_Prototype.slnx`, puis **rejouer les parcours Playwright du
+   module** (`tests/NetPrint.Parcours`) sur l'application locale : seule vérification du graphe d'injection réel et des
+   refus affichés dans les écrans.
 
 ## 7. Ce qui reste
 
