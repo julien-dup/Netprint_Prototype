@@ -17,18 +17,7 @@ internal sealed class ConsultationDevisDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    // ---------- Restriction représentant (InitVarGlobales) ----------
-    public async Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        await using var cmd = cnx.CreateCommand();
-        cmd.CommandText = $"SELECT RREPR, ILIMIT FROM {Bib}.B000F WHERE RSOC = ? AND IPROF = ? AND ITAG <> '*' FETCH FIRST 1 ROW ONLY";
-        cmd.Parameters.Valeur(societe);
-        cmd.Parameters.Valeur(profil.ToUpperInvariant());
-        await using var rd = await cmd.ExecuteReaderAsync(ct);
-        if (!await rd.ReadAsync(ct)) return null;
-        return rd.Texte(1) == "O" ? rd.Entier(0) : null;
-    }
+    // Restriction représentant (InitVarGlobales) : portée du droit devis.acceder (DroitsDevis.RepresentantImposeAsync)
 
     // ---------- Recette du 18/11 : utilisateurs (« Devis utilisateur ») ----------
     // AI00F : tous les profils (Julien, 18/11 : pas de lien avec la société), comme la liste de choix Profil

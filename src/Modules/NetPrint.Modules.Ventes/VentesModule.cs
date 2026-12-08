@@ -33,10 +33,11 @@ public static class VentesModule
             Domaine: DomainesModule.Ventes,
             Assemblage: typeof(VentesModule).Assembly,
             Description: "Consultation, saisie et contrôle du calcul des devis",
-            Programme: "DEV100,PCCONSDEVI"));   // droits PRT000P1 (recette du 27/11)
+            DroitAcces: DroitsDevisCatalogue.Acceder,   // service unique de droits (ex-programmes DEV100, PCCONSDEVI)
+            Droits: DroitsDevisCatalogue.Tous));
 
         services.AddScoped<IConsultationDevis, ConsultationDevisService>();
-        services.AddScoped<DroitsDevis>();   // droits PRT000P1 du programme DEV100 (recette du 27/11)
+        services.AddScoped<DroitsDevis>();   // droits des devis pour les écrans et les services (DroitsDevisCatalogue)
         services.AddScoped<ConsultationDevisDb2>();
         services.AddScoped<IComplementsDevis, ComplementsDevisService>();   // texte libre, sous-totaux, coefficients…
         services.AddScoped<ComplementsDevisDb2>();
@@ -352,6 +353,10 @@ public static class VentesModule
                     http.Response.Headers.ContentDisposition =
                         new ContentDispositionHeaderValue("inline") { FileNameStar = pdf.Nom }.ToString();
                     return Results.File(pdf.Contenu, "application/pdf");
+                }
+                catch (AccesRefuseException ex)   // droit devis.editer refusé
+                {
+                    return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
                 }
                 catch (RegleMetierException ex)
                 {

@@ -1489,6 +1489,10 @@
         {
             erreur = ex.Message;
         }
+        catch (RegleMetierException ex)   // droit de modifier ou de créer refusé (AccesRefuseException)
+        {
+            erreur = ex.Message;
+        }
         catch (Exception ex)
         {
             erreur = $"L'ouverture du devis a échoué : {ex.Message}";

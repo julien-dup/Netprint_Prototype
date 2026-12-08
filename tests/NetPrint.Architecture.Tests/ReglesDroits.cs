@@ -111,10 +111,7 @@ public class ReglesDroits
         "src/Modules/NetPrint.Modules.Production/Donnees/SaisieEnteteDossierDb2.cs",
         // Ventes (devis, articles, clients, produits)
         "src/Modules/NetPrint.Modules.Ventes/Donnees/ComplementsDevisDb2.Ecritures.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Donnees/ConsultationDevisDb2.cs",
         "src/Modules/NetPrint.Modules.Ventes/Donnees/ProduitsDb2.Ecritures.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Services/DroitsDevis.cs",
-        "src/Modules/NetPrint.Modules.Ventes/Ecrans/Devis/ConsultationDevis.razor",
     ];
 
     // Fichiers qui citent les mots hors commentaire et ne sont pas des lecteurs à convertir : un par un, jamais un dossier entier

@@ -16,7 +16,7 @@ namespace NetPrint.Modules.Ventes.Services;
 // La société vient de la session ; la restriction représentant (R6) s'applique comme pour le détail.
 // =====================================================================
 internal sealed class ComplementsDevisService(
-    ComplementsDevisDb2 donnees, ConsultationDevisDb2 consultation, IUtilisateurCourant utilisateur,
+    ComplementsDevisDb2 donnees, IUtilisateurCourant utilisateur,
     RecapitulatifDevisService recapitulatif, DroitsDevis droits) : IComplementsDevis
 {
     private const int TnumLeTout = 999999999;   // unité de vente « Le tout » (prix forfaitaire)
@@ -223,9 +223,9 @@ internal sealed class ComplementsDevisService(
     public async Task<FichierDocument?> LireFichierAsync(int id, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return null;   // DEV100 : Total interdit
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return null;   // droit devis.acceder
         if (await donnees.LireFichierAsync(u.Societe, id, ct) is not { } f) return null;
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is { } rep && !await donnees.DevisDuRepresentantAsync(u.Societe, f.Devis, rep, ct)) return null;
         return new FichierDocument(f.Nom, f.Contenu);
     }
@@ -397,8 +397,8 @@ internal sealed class ComplementsDevisService(
             return null;
         var (societe, entete) = await EnteteAsync(cle, ct);
         if (entete is null) return null;
-        if (!(await droits.LireAsync((await utilisateur.ExigerAsync()).Profil, ct)).Edition)   // DEV100 : Édition interdite
-            throw new RegleMetierException(DroitsDevis.Message("d'éditer les devis"));
+        if (!(await droits.LireAsync((await utilisateur.ExigerAsync()).Profil, ct)).Edition)   // droit devis.editer
+            throw new AccesRefuseException(DroitsDevis.Message("d'éditer les devis"));
         return await recapitulatif.EditerAsync(societe, cle, ct);
     }
 
@@ -408,11 +408,11 @@ internal sealed class ComplementsDevisService(
     private async Task<(int Societe, EnteteComplement? Entete)> EnteteAsync(CleDevis cle, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return (u.Societe, null);   // DEV100 : Total interdit (27/11)
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) return (u.Societe, null);   // droit devis.acceder (27/11)
         var e = await donnees.LireEnteteAsync(u.Societe, cle, ct);
         if (e is null) return (u.Societe, null);
 
-        var impose = await consultation.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is not null && e.Representant != impose) return (u.Societe, null);
 
         var estClient = e.Rcli != 0;

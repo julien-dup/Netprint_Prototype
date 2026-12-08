@@ -82,7 +82,7 @@ public class ConsultationCommandesServiceTests
 
     [Fact]
     public void Portee_limitee_sans_representant_reste_limitee() =>
-        Assert.Equal(0, LectureDroitsCommandes.RepresentantImpose(new NetPrint.Socle.Droits.Portee(true, null)));
+        Assert.Equal(0, PorteeRepresentant.RepresentantImpose(new NetPrint.Socle.Droits.Portee(true, null)));
 
     // ---------- Valeur d'une ligne ----------
     [Theory]

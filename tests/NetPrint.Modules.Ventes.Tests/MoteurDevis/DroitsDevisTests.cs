@@ -1,0 +1,97 @@
+using NetPrint.Modules.Ventes.Contrats;
+using NetPrint.Modules.Ventes.Moteur;
+using NetPrint.Modules.Ventes.Services;
+using NetPrint.Modules.Ventes.Tests.Commandes;
+using NetPrint.Socle;
+
+namespace NetPrint.Modules.Ventes.Tests.MoteurDevis;
+
+// Droits des devis par le service unique IDroits (DroitsDevisCatalogue), sur des options PRT000P1 et une portée B000F
+// simulées (DroitsSimules : les mêmes options pour tous les programmes, DEV100 comme PCCONSDEVI). Sans base.
+public sealed class DroitsDevisTests
+{
+    //                                       Total  Création Modif  Suppr  Visu  Calcul Édition MAJ
+    private static readonly string[] TotalInterdit = ["**", "", "", "", "", "", "", ""];
+    private static readonly string[] CreationInterdite = ["", "**", "", "", "", "", "", ""];
+    private static readonly string[] ModificationInterdite = ["", "", "**", "", "", "", "", ""];
+
+    [Fact]
+    public async Task Total_interdit_refuse_tout()
+    {
+        var d = await new DroitsDevis(new DroitsSimules { Options = TotalInterdit }).LireAsync("DLP");
+
+        Assert.Equal(new DroitsEcranDevis(Acces: false, Creation: false, Modification: false, Visualisation: false, Edition: false), d);
+    }
+
+    [Fact]
+    public async Task Creation_interdite_ne_refuse_que_la_creation()
+    {
+        var d = await new DroitsDevis(new DroitsSimules { Options = CreationInterdite }).LireAsync("DLP");
+
+        Assert.Equal(new DroitsEcranDevis(Acces: true, Creation: false, Modification: true, Visualisation: true, Edition: true), d);
+    }
+
+    [Fact]
+    public async Task Sans_ligne_tout_est_permis()
+    {
+        var droits = new DroitsSimules();
+
+        Assert.Equal(DroitsEcranDevis.Tous, await new DroitsDevis(droits).LireAsync("DLP"));
+        // Une seule lecture par programme pour les cinq droits : DEV100 (options), PCCONSDEVI (accès au module)
+        Assert.Equal(["DEV100", "PCCONSDEVI"], droits.ProgrammesLus.Order());
+    }
+
+    [Fact]
+    public void Message_sans_nom_de_programme() =>
+        Assert.Equal("Votre profil n'a pas le droit de créer des devis.", DroitsDevis.Message("de créer des devis"));
+
+    [Theory]
+    [InlineData(nameof(ModeSaisie.Modifier), "de modifier les devis")]
+    [InlineData(nameof(ModeSaisie.Reactualisation), "de modifier les devis")]
+    [InlineData(nameof(ModeSaisie.Copie), "de créer des devis")]
+    [InlineData(nameof(ModeSaisie.NouvelleVersion), "de créer des devis")]
+    public async Task Ouvrir_une_saisie_sans_le_droit_leve_AccesRefuse_avec_le_message(string nomMode, string action)
+    {
+        var mode = Enum.Parse<ModeSaisie>(nomMode);
+        var options = action == "de modifier les devis" ? ModificationInterdite : CreationInterdite;
+        var service = Saisie(new DroitsSimules { Options = options });
+
+        var ex = await Assert.ThrowsAsync<AccesRefuseException>(() => service.OuvrirAsync(new CleDevis(12647, 0, 0, "C"), mode));
+
+        Assert.Equal($"Votre profil n'a pas le droit {action}.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Ouvrir_une_creation_sans_le_droit_leve_AccesRefuse_avec_le_message()
+    {
+        var service = Saisie(new DroitsSimules { Options = CreationInterdite });
+
+        var ex = await Assert.ThrowsAsync<AccesRefuseException>(() => service.OuvrirCreationAsync(Demande));
+
+        Assert.Equal("Votre profil n'a pas le droit de créer des devis.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Controler_une_creation_sans_le_droit_rend_le_message_en_erreur()
+    {
+        var (erreurs, avertissements) = await Saisie(new DroitsSimules { Options = CreationInterdite })
+            .ControlerCreationAsync(Demande);
+
+        Assert.Equal(["Votre profil n'a pas le droit de créer des devis."], erreurs);
+        Assert.Empty(avertissements);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(12, 12)]
+    [InlineData(0, 0)]   // profil limité sans représentant : reste limité (0), jamais « tout »
+    public async Task Representant_impose_lu_sur_la_portee_des_devis(int? limite, int? attendu) =>
+        Assert.Equal(attendu, await new DroitsDevis(new DroitsSimules { RepresentantImpose = limite }).RepresentantImposeAsync());
+
+    private static readonly DemandeCreation Demande = new("C", 411, 1, 0, "CAT", "", new DateTime(2026, 12, 8));
+
+    // Le contrôle des droits précède toute lecture : les sources de données ne sont pas utilisées
+    private static SaisieDevisService Saisie(DroitsSimules droits) =>
+        new(null!, null!, null!, null!, null!, new ConsultationCommandesServiceTests.UtilisateurFactice(), null!, null!,
+            new DroitsDevis(droits), droits);
+}

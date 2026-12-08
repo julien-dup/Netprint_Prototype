@@ -25,7 +25,7 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
         var profils = (await donnees.ProfilsAsync(ct)).ToList();
         // L'utilisateur connecté figure toujours dans la liste
         if (profil != "" && profils.All(x => x.Profil != profil)) profils.Add(new ProfilUtilisateur(profil, ""));
-        return new(await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct))
+        return new(await droits.RepresentantImposeAsync(ct))
         {
             Profils = [.. profils.OrderBy(x => x.Profil, StringComparer.Ordinal)],
             ProfilConnecte = profil,
@@ -39,10 +39,10 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
     public async Task<ResultatRecherche<LigneListeDevis>> RechercherAsync(CriteresDevis criteres, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Acces) throw new RegleMetierException(DroitsDevis.Message("d'accéder aux devis"));
+        if (!(await droits.LireAsync(u.Profil, ct)).Acces) throw new AccesRefuseException(DroitsDevis.Message("d'accéder aux devis"));
         var c = criteres.Copier();
 
-        Restreindre(c, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct));
+        Restreindre(c, await droits.RepresentantImposeAsync(ct));
         if (c.CompteClient is > 0 && c.CompteGeneral is null or 0) c.CompteGeneral = u.CompteGeneral;
 
         Controler(c);
@@ -142,12 +142,12 @@ internal sealed class ConsultationDevisService(ConsultationDevisDb2 donnees, IUt
     public async Task<DetailDevis?> LireDetailAsync(CleDevis cle, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!(await droits.LireAsync(u.Profil, ct)).Visualisation) return null;   // DEV100 : Total ou Visualisation interdits
+        if (!(await droits.LireAsync(u.Profil, ct)).Visualisation) return null;   // droit devis.detail
         var brut = await donnees.LireDetailAsync(u.Societe, cle, ct);
         if (brut is null) return null;
 
         // Restriction commerciale appliquée aussi à l'ouverture directe d'un devis (le WinDev ne la vérifiait pas)
-        var impose = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var impose = await droits.RepresentantImposeAsync(ct);
         if (impose is not null && brut.Entete.Representant != impose) return null;
 
         var e = brut.Entete;
