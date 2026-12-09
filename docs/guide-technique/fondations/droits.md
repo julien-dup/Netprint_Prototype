@@ -500,8 +500,23 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   d'administration est protégé sur **toutes** les sociétés (`ControlerAdministrationPartout`) : on ne se le retire pas
   en modifiant son service, et aucune société ne perd son dernier administrateur. Les droits d'un service qui ne sont
   plus au catalogue ne se règlent pas et ne sont pas touchés. **Rien ne s'écrit avant la première reprise** (utilisateurs
-  comme services : `ModeleNouveauDb2.MessageSansReprise`), et la reprise prend le même verrou que ces écritures. Pas encore faits : supprimer ou dupliquer un service,
+  comme services : `ModeleNouveauDb2.MessageSansReprise`), et la reprise prend le même verrou que ces écritures. Pas encore faits :
   modèles types, « comparer au modèle type ».
+- **Dupliquer et supprimer un service** (09/12), même réserve (administrer toutes les sociétés). **Dupliquer**
+  (`DupliquerServiceAsync`, `Dupliquer`) crée un service qui donne les mêmes droits du catalogue aux mêmes niveaux, avec
+  la même option « membres limités », **sans aucun membre** ; une ligne d'historique « Service créé » dit de qui il est la
+  copie et ce qu'il donne ; refus si le service copié a changé depuis l'affichage. **Supprimer** (`SupprimerServiceAsync`, `SansService`) retire le service, ses droits et ses
+  affectations : ses membres perdent ce qu'il leur donnait, sur toutes les sociétés ; l'écran le fait confirmer avec le
+  nombre de membres. Refus si le service ou ses affectations (personnes, sociétés, niveaux : `ExigerMembresInchanges`,
+  pas seulement leur nombre) ont changé depuis l'affichage, et si la
+  suppression retirait son droit d'administration à celui qui la fait ou au dernier administrateur d'une société
+  (`ControlerAdministrationPartout`). Historique : une ligne par affectation retirée, sur l'utilisateur et sa société
+  (chaque administrateur la retrouve dans son journal), puis « Service supprimé » avec le nom et les droits qu'il
+  donnait (le journal affiche ensuite « service n° … (retiré) »). `DRTAFF` référence `DRTSRV` en `ON DELETE RESTRICT` :
+  les affectations sont supprimées d'abord, dans la même transaction ; `DRTSRD` suit par `CASCADE`.
+- Dans l'écran des services, les messages et les confirmations sont regroupés dans un bandeau collé en haut de la zone
+  qui défile (`.bandeau-admin`) : rendus au-dessus de la recherche, ils resteraient hors de vue une fois la fiche
+  ouverte. Les trois autres écrans d'administration n'ont pas encore ce bandeau.
 - **Écran Administration › Journal des droits** (`/administration/journal`, menu utilisateur ; 08/12, lecture seule) :
   l'historique `DRTHIS` sur une période (30 derniers jours proposés), avec un texte cherché dans toutes les colonnes : date,
   par qui, nature (reprise ou modification), utilisateur, société, service, sujet, avant, après ; les identifiants sont

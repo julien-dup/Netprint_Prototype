@@ -73,6 +73,9 @@ public sealed record ReglageService(string Nom, bool MembresLimites, IReadOnlyLi
 
 public sealed record DroitRegle(string Droit, NiveauService Niveau);
 
+// Service à créer d'un bloc (création, copie) ; Trace : ce qu'en garde l'historique
+public sealed record ServiceACreer(string Nom, bool MembresLimites, IReadOnlyList<DroitRegle> Droits, string Trace);
+
 // Un changement d'administration, sur (utilisateur, société) ou sur un service, tel qu'il est écrit et tracé dans l'historique
 public abstract record ChangementDroits(string Sujet, string Avant, string Apres)
 {

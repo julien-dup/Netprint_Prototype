@@ -285,4 +285,98 @@ public class ReglageAdministrationEcritureTests
             (apres.Utilisateurs.Count, apres.Presences.Count, apres.Affectations.Count, apres.Exceptions.Count));
         Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
     }
+
+    // Un service créé, copié (mêmes droits, même option, aucun membre), la copie donnée à un utilisateur d'essai puis
+    // SUPPRIMÉE avec son affectation, tracée ; le service et l'utilisateur de l'essai sont retirés avec leur historique.
+    [FactDb2Ecriture]
+    public async Task Un_service_est_duplique_puis_supprime_avec_ses_membres()
+    {
+        const string auteur = "TESTSADM";
+        const string nom = "Essai TESTSADM (à retirer)";
+        const string code = "ZZTESTSRV";
+        var configuration = BaseDeTest.Configuration;
+        var tables = new ModeleNouveauDb2(configuration);
+        var catalogue = new CatalogueDroits([]).Tous;
+        var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(configuration);
+
+        async Task<int> SqlAsync(string sql, bool scalaire, params object[] valeurs)
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var v in valeurs) cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { Value = v });
+            return scalaire ? Convert.ToInt32(await cmd.ExecuteScalarAsync()) : await cmd.ExecuteNonQueryAsync();
+        }
+        async Task NettoyerAsync()
+        {
+            // L'utilisateur d'abord : ses affectations partent avec lui, et un service qui a des membres ne se supprime pas
+            await SqlAsync($"DELETE FROM {bib}.DRTUTI WHERE UNOM LIKE ? AND UORIG IS NULL", false, "Essai TESTSADM%");
+            await SqlAsync($"DELETE FROM {bib}.DRTSRV WHERE SNOM LIKE ? AND SORIG IS NULL", false, "Essai TESTSADM%");
+            await SqlAsync($"DELETE FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ?", false, auteur);
+        }
+
+        await NettoyerAsync();
+        var avant = await tables.LireAsync();
+        var administreAvant = await tables.AdministreDepuisAsync();
+        var societe = avant.Presences.Select(p => p.Societe).Order().First();
+        try
+        {
+            var sid = await tables.CreerServiceAsync(nom, auteur, 0, _ => { });
+            var (premier, second) = (catalogue[0].Code, catalogue[1].Code);
+            var regle = new ReglageService(nom, true, [new(premier, NiveauService.Membre), new(second, NiveauService.Direction)]);
+            await tables.EcrireChangementsServiceAsync(sid, auteur, 0, m => AdministrationDroitsService.AppliquerService(m, sid, regle, catalogue).Changements);
+
+            var copie = await tables.CreerServiceAsync(auteur, 0, m => AdministrationDroitsService.Dupliquer(m, sid, nom + " copie", catalogue));
+            var relu = await tables.LireAsync();
+            var cree = relu.Services.Single(s => s.Id == copie);
+            Assert.Equal((nom + " copie", true, ""), (cree.Nom, cree.MembresLimites, cree.Origine));
+            Assert.Equal(relu.DroitsDeService.Where(d => d.Service == sid).Select(d => (d.Droit, d.Niveau)).Order(),
+                relu.DroitsDeService.Where(d => d.Service == copie).Select(d => (d.Droit, d.Niveau)).Order());
+            Assert.Empty(relu.Affectations.Where(a => a.Service == copie));
+            Assert.Equal(1, await SqlAsync($"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HAPRES LIKE ?", true,
+                auteur, copie, $"%copie de {nom}%{premier}%"));
+            // Le même nom ne se donne pas deux fois
+            await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(
+                () => tables.CreerServiceAsync(auteur, 0, m => AdministrationDroitsService.Dupliquer(m, sid, nom + " copie", catalogue)));
+
+            // Un utilisateur d'essai, membre de la copie sur une société
+            var uid = await tables.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "", false, "", ""), auteur, 0, _ => { });
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.AjouterSociete(m, uid, societe, code, null).Changements);
+            var membre = new ReglageSociete(PorteeReglee.ParDefaut, [new(copie, NiveauService.ChefDeService)], []);
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, membre, catalogue).Changements);
+            Assert.True(new SourceDroitsNouvelle(await tables.LireAsync()).Peut(societe, code, premier));
+
+            // Un contrôle qui refuse n'écrit rien
+            await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(
+                () => tables.SupprimerServiceAsync(copie, auteur, 0, _ => throw new NetPrint.Socle.RegleMetierException("refus de l'essai")));
+            Assert.Contains((await tables.LireAsync()).Services, s => s.Id == copie);
+
+            Assert.Equal(1, await tables.SupprimerServiceAsync(copie, auteur, 0, _ => { }));
+            relu = await tables.LireAsync();
+            Assert.DoesNotContain(relu.Services, s => s.Id == copie);
+            Assert.Empty(relu.DroitsDeService.Where(d => d.Service == copie));
+            Assert.Empty(relu.Affectations.Where(a => a.Utilisateur == uid));
+            Assert.Empty(relu.Erreurs());
+            Assert.False(new SourceDroitsNouvelle(relu).Peut(societe, code, premier));
+            // L'affectation retirée est tracée sur l'utilisateur et sa société, la suppression sur le service
+            Assert.Equal(1, await SqlAsync(
+                $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HUID = ? AND HRSOC = ? AND HAPRES = 'service supprimé'", true,
+                auteur, copie, uid, societe));
+            Assert.Equal(1, await SqlAsync(
+                $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HSUJET = 'Service supprimé' AND HAVANT LIKE ?", true,
+                auteur, copie, $"%1 affectation(s)%{premier}%"));
+
+            Assert.Equal(0, await tables.SupprimerServiceAsync(sid, auteur, 0, _ => { }));   // sans membre
+        }
+        finally
+        {
+            await NettoyerAsync();
+        }
+
+        var apres = await tables.LireAsync();
+        Assert.Equal((avant.Utilisateurs.Count, avant.Presences.Count, avant.Services.Count, avant.DroitsDeService.Count, avant.Affectations.Count),
+            (apres.Utilisateurs.Count, apres.Presences.Count, apres.Services.Count, apres.DroitsDeService.Count, apres.Affectations.Count));
+        Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
+    }
 }

@@ -662,6 +662,8 @@ public class AdministrationDroitsTests
         var aucun = new ReglageService("X", false, []);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EnregistrerServiceAsync(1, aucun, aucun));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreerServiceAsync("X"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.DupliquerServiceAsync(1, aucun, "X"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SupprimerServiceAsync(1, aucun, []));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.AdministreLeServeurAsync());
         var personne = new IdentiteUtilisateur("X", "", false, "", "");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EnregistrerIdentiteAsync(1, personne, personne));
@@ -1070,6 +1072,75 @@ public class AdministrationDroitsTests
         m.Exceptions.Add(new(1, 9, admin, EnPlus: true));               // Alice l'a aussi par exception sur la 9 : plus rien à craindre
         Assert.Null(Refus(sansAdmin, "ROUX"));
         Assert.Null(Refus(lu with { Nom = "Commerce" }, "MARTINA"));     // un autre réglage ne gêne pas
+    }
+
+    // La copie d'un service : mêmes droits du catalogue, même option, aucun membre ; son nom est contrôlé comme une création
+    [Fact]
+    public void Un_service_se_duplique_avec_ses_droits_sans_ses_membres()
+    {
+        var m = Modele();
+        m.DroitsDeService.Add(new(Adv, "droit.retire"));                 // plus au catalogue : pas copié
+
+        var copie = AdministrationDroitsService.Dupliquer(m, Adv, "  ADV export ", Catalogue);
+        Assert.Equal(("ADV export", false), (copie.Nom, copie.MembresLimites));
+        Assert.Equal([new DroitRegle("commandes.forcer", NiveauService.ChefDeService), new DroitRegle("commandes.supprimer", NiveauService.Membre)], copie.Droits);
+        Assert.Equal("ADV export, copie de ADV ; droits : commandes.forcer (chef de service), commandes.supprimer (membre)", copie.Trace);
+        Assert.Contains("membres limités à leurs dossiers", AdministrationDroitsService.Dupliquer(m, Commercial, "Commerce", Catalogue).Trace);
+        Assert.True(AdministrationDroitsService.Dupliquer(m, Commercial, "Commerce", Catalogue).MembresLimites);
+
+        string Refus(int service, string nom) =>
+            Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.Dupliquer(m, service, nom, Catalogue)).Message;
+        Assert.Equal("Un service s'appelle déjà « adv ».", Refus(Adv, "adv"));
+        Assert.Equal("Le nom du service est obligatoire.", Refus(Adv, " "));
+        Assert.Equal("Ce service n'existe plus : relancez la recherche.", Refus(99, "Neuf"));
+    }
+
+    // Supprimer un service retire ses droits à ses membres, sur toutes les sociétés : même garde-fou que son réglage
+    [Fact]
+    public void Un_service_supprime_part_avec_ses_droits_et_ses_membres_sans_couper_l_administration()
+    {
+        const string admin = NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs;
+        var m = Modele();
+        m.Affectations.Add(new(3, 8, Adv));                              // David, actif, membre de l'ADV : le témoin
+        Assert.True(new SourceDroitsNouvelle(m).Peut(8, "ROUX", "commandes.supprimer"));
+        var apres = AdministrationDroitsService.SansService(m, Adv);
+        Assert.Empty(apres.Erreurs());
+        Assert.Equal([Commercial], apres.Services.Select(s => s.Id));
+        Assert.DoesNotContain(apres.DroitsDeService, d => d.Service == Adv);
+        Assert.DoesNotContain(apres.Affectations, a => a.Service == Adv);
+        Assert.Equal(5, m.Affectations.Count);                           // le modèle lu n'est pas touché
+        Assert.False(new SourceDroitsNouvelle(apres).Peut(8, "ROUX", "commandes.supprimer"));
+        Assert.True(new SourceDroitsNouvelle(apres).Peut(8, "ROUX", "devis.creer"));   // son exception reste
+
+        // Les membres annoncés par la confirmation : les mêmes personnes, sociétés et niveaux, pas seulement le même nombre
+        var lues = m.Affectations.Where(a => a.Service == Adv).ToList();
+        AdministrationDroitsService.ExigerMembresInchanges(m, Adv, lues);
+        AdministrationDroitsService.ExigerMembresInchanges(m, Adv, [.. lues.AsEnumerable().Reverse()]);
+        string Change(Action<ModeleNouveau> entreTemps)
+        {
+            var autre = m.Copier();
+            entreTemps(autre);
+            return Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.ExigerMembresInchanges(autre, Adv, lues)).Message;
+        }
+        Assert.Equal(AdministrationDroitsService.MessageConcurrence, Change(x => x.Affectations.Add(new(1, 9, Adv))));
+        Assert.Equal(AdministrationDroitsService.MessageConcurrence, Change(x =>
+        {
+            x.Affectations.Remove(new(3, 8, Adv));                       // un membre retiré, un autre ajouté : même nombre
+            x.Affectations.Add(new(1, 9, Adv));
+        }));
+        Assert.Equal(AdministrationDroitsService.MessageConcurrence, Change(x =>
+        {
+            x.Affectations.Remove(new(3, 8, Adv));                       // même membre, autre niveau
+            x.Affectations.Add(new(3, 8, Adv, NiveauService.Direction));
+        }));
+
+        m.DroitsDeService.Add(new(Commercial, admin));                   // Alice administre la 8 et la 9 par le Commercial
+        m.Exceptions.Add(new(3, 8, admin, EnPlus: true));               // David aussi la 8, par exception
+        string? Refus(int service, string monCode) =>
+            Record.Exception(() => AdministrationDroitsService.ControlerAdministrationPartout(m, AdministrationDroitsService.SansService(m, service), 8, monCode))?.Message;
+        Assert.Equal("Vous ne pouvez pas vous retirer votre propre droit d'administration.", Refus(Commercial, "MARTINA"));
+        Assert.Equal("Ce réglage retirerait son droit au dernier administrateur de la société 9.", Refus(Commercial, "ROUX"));
+        Assert.Null(Refus(Adv, "ROUX"));                                 // l'ADV ne donne pas l'administration
     }
 
     // Seul l'administrateur de toutes les sociétés du serveur modifie ou crée un service

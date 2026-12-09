@@ -314,7 +314,49 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         EcrireAsync(null, null, service, auteur, societeAuteur, calculer, ct);
 
     // Crée un service vide (aucun droit, aucun membre) et renvoie son identifiant ; « controler » refuse par exception
-    public async Task<int> CreerServiceAsync(string nom, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
+    public Task<int> CreerServiceAsync(string nom, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default) =>
+        CreerServiceAsync(auteur, societeAuteur, m =>
+        {
+            controler(m);
+            return new ServiceACreer(nom, false, [], nom);
+        }, ct);
+
+    // Crée un service sans membre, avec ses droits (copie d'un autre service) ; « preparer » refuse par exception.
+    // Une seule ligne d'historique, « Service créé » : Trace dit d'où il vient et ce qu'il donne.
+    public async Task<int> CreerServiceAsync(string auteur, int societeAuteur, Func<ModeleNouveau, ServiceACreer> preparer, CancellationToken ct = default)
+    {
+        var b = Bib;
+        auteur = auteur.Trim().ToUpperInvariant();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
+            var m = await LireAsync(cnx, tx, ct);
+            var voulu = preparer(m);
+            var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
+            await using var cmd = Commande(cnx, tx, $"SELECT SID FROM FINAL TABLE (INSERT INTO {b}.DRTSRV (SNOM, SLIMIT) VALUES (?, ?))",
+                Tronquer(voulu.Nom, 60), voulu.MembresLimites ? "O" : "N");
+            var sid = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            foreach (var d in voulu.Droits)
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTSRD (SID, DCODE, DNIV) VALUES (?, ?, ?)", ct, sid, d.Droit, (int)d.Niveau);
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HSID) VALUES (?, ?, 'Service créé', '', ?, ?, ?)", ct,
+                Tronquer(auteur, 10), ActionModification, Tronquer(voulu.Trace, 4000), auteurUid, sid);
+            await tx.CommitAsync(ct);
+            return sid;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    // Supprime un service : ses affectations (une ligne d'historique chacune, sur l'utilisateur et la société : chaque
+    // administrateur la retrouve dans son journal), puis le service, dont les droits partent avec lui (ON DELETE CASCADE).
+    // « controler » refuse par exception. Renvoie le nombre d'affectations retirées.
+    public async Task<int> SupprimerServiceAsync(int service, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
     {
         var b = Bib;
         auteur = auteur.Trim().ToUpperInvariant();
@@ -325,14 +367,32 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await VerrouillerAdministrationAsync(cnx, tx, ct);
             var m = await LireAsync(cnx, tx, ct);
             controler(m);
+            var s = m.Services.First(x => x.Id == service);   // « controler » a refusé un service disparu
             var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
-            await using var cmd = Commande(cnx, tx, $"SELECT SID FROM FINAL TABLE (INSERT INTO {b}.DRTSRV (SNOM, SLIMIT) VALUES (?, 'N'))", Tronquer(nom, 60));
-            var sid = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            var affectations = m.Affectations.Where(a => a.Service == service).OrderBy(a => a.Utilisateur).ThenBy(a => a.Societe).ToList();
+            foreach (var a in affectations)
+            {
+                if (await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTAFF WHERE UID = ? AND RSOC = ? AND SID = ?", ct, a.Utilisateur, a.Societe, service) != 1)
+                    throw new RegleMetierException(MessageConcurrence);
+                await ExecuterAsync(cnx, tx,
+                    $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID, HRSOC, HSID) VALUES (?, ?, ?, ?, 'service supprimé', ?, ?, ?, ?)", ct,
+                    Tronquer(auteur, 10), ActionModification, Tronquer($"Service {s.Nom.Trim()}", 80), a.Niveau.Libelle(), auteurUid, a.Utilisateur, a.Societe, service);
+            }
+            var droits = m.DroitsDeService.Where(d => d.Service == service).OrderBy(d => d.Droit, StringComparer.Ordinal).ToList();
+            if (await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTSRV WHERE SID = ?", ct, service) != 1) throw new RegleMetierException(MessageConcurrence);
             await ExecuterAsync(cnx, tx,
-                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HSID) VALUES (?, ?, 'Service créé', '', ?, ?, ?)", ct,
-                Tronquer(auteur, 10), ActionModification, Tronquer(nom, 4000), auteurUid, sid);
+                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HSID) VALUES (?, ?, 'Service supprimé', ?, '', ?, ?)", ct,
+                Tronquer(auteur, 10), ActionModification,
+                Tronquer($"{s.Nom.Trim()} ; {affectations.Count} affectation(s) retirée(s) ; droits : "
+                         + (droits.Count == 0 ? "aucun" : string.Join(", ", droits.Select(d => $"{d.Droit} ({d.Niveau.Libelle()})"))), 4000),
+                auteurUid, service);
             await tx.CommitAsync(ct);
-            return sid;
+            return affectations.Count;
+        }
+        catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState is "23503" or "23504" or "23001" || e.NativeError is -530 or -532))
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw new RegleMetierException(MessageConcurrence);
         }
         catch
         {

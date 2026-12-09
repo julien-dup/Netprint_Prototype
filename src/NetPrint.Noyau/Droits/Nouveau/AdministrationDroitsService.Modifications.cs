@@ -174,6 +174,65 @@ public sealed partial class AdministrationDroitsService
         return await _tables.CreerServiceAsync(nom, moi.Profil, moi.Societe, m => ControlerNom(m, nom, null), ct);
     }
 
+    // Crée un service qui donne les mêmes droits qu'un autre (même option « membres limités »), sans aucun membre ;
+    // renvoie son identifiant. Les droits disparus du catalogue ne sont pas copiés (ils ne donnent plus rien).
+    // lu : le service tel que l'administrateur l'avait sous les yeux (refus s'il a changé : la copie serait autre chose).
+    public async Task<int> DupliquerServiceAsync(int service, ReglageService lu, string nom, CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        return await _tables.CreerServiceAsync(moi.Profil, moi.Societe, m =>
+        {
+            ExigerServiceInchange(m, service, lu, _catalogue.Tous);
+            return Dupliquer(m, service, nom, _catalogue.Tous);
+        }, ct);
+    }
+
+    internal static ServiceACreer Dupliquer(ModeleNouveau m, int service, string nom, IReadOnlyList<Droit> catalogue)
+    {
+        if (m.Services.FirstOrDefault(s => s.Id == service) is not { } modele) throw new RegleMetierException("Ce service n'existe plus : relancez la recherche.");
+        nom = (nom ?? "").Trim();
+        ControlerNom(m, nom, null);
+        var droits = ReglageDuService(m, modele, catalogue).Droits;
+        return new ServiceACreer(nom, modele.MembresLimites, droits,
+            $"{nom}, copie de {modele.Nom.Trim()}" + (modele.MembresLimites ? " ; membres limités à leurs dossiers" : "") + " ; droits : "
+            + (droits.Count == 0 ? "aucun" : string.Join(", ", droits.Select(d => $"{d.Droit} ({d.Niveau.Libelle()})"))));
+    }
+
+    // Supprime un service : ses membres perdent les droits qu'il leur donnait. lu et affectationsLues : ce que
+    // l'administrateur avait sous les yeux en confirmant (refus si le service ou ses membres ont changé depuis).
+    // Renvoie le nombre d'affectations retirées.
+    public async Task<int> SupprimerServiceAsync(int service, ReglageService lu, IReadOnlyList<Affectation> affectationsLues, CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        return await _tables.SupprimerServiceAsync(service, moi.Profil, moi.Societe, m =>
+        {
+            ExigerServiceInchange(m, service, lu, _catalogue.Tous);
+            ExigerMembresInchanges(m, service, affectationsLues);
+            ControlerAdministrationPartout(m, SansService(m, service), moi.Societe, moi.Profil);
+        }, ct);
+    }
+
+    // Les mêmes membres, sur les mêmes sociétés, aux mêmes niveaux que ceux annoncés par la confirmation (le même nombre
+    // ne suffit pas : un membre retiré et un autre ajouté entre-temps, et l'on retirerait ses droits à quelqu'un d'imprévu)
+    internal static void ExigerMembresInchanges(ModeleNouveau m, int service, IReadOnlyList<Affectation> lues)
+    {
+        var enBase = m.Affectations.Where(a => a.Service == service).Select(a => (a.Utilisateur, a.Societe, a.Niveau)).Order();
+        if (!enBase.SequenceEqual(lues.Where(a => a.Service == service).Select(a => (a.Utilisateur, a.Societe, a.Niveau)).Order()))
+            throw new RegleMetierException(MessageConcurrence);
+    }
+
+    // Le modèle sans ce service : ni ses droits, ni ses affectations
+    internal static ModeleNouveau SansService(ModeleNouveau m, int service)
+    {
+        var apres = m.Copier();
+        apres.Services.RemoveAll(s => s.Id == service);
+        apres.DroitsDeService.RemoveAll(d => d.Service == service);
+        apres.Affectations.RemoveAll(a => a.Service == service);
+        return apres;
+    }
+
     private static void ControlerNom(ModeleNouveau m, string nom, int? service)
     {
         if (nom == "") throw new RegleMetierException("Le nom du service est obligatoire.");

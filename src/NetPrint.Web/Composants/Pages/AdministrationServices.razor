@@ -5,7 +5,8 @@
    droits × membre / chef de service / direction, en ronds de deux couleurs : donné à ce niveau, hérité du niveau en
    dessous) et ses membres. Les services sont communs à toutes les sociétés du serveur ; les membres montrés sont ceux
    des sociétés que l'administrateur administre.
-   Modification (nom, service à portefeuille, droits par niveau en cliquant les ronds) et création d'un service : réservées
+   Modification (nom, service à portefeuille, droits par niveau en cliquant les ronds), création, copie (mêmes droits,
+   aucun membre) et suppression d'un service (ses membres perdent ses droits : confirmée dans l'écran) : réservées
    à qui administre toutes les sociétés du serveur ; brouillon avec ●, confirmations dans l'écran (brouillon non enregistré,
    premier enregistrement qui ferme la reprise). Les autres administrateurs lisent.
    Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
@@ -46,6 +47,10 @@
             <p class="aide">Un service est une équipe, commune à toutes les sociétés : il donne des droits à ses membres selon leur niveau.
                 Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore.</p>
 
+            @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
+            @if (erreur is not null || message is not null || enAttente is not null || apresConfirmationReprise is not null || SuppressionAffichee)
+            {
+            <div class="bandeau-admin">
             @if (erreur is not null)
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
@@ -62,6 +67,23 @@
                     <button class="bouton-principal" @onclick="() => enAttente = null">Continuer la saisie</button>
                 </div>
             }
+            @if (SuppressionAffichee && fiche is not null)
+            {
+                <div class="confirmation confirmation-suppression" role="alertdialog" aria-label="Supprimer le service">
+                    <span>Supprimer le service @fiche.Service.Nom ?
+                        @if (fiche.Affectations.Count == 0)
+                        {
+                            <text>Il n'a aucun membre.</text>
+                        }
+                        else
+                        {
+                            <text>Il a @MembresDistincts membre(s) : ils perdent les droits qu'il leur donne, sur toutes les sociétés (@fiche.Affectations.Count affectation(s) retirée(s)).</text>
+                        }
+                        Un service supprimé ne se rétablit pas.</span>
+                    <button class="annuler-suppression" @onclick="() => suppressionDemandee = false">Annuler</button>
+                    <button class="bouton-principal confirmer-suppression" disabled="@enCours" @onclick="() => SupprimerAsync(false)">Supprimer le service</button>
+                </div>
+            }
             @if (apresConfirmationReprise is not null)
             {
                 <div class="confirmation" role="alertdialog" aria-label="Premier changement dans NetPrint">
@@ -70,6 +92,8 @@
                     <button @onclick="() => apresConfirmationReprise = null">Annuler</button>
                     <button class="bouton-principal" disabled="@enCours" @onclick="ConfirmerRepriseAsync">Continuer quand même</button>
                 </div>
+            }
+            </div>
             }
 
             <section class="carte">
@@ -122,14 +146,27 @@
             @if (fiche is not null)
             {
                 <section class="carte fiche-service">
-                    <h3>@fiche.Service.Nom <span class="badge">@fiche.Membres.Select(m => m.Utilisateur).Distinct().Count() membre(s)</span>
+                    <h3>@fiche.Service.Nom <span class="badge">@MembresDistincts membre(s)</span>
                         @if (Modifie) { <span class="non-enregistre" title="Réglages non enregistrés">●</span> }</h3>
                     @if (fiche.Modifiable)
                     {
                         <div class="ligne-champs actions-reglage">
                             <button class="bouton-principal" disabled="@(!Modifie || enCours)" @onclick="() => EnregistrerAsync(false)">Enregistrer</button>
-                            <button disabled="@(!Modifie || enCours)" @onclick="ChargerBrouillon">Annuler les modifications</button>
+                            <button class="annuler-modifications" disabled="@(!Modifie || enCours)" @onclick="ChargerBrouillon">Annuler les modifications</button>
+                            <button class="dupliquer-service" disabled="@(Modifie || enCours)" @onclick="DemanderCopie"
+                                    title="@(Modifie ? "Enregistrez ou annulez d'abord vos modifications" : "Créer un service qui donne les mêmes droits, sans aucun membre")">Dupliquer…</button>
+                            <button class="supprimer-service" disabled="@(Modifie || enCours)" @onclick="DemanderSuppression"
+                                    title="@(Modifie ? "Enregistrez ou annulez d'abord vos modifications" : "Supprimer ce service")">Supprimer…</button>
                         </div>
+                        @if (copieDemandee && !Modifie)
+                        {
+                            <form class="ligne-champs copie-service" @onsubmit="() => DupliquerAsync(false)">
+                                <label class="champ-ligne">Nom de la copie <input class="nom-copie" maxlength="60" @bind="nomCopie" @bind:event="oninput" disabled="@enCours" /></label>
+                                <button type="submit" class="bouton-principal" disabled="@(enCours || string.IsNullOrWhiteSpace(nomCopie))">Créer la copie</button>
+                                <button type="button" class="annuler-copie" @onclick="() => copieDemandee = false">Annuler</button>
+                                <span class="aide">Mêmes droits par niveau, même réglage « membres limités » ; aucun membre.</span>
+                            </form>
+                        }
                         <div class="ligne-champs reglage-service">
                             <label class="champ-ligne @(bNom.Trim() != fiche.Service.Nom ? "modifie" : "")">Nom
                                 <input class="nom-service" maxlength="60" @bind="bNom" @bind:event="oninput" disabled="@enCours" /></label>
@@ -265,6 +302,14 @@
     private string? message;
     private Func<Task>? enAttente;                   // action demandée alors que le brouillon n'est pas enregistré
     private Func<Task>? apresConfirmationReprise;    // enregistrement ou création en attente de la confirmation de reprise
+    private bool copieDemandee;                      // champ « Nom de la copie » ouvert
+    private string nomCopie = "";
+    private bool suppressionDemandee;                // confirmation de suppression affichée
+
+    // Un brouillon retouché après la demande la retire de l'écran : on ne supprime pas ce qu'on est en train de régler
+    private bool SuppressionAffichee => suppressionDemandee && fiche is not null && !Modifie;
+
+    private int MembresDistincts => fiche?.Membres.Select(m => m.Utilisateur).Distinct().Count() ?? 0;
 
     private ReglageService? Lu => fiche is null ? null
         : new(fiche.Service.Nom, fiche.Service.MembresLimites, [.. fiche.Droits.Where(d => d.Niveau is not null).Select(d => new DroitRegle(d.Code, d.Niveau!.Value))]);
@@ -280,7 +325,40 @@
         bDroits = fiche?.Droits.Where(d => d.Niveau is not null).ToDictionary(d => d.Code, d => d.Niveau!.Value) ?? [];
         enAttente = null;
         apresConfirmationReprise = null;
+        copieDemandee = false;
+        suppressionDemandee = false;
         erreur = null;
+    }
+
+    private void DemanderCopie()
+    {
+        nomCopie = fiche is null ? "" : NomCopie(fiche.Service.Nom, liste?.Select(s => s.Nom) ?? []);
+        copieDemandee = true;
+        suppressionDemandee = false;
+        apresConfirmationReprise = null;
+        message = null;
+    }
+
+    private void DemanderSuppression()
+    {
+        suppressionDemandee = true;
+        copieDemandee = false;
+        apresConfirmationReprise = null;
+        message = null;
+    }
+
+    // « ADV (copie) », puis « ADV (copie 2) »… si le nom est déjà pris dans la liste affichée ; raccourci pour tenir dans
+    // les 60 caractères d'un nom de service (le service contrôle de toute façon le nom)
+    private static string NomCopie(string nom, IEnumerable<string> existants)
+    {
+        var pris = existants.Select(n => n.Trim()).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        nom = nom.Trim();
+        for (var n = 1; ; n++)
+        {
+            var suffixe = n == 1 ? " (copie)" : $" (copie {n})";
+            var propose = (nom.Length + suffixe.Length > 60 ? nom[..(60 - suffixe.Length)].TrimEnd() : nom) + suffixe;
+            if (!pris.Contains(propose) || n >= 99) return propose;
+        }
     }
 
     // Rond cliqué : le droit est donné à partir de ce niveau ; le rond plein le retire
@@ -355,6 +433,39 @@
         nouveauNom = "";
         await RelireAsync(service);
         message = $"Service {fiche?.Service.Nom} créé : donnez-lui ses droits, puis affectez-y des utilisateurs depuis leur fiche.";
+    });
+
+    private Task DupliquerAsync(bool repriseAcceptee) => AgirAsync(async () =>
+    {
+        if (fiche is null || Lu is not { } lu || Modifie) return;
+        if (!repriseAcceptee && await Service.RepriseRejouableAsync())
+        {
+            apresConfirmationReprise = () => DupliquerAsync(true);
+            return;
+        }
+        var modele = fiche.Service.Nom;
+        var service = await Service.DupliquerServiceAsync(fiche.Service.Id, lu, nomCopie);
+        await RelireAsync(service);
+        message = $"Service {fiche?.Service.Nom} créé, avec les droits du service {modele} : affectez-y des utilisateurs depuis leur fiche.";
+    });
+
+    private Task SupprimerAsync(bool repriseAcceptee) => AgirAsync(async () =>
+    {
+        if (fiche is null || Lu is not { } lu || Modifie) return;
+        if (!repriseAcceptee && await Service.RepriseRejouableAsync())
+        {
+            suppressionDemandee = false;   // une seule confirmation à l'écran : la suppression est déjà voulue
+            apresConfirmationReprise = () => SupprimerAsync(true);
+            return;
+        }
+        var nom = fiche.Service.Nom;
+        suppressionDemandee = false;   // refusée, elle se redemande : la confirmation ne reste pas sur une fiche périmée
+        var retirees = await Service.SupprimerServiceAsync(fiche.Service.Id, lu, fiche.Affectations);
+        fiche = null;
+        membres = [];
+        ChargerBrouillon();
+        liste = [.. (await Service.RechercherServicesAsync(critere)).Lignes];
+        message = $"Service {nom} supprimé" + (retirees == 0 ? "." : $" : {retirees} affectation(s) retirée(s).");
     });
 
     // Liste et fiche relues après une écriture

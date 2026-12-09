@@ -88,7 +88,7 @@ public class AdministrationServicesTests(Navigateur navigateur)
         }
 
         var enregistrer = fiche.Locator(".actions-reglage button.bouton-principal");
-        var annuler = fiche.Locator(".actions-reglage button:not(.bouton-principal)");
+        var annuler = fiche.Locator(".actions-reglage button.annuler-modifications");
         await Assertions.Expect(enregistrer).ToBeDisabledAsync();
         Assert.Equal(1, await zone.Locator("form.nouveau-service").CountAsync());
 
@@ -131,6 +131,66 @@ public class AdministrationServicesTests(Navigateur navigateur)
         await Assertions.Expect(fiche.Locator(".grille-droits-service tbody tr.modifie")).ToHaveCountAsync(0);
         Assert.Equal(avant, await nom.InputValueAsync());
         await Assertions.Expect(enregistrer).ToBeDisabledAsync();
+        Assert.Empty(ecran.Incidents);
+    }
+
+    // Copie et suppression d'un service : réservées à qui administre toutes les sociétés du serveur. Le parcours ouvre le
+    // champ de la copie et la confirmation de suppression, puis ANNULE les deux : il ne crée ni ne supprime jamais rien.
+    [FactParcoursDemo]
+    public async Task Demander_la_copie_et_la_suppression_d_un_service_puis_annuler()
+    {
+        await using var ecran = await navigateur.OuvrirAsync();
+        await ecran.AllerAsync("/administration/services");
+        var page = ecran.Page;
+        var zone = page.Locator(".page-admin-services");
+        await zone.Locator("p.erreur[role=alert], form.ligne-champs").First.WaitForAsync();
+        if (await zone.Locator("p.erreur", new() { HasText = "Accès refusé" }).CountAsync() > 0) return;
+
+        await ecran.AgirAsync(() => zone.Locator("form button[type=submit]").First.ClickAsync());
+        var lignes = zone.Locator(".grille-services tbody tr:not(.ligne-vide):has(td):visible");
+        var services = await lignes.CountAsync();
+        if (services == 0) return;
+        await ecran.AgirAsync(() => lignes.First.ClickAsync());
+        var fiche = zone.Locator(".fiche-service");
+        await fiche.WaitForAsync();
+
+        if (await fiche.Locator(".actions-reglage").CountAsync() == 0)
+        {
+            // Lecture seule : ni copie ni suppression proposées
+            Assert.Equal(0, await fiche.Locator("button.dupliquer-service, button.supprimer-service").CountAsync());
+            Assert.Empty(ecran.Incidents);
+            return;
+        }
+
+        var dupliquer = fiche.Locator("button.dupliquer-service");
+        var supprimer = fiche.Locator("button.supprimer-service");
+        var nom = await fiche.Locator("input.nom-service").InputValueAsync();
+
+        // Dupliquer… : le nom de la copie est proposé ; Annuler referme le champ
+        await dupliquer.ClickAsync();
+        var copie = fiche.Locator("form.copie-service");
+        await Assertions.Expect(copie.Locator("input.nom-copie")).ToHaveValueAsync(new System.Text.RegularExpressions.Regex(@" \(copie\)$"));
+        Assert.StartsWith(nom.Trim()[..Math.Min(nom.Trim().Length, 20)], await copie.Locator("input.nom-copie").InputValueAsync());
+        await copie.Locator("button.annuler-copie").ClickAsync();
+        await Assertions.Expect(copie).ToHaveCountAsync(0);
+
+        // Supprimer… : la confirmation nomme le service et dit ce que perdent ses membres ; Annuler la retire
+        await supprimer.ClickAsync();
+        var confirmation = zone.Locator(".confirmation-suppression");
+        await Assertions.Expect(confirmation).ToContainTextAsync("Supprimer le service " + nom.Trim());
+        await Assertions.Expect(confirmation).ToContainTextAsync("ne se rétablit pas");
+        await confirmation.Locator("button.annuler-suppression").ClickAsync();
+        await Assertions.Expect(confirmation).ToHaveCountAsync(0);
+
+        // Un brouillon non enregistré : ni copie ni suppression tant qu'il n'est pas enregistré ou annulé
+        await fiche.Locator("input.nom-service").FillAsync(nom + " (essai)");
+        await Assertions.Expect(dupliquer).ToBeDisabledAsync();
+        await Assertions.Expect(supprimer).ToBeDisabledAsync();
+        await fiche.Locator(".actions-reglage button.annuler-modifications").ClickAsync();
+        await Assertions.Expect(dupliquer).ToBeEnabledAsync();
+
+        // Rien n'a été créé ni supprimé
+        await Assertions.Expect(lignes).ToHaveCountAsync(services);
         Assert.Empty(ecran.Incidents);
     }
 }
