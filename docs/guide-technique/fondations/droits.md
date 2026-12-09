@@ -392,8 +392,8 @@ un écran, les indicateurs « peut créer / modifier / supprimer » des réserva
 À la bascule : une reprise déjà écrite dans les tables `DRT*` ne connaît pas les droits ajoutés depuis (`dossiers.*`,
 `reservations.*`, ceux de la Logistique) : la rejouer après chaque conversion, tant qu'elle est rejouable.
 
-`DroitsSimules` et `DroitsRefuses` existent maintenant en quatre copies (Ventes, Facturation, Logistique, Production) : la
-règle de l'étape 5 ci-dessous (sortir la partie commune dès le troisième module) est en retard ; inscrit au suivi commun.
+`DroitsSimules` et `DroitsRefuses` ont leur partie commune dans un fichier lié depuis le 09/12/2026
+(`DroitsSimulesCommuns.cs`, étape 5 ci-dessous) : Ventes, Facturation, Logistique et Production n'en gardent que quelques lignes.
 
 ## 6. Convertir un module, pas à pas
 
@@ -455,13 +455,12 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
      <Compile Include="..\NetPrint.Noyau.Tests\Droits\EquivalenceAncienne.cs" Link="Droits\EquivalenceAncienne.cs" />
      ```
 
-   - **`DroitsSimules` et `DroitsRefuses`** (`tests/NetPrint.Modules.Ventes.Tests/Commandes/DroitsSimules.cs`) : le vrai
-     `ServiceDroits` sur des options PRT000P1 et une portée simulées, et un `IDroits` qui refuse des codes choisis, pour les
-     tests des services et des écrans. Ils servent **tels quels à tous les tests de Ventes** (devis, produits, articles,
-     documents, modules). Ils dépendent des Ventes (catalogue construit par `AddModuleVentes`, utilisateur factice,
-     `BaseDeTest`) : pour un autre module, les **recopier** dans ses tests en remplaçant le catalogue par celui du module ;
-     si un troisième module en a besoin, en sortir la partie commune dans `NetPrint.Noyau.Tests` et la lier par fichier
-     comme `EquivalenceAncienne`.
+   - **`DroitsSimules` et `DroitsRefuses`** : le vrai `ServiceDroits` sur des options PRT000P1 et une portée simulées, et
+     un `IDroits` qui refuse des codes choisis, pour les tests des services et des écrans. La partie commune est dans
+     `tests/NetPrint.Noyau.Tests/Droits/DroitsSimulesCommuns.cs`, liée par fichier comme `EquivalenceAncienne`. Pour un
+     nouveau module : lier ce fichier dans le projet de tests, puis écrire les deux classes dérivées en recopiant celles
+     d'un module voisin (`tests/NetPrint.Modules.Production.Tests/DroitsSimules.cs`, une vingtaine de lignes : catalogue
+     construit par `AddModule…`, utilisateur factice par défaut, `BaseDeTest` du projet).
    - **La table de traduction écrite à la main** : chaque module en a une (`La_traduction_des_droits_est_celle_d_aujourd_hui`
      dans `EquivalenceVentesTests` et `EquivalenceNoyauTests`), qui décrit droit par droit la forme, le programme, le rang et
      la portée, et la compare au catalogue **dans les deux sens** (`EcartsDeTraduction`) : elle est exigée pour chaque module.
