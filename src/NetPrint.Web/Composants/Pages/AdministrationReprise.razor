@@ -42,6 +42,10 @@
             <p class="aide">La reprise construit les utilisateurs, les services et les droits du nouveau modèle à partir de l'ancien système, de façon à
                 répondre comme lui. Elle se rejoue tant qu'aucun changement n'a été fait dans l'espace Administration.</p>
 
+            @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
+            @if (erreur is not null || confirmer)
+            {
+            <div class="bandeau-admin">
             @if (erreur is not null)
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
@@ -54,6 +58,8 @@
                     <button @onclick="() => confirmer = false">Annuler</button>
                     <button class="bouton-principal" disabled="@enCours" @onclick="RejouerAsync">Rejouer la reprise</button>
                 </div>
+            }
+            </div>
             }
 
             <section class="carte">

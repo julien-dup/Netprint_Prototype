@@ -55,7 +55,7 @@ public class AdministrationRepriseTests(Navigateur navigateur)
         if (await rejouer.IsEnabledAsync())
         {
             await rejouer.ClickAsync();
-            var confirmation = zone.Locator(".confirmation");
+            var confirmation = zone.Locator(".bandeau-admin .confirmation");   // dans le bandeau collant
             await Assertions.Expect(confirmation).ToContainTextAsync("Rejouer la reprise ?");
             await confirmation.Locator("button:not(.bouton-principal)").ClickAsync();
             await Assertions.Expect(confirmation).ToHaveCountAsync(0);

@@ -49,6 +49,10 @@
             <p class="aide">Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore,
                 NetPrint lit toujours l'ancien système. Ce que vous réglez ici prépare la bascule.</p>
 
+            @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
+            @if (erreur is not null || message is not null || enAttente is not null || aConfirmer is not null || apresConfirmationReprise is not null)
+            {
+            <div class="bandeau-admin">
             @if (erreur is not null)
             {
                 <p class="erreur" role="alert">⚠ @erreur</p>
@@ -81,6 +85,8 @@
                     <button @onclick="() => apresConfirmationReprise = null">Annuler</button>
                     <button class="bouton-principal" disabled="@enCours" @onclick="ConfirmerRepriseAsync">Continuer quand même</button>
                 </div>
+            }
+            </div>
             }
 
             <section class="carte">

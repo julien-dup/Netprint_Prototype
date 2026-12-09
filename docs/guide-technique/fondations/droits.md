@@ -515,9 +515,9 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   (chaque administrateur la retrouve dans son journal), puis « Service supprimé » avec le nom et les droits qu'il
   donnait (le journal affiche ensuite « service n° … (retiré) »). `DRTAFF` référence `DRTSRV` en `ON DELETE RESTRICT` :
   les affectations sont supprimées d'abord, dans la même transaction ; `DRTSRD` suit par `CASCADE`.
-- Dans l'écran des services, les messages et les confirmations sont regroupés dans un bandeau collé en haut de la zone
-  qui défile (`.bandeau-admin`) : rendus au-dessus de la recherche, ils resteraient hors de vue une fois la fiche
-  ouverte. Les trois autres écrans d'administration n'ont pas encore ce bandeau.
+- Dans les quatre écrans d'administration, les messages et les confirmations sont regroupés dans un bandeau collé en
+  haut de la zone qui défile (`.bandeau-admin`) : rendus au-dessus de la recherche, ils resteraient hors de vue une
+  fois la fiche ouverte.
 - **Écran Administration › Journal des droits** (`/administration/journal`, menu utilisateur ; 08/12, lecture seule) :
   l'historique `DRTHIS` sur une période (30 derniers jours proposés), avec un texte cherché dans toutes les colonnes : date,
   par qui, nature (reprise ou modification), utilisateur, société, service, sujet, avant, après ; les identifiants sont
