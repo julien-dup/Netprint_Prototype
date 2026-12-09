@@ -40,9 +40,10 @@
         {
             <p class="aide">Qui a changé quoi dans les droits, et quand : la reprise de l'ancien système, puis chaque changement fait ici.</p>
 
+            @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
             @if (erreur is not null)
             {
-                <p class="erreur" role="alert">⚠ @erreur</p>
+                <div class="bandeau-admin"><p class="erreur" role="alert">⚠ @erreur</p></div>
             }
 
             <section class="carte">

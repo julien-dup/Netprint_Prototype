@@ -101,8 +101,9 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
 
         // Ouvrir un utilisateur avec un brouillon non enregistré : confirmation dans l'écran, « Continuer la saisie » garde tout
         await lignes.First.ClickAsync();
-        var confirmation = zone.Locator(".confirmation");
+        var confirmation = zone.Locator(".bandeau-admin .confirmation");   // dans le bandeau collant
         await Assertions.Expect(confirmation).ToHaveCountAsync(1);
+        await Assertions.Expect(confirmation).ToBeInViewportAsync();   // en vue, même la fiche ouverte plus bas
         await confirmation.Locator("button.bouton-principal").ClickAsync();
         await Assertions.Expect(confirmation).ToHaveCountAsync(0);
         await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(1);
