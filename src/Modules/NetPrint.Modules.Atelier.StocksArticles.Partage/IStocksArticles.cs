@@ -43,6 +43,14 @@ public interface IStocksArticles
 
     // Fonction 6 : unités de la liste (toujours dans l'emplacement d'origine) rangées dans l'emplacement de destination
     Task<OperationStocks> TransfererEmplacementAsync(TransfertEmplacementStocks transfert, CancellationToken ct = default);
+
+    // Sortie de stock - Prépa (lot SA4). Droit : sortie prépa.
+    // OPR et ses lignes non livrées (getOpr), filtrées sur l'article s'il est donné ; OPR inexistant ou sans ligne restante,
+    // article absent : RefusAtelierException.
+    Task<OprStocks> OprAsync(int opr, string article = "", CancellationToken ct = default);
+
+    // Stock de l'article par lot et emplacement, et total des dépôts surplus (getQuantitesStockArticle) ; vide si aucun stock
+    Task<IReadOnlyList<StockArticleStocks>> StockArticleAsync(string article, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

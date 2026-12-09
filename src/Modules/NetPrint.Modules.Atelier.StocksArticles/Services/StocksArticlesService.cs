@@ -251,6 +251,38 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             ? t
             : throw new RefusAtelierException(NonParametre(ParametresTablette.TypeStockProduitsFinis, "type de stock des produits finis"));
 
+    // ---------- Lot SA4 : sortie de stock - prépa ----------
+
+    public async Task<OprStocks> OprAsync(int opr, string article = "", CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        article = (article ?? "").Trim().ToUpperInvariant();
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.SortiePrepa);
+        var lu = await db.OprAsync(cnx, u.Societe, opr, article, await TypeStockAsync(cnx, u.Societe, ct),
+            await DepotParametreAsync(cnx, u.Societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct), ct);
+        if (lu is null || (lu.Lignes.Count == 0 && article == "")) throw new RefusAtelierException("OPR non trouvé ou aucune ligne restante.");
+        if (lu.Lignes.Count == 0) throw new RefusAtelierException("L'article n'est dans aucun OPR.");
+        return lu;
+    }
+
+    public async Task<IReadOnlyList<StockArticleStocks>> StockArticleAsync(string article, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        article = (article ?? "").Trim();
+        if (article == "") throw new RefusAtelierException("L'article doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.SortiePrepa);
+        return await db.StockArticleAsync(cnx, u.Societe, article, await TypeStockAsync(cnx, u.Societe, ct), ct);
+    }
+
+    // Dépôt paramétré (DEPOTPRINCIPAL, DEPOTSURPLUS) : refus clair s'il manque
+    private async Task<int> DepotParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
+        int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var d) && d > 0
+            ? d
+            : throw new RefusAtelierException(NonParametre(cle, libelle));
+
     // Contrôle MES (controleSSCC) : SSCC nettoyés (SSCC court complété par la partie fixe), uniques ; ligne d'OF existante ;
     // unités existantes, déclarées, de l'article et de l'OF de la ligne
     private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc, ArticleOf Ligne)> ControlerAsync(OdbcConnection cnx,

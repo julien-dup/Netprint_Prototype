@@ -1,0 +1,22 @@
+namespace NetPrint.Modules.Atelier.StocksArticles.Services;
+
+// =====================================================================
+// Sortie de stock - Prépa de StocksArticles (lot SA4) : règles sans base de getOpr et de controleSSCC PREP.
+// Testées par NetPrint.Modules.Atelier.StocksArticles.Tests.
+// =====================================================================
+internal static class ReglesPrepa
+{
+    // Libellé de la ligne du stock des dépôts surplus (getQuantitesStockArticle)
+    public const string Surplus = "SURPLUS";
+
+    // Adresse de livraison d'une ligne d'OPR (getOpr) : adresse de livraison de la ligne de commande (NEG100.DNLIGA > 0 : A500F),
+    // sinon adresse saisie sur la ligne (NEG100.DNRS non vide), sinon le client (AA0003)
+    public static (string Nom, string CodePostal, string Ville) Livraison(int numeroAdresse,
+        (string Nom, string CodePostal, string Ville) adresse, (string Nom, string CodePostal, string Ville) ligne,
+        (string Nom, string CodePostal, string Ville) client) =>
+        numeroAdresse > 0 ? adresse : ligne.Nom.Trim() != "" ? ligne : client;
+
+    // Textes d'une zone découpée en colonnes (OPR016.OTTXT1 à 10, OPR010.OETXT1 à 4) : non vides, séparés par une espace
+    public static string Texte(IEnumerable<string> morceaux) =>
+        string.Join(" ", morceaux.Select(m => (m ?? "").Trim()).Where(m => m != ""));
+}
