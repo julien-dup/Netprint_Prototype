@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -85,7 +86,7 @@ public sealed class ChoixRechargement
 // Chapitres rechargés (libellés) et informations à afficher (format fini changé, texte du devis vide…)
 public sealed record ResultatRechargement(IReadOnlyList<string> Recharges, IReadOnlyList<string> Informations);
 
-internal sealed class RechargementDevisService(RechargementDevisDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class RechargementDevisService(RechargementDevisDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur)
     : IRechargementDevis
 {
     public async Task<RechargementPossible?> LireAsync(int numero, string cle, CancellationToken ct = default)
@@ -94,7 +95,7 @@ internal sealed class RechargementDevisService(RechargementDevisDb2 donnees, Sai
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lu is null) return null;
         var refus = lu.Refus;
-        if (refus is null && !await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
+        if (refus is null && !await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
             refus = "Vous n'êtes pas autorisé à modifier les dossiers de fabrication.";
         return lu with { Refus = refus };
     }
@@ -102,8 +103,8 @@ internal sealed class RechargementDevisService(RechargementDevisDb2 donnees, Sai
     public async Task<ResultatRechargement> RechargerAsync(int numero, string cle, ChoixRechargement choix, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         Controler(choix);
         return await donnees.RechargerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), choix,
             await tiers.RepresentantImposeAsync(ct), ct);

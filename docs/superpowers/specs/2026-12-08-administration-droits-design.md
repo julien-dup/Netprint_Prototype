@@ -215,7 +215,7 @@ Administration
 
 - « Droits résultants » répond à la question du support : *pourquoi Paul ne peut-il pas supprimer cette commande ?*
 - **L'espace n'est utilisable qu'en position `Nouveau`**, sauf l'écran Reprise et la consultation, ouverts en
-  position `Ancien` pour préparer la bascule. *(Écart du 08/12, à confirmer par David : les écrans de modification
+  position `Ancien` pour préparer la bascule. *(Écart du 08/12, **confirmé par David le 09/12/2026** : « il faut pouvoir accéder aux panneaux d'administration même si l'interrupteur est sur Ancien, ne serait-ce que pour tester » ; les écrans de modification
   enregistrent aussi en position `Ancien`, pour pouvoir être essayés et pour préparer la bascule ; le premier
   enregistrement ferme la reprise, l'écran le fait confirmer ; rien de ce qui est réglé ne s'applique avant `Nouveau`.)* Tant que l'interrupteur est sur `Ancien`, l'écran actuel des
   connexions Microsoft (droit `PRTENTRA`) reste en service.

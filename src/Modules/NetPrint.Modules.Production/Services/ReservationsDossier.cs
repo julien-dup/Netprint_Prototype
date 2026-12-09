@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -24,11 +25,11 @@ namespace NetPrint.Modules.Production.Services;
 //   - Disponible insuffisant : avertissement seulement (David, 14/11), rendu après l'enregistrement.
 //   - Enregistrement : une transaction (AJ001 / AJ002 journalisées le 14/11), n° « RV » (AA00082) pris sous verrou en sautant
 //     les n° encore pris (le compteur de la société 9 a fait le tour), réservé des positions recalculé (Noyau.Stock.ReserveStock).
-//   - Droits : PRT000P1 du programme STO100, comme le WinDev (création, modification, suppression).
+//   - Droits : reservations.creer / modifier / supprimer (ex-PRT000P1 du programme STO100, comme le WinDev), par IDroits.
 //   - Non repris : réservation sur client sans dossier (1 cas depuis 2025), lots (RDLOT jamais renseigné), bon de réservation
 //     (édition PDF plus tard), copie, liste générale hors dossier.
 //   - À reprendre : une requête par réservation pour les lignes (une seule par dossier suffirait), désignation du papier écrite
-//     trois fois en SQL, droits STO100 relus trois fois à l'ouverture.
+//     trois fois en SQL, droits des réservations demandés un par un à l'ouverture (IDroits.DroitsAsync les lirait en une fois).
 // =====================================================================
 public interface IReservationsDossier
 {
@@ -110,10 +111,9 @@ public sealed class SaisieReservationInvalideException(IReadOnlyList<ErreurReser
 // Référence d'une ligne connue et compatible avec le type de stock (lue en base)
 internal sealed record ReferenceReservation(bool Existe, bool TypeCompatible, string Designation, string Unite);
 
-internal sealed class ReservationsDossierService(ReservationsDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class ReservationsDossierService(ReservationsDossierDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur)
     : IReservationsDossier
 {
-    internal const string ProgrammeDroits = "STO100";   // autorisations PRT000P1 lues par ReservationsStocks
 
     public async Task<ReservationsDossierLues?> LireAsync(int numero, string cle, CancellationToken ct = default)
     {
@@ -122,16 +122,16 @@ internal sealed class ReservationsDossierService(ReservationsDossierDb2 donnees,
         if (lu is null) return null;
         return lu with
         {
-            PeutCreer = !lu.Solde && await droits.PermisAsync(u.Profil, ProgrammeDroits, 1, ct),
-            PeutModifier = !lu.Solde && await droits.PermisAsync(u.Profil, ProgrammeDroits, 2, ct),
-            PeutSupprimer = !lu.Solde && await droits.PermisAsync(u.Profil, ProgrammeDroits, 3, ct),
+            PeutCreer = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.CreerReservation, ct),
+            PeutModifier = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.ModifierReservation, ct),
+            PeutSupprimer = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.SupprimerReservation, ct),
         };
     }
 
     public async Task<ReservationSaisie> PreparerAsync(int numero, string cle, string typeStock, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, 1, ct);
+        await ExigerDroitAsync(1, ct);
         var representant = await tiers.RepresentantImposeAsync(ct);
         if (await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct) is not { Solde: false })
             throw new RegleMetierException("Le dossier est soldé ou inaccessible : il ne se réserve plus.");
@@ -142,7 +142,7 @@ internal sealed class ReservationsDossierService(ReservationsDossierDb2 donnees,
     public async Task<ResultatReservation> EnregistrerAsync(int numero, string cle, ReservationSaisie saisie, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, saisie.Numero == 0 ? 1 : 2, ct);
+        await ExigerDroitAsync(saisie.Numero == 0 ? 1 : 2, ct);
         var s = Normaliser(saisie);
         var erreurs = Controler(s, await donnees.VerifierAsync(u.Societe, s, ct), DateOnly.FromDateTime(DateTime.Today));
         if (erreurs.Count > 0) throw new SaisieReservationInvalideException(erreurs);
@@ -162,14 +162,20 @@ internal sealed class ReservationsDossierService(ReservationsDossierDb2 donnees,
     private async Task ActionAsync(int option, Func<int, int?, Task> action, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        await ExigerDroitAsync(u, option, ct);
+        await ExigerDroitAsync(option, ct);
         await action(u.Societe, await tiers.RepresentantImposeAsync(ct));
     }
 
-    private async Task ExigerDroitAsync(UtilisateurConnecte u, int option, CancellationToken ct)
+    private async Task ExigerDroitAsync(int option, CancellationToken ct)
     {
-        if (!await droits.PermisAsync(u.Profil, ProgrammeDroits, option, ct))
-            throw new RegleMetierException(option switch
+        var droit = option switch
+        {
+            1 => DroitsProductionCatalogue.CreerReservation,
+            2 => DroitsProductionCatalogue.ModifierReservation,
+            _ => DroitsProductionCatalogue.SupprimerReservation,
+        };
+        if (!await droits.PeutAsync(droit, ct))
+            throw new AccesRefuseException(option switch
             {
                 1 => "Vous n'êtes pas autorisé à la création de réservation.",
                 2 => "Vous n'êtes pas autorisé à la modification de réservation.",

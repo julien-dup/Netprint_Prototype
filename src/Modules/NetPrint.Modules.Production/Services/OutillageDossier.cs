@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -77,7 +78,7 @@ public sealed class SaisieOutillageInvalideException(IReadOnlyList<ErreurOutilla
     public IReadOnlyList<ErreurOutillage> Erreurs { get; } = erreurs;
 }
 
-internal sealed class OutillageDossierService(OutillageDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class OutillageDossierService(OutillageDossierDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur)
     : IOutillageDossier
 {
     public static readonly string[] DestinationsGaufrage = ["G", "R", "E", "A"];
@@ -87,15 +88,15 @@ internal sealed class OutillageDossierService(OutillageDossierDb2 donnees, Saisi
         var u = await utilisateur.ExigerAsync();
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lu is null) return null;
-        var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
+        var modifiable = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
         return lu with { Modifiable = modifiable, Empreinte = EmpreinteStockee(lu.Saisie) };
     }
 
     public async Task EnregistrerAsync(int numero, string cle, SaisieOutillage saisie, string empreinte, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         var c = UrlsProduction.CleLue(cle);
         var representant = await tiers.RepresentantImposeAsync(ct);
         var lu = await donnees.LireAsync(u.Societe, numero, c, representant, ct)

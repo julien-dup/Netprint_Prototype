@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Modules.Production.Impressions;
 using NetPrint.Noyau.Articles;
@@ -79,11 +80,9 @@ public sealed record ConditionnementEdite(long Caisses, int Matiere, string Libe
 public sealed record DorureEditee(int Element, decimal Laize, int Matiere, string LibelleMatiere, decimal Rouleaux, decimal MetresCarres,
     decimal Avance, long Bobines);
 
-internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, RepartitionDossierDb2 repartitions, SaisieEnteteDossierDb2 droits, ITiers tiers,
+internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, RepartitionDossierDb2 repartitions, IDroits droits, ITiers tiers,
     IUtilisateurCourant utilisateur) : IEditionsDossier
 {
-    // PRT000P1 : 0 = Total … 6 = Édition
-    private const int OptionEdition = 6;
 
     public async Task<DocumentGenere> ArticlesAFabriquerAsync(int numero, string cle, CancellationToken ct = default)
     {
@@ -108,7 +107,7 @@ internal sealed class EditionsDossierService(EditionsDossierDb2 donnees, Reparti
     public async Task<bool> PeutEditerAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionEdition, ct);
+        return await droits.PeutAsync(DroitsProductionCatalogue.Editer, ct);
     }
 
     private async Task<(int Societe, int? Representant)> ContexteAsync(CancellationToken ct)

@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -23,13 +24,13 @@ public sealed record ContexteCreationDevis(bool PeutCreer, IReadOnlyList<(string
 
 public sealed record CreationDevis(DevisSource Devis, DateOnly Date, long? Quantite = null, string Enseigne = "");
 
-internal sealed class CreationDepuisDevisService(CreationDepuisDevisDb2 donnees, SaisieEnteteDossierDb2 droits, Noyau.Tiers.ITiers tiers,
+internal sealed class CreationDepuisDevisService(CreationDepuisDevisDb2 donnees, IDroits droits, Noyau.Tiers.ITiers tiers,
     IUtilisateurCourant utilisateur) : ICreationDepuisDevis
 {
     public async Task<ContexteCreationDevis> ContexteAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return new ContexteCreationDevis(await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 1, ct),
+        return new ContexteCreationDevis(await droits.PeutAsync(DroitsProductionCatalogue.Creer, ct),
             await donnees.EnseignesAsync(u.Societe, ct));
     }
 
@@ -37,7 +38,7 @@ internal sealed class CreationDepuisDevisService(CreationDepuisDevisDb2 donnees,
     {
         var u = await utilisateur.ExigerAsync();
         var contexte = await ContexteAsync(ct);
-        if (!contexte.PeutCreer) throw new RegleMetierException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
+        if (!contexte.PeutCreer) throw new AccesRefuseException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
         var enseigne = Controler(c, contexte.Enseignes);
         // Représentant imposé : seulement ses devis (l'OF créé doit lui rester accessible)
         return await donnees.CreerAsync(u.Societe, u.Profil, c.Devis, enseigne, c.Quantite, c.Date, await tiers.RepresentantImposeAsync(ct), ct);

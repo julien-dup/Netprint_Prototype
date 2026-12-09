@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -64,7 +65,7 @@ public sealed class SaisieFicheInvalideException(IReadOnlyList<ErreurFiche> erre
 
 internal sealed record ReferencesFiche(bool ClientExiste, bool StatutExiste, bool FicheReferenceExiste);
 
-internal sealed class FicheCompositionService(FicheCompositionDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class FicheCompositionService(FicheCompositionDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur)
     : IFicheComposition
 {
     public async Task<FicheCompositionLue?> LireAsync(int numero, string cle, string article, string indice, CancellationToken ct = default)
@@ -73,7 +74,7 @@ internal sealed class FicheCompositionService(FicheCompositionDb2 donnees, Saisi
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), UrlsProduction.CodeLu(article), UrlsProduction.CodeLu(indice),
             await tiers.RepresentantImposeAsync(ct), ct);
         if (lu is null) return null;
-        var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
+        var modifiable = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
         return lu with { Modifiable = modifiable, Empreinte = Empreinte(lu.Saisie, lu.Existe) };
     }
 
@@ -81,8 +82,8 @@ internal sealed class FicheCompositionService(FicheCompositionDb2 donnees, Saisi
         CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les fiches de composition.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les fiches de composition.");
         var (a, i) = (UrlsProduction.CodeLu(article), UrlsProduction.CodeLu(indice));
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), a, i, await tiers.RepresentantImposeAsync(ct), ct)
                  ?? throw new RegleMetierException("L'article n'a pas de fiche de composition sur ce dossier, ou le dossier n'est pas accessible.");

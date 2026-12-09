@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -62,7 +63,7 @@ public sealed record OfAOuvrir(
     public string Libelle => $"{Numero:00000}/{Cle}";
 }
 
-internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur)
     : IOuvertureOf
 {
     public async Task<IReadOnlyList<OfAOuvrir>> DemandesAsync(int? numero = null, CancellationToken ct = default)
@@ -74,14 +75,14 @@ internal sealed class OuvertureOfService(OuvertureOfDb2 donnees, SaisieEnteteDos
     public async Task<bool> PeutOuvrirAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 1, ct);
+        return await droits.PeutAsync(DroitsProductionCatalogue.Creer, ct);
     }
 
     public async Task<NumeroOf> OuvrirAsync(int numero, string cle, SourceOf source, DateOnly date, CancellationToken ct = default)
     {
         if (date == default) throw new RegleMetierException("Indiquez la date de mise à disposition de l'OF.");
         var u = await utilisateur.ExigerAsync();
-        if (!await PeutOuvrirAsync(ct)) throw new RegleMetierException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
+        if (!await PeutOuvrirAsync(ct)) throw new AccesRefuseException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
         cle = NormaliserCle(cle);
         switch (source)
         {

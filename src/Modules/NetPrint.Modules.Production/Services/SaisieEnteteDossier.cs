@@ -1,5 +1,7 @@
 using System.Globalization;
 using NetPrint.Modules.Production.Donnees;
+using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -180,16 +182,13 @@ internal sealed record ReferencesDossier(
     bool ModeReglementExiste, bool AdresseArcExiste, bool DevisExiste, bool DevisDejaCommande, bool DossierPrecedentExiste,
     bool DossierMereValide, bool SemaineExiste, (int Annee, int Semaine)? SemaineDeLaDate, bool[] CodesStatExistent);
 
-internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees, ITiers tiers, IUtilisateurCourant utilisateur, IDroits droits)
     : ISaisieEnteteDossier
 {
-    // Droits de la gestion des dossiers (menu PRTMEN → DOS500C), comme les commandes
-    public const string ProgrammeDroits = "DOS500C";
-
     public async Task<ContexteSaisieDossier> LireContexteAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await donnees.ContexteAsync(u.Societe, u.Profil, ProgrammeDroits, ct);
+        return await donnees.ContexteAsync(u.Societe, await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct), ct);
     }
 
     public async Task<EnteteDossierSaisie?> LireAsync(int numero, string cle, CancellationToken ct = default)
@@ -206,8 +205,8 @@ internal sealed class SaisieEnteteDossierService(SaisieEnteteDossierDb2 donnees,
     public async Task<IReadOnlyList<string>> ModifierAsync(EnteteDossierSaisie saisie, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        var (modifier, toleranceObligatoire) = await donnees.ParametresModificationAsync(u.Societe, u.Profil, ProgrammeDroits, ct);
-        if (!modifier) throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        await droits.ExigerAsync(DroitsProductionCatalogue.Modifier, "Vous n'êtes pas autorisé à modifier les dossiers de fabrication.", ct);
+        var toleranceObligatoire = await donnees.ToleranceObligatoireAsync(u.Societe, ct);
         var impose = await tiers.RepresentantImposeAsync(ct);
         var avant = await donnees.LireAsync(u.Societe, saisie.Numero, CleLue(saisie.Cle), impose, ct)
             ?? throw new RegleMetierException("Ce dossier n'existe plus ou ne vous est pas accessible.");
