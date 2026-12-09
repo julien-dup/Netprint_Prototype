@@ -13,7 +13,7 @@ public sealed class CatalogueDroits
     public CatalogueDroits(IEnumerable<DescriptionModule> modules, ILogger<CatalogueDroits>? journal = null)
     {
         var liste = modules.ToList();
-        foreach (var droit in liste.SelectMany(m => m.DroitsDeclares).Concat(DroitsNoyau.Tous))
+        foreach (var droit in liste.SelectMany(m => m.DroitsDeclares).Concat(DroitsNoyau.Tous).Concat(DroitsMcp.Tous))
             if (!_parCode.TryAdd(droit.Code, droit))
                 throw new InvalidOperationException($"Droit déclaré deux fois : « {droit.Code} ».");
 

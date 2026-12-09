@@ -14,7 +14,7 @@ public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes,
     int ServicesRetires, int Presences, int Affectations, int DroitsDeService, int Exceptions);
 
 // =====================================================================
-// Tables du nouveau modèle de droits : DRTUTI, DRTPRE, DRTSRV, DRTSRD, DRTAFF, DRTEXC, DRTHIS
+// Tables du nouveau modèle de droits : DRTUTI, DRTPRE, DRTSRV, DRTSRD, DRTAFF, DRTEXC, DRTHIS, et DRTRES (droits résultants publiés)
 // (script db/db2/20261208-1700_DRT_modele_de_droits.sql), journalisées : chaque écriture part en transaction.
 // La reprise se rejoue par fusion : un utilisateur ou un service déjà repris est retrouvé par son origine (« AI00F:… ») et
 // garde son identifiant ; ce qu'il porte (présences, affectations, exceptions, droits du service) est réécrit ; ceux qui ont
@@ -237,6 +237,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                          + $"{servicesRetires} retirés ; {bilan.Presences} présences, {bilan.Affectations} affectations, {bilan.DroitsDeService} droits de "
                          + $"service, {bilan.Exceptions} exceptions", 400));
             await RefuserSiAdministreAsync(cnx, tx, ct);   // un changement d'administration validé pendant la reprise l'annule
+            await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             return bilan;
         }
@@ -295,6 +296,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await ExecuterAsync(cnx, tx,
                 $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID) VALUES (?, ?, 'Utilisateur créé', '', ?, ?, ?)", ct,
                 Tronquer(auteur, 10), ActionModification, Tronquer(identite.Nom, 4000), auteurUid, uid);
+            await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             return uid;
         }
@@ -343,6 +345,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await ExecuterAsync(cnx, tx,
                 $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HSID) VALUES (?, ?, 'Service créé', '', ?, ?, ?)", ct,
                 Tronquer(auteur, 10), ActionModification, Tronquer(voulu.Trace, 4000), auteurUid, sid);
+            await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             return sid;
         }
@@ -411,6 +414,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 Tronquer($"{s.Nom.Trim()} ; {affectations.Count} affectation(s) {(cible is null ? "retirée(s)" : $"réaffectée(s) au service {nomCible}")} ; droits : "
                          + (droits.Count == 0 ? "aucun" : string.Join(", ", droits.Select(d => $"{d.Droit} ({d.Niveau.Libelle()})"))), 4000),
                 auteurUid, service);
+            await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             return affectations.Count;
         }
@@ -490,6 +494,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                     Tronquer(auteur, 10), ActionModification, Tronquer(c.Sujet, 80), Tronquer(c.Avant, 4000), Tronquer(c.Apres, 4000),
                     auteurUid, utilisateur, soc, service);
             }
+            await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             return changements.Count;
         }
@@ -503,6 +508,37 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await tx.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Droits résultants publiés (DRTRES) : pour chaque utilisateur actif et chacune de ses sociétés, ceux des droits du
+    // serveur MCP (DroitsMcp.Publies) qu'il a. Le serveur PHP lit cette table et ne calcule rien : la règle n'est écrite
+    // qu'ici (SourceDroitsNouvelle). Recalculée dans la transaction de chaque écriture, sur le modèle tel qu'il va être
+    // validé ; seules les lignes qui changent sont écrites. Une présence retirée emporte ses lignes (ON DELETE CASCADE).
+    // En position « Ancien » de Droits:Modele, la table est tenue vide. À l'ouverture de la position « Nouveau » (étape 4),
+    // la première publication doit être lancée au démarrage : sans écriture d'administration, la table resterait vide.
+    // ------------------------------------------------------------------
+    private async Task PublierDroitsResultantsAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
+    {
+        var b = Bib;
+        // Tant que l'interrupteur est sur « Ancien », les réglages préparent la bascule et ne s'appliquent pas : rien n'est
+        // publié (la table est tenue vide), sinon un droit MCP réglé à l'écran prendrait effet avant la bascule
+        IReadOnlySet<(int, int, string)> attendus = ReglagesDroits.NouveauDemande(config)
+            ? new SourceDroitsNouvelle(await LireAsync(cnx, tx, ct)).Resultants(DroitsMcp.Publies)
+            : new HashSet<(int, int, string)>();
+        var actuels = (await ListeAsync(cnx, tx, $"SELECT UID, RSOC, DCODE FROM {b}.DRTRES",
+            rd => (rd.Entier(0), rd.Entier(1), rd.Texte(2)), ct)).ToHashSet();
+        foreach (var (utilisateur, societe, droit) in actuels.Where(l => !attendus.Contains(l)))
+            await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTRES WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct, utilisateur, societe, droit);
+        foreach (var (utilisateur, societe, droit) in attendus.Where(l => !actuels.Contains(l)))
+            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTRES (UID, RSOC, DCODE) VALUES (?, ?, ?)", ct, utilisateur, societe, droit);
+    }
+
+    // Lecture de la table publiée (tests, contrôle)
+    public async Task<IReadOnlySet<(int Utilisateur, int Societe, string Droit)>> LireDroitsResultantsAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return (await ListeAsync(cnx, null, $"SELECT UID, RSOC, DCODE FROM {Bib}.DRTRES", rd => (rd.Entier(0), rd.Entier(1), rd.Texte(2)), ct)).ToHashSet();
     }
 
     public const string MessageSansReprise = "La reprise de l'ancien système n'a pas encore été faite sur cette base : les droits ne se modifient qu'après elle.";

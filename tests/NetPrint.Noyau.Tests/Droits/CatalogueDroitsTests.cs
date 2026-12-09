@@ -76,4 +76,28 @@ public class CatalogueDroitsTests
         var e = Assert.Throws<InvalidOperationException>(() => new CatalogueDroits([]).Lire("inconnu.droit"));
         Assert.Equal("Droit inconnu : « inconnu.droit ».", e.Message);
     }
+
+    // Droits du serveur MCP : table écrite à la main (familles de la conception 2026-12-04, § 5.2 ; écriture pour les devis
+    // et les commandes seulement), tous dans le groupe « MCP », tous de la forme SeulementNouveau, tous publiés
+    [Fact]
+    public void Les_droits_MCP_sont_declares_et_n_existent_que_dans_le_nouveau_modele()
+    {
+        string[] attendus =
+        [
+            "mcp.achats.lire", "mcp.chiffre-affaires.lire", "mcp.clients.lire", "mcp.commandes.ecrire", "mcp.commandes.lire",
+            "mcp.devis.ecrire", "mcp.devis.lire", "mcp.entites.lire", "mcp.production.lire",
+        ];
+
+        Assert.Equal(attendus, DroitsMcp.Tous.Select(d => d.Code).Order(StringComparer.Ordinal));
+        Assert.All(DroitsMcp.Tous, d =>
+        {
+            Assert.Equal("MCP", d.Groupe);
+            Assert.IsType<TraductionAncienne.SeulementNouveau>(d.Ancien);
+            Assert.False(d.SensiblePortee);
+            Assert.StartsWith("MCP : ", d.Libelle);
+        });
+        Assert.Equal(attendus, DroitsMcp.Publies.Order(StringComparer.Ordinal));
+        var catalogue = new CatalogueDroits([]);
+        Assert.All(attendus, code => Assert.Equal(code, catalogue.Lire(code).Code));
+    }
 }

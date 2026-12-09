@@ -216,6 +216,19 @@ public class RepriseDroitsTests
     private static LigneDroitsAncienne Groupe(string groupe, string programme, params int[] interdits) => new("", groupe, programme, Interdit(interdits));
     private static LigneDroitsAncienne Perso(string profil, string programme, params int[] interdits) => new(profil, "", programme, Interdit(interdits));
 
+    // Les droits du serveur MCP n'existent que dans le nouveau modèle : la reprise ne les donne à personne
+    [Fact]
+    public async Task Les_droits_MCP_ne_sont_donnes_a_personne_par_la_reprise()
+    {
+        var r = await RepriseDroits.ConstruireAsync(Ancien(), [.. Catalogue, .. NetPrint.Noyau.Droits.DroitsMcp.Tous]);
+        var s = new SourceDroitsNouvelle(r.Modele);
+
+        Assert.DoesNotContain(r.Modele.DroitsDeService, d => d.Droit.StartsWith("mcp.", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Modele.Exceptions, e => e.Droit.StartsWith("mcp.", StringComparison.Ordinal));
+        Assert.Empty(s.Resultants(NetPrint.Noyau.Droits.DroitsMcp.Publies));
+        Assert.NotEmpty(r.Modele.DroitsDeService);   // les autres droits, eux, sont repris
+    }
+
     private static async Task<(ResultatReprise Reprise, SourceDroitsNouvelle Source)> ReprendreAsync(params LigneDroitsAncienne[] lignes)
     {
         var r = await RepriseDroits.ConstruireAsync(Ancien(lignes), Catalogue);
@@ -551,6 +564,21 @@ public class AdministrationDroitsTests
         m.Exceptions.Add(new(1, 8, "factures.creer", EnPlus: true));
         m.Exceptions.Add(new(3, 8, "devis.creer", EnPlus: true));
         return m;
+    }
+
+    // Droits résultants publiés (table DRTRES, lue par le serveur MCP) : la même réponse que Peut, pour chaque utilisateur
+    // actif sur chacune de ses sociétés ; un utilisateur désactivé n'a aucune ligne
+    [Fact]
+    public void Les_droits_resultants_publies_suivent_la_regle_de_lecture()
+    {
+        var s = new SourceDroitsNouvelle(Modele());
+
+        var resultants = s.Resultants(["devis.creer", "commandes.supprimer", "commandes.forcer", "factures.creer"]);
+
+        Assert.Equal(
+            new[] { (1, 8, "devis.creer"), (1, 8, "factures.creer"), (1, 9, "devis.creer"), (3, 8, "devis.creer") }.Order(),
+            resultants.Order());
+        Assert.Empty(s.Resultants([]));
     }
 
     [Fact]

@@ -52,6 +52,17 @@ public class SourceDroitsAncienneTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => _source.SocieteAutoriseeAsync("DUPONT", 8, default));
     }
 
+    // Droit qui n'existe que dans le nouveau modèle (serveur MCP) : refusé à tous, sans rien lire de l'ancien système
+    [Fact]
+    public async Task SeulementNouveau_est_refuse_sans_lecture()
+    {
+        Assert.False(await Peut(new TraductionAncienne.SeulementNouveau()));
+        var permis = await _source.PermisAsync(Dupont, [D(new TraductionAncienne.SeulementNouveau())], default);
+        Assert.Empty(permis);
+        await _programmes.DidNotReceiveWithAnyArgs().LireAsync(default!, default!, default);
+        await _programmes.DidNotReceiveWithAnyArgs().LireExplicitesAsync(default!, default!, default);
+    }
+
     [Fact]
     public async Task Option_refusee_quand_son_rang_vaut_etoiles()
     {

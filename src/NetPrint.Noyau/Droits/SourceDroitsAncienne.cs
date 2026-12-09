@@ -68,6 +68,8 @@ internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPortee
                 return await programmes.LireExplicitesAsync(l.Programme, profil, ct) is { Total: false };
             case TraductionAncienne.ToujoursPermis:
                 return true;
+            case TraductionAncienne.SeulementNouveau:
+                return false;
             case TraductionAncienne.Atelier:
                 throw new NotSupportedException("Les droits AUTO_* des tablettes sont lus avec la conversion du module Atelier.");
             default:

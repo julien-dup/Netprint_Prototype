@@ -265,6 +265,11 @@ modèle les lignes PRT000P1 des programmes de la table de traduction et les `STE
 ligne (programmes 5250 ou WinDev absents du web). Il n'est écrit que si l'inventaire du § 7 montre qu'un client en
 a besoin. *(proposition pour la forme)*
 
+**Tablettes (David, 09/12/2026)** : elles basculent en même temps que le reste, et il n'y a **pas de double maintenance
+avec USERS_TAB** : après la bascule, rien n'y est réécrit. L'accès aux tablettes par les terminaux PHP **peut être gardé
+en secours** si besoin ; il lit alors USERS_TAB tel qu'il était le jour de la bascule (comptes, mots de passe et droits
+figés : un opérateur créé ou désactivé ensuite dans NetPrint ne l'est pas côté PHP).
+
 ### 5.10 La bascule : fusionner éteint, puis un seul interrupteur
 Réglage `Droits:Modele` : `Ancien` (défaut jusqu'au nettoyage) ou `Nouveau` ; valeur inconnue = refus de démarrer.
 
@@ -300,8 +305,19 @@ un droit d'écriture : « MCP : devis, lecture », « MCP : devis, écriture »�
 autres. Il n'y aura **jamais** de lignes `MCP*` dans PRT000P1 (décision du 08/12) : les droits MCP par utilisateur
 n'existent qu'en position `Nouveau`. Pour que la règle de calcul ne soit pas écrite deux fois (C# et SQL), le web
 tient à jour une table des **droits résultants** par utilisateur et société, recalculée à chaque changement
-d'administration ; le serveur PHP la lit, en lecture seule. *(proposition)* Son plan est écrit après ce chantier ;
-d'ici là il garde son jeton actuel.
+d'administration ; le serveur PHP la lit, en lecture seule. Son plan est écrit après ce chantier ; d'ici là il garde son
+jeton actuel.
+
+**Partie NetPrint, faite le 09/12/2026 (accord de David)** : neuf droits `mcp.*` au catalogue (`DroitsMcp` du Noyau : une
+lecture par famille, une écriture pour les devis et pour les commandes), de forme `SeulementNouveau` (refusés à tous en
+position `Ancien`, donnés à personne par la reprise) ; ils se règlent dans l'écran des services et en exception
+personnelle. Table des droits résultants : `DRTRES` (utilisateur, société, code du droit), limitée aux droits `mcp.*`,
+recalculée dans la transaction de chaque écriture d'administration et de la reprise ; pas de ligne = refusé ; tenue vide
+tant que l'interrupteur est sur `Ancien`. Découpage lecture / écriture par famille et droits par société (sociétés
+autorisées de l'utilisateur) confirmés par David le 09/12/2026 : `lister_societes` ne rend que ses sociétés. **Reste, côté
+serveur PHP (dépôt `mcp-netprint`, projet à part)** : vérifier le jeton Microsoft, retrouver l'utilisateur
+(`PRTENTU` → `DRTPRE`), lire `DRTUTI.UACTIF`, `DRTPRE` (sociétés) et `DRTRES` (droits), tenir la table outil → droit et
+refuser par défaut.
 
 ### 5.12 Sécurité
 - Tables du modèle protégées comme `PRTENT*` : `*PUBLIC *EXCLUDE`, écriture par le seul compte de service,
@@ -330,15 +346,15 @@ d'ici là il garde son jeton actuel.
 | Services et administration | services communs au serveur ; droit d'administration par société | David (réponse 5) |
 | Après la bascule | l'existant est abandonné ; un script à la demande si un projet WinDev tourne encore | David (réponse 3) |
 | Jour de la bascule | reprise jouée avant par Axilog, rapport validé, copie des anciennes tables | David (réponse 6) |
-| MCP | droits du nouveau modèle ; pas de lignes `MCP*` dans PRT000P1 | David |
+| MCP | droits du nouveau modèle ; pas de lignes `MCP*` dans PRT000P1 ; partie NetPrint (catalogue, table `DRTRES`) dans ce chantier, serveur PHP à part (09/12) | David |
+| Tablettes à la bascule | basculent avec le reste ; pas de double maintenance de USERS_TAB ; accès PHP gardé en secours si besoin (09/12) | David |
 | Connexion Microsoft en cours | fusionnée telle quelle (mode `IbmI` par défaut) ; rattachée à l'utilisateur à l'étape 4 | proposition |
 
 ## 7. Points ouverts
 - **Inventaire, client par client, des projets WinDev et des programmes RPG qui lisent encore les droits** après la
   bascule (PRT000P1, AI00F, USERS_TAB) : il dit si le script nouveau → ancien est à écrire et pour qui. À faire
   avec David avant l'étape 5.
-- **Terminaux PHP d'atelier** : le document suppose qu'ils s'arrêtent à la bascule du client (sinon il faudrait
-  garder le MD5 dans USERS_TAB). À confirmer par David.
+- ~~**Terminaux PHP d'atelier**~~ : tranché par David le 09/12/2026 (voir § 5.9, « Tablettes »).
 - **Date butoir du nettoyage** : fixée à la première bascule.
 
 ## 8. Laissé au builder

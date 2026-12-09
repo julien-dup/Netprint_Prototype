@@ -41,7 +41,7 @@ Un `Droit` (Socle) porte un code stable `module.action` (minuscules, chiffres, p
 libellé, un groupe d'affichage, sa **traduction vers l'ancien système** et, si besoin, `SensiblePortee` (le droit n'a de
 sens que pour les données de la portée de l'utilisateur). Un code mal formé est refusé à la construction.
 
-Six formes de traduction (`TraductionAncienne`) :
+Sept formes de traduction (`TraductionAncienne`) :
 
 | Forme | Se lit | Si le droit est permis |
 | --- | --- | --- |
@@ -50,6 +50,7 @@ Six formes de traduction (`TraductionAncienne`) :
 | `AucunTotal(programmes…)` | option Total de chacun des programmes : accès à un module | aucun n'est à `**` ; pas de ligne = permis |
 | `LigneExigee(programme)` | existence d'une ligne PRT000P1 | une ligne existe et son Total n'est pas `**` : **refus par défaut** (comme `PRTENTRA`, `DOS901`) |
 | `ToujoursPermis` | rien | toujours : module sans contrôle aujourd'hui |
+| `SeulementNouveau` | rien | jamais : droit qui n'existe que dans le nouveau modèle (droits `mcp.*` du serveur MCP) |
 | `Atelier(colonne)` | droit `AUTO_*` de USERS_TAB (tablettes) | **pas encore lue** : `NotSupportedException`, la lecture s'écrit avec la conversion du module Atelier |
 
 Le module déclare ses droits à côté de sa `DescriptionModule`. Exemple (Commandes,
@@ -394,6 +395,33 @@ un écran, les indicateurs « peut créer / modifier / supprimer » des réserva
 
 `DroitsSimules` et `DroitsRefuses` ont leur partie commune dans un fichier lié depuis le 09/12/2026
 (`DroitsSimulesCommuns.cs`, étape 5 ci-dessous) : Ventes, Facturation, Logistique et Production n'en gardent que quelques lignes.
+
+### Serveur MCP : droits et table publiée (09/12/2026)
+
+Les droits du serveur MCP (PHP, dépôt `mcp-netprint`) sont déclarés par le Noyau (`DroitsMcp`, groupe « MCP ») : une
+lecture par famille d'outils (`mcp.chiffre-affaires.lire`, `mcp.devis.lire`, `mcp.commandes.lire`, `mcp.entites.lire`,
+`mcp.production.lire`, `mcp.achats.lire`, `mcp.clients.lire`) et une écriture pour les familles qui écrivent
+(`mcp.devis.ecrire`, `mcp.commandes.ecrire`). Forme `SeulementNouveau` : il n'y aura jamais de lignes `MCP*` dans PRT000P1
+(décision de David du 08/12/2026), donc refus pour tous en position `Ancien`, et la reprise ne les donne à personne. Le
+découpage lecture / écriture par famille et les droits par société sont confirmés par David (09/12/2026). Ils se
+règlent dans l'écran des services (et en exception personnelle) comme les autres.
+
+Le serveur MCP ne calcule aucun droit : il lit la table **`DRTRES`** (utilisateur `UID`, société `RSOC`, code `DCODE`),
+une ligne par droit `mcp.*` qu'un utilisateur actif a sur une société ; pas de ligne = refusé. Le web la recalcule dans la
+transaction de chaque écriture d'administration et de la reprise (`ModeleNouveauDb2.PublierDroitsResultantsAsync`, par
+`SourceDroitsNouvelle.Resultants` : la règle n'est écrite qu'une fois), en n'écrivant que les lignes qui changent. Script :
+`db/db2/20261209-1800_DRTRES_droits_resultants.sql` (table journalisée, appliquée sur NP11F le 09/12/2026) ; **sans cette
+table, toute écriture d'administration échoue** : l'appliquer avant de livrer. La table ne porte que les droits MCP
+(`DroitsMcp.Publies` = tous les droits de `DroitsMcp.Tous`).
+
+**Rien n'est publié tant que `Droits:Modele` vaut `Ancien`** : la table est tenue vide, pour qu'un droit MCP réglé à l'écran
+ne prenne pas effet avant la bascule (comme tous les réglages du nouveau modèle). À l'ouverture de la position `Nouveau`
+(étape 4), lancer une première publication au démarrage : sans écriture d'administration, la table resterait vide.
+
+Preuves : `Les_droits_MCP_publies_suivent_chaque_changement` (écriture sur NP11F, données d'essai : membre, direction,
+table vidée par une écriture en position `Ancien`, exception en moins, suppression du service), tests sans base du calcul, de la reprise et de l'ancienne source ; parcours des
+services (les neuf droits sont dans la grille). L'écran « Connexions Microsoft » affiche encore les sept familles d'après
+PRT000P1 (« Refusé ») : à remplacer par ces droits à l'ouverture de la position `Nouveau`.
 
 ### Connexion et sociétés (09/12/2026)
 

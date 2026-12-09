@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using NetPrint.Noyau.Droits;
 using NetPrint.Noyau.Droits.Nouveau;
 
@@ -388,5 +389,93 @@ public class ReglageAdministrationEcritureTests
         Assert.Equal((avant.Utilisateurs.Count, avant.Presences.Count, avant.Services.Count, avant.DroitsDeService.Count, avant.Affectations.Count),
             (apres.Utilisateurs.Count, apres.Presences.Count, apres.Services.Count, apres.DroitsDeService.Count, apres.Affectations.Count));
         Assert.Equal(administreAvant, await tables.AdministreDepuisAsync());
+    }
+
+    // Droits résultants publiés pour le serveur MCP (table DRTRES) : chaque écriture d'administration les recalcule dans sa
+    // transaction. Données d'essai seulement (service, utilisateur et code d'essai), retirées à la fin.
+    [FactDb2Ecriture]
+    public async Task Les_droits_MCP_publies_suivent_chaque_changement()
+    {
+        const string auteur = "TESTSMCP";
+        const string nom = "Essai TESTSMCP (à retirer)";
+        const string code = "ZZTESTMCP";
+        var configuration = BaseDeTest.Configuration;
+        // La publication ne se fait qu'en position « Nouveau » de Droits:Modele ; en position « Ancien », la table est tenue vide
+        var tables = new ModeleNouveauDb2(new ConfigurationBuilder().AddConfiguration(configuration)
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = "Nouveau" }).Build());
+        var tablesEnAncien = new ModeleNouveauDb2(configuration);
+        var catalogue = new CatalogueDroits([]).Tous;
+        var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(configuration);
+
+        async Task SqlAsync(string sql, params object[] valeurs)
+        {
+            await using var cnx = NetPrint.Socle.Donnees.BaseDb2.Connexion(configuration);
+            await cnx.OpenAsync();
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var v in valeurs) cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { Value = v });
+            await cmd.ExecuteNonQueryAsync();
+        }
+        async Task NettoyerAsync()
+        {
+            await SqlAsync($"DELETE FROM {bib}.DRTUTI WHERE UNOM LIKE ? AND UORIG IS NULL", "Essai TESTSMCP%");
+            await SqlAsync($"DELETE FROM {bib}.DRTSRV WHERE SNOM LIKE ? AND SORIG IS NULL", "Essai TESTSMCP%");
+            await SqlAsync($"DELETE FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ?", auteur);
+        }
+
+        await NettoyerAsync();
+        var avant = await tables.LireAsync();
+        var publiesAvant = await tables.LireDroitsResultantsAsync();
+        var societe = avant.Presences.Select(p => p.Societe).Order().First();
+        try
+        {
+            // Un service d'essai : lecture des devis pour ses membres, écriture à partir de la direction
+            var sid = await tables.CreerServiceAsync(nom, auteur, 0, _ => { });
+            var regle = new ReglageService(nom, false, [new(DroitsMcp.DevisLire, NiveauService.Membre), new(DroitsMcp.DevisEcrire, NiveauService.Direction)]);
+            await tables.EcrireChangementsServiceAsync(sid, auteur, 0, m => AdministrationDroitsService.AppliquerService(m, sid, regle, catalogue).Changements);
+            Assert.Equal(publiesAvant.Order(), (await tables.LireDroitsResultantsAsync()).Order());   // personne n'en est membre
+
+            // Un utilisateur d'essai, simple membre : la lecture seule est publiée
+            var uid = await tables.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "", false, "", ""), auteur, 0, _ => { });
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.AjouterSociete(m, uid, societe, code, null).Changements);
+            async Task<IEnumerable<string>> PubliesAsync() =>
+                (await tables.LireDroitsResultantsAsync()).Where(l => l.Utilisateur == uid).Select(l => $"{l.Societe}/{l.Droit}").Order();
+            Assert.Empty(await PubliesAsync());
+            var membre = new ReglageSociete(PorteeReglee.ParDefaut, [new(sid, NiveauService.Membre)], []);
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, membre, catalogue).Changements);
+            Assert.Equal([$"{societe}/{DroitsMcp.DevisLire}"], await PubliesAsync());
+
+            // Direction : l'écriture s'ajoute
+            var direction = new ReglageSociete(PorteeReglee.ParDefaut, [new(sid, NiveauService.Direction)], []);
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, direction, catalogue).Changements);
+            Assert.Equal([$"{societe}/{DroitsMcp.DevisEcrire}", $"{societe}/{DroitsMcp.DevisLire}"], await PubliesAsync());
+
+            // Une écriture faite en position « Ancien » vide la table : rien ne s'applique avant la bascule
+            var chef = new ReglageSociete(PorteeReglee.ParDefaut, [new(sid, NiveauService.ChefDeService)], []);
+            await tablesEnAncien.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, chef, catalogue).Changements);
+            Assert.Empty(await tables.LireDroitsResultantsAsync());
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, direction, catalogue).Changements);
+            Assert.Equal([$"{societe}/{DroitsMcp.DevisEcrire}", $"{societe}/{DroitsMcp.DevisLire}"], await PubliesAsync());
+
+            // Une exception en moins retire la lecture ; un droit hors MCP n'est jamais publié
+            var sansLecture = new ReglageSociete(PorteeReglee.ParDefaut, [new(sid, NiveauService.Direction)],
+                [new(DroitsMcp.DevisLire, false), new(DroitsNoyau.ModifierArticles, true)]);
+            await tables.EcrireChangementsAsync(uid, societe, auteur, 0, m => AdministrationDroitsService.Appliquer(m, uid, societe, sansLecture, catalogue).Changements);
+            Assert.Equal([$"{societe}/{DroitsMcp.DevisEcrire}"], await PubliesAsync());
+
+            // La table publiée est exactement le calcul du modèle relu
+            var relu = await tables.LireAsync();
+            Assert.Equal(new SourceDroitsNouvelle(relu).Resultants(DroitsMcp.Publies).Order(), (await tables.LireDroitsResultantsAsync()).Order());
+
+            // Le service supprimé sans réaffecter : plus rien de publié pour lui (l'exception en moins ne donne rien)
+            await tables.SupprimerServiceAsync(sid, null, auteur, 0, m => AdministrationDroitsService.Deplacer(m, sid, null));
+            Assert.Empty(await PubliesAsync());
+        }
+        finally
+        {
+            await NettoyerAsync();
+        }
+
+        Assert.Equal(publiesAvant.Order(), (await tables.LireDroitsResultantsAsync()).Order());
     }
 }

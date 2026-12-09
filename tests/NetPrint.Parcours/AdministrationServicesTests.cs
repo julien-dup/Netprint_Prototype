@@ -44,6 +44,8 @@ public class AdministrationServicesTests(Navigateur navigateur)
         var nombre = await droits.CountAsync();
         Assert.True(nombre > 0, "Aucun droit du catalogue affiché.");
         Assert.Equal(3 * nombre, await fiche.Locator(".grille-droits-service tbody .rond").CountAsync());   // span en lecture seule, button sinon
+        // Les droits du serveur MCP se donnent ici comme les autres (neuf droits du groupe « MCP »)
+        Assert.Equal(9, await droits.Filter(new() { HasText = "MCP : " }).CountAsync());
         // Un rond clair (hérité) n'est jamais à gauche du rond plein de sa ligne, et jamais sur une ligne sans rond plein
         var pleins = await fiche.Locator(".grille-droits-service tbody .rond.plein").CountAsync();
         Assert.Equal(0, await fiche.Locator(".grille-droits-service tbody tr:not(:has(.rond.plein)) .rond.herite").CountAsync());
