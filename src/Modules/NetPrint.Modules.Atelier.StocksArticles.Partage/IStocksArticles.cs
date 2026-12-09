@@ -59,6 +59,13 @@ public interface IStocksArticles
     // Préparation (generePrepa) : mêmes contrôles, puis unités en préparation sur la ligne d'OPR, au dépôt principal et à
     // l'emplacement de préparation ; les unités pas encore fabriquées sont déclarées au passage.
     Task<OperationStocks> PreparerAsync(PrepaStocks prepa, CancellationToken ct = default);
+
+    // Conditionnement (lot SA5). Droit : conditionnement.
+    // Cartons d'un OPR et leurs unités (colis de getOpr), avec l'en-tête de l'OPR ; OPR inexistant : RefusAtelierException.
+    Task<ConditionnementOpr> ConditionnementAsync(int opr, CancellationToken ct = default);
+
+    // Contenu d'un carton par son code (OPR sur 6 + carton sur 4) ; code incorrect ou carton inexistant : RefusAtelierException
+    Task<ContenuCarton> ContenuCartonAsync(string code, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

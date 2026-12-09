@@ -343,6 +343,38 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
     private async Task<string> TexteParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
         (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } t ? t : throw new RefusAtelierException(NonParametre(cle, libelle));
 
+    // ---------- Lot SA5 : conditionnement ----------
+
+    public async Task<ConditionnementOpr> ConditionnementAsync(int opr, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        return await ConditionnementAsync(cnx, u.Societe, opr, ct);
+    }
+
+    public async Task<ContenuCarton> ContenuCartonAsync(string code, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (opr, numero) = CodesCarton.Lire(code) ?? throw new RefusAtelierException("Code de carton incorrect (OPR sur 6 chiffres et carton sur 4).");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        var conditionnement = await ConditionnementAsync(cnx, u.Societe, opr, ct);
+        var carton = conditionnement.Cartons.FirstOrDefault(c => c.Numero == numero) ?? throw new RefusAtelierException("Le carton n'existe pas.");
+        return new ContenuCarton(conditionnement.Opr, carton);
+    }
+
+    // En-tête de l'OPR (lignes non livrées, getOpr), statut et cartons
+    private async Task<ConditionnementOpr> ConditionnementAsync(OdbcConnection cnx, int societe, int opr, CancellationToken ct)
+    {
+        var statut = await db.StatutOprAsync(cnx, societe, opr, ct) ?? throw new RefusAtelierException("OPR non trouvé.");
+        var entete = await db.OprAsync(cnx, societe, opr, "", await TypeStockAsync(cnx, societe, ct),
+                         await DepotParametreAsync(cnx, societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct), ct)
+                     ?? throw new RefusAtelierException("OPR non trouvé.");
+        return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct));
+    }
+
     // Dépôt paramétré (DEPOTPRINCIPAL, DEPOTSURPLUS) : refus clair s'il manque
     private async Task<int> DepotParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
         int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var d) && d > 0

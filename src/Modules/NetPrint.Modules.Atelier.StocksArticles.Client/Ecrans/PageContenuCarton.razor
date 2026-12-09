@@ -1,0 +1,81 @@
+@page "/atelier/stocks-articles/contenu-carton"
+@inherits EcranAtelier
+@* Contenu d'un conditionnement (fonction 8 ; FEN_ContenuConditionnement1 → 2 de StocksArticles, lot SA5) : scan du code de
+   l'étiquette carton (OPR sur 6 + carton sur 4 : contrôle aussitôt à 10 caractères), puis le carton (clôturé, poids) et ses
+   unités ; une unité touchée ouvre sa fiche (Informations unité). *@
+@inject IStocksArticles Service
+
+<PageTitle>Contenu d'un conditionnement · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Contenu d'un conditionnement</h1>
+
+<form class="scan-atelier" @onsubmit="ChercherAsync" @onsubmit:preventDefault>
+    <label class="champ-scan">
+        <span>Carton</span>
+        <input @ref="zoneCarton" value="@saisie" @oninput="SaisieAsync" maxlength="15" inputmode="numeric" autocomplete="off"
+               aria-label="Code du carton" />
+    </label>
+    <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+</form>
+
+@if (contenu is not null)
+{
+    var c = contenu.Carton;
+    <dl class="fiche-unite">
+        <dt>OPR</dt><dd>@contenu.Opr.Numero · @contenu.Opr.Client</dd>
+        <dt>Livraison</dt><dd>@contenu.Opr.LivraisonNom, @contenu.Opr.LivraisonCodePostal @contenu.Opr.LivraisonVille</dd>
+        <dt>Carton</dt><dd><b>@c.Numero</b>@(c.Cloture ? " · clôturé" : "")@(c.Poids != 0 ? $" · {c.Poids:0.###} kg" : "")@(c.SurBl ? $" · BL {c.NumeroBl}" : "")</dd>
+        <dt>Unités</dt><dd>@c.Unites.Count unité(s), @c.Unites.Sum(u => u.Quantite).ToString("N0") ex.</dd>
+    </dl>
+    <ul class="liste-unites">
+        @foreach (var u in c.Unites)
+        {
+            <li>
+                <button type="button" class="carte-unite" @onclick="() => OuvrirUnite(u.Sscc)">
+                    <b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                    <span class="emplacement">@u.Designation · OF @u.NumeroOf.ToString("00000")/@u.CleOf · cde @u.Commande.ToString("00000")/@u.CleCommande · @u.Client</span>
+                </button>
+            </li>
+        }
+    </ul>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private const int LongueurCode = 10;
+
+    private ElementReference zoneCarton;
+    private string saisie = "";
+    private ContenuCarton? contenu;
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        await FocaliserAsync(zoneCarton);
+    }
+
+    // Fiche de l'unité (Informations unité, ?sscc=)
+    private void OuvrirUnite(string sscc) =>
+        Navigation.NavigateTo($"{AdressesStocksArticles.InformationsUnite}?sscc={Uri.EscapeDataString(sscc)}");
+
+    private async Task SaisieAsync(ChangeEventArgs ev)
+    {
+        saisie = ev.Value as string ?? "";
+        if (saisie.Trim().Length == LongueurCode) await ChercherAsync();
+    }
+
+    private async Task ChercherAsync()
+    {
+        var code = saisie.Trim();
+        focaliser = true;
+        if (code == "") { Erreur = "Le code du carton doit être saisi."; return; }
+        EffacerMessages();
+        contenu = null;
+        ContenuCarton? lu = null;
+        if (await AppelerAsync(async () => lu = await Service.ContenuCartonAsync(code))) contenu = lu;
+        saisie = "";
+    }
+}
