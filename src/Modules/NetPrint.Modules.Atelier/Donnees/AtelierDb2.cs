@@ -15,7 +15,7 @@ namespace NetPrint.Modules.Atelier.Donnees;
 // Compte d'un utilisateur des terminaux (USERS_TAB) : nom et droits AUTO_* à « O » (noms des droits des versions déclarées)
 internal sealed record CompteAtelier(string Login, string Nom, IReadOnlyList<string> Droits);
 
-internal class AtelierDb2(IConfiguration config, ILogger journal, VersionsDeclarees versions)
+internal partial class AtelierDb2(IConfiguration config, ILogger journal, VersionsDeclarees versions)
 {
     protected string Bib => BaseDb2.Bibliotheque(config);
 

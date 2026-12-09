@@ -28,12 +28,6 @@ internal sealed class ProduitsFinisHttp(HttpClient http) : IProduitsFinis
         return await Lire<DeclarationFaite>(reponse, ct);
     }
 
-    public async Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default)
-    {
-        using var reponse = await http.GetAsync(Adresse($"/reference?article={Uri.EscapeDataString(article ?? "")}"), ct);
-        return await Lire<StockReference>(reponse, ct);
-    }
-
     public async Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, CancellationToken ct = default)
     {
         using var reponse = await http.GetAsync(Adresse($"/emplacement?code={Uri.EscapeDataString(emplacement ?? "")}"), ct);

@@ -127,7 +127,7 @@ ne sont pas dans ce `custom.ini` : à vérifier côté PPG (§ 8, point 3).
 
 | Lot | Contenu | Pourquoi dans cet ordre |
 |---|---|---|
-| **SA1** Famille et consultations | Famille Stocks articles (`NetPrint.Modules.Atelier.StocksArticles`, `.Partage`, `.Client`), version `STOCKSARTICLES` (menu, 10 droits), **chargement différé** des familles dans le navigateur ; fonctions 9, 10 (avec l'image de l'article), 11 ; réédition SSCC ; `VERSIONS` société 8 = `PPG,STOCKSARTICLES` (écran de choix en vrai) ; comparaison fiche d'unité / emplacement avec PPG | Lecture seule ; pose la famille ; vérifie le choix d'application |
+| **SA1** Famille et consultations ✅ 09/12 ([détail](analyse-SA1.md)) | Famille Stocks articles (`NetPrint.Modules.Atelier.StocksArticles`, `.Partage`, `.Client`), version `STOCKSARTICLES` (menu, 10 droits) ; *(chargement différé : abandonné, SA1 § 5)* ; fonctions 9, 10 (avec l'image de l'article), 11 ; réédition SSCC ; `VERSIONS` société 8 = `PPG,STOCKSARTICLES` (écran de choix en vrai) ; comparaison fiche d'unité / emplacement avec PPG | Lecture seule ; pose la famille ; vérifie le choix d'application |
 | **SA2** Déclaration de fabrication | Fonction 1 ; remontée au socle de la déclaration PPG si l'écart est nul (sinon version de la famille) | Le besoin le plus fréquent ; 98 % déjà écrit |
 | **SA3** Mises en stock et transferts | Fonctions 2, 4, 5, 6 (A900F, A700F, STOREVNAV) | Mouvements de base |
 | **SA4** Préparation OPR | Fonction 3 (OPR015, contrôle DLU et cohérence commande / OF, sortie de fabrication des unités non fabriquées, transfert vers PREPA) | Dépend des mouvements (SA3) |

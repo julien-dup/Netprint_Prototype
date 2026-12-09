@@ -8,4 +8,10 @@ public static class ParametresTablette
 {
     public const string Domaine = "ATELIER";
     public const string Versions = "VERSIONS";
+
+    // Consultation d'une référence (fonction commune) : type de stock des produits finis, dépôts principal et surplus
+    // (mêmes clés que dans les familles)
+    public const string TypeStockProduitsFinis = "TYPESTOCKPF";
+    public const string DepotPrincipal = "DEPOTPRINCIPAL";
+    public const string DepotSurplus = "DEPOTSURPLUS";
 }

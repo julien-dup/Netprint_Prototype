@@ -61,7 +61,7 @@ versions de tablette SSCC) fait le 08/12 : [conception](../../atelier/conception
 |---|---|---|
 | 🟠 | Recette sur une vraie tablette | Mode portrait, comptes `USERS_TAB` de la société 8 sur NP11F. Parcours Playwright en lecture seule : `tests/NetPrint.Parcours/Atelier` (variables `NETPRINT_PARCOURS_ATELIER_*`) ; un parcours qui écrit reste à écrire si besoin |
 | ❓ | Fonction 3 « Réception déstockage » | Non reprise : copie inachevée de l'écran de fusion dans le WinDev ([T4](../../atelier/analyse-T4.md) § 3). Décision de Julien |
-| 🟠 | StocksArticles (famille Stocks articles, société 8) | Lot SA0 : analyse `docs/atelier/stocks-articles/analyse.md`, puis lots SA1… ; `VERSIONS` de la société 8 = `PPG,STOCKSARTICLES` à la livraison (essai réel de l'écran de choix) |
+| 🟠 | StocksArticles (famille Stocks articles, société 8) | SA0 (analyse) et SA1 (famille, consultations, écran de choix) faits le 09/12 ; à suivre : SA2 déclaration de fabrication (comparer à PPG pour la remonter au socle), SA3 mises en stock et transferts, SA4 préparation OPR, SA5 conditionnement (PDF dans le dossier `DOSSIERETIQCARTON`), SA6 sortie / destruction et inventaire ([analyse](../../atelier/stocks-articles/analyse.md) § 7) |
 | ⚪ | Versions GraphiDecor (29), PET (31), CFP (20), Palette (1) | Une analyse par version d'abord (conception § 7) ; pas d'ordre de préférence |
 | ❓ | Fonctions 12, 16, 19 (lot T7) | Boutons masqués dans le WinDev : à faire seulement s'ils servent |
 | ❓ | Libellés 5 et 6 (Stockage / Rangement Kimmel) et fenêtres orphelines | À confirmer sur un terminal |

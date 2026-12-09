@@ -60,29 +60,6 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
             ecrite.Soldee, ecrite.Avertissements);
     }
 
-    // Consultation d'une référence (getEmplacementsArticle) : lignes de stock produits finis, et leurs unités
-    public async Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default)
-    {
-        var u = await utilisateur.ExigerAsync();
-        article = (article ?? "").Trim();
-        if (article == "") throw new RefusAtelierException("La référence doit être saisie.");
-        if (article.Length > ReglesConsultation.LongueurArticle)
-            throw new RefusAtelierException($"La référence fait au plus {ReglesConsultation.LongueurArticle} caractères.");
-        await using var cnx = await db.OuvrirAsync(ct);
-        Exiger(await CompteAsync(cnx, u, ct), DroitsAtelier.Consultation);
-        var typeStock = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.TypeStockProduitsFinis, ct)
-                        ?? throw new RefusAtelierException(NonParametre(ParametresAtelier.TypeStockProduitsFinis, "type de stock des produits finis"));
-        var lignes = await db.LignesStockAsync(cnx, u.Societe, typeStock.Trim(), article, ct);
-        if (lignes.Count == 0) throw new RefusAtelierException("Article inexistant ou non trouvé en stock.");
-        var unites = await db.UnitesStockAsync(cnx, u.Societe, article, ct);
-        var principal = await EntierAsync(cnx, u.Societe, ParametresAtelier.DepotPrincipal, ct);
-        var surplus = await EntierAsync(cnx, u.Societe, ParametresAtelier.DepotSurplus, ct);
-        var p = lignes[0];
-        return new StockReference(article, p.Designation, p.RefImprime, p.Client, principal, surplus,
-            [.. lignes.Select(l => new StockEmplacement(l.Depot, l.NomDepot, l.Lot, l.Indice, l.Emplacement, l.Quantite, l.NombreUnites,
-                [.. unites[(l.Depot, l.Emplacement, l.NumeroOf, l.CleOf, l.Indice)]]))]);
-    }
-
     // Consultation d'un emplacement (getUnitesEmplacements) : la saisie est le début du code
     public async Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, CancellationToken ct = default)
     {

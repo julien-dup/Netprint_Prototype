@@ -20,10 +20,6 @@ public interface IProduitsFinis
     // de fabrication. Refus (unité déjà fabriquée, OF verrouillé, paramètre manquant…) : RefusAtelierException.
     Task<DeclarationFaite> DeclarerFabricationAsync(DeclarationFabrication declaration, CancellationToken ct = default);
 
-    // Consultation d'une référence (getEmplacementsArticle) : stock produits finis de l'article par lot (OF), dépôt et
-    // emplacement, et ses unités. Droit : consultation. Rien en stock : RefusAtelierException.
-    Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default);
-
     // Consultation d'un emplacement (getUnitesEmplacements) : unités en stock des emplacements commençant par la saisie.
     // Droit : consultation. Emplacement vide : RefusAtelierException.
     Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, CancellationToken ct = default);
@@ -217,53 +213,5 @@ public sealed record DeclarationFaite(
     int NumeroOf, string CleOf, string Article, string Indice, int NombreUnites, decimal Quantite, int NumeroSortie, bool Soldee,
     IReadOnlyList<string> Avertissements);
 
-// Stock d'une référence : article, dépôts principal et surplus de la société, lignes de stock (AP00F) avec leurs unités
-public sealed record StockReference(
-    string Article, string Designation, string RefImprime, string Client, int DepotPrincipal, int DepotSurplus,
-    IReadOnlyList<StockEmplacement> Emplacements);
-
-// Ligne de stock : lot (n° d'OF sur 5 chiffres + clé), dépôt, emplacement, quantité en stock (AP00F.PEQTE), nombre d'unités
-public sealed record StockEmplacement(
-    int Depot, string NomDepot, string Lot, string Indice, string Emplacement, decimal Quantite, int NombreUnites,
-    IReadOnlyList<UniteStock> Unites)
-{
-    public string Of => Lot.Length == 6 ? $"{Lot[..5]}/{Lot[5..]}" : Lot;
-}
-
-public sealed record UniteStock(
-    string Sscc, decimal Quantite, string DateFabrication, int NumeroOpr, int NumeroColisage, string ConditionnementFinal,
-    string PaletteGroupee);
-
-// Unités d'un ou plusieurs emplacements (saisie = début du code) ; Limite : liste coupée (saisie trop courte)
-public sealed record ContenuEmplacement(string Emplacement, IReadOnlyList<UniteAtelier> Unites, bool Limite);
-
 public sealed record ReeditionEtiquette(string Sscc);
 
-public sealed record FicheUnite(bool PaletteGroupee, string DateGroupage, IReadOnlyList<UniteAtelier> Unites);
-
-// Unité (PROD_ENTITE) et ce qui l'entoure : article (SPF010), OF et client (AB001, AA0003), dépôt (B100F), colis
-// (PROD_COLISAGE), BL (EXP009), OPR (OPR015). Champs de GRAGetEntite, dates déjà mises en forme.
-public sealed record UniteAtelier(
-    string Sscc, string Statut, string RefImprime, string Designation, string Article, string Indice, string Client,
-    int NumeroOf, string CleOf, string DesignationDossier1, string DesignationDossier2, decimal Quantite, string DateFabrication,
-    int Depot, string NomDepot, string Emplacement, string OperateurFabrication, string OperateurMiseEnStock,
-    string OperateurPrepa, int NumeroColisage, string OperateurColisage, int NumeroOpr, int NumeroCommande,
-    string CleCommande, int NumeroBl, string DateBl, string BlRetour, string PaletteGroupee, string DateEntreeStockLog,
-    string DateSortieStockLog, string SsccRetour, string ConditionnementFinal, string SsccOrigine)
-{
-    public bool EstPaletteGroupee => Sscc.StartsWith('G');
-
-    // Libellés des statuts PROD_ENTITE (controleStatutsSSCC du PHP)
-    public string LibelleStatut => Statut switch
-    {
-        "0" => "déclarée",
-        "1" => "fabriquée",
-        "2" => "en stock",
-        "3" => "en prépa",
-        "4" => "conditionnée",
-        "5" => "expédiée",
-        "6" => "sortie ou détruite",
-        "7" => "retournée",
-        _ => $"statut {Statut}",
-    };
-}

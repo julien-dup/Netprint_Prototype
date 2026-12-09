@@ -24,6 +24,7 @@
   <ItemGroup>
     <!-- Adresses et fonctions de la tablette d'atelier (parcours Atelier/) -->
     <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Atelier.ProduitsFinis.Partage\NetPrint.Modules.Atelier.ProduitsFinis.Partage.csproj" />
+    <ProjectReference Include="..\..\src\Modules\NetPrint.Modules.Atelier.StocksArticles.Partage\NetPrint.Modules.Atelier.StocksArticles.Partage.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Atelier.StocksArticles.Donnees;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
+using NetPrint.Modules.Atelier.StocksArticles.Services;
+using static NetPrint.Modules.Atelier.AtelierModule;
 
 namespace NetPrint.Modules.Atelier.StocksArticles;
 
@@ -15,6 +18,7 @@ public static class StocksArticlesModule
     public static IServiceCollection AddFamilleStocksArticles(this IServiceCollection services)
     {
         services.AddScoped<StocksArticlesDb2>();
+        services.AddScoped<IStocksArticles, StocksArticlesService>();
         services.AddVersionAtelier(VersionsStocksArticles.StocksArticles, StocksArticlesDb2.ColonnesDroits);
         return services;
     }
@@ -24,7 +28,14 @@ public static class StocksArticlesModule
     public static IEndpointRouteBuilder MapFamilleStocksArticles(this IEndpointRouteBuilder app)
     {
         var api = app.MapApiAtelier().MapGroup("/stocks-articles").ExigerFamille(VersionsStocksArticles.Famille);
-        _ = api;
+
+        // Lot SA1 : consultations (SSCC en paramètre de requête : l'adresse n'est jamais ouverte dans le navigateur)
+        api.MapGet("/unite", (string? sscc, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.FicheUniteAsync(sscc ?? "", ct))));
+        api.MapPost("/etiquette", (ReeditionEtiquette demande, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ReediterEtiquetteAsync(demande.Sscc, ct))));
+        api.MapGet("/emplacement", (string? code, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ContenuEmplacementAsync(code ?? "", ct))));
         return app;
     }
 }
