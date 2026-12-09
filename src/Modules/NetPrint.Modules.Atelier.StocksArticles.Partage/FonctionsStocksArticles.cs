@@ -23,11 +23,11 @@ public static class FonctionsStocksArticles
     public static readonly IReadOnlyList<FonctionAtelier> Toutes =
     [
         new(1, "Déclaration de fabrication", DroitsStocks.DeclarationFab, AdressesStocksArticles.Declaration),
-        new(2, "Mise en stock magasin", DroitsStocks.MiseEnStock),
+        new(2, "Mise en stock magasin", DroitsStocks.MiseEnStock, AdressesStocksArticles.MiseEnStock),
         new(3, "Sortie de stock - Prépa", DroitsStocks.SortiePrepa),
         new(4, "Mise en stock surplus", DroitsStocks.MiseEnStockSurplus),
         new(5, "Transfert surplus", DroitsStocks.TransfertSurplus),
-        new(6, "Transfert total d'un emplacement", DroitsStocks.TransfertEmplacement),
+        new(6, "Transfert total d'un emplacement", DroitsStocks.TransfertEmplacement, AdressesStocksArticles.TransfertEmplacement),
         new(7, "Conditionner", DroitsStocks.Conditionnement),
         new(8, "Contenu d'un conditionnement", DroitsStocks.Conditionnement),
         new(9, "Informations unité", DroitsStocks.Consultation, AdressesStocksArticles.InformationsUnite),

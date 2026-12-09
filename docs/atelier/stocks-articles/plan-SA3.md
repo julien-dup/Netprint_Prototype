@@ -81,7 +81,7 @@ l'emplacement scanné, ou A900F si même dépôt, SYN100 « TD ») avec ces aide
   tests `ReglesMouvementsStocksTests` (MSP : déclarée, déjà dans l'emplacement, conditionnée ; MSS ; SVM : hors surplus).
 - Écrans : composant `EcranMouvementUnites` (emplacement → scan → liste et Valider) ; pages `/atelier/stocks-articles/mise-en-stock`
   et `/transfert-emplacement` (origine, destination, liste des unités de l'origine, retrait, Valider). Fonctions 2 et 6 actives.
-- [ ] Tests, écrans, service ; build et tests ; « go commit » : `Atelier : mise en stock magasin et transfert d'emplacement de StocksArticles (lot SA3)`.
+- [x] Tests, écrans, service ; build et tests ; « go commit » : `Atelier : mise en stock magasin et transfert d'emplacement de StocksArticles (lot SA3)`.
 
 ### Tâche 4 : fonctions 4 et 5 (transfert de dépôt)
 

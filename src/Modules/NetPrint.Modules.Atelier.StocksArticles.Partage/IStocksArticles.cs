@@ -26,6 +26,23 @@ public interface IStocksArticles
 
     // Déclaration (genereSortieFab) : mêmes contrôles, dépôt proposé à la tablette ; écriture commune (socle).
     Task<DeclarationStocksFaite> DeclarerFabricationAsync(DeclarationStocks declaration, CancellationToken ct = default);
+
+    // Mises en stock et transferts (lot SA3). Droit : celui de la fonction du type (mise en stock, mise en stock surplus,
+    // transfert surplus).
+    // Contrôle des unités scannées (controleSSCC MSP / MSS / SVM) pour l'emplacement de destination (existant) ; renvoie les
+    // unités dans l'ordre du scan. Refus au premier SSCC en défaut.
+    Task<IReadOnlyList<UniteAtelier>> ControlerMouvementAsync(ControleMouvement controle, CancellationToken ct = default);
+
+    // Validation : mêmes contrôles, puis rangement (MSP, genereTransfertEmplacement) ou transfert de dépôt (MSS, SVM,
+    // genereTransfertDepot) vers l'emplacement de destination.
+    Task<OperationStocks> ValiderMouvementAsync(MouvementStocks mouvement, CancellationToken ct = default);
+
+    // Fonction 6 (droit : transfert d'emplacement) : unités en stock de l'emplacement exact (hors statuts 0, 5, 6, 7) ; vide :
+    // RefusAtelierException
+    Task<IReadOnlyList<UniteAtelier>> UnitesEmplacementAsync(string emplacement, CancellationToken ct = default);
+
+    // Fonction 6 : unités de la liste (toujours dans l'emplacement d'origine) rangées dans l'emplacement de destination
+    Task<OperationStocks> TransfererEmplacementAsync(TransfertEmplacementStocks transfert, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

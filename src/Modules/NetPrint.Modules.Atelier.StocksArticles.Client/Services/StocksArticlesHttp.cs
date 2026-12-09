@@ -44,4 +44,28 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
         using var reponse = await http.PostAsJsonAsync(Adresse("/declaration"), declaration, ct);
         return await ReponsesAtelier.LireAsync<DeclarationStocksFaite>(reponse, ct);
     }
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerMouvementAsync(ControleMouvement controle, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/mouvement/controle"), controle, ct);
+        return await ReponsesAtelier.LireAsync<List<UniteAtelier>>(reponse, ct);
+    }
+
+    public async Task<OperationStocks> ValiderMouvementAsync(MouvementStocks mouvement, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/mouvement"), mouvement, ct);
+        return await ReponsesAtelier.LireAsync<OperationStocks>(reponse, ct);
+    }
+
+    public async Task<IReadOnlyList<UniteAtelier>> UnitesEmplacementAsync(string emplacement, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/emplacement/unites?code={Uri.EscapeDataString(emplacement ?? "")}"), ct);
+        return await ReponsesAtelier.LireAsync<List<UniteAtelier>>(reponse, ct);
+    }
+
+    public async Task<OperationStocks> TransfererEmplacementAsync(TransfertEmplacementStocks transfert, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/transfert-emplacement"), transfert, ct);
+        return await ReponsesAtelier.LireAsync<OperationStocks>(reponse, ct);
+    }
 }
