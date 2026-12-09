@@ -37,6 +37,14 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
         return await correspondances.RechercherAsync(c, ct);
     }
 
+    // Le super-administrateur ne se donne pas : rattacher un compte Microsoft au profil NP11 ferait de ce compte un
+    // administrateur de tout le serveur, impossible à retirer. Seul NP11 lui-même peut le faire.
+    public const string MessageProfilReserve = "Le profil NP11 est le super-administrateur : seul NP11 peut lui rattacher un compte Microsoft.";
+
+    internal static string? ProfilReserve(string profil, string auteur) =>
+        NetPrint.Noyau.Droits.Nouveau.SourceDroitsNouvelle.EstSuperAdministrateur(profil)
+        && !NetPrint.Noyau.Droits.Nouveau.SourceDroitsNouvelle.EstSuperAdministrateur(auteur) ? MessageProfilReserve : null;
+
     public async Task<string?> AjouterAsync(string tenant, string objet, string nom, int societe, string profil, CancellationToken ct = default)
     {
         var auteur = await ExigerAsync(ct);
@@ -47,6 +55,7 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
 
         if (await correspondances.OrganisationAsync(t, ct) is null)
             return "Organisation inconnue : ajoutez-la d'abord dans l'onglet Organisations.";
+        if (ProfilReserve(p, auteur) is { } reserve) return reserve;
         if (await ProfilInconnuAsync(p, ct) is { } inconnu) return inconnu;
 
         var n = (nom ?? "").Trim();
@@ -59,6 +68,7 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
         var auteur = await ExigerAsync(ct);
         if (ControleCorrespondance.Erreurs(avant.Tenant, avant.Objet, societe, profil) is { Count: > 0 } erreurs) return string.Join(" ", erreurs);
         var p = profil.Trim().ToUpperInvariant();
+        if (ProfilReserve(p, auteur) is { } reserve) return reserve;
         if (await ProfilInconnuAsync(p, ct) is { } inconnu) return inconnu;
         return await correspondances.ModifierAsync(avant, societe, p, auteur, ct);
     }

@@ -347,6 +347,7 @@ refuser par défaut.
 | Après la bascule | l'existant est abandonné ; un script à la demande si un projet WinDev tourne encore | David (réponse 3) |
 | Jour de la bascule | reprise jouée avant par Axilog, rapport validé, copie des anciennes tables | David (réponse 6) |
 | MCP | droits du nouveau modèle ; pas de lignes `MCP*` dans PRT000P1 ; partie NetPrint (catalogue, table `DRTRES`) dans ce chantier, serveur PHP à part (09/12) | David |
+| Super-administrateur | le profil `NP11`, livré avec NetPrint, est le premier utilisateur d'une nouvelle installation et administre toutes les sociétés (services et autorisations), par règle (09/12) | David |
 | Tablettes à la bascule | basculent avec le reste ; pas de double maintenance de USERS_TAB ; accès PHP gardé en secours si besoin (09/12) | David |
 | Connexion Microsoft en cours | fusionnée telle quelle (mode `IbmI` par défaut) ; rattachée à l'utilisateur à l'étape 4 | proposition |
 

@@ -35,12 +35,19 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
         await ecran.AgirAsync(() => zone.Locator("form button[type=submit]").ClickAsync());
         // Lignes de données seulement (LISEZMOI : ni lignes d'espacement, ni ligne cachée de l'export)
         var lignes = zone.Locator(".grille-utilisateurs tbody tr:not(.ligne-vide):has(td):visible");
+        // Création ouverte à tout administrateur (rien n'est créé ici : le bouton reste éteint sans nom) ; la liste montre sa
+        // barre de défilement
+        Assert.Equal(1, await zone.Locator("form.nouvel-utilisateur").CountAsync());
+        Assert.True(await zone.Locator("form.nouvel-utilisateur button[type=submit]").IsDisabledAsync());
+        Assert.Equal(1, await zone.Locator(".zone-utilisateurs.zone-defilement").CountAsync());
         if (await lignes.CountAsync() == 0) return;   // tables DRT* vides sur cette base : rien de plus à lire
 
         // Fiche du premier : une société choisie, des droits résultants, chacun avec son origine
         await ecran.AgirAsync(() => lignes.First.ClickAsync());
         var fiche = zone.Locator(".fiche-utilisateur");
         await fiche.WaitForAsync();
+        // Identité : en saisie (champs alignés) ou en lecture avec la raison, selon les sociétés de l'utilisateur
+        Assert.Equal(1, await fiche.Locator(".identite-saisie, .identite-fermee").CountAsync());
         if (await fiche.Locator(".choix-societe button").CountAsync() > 0)
         {
             Assert.Equal(1, await fiche.Locator(".choix-societe button.actif").CountAsync());

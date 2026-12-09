@@ -69,6 +69,17 @@ public static class RepriseDroits
             modele.Utilisateurs.Add(utilisateur);
             var service = await ServiceAsync(profil.Groupe);
             var permis = await PermisAsync(ancien, droits, profil.Profil, profil.Groupe, ct);
+            // Super-administrateur livré avec NetPrint (décision de David du 09/12/2026) : il administre les utilisateurs, les
+            // services et les connexions sur TOUTES les sociétés du serveur, quoi que dise l'ancien système. La règle est dans
+            // SourceDroitsNouvelle (il l'a même sans ces lignes) ; la reprise l'écrit aussi dans le modèle pour que les écrans
+            // le montrent présent partout, avec ses droits.
+            var administrateur = profil.Profil == ProfilAdministrateur;
+            if (administrateur)
+            {
+                var donnes = DroitsAdministration.Where(code => droits.Any(d => d.Code == code) && permis.Add(code)).ToList();
+                constats.Add(new("Administrateur livré", profil.Profil, "Présent sur toutes les sociétés du serveur, avec le droit d'administrer les utilisateurs, "
+                    + "les services et les connexions" + (donnes.Count == 0 ? " (il l'avait déjà)." : $" (donné par la reprise : {string.Join(", ", donnes)}).")));
+            }
             var enPlus = permis.Except(droitsDuService[service.Id]).Order(StringComparer.Ordinal).ToList();
             var enMoins = droitsDuService[service.Id].Except(permis).Order(StringComparer.Ordinal).ToList();
 
@@ -76,7 +87,7 @@ public static class RepriseDroits
             foreach (var societe in ancien.Societes)
             {
                 // Société interdite : option Total de « STEssss » à « ** » (pas de ligne = autorisée)
-                if (ancien.LigneSociete(societe.Numero, profil.Profil, profil.Groupe) is { } ste && ste.Interdit(1)) continue;
+                if (!administrateur && ancien.LigneSociete(societe.Numero, profil.Profil, profil.Groupe) is { } ste && ste.Interdit(1)) continue;
 
                 present = true;
                 var (representant, limite) = Representant(ancien, societe.Numero, profil.Profil, constats);
@@ -105,6 +116,10 @@ public static class RepriseDroits
         ConstaterCeQuiNEstPasRepris(ancien, droits, programmesEncoreLus ?? [], constats);
         return new ResultatReprise(modele, constats, droits);
     }
+
+    // Profil d'administration livré avec NetPrint, et les droits que la reprise lui donne partout
+    public const string ProfilAdministrateur = Nouveau.SourceDroitsNouvelle.SuperAdministrateur;
+    private static readonly string[] DroitsAdministration = [DroitsNoyau.Utilisateurs, DroitsNoyau.ConnexionsMicrosoft];
 
     public static string OrigineUtilisateur(string profil) => "AI00F:" + profil;
     public static string OrigineService(string groupe) => "AI00F:" + groupe;   // groupe vide : le service « Sans groupe »

@@ -108,11 +108,25 @@
                 {
                     <p class="aide perimetre">@perimetre</p>
                 }
-                @if (toutLeServeur)
+                @if (societesAdministrees is not null)
                 {
-                    <form class="ligne-champs nouvel-utilisateur" @onsubmit="() => AvecAbandonAsync(() => CreerAsync(false))">
-                        <label class="champ-ligne">Nouvel utilisateur (nom) <input @bind="nouveauNom" @bind:event="oninput" maxlength="80" /></label>
-                        <button type="submit" disabled="@(enCours || string.IsNullOrWhiteSpace(nouveauNom))">Créer</button>
+                    @* Création : ouverte à tout administrateur. Qui n'administre pas tout le serveur place aussitôt le nouvel
+                       utilisateur sur l'une de ses sociétés (sinon il ne pourrait plus ouvrir sa fiche). *@
+                    <h4>Nouvel utilisateur</h4>
+                    <form class="champs-grille nouvel-utilisateur" @onsubmit="() => AvecAbandonAsync(() => CreerAsync(false))">
+                        <label class="champ-pile large-2">Nom <input @bind="nouveauNom" @bind:event="oninput" maxlength="80" /></label>
+                        <label class="champ-pile">Société
+                            <select class="societe-creation" @bind="nouvelleSociete">
+                                <option value="0">@(toutLeServeur ? "Aucune pour l'instant" : "Choisir…")</option>
+                                @foreach (var x in societesAdministrees)
+                                {
+                                    <option value="@x.Societe">@x.Societe · @x.Nom</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="champ-pile" title="Code écrit dans les dossiers de cette société">Code sur la société
+                            <input class="code" maxlength="10" @bind="nouveauCode" @bind:event="oninput" disabled="@(nouvelleSociete == 0)" /></label>
+                        <button type="submit" disabled="@(enCours || !CreationPossible)">Créer</button>
                     </form>
                 }
             </section>
@@ -121,7 +135,7 @@
             {
                 <section class="carte">
                     <h3>@liste.Count.ToString("N0") utilisateur(s)</h3>
-                    <DefilementHorizontal ClasseContenu="zone-utilisateurs">
+                    <DefilementHorizontal ClasseContenu="zone-defilement zone-utilisateurs">
                         <table class="grille grille-utilisateurs">
                             <thead>
                                 <tr><th>Nom</th><th>Code(s)</th><th class="nombre">Sociétés</th><th>Service(s)</th><th class="nombre">Exceptions</th><th>État</th></tr>
@@ -152,36 +166,37 @@
                 <section class="carte fiche-utilisateur">
                     <h3>@fiche.Utilisateur.Nom <span class="badge @(fiche.Utilisateur.Actif ? "badge-commande" : "badge-echec")">@(fiche.Utilisateur.Actif ? "Actif" : "Désactivé")</span>
                         @if (ModifieIdentite) { <span class="non-enregistre" title="Identité non enregistrée">●</span> }</h3>
+                    <h4>Identité <span class="origine">@Origine(fiche.Utilisateur.Origine)</span></h4>
                     @if (fiche.IdentiteModifiable)
                     {
-                        <div class="ligne-champs identite-saisie">
-                            <label class="champ-ligne @(iNom.Trim() != fiche.Utilisateur.Nom.Trim() ? "modifie" : "")">Nom
+                        <div class="champs-grille identite-saisie">
+                            <label class="champ-pile large-2 @(iNom.Trim() != fiche.Utilisateur.Nom.Trim() ? "modifie" : "")">Nom
                                 <input class="nom-utilisateur" maxlength="80" @bind="iNom" @bind:event="oninput" disabled="@enCours" /></label>
-                            <label class="champ-ligne @(iInitiales.Trim().ToUpperInvariant() != fiche.Utilisateur.Initiales.Trim().ToUpperInvariant() ? "modifie" : "")">Initiales
+                            <label class="champ-pile @(iInitiales.Trim().ToUpperInvariant() != fiche.Utilisateur.Initiales.Trim().ToUpperInvariant() ? "modifie" : "")">Initiales
                                 <input class="initiales" maxlength="3" size="3" @bind="iInitiales" @bind:event="oninput" disabled="@enCours" /></label>
-                            <label class="champ-ligne @(iFabricant != fiche.Utilisateur.Fabricant ? "modifie" : "")">
-                                <input type="checkbox" @bind="iFabricant" disabled="@enCours" /> fabricant</label>
-                            <label class="champ-ligne @(iMel.Trim() != fiche.Utilisateur.Mel.Trim() ? "modifie" : "")">Mail interne
+                            <label class="champ-pile case @(iFabricant != fiche.Utilisateur.Fabricant ? "modifie" : "")">
+                                <input type="checkbox" @bind="iFabricant" disabled="@enCours" /> Fabricant</label>
+                            <label class="champ-pile large-2 @(iMel.Trim() != fiche.Utilisateur.Mel.Trim() ? "modifie" : "")">Mail interne
                                 <input type="email" maxlength="80" @bind="iMel" @bind:event="oninput" disabled="@enCours" /></label>
-                            <label class="champ-ligne @(iMelExterne.Trim() != fiche.Utilisateur.MelExterne.Trim() ? "modifie" : "")">Mail externe
+                            <label class="champ-pile large-2 @(iMelExterne.Trim() != fiche.Utilisateur.MelExterne.Trim() ? "modifie" : "")">Mail externe
                                 <input type="email" maxlength="80" @bind="iMelExterne" @bind:event="oninput" disabled="@enCours" /></label>
                         </div>
                         <div class="ligne-champs actions-identite">
                             <button class="bouton-principal" disabled="@(!ModifieIdentite || enCours)" @onclick="() => EnregistrerIdentiteAsync()">Enregistrer l'identité</button>
                             <button disabled="@(!ModifieIdentite || enCours)" @onclick="ChargerIdentite">Annuler</button>
                             <button class="bouton-activation" disabled="@enCours" @onclick="() => AvecAbandonAsync(DemanderActivation)">@(fiche.Utilisateur.Actif ? "Désactiver…" : "Réactiver…")</button>
-                            <span class="origine">@Origine(fiche.Utilisateur.Origine)</span>
                         </div>
                     }
                     else
                     {
-                        <dl class="identite">
+                        <dl class="identite champs-grille">
                             <div><dt>Initiales</dt><dd>@Vide(fiche.Utilisateur.Initiales)</dd></div>
                             <div><dt>Fabricant</dt><dd>@(fiche.Utilisateur.Fabricant ? "Oui" : "Non")</dd></div>
-                            <div><dt>Mail interne</dt><dd>@Vide(fiche.Utilisateur.Mel)</dd></div>
-                            <div><dt>Mail externe</dt><dd>@Vide(fiche.Utilisateur.MelExterne)</dd></div>
-                            <div><dt>Origine</dt><dd>@Origine(fiche.Utilisateur.Origine)</dd></div>
+                            <div class="large-2"><dt>Mail interne</dt><dd>@Vide(fiche.Utilisateur.Mel)</dd></div>
+                            <div class="large-2"><dt>Mail externe</dt><dd>@Vide(fiche.Utilisateur.MelExterne)</dd></div>
                         </dl>
+                        <p class="aide identite-fermee">Son identité (nom, mails, désactivation) se modifie par un administrateur de toutes les sociétés où il est
+                            présent : il l'est aussi sur des sociétés que vous n'administrez pas.</p>
                     }
 
                     @if (!fiche.Utilisateur.Actif)
@@ -190,6 +205,7 @@
                             s'il était réactivé.</p>
                     }
 
+                    <h4>Sociétés</h4>
                     @if (fiche.Societes.Count == 0)
                     {
                         <p class="erreur">Aucune société : cet utilisateur n'a aucun accès.</p>
@@ -205,31 +221,40 @@
                     }
                     @if (fiche.SocietesAjoutables is { Count: > 0 } ajoutables)
                     {
-                        <form class="ligne-champs ajout-societe" @onsubmit="SoumettreAjoutSociete">
+                        <form class="champs-grille ajout-societe" @onsubmit="SoumettreAjoutSociete">
+                            <label class="champ-pile large-2">Ajouter à une société
                             <select aria-label="Société à ajouter" @bind="ajoutSociete">
-                                <option value="0">Ajouter une société…</option>
+                                <option value="0">Choisir…</option>
                                 @foreach (var x in ajoutables)
                                 {
                                     <option value="@x.Societe">@x.Societe · @x.Nom</option>
                                 }
                             </select>
-                            <label class="champ-ligne">Code <input class="code" maxlength="10" size="10" @bind="ajoutCode" @bind:event="oninput" /></label>
-                            <label class="champ-ligne">Représentant <input class="representant" inputmode="numeric" maxlength="3" size="3" @bind="ajoutRepresentant" @bind:event="oninput" /></label>
+                            </label>
+                            <label class="champ-pile" title="Code écrit dans les dossiers de cette société">Code sur la société <input class="code" maxlength="10" size="10" @bind="ajoutCode" @bind:event="oninput" /></label>
+                            <label class="champ-pile">Représentant <input class="representant" inputmode="numeric" maxlength="3" size="3" @bind="ajoutRepresentant" @bind:event="oninput" /></label>
                             <button type="submit" disabled="@(enCours || ajoutSociete == 0 || string.IsNullOrWhiteSpace(ajoutCode))">Ajouter</button>
                         </form>
                     }
 
+                    else if (fiche.Societes.Count > 0)
+                    {
+                        <p class="aide">Il est déjà sur toutes les sociétés que vous administrez : pour l'ajouter à une autre société, il faut l'administrer.</p>
+                    }
+
                     @if (fiche.SourcesCopie is { Count: > 0 } sources)
                     {
-                        <form class="ligne-champs copie-droits" @onsubmit="SoumettreCopie">
+                        <form class="champs-grille copie-droits" @onsubmit="SoumettreCopie">
+                            <label class="champ-pile large-2">Copier les droits d'un autre utilisateur
                             <select aria-label="Utilisateur dont copier les droits" @bind="copieSource">
-                                <option value="0">Copier les droits depuis…</option>
+                                <option value="0">Choisir…</option>
                                 @foreach (var x in sources)
                                 {
                                     <option value="@x.Id">@x.Nom (@x.Codes)</option>
                                 }
                             </select>
-                            <label class="champ-ligne" title="Code donné sur les sociétés où il n'est pas encore">Code sur les nouvelles sociétés
+                            </label>
+                            <label class="champ-pile" title="Code donné sur les sociétés où il n'est pas encore">Code sur les nouvelles sociétés
                                 <input class="code" maxlength="10" size="10" @bind="copieCode" @bind:event="oninput" /></label>
                             <button type="submit" disabled="@(enCours || copieSource == 0 || string.IsNullOrWhiteSpace(copieCode))">Copier…</button>
                         </form>
@@ -245,21 +270,21 @@
                                     <button class="bouton-annuler" disabled="@(!ModifieSociete || enCours)" @onclick="AnnulerBrouillon">Annuler les modifications</button>
                                     <button class="bouton-retrait" disabled="@enCours" @onclick="() => AvecAbandonAsync(DemanderRetrait)" title="Retirer l'utilisateur de cette société">Retirer de la société…</button>
                                 </div>
-                                <div class="ligne-champs">
-                                    <label class="champ-ligne @(bCode.Trim().ToUpperInvariant() != p.Code.Trim() ? "modifie" : "")">Code (écrit dans les dossiers)
+                                <div class="champs-grille reglage-champs">
+                                    <label class="champ-pile @(bCode.Trim().ToUpperInvariant() != p.Code.Trim() ? "modifie" : "")" title="Code écrit dans les dossiers de cette société">Code
                                         <input class="code" maxlength="10" size="10" disabled="@enCours" value="@bCode" @onchange="e => ChangerAsync(() => bCode = (string)e.Value!)" /></label>
-                                    <label class="champ-ligne @(bRepresentant.Trim() != (p.Representant?.ToString() ?? "") ? "modifie" : "")">Représentant
+                                    <label class="champ-pile @(bRepresentant.Trim() != (p.Representant?.ToString() ?? "") ? "modifie" : "")">Représentant
                                         <input class="representant" inputmode="numeric" maxlength="3" size="3" disabled="@enCours" value="@bRepresentant"
                                                @onchange="e => ChangerAsync(() => bRepresentant = (string)e.Value!)" /></label>
-                                </div>
-                                <label class="champ-ligne @(bPortee != p.PorteeReglee ? "modifie" : "")">Portée des données
+                                <label class="champ-pile large-2 @(bPortee != p.PorteeReglee ? "modifie" : "")">Portée des données
                                     <select class="choix-portee" disabled="@enCours" value="@((int)bPortee)" @onchange="e => ChangerAsync(() => bPortee = (PorteeReglee)int.Parse((string)e.Value!))">
                                         <option value="0">Par défaut (celle de ses services)</option>
                                         <option value="1">Ses dossiers</option>
                                         <option value="2">Tous les dossiers</option>
                                     </select>
                                 </label>
-                                <p class="aide">Résultat : @LibellePortee(vue) <span class="origine">(@vue.OriginePortee)</span></p>
+                                </div>
+                                <p class="aide">Portée résultante : @LibellePortee(vue) <span class="origine">(@vue.OriginePortee)</span></p>
 
                                 <h4>Services</h4>
                                 <table class="grille grille-services-utilisateur">
@@ -353,7 +378,7 @@
                                 {
                                     <p class="erreur" role="status">Aperçu indisponible pour ce réglage : les droits ci-dessous sont ceux qui sont enregistrés.</p>
                                 }
-                                <DefilementHorizontal ClasseContenu="zone-droits">
+                                <DefilementHorizontal ClasseContenu="zone-defilement zone-droits">
                                     <table class="grille grille-droits">
                                         <thead><tr><th>Domaine</th><th>Droit</th><th>Réponse</th><th>D'où ça vient</th></tr></thead>
                                         <tbody>
@@ -715,16 +740,27 @@
         });
     }
 
+    private IReadOnlyList<SocieteChoix>? societesAdministrees;
+    private int nouvelleSociete;
+    private string nouveauCode = "";
+
+    // Sans société : seulement pour qui administre tout le serveur ; avec une société, le code est obligatoire
+    private bool CreationPossible => !string.IsNullOrWhiteSpace(nouveauNom)
+        && (nouvelleSociete == 0 ? toutLeServeur : !string.IsNullOrWhiteSpace(nouveauCode));
+
     private Task CreerAsync(bool _)
     {
-        var nom = nouveauNom.Trim();
+        var (nom, numero, code) = (nouveauNom.Trim(), nouvelleSociete, nouveauCode.Trim());
         return EcrireAsync(async () =>
         {
-            var utilisateur = await Service.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "", false, "", ""));
-            nouveauNom = "";
+            var utilisateur = await Service.CreerUtilisateurAsync(new IdentiteUtilisateur(nom, "", false, "", ""), numero == 0 ? null : numero, numero == 0 ? null : code);
+            (nouveauNom, nouvelleSociete, nouveauCode) = ("", 0, "");
             critere = nom;
+            if (numero != 0) societe = numero;
             await RelireAsync(utilisateur);
-            return $"{nom} est créé, sans aucune société : ajoutez-lui une société pour lui donner un accès.";
+            return numero == 0
+                ? $"{nom} est créé, sans aucune société : ajoutez-lui une société pour lui donner un accès."
+                : $"{nom} est créé sur la société {numero} : donnez-lui maintenant un service, ou des droits en exception.";
         });
     }
 
@@ -737,6 +773,7 @@
         liste = [.. resultat.Lignes];
         perimetre = resultat.Perimetre;
         toutLeServeur = resultat.ToutLeServeur;
+        societesAdministrees = resultat.Societes;
     });
 
     private Task OuvrirAsync(int utilisateur) => AgirAsync(async () =>

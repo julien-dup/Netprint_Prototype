@@ -13,6 +13,11 @@ namespace NetPrint.Noyau.Droits.Nouveau;
 //   - un modèle incohérent (doublon, référence perdue) n'est pas lu : le constructeur le refuse ;
 //   - portée d'un droit sensible : le réglage de la présence, sinon celle des niveaux (chef de service, direction, ou
 //     membre d'un service qui ne limite pas ses membres : tout ; sinon ses dossiers ; plusieurs services : la plus large).
+//   - super-administrateur (décision de David du 09/12/2026) : le profil NP11, livré avec NetPrint, est le premier
+//     utilisateur d'une nouvelle installation. Par règle, et non par des lignes que l'on pourrait retirer, il a accès à
+//     toutes les sociétés et y a les droits d'administration (utilisateurs, services, connexions Microsoft), même sur une
+//     base vide, même s'il est désactivé ou absent des tables : il ne peut pas être verrouillé dehors. Ses autres droits
+//     (métier, serveur MCP) viennent du modèle, comme pour tout le monde ; sans présence sur la société, il voit tout.
 // =====================================================================
 internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
 {
@@ -38,12 +43,20 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
 
     private static string Normaliser(string code) => code.Trim().ToUpperInvariant();
 
+    public const string SuperAdministrateur = "NP11";
+    public const string OrigineSuperAdministrateur = "super-administrateur (profil livré avec NetPrint)";
+    private static readonly HashSet<string> DroitsDuSuperAdministrateur = new(StringComparer.Ordinal) { DroitsNoyau.Utilisateurs, DroitsNoyau.ConnexionsMicrosoft };
+
+    public static bool EstSuperAdministrateur(string code) => Normaliser(code) == SuperAdministrateur;
+    private static bool DonneAuSuperAdministrateur(string code, string droit) => EstSuperAdministrateur(code) && DroitsDuSuperAdministrateur.Contains(droit);
+
     // Présence d'un utilisateur actif sur la société ; null = aucun accès à cette société
     public PresenceSociete? Presence(int societe, string code) =>
         _presences.TryGetValue((societe, Normaliser(code)), out var p) && _utilisateurs.TryGetValue(p.Utilisateur, out var u) && u.Actif ? p : null;
 
     public bool Peut(int societe, string code, string droit)
     {
+        if (DonneAuSuperAdministrateur(code, droit)) return true;
         if (Presence(societe, code) is not { } p) return false;
         if (_exceptions.TryGetValue((p.Utilisateur, societe, droit), out var exception)) return exception.EnPlus;
         return _affectations[(p.Utilisateur, societe)].Any(a => _droitsDeService.TryGetValue((a.Service, droit), out var niveau) && niveau <= a.Niveau);
@@ -51,7 +64,8 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
 
     public Portee Portee(int societe, string code)
     {
-        if (Presence(societe, code) is not { } p) return new Portee(true, 0);   // sans accès : ne voit rien
+        if (Presence(societe, code) is not { } p)
+            return EstSuperAdministrateur(code) ? Socle.Droits.Portee.Tout : new Portee(true, 0);   // sans accès : ne voit rien
         var limitee = new Portee(true, p.Representant ?? 0);                    // sans représentant : 0, comme l'ancien système
         switch (p.Portee)
         {
@@ -70,6 +84,7 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
     // ------------------------------------------------------------------
     public (bool Permis, string Origine) Expliquer(int societe, string code, string droit)
     {
+        if (DonneAuSuperAdministrateur(code, droit)) return (true, OrigineSuperAdministrateur);
         if (Presence(societe, code) is not { } p) return (false, "aucun accès à cette société");
         var affectations = _affectations[(p.Utilisateur, societe)].ToList();
         // Service qui donne le droit à son niveau ; à défaut, celui qui le donnerait à un niveau plus élevé
@@ -119,9 +134,9 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
     public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         Task.FromResult(Peut(utilisateur.Societe, utilisateur.Profil, droit.Code));
 
-    // Société ouverte : l'utilisateur est actif et présent sur la société
+    // Société ouverte : l'utilisateur est actif et présent sur la société ; le super-administrateur, sur toutes
     public Task<bool> SocieteAutoriseeAsync(string profil, int societe, CancellationToken ct) =>
-        Task.FromResult(Presence(societe, profil) is not null);
+        Task.FromResult(EstSuperAdministrateur(profil) || Presence(societe, profil) is not null);
 
     public Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         Task.FromResult(droit.SensiblePortee ? Portee(utilisateur.Societe, utilisateur.Profil) : Socle.Droits.Portee.Tout);

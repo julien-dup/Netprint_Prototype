@@ -30,7 +30,8 @@ public sealed record DroitResultant(string Code, string Libelle, string Groupe, 
 
 // Résultat d'une recherche, avec le périmètre de l'administrateur à annoncer (calculé une seule fois par recherche)
 // ToutLeServeur : il administre toutes les sociétés (il peut donc créer et modifier les services)
-public sealed record ResultatAdministration<T>(IReadOnlyList<T> Lignes, string Perimetre, bool ToutLeServeur = false);
+// Societes : celles qu'il administre (pour y placer un utilisateur qu'il crée)
+public sealed record ResultatAdministration<T>(IReadOnlyList<T> Lignes, string Perimetre, bool ToutLeServeur = false, IReadOnlyList<SocieteChoix>? Societes = null);
 
 // Ligne de la liste des services ; Membres = utilisateurs distincts affectés, sur les sociétés administrées
 public sealed record ServiceResume(int Id, string Nom, int Droits, int Membres, bool MembresLimites, string Origine);
@@ -135,7 +136,8 @@ public sealed partial class AdministrationDroitsService
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
         return new(Rechercher(m, texte, avecInactifs, perimetre.Societes),
-            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les autres sociétés ne vous sont pas montrées."), perimetre.Societes is null);
+            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les autres sociétés ne vous sont pas montrées."), perimetre.Societes is null,
+            [.. perimetre.Noms.Where(s => Dans(perimetre.Societes, s.Key)).OrderBy(s => s.Key).Select(s => new SocieteChoix(s.Key, s.Value))]);
     }
 
     // societes : celles que l'administrateur administre (null = tout le serveur). Hors de ces sociétés, rien n'est compté
@@ -168,7 +170,7 @@ public sealed partial class AdministrationDroitsService
         var presentes = m.Presences.Where(p => p.Utilisateur == utilisateur).Select(p => p.Societe).ToHashSet();
         return fiche with
         {
-            IdentiteModifiable = perimetre.Societes is null,
+            IdentiteModifiable = IdentiteOuverte(m, utilisateur, perimetre.Societes),
             SocietesAjoutables = [.. perimetre.Noms.Where(s => Dans(perimetre.Societes, s.Key) && !presentes.Contains(s.Key)).OrderBy(s => s.Key)
                 .Select(s => new SocieteChoix(s.Key, s.Value))],
             // Dont on peut copier les droits : les utilisateurs actifs que l'administrateur voit, sur ses sociétés

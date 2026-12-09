@@ -369,6 +369,12 @@ public sealed partial class AdministrationDroitsService
         // Comme un profil : lettres sans accent, chiffres et _ # $ @ . - (la base exige des majuscules, les mêmes pour .NET et DB2)
         if (code.Any(c => !(c is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '#' or '$' or '@' or '.' or '-')))
             throw new RegleMetierException("Le code ne contient que des lettres sans accent, des chiffres et _ # $ @ . -");
+        // Le code du super-administrateur est réservé à l'utilisateur qui le porte déjà (repris du profil NP11) : pris par un
+        // autre, il lui donnerait l'administration de tout le serveur
+        if (SourceDroitsNouvelle.EstSuperAdministrateur(code)
+            && !m.Presences.Any(p => p.Utilisateur == utilisateur && SourceDroitsNouvelle.EstSuperAdministrateur(p.Code))
+            && m.Utilisateurs.FirstOrDefault(u => u.Id == utilisateur)?.Origine != Reprise.RepriseDroits.OrigineUtilisateur(SourceDroitsNouvelle.SuperAdministrateur))
+            throw new RegleMetierException($"Le code {SourceDroitsNouvelle.SuperAdministrateur} est réservé au super-administrateur.");
         if (m.Presences.Any(p => p.Societe == societe && p.Utilisateur != utilisateur && NormaliserCode(p.Code) == code))
             throw new RegleMetierException($"Le code {code} est déjà pris sur la société {societe}.");
     }
@@ -502,17 +508,32 @@ public sealed partial class AdministrationDroitsService
     }
 
     // ------------------------------------------------------------------
-    // Identité d'un utilisateur, activation, création : communes au serveur, donc réservées à qui l'administre en entier
+    // Identité d'un utilisateur, activation, création. L'identité est commune à toutes les sociétés : la modifier ou
+    // désactiver l'utilisateur demande d'administrer TOUTES SES sociétés (pas toutes celles du serveur : sur une base où
+    // personne n'administre tout, plus personne ne pourrait corriger un mail). Créer un utilisateur est ouvert à tout
+    // administrateur ; s'il n'administre pas tout le serveur, il le place aussitôt sur l'une de ses sociétés, sinon il ne
+    // le verrait plus (un utilisateur présent sur aucune de ses sociétés lui est introuvable).
     // ------------------------------------------------------------------
-    public const string MessageServeurUtilisateur = "L'identité d'un utilisateur est commune à toutes les sociétés : la modifier, le créer ou le désactiver demande le droit d'administration sur toutes les sociétés du serveur.";
+    public const string MessageServeurUtilisateur = "L'identité d'un utilisateur est commune à toutes les sociétés : la modifier ou le désactiver demande le droit d'administration sur toutes les sociétés où il est présent.";
+    public const string MessageSocieteDeCreation = "Choisissez la société et le code du nouvel utilisateur : sans société, vous ne pourriez plus ouvrir sa fiche.";
+
+    // L'administrateur peut-il modifier l'identité de cet utilisateur ? societesAdministrees null = tout le serveur
+    internal static bool IdentiteOuverte(ModeleNouveau m, int utilisateur, IReadOnlySet<int>? societesAdministrees)
+    {
+        if (societesAdministrees is null) return true;
+        var siennes = m.Presences.Where(p => p.Utilisateur == utilisateur).Select(p => p.Societe).ToList();
+        return siennes.Count > 0 && siennes.All(societesAdministrees.Contains);
+    }
 
     public async Task<int> EnregistrerIdentiteAsync(int utilisateur, IdentiteUtilisateur lu, IdentiteUtilisateur voulu, CancellationToken ct = default)
     {
-        if ((await PerimetreAsync(ct)).Societes is not null) throw new AccesRefuseException(MessageServeurUtilisateur);
+        var perimetre = await PerimetreAsync(ct);
         var moi = await _courant.LireAsync();
         return await _tables.EcrireChangementsUtilisateurAsync(utilisateur, moi.Profil, moi.Societe, m =>
         {
             if (m.Utilisateurs.FirstOrDefault(u => u.Id == utilisateur) is not { } u) throw new RegleMetierException("Cet utilisateur n'existe plus : relancez la recherche.");
+            // Jugé dans la transaction, sur le modèle verrouillé : il a pu être ajouté entre-temps à une autre société
+            if (!IdentiteOuverte(m, utilisateur, perimetre.Societes)) throw new AccesRefuseException(MessageServeurUtilisateur);
             if (Identite(u) != Normaliser(lu)) throw new RegleMetierException(MessageConcurrence);
             var (apres, changements) = AppliquerIdentite(m, utilisateur, voulu);
             if (changements.Count == 0) return changements;
@@ -529,13 +550,21 @@ public sealed partial class AdministrationDroitsService
             throw new RegleMetierException("Vous ne pouvez pas vous désactiver vous-même.");
     }
 
-    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, CancellationToken ct = default)
+    // societe et code : la société où le placer aussitôt et le code qu'il y porte ; obligatoires pour qui n'administre pas
+    // tout le serveur, facultatifs sinon (l'utilisateur est alors créé sans aucun accès)
+    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, int? societe = null, string? code = null, CancellationToken ct = default)
     {
-        if ((await PerimetreAsync(ct)).Societes is not null) throw new AccesRefuseException(MessageServeurUtilisateur);
+        var perimetre = await PerimetreAsync(ct);
+        if (societe is null && perimetre.Societes is not null) throw new RegleMetierException(MessageSocieteDeCreation);
+        if (societe is { } choisie) ExigerSociete(perimetre, choisie);
         var moi = await _courant.LireAsync();
         identite = Normaliser(identite) with { Actif = true };
         ControlerIdentite(identite);
-        return await _tables.CreerUtilisateurAsync(identite, moi.Profil, moi.Societe, _ => { }, ct);
+        var codeNormalise = NormaliserCode(code ?? "");
+        return await _tables.CreerUtilisateurAsync(identite, moi.Profil, moi.Societe, m =>
+        {
+            if (societe is { } s) ControlerCode(m, s, codeNormalise, utilisateur: -1);
+        }, ct, societe is { } numero ? (numero, codeNormalise) : null);
     }
 
     internal static IdentiteUtilisateur Identite(UtilisateurModele u) =>

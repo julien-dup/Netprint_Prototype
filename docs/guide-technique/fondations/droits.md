@@ -442,6 +442,32 @@ un écran, les indicateurs « peut créer / modifier / supprimer » des réserva
 `DroitsSimules` et `DroitsRefuses` ont leur partie commune dans un fichier lié depuis le 09/12/2026
 (`DroitsSimulesCommuns.cs`, étape 5 ci-dessous) : Ventes, Facturation, Logistique et Production n'en gardent que quelques lignes.
 
+### Administration : qui peut quoi (règles revues le 09/12/2026)
+
+- **Services** (créer, régler, supprimer) : communs à toutes les sociétés, donc réservés à qui administre **toutes les sociétés
+  du serveur**.
+- **Profil `NP11`, super-administrateur** (décisions de David du 09/12/2026) : livré avec NetPrint, c'est le premier
+  utilisateur d'une nouvelle installation. **Par règle du code** (`SourceDroitsNouvelle`), en position `Nouveau` il a accès à
+  toutes les sociétés et y a `administration.utilisateurs` et `administration.connexions`, même sur une base vide, même
+  désactivé, même si une exception les lui retire : il ne peut pas être verrouillé dehors. Ses droits métier et MCP
+  viennent du modèle, comme pour tout le monde. La reprise l'écrit aussi dans le modèle (présent sur toutes les sociétés,
+  constat « Administrateur livré ») pour que les écrans le montrent. Sur NP11F, déjà reprise et administrée, les 18
+  exceptions ont été écrites en SQL le 09/12/2026, tracées dans `DRTHIS`.
+- **Ce statut ne se donne pas** : le code `NP11` est réservé à l'utilisateur repris de ce profil (personne d'autre ne peut
+  le prendre sur une société), et un compte Microsoft ne se rattache au profil `NP11` que par `NP11` lui-même. Reste le mot
+  de passe : `NP11` est un profil IBM i partagé, et son mot de passe vaut droit d'administration complet. **Condition de mise
+  en service** (David, 09/12/2026) : le changer, il est trop simple aujourd'hui, même chez les clients (suivi commun).
+- **Nouvelle installation** (aucune reprise) : en position `Nouveau`, l'administration s'écrit sans reprise préalable ;
+  `NP11` se connecte, crée les services et les utilisateurs. En position `Ancien`, rien ne s'écrit avant la reprise.
+- **Identité d'un utilisateur** (nom, initiales, mails, désactivation) : commune à toutes les sociétés ; elle se modifie par
+  qui administre **toutes les sociétés de cet utilisateur** (`IdentiteOuverte`, jugé dans la transaction), et non plus
+  toutes celles du serveur. Sinon la fiche la montre en lecture et dit pourquoi.
+- **Créer un utilisateur** : ouvert à tout administrateur. Qui n'administre pas tout le serveur le place aussitôt sur l'une
+  de ses sociétés, avec son code (même transaction) : un utilisateur sans société lui serait introuvable.
+- **Société d'un utilisateur** (ajout, réglage, retrait) : sur les sociétés que l'on administre.
+- Mise en page des formulaires : classes `champs-grille` et `champ-pile` (libellé au-dessus du champ, grille régulière) ;
+  les listes des écrans d'administration portent `zone-defilement` pour montrer leur barre de défilement.
+
 ### Serveur MCP : droits et table publiée (09/12/2026)
 
 Les droits du serveur MCP (PHP, dépôt `mcp-netprint`) sont déclarés par le Noyau (`DroitsMcp`, groupe « MCP ») : une
