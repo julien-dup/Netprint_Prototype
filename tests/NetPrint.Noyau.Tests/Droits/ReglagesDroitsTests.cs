@@ -23,10 +23,12 @@ public class ReglagesDroitsTests
     [Theory]
     [InlineData("Nouveau")]
     [InlineData("nouveau")]
-    public void Nouveau_refuse_le_demarrage(string valeur)
+    public void Nouveau_donne_Nouveau(string valeur)
     {
-        var e = Assert.Throws<InvalidOperationException>(() => ReglagesDroits.Lire(Config(valeur)));
-        Assert.Equal("Droits:Modele = Nouveau : le nouveau modèle n'est pas encore disponible.", e.Message);
+        Assert.Equal(ModeleDroits.Nouveau, ReglagesDroits.Lire(Config(valeur)));
+        Assert.True(ReglagesDroits.NouveauDemande(Config(valeur)));
+        Assert.False(ReglagesDroits.NouveauDemande(Config("Ancien")));
+        Assert.False(ReglagesDroits.NouveauDemande(Config(null)));
     }
 
     [Theory]

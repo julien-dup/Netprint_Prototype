@@ -37,11 +37,33 @@ public class CablageDroitsTests
     private static Droit D(string code) => new(code, "Libellé", "G", new TraductionAncienne.ToujoursPermis());
 
     [Fact]
-    public async Task Modele_Nouveau_refuse_le_demarrage()
+    public async Task Modele_Nouveau_demarre_et_lit_les_droits_dans_le_nouveau_modele()
     {
-        await using var fournisseur = Fournisseur("Nouveau");
+        // Sans chaîne de connexion : pas de publication au démarrage, et aucune lecture de la base ici
+        await using var fournisseur = Fournisseur("Nouveau", Module("a.acces", D("a.acces")));
+        await Demarrer(fournisseur);
+
+        await using var portee = fournisseur.CreateAsyncScope();
+        Assert.IsType<NetPrint.Noyau.Droits.Nouveau.SourceDroitsNouvelleDb2>(portee.ServiceProvider.GetRequiredService<ISourceDroits>());
+        Assert.NotNull(portee.ServiceProvider.GetRequiredService<IDroits>());
+    }
+
+    [Fact]
+    public async Task Modele_Ancien_lit_les_droits_dans_l_ancien_systeme()
+    {
+        await using var fournisseur = Fournisseur("Ancien", Module("a.acces", D("a.acces")));
+        await Demarrer(fournisseur);
+
+        await using var portee = fournisseur.CreateAsyncScope();
+        Assert.IsType<SourceDroitsAncienne>(portee.ServiceProvider.GetRequiredService<ISourceDroits>());
+    }
+
+    [Fact]
+    public async Task Modele_inconnu_refuse_le_demarrage()
+    {
+        await using var fournisseur = Fournisseur("Autre");
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Demarrer(fournisseur));
-        Assert.Equal("Droits:Modele = Nouveau : le nouveau modèle n'est pas encore disponible.", e.Message);
+        Assert.Equal("Droits:Modele inconnu : « Autre » (Ancien ou Nouveau).", e.Message);
     }
 
     [Fact]
@@ -91,5 +113,29 @@ public class CablageDroitsTests
         var societes = portee.ServiceProvider.GetRequiredService<NetPrint.Noyau.Societes.IDroitsSocietes>();
 
         Assert.True(await societes.ProfilAutoriseAsync(8, "DUPONT"));
+    }
+
+    // Base injoignable au démarrage (chaîne de connexion inutilisable) : la mise d'accord de la table des droits MCP échoue,
+    // le démarrage non, dans les deux positions
+    [Theory]
+    [InlineData("Nouveau")]
+    [InlineData("Ancien")]
+    public async Task Une_base_injoignable_n_empeche_pas_de_demarrer(string modele)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Droits:Modele"] = modele, ["ConnectionStrings:Db2"] = "Driver={Pilote qui n'existe pas};System=nulle-part",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton(Substitute.For<IHostEnvironment>());
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IUtilisateurCourant>());
+        services.AddNoyau();
+        await using var fournisseur = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        await Demarrer(fournisseur);
+
+        Assert.Equal(modele == "Nouveau", fournisseur.GetRequiredService<PositionDroits>().Nouveau);
     }
 }

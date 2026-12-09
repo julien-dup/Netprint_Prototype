@@ -29,7 +29,7 @@ public sealed class CatalogueDroits
 
         Tous = [.. _parCode.Values];
         // Une seule fois par démarrage : le catalogue est un singleton, construit au premier usage
-        journal?.LogInformation("Droits : modèle Ancien (PRT000P1)");
+        journal?.LogInformation("Droits : catalogue de {Nombre} droits", Tous.Count);
     }
 
     public IReadOnlyList<Droit> Tous { get; }

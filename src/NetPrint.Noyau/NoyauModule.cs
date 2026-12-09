@@ -31,16 +31,27 @@ public static class NoyauModule
         services.AddScoped<NetPrint.Noyau.Utilisateurs.ConnexionEntraService>();    // ouverture de session par Microsoft
         services.AddScoped<NetPrint.Noyau.Utilisateurs.AdministrationEntraService>();   // écran d'administration des connexions Microsoft (PRTENTRA)
         services.AddScoped<NetPrint.Socle.Session.IControleSessionEntra, NetPrint.Noyau.Utilisateurs.ControleSessionEntra>();   // revérification des sessions Entra (15 min)
-        // Service unique des droits, position « Ancien » (PRT000P1, B000F) ; Droits:Modele est lu au démarrage (valeur refusée = démarrage refusé)
+        // Service unique des droits ; Droits:Modele est lu une fois au démarrage (valeur inconnue = démarrage refusé) et choisit la source :
+        // « Ancien » (PRT000P1, B000F, lignes de société) ou « Nouveau » (tables DRT*, par un cache commun à l'application)
         services.AddHostedService<NetPrint.Noyau.Droits.ValidationReglagesDroits>();
         services.AddSingleton<NetPrint.Noyau.Droits.CatalogueDroits>();
         services.AddScoped<NetPrint.Noyau.Droits.IPorteeAncienne, NetPrint.Noyau.Droits.PorteeAncienneDb2>();
         services.AddScoped<NetPrint.Noyau.Droits.ISocietesAnciennes, NetPrint.Noyau.Droits.SocietesAnciennesDb2>();   // lignes « STEssss »
         services.AddScoped<NetPrint.Noyau.Droits.SourceDroitsAncienne>();
-        services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits>(sp => sp.GetRequiredService<NetPrint.Noyau.Droits.SourceDroitsAncienne>());
+        services.AddSingleton<NetPrint.Noyau.Droits.Nouveau.CacheModeleNouveau>();
+        services.AddScoped<NetPrint.Noyau.Droits.Nouveau.SourceDroitsNouvelleDb2>();
+        // Position lue une fois, au premier usage (le service hébergé la résout au démarrage), puis figée
+        services.AddSingleton(sp => new NetPrint.Noyau.Droits.PositionDroits(
+            NetPrint.Noyau.Droits.ReglagesDroits.Lire(sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>())));
+        services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits>(sp =>
+            sp.GetRequiredService<NetPrint.Noyau.Droits.PositionDroits>().Nouveau
+                ? sp.GetRequiredService<NetPrint.Noyau.Droits.Nouveau.SourceDroitsNouvelleDb2>()
+                : sp.GetRequiredService<NetPrint.Noyau.Droits.SourceDroitsAncienne>());
         // Reprise de l'ancien système vers le nouveau modèle de droits : simulation en lecture seule (rapport d'écarts)
         services.AddScoped<NetPrint.Noyau.Droits.Reprise.LectureAncienSystemeDb2>();
-        services.AddScoped<NetPrint.Noyau.Droits.Nouveau.ModeleNouveauDb2>();   // tables DRT* du nouveau modèle
+        services.AddScoped(sp => new NetPrint.Noyau.Droits.Nouveau.ModeleNouveauDb2(   // tables DRT* du nouveau modèle
+            sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), sp.GetRequiredService<NetPrint.Noyau.Droits.Nouveau.CacheModeleNouveau>(),
+            sp.GetRequiredService<NetPrint.Noyau.Droits.PositionDroits>().Nouveau));
         services.AddScoped<NetPrint.Noyau.Droits.Reprise.IRepriseDroits, NetPrint.Noyau.Droits.Reprise.RepriseDroitsService>();
         // Espace Administration : utilisateurs, services et droits (lecture seule pour l'instant)
         services.AddScoped(sp => new NetPrint.Noyau.Droits.Nouveau.AdministrationDroitsService(
