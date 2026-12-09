@@ -71,7 +71,7 @@ public class LivraisonsTests(ITestOutputHelper sortie)
     [FactDb2(Skip = "DONNÉES DB2 (03/12) : jeu d'essai de la base de test changé, test à revoir. Échec : Assert.NotEmpty() Failure: Collection was empty")]
     public async Task Livraisons_de_novembre_2023_et_fiche_de_preparation()
     {
-        var service = new LivraisonsService(new LivraisonsDb2(BaseDeTest.Configuration), new Utilisateur());
+        var service = new LivraisonsService(new LivraisonsDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
         var r = await service.RechercherAsync(new CriteresLivraisons
         {
             Periode = PeriodeLivraison.Dates, Du = new DateOnly(2023, 11, 1), Au = new DateOnly(2023, 11, 30), CompteGeneral = 411100, CompteClient = 20,
@@ -83,7 +83,7 @@ public class LivraisonsTests(ITestOutputHelper sortie)
             sortie.WriteLine($"{l.DateLivraison:dd/MM} {l.LibelleCommande} {l.Article} reste {l.Reste} stock {l.Stock} fab {l.EnFabrication} OPR {l.Opr} UC {l.Uc}");
         await Assert.ThrowsAsync<RegleMetierException>(() => service.RechercherAsync(new CriteresLivraisons { Periode = PeriodeLivraison.Dates }));
 
-        var pdf = await new PreparationService(new PreparationDb2(BaseDeTest.Configuration), new Utilisateur())
+        var pdf = await new PreparationService(new PreparationDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()))
             .EditerAsync(new CriteresPreparation(new DateOnly(2023, 11, 1), new DateOnly(2023, 11, 30), 411100, 20));
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf.Contenu, 0, 4));
         var fichier = Path.Combine(Path.GetTempPath(), pdf.Nom);

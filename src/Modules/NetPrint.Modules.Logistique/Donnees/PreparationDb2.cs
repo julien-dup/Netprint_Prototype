@@ -31,11 +31,11 @@ internal sealed class PreparationDb2(IConfiguration config)
 
     // Tronque : plus de lignes que le garde-fou de 10 000, la fiche le signale
     public async Task<(IReadOnlyList<LignePreparation> Lignes, IReadOnlyList<LotPreparation> Lots, IReadOnlyDictionary<(string, string), int> EnFabrication,
-        bool Tronque)> LireAsync(int societe, string profil, CriteresPreparation c, CancellationToken ct)
+        bool Tronque)> LireAsync(int societe, int? representantImpose, CriteresPreparation c, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
         await cnx.OuvrirAsync(ct);
-        var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct) ?? c.Representant;
+        var representant = representantImpose ?? c.Representant;
 
         var b = Bib;
         var (filtre, valeurs) = Filtre(c, representant);

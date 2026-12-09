@@ -111,11 +111,11 @@ public class SaisiePreBlTests(ITestOutputHelper sortie)
         public Task<UtilisateurConnecte> LireAsync() => Task.FromResult(new UtilisateurConnecte("NP11", societe, "TEST", 411000));
     }
 
-    private static SaisiePreBlService Service(int societe = 8) => new(new PreBlDb2(BaseDeTest.Configuration), new OprDb2(BaseDeTest.Configuration),
-        new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur(societe));
+    private static SaisiePreBlService Service(int societe = 8) => new(new PreBlDb2(BaseDeTest.Configuration),
+        new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur(societe), DroitsSimules.Base(new Utilisateur(societe)));
 
-    private static PreBlService Consultation(int societe) => new(new PreBlDb2(BaseDeTest.Configuration), new OprDb2(BaseDeTest.Configuration),
-        new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur(societe));
+    private static PreBlService Consultation(int societe) => new(new PreBlDb2(BaseDeTest.Configuration),
+        new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur(societe), DroitsSimules.Base(new Utilisateur(societe)));
 
     [FactDb2(Skip = "DONNÉES DB2 (03/12) : jeu d'essai de la base de test changé, test à revoir. Échec : Assert.True() Failure ")]
     public async Task Valeurs_par_defaut_lignes_et_lots()

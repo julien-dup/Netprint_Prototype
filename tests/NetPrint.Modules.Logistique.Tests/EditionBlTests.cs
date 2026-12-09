@@ -263,7 +263,7 @@ public class EditionBlTests(ITestOutputHelper sortie)
             Task.FromResult<IdentiteSociete?>(null);
     }
 
-    private static EditionBlService Service() => new(new EditionBlDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur(),
+    private static EditionBlService Service() => new(new EditionBlDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur(), DroitsSimules.Base(new Utilisateur()),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<EditionBlService>.Instance);
 
     private static async Task<(int Bl, string Edite, int Date)> BlDuClientAsync(int? numero = null)
@@ -288,7 +288,7 @@ public class EditionBlTests(ITestOutputHelper sortie)
     public async Task Apercu_d_un_BL_du_client_d_essai_sans_ecriture()
     {
         var avant = await BlDuClientAsync();
-        var lues = await new EditionBlDb2(BaseDeTest.Configuration).LireAsync(BaseDeTest.Societe, "NP11", avant.Bl, default);
+        var lues = await new EditionBlDb2(BaseDeTest.Configuration).LireAsync(BaseDeTest.Societe, null, avant.Bl, default);
         Assert.NotNull(lues);
         var m = BonLivraison.Construire(lues);
         sortie.WriteLine($"BL {m.Numero} : {m.Groupes.Count} élément(s), {m.Groupes.Sum(g => g.Lignes.Count)} ligne(s), " +

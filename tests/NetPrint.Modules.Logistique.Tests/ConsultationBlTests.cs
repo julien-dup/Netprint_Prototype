@@ -69,7 +69,7 @@ public class ConsultationBlTests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static ConsultationBlService Service() => new(new ConsultationBlDb2(BaseDeTest.Configuration), new Utilisateur());
+    private static ConsultationBlService Service() => new(new ConsultationBlDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
 
     [Fact]
     public async Task Aucun_type_choisi_refuse()

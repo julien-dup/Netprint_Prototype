@@ -51,12 +51,11 @@ internal sealed partial class EditionBlDb2(IConfiguration config)
     private string Bib => BaseDb2.Bibliotheque(config);
 
     // null si le BL n'existe pas ou si le représentant limité du profil n'en a aucun élément (comme la consultation)
-    public async Task<DonneesEditionBl?> LireAsync(int societe, string profil, int numeroBl, CancellationToken ct)
+    public async Task<DonneesEditionBl?> LireAsync(int societe, int? representant, int numeroBl, CancellationToken ct)
     {
         var b = Bib;
         await using var cnx = BaseDb2.Connexion(config);
         await cnx.OuvrirAsync(ct);
-        var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, b, societe, profil, ct);
 
         EnteteEditionBl entete;
         await using (var rd = await Lire(cnx, """

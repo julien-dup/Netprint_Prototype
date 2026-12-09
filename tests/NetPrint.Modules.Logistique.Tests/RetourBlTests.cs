@@ -89,7 +89,7 @@ public class RetourBlTests(ITestOutputHelper sortie)
     }
 
     private static RetourBlService Service() => new(new SaisieBlDb2(BaseDeTest.Configuration),
-        new ConsultationBlService(new ConsultationBlDb2(BaseDeTest.Configuration), new Utilisateur()), new Utilisateur());
+        new ConsultationBlService(new ConsultationBlDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur())), new Utilisateur());
 
     // BL d'essai 165271 (Dior, dossier 69320/9) : ligne 1 livrée en une palette SSCC, ligne 2 par le lot 693201
     private const int BlEssai = 165271;

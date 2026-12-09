@@ -15,25 +15,15 @@ internal sealed class ConsultationBlDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    // Représentant imposé au profil (B000F.ILIMIT = 'O') : il ne voit que les BL de ses dossiers (aussi pour l'édition)
-    internal static async Task<int?> RepresentantImposeAsync(OdbcConnection cnx, string bib, int societe, string profil, CancellationToken ct)
-    {
-        await using var rd = await Lecteur.ExecuterAsync(cnx,
-            $"SELECT RREPR, ILIMIT FROM {bib}.B000F WHERE RSOC = ? AND IPROF = ? AND ITAG <> '*' FETCH FIRST 1 ROW ONLY", ct,
-            societe, profil.ToUpperInvariant());
-        if (!await rd.ReadAsync(ct)) return null;
-        return rd.Texte(1) == "O" ? rd.Entier(0) : null;
-    }
-
     // Nom du représentant : B000F a une ligne par profil, d'où MIN sur les fiches actives
     private static string NomRepresentant(string b, string colonne) =>
         $"COALESCE((SELECT MIN(r.INOM) FROM {b}.B000F r WHERE r.RSOC = e.RSOC AND r.RREPR = {colonne} AND r.ITAG <> '*' AND {colonne} <> 0), '')";
 
-    public async Task<ResultatRecherche<ElementBl>> RechercherAsync(int societe, string profil, CriteresBl c, CancellationToken ct)
+    public async Task<ResultatRecherche<ElementBl>> RechercherAsync(int societe, int? representantImpose, CriteresBl c, CancellationToken ct)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
-        var (filtre, valeurs) = Filtre(c, await RepresentantImposeAsync(cnx, b, societe, profil, ct));
+        var (filtre, valeurs) = Filtre(c, representantImpose);
         var maximum = LimitesRecherche.Maximum;
         await using var rd = await Lire(cnx, $"""
             SELECT e.HNOBL, e.HNUM, h.HDEXAA, h.HDEXMM, h.HDEXJJ, e.HETABL, e.HNODOS, e.HCLEF, e.HREFCD,
@@ -106,11 +96,10 @@ internal sealed class ConsultationBlDb2(IConfiguration config)
         return (sql.ToString(), valeurs);
     }
 
-    public async Task<FicheBl?> LireAsync(int societe, string profil, int numeroBl, CancellationToken ct)
+    public async Task<FicheBl?> LireAsync(int societe, int? representant, int numeroBl, CancellationToken ct)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
-        var representant = await RepresentantImposeAsync(cnx, b, societe, profil, ct);
         EnteteBl entete;
         await using (var rd = await Lire(cnx, $"""
             SELECT h.HDEXAA, h.HDEXMM, h.HDEXJJ, h.HGENE, h.HCLIE, COALESCE(c.CNOM, ''), h.HNADRE, h.HRS, h.HRUE1, h.HRUE2, h.HCP, h.HVILLE,
