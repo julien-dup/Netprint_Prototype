@@ -49,7 +49,7 @@ internal sealed partial class ProduitsFinisDb2
             var stocks = new List<(string, int, string, string)>();
             foreach (var u in unites)
             {
-                if (ControlesUnites.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
+                if (ReglesMouvementsCommuns.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
                 if (!u.EstPaletteGroupee && u.Emplacement != e.Emplacement)
                 {
                     await InsererA900Async(cnx, tx, e.Societe, maintenant, e.TypeStock, u.Depot, u.Lot, u.Emplacement, e.Emplacement,
@@ -74,7 +74,7 @@ internal sealed partial class ProduitsFinisDb2
             var stocks = new List<(string, int, string, string)>();
             foreach (var u in unites)
             {
-                if (ControlesUnites.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
+                if (ReglesMouvementsCommuns.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
                 if (!factures.TryGetValue(u.Depot, out var facture))
                 {
                     await using (var rd = await Lire(cnx, tx, "SELECT DFACTUR FROM {b}.B100F WHERE RSOC = ? AND RDEP = ?", ct, r.Societe, u.Depot))

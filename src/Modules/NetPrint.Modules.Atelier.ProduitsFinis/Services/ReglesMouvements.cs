@@ -18,7 +18,7 @@ internal static class ReglesMouvements
 
     // Fusion de palettes : deux unités au moins, toutes du même article, indice et lot (OF), au même dépôt ; null si elles
     // peuvent fusionner (le PHP ne le vérifiait pas et prenait l'article de la dernière)
-    public static (string Message, string Sscc)? RefusFusion(IReadOnlyList<NetPrint.Modules.Atelier.ProduitsFinis.Donnees.UniteMouvement> unites)
+    public static (string Message, string Sscc)? RefusFusion(IReadOnlyList<NetPrint.Modules.Atelier.Donnees.UniteMouvement> unites)
     {
         if (unites.Count < 2) return ("Au moins deux unités doivent être saisies.", "");
         var p = unites[0];

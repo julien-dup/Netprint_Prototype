@@ -8,7 +8,7 @@ total d'un emplacement » de StocksArticles, en remontant au socle ce qu'elles p
 
 **Architecture :** le socle reçoit la lecture d'un emplacement et l'écriture du rangement (A900F « TE », PROD_ENTITE statut 2,
 OPR015 si l'unité était en prépa), avec ses aides de mouvement (transaction, unités relues et verrouillées, A900F, A700F de
-transfert, famille de l'article, recalcul STOREVNAV). Le statut accepté à l'écriture est une donnée (règle de la famille). La
+transfert, famille de l'article, recalcul STOREVNAV). Le contrôle des statuts à l'écriture (`controleStatutsSSCC`, identique dans les deux PHP) monte aussi. La
 famille StocksArticles écrit le **transfert de dépôt** `genereTransfertDepot` (propre à elle : A700F « TR » S / E vers
 l'emplacement scanné, ou A900F si même dépôt, SYN100 « TD ») avec ces aides. Un composant d'écran commun aux fonctions 2, 4 et 5
 (emplacement, scan, récapitulatif) ; la fonction 6 a son écran.
@@ -63,11 +63,13 @@ l'emplacement scanné, ou A900F si même dépôt, SYN100 « TD ») avec ces aide
 
 ### Tâche 2 : rangement et aides de mouvement remontés au socle
 
-- Socle : `Donnees/AtelierDb2.Mouvements.cs` : `UniteMouvement`, `MouvementEcrit`, `RangementAEcrire(… Func<string, string, string?>
-  RefusStatut)`, `RangerAsync`, `RecalculerStocksAsync(MouvementEcrit)` (STOREVNAV, avertissements) ; aides `protected` :
-  `TransactionAsync`, `UnitesMouvementAsync`, `ExigerToutes`, `FamilleAsync`, `InsererA900Async`, `InsererTransfertA700Async`.
-- PPG : `RangementAEcrire` avec `ControlesUnites.RefusStatut` ; `SuitesMouvementAsync` = recalcul du socle + étiquettes « P ».
-- [ ] Déplacer ; build et tests ; « go commit » : `Atelier : rangement dans le socle (lot SA3)`.
+- Socle : `Donnees/AtelierDb2.Mouvements.cs` : `UniteMouvement`, `MouvementEcrit`, `RangementAEcrire`, `RangerAsync`,
+  `RecalculerStocksAsync(MouvementEcrit)` (STOREVNAV, avertissements) ; aides `protected` : `TransactionAsync`,
+  `UnitesMouvementAsync`, `ExigerToutes`, `FamilleAsync`, `InsererA900Async`, `InsererTransfertA700Async`.
+- Socle : `ReglesMouvementsCommuns` (`StatutsDeplacables`, `RefusStatut`, `LibelleStatut`) : `controleStatutsSSCC` est le même dans
+  les deux PHP (statuts 1 à 4, même message) ; test `Statut_d_une_unite_deplacee` déplacé.
+- PPG : `SuitesMouvementAsync` = recalcul du socle + étiquettes « P » ; appels de `RefusStatut` vers le socle.
+- [x] Déplacer ; build et tests ; « go commit » : `Atelier : rangement dans le socle (lot SA3)`.
 
 ### Tâche 3 : fonctions 2 et 6 (rangement)
 

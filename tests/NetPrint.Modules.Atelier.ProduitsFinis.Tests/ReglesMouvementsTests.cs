@@ -84,14 +84,6 @@ public class ReglesMouvementsTests
             Unite(statut: statut, depot: depot)));
 
     [Theory]
-    [InlineData("1", null)]
-    [InlineData("4", null)]
-    [InlineData("0", "Unité X déclarée : opération impossible.")]
-    [InlineData("6", "Unité X sortie ou détruite : opération impossible.")]
-    public void Statut_d_une_unite_deplacee(string statut, string? attendu) =>
-        Assert.Equal(attendu, ControlesUnites.RefusStatut("X", statut));
-
-    [Theory]
     [InlineData(TypesControle.Stockage, DroitsAtelier.RangementLog)]
     [InlineData(TypesControle.TransfertDepot, DroitsAtelier.TransfertSurplus)]
     public void Droit_des_controles(string type, string droit) => Assert.Equal(droit, ControlesUnites.Droit(type));
