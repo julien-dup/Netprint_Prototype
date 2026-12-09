@@ -20,6 +20,10 @@ internal static class ReglesMouvementsStocks
         _ => null,
     };
 
+    // genereTransfertDepot : une unité d'un autre dépôt est transférée (A700F S / E) ; au dépôt de destination, elle change
+    // seulement d'emplacement (A900F)
+    public static bool TransfertDeDepot(int depotUnite, int destination) => depotUnite != destination;
+
     // Refus d'une unité pour un type ; null si elle passe. Emplacement : destination ; dépôt surplus : paramètre DEPOTSURPLUS.
     public static string? Refus(string type, UniteAtelier u, string emplacement, int depotSurplus)
     {

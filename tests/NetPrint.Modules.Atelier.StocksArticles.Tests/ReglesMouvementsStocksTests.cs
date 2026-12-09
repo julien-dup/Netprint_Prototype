@@ -50,4 +50,10 @@ public class ReglesMouvementsStocksTests
     [InlineData(TypesMouvementStocks.TransfertSurplus, DroitsStocks.TransfertSurplus)]
     [InlineData("MES", null)]
     public void Droit_de_chaque_type(string type, string? droit) => Assert.Equal(droit, ReglesMouvementsStocks.Droit(type));
+
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData(2, 2, false)]
+    public void Meme_depot_change_seulement_d_emplacement(int depotUnite, int destination, bool transfert) =>
+        Assert.Equal(transfert, ReglesMouvementsStocks.TransfertDeDepot(depotUnite, destination));
 }

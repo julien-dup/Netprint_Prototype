@@ -88,7 +88,7 @@ l'emplacement scanné, ou A900F si même dépôt, SYN100 « TD ») avec ces aide
 - Famille : `StocksArticlesDb2.TransfererDepotAsync(TransfertStocksAEcrire)` (`genereTransfertDepot`) ; service : dépôt surplus
   (`DEPOTSURPLUS`) ou principal (`DEPOTPRINCIPAL`), code de mouvement `MVTTRANSFERT` (refus s'il manque) ; pages
   `/atelier/stocks-articles/mise-en-stock-surplus` et `/transfert-surplus` (composant de la tâche 3). Fonctions 4 et 5 actives.
-- [ ] Tests (même dépôt → A900F seul : règle sans base `ReglesMouvementsStocks.MemeDepot`) ; build et tests ; « go commit » :
+- [x] Tests (même dépôt → A900F seul : règle sans base `ReglesMouvementsStocks.MemeDepot`) ; build et tests ; « go commit » :
   `Atelier : mise en stock surplus et transfert surplus de StocksArticles (lot SA3)`.
 
 ### Tâche 5 : documentation et parcours

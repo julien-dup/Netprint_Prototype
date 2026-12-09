@@ -114,7 +114,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return unites;
     }
 
-    // Validation : contrôles refaits (le PHP ne revérifiait que les statuts 1 à 4, fait aussi par l'écriture du socle)
+    // Validation : contrôles refaits (le PHP ne revérifiait que les statuts 1 à 4, fait aussi par les écritures) ; MSP : rangement
+    // du socle ; MSS / SVM : transfert de dépôt de la famille
     public async Task<OperationStocks> ValiderMouvementAsync(MouvementStocks mouvement, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
@@ -134,7 +135,22 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
                 return new OperationStocks($"{ecrit.Unites} unité(s) mise(s) en stock en {emplacement.Formate}.",
                     await db.RecalculerStocksAsync(cnx, u.Societe, ecrit));
             default:
-                throw new RefusAtelierException($"Type de mouvement « {mouvement.Type} » pas encore repris.");
+                // MSS : vers le dépôt surplus ; SVM : vers le dépôt principal (genereTransfertDepot)
+                var surplus = mouvement.Type == TypesMouvementStocks.MiseEnStockSurplus;
+                var (cle, libelle) = surplus
+                    ? (ParametresTablette.DepotSurplus, "dépôt surplus")
+                    : (ParametresTablette.DepotPrincipal, "dépôt principal");
+                var depot = int.TryParse(await db.ParametreAsync(cnx, u.Societe, cle, ct), out var d) && d > 0
+                    ? d
+                    : throw new RefusAtelierException(NonParametre(cle, libelle));
+                var code = (await db.ParametreAsync(cnx, u.Societe, ParametresStocks.MouvementTransfert, ct))?.Trim() is { Length: > 0 } c
+                    ? c
+                    : throw new RefusAtelierException(NonParametre(ParametresStocks.MouvementTransfert, "code mouvement des transferts"));
+                var transfert = await db.TransfererDepotAsync(cnx, new TransfertStocksAEcrire(u.Societe, compte.Login, typeStock, code,
+                    sscc, depot, emplacement.Code), ct);
+                return new OperationStocks(
+                    $"{transfert.Unites} unité(s) {(surplus ? "mise(s) en stock" : "transférée(s)")} au {libelle} ({depot}) en {emplacement.Formate}.",
+                    await db.RecalculerStocksAsync(cnx, u.Societe, transfert));
         }
     }
 

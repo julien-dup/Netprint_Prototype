@@ -154,19 +154,21 @@ internal partial class AtelierDb2
             """, ct, societe, date.Year, date.Month, date.Day, typeStock, depot, code, lot, origine, destination, article, indice, quantite,
             ProgrammeTablette, observation);
 
-    // Transfert de dépôt (A700F) : sortie du dépôt d'origine, entrée au dépôt de destination (dépôt de contrepartie MVDEPX)
+    // Transfert de dépôt (A700F) : sortie du dépôt d'origine, entrée au dépôt de destination (dépôt de contrepartie MVDEPX) ;
+    // emplacement de l'entrée : celui de la sortie (PPG) ou l'emplacement de destination (genereTransfertDepot de StocksArticles)
     protected async Task InsererTransfertA700Async(OdbcConnection cnx, OdbcTransaction tx, int societe, DateTime date, string typeStock,
         string code, int origine, int destination, string article, string indice, string famille, string sousFamille, decimal quantite,
-        string emplacement, string lot, string observation, CancellationToken ct)
+        string emplacement, string lot, string observation, CancellationToken ct, string? emplacementEntree = null)
     {
         var dateSaisie = ReglesDeclaration.Aaaammjj(DateOnly.FromDateTime(date));
         var chrono = date.Hour * 100 + date.Minute;
-        foreach (var (sens, depot, contrepartie) in new[] { ("S", origine, destination), ("E", destination, origine) })
+        foreach (var (sens, depot, contrepartie, empl) in new[]
+                 { ("S", origine, destination, emplacement), ("E", destination, origine, emplacementEntree ?? emplacement) })
             await Executer(cnx, tx, """
                 INSERT INTO {b}.A700F (RSOC, MVAA, MVMM, MVJJ, MVTSTO, MVDEP, MVCMVT, MVSENS, MVREF, MVFAM, MVSFAM, MVQTUS, MVUS, MVPRO,
                     MVEMP, MVLOT, MVDEPX, MVOBS, MVIND, MVLOTX, MVDATS, MVCHRO)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UN', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, ct, societe, date.Year, date.Month, date.Day, typeStock, depot, code, sens, article, famille, sousFamille, quantite,
-                ProgrammeTablette, emplacement, lot, contrepartie, Tronquer(observation, 25), indice, lot, dateSaisie, chrono);
+                ProgrammeTablette, empl, lot, contrepartie, Tronquer(observation, 25), indice, lot, dateSaisie, chrono);
     }
 }
