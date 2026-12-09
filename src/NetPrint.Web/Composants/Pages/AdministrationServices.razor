@@ -10,12 +10,14 @@
    service ; sinon ils perdent ses droits) : réservées
    à qui administre toutes les sociétés du serveur ; brouillon avec ●, confirmations dans l'écran (brouillon non enregistré,
    premier enregistrement qui ferme la reprise). Les autres administrateurs lisent.
-   Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
+   Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien ; en position Nouveau, un
+   changement enregistré s'applique aussitôt (PositionDroits).
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
    Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
    ===================================================================== *@
 @using NetPrint.Noyau.Droits.Nouveau
 @inject AdministrationDroitsService Service
+@inject NetPrint.Noyau.Droits.PositionDroits Position
 @inject NavigationManager Navigation
 @inject Microsoft.JSInterop.IJSRuntime JS
 
@@ -46,7 +48,9 @@
         else
         {
             <p class="aide">Un service est une équipe, commune à toutes les sociétés : il donne des droits à ses membres selon leur niveau.
-                Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore.</p>
+                @(Position.Nouveau
+                    ? "Un changement enregistré s'applique aussitôt."
+                    : "Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore.")</p>
 
             @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
             @if (erreur is not null || message is not null || enAttente is not null || apresConfirmationReprise is not null || SuppressionAffichee)

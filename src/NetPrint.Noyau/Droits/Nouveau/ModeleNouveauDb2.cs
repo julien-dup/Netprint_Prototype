@@ -21,8 +21,12 @@ public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes,
 // disparu de l'ancien système sont retirés. Ce qui a été créé dans le web (origine vide) n'est pas touché. Dès qu'un
 // changement a été fait à l'administration, la reprise est refusée : elle écraserait ce changement.
 // =====================================================================
-internal sealed class ModeleNouveauDb2(IConfiguration config)
+// cache : le modèle gardé en mémoire par l'application (position « Nouveau »), vidé après chaque écriture validée ;
+// nouveau : position de l'interrupteur figée au démarrage (null : lue dans la configuration, pour les tests et les outils)
+internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau? cache = null, bool? nouveau = null)
 {
+    private bool PositionNouveau => nouveau ?? ReglagesDroits.NouveauDemande(config);
+
     private const string OrigineReprise = "AI00F:%";
     private const string ActionReprise = "R";   // action d'historique de la reprise ; toute autre action = changement d'administration
 
@@ -239,6 +243,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await RefuserSiAdministreAsync(cnx, tx, ct);   // un changement d'administration validé pendant la reprise l'annule
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
+            cache?.Vider();
             return bilan;
         }
         catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState == "23505" || e.NativeError == -803))
@@ -298,6 +303,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 Tronquer(auteur, 10), ActionModification, Tronquer(identite.Nom, 4000), auteurUid, uid);
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
+            cache?.Vider();
             return uid;
         }
         catch
@@ -347,6 +353,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 Tronquer(auteur, 10), ActionModification, Tronquer(voulu.Trace, 4000), auteurUid, sid);
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
+            cache?.Vider();
             return sid;
         }
         catch
@@ -416,6 +423,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
                 auteurUid, service);
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
+            cache?.Vider();
             return affectations.Count;
         }
         catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState is "23503" or "23504" or "23001" || e.NativeError is -530 or -532))
@@ -496,6 +504,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             }
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
+            cache?.Vider();
             return changements.Count;
         }
         catch (OdbcException ex) when (ex.Errors.Cast<OdbcError>().Any(e => e.SQLState is "23505" or "23503" || e.NativeError is -803 or -530))
@@ -515,15 +524,15 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
     // serveur MCP (DroitsMcp.Publies) qu'il a. Le serveur PHP lit cette table et ne calcule rien : la règle n'est écrite
     // qu'ici (SourceDroitsNouvelle). Recalculée dans la transaction de chaque écriture, sur le modèle tel qu'il va être
     // validé ; seules les lignes qui changent sont écrites. Une présence retirée emporte ses lignes (ON DELETE CASCADE).
-    // En position « Ancien » de Droits:Modele, la table est tenue vide. À l'ouverture de la position « Nouveau » (étape 4),
-    // la première publication doit être lancée au démarrage : sans écriture d'administration, la table resterait vide.
+    // En position « Ancien » de Droits:Modele, la table est tenue vide. En position « Nouveau », une première publication
+    // est faite au démarrage (ValidationReglagesDroits) : sans écriture d'administration, la table resterait vide.
     // ------------------------------------------------------------------
-    private async Task PublierDroitsResultantsAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
+    private async Task<int> PublierDroitsResultantsAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
     {
         var b = Bib;
         // Tant que l'interrupteur est sur « Ancien », les réglages préparent la bascule et ne s'appliquent pas : rien n'est
         // publié (la table est tenue vide), sinon un droit MCP réglé à l'écran prendrait effet avant la bascule
-        IReadOnlySet<(int, int, string)> attendus = ReglagesDroits.NouveauDemande(config)
+        IReadOnlySet<(int, int, string)> attendus = PositionNouveau
             ? new SourceDroitsNouvelle(await LireAsync(cnx, tx, ct)).Resultants(DroitsMcp.Publies)
             : new HashSet<(int, int, string)>();
         var actuels = (await ListeAsync(cnx, tx, $"SELECT UID, RSOC, DCODE FROM {b}.DRTRES",
@@ -532,6 +541,27 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTRES WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct, utilisateur, societe, droit);
         foreach (var (utilisateur, societe, droit) in attendus.Where(l => !actuels.Contains(l)))
             await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTRES (UID, RSOC, DCODE) VALUES (?, ?, ?)", ct, utilisateur, societe, droit);
+        return actuels.Count(l => !attendus.Contains(l)) + attendus.Count(l => !actuels.Contains(l));
+    }
+
+    // Publication seule, sans autre écriture (démarrage en position « Nouveau ») : nombre de lignes de DRTRES changées.
+    // Prend le verrou d'administration, comme toute écriture ; avant toute reprise, il n'y a rien à publier.
+    public async Task<int> PublierAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await ExecuterAsync(cnx, tx, $"UPDATE {Bib}.DRTSRV SET SLIMIT = SLIMIT", ct);   // même verrou que VerrouillerAdministrationAsync
+            var changees = await PublierDroitsResultantsAsync(cnx, tx, ct);
+            await tx.CommitAsync(ct);
+            return changees;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
     }
 
     // Lecture de la table publiée (tests, contrôle)

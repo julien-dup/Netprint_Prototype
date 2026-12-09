@@ -1,0 +1,216 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using NetPrint.Noyau.Droits.Nouveau;
+using NetPrint.Socle;
+using NetPrint.Socle.Droits;
+using NetPrint.Socle.Session;
+using NSubstitute;
+
+namespace NetPrint.Noyau.Tests.Droits;
+
+// Position « Nouveau » de Droits:Modele, sans base : le cache du modèle (échéance, vidage après une écriture, panne) et la
+// source qui s'en sert (refus « droits indisponibles », mode démo)
+public class SourceDroitsNouvelleDb2Tests
+{
+    private static readonly Droit Creer = new("devis.creer", "Créer", "Devis", new TraductionAncienne.ToujoursPermis());
+    private static readonly Droit Acceder = new("devis.acceder", "Accéder", "Devis", new TraductionAncienne.ToujoursPermis(), SensiblePortee: true);
+    private static readonly UtilisateurConnecte Alice = new("ALICE", 8, "HUIT", 0);
+
+    private static readonly IConfiguration AvecBase = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Db2"] = "Driver=essai" }).Build();
+
+    // Alice : membre du service 1 sur la société 8, limitée à son portefeuille (représentant 12) ; donne = le service donne le droit
+    private static ModeleNouveau Modele(bool donne)
+    {
+        var m = new ModeleNouveau();
+        m.Utilisateurs.Add(new(1, "Alice"));
+        m.Presences.Add(new(1, 8, "ALICE", 12));
+        m.Services.Add(new(1, "Commercial", MembresLimites: true));
+        if (donne) m.DroitsDeService.Add(new(1, "devis.creer"));
+        m.Affectations.Add(new(1, 8, 1));
+        return m;
+    }
+
+    private sealed class Monde
+    {
+        public DateTime Maintenant = new(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc);
+        public int Lectures;
+        public bool Donne = true;
+        public Exception? Panne;
+        public CacheModeleNouveau Cache;
+
+        public Monde() => Cache = new CacheModeleNouveau(AvecBase, NullLogger<CacheModeleNouveau>.Instance)
+        {
+            Horloge = () => Maintenant,
+            Lecture = _ =>
+            {
+                Lectures++;
+                return Panne is null ? Task.FromResult(Modele(Donne)) : Task.FromException<ModeleNouveau>(Panne);
+            },
+        };
+
+        public SourceDroitsNouvelleDb2 Source(IConfiguration? config = null, string environnement = "Production")
+        {
+            var env = Substitute.For<IHostEnvironment>();
+            env.EnvironmentName.Returns(environnement);
+            return new SourceDroitsNouvelleDb2(Cache, config ?? AvecBase, env);
+        }
+    }
+
+    [Fact]
+    public async Task Le_modele_est_lu_une_fois_puis_garde_jusqu_a_l_echeance()
+    {
+        var monde = new Monde();
+        var source = monde.Source();
+
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(new Portee(true, 12), await source.PorteeAsync(Alice, Acceder, default));
+        Assert.True(await source.SocieteAutoriseeAsync("alice", 8, default));
+        Assert.False(await source.SocieteAutoriseeAsync("ALICE", 9, default));
+        Assert.Equal(["devis.creer"], await source.PermisAsync(Alice, [Creer, Acceder], default));
+        Assert.Equal(1, monde.Lectures);
+
+        // Un changement fait par un autre serveur n'est vu qu'à l'échéance
+        monde.Donne = false;
+        monde.Maintenant += CacheModeleNouveau.DureeValidite - TimeSpan.FromSeconds(1);
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+        monde.Maintenant += TimeSpan.FromSeconds(2);
+        Assert.False(await source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(2, monde.Lectures);
+    }
+
+    [Fact]
+    public async Task Une_ecriture_d_administration_fait_relire_le_modele_aussitot()
+    {
+        var monde = new Monde();
+        var source = monde.Source();
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+
+        monde.Donne = false;
+        monde.Cache.Vider();
+
+        Assert.False(await source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(2, monde.Lectures);
+    }
+
+    // Panne de la base après une première lecture : le dernier modèle lu continue de servir, sans relire à chaque contrôle
+    [Fact]
+    public async Task Une_panne_garde_le_dernier_modele_lu()
+    {
+        var monde = new Monde();
+        var source = monde.Source();
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+
+        monde.Panne = new InvalidOperationException("base en panne");
+        monde.Maintenant += CacheModeleNouveau.DureeValidite + TimeSpan.FromSeconds(1);
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(2, monde.Lectures);
+
+        // La base revenue, le modèle est relu à l'échéance suivante
+        monde.Panne = null;
+        monde.Donne = false;
+        monde.Maintenant += CacheModeleNouveau.DureeValidite + TimeSpan.FromSeconds(1);
+        Assert.False(await source.PeutAsync(Alice, Creer, default));
+    }
+
+    // Aucun modèle jamais lu : l'action est refusée, avec un message qui n'est pas un refus de droit
+    [Fact]
+    public async Task Sans_aucun_modele_lu_les_droits_sont_indisponibles()
+    {
+        var monde = new Monde { Panne = new InvalidOperationException("base en panne") };
+        var source = monde.Source();
+
+        var e = await Assert.ThrowsAsync<DroitsIndisponiblesException>(() => source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(SourceDroitsNouvelleDb2.MessageIndisponible, e.Message);
+        Assert.Equal("base en panne", e.Cause?.Message);
+        await Assert.ThrowsAsync<DroitsIndisponiblesException>(() => source.PorteeAsync(Alice, Acceder, default));
+        await Assert.ThrowsAsync<DroitsIndisponiblesException>(() => source.SocieteAutoriseeAsync("ALICE", 8, default));
+        await Assert.ThrowsAsync<DroitsIndisponiblesException>(() => source.PermisAsync(Alice, [Creer], default));
+
+        // Pendant le délai après échec, la base n'est pas retentée à chaque contrôle
+        Assert.Equal(1, monde.Lectures);
+
+        // La base revenue : après le délai, la question suivante relit et répond
+        monde.Panne = null;
+        monde.Maintenant += CacheModeleNouveau.DelaiApresEchec + TimeSpan.FromSeconds(1);
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(2, monde.Lectures);
+    }
+
+    // Panne juste après une écriture d'administration : le modèle d'avant reste en secours, puis le nouveau est lu
+    [Fact]
+    public async Task Une_panne_apres_une_ecriture_garde_le_modele_precedent()
+    {
+        var monde = new Monde();
+        var source = monde.Source();
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+
+        monde.Donne = false;
+        monde.Cache.Vider();
+        monde.Panne = new InvalidOperationException("base en panne");
+        Assert.True(await source.PeutAsync(Alice, Creer, default));   // modèle d'avant l'écriture, faute de mieux
+
+        monde.Panne = null;
+        monde.Maintenant += CacheModeleNouveau.DelaiApresEchec + TimeSpan.FromSeconds(1);
+        Assert.False(await source.PeutAsync(Alice, Creer, default));
+    }
+
+    // Une écriture validée pendant qu'une lecture est en cours : cette lecture peut dater d'avant, le modèle est relu ensuite
+    [Fact]
+    public async Task Une_ecriture_pendant_une_lecture_fait_relire_ensuite()
+    {
+        var porte = new TaskCompletionSource<ModeleNouveau>();
+        var lectures = 0;
+        var cache = new CacheModeleNouveau(AvecBase, NullLogger<CacheModeleNouveau>.Instance)
+        {
+            Lecture = _ => ++lectures == 1 ? porte.Task : Task.FromResult(Modele(false)),
+        };
+
+        var premiere = cache.LireAsync(default);
+        cache.Vider();                       // l'écriture est validée pendant la lecture
+        porte.SetResult(Modele(true));       // la lecture rend le modèle d'avant
+        Assert.True((await premiere).Peut(8, "ALICE", "devis.creer"));
+
+        Assert.False((await cache.LireAsync(default)).Peut(8, "ALICE", "devis.creer"));
+        Assert.Equal(2, lectures);
+    }
+
+    // Un modèle incohérent n'est pas lu : même refus
+    [Fact]
+    public async Task Un_modele_incoherent_rend_les_droits_indisponibles()
+    {
+        var lectures = 0;
+        var cache = new CacheModeleNouveau(AvecBase, NullLogger<CacheModeleNouveau>.Instance)
+        {
+            Lecture = _ =>
+            {
+                lectures++;
+                var m = Modele(true);
+                m.Affectations.Add(new(1, 8, 99));   // service inconnu
+                return Task.FromResult(m);
+            },
+        };
+        var env = Substitute.For<IHostEnvironment>();
+        env.EnvironmentName.Returns("Production");
+
+        await Assert.ThrowsAsync<DroitsIndisponiblesException>(() => new SourceDroitsNouvelleDb2(cache, AvecBase, env).PeutAsync(Alice, Creer, default));
+        Assert.Equal(2, lectures);   // relu une fois : il pouvait avoir été pris au milieu d'une écriture
+    }
+
+    // Mode démo sans base : tout est permis, rien n'est lu
+    [Fact]
+    public async Task En_mode_demo_sans_base_tout_est_permis()
+    {
+        var monde = new Monde { Panne = new InvalidOperationException("aucune base") };
+        var demo = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Authentification:ModeDemo"] = "true" }).Build();
+        var source = monde.Source(demo, "Development");
+
+        Assert.True(await source.PeutAsync(Alice, Creer, default));
+        Assert.Equal(Portee.Tout, await source.PorteeAsync(Alice, Acceder, default));
+        Assert.True(await source.SocieteAutoriseeAsync("ALICE", 9, default));
+        Assert.Equal(["devis.acceder", "devis.creer"], (await source.PermisAsync(Alice, [Creer, Acceder], default)).Order());
+        Assert.Equal(0, monde.Lectures);
+    }
+}

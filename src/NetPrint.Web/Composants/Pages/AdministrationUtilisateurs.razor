@@ -10,13 +10,15 @@
    Aussi : code et représentant sur la société, ajout et retrait d'une société, copie des droits d'un autre utilisateur
    (sur les sociétés administrées) ; identité,
    désactivation et création d'un utilisateur (réservées à qui administre toutes les sociétés du serveur).
-   Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
+   Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien ; en position Nouveau, un
+   changement enregistré s'applique aussitôt (PositionDroits).
    Accès : droit « administration.utilisateurs », contrôlé par AdministrationDroitsService à chaque appel.
    Un administrateur ne voit que les sociétés qu'il administre (David, 08/12/2026) : le service filtre, l'écran l'annonce.
    Rien n'est lu à l'ouverture (charte) en dehors de ce droit.
    ===================================================================== *@
 @using NetPrint.Noyau.Droits.Nouveau
 @inject AdministrationDroitsService Service
+@inject NetPrint.Noyau.Droits.PositionDroits Position
 @inject NavigationManager Navigation
 @inject Microsoft.JSInterop.IJSRuntime JS
 
@@ -46,8 +48,15 @@
         }
         else
         {
-            <p class="aide">Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore,
-                NetPrint lit toujours l'ancien système. Ce que vous réglez ici prépare la bascule.</p>
+            @if (Position.Nouveau)
+            {
+                <p class="aide">Ces droits sont ceux qui s'appliquent : un changement enregistré prend effet aussitôt.</p>
+            }
+            else
+            {
+                <p class="aide">Ces droits sont ceux du nouveau modèle, repris de l'ancien système : ils ne s'appliquent pas encore,
+                    NetPrint lit toujours l'ancien système. Ce que vous réglez ici prépare la bascule.</p>
+            }
 
             @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
             @if (erreur is not null || message is not null || enAttente is not null || aConfirmer is not null || apresConfirmationReprise is not null)

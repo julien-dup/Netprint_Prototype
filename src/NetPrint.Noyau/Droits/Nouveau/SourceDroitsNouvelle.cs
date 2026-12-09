@@ -4,8 +4,8 @@ using NetPrint.Socle.Session;
 namespace NetPrint.Noyau.Droits.Nouveau;
 
 // =====================================================================
-// Lecture des droits dans le nouveau modèle (position « Nouveau » de Droits:Modele, pas encore branchée : elle sert pour
-// l'instant à la reprise et à son rapport d'écarts). Refus par défaut : ce qui n'est pas donné est refusé.
+// Lecture des droits dans le nouveau modèle : règles pures, en mémoire. Elles décident en position « Nouveau » de Droits:Modele
+// (par SourceDroitsNouvelleDb2 et son cache) et servent dans les deux positions à la reprise et à son rapport d'écarts. Refus par défaut : ce qui n'est pas donné est refusé.
 //   - l'utilisateur est retrouvé par sa présence sur la société de la session (son code = le profil de la session) ;
 //   - sans présence sur la société, ou désactivé : rien n'est permis ;
 //   - une exception personnelle décide seule (une par droit : en moins = refusé quoi que donnent ses services, en plus =

@@ -71,16 +71,62 @@ connexions Microsoft, articles, tiers ; § 5).
 
 | Valeur | Effet |
 | --- | --- |
-| absent, vide ou `Ancien` (insensible à la casse) | source ancienne : PRT000P1 et B000F |
-| `Nouveau` | **le démarrage échoue** : « Droits:Modele = Nouveau : le nouveau modèle n'est pas encore disponible. » |
+| absent, vide ou `Ancien` (insensible à la casse) | source ancienne : PRT000P1, B000F et lignes de société |
+| `Nouveau` (insensible à la casse) | source nouvelle : tables `DRT*` (ouverte le 09/12/2026) |
 | toute autre valeur (faute de frappe, nombre) | **le démarrage échoue** : « Droits:Modele inconnu : « … » (Ancien ou Nouveau). » |
 
 Le réglage est lu par `Program.cs` avant `builder.Build()` (comme `ReglagesEntra`) : une valeur refusée arrête le démarrage
 avant tout service de fond (file des travaux, journal des incidents). Le service hébergé `ValidationReglagesDroits` le relit
 (pour tout autre hôte qui appelle `AddNoyau`) et valide le catalogue.
 
-Au démarrage, le journal note une ligne d'information « Droits : modèle Ancien (PRT000P1) » (elle deviendra un
-avertissement quand la position `Nouveau` existera).
+Au démarrage, le journal note la position : un **avertissement** en `Ancien` (« Droits : position Ancien (droits de
+l'ancien système)… », garde-fou contre la cohabitation), une ligne d'information en `Nouveau`.
+
+### Position `Nouveau`
+
+La source est `SourceDroitsNouvelleDb2` : elle interroge le modèle lu dans les tables `DRT*` (règles de
+`SourceDroitsNouvelle`, § 7), gardé en mémoire pour toute l'application par `CacheModeleNouveau`.
+
+- **Position figée au démarrage** (`PositionDroits`) : modifier le réglage pendant que l'application tourne ne change rien,
+  il faut redémarrer.
+- **Cache** : le modèle est relu au plus tard toutes les 5 minutes, et aussitôt après chaque écriture d'administration
+  validée sur ce serveur (`ModeleNouveauDb2` vide le cache). Une seule relecture à la fois ; à l'échéance, les autres
+  contrôles continuent avec le modèle en mémoire. Avec plusieurs serveurs sur la même base, un changement fait sur l'un est
+  vu par les autres à l'échéance.
+- **Lecture impossible** (base en panne, modèle incohérent après une seconde lecture) : si un modèle a déjà été lu, il
+  continue de servir, même juste après une écriture, et l'erreur est écrite au journal ; nouvel essai 30 secondes plus tard.
+  Sinon l'action est refusée par `DroitsIndisponiblesException` (« Droits indisponibles : la lecture des droits a échoué… ») :
+  une règle métier affichée telle quelle, qui n'est pas un « accès refusé ». À la connexion, `ControleAcces` la traite
+  comme une panne de lecture. Limites connues, au suivi commun : les API la rendent comme une règle métier ordinaire
+  (404 ou 400, pas 503), et la recherche générale répond « aucun résultat » pendant la panne.
+- **Société** : ouverte si l'utilisateur est actif et présent sur la société (le code de sa présence est le profil de la
+  session).
+- **Mode démo sans base** : tout est permis.
+- **Droits du serveur MCP** : la table `DRTRES` est mise d'accord avec la position à chaque démarrage (publiée en
+  `Nouveau`, vidée en `Ancien`, en 20 secondes au plus, sans jamais empêcher de démarrer), puis à chaque écriture
+  d'administration. **Une base = une position** : deux applications réglées différemment sur la même base (NP11F partagée)
+  se défont l'une l'autre cette table à chaque démarrage.
+- **Aucun utilisateur dans le nouveau modèle** (reprise jamais jouée) : erreur au journal au démarrage ; personne ne peut se
+  connecter, il faut revenir en `Ancien` pour jouer la reprise.
+- **Reprise** : elle ne s'écrit plus (l'ancien système n'est plus la référence) ; la simulation reste lisible.
+- Les écrans Utilisateurs et Services disent que les changements s'appliquent aussitôt.
+
+**Ce qui ne passe pas encore par le nouveau modèle**, même en `Nouveau` :
+
+- la tablette d'atelier lit toujours `USERS_TAB` (comptes et droits `AUTO_*`) : module Atelier à convertir ;
+- le module Sorties de fabrication est masqué d'après `PRT000P1` (`DOS600`) ;
+- la connexion exige toujours un profil déclaré dans `AI00F` : un utilisateur créé dans NetPrint sans profil ne peut pas
+  encore se connecter ; le compte Microsoft reste lié à un profil (`PRTENTU`), pas à l'utilisateur ;
+- l'écran « Connexions Microsoft » affiche les familles MCP d'après `PRT000P1` ;
+- les sessions IBM i et tablette ne sont pas revérifiées toutes les 15 minutes (seules les sessions Microsoft le sont) ;
+- une personne dont le code diffère d'une société à l'autre : le changement de société et le périmètre d'un administrateur
+  posent la question avec le code de la session, donc la refusent sur les sociétés où elle porte un autre code (§ 7).
+
+**Basculer une base** (NP11F d'abord) : jouer la reprise et lire son rapport d'écarts (écran Reprise) ; appliquer le script
+`DRTRES` ; mettre `Droits:Modele` à `Nouveau` (`dotnet user-secrets set "Droits:Modele" "Nouveau"` dans `src/NetPrint.Web`,
+ou la variable `Droits__Modele`) et redémarrer. Retour arrière : remettre `Ancien` et redémarrer ; les changements faits
+entre-temps dans l'administration ne s'appliquent alors plus, droits MCP compris (la table `DRTRES` est vidée au démarrage). Essai du 09/12/2026 sur NP11F : démarrage, publication des
+droits MCP (0 ligne), 17 parcours Playwright joués sans échec ni erreur au journal.
 
 En position `Ancien` :
 
@@ -89,7 +135,7 @@ En position `Ancien` :
   qu'une fois pour cet appel (`ISourceDroitsGroupee`) ; rien n'est gardé d'un appel à l'autre ;
 - **lecture impossible = comme avant** : un contrôle de service laisse remonter l'exception ; le masquage des modules
   (`ModulesAutorises`) garde le module affiché, le service du module contrôlant encore. Le refus sur échec de lecture
-  (« droits indisponibles ») viendra avec la position `Nouveau` ;
+  (« droits indisponibles ») n'existe qu'en position `Nouveau` ;
 - **mode démo sans base inchangé** (`IDroitsProgrammes`) : tout est permis, sauf les droits `LigneExigee`, refusés
   faute de ligne ;
 - aucune fonction nouvelle (pas de niveau, pas de portée réglable) : elles n'existent qu'en `Nouveau`.
@@ -414,14 +460,14 @@ transaction de chaque écriture d'administration et de la reprise (`ModeleNouvea
 table, toute écriture d'administration échoue** : l'appliquer avant de livrer. La table ne porte que les droits MCP
 (`DroitsMcp.Publies` = tous les droits de `DroitsMcp.Tous`).
 
-**Rien n'est publié tant que `Droits:Modele` vaut `Ancien`** : la table est tenue vide, pour qu'un droit MCP réglé à l'écran
-ne prenne pas effet avant la bascule (comme tous les réglages du nouveau modèle). À l'ouverture de la position `Nouveau`
-(étape 4), lancer une première publication au démarrage : sans écriture d'administration, la table resterait vide.
+**Rien n'est publié tant que `Droits:Modele` vaut `Ancien`** : la table est tenue vide (vidée à chaque démarrage et à chaque écriture), pour qu'un droit MCP réglé à l'écran
+ne prenne pas effet avant la bascule (comme tous les réglages du nouveau modèle). En position `Nouveau`, une première
+publication est faite au démarrage (`ValidationReglagesDroits`) : sans écriture d'administration, la table resterait vide.
 
 Preuves : `Les_droits_MCP_publies_suivent_chaque_changement` (écriture sur NP11F, données d'essai : membre, direction,
 table vidée par une écriture en position `Ancien`, exception en moins, suppression du service), tests sans base du calcul, de la reprise et de l'ancienne source ; parcours des
 services (les neuf droits sont dans la grille). L'écran « Connexions Microsoft » affiche encore les sept familles d'après
-PRT000P1 (« Refusé ») : à remplacer par ces droits à l'ouverture de la position `Nouveau`.
+PRT000P1 (« Refusé ») : à remplacer par ces droits (reste à faire, voir § 3, « Position `Nouveau` »).
 
 ### Connexion et sociétés (09/12/2026)
 
@@ -533,7 +579,7 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
 
 ## 7. Le nouveau modèle et la reprise (étape 3, en cours)
 
-Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse toujours de démarrer.
+Posés le 08/12/2026 ; ils décident depuis l'ouverture de la position `Nouveau` (09/12/2026, § 3), là où `Droits:Modele` vaut `Nouveau`.
 
 - **Modèle** (`Noyau/Droits/Nouveau`, tables `DRT*`, script `db/db2/20261208-1700_DRT_modele_de_droits.sql`) : un
   utilisateur commun au serveur (`DRTUTI`) ; sur chaque société où il travaille, une **présence** (`DRTPRE` : son code,
@@ -669,9 +715,9 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   - **Atelier** : droits `AUTO_*` de USERS_TAB (forme `Atelier`, pas encore lue), avec Julien ;
   - **Sorties de fabrication** : dernier module à déclarer un `Programme` (`DOS600`) au lieu d'un `DroitAcces`, avec Julien ;
     c'est pour lui seul que `ModulesAutorises` lit encore `IDroitsProgrammes`.
-- **Écrans d'administration** (utilisateurs, services, reprise, journal) sur le modèle du § 7 ; modèles types de services ;
-  lecture par utilisateur avec cache et refus « droits indisponibles » sur échec de lecture ; puis ouverture de la
-  position `Nouveau`.
+- **Position `Nouveau`** : ouverte le 09/12/2026 (§ 3). Restent, pour qu'elle couvre tout : tablettes, moyens de connexion
+  rattachés à l'utilisateur, revérification des sessions IBM i et tablette, familles MCP de l'écran « Connexions
+  Microsoft » (liste au § 3). Modèles types de services : au backlog.
 - **Bascule par client** : reprise des anciens droits, rapport d'écarts, puis `Droits:Modele` = `Nouveau`.
 - **Nettoyage final** de la position `Ancien` (traduction, anciens services), inscrit dans
   `docs/suivi-prod/a-faire/commun.md`.

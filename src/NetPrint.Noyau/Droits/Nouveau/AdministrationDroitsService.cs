@@ -99,7 +99,7 @@ public sealed partial class AdministrationDroitsService
     // Sociétés du serveur que l'utilisateur de la session administre, avec leur nom ; refus s'il n'a pas le droit sur la
     // sienne. Sur une autre société : il doit y avoir accès et y avoir le droit. Relu à chaque appel, jamais gardé.
     // Position Ancien : le profil est le même sur toutes les sociétés et PRT000P1 ne distingue pas les sociétés ; restent
-    // donc celles que STEssss ne lui interdit pas. Position Nouveau (pas encore ouverte) : la question est posée avec le
+    // donc celles que STEssss ne lui interdit pas. Position Nouveau : la question est posée avec le
     // code de la session, donc refusée là où il porte un autre code ; à revoir avec la lecture par utilisateur.
     internal async Task<Perimetre> PerimetreAsync(CancellationToken ct)
     {
