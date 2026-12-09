@@ -3,7 +3,7 @@ using NetPrint.Modules.Atelier.StocksArticles.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 
-// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA3), en portrait. Lecture seule : le
+// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA4), en portrait. Lecture seule : le
 // menu et ses fonctions s'ouvrent, les refus du serveur s'affichent, « Changer d'application » ramène au choix.
 [Collection(CollectionTabletteStocks.Nom)]
 public class StocksArticlesTests(TabletteStocksArticles tablette)
@@ -107,6 +107,22 @@ public class StocksArticlesTests(TabletteStocksArticles tablette)
             ecarts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
         }
         Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
+    }
+
+    // Sortie de stock - prépa (lot SA4) : un OPR inexistant est refusé dès l'écran 1, sans rien écrire
+    [FactStocksArticles]
+    public async Task La_prepa_refuse_un_opr_inexistant()
+    {
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        if (await t.Page.Locator("nav.menu-atelier a.fonction-atelier[href$='stocks-articles/prepa']").CountAsync() == 0)
+            return;   // compte d'essai sans AUTO_SORTIE_PREPA
+        t.ViderIncidents();
+        await t.AllerAsync(AdressesStocksArticles.Prepa);
+        await t.ScannerAsync("OPR", "9999999");
+        var message = await t.ErreurAsync();
+        Assert.True(message.Contains("OPR non trouvé", StringComparison.OrdinalIgnoreCase), $"« {message} » au lieu de « OPR non trouvé »");
+        Assert.Empty(await t.DefautsAsync());
     }
 
     // Compte à plusieurs applications : « Changer d'application » ramène à l'écran de choix (page du serveur)

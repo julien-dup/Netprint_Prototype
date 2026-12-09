@@ -79,4 +79,4 @@ Article. »).
 ### Tâche 4 : documentation et parcours
 
 - `analyse-SA4.md` ; analyse § 7 ; guide ; avancement ; reste à faire ; `mkdocs.yml` ; parcours : OPR inexistant refusé.
-- [ ] « go commit » : `Atelier : documentation de la préparation OPR de StocksArticles (lot SA4)`.
+- [x] « go commit » : `Atelier : documentation de la préparation OPR de StocksArticles (lot SA4)`.
