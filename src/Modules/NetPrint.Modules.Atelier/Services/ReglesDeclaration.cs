@@ -1,10 +1,9 @@
-using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
-
-namespace NetPrint.Modules.Atelier.ProduitsFinis.Services;
+namespace NetPrint.Modules.Atelier.Services;
 
 // =====================================================================
-// Déclaration de fabrication (fonction 1 de la tablette, lot T1) : règles sans base reprises de GRAGenereSortieFab
-// (ArticlesControllerGRAPPG du PHP rest_netprint). Testées par NetPrint.Modules.Atelier.ProduitsFinis.Tests.
+// Déclaration de fabrication, commune aux versions (lot T1 de PPG, remontée au socle au lot SA2) : règles sans base reprises
+// de GRAGenereSortieFab (PPG) et genereSortieFab (StocksArticles), 98 % communs. Testées par
+// NetPrint.Modules.Atelier.ProduitsFinis.Tests (ReglesDeclarationTests).
 // =====================================================================
 internal static class ReglesDeclaration
 {
@@ -28,21 +27,6 @@ internal static class ReglesDeclaration
     // AB0020.LASOLD passe à « O » si l'opérateur solde, ou si la quantité lancée est atteinte avec cette déclaration
     public static bool Soldee(bool aSolder, decimal lance, decimal dejaFabrique, decimal quantite) =>
         aSolder || lance <= dejaFabrique + quantite;
-
-    // Une déclaration porte sur un seul article d'un seul OF (le terminal envoie l'OF et l'article de l'unité scannée) :
-    // refus de la première unité qui diffère de la première, ou d'une unité sans OF ; null si tout va bien
-    public static (string Message, string Sscc)? Refus(IReadOnlyList<UniteControlee> unites)
-    {
-        if (unites.Count == 0) return ("Au moins une unité doit être saisie.", "");
-        var p = unites[0];
-        foreach (var u in unites)
-        {
-            if (u.NumeroOf == 0) return ($"L'unité {u.Sscc} n'est rattachée à aucun OF.", u.Sscc);
-            if (u.NumeroOf != p.NumeroOf || u.CleOf != p.CleOf || u.Article != p.Article || u.Indice != p.Indice)
-                return ($"L'unité {u.Sscc} n'est pas du même OF ou du même article que l'unité {p.Sscc}.", u.Sscc);
-        }
-        return null;
-    }
 
     // Prix unitaire de l'entrée en stock MS (A700F.MVPUUS), selon AA0007.SOP20 (PHP) :
     //   3 : prix de revient de l'article ;

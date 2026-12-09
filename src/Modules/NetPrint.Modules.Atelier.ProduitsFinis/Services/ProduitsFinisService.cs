@@ -44,7 +44,7 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         var compte = await CompteAsync(cnx, u, ct);
         Exiger(compte, DroitsAtelier.DeclarationFab);
         var unites = await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.DeclarationFab), ct);
-        if (ReglesDeclaration.Refus(unites) is { } refus) throw new RefusAtelierException(refus.Message, refus.Sscc);
+        if (ReglesDeclarationPpg.Refus(unites) is { } refus) throw new RefusAtelierException(refus.Message, refus.Sscc);
 
         var depot = int.TryParse(await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.DepotPrincipal, ct), out var d) ? d : 0;
         if (depot <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotPrincipal, "dépôt principal"));

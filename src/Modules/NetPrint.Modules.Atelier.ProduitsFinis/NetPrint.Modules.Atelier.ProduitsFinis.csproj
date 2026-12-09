@@ -27,6 +27,7 @@
   <ItemGroup>
     <Using Include="NetPrint.Modules.Atelier.Partage" />
     <Using Include="NetPrint.Modules.Atelier.Donnees" />
+    <Using Include="NetPrint.Modules.Atelier.Services" />
   </ItemGroup>
 
 </Project>
