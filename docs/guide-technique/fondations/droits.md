@@ -506,11 +506,12 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   (`DupliquerServiceAsync`, `Dupliquer`) crée un service qui donne les mêmes droits du catalogue aux mêmes niveaux, avec
   la même option « membres limités », **sans aucun membre** ; une ligne d'historique « Service créé » dit de qui il est la
   copie et ce qu'il donne ; refus si le service copié a changé depuis l'affichage. **Supprimer** (`SupprimerServiceAsync`, `SansService`) retire le service, ses droits et ses
-  affectations : ses membres perdent ce qu'il leur donnait, sur toutes les sociétés ; l'écran le fait confirmer avec le
-  nombre de membres. Refus si le service ou ses affectations (personnes, sociétés, niveaux : `ExigerMembresInchanges`,
+  affectations ; l'écran alerte avec le nombre de membres et **propose de les réaffecter à un autre service** (David,
+  09/12/2026 ; `reaffecterA`, `Deplacer`) : ils y passent au même niveau, sur les mêmes sociétés, et celui qui y était
+  déjà garde le plus haut de ses deux niveaux. Sans service choisi, ils perdent ce que le service leur donnait. Refus si le service ou ses affectations (personnes, sociétés, niveaux : `ExigerMembresInchanges`,
   pas seulement leur nombre) ont changé depuis l'affichage, et si la
   suppression retirait son droit d'administration à celui qui la fait ou au dernier administrateur d'une société
-  (`ControlerAdministrationPartout`). Historique : une ligne par affectation retirée, sur l'utilisateur et sa société
+  (`ControlerAdministrationPartout`). Le garde-fou d'administration est jugé après réaffectation. Historique : une ligne par affectation retirée ou réaffectée, sur l'utilisateur et sa société
   (chaque administrateur la retrouve dans son journal), puis « Service supprimé » avec le nom et les droits qu'il
   donnait (le journal affiche ensuite « service n° … (retiré) »). `DRTAFF` référence `DRTSRV` en `ON DELETE RESTRICT` :
   les affectations sont supprimées d'abord, dans la même transaction ; `DRTSRD` suit par `CASCADE`.

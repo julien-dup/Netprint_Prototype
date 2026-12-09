@@ -179,6 +179,23 @@ public class AdministrationServicesTests(Navigateur navigateur)
         var confirmation = zone.Locator(".confirmation-suppression");
         await Assertions.Expect(confirmation).ToContainTextAsync("Supprimer le service " + nom.Trim());
         await Assertions.Expect(confirmation).ToContainTextAsync("ne se rétablit pas");
+        // Un service qui a des membres : l'alerte dit qu'ils perdent ses droits, et propose de les réaffecter à un autre service
+        var reaffecter = confirmation.Locator("select.reaffecter-a");
+        if (await reaffecter.CountAsync() > 0)
+        {
+            await Assertions.Expect(confirmation).ToContainTextAsync("perdent les droits");
+            var autres = reaffecter.Locator("option:not([value=''])");
+            Assert.Equal(services - 1, await autres.CountAsync());   // tous les autres services, jamais celui qu'on supprime
+            if (services > 1)
+            {
+                await reaffecter.SelectOptionAsync(new SelectOptionValue { Index = 1 });
+                await Assertions.Expect(confirmation).ToContainTextAsync("passent au service choisi");
+            }
+        }
+        else
+        {
+            await Assertions.Expect(confirmation).ToContainTextAsync("aucun membre");
+        }
         await confirmation.Locator("button.annuler-suppression").ClickAsync();
         await Assertions.Expect(confirmation).ToHaveCountAsync(0);
 

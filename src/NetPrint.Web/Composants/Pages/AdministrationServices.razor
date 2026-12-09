@@ -6,7 +6,8 @@
    dessous) et ses membres. Les services sont communs à toutes les sociétés du serveur ; les membres montrés sont ceux
    des sociétés que l'administrateur administre.
    Modification (nom, service à portefeuille, droits par niveau en cliquant les ronds), création, copie (mêmes droits,
-   aucun membre) et suppression d'un service (ses membres perdent ses droits : confirmée dans l'écran) : réservées
+   aucun membre) et suppression d'un service (alerte dans l'écran, qui propose de réaffecter ses membres à un autre
+   service ; sinon ils perdent ses droits) : réservées
    à qui administre toutes les sociétés du serveur ; brouillon avec ●, confirmations dans l'écran (brouillon non enregistré,
    premier enregistrement qui ferme la reprise). Les autres administrateurs lisent.
    Les droits qui s'appliquent restent ceux de l'ancien système tant que Droits:Modele vaut Ancien.
@@ -75,11 +76,27 @@
                         {
                             <text>Il n'a aucun membre.</text>
                         }
+                        else if (reaffecterA == "")
+                        {
+                            <text>⚠ Il a @MembresDistincts membre(s) : ils perdent les droits qu'il leur donne, sur toutes les sociétés (@fiche.Affectations.Count affectation(s) retirée(s)).</text>
+                        }
                         else
                         {
-                            <text>Il a @MembresDistincts membre(s) : ils perdent les droits qu'il leur donne, sur toutes les sociétés (@fiche.Affectations.Count affectation(s) retirée(s)).</text>
+                            <text>Il a @MembresDistincts membre(s) : ils passent au service choisi, au même niveau, sur les mêmes sociétés (@fiche.Affectations.Count affectation(s)) :
+                                ils en reçoivent les droits à la place de ceux du service supprimé.</text>
                         }
                         Un service supprimé ne se rétablit pas.</span>
+                    @if (fiche.Affectations.Count > 0)
+                    {
+                        <label class="champ-ligne">Réaffecter ses membres à
+                            <select class="reaffecter-a" @bind="reaffecterA" disabled="@enCours">
+                                <option value="">— aucun service : ils perdent ses droits —</option>
+                                @foreach (var s in autresServices)
+                                {
+                                    <option value="@s.Id">@s.Nom</option>
+                                }
+                            </select></label>
+                    }
                     <button class="annuler-suppression" @onclick="() => suppressionDemandee = false">Annuler</button>
                     <button class="bouton-principal confirmer-suppression" disabled="@enCours" @onclick="() => SupprimerAsync(false)">Supprimer le service</button>
                 </div>
@@ -155,7 +172,7 @@
                             <button class="annuler-modifications" disabled="@(!Modifie || enCours)" @onclick="ChargerBrouillon">Annuler les modifications</button>
                             <button class="dupliquer-service" disabled="@(Modifie || enCours)" @onclick="DemanderCopie"
                                     title="@(Modifie ? "Enregistrez ou annulez d'abord vos modifications" : "Créer un service qui donne les mêmes droits, sans aucun membre")">Dupliquer…</button>
-                            <button class="supprimer-service" disabled="@(Modifie || enCours)" @onclick="DemanderSuppression"
+                            <button class="supprimer-service" disabled="@(Modifie || enCours)" @onclick="DemanderSuppressionAsync"
                                     title="@(Modifie ? "Enregistrez ou annulez d'abord vos modifications" : "Supprimer ce service")">Supprimer…</button>
                         </div>
                         @if (copieDemandee && !Modifie)
@@ -305,6 +322,8 @@
     private bool copieDemandee;                      // champ « Nom de la copie » ouvert
     private string nomCopie = "";
     private bool suppressionDemandee;                // confirmation de suppression affichée
+    private string reaffecterA = "";                 // service qui reçoit les membres du service supprimé ("" = aucun)
+    private List<ServiceResume> autresServices = [];
 
     // Un brouillon retouché après la demande la retire de l'écran : on ne supprime pas ce qu'on est en train de régler
     private bool SuppressionAffichee => suppressionDemandee && fiche is not null && !Modifie;
@@ -339,13 +358,18 @@
         message = null;
     }
 
-    private void DemanderSuppression()
+    // Tous les autres services (pas seulement ceux de la recherche) : l'un d'eux peut recevoir les membres
+    private Task DemanderSuppressionAsync() => AgirAsync(async () =>
     {
+        if (fiche is null) return;
+        var service = fiche.Service.Id;
+        autresServices = fiche.Affectations.Count == 0 ? [] : [.. (await Service.RechercherServicesAsync("")).Lignes.Where(s => s.Id != service)];
+        reaffecterA = "";
         suppressionDemandee = true;
         copieDemandee = false;
         apresConfirmationReprise = null;
         message = null;
-    }
+    });
 
     // « ADV (copie) », puis « ADV (copie 2) »… si le nom est déjà pris dans la liste affichée ; raccourci pour tenir dans
     // les 60 caractères d'un nom de service (le service contrôle de toute façon le nom)
@@ -459,13 +483,16 @@
             return;
         }
         var nom = fiche.Service.Nom;
+        int? cible = int.TryParse(reaffecterA, out var c) ? c : null;
+        var nomCible = autresServices.FirstOrDefault(s => s.Id == cible)?.Nom;
         suppressionDemandee = false;   // refusée, elle se redemande : la confirmation ne reste pas sur une fiche périmée
-        var retirees = await Service.SupprimerServiceAsync(fiche.Service.Id, lu, fiche.Affectations);
+        var retirees = await Service.SupprimerServiceAsync(fiche.Service.Id, lu, fiche.Affectations, cible);
         fiche = null;
         membres = [];
         ChargerBrouillon();
         liste = [.. (await Service.RechercherServicesAsync(critere)).Lignes];
-        message = $"Service {nom} supprimé" + (retirees == 0 ? "." : $" : {retirees} affectation(s) retirée(s).");
+        message = $"Service {nom} supprimé" + (retirees == 0 ? "."
+            : cible is null ? $" : {retirees} affectation(s) retirée(s)." : $" : {retirees} affectation(s) réaffectée(s) au service {nomCible}.");
     });
 
     // Liste et fiche relues après une écriture

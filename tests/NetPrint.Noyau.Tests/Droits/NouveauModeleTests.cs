@@ -1136,11 +1136,57 @@ public class AdministrationDroitsTests
 
         m.DroitsDeService.Add(new(Commercial, admin));                   // Alice administre la 8 et la 9 par le Commercial
         m.Exceptions.Add(new(3, 8, admin, EnPlus: true));               // David aussi la 8, par exception
-        string? Refus(int service, string monCode) =>
-            Record.Exception(() => AdministrationDroitsService.ControlerAdministrationPartout(m, AdministrationDroitsService.SansService(m, service), 8, monCode))?.Message;
+        string? Refus(int service, string monCode, int? cible = null) =>
+            Record.Exception(() => AdministrationDroitsService.ControlerAdministrationPartout(m, AdministrationDroitsService.SansService(m, service, cible), 8, monCode))?.Message;
         Assert.Equal("Vous ne pouvez pas vous retirer votre propre droit d'administration.", Refus(Commercial, "MARTINA"));
         Assert.Equal("Ce réglage retirerait son droit au dernier administrateur de la société 9.", Refus(Commercial, "ROUX"));
         Assert.Null(Refus(Adv, "ROUX"));                                 // l'ADV ne donne pas l'administration
+        // Réaffectés à un service qui ne donne pas l'administration, ses membres la perdent tout autant
+        Assert.Equal("Ce réglage retirerait son droit au dernier administrateur de la société 9.", Refus(Commercial, "ROUX", Adv));
+        m.DroitsDeService.Add(new(Adv, admin));                          // l'ADV la donne aussi : réaffectés, ils la gardent
+        Assert.Null(Refus(Commercial, "ROUX", Adv));
+        Assert.Null(Refus(Commercial, "MARTINA", Adv));
+    }
+
+    // David, 09/12/2026 : à la suppression, on propose de réaffecter les membres à un autre service
+    [Fact]
+    public void Les_membres_d_un_service_supprime_se_reaffectent_a_un_autre()
+    {
+        var m = Modele();                                                // Commercial : Alice sur la 8 et la 9 ; ADV : Alice sur la 8, Bruno (chef) sur la 8
+        m.Affectations.Add(new(3, 8, Commercial, NiveauService.Direction));   // David, direction du Commercial sur la 8
+        m.Affectations.Add(new(3, 8, Adv));                              // et simple membre de l'ADV
+
+        // Sans réaffectation : chaque affectation est retirée
+        Assert.All(AdministrationDroitsService.Deplacer(m, Commercial, null), d => Assert.Equal((null, null), (d.Existant, d.Final)));
+
+        var deplacees = AdministrationDroitsService.Deplacer(m, Commercial, Adv);
+        Assert.Equal(
+        [
+            new AffectationDeplacee(new(1, 8, Commercial), NiveauService.Membre, NiveauService.Membre),             // déjà à l'ADV, même niveau
+            new AffectationDeplacee(new(1, 9, Commercial), null, NiveauService.Membre),                             // pas encore à l'ADV sur la 9
+            new AffectationDeplacee(new(3, 8, Commercial, NiveauService.Direction), NiveauService.Membre, NiveauService.Direction),   // il y monte
+        ], deplacees);
+
+        var apres = AdministrationDroitsService.SansService(m, Commercial, Adv);
+        Assert.Empty(apres.Erreurs());
+        Assert.Equal([Adv], apres.Services.Select(s => s.Id));
+        Assert.Equal(
+            [(1, 8, NiveauService.Membre), (1, 9, NiveauService.Membre), (2, 8, NiveauService.ChefDeService), (3, 8, NiveauService.Direction)],
+            apres.Affectations.Select(a => (a.Utilisateur, a.Societe, a.Niveau)).Order());
+        Assert.All(apres.Affectations, a => Assert.Equal(Adv, a.Service));
+        var source = new SourceDroitsNouvelle(apres);
+        Assert.True(source.Peut(9, "MARTINAG", "commandes.supprimer"));  // Alice reçoit les droits de l'ADV sur la 9
+        Assert.False(source.Peut(9, "MARTINAG", "commandes.forcer"));    // au niveau qu'elle avait : membre, pas chef
+        Assert.True(source.Peut(8, "ROUX", "commandes.forcer"));         // David, monté à la direction de l'ADV
+
+        // Bruno, chef à l'ADV, déjà plus haut que le niveau réaffecté : il garde le sien
+        m.Affectations.Add(new(2, 8, Commercial));
+        Assert.Contains(new AffectationDeplacee(new(2, 8, Commercial), NiveauService.ChefDeService, NiveauService.ChefDeService),
+            AdministrationDroitsService.Deplacer(m, Commercial, Adv));
+
+        string Refus(int? cible) => Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.Deplacer(m, Commercial, cible)).Message;
+        Assert.Equal("Les membres ne se réaffectent pas au service qu'on supprime.", Refus(Commercial));
+        Assert.Equal("Le service qui devait recevoir les membres n'existe plus : relancez la recherche.", Refus(99));
     }
 
     // Seul l'administrateur de toutes les sociétés du serveur modifie ou crée un service

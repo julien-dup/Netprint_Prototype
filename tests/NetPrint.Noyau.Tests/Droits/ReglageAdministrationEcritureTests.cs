@@ -287,7 +287,8 @@ public class ReglageAdministrationEcritureTests
     }
 
     // Un service créé, copié (mêmes droits, même option, aucun membre), la copie donnée à un utilisateur d'essai puis
-    // SUPPRIMÉE avec son affectation, tracée ; le service et l'utilisateur de l'essai sont retirés avec leur historique.
+    // SUPPRIMÉE en réaffectant son membre au premier service, lui-même supprimé ensuite avec son affectation ; tout est
+    // tracé ; le service et l'utilisateur de l'essai sont retirés avec leur historique.
     [FactDb2Ecriture]
     public async Task Un_service_est_duplique_puis_supprime_avec_ses_membres()
     {
@@ -349,25 +350,34 @@ public class ReglageAdministrationEcritureTests
 
             // Un contrôle qui refuse n'écrit rien
             await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(
-                () => tables.SupprimerServiceAsync(copie, auteur, 0, _ => throw new NetPrint.Socle.RegleMetierException("refus de l'essai")));
+                () => tables.SupprimerServiceAsync(copie, null, auteur, 0, _ => throw new NetPrint.Socle.RegleMetierException("refus de l'essai")));
             Assert.Contains((await tables.LireAsync()).Services, s => s.Id == copie);
 
-            Assert.Equal(1, await tables.SupprimerServiceAsync(copie, auteur, 0, _ => { }));
+            // La copie supprimée, son membre réaffecté au premier service : même niveau, il garde ses droits
+            Assert.Equal(1, await tables.SupprimerServiceAsync(copie, sid, auteur, 0, m => AdministrationDroitsService.Deplacer(m, copie, sid)));
             relu = await tables.LireAsync();
             Assert.DoesNotContain(relu.Services, s => s.Id == copie);
             Assert.Empty(relu.DroitsDeService.Where(d => d.Service == copie));
+            Assert.Equal([new Affectation(uid, societe, sid, NiveauService.ChefDeService)], relu.Affectations.Where(a => a.Utilisateur == uid));
+            Assert.Empty(relu.Erreurs());
+            Assert.True(new SourceDroitsNouvelle(relu).Peut(societe, code, premier));
+            // La réaffectation est tracée sur l'utilisateur et sa société (sous le service qui reste), la suppression sur le service
+            Assert.Equal(1, await SqlAsync(
+                $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HUID = ? AND HRSOC = ? AND HAPRES LIKE ?", true,
+                auteur, sid, uid, societe, "service supprimé, réaffecté au service %(chef de service)"));
+            Assert.Equal(1, await SqlAsync(
+                $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HSUJET = 'Service supprimé' AND HAVANT LIKE ?", true,
+                auteur, copie, $"%1 affectation(s) réaffectée(s) au service {nom}%{premier}%"));
+
+            // Le premier service supprimé sans réaffecter : son membre perd ses droits
+            Assert.Equal(1, await tables.SupprimerServiceAsync(sid, null, auteur, 0, m => AdministrationDroitsService.Deplacer(m, sid, null)));
+            relu = await tables.LireAsync();
             Assert.Empty(relu.Affectations.Where(a => a.Utilisateur == uid));
             Assert.Empty(relu.Erreurs());
             Assert.False(new SourceDroitsNouvelle(relu).Peut(societe, code, premier));
-            // L'affectation retirée est tracée sur l'utilisateur et sa société, la suppression sur le service
             Assert.Equal(1, await SqlAsync(
                 $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HUID = ? AND HRSOC = ? AND HAPRES = 'service supprimé'", true,
-                auteur, copie, uid, societe));
-            Assert.Equal(1, await SqlAsync(
-                $"SELECT COUNT(*) FROM {bib}.DRTHIS WHERE HACTION = 'M' AND HAUTEUR = ? AND HSID = ? AND HSUJET = 'Service supprimé' AND HAVANT LIKE ?", true,
-                auteur, copie, $"%1 affectation(s)%{premier}%"));
-
-            Assert.Equal(0, await tables.SupprimerServiceAsync(sid, auteur, 0, _ => { }));   // sans membre
+                auteur, sid, uid, societe));
         }
         finally
         {
