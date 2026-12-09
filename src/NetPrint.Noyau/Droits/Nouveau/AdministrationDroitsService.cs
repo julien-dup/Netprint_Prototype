@@ -38,8 +38,12 @@ public sealed record ServiceResume(int Id, string Nom, int Droits, int Membres, 
 // Fiche d'un service : ses droits par niveau (tout le catalogue, donné ou non) et ses membres.
 // DroitsInconnus : codes donnés par le service qui ne sont plus au catalogue (ils ne donnent plus rien).
 // Modifiable : l'administrateur administre toutes les sociétés du serveur (un service leur est commun)
+// Affectations : les affectations (utilisateur, société, niveau) au service, sur les sociétés administrées
 public sealed record FicheService(ServiceModele Service, IReadOnlyList<DroitDuService> Droits, IReadOnlyList<MembreService> Membres,
-    IReadOnlyList<string> DroitsInconnus, bool Modifiable = false);
+    IReadOnlyList<string> DroitsInconnus, bool Modifiable = false, IReadOnlyList<Affectation>? Affectations = null)
+{
+    public IReadOnlyList<Affectation> Affectations { get; init; } = Affectations ?? [];
+}
 
 // Niveau : celui à partir duquel le service donne le droit (les niveaux au-dessus en héritent) ; null = pas donné
 public sealed record DroitDuService(string Code, string Libelle, string Groupe, NiveauService? Niveau)
@@ -277,6 +281,7 @@ public sealed partial class AdministrationDroitsService
             })
             .OrderBy(x => x.Nom, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.Utilisateur).ThenByDescending(x => x.Niveau)
             .ToList();
-        return new FicheService(s, droits, membres, [.. donnes.Keys.Where(c => !connus.Contains(c)).Order(StringComparer.Ordinal)]);
+        return new FicheService(s, droits, membres, [.. donnes.Keys.Where(c => !connus.Contains(c)).Order(StringComparer.Ordinal)],
+            Affectations: [.. m.Affectations.Where(a => a.Service == service && Dans(societes, a.Societe))]);
     }
 }

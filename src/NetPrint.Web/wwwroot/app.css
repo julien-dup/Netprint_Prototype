@@ -1316,6 +1316,10 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
   border-radius: 6px; background: var(--jaune-clair); }
 .page-admin-droits .confirmation span { flex: 1 1 320px; min-width: 0; }
 .page-admin-droits .succes { color: var(--vert); }
+/* Messages et confirmations restent en vue quand la fiche a fait défiler l'écran : un seul bandeau collant, où ils s'empilent */
+.page-admin-droits > .bandeau-admin { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 6px 10px;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: 6px; box-shadow: var(--ombre); }
+.page-admin-droits > .bandeau-admin > * { margin: 0; }
 .page-admin-droits .identite-saisie, .page-admin-droits .actions-identite, .page-admin-droits .ajout-societe, .page-admin-droits .copie-droits, .page-admin-droits .nouvel-utilisateur { gap: 6px 14px; margin: 6px 0 10px; }
 .page-admin-droits input.code { width: 11ch; text-transform: uppercase; }
 .page-admin-droits input.representant, .page-admin-droits input.initiales { width: 5ch; }
@@ -1332,6 +1336,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-services button.rond:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-clair); }
 .page-admin-services tr.modifie td { background: var(--jaune-clair); }
 .page-admin-services .nouveau-service { margin-top: 8px; }
+.page-admin-services .copie-service { gap: 6px; margin: 6px 0; align-items: center; }
 .page-admin-services .reglage-service { gap: 8px 18px; margin: 6px 0; }
 .page-admin-services .rond.plein { background: var(--accent); border-color: var(--accent); }
 .page-admin-services .rond.herite { background: var(--accent-clair); border-color: var(--accent); }

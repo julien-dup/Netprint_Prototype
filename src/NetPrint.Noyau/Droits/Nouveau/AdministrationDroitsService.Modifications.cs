@@ -174,6 +174,93 @@ public sealed partial class AdministrationDroitsService
         return await _tables.CreerServiceAsync(nom, moi.Profil, moi.Societe, m => ControlerNom(m, nom, null), ct);
     }
 
+    // Crée un service qui donne les mêmes droits qu'un autre (même option « membres limités »), sans aucun membre ;
+    // renvoie son identifiant. Les droits disparus du catalogue ne sont pas copiés (ils ne donnent plus rien).
+    // lu : le service tel que l'administrateur l'avait sous les yeux (refus s'il a changé : la copie serait autre chose).
+    public async Task<int> DupliquerServiceAsync(int service, ReglageService lu, string nom, CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        return await _tables.CreerServiceAsync(moi.Profil, moi.Societe, m =>
+        {
+            ExigerServiceInchange(m, service, lu, _catalogue.Tous);
+            return Dupliquer(m, service, nom, _catalogue.Tous);
+        }, ct);
+    }
+
+    internal static ServiceACreer Dupliquer(ModeleNouveau m, int service, string nom, IReadOnlyList<Droit> catalogue)
+    {
+        if (m.Services.FirstOrDefault(s => s.Id == service) is not { } modele) throw new RegleMetierException("Ce service n'existe plus : relancez la recherche.");
+        nom = (nom ?? "").Trim();
+        ControlerNom(m, nom, null);
+        var droits = ReglageDuService(m, modele, catalogue).Droits;
+        return new ServiceACreer(nom, modele.MembresLimites, droits,
+            $"{nom}, copie de {modele.Nom.Trim()}" + (modele.MembresLimites ? " ; membres limités à leurs dossiers" : "") + " ; droits : "
+            + (droits.Count == 0 ? "aucun" : string.Join(", ", droits.Select(d => $"{d.Droit} ({d.Niveau.Libelle()})"))));
+    }
+
+    // Supprime un service. reaffecterA : le service qui reçoit ses membres, au même niveau sur les mêmes sociétés (David,
+    // 09/12/2026) ; null = ils perdent les droits qu'il leur donnait. lu et affectationsLues : ce que l'administrateur
+    // avait sous les yeux en confirmant (refus si le service ou ses membres ont changé depuis).
+    // Renvoie le nombre d'affectations retirées ou réaffectées.
+    public async Task<int> SupprimerServiceAsync(int service, ReglageService lu, IReadOnlyList<Affectation> affectationsLues, int? reaffecterA = null,
+        CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        return await _tables.SupprimerServiceAsync(service, reaffecterA, moi.Profil, moi.Societe, m =>
+        {
+            ExigerServiceInchange(m, service, lu, _catalogue.Tous);
+            ExigerMembresInchanges(m, service, affectationsLues);
+            var deplacees = Deplacer(m, service, reaffecterA);
+            ControlerAdministrationPartout(m, SansService(m, service, reaffecterA), moi.Societe, moi.Profil);
+            return deplacees;
+        }, ct);
+    }
+
+    // Ce que devient chaque affectation au service supprimé. Réaffecté, le membre garde son niveau ; s'il était déjà dans
+    // le service cible sur cette société, il y garde le plus haut des deux (il ne perd rien de ce que la cible lui donnait).
+    internal static IReadOnlyList<AffectationDeplacee> Deplacer(ModeleNouveau m, int service, int? cible)
+    {
+        if (cible == service) throw new RegleMetierException("Les membres ne se réaffectent pas au service qu'on supprime.");
+        if (cible is { } c && m.Services.All(s => s.Id != c)) throw new RegleMetierException("Le service qui devait recevoir les membres n'existe plus : relancez la recherche.");
+        var dansLaCible = cible is null ? []
+            : m.Affectations.Where(a => a.Service == cible).ToDictionary(a => (a.Utilisateur, a.Societe), a => a.Niveau);
+        return [.. m.Affectations.Where(a => a.Service == service).OrderBy(a => a.Utilisateur).ThenBy(a => a.Societe)
+            .Select(a =>
+            {
+                if (cible is null) return new AffectationDeplacee(a, null, null);
+                NiveauService? existant = dansLaCible.TryGetValue((a.Utilisateur, a.Societe), out var n) ? n : null;
+                return new AffectationDeplacee(a, existant, existant is { } e && e > a.Niveau ? e : a.Niveau);
+            })];
+    }
+
+    // Les mêmes membres, sur les mêmes sociétés, aux mêmes niveaux que ceux annoncés par la confirmation (le même nombre
+    // ne suffit pas : un membre retiré et un autre ajouté entre-temps, et l'on retirerait ses droits à quelqu'un d'imprévu)
+    internal static void ExigerMembresInchanges(ModeleNouveau m, int service, IReadOnlyList<Affectation> lues)
+    {
+        var enBase = m.Affectations.Where(a => a.Service == service).Select(a => (a.Utilisateur, a.Societe, a.Niveau)).Order();
+        if (!enBase.SequenceEqual(lues.Where(a => a.Service == service).Select(a => (a.Utilisateur, a.Societe, a.Niveau)).Order()))
+            throw new RegleMetierException(MessageConcurrence);
+    }
+
+    // Le modèle sans ce service : ni ses droits, ni ses affectations, réaffectées au service cible s'il y en a un
+    internal static ModeleNouveau SansService(ModeleNouveau m, int service, int? cible = null)
+    {
+        var deplacees = Deplacer(m, service, cible);
+        var apres = m.Copier();
+        apres.Services.RemoveAll(s => s.Id == service);
+        apres.DroitsDeService.RemoveAll(d => d.Service == service);
+        apres.Affectations.RemoveAll(a => a.Service == service);
+        foreach (var d in deplacees.Where(d => d.Final is not null))
+        {
+            apres.Affectations.RemoveAll(a => a.Service == cible && a.Utilisateur == d.Ancienne.Utilisateur && a.Societe == d.Ancienne.Societe);
+            apres.Affectations.Add(new Affectation(d.Ancienne.Utilisateur, d.Ancienne.Societe, cible!.Value, d.Final!.Value));
+        }
+        if (apres.Erreurs() is { Count: > 0 } erreurs) throw new RegleMetierException("Suppression impossible : " + string.Join(" ", erreurs.Take(5)));
+        return apres;
+    }
+
     private static void ControlerNom(ModeleNouveau m, string nom, int? service)
     {
         if (nom == "") throw new RegleMetierException("Le nom du service est obligatoire.");

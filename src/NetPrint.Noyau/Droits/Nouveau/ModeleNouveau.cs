@@ -73,6 +73,13 @@ public sealed record ReglageService(string Nom, bool MembresLimites, IReadOnlyLi
 
 public sealed record DroitRegle(string Droit, NiveauService Niveau);
 
+// Sort d'une affectation au service qu'on supprime. Sans réaffectation : Final null, elle est retirée. Avec : le membre
+// passe au service cible au niveau Final ; Existant = le niveau qu'il y avait déjà sur cette société (null = il n'y était pas)
+public sealed record AffectationDeplacee(Affectation Ancienne, NiveauService? Existant, NiveauService? Final);
+
+// Service à créer d'un bloc (création, copie) ; Trace : ce qu'en garde l'historique
+public sealed record ServiceACreer(string Nom, bool MembresLimites, IReadOnlyList<DroitRegle> Droits, string Trace);
+
 // Un changement d'administration, sur (utilisateur, société) ou sur un service, tel qu'il est écrit et tracé dans l'historique
 public abstract record ChangementDroits(string Sujet, string Avant, string Apres)
 {
