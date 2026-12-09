@@ -55,6 +55,9 @@ public abstract record TraductionAncienne
 
     public sealed record ToujoursPermis : TraductionAncienne;
 
+    // Droit qui n'existe que dans le nouveau modèle (droits du serveur MCP) : l'ancien système ne le donne à personne
+    public sealed record SeulementNouveau : TraductionAncienne;
+
     // Droit AUTO_* de USERS_TAB (tablettes), lu avec la conversion du module Atelier
     public sealed record Atelier(string Colonne) : TraductionAncienne;
 }

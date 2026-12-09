@@ -130,6 +130,7 @@ public sealed class EquivalenceAncienne
         TraductionAncienne.AucunTotal a => a.Programmes.All(p => !Interdit(p, profil, 1)),
         TraductionAncienne.LigneExigee l => Reference(l.Programme, profil) is not null && !Interdit(l.Programme, profil, 1),
         TraductionAncienne.ToujoursPermis => true,
+        TraductionAncienne.SeulementNouveau => false,
         _ => throw new NotSupportedException($"Traduction non couverte par la référence : {droit.Ancien.GetType().Name}."),
     };
 
@@ -272,6 +273,7 @@ public sealed class EquivalenceAncienne
         TraductionAncienne.AucunTotal a => $"AucunTotal({string.Join(", ", a.Programmes)})",
         TraductionAncienne.LigneExigee l => $"LigneExigee({l.Programme})",
         TraductionAncienne.ToujoursPermis => "ToujoursPermis",
+        TraductionAncienne.SeulementNouveau => "SeulementNouveau",
         var autre => autre.GetType().Name,
     }) + (droit.SensiblePortee ? " + portée" : "");
 

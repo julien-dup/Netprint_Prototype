@@ -19,6 +19,11 @@ public static class ReglagesDroits
             throw new InvalidOperationException("Droits:Modele = Nouveau : le nouveau modèle n'est pas encore disponible.");
         throw new InvalidOperationException($"Droits:Modele inconnu : « {texte} » (Ancien ou Nouveau).");
     }
+
+    // Le réglage demande-t-il le nouveau modèle ? Sans exception : pour ce qui ne doit prendre effet qu'après la bascule
+    // (publication des droits du serveur MCP), y compris tant que le démarrage en position Nouveau est encore refusé.
+    public static bool NouveauDemande(IConfiguration config) =>
+        string.Equals(config["Droits:Modele"]?.Trim(), nameof(ModeleDroits.Nouveau), StringComparison.OrdinalIgnoreCase);
 }
 
 // Program.cs lit déjà le réglage avant Build() (échec avant les services de fond) ; il est relu ici pour tout autre hôte qui

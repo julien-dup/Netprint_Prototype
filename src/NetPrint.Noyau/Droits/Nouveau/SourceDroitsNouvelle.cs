@@ -104,6 +104,18 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
             : (portee, $"membre du service {NomService(affectations[0].Service)}, service à portefeuille");
     }
 
+    // Droits résultants des codes demandés, pour chaque utilisateur actif sur chacune de ses sociétés (même règle que Peut) :
+    // c'est le contenu attendu de la table DRTRES, lue par le serveur MCP
+    public IReadOnlySet<(int Utilisateur, int Societe, string Droit)> Resultants(IEnumerable<string> codes)
+    {
+        var demandes = codes.ToList();
+        var resultants = new HashSet<(int, int, string)>();
+        foreach (var p in _presences.Values)
+            foreach (var code in demandes)
+                if (Peut(p.Societe, p.Code, code)) resultants.Add((p.Utilisateur, p.Societe, code));
+        return resultants;
+    }
+
     public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         Task.FromResult(Peut(utilisateur.Societe, utilisateur.Profil, droit.Code));
 
