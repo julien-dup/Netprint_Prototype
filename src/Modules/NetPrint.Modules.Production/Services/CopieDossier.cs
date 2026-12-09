@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -23,20 +24,20 @@ public interface ICopieDossier
 public sealed record ParametresCopie(bool Renouvellement, int? CompteGeneral = null, int? CompteClient = null, long? Quantite = null,
     DateOnly? Date = null);
 
-internal sealed class CopieDossierService(CopieDossierDb2 donnees, SaisieEnteteDossierDb2 droits, IUtilisateurCourant utilisateur,
+internal sealed class CopieDossierService(CopieDossierDb2 donnees, IDroits droits, IUtilisateurCourant utilisateur,
     IConsultationDossiers dossiers) : ICopieDossier
 {
     public async Task<bool> PeutCopierAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 1, ct);
+        return await droits.PeutAsync(DroitsProductionCatalogue.Creer, ct);
     }
 
     public async Task<NumeroOf> CopierAsync(NumeroOf source, ParametresCopie p, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
         var action = p.Renouvellement ? "renouveler" : "copier";
-        if (!await PeutCopierAsync(ct)) throw new RegleMetierException($"Vous n'êtes pas autorisé à {action} des dossiers de fabrication.");
+        if (!await PeutCopierAsync(ct)) throw new AccesRefuseException($"Vous n'êtes pas autorisé à {action} des dossiers de fabrication.");
         source = source with { Cle = UrlsProduction.CleLue(source.Cle) };
         // Règle 7 (27/11) : dossier source accessible au profil (société, représentant limité), comme sa fiche
         if (await dossiers.LireAsync(source.Numero, source.Cle, ct) is null)

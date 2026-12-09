@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -20,14 +21,14 @@ public interface ICreationDossierVierge
 public sealed record CreationVierge(TypeDossier Type, int CompteGeneral, int CompteClient, string Categorie, string Designation1, string Designation2,
     long Quantite, DateOnly Date, string Enseigne = "", string SousCategorie = "");
 
-internal sealed class CreationDossierViergeService(CreationDossierViergeDb2 donnees, CreationDepuisDevisDb2 enseignes, SaisieEnteteDossierDb2 droits,
+internal sealed class CreationDossierViergeService(CreationDossierViergeDb2 donnees, CreationDepuisDevisDb2 enseignes, IDroits droits,
     Noyau.Tiers.ITiers tiers, IUtilisateurCourant utilisateur) : ICreationDossierVierge
 {
     public async Task<NumeroOf> CreerAsync(CreationVierge c, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 1, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Creer, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à créer des dossiers de fabrication.");
         var s = Normaliser(c);
         Controler(s);
         var enseigne = CreationDepuisDevisService.ControlerEnseigne(s.Enseigne, await enseignes.EnseignesAsync(u.Societe, ct));

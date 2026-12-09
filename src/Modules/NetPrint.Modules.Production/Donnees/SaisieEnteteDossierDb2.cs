@@ -24,7 +24,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
         return cnx;
     }
 
-    public async Task<ContexteSaisieDossier> ContexteAsync(int societe, string profil, string programme, CancellationToken ct)
+    public async Task<ContexteSaisieDossier> ContexteAsync(int societe, bool modifier, CancellationToken ct)
     {
         var b = Bib;
         await using var cnx = await OuvrirAsync(ct);
@@ -40,7 +40,7 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
             return liste;
         }
         return new ContexteSaisieDossier(
-            Modifier: await PermisAsync(cnx, b, programme, profil.ToUpperInvariant(), 2, ct),
+            Modifier: modifier,
             ToleranceObligatoire: tolerance, SousTraitanceSaisissable: sousTraitance,
             ModesReglement: await Codes($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'RG' AND TTAG <> '*' ORDER BY RARG"),
             CodesVente: await Codes($"SELECT RLIGNE, LLIB FROM {b}.FAC020 WHERE RSOC = ? AND LTYPE = 'V' ORDER BY RLIGNE"),
@@ -49,44 +49,13 @@ internal sealed class SaisieEnteteDossierDb2(IConfiguration config, ILogger<Sais
             TypesProduction: await Codes($"SELECT RARG, TLIB1 FROM {b}.AA00081 WHERE RSOC = ? AND RTABLE = 'TP' AND TTAG <> '*' ORDER BY RARG"));
     }
 
-    // Droit de modifier et tolérance obligatoire : seuls paramètres utiles à l'enregistrement (sans les listes de l'écran)
-    public async Task<(bool Modifier, bool ToleranceObligatoire)> ParametresModificationAsync(int societe, string profil, string programme,
-        CancellationToken ct)
-    {
-        var b = Bib;
-        await using var cnx = await OuvrirAsync(ct);
-        var tolerance = false;
-        await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT PCTRTOL FROM {b}.DOS005 WHERE RSOC = ?", ct, societe))
-            if (await rd.ReadAsync(ct)) tolerance = rd.Texte(0) == "O";
-        return (await PermisAsync(cnx, b, programme, profil.ToUpperInvariant(), 2, ct), tolerance);
-    }
-
-    // Option n (0 = Total, 1 = Création, 2 = Modification…) de PRT000P1 pour un profil
-    public async Task<bool> PermisAsync(string profil, string programme, int option, CancellationToken ct)
+    // Tolérance obligatoire : seul paramètre utile à l'enregistrement (sans les listes de l'écran)
+    public async Task<bool> ToleranceObligatoireAsync(int societe, CancellationToken ct)
     {
         await using var cnx = await OuvrirAsync(ct);
-        return await PermisAsync(cnx, Bib, programme, profil.ToUpperInvariant(), option, ct);
+        await using var rd = await Db2Production.Lire(cnx, null, $"SELECT PCTRTOL FROM {Bib}.DOS005 WHERE RSOC = ?", ct, societe);
+        return await rd.ReadAsync(ct) && rd.Texte(0) == "O";
     }
-
-    // Option n (0 = Total … 7 = MAJ) de PRT000P1 pour le profil, sinon pour son groupe ; sans paramétrage : permis ; « ** » = interdit
-    private static async Task<bool> PermisAsync(OdbcConnection cnx, string b, string programme, string profil, int option, CancellationToken ct)
-    {
-        const string options = "AOPT01, AOPT02, AOPT03, AOPT04, AOPT05, AOPT06, AOPT07, AOPT08";
-        await using (var rd = await Db2Production.Lire(cnx, null,
-                         $"SELECT {options} FROM {b}.PRT000P1 WHERE APGM = ? AND AUSR = ? FETCH FIRST 1 ROW ONLY", ct, programme, profil))
-            if (await rd.ReadAsync(ct)) return Permis(rd, option);
-        var groupe = "";
-        await using (var rd = await Db2Production.Lire(cnx, null, $"SELECT AGROUP FROM {b}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", ct, profil))
-            if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
-        if (groupe == "") return true;
-        await using (var rd = await Db2Production.Lire(cnx, null,
-                         $"SELECT {options} FROM {b}.PRT000P1 WHERE APGM = ? AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", ct, programme, groupe))
-            if (await rd.ReadAsync(ct)) return Permis(rd, option);
-        return true;
-    }
-
-    // « ** » sur l'option ou sur Total (AOPT01) : interdit
-    private static bool Permis(DbDataReader rd, int option) => rd.Texte(0) != "**" && rd.Texte(option) != "**";
 
     // ------------------------------------------------------------------
     // Lecture

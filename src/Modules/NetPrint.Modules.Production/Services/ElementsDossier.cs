@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Modules.Ventes.Contrats;
 using NetPrint.Noyau.Tiers;
@@ -166,7 +167,7 @@ public sealed record PapierATraiter(int AReserver, int ACommander)
     public bool Rien => AReserver == 0 && ACommander == 0;
 }
 
-internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur,
+internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur,
     IImpositionElements imposition) : IElementsDossier
 {
     public const int MaximumElements = 30;   // IDESCR OCCURS(30)
@@ -177,7 +178,7 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         var u = await utilisateur.ExigerAsync();
         var lus = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lus is null) return null;
-        var modifiable = !lus.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
+        var modifiable = !lus.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
         var presentation = lus.Produit is null ? null : await imposition.PresentationAsync(lus.Produit, ct);
         return lus with { Modifiable = modifiable, Empreinte = Empreinte(lus.Elements), Presentation = presentation };
     }
@@ -186,8 +187,8 @@ internal sealed class ElementsDossierService(ElementsDossierDb2 donnees, SaisieE
         CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         if (elements.Count > MaximumElements) throw new RegleMetierException($"Un dossier a au plus {MaximumElements} éléments.");
         var saisis = elements.Select(Normaliser).ToList();
         var representant = await tiers.RepresentantImposeAsync(ct);

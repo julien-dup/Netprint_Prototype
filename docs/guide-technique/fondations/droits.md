@@ -97,8 +97,7 @@ En position `Ancien` :
 
 Pour (programme, profil) : **la ligne du profil** (`AUSR` = profil) ; sinon **la ligne du groupe sans profil** (`AUSR` à
 blanc, `AGROUP` = groupe du profil dans AI00F) ; sinon aucune ligne. C'est **la règle standard, appliquée partout depuis
-le 08/12/2026** (décision de David) : par `IDroits`, et par les lecteurs pas encore convertis (`OprDb2`,
-`SaisieEnteteDossierDb2`). Les anciennes lectures prenaient
+le 08/12/2026** (décision de David) : par `IDroits`. Les anciennes lectures prenaient
 la ligne du groupe par `AGROUP` seul, donc pouvaient retenir (au hasard du `FETCH FIRST`) la ligne personnelle d'un autre
 profil du groupe. Un profil du groupe sans ligne personnelle reçoit maintenant la ligne du groupe, ou aucune. C'est le
 seul changement de comportement connu ; l'effet peut aller dans les deux sens :
@@ -138,8 +137,9 @@ pas de restriction).
 ## 5. Les modules convertis
 
 Convertis (leur `DescriptionModule` porte `DroitAcces` et `Droits`, plus de `Programme`) : Commandes, EDI, Devis,
-Disponibilité, Clients, Articles, Produits, Proformas, Facturation, les quatre modules de la Logistique, et les droits
-du Noyau. Le test d'architecture `Un_module_converti_n_a_plus_de_programme` exige ces treize modules (`VENTES`,
+Disponibilité, Clients, Articles, Produits, Proformas, Facturation, les quatre modules de la Logistique, les dossiers de
+fabrication, et les droits du Noyau. Le test d'architecture `Un_module_converti_n_a_plus_de_programme` exige ces quatorze
+modules (`PRODUCTION-DOSSIERS`, `VENTES`,
 `VENTES-COMMANDES`, `VENTES-EDI`, `VENTES-DISPONIBILITE`, `VENTES-CLIENTS`, `VENTES-ARTICLES`, `VENTES-PRODUITS`,
 `VENTES-PROFORMAS`, `FACTURATION`, `LOGISTIQUE-BL`, `LOGISTIQUE-LIVRAISONS`, `LOGISTIQUE-OPR`, `LOGISTIQUE-PREBL`).
 
@@ -172,6 +172,9 @@ du Noyau. Le test d'architecture `Un_module_converti_n_a_plus_de_programme` exig
 | Ordres de préparation (`LOGISTIQUE-OPR`) | `opr.acceder` : accéder (portée ; aussi celle des pré-BL) | `AucunTotal` OPR100 |
 | | `opr.creer` : créer ; `opr.modifier` : modifier et livrer (dont transformer un pré-BL) ; `opr.supprimer` ; `opr.editer` | `OptionEtTotal` OPR100 rangs 2, 3, 4, 7 |
 | Pré-BL palettes (`LOGISTIQUE-PREBL`) | `prebl.acceder` : accéder (ses écrans appliquent les droits `opr.*`) | `ToujoursPermis` (aucun programme avant) |
+| Dossiers de fabrication (`PRODUCTION-DOSSIERS`) | `dossiers.acceder` : Dossiers de fabrication : accéder | `AucunTotal` DOSMEN |
+| | `dossiers.creer` : créer (dont copier, renouveler, ouvrir un OF) ; `dossiers.modifier` : modifier (en-tête et chapitres) ; `dossiers.editer` : éditer | `OptionEtTotal` DOS500C rangs 2, 3, 7 |
+| | `reservations.creer`, `reservations.modifier`, `reservations.supprimer` : réservations de stock d'un dossier | `OptionEtTotal` STO100 rangs 2, 3, 4 |
 | Noyau | `administration.connexions` : Administrer les connexions Microsoft | `LigneExigee` PRTENTRA |
 | | `articles.modifier` : Articles : modifier (dont réactivation) ; `articles.cloturer` : Articles : clôturer | `OptionEtTotal` SPF010 rangs 3, 4 |
 | | `tiers.consulter` : Clients et prospects : consulter (portée) | `ToujoursPermis` |
@@ -363,6 +366,35 @@ droits des OPR ; l'API `/api/logistique/preparation` est rattachée au module de
 l'écran qui l'appelle est celui des livraisons) ; la recherche par numéro montre les numéros de BL à un profil à qui le
 module est refusé.
 
+### Production : conversion et limites des preuves (09/12/2026)
+
+Un seul lecteur de PRT000P1 (`SaisieEnteteDossierDb2.PermisAsync`, supprimé) servait vingt et un services, qui reçoivent
+maintenant `IDroits`. Il refusait quand l'option **ou** le Total valait `**` : forme `OptionEtTotal`. Les dossiers lisent
+`DOS500C`, le programme des commandes, mais **avec** le Total : ce sont d'autres droits que `commandes.*` (forme `Option`).
+Chaque refus garde son message. Le représentant imposé n'a pas bougé : il se lit toujours par
+`ITiers.RepresentantImposeAsync` (droit `tiers.consulter` du Noyau).
+
+Écarts voulus : un refus de droit est une `AccesRefuseException` (l'API des PDF de la production avait déjà son 403) ;
+le profil est coupé de ses espaces pour lire PRT000P1 (sans effet) ; mode démo sans base : droits permis ; le message
+« module refusé » du menu et de l'API ne cite plus « (DOSMEN, PRT000P1) », comme pour les autres modules convertis.
+
+Ce que NP11F prouve (`EquivalenceProductionTests`, lecture seule) : 45 profils x 7 droits = 315 comparaisons, aucun écart,
+aucun profil exposé à la règle de groupe ; `DOSMEN` : 1 ligne de groupe (1 profil refusé) ; `STO100` : 1 ligne
+personnelle (1 profil refusé par le Total).
+
+Ce que NP11F ne prouve **pas** : **`DOS500C` n'a aucune ligne** sur la base : créer, modifier et éditer un dossier ne sont
+prouvés que sans base (`DroitsProductionCatalogueTests` : table de traduction écrite à la main, option et Total, refus des
+réservations, de l'en-tête et de la création). Aucune ligne `STO100` n'interdit une option seule. L'équivalence sur la base
+prouve la lecture de PRT000P1 pour la traduction du catalogue ; le choix du programme et du rang n'est prouvé que par la
+table écrite à la main. Sans test : le refus des dix-huit autres services (même forme de contrôle), un refus affiché dans
+un écran, les indicateurs « peut créer / modifier / supprimer » des réservations.
+
+À la bascule : une reprise déjà écrite dans les tables `DRT*` ne connaît pas les droits ajoutés depuis (`dossiers.*`,
+`reservations.*`, ceux de la Logistique) : la rejouer après chaque conversion, tant qu'elle est rejouable.
+
+`DroitsSimules` et `DroitsRefuses` existent maintenant en quatre copies (Ventes, Facturation, Logistique, Production) : la
+règle de l'étape 5 ci-dessous (sortir la partie commune dès le troisième module) est en retard ; inscrit au suivi commun.
+
 ## 6. Convertir un module, pas à pas
 
 Une demande de fusion par module, par son développeur. Le comportement des droits ne change pas.
@@ -409,7 +441,7 @@ Une demande de fusion par module, par son développeur. Le comportement des droi
    globales, `RechercheVentes`) : ils avalent désormais aussi un refus, en silence.
 5. **Test d'équivalence sur NP11F**, sur le modèle de `EquivalenceCommandesTests`.
    - **`InternalsVisibleTo`** : `SourceDroitsAncienne`, `DroitsProgrammesDb2`, `PorteeAncienneDb2` et `ServiceDroits` sont
-     internes au Noyau, ouvert aujourd'hui à `NetPrint.Noyau.Tests` et `NetPrint.Modules.Ventes.Tests` seulement. Ajouter le
+     internes au Noyau, ouvert aux projets de tests du Noyau, de Ventes, de la Facturation, de la Logistique et de la Production. Ajouter le
      projet de tests du module dans `src/NetPrint.Noyau/NetPrint.Noyau.csproj` :
 
      ```xml
@@ -578,11 +610,8 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
 
 ## 8. Ce qui reste
 
-- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes, de la Facturation ni de
-  la Logistique) :
-  - **Production** (`SaisieEnteteDossierDb2`) : elle lit `DOS500C` en appliquant aussi le Total ; la forme `OptionEtTotal`
-    existe maintenant, mais sa conversion reste à faire. La Production appelle `ITiers.RepresentantImposeAsync` (une
-    cinquantaine d'appels) : sa signature et ses réponses sont conservées ;
+- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes, de la Facturation, de la
+  Logistique ni de la Production) :
   - **Atelier** : droits `AUTO_*` (forme `Atelier`, pas encore lue) ;
   - **connexion et sociétés** : société refusée (`STEssss`, `DroitsSocietes`), `ControleAcces` ; et dans le Web, messages
     d'accès (`AdressesProtegeesWeb`, `EndpointsCompte`, `MainLayout`), `AdministrationEntra`.

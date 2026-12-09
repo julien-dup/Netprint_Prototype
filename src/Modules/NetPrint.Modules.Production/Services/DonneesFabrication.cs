@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -59,7 +60,7 @@ public sealed class SaisieDonneesFabricationInvalideException(IReadOnlyDictionar
     public IReadOnlyDictionary<string, string> Erreurs { get; } = erreurs;
 }
 
-internal sealed class DonneesFabricationService(DonneesFabricationDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IUtilisateurCourant utilisateur)
+internal sealed class DonneesFabricationService(DonneesFabricationDb2 donnees, IDroits droits, ITiers tiers, IUtilisateurCourant utilisateur)
     : IDonneesFabrication
 {
     public async Task<DonneesFabricationLues?> LireAsync(int numero, string cle, CancellationToken ct = default)
@@ -67,15 +68,15 @@ internal sealed class DonneesFabricationService(DonneesFabricationDb2 donnees, S
         var u = await utilisateur.ExigerAsync();
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lu is null) return null;
-        var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
+        var modifiable = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
         return lu with { Modifiable = modifiable, Empreinte = Empreinte(lu.Saisie) };
     }
 
     public async Task EnregistrerAsync(int numero, string cle, DonneesFabricationSaisie saisie, string empreinte, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         var representant = await tiers.RepresentantImposeAsync(ct);
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct, avecSaisie: false)
                  ?? throw new RegleMetierException($"Le dossier {numero:00000}/{cle} n'existe plus ou ne vous est pas accessible.");

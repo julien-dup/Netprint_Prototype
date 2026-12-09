@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -35,7 +36,7 @@ public sealed class TexteTechnique
 public sealed record TexteTechniqueLu(int Numero, string Cle, TypeDossier Type, string Designation, bool Solde, bool Modifiable,
     TexteTechnique Texte, string Empreinte);
 
-internal sealed class TexteTechniqueDossierService(TexteTechniqueDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers,
+internal sealed class TexteTechniqueDossierService(TexteTechniqueDossierDb2 donnees, IDroits droits, ITiers tiers,
     IUtilisateurCourant utilisateur) : ITexteTechniqueDossier
 {
     public async Task<TexteTechniqueLu?> LireAsync(int numero, string cle, CancellationToken ct = default)
@@ -43,15 +44,15 @@ internal sealed class TexteTechniqueDossierService(TexteTechniqueDossierDb2 donn
         var u = await utilisateur.ExigerAsync();
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), await tiers.RepresentantImposeAsync(ct), ct);
         if (lu is null) return null;
-        var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
+        var modifiable = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
         return lu with { Modifiable = modifiable, Empreinte = Empreinte(lu.Texte) };
     }
 
     public async Task EnregistrerAsync(int numero, string cle, TexteTechnique texte, string empreinte, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         var t = Normaliser(texte);
         if (t.Texte.Select((l, i) => (l, i)).FirstOrDefault(x => x.l.Length > TexteTechnique.Largeur) is { l: not null } trop)
             throw new RegleMetierException($"La ligne {trop.i + 1} du texte technique dépasse {TexteTechnique.Largeur} caractères.");

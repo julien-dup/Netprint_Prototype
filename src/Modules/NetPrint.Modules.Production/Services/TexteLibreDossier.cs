@@ -1,4 +1,5 @@
 using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Donnees;
 using NetPrint.Noyau.Tiers;
 using NetPrint.Socle;
@@ -47,7 +48,7 @@ public sealed record PropositionTexte(OrigineProposition Origine, IReadOnlyList<
 public sealed record TexteLibreLu(int Numero, string Cle, TypeDossier Type, string Designation, bool Solde, bool Modifiable,
     IReadOnlyList<LigneTexte> Lignes, string Empreinte, PropositionTexte? Proposition = null);
 
-internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, PropositionTexteLibreDb2 proposition, SaisieEnteteDossierDb2 droits,
+internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, PropositionTexteLibreDb2 proposition, IDroits droits,
     ITiers tiers, IUtilisateurCourant utilisateur, Microsoft.Extensions.Logging.ILogger<TexteLibreDossierService> journal) : ITexteLibreDossier
 {
     public const int Largeur = 74;          // F14TXT
@@ -59,7 +60,7 @@ internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, Pro
         var representant = await tiers.RepresentantImposeAsync(ct);
         var lu = await donnees.LireAsync(u.Societe, numero, UrlsProduction.CleLue(cle), representant, ct);
         if (lu is null) return null;
-        var modifiable = !lu.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct);
+        var modifiable = !lu.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
         PropositionTexte? propose = null;
         if (modifiable && lu.Lignes.Count == 0)
             try { propose = await ProposerAsync(u.Societe, numero, cle, representant, ct); }
@@ -87,8 +88,8 @@ internal sealed class TexteLibreDossierService(TexteLibreDossierDb2 donnees, Pro
     public async Task EnregistrerAsync(int numero, string cle, IReadOnlyList<LigneTexte> lignes, string empreinte, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, 2, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         var propres = Normaliser(lignes);
         if (propres.Count > MaximumLignes) throw new RegleMetierException($"Le texte libre a au plus {MaximumLignes} lignes.");
         await donnees.EnregistrerAsync(u.Societe, u.Profil, numero, UrlsProduction.CleLue(cle), propres, empreinte, Empreinte,

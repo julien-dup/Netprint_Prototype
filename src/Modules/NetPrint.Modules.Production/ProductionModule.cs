@@ -27,7 +27,8 @@ public static class ProductionModule
             Domaine: DomainesModule.Fabrication,
             Assemblage: typeof(ProductionModule).Assembly,
             Description: "OF et commandes simples : liste, fiche du dossier et de ses chapitres, articles à fabriquer",
-            Programme: "DOSMEN"));
+            DroitAcces: DroitsProductionCatalogue.Acceder,   // service unique de droits (ex-programme DOSMEN)
+            Droits: DroitsProductionCatalogue.Tous));
 
         services.AddScoped<ConsultationDossiersDb2>();
         services.AddScoped<ChapitresDossierDb2>();

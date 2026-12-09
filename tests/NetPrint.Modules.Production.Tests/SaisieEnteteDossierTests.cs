@@ -247,7 +247,7 @@ public sealed class SaisieEnteteDossierTests
     public async Task Contexte_et_references_de_la_societe_9()
     {
         var d = new SaisieEnteteDossierDb2(BaseDeTest.Configuration);
-        var c = await d.ContexteAsync(9, "QSECOFR", SaisieEnteteDossierService.ProgrammeDroits, default);
+        var c = await d.ContexteAsync(9, true, default);
         Assert.NotEmpty(c.TypesProduction);
         var e = (await d.LireAsync(9, 96334, "4", null, default))!;
         var r = await d.VerifierAsync(9, e, e, default);

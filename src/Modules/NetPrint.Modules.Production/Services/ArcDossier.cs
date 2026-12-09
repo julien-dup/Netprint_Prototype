@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using NetPrint.Modules.Production.Donnees;
+using NetPrint.Modules.Production.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Production.Impressions;
 using NetPrint.Noyau.Canevas;
 using NetPrint.Noyau.Messagerie;
@@ -86,12 +88,10 @@ public sealed record ArcDossierLu(int Numero, string Cle, string Designation, bo
 internal sealed record DonneesArc(DossierTexte Dossier, IReadOnlyList<ElementTexte> Elements, IReadOnlyList<EnteteCanevas> Entetes,
     IReadOnlyList<LigneCanevas> Lignes, NormeTexte Norme);
 
-internal sealed class ArcDossierService(ArcDossierDb2 donnees, SaisieEnteteDossierDb2 droits, ITiers tiers, IContactsTiers contacts,
+internal sealed class ArcDossierService(ArcDossierDb2 donnees, IDroits droits, ITiers tiers, IContactsTiers contacts,
     ISocietes societes, IMessagerie messagerie, IJournalEnvois journal, IUtilisateurCourant utilisateur, ILogger<ArcDossierService> journalTechnique)
     : IArcDossier
 {
-    public const int OptionModification = 2;
-    public const int OptionEdition = 6;
 
     public async Task<ArcDossierLu?> LireAsync(int numero, string cle, CancellationToken ct = default)
     {
@@ -105,8 +105,8 @@ internal sealed class ArcDossierService(ArcDossierDb2 donnees, SaisieEnteteDossi
         if (d.TypeDossier != "1")
             return new ArcDossierLu(numero, d.Cle, d.Designation1, false, d.Solde, false, false, false, [], "", null, prix, "", "", vide, "", [], false, "", null);
 
-        var modifiable = !d.Solde && await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionModification, ct);
-        var peutEditer = await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionEdition, ct);
+        var modifiable = !d.Solde && await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct);
+        var peutEditer = await droits.PeutAsync(DroitsProductionCatalogue.Editer, ct);
         var lignes = lu.Stocke.Lignes;
         string? erreur = null;
         if (!lu.Stocke.Existe)
@@ -149,8 +149,8 @@ internal sealed class ArcDossierService(ArcDossierDb2 donnees, SaisieEnteteDossi
     public async Task<PrixConfirmes> ConfirmerPrixAsync(int numero, string cle, PrixArc prix, string empreintePrix, CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionModification, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         var propre = ArcDossierTexte.ControlerPrix(prix);
         var representant = await tiers.RepresentantImposeAsync(ct);
         await donnees.ConfirmerPrixAsync(u.Societe, numero, UrlsCle(cle), propre, empreintePrix, representant, ct);
@@ -162,8 +162,8 @@ internal sealed class ArcDossierService(ArcDossierDb2 donnees, SaisieEnteteDossi
         CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionModification, ct))
-            throw new RegleMetierException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Modifier, ct))
+            throw new AccesRefuseException("Vous n'êtes pas autorisé à modifier les dossiers de fabrication.");
         var propres = ArcDossierTexte.Normaliser(lignes);
         if (propres.Count > ArcDossierTexte.MaximumLignes) throw new RegleMetierException($"L'ARC a au plus {ArcDossierTexte.MaximumLignes} lignes.");
         var e = ArcDossierTexte.ControlerEnvoi(envoi, obligatoire: false);
@@ -222,7 +222,7 @@ internal sealed class ArcDossierService(ArcDossierDb2 donnees, SaisieEnteteDossi
     private async Task<(UtilisateurConnecte U, TexteArcEnregistre Texte)> TexteEnregistreAsync(int numero, string cle, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        if (!await droits.PermisAsync(u.Profil, SaisieEnteteDossierService.ProgrammeDroits, OptionEdition, ct))
+        if (!await droits.PeutAsync(DroitsProductionCatalogue.Editer, ct))
             throw new AccesRefuseException("Vous n'êtes pas autorisé à éditer les dossiers de fabrication.");
         var texte = await donnees.TexteEnregistreAsync(u.Societe, numero, UrlsCle(cle), await tiers.RepresentantImposeAsync(ct), ct)
                     ?? throw new RegleMetierException($"Le dossier {Libelle(numero, cle)} n'existe pas ou ne vous est pas accessible.");
