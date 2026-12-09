@@ -9,7 +9,12 @@ public sealed record UtilisateurResume(int Id, string Nom, bool Actif, string Co
 
 // Fiche d'un utilisateur : son identité et, société par société, ce qu'il y est et ce qu'il y peut
 // Services : tous ceux du serveur, pour en ajouter un à l'utilisateur
-public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes, IReadOnlyList<ServiceChoix> Services);
+// IdentiteModifiable : l'administrateur administre tout le serveur (identité, activation : communes au serveur).
+// SocietesAjoutables : celles qu'il administre et où l'utilisateur n'est pas encore.
+public sealed record FicheUtilisateur(UtilisateurModele Utilisateur, IReadOnlyList<PresenceFiche> Societes, IReadOnlyList<ServiceChoix> Services,
+    bool IdentiteModifiable = false, IReadOnlyList<SocieteChoix>? SocietesAjoutables = null, IReadOnlyList<UtilisateurResume>? SourcesCopie = null);
+
+public sealed record SocieteChoix(int Societe, string Nom);
 
 public sealed record ServiceChoix(int Id, string Nom);
 
@@ -24,15 +29,17 @@ public sealed record ExceptionFiche(string Droit, string Libelle, bool EnPlus);
 public sealed record DroitResultant(string Code, string Libelle, string Groupe, bool Permis, string Origine);
 
 // Résultat d'une recherche, avec le périmètre de l'administrateur à annoncer (calculé une seule fois par recherche)
-public sealed record ResultatAdministration<T>(IReadOnlyList<T> Lignes, string Perimetre);
+// ToutLeServeur : il administre toutes les sociétés (il peut donc créer et modifier les services)
+public sealed record ResultatAdministration<T>(IReadOnlyList<T> Lignes, string Perimetre, bool ToutLeServeur = false);
 
 // Ligne de la liste des services ; Membres = utilisateurs distincts affectés, sur les sociétés administrées
 public sealed record ServiceResume(int Id, string Nom, int Droits, int Membres, bool MembresLimites, string Origine);
 
 // Fiche d'un service : ses droits par niveau (tout le catalogue, donné ou non) et ses membres.
 // DroitsInconnus : codes donnés par le service qui ne sont plus au catalogue (ils ne donnent plus rien).
+// Modifiable : l'administrateur administre toutes les sociétés du serveur (un service leur est commun)
 public sealed record FicheService(ServiceModele Service, IReadOnlyList<DroitDuService> Droits, IReadOnlyList<MembreService> Membres,
-    IReadOnlyList<string> DroitsInconnus);
+    IReadOnlyList<string> DroitsInconnus, bool Modifiable = false);
 
 // Niveau : celui à partir duquel le service donne le droit (les niveaux au-dessus en héritent) ; null = pas donné
 public sealed record DroitDuService(string Code, string Libelle, string Groupe, NiveauService? Niveau)
@@ -124,7 +131,7 @@ public sealed partial class AdministrationDroitsService
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
         return new(Rechercher(m, texte, avecInactifs, perimetre.Societes),
-            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les autres sociétés ne vous sont pas montrées."));
+            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les autres sociétés ne vous sont pas montrées."), perimetre.Societes is null);
     }
 
     // societes : celles que l'administrateur administre (null = tout le serveur). Hors de ces sociétés, rien n'est compté
@@ -153,7 +160,16 @@ public sealed partial class AdministrationDroitsService
     {
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
-        return Fiche(m, utilisateur, _catalogue.Tous, perimetre.Noms, perimetre.Societes);
+        if (Fiche(m, utilisateur, _catalogue.Tous, perimetre.Noms, perimetre.Societes) is not { } fiche) return null;
+        var presentes = m.Presences.Where(p => p.Utilisateur == utilisateur).Select(p => p.Societe).ToHashSet();
+        return fiche with
+        {
+            IdentiteModifiable = perimetre.Societes is null,
+            SocietesAjoutables = [.. perimetre.Noms.Where(s => Dans(perimetre.Societes, s.Key) && !presentes.Contains(s.Key)).OrderBy(s => s.Key)
+                .Select(s => new SocieteChoix(s.Key, s.Value))],
+            // Dont on peut copier les droits : les utilisateurs actifs que l'administrateur voit, sur ses sociétés
+            SourcesCopie = [.. Rechercher(m, "", avecInactifs: false, perimetre.Societes).Where(u => u.Id != utilisateur && u.Societes > 0)],
+        };
     }
 
     // societes : celles que l'administrateur administre (null = tout le serveur) ; la fiche ne montre que celles-là, et
@@ -211,7 +227,8 @@ public sealed partial class AdministrationDroitsService
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
         return new(Services(m, texte, _catalogue.Tous, perimetre.Societes),
-            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les services sont communs au serveur ; leurs membres sur les autres sociétés ne vous sont pas montrés."));
+            Lisible(perimetre) + (perimetre.Societes is null ? "" : " Les services sont communs au serveur ; leurs membres sur les autres sociétés ne vous sont pas montrés."),
+            perimetre.Societes is null);
     }
 
     internal static IReadOnlyList<ServiceResume> Services(ModeleNouveau m, string? texte, IReadOnlyList<Droit> catalogue, IReadOnlySet<int>? societes = null)
@@ -230,7 +247,7 @@ public sealed partial class AdministrationDroitsService
     {
         var perimetre = await PerimetreAsync(ct);
         var m = await _tables.LireAsync(ct);
-        return FicheDuService(m, service, _catalogue.Tous, perimetre.Societes);
+        return FicheDuService(m, service, _catalogue.Tous, perimetre.Societes) is { } fiche ? fiche with { Modifiable = perimetre.Societes is null } : null;
     }
 
     internal static FicheService? FicheDuService(ModeleNouveau m, int service, IReadOnlyList<Droit> catalogue, IReadOnlySet<int>? societes = null)

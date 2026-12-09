@@ -70,7 +70,7 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
         var reglage = zone.Locator(".reglage-societe");
         if (await reglage.CountAsync() == 0) return;   // utilisateur sans société
         var enregistrer = reglage.Locator(".actions-reglage button.bouton-principal");
-        var annuler = reglage.Locator(".actions-reglage button:not(.bouton-principal)");
+        var annuler = reglage.Locator(".actions-reglage button.bouton-annuler");
 
         // Rien de modifié : rien à enregistrer
         await Assertions.Expect(enregistrer).ToBeDisabledAsync();
@@ -107,8 +107,41 @@ public class AdministrationUtilisateursTests(Navigateur navigateur)
         await Assertions.Expect(confirmation).ToHaveCountAsync(0);
         await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(1);
 
+        // Le code sur la société se retouche aussi (il compte dans le brouillon)
+        var code = reglage.Locator("input.code");
+        var codeAvant = await code.InputValueAsync();
+        await code.FillAsync("ESSAI");
+        await ecran.AgirAsync(() => code.BlurAsync());
+        await Assertions.Expect(reglage.Locator("label.modifie input.code")).ToHaveCountAsync(1);
+
+        // Retirer de la société avec un brouillon : d'abord la confirmation du brouillon, jamais le retrait direct
+        await reglage.Locator("button.bouton-retrait").ClickAsync();
+        await Assertions.Expect(confirmation).ToHaveCountAsync(1);
+        await Assertions.Expect(confirmation).ToContainTextAsync("ne sont pas enregistrées");
+        await confirmation.Locator("button.bouton-principal").ClickAsync();
+
         // Annuler : le brouillon revient à ce qui est enregistré
         await annuler.ClickAsync();
+        await Assertions.Expect(code).ToHaveValueAsync(codeAvant);
+
+        // Sans brouillon, « Retirer de la société… » demande confirmation dans l'écran ; « Annuler » ne retire rien
+        await reglage.Locator("button.bouton-retrait").ClickAsync();
+        await Assertions.Expect(confirmation).ToContainTextAsync("Retirer");
+        await confirmation.Locator("button:not(.bouton-principal)").ClickAsync();
+        await Assertions.Expect(confirmation).ToHaveCountAsync(0);
+        Assert.Equal(1, await reglage.CountAsync());
+
+        // Copier les droits d'un autre utilisateur de la liste : confirmation dans l'écran, « Annuler » ne copie rien
+        var copie = zone.Locator("form.copie-droits");
+        if (await copie.Locator("select option").CountAsync() > 1)
+        {
+            await copie.Locator("select").SelectOptionAsync(new SelectOptionValue { Index = 1 });
+            await copie.Locator("button[type=submit]").ClickAsync();
+            await Assertions.Expect(confirmation).ToContainTextAsync("Copier sur");
+            await Assertions.Expect(confirmation).ToContainTextAsync("remplacent");
+            await confirmation.Locator("button:not(.bouton-principal)").ClickAsync();
+            await Assertions.Expect(confirmation).ToHaveCountAsync(0);
+        }
         await Assertions.Expect(reglage.Locator(".non-enregistre")).ToHaveCountAsync(0);
         await Assertions.Expect(zone.Locator(".badge-modifie")).ToHaveCountAsync(0);
         Assert.Equal(avant, await portee.InputValueAsync());

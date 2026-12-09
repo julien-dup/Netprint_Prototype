@@ -1298,6 +1298,13 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits .exceptions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 1000px) { .page-admin-droits .deux-colonnes { grid-template-columns: minmax(0, 1fr); } }
 .page-admin-droits .perimetre { margin: 8px 0 0; }
+.page-admin-journal .zone-journal { max-height: 68vh; }
+.page-admin-reprise .compteurs dd { font-variant-numeric: tabular-nums; }
+.page-admin-reprise .zone-ecarts { max-height: 40vh; }
+.page-admin-reprise .zone-constats { max-height: 60vh; }
+.page-admin-reprise .grille td { vertical-align: top; }
+.page-admin-reprise .grille-constats td:last-child, .page-admin-journal .grille-journal td:nth-last-child(-n+2) { white-space: normal; overflow-wrap: anywhere; min-width: 28ch; }
+.page-admin-journal .grille-journal td { vertical-align: top; }
 /* Réglage d'une société : brouillon (● et fond jaune sur ce qui est modifié), ajouts sous les listes, confirmations dans l'écran */
 .page-admin-droits .non-enregistre { color: var(--orange); }
 .page-admin-droits .actions-reglage, .page-admin-droits .ajout-reglage { gap: 6px; margin: 6px 0; }
@@ -1309,12 +1316,23 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
   border-radius: 6px; background: var(--jaune-clair); }
 .page-admin-droits .confirmation span { flex: 1 1 320px; min-width: 0; }
 .page-admin-droits .succes { color: var(--vert); }
+.page-admin-droits .identite-saisie, .page-admin-droits .actions-identite, .page-admin-droits .ajout-societe, .page-admin-droits .copie-droits, .page-admin-droits .nouvel-utilisateur { gap: 6px 14px; margin: 6px 0 10px; }
+.page-admin-droits input.code { width: 11ch; text-transform: uppercase; }
+.page-admin-droits input.representant, .page-admin-droits input.initiales { width: 5ch; }
+.page-admin-droits input.initiales { text-transform: uppercase; }
+.page-admin-droits .bouton-retrait, .page-admin-droits .bouton-activation { color: var(--danger); }
 /* Fiche d'un service : grille droits × niveaux en ronds (plein = donné à ce niveau, clair = hérité du niveau en dessous).
    Le texte du rond (« donné », « hérité ») n'est pas montré : il sert à l'export Excel et aux lecteurs d'écran. */
-.page-admin-services .colonnes-service { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.page-admin-services .colonnes-service { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.page-admin-services .grille-membres th, .page-admin-services .grille-membres td { padding-left: 6px; padding-right: 6px; }
 .page-admin-services th.centre, .page-admin-services td.centre { text-align: center; }
 .page-admin-services .rond { display: inline-block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--bord-fort);
   vertical-align: middle; overflow: hidden; font-size: 0; color: transparent; }
+.page-admin-services button.rond { padding: 0; min-height: 0; cursor: pointer; }
+.page-admin-services button.rond:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-clair); }
+.page-admin-services tr.modifie td { background: var(--jaune-clair); }
+.page-admin-services .nouveau-service { margin-top: 8px; }
+.page-admin-services .reglage-service { gap: 8px 18px; margin: 6px 0; }
 .page-admin-services .rond.plein { background: var(--accent); border-color: var(--accent); }
 .page-admin-services .rond.herite { background: var(--accent-clair); border-color: var(--accent); }
 .page-admin-services .legende-ronds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }

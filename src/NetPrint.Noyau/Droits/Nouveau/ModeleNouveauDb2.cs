@@ -5,6 +5,10 @@ using NetPrint.Socle.Donnees;
 
 namespace NetPrint.Noyau.Droits.Nouveau;
 
+// Une ligne de DRTHIS telle qu'elle est en base (identifiants, pas encore de noms)
+public sealed record LigneHistorique(int Id, DateTime Date, string Auteur, string Action, string Sujet, string Avant, string Apres,
+    int? Utilisateur, int? Societe, int? Service);
+
 // Ce qu'une écriture de la reprise a fait
 public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes, int UtilisateursRetires, int ServicesCrees, int ServicesGardes,
     int ServicesRetires, int Presences, int Affectations, int DroitsDeService, int Exceptions);
@@ -98,6 +102,28 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         _ => " ",
     };
 
+    // Lignes d'historique d'une période, les plus récentes d'abord ; au plus « max » lignes (l'appelant en demande une de
+    // plus que son garde-fou pour savoir s'il y en avait davantage)
+    public async Task<List<LigneHistorique>> LireHistoriqueAsync(DateTime du, DateTime avant, int max, CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await ListeAsync(cnx, null,
+            $"SELECT HID, HDATE, HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HUID, HRSOC, HSID FROM {Bib}.DRTHIS WHERE HDATE >= ? AND HDATE < ? "
+            + $"ORDER BY HDATE DESC, HID DESC FETCH FIRST {Math.Clamp(max, 1, 100_000)} ROWS ONLY",
+            rd => new LigneHistorique(rd.Entier(0), Convert.ToDateTime(rd.GetValue(1)), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6),
+                rd.IsDBNull(7) ? null : rd.Entier(7), rd.IsDBNull(8) ? null : rd.Entier(8), rd.IsDBNull(9) ? null : rd.Entier(9)), ct, du, avant);
+    }
+
+    // Dernière reprise écrite (date, auteur, bilan) ; null = jamais
+    public async Task<LigneHistorique?> DerniereRepriseAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return (await ListeAsync(cnx, null,
+            $"SELECT HID, HDATE, HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES FROM {Bib}.DRTHIS WHERE HACTION = ? ORDER BY HDATE DESC, HID DESC FETCH FIRST 1 ROW ONLY",
+            rd => new LigneHistorique(rd.Entier(0), Convert.ToDateTime(rd.GetValue(1)), rd.Texte(2), rd.Texte(3), rd.Texte(4), rd.Texte(5), rd.Texte(6), null, null, null),
+            ct, ActionReprise)).FirstOrDefault();
+    }
+
     // Date du premier changement fait à l'administration (toute action d'historique autre que la reprise) ; null = aucun
     public async Task<DateTime?> AdministreDepuisAsync(CancellationToken ct = default)
     {
@@ -133,6 +159,7 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             // reprise suivante se bloquerait elle-même). Deux reprises en même temps : l'origine est unique, la seconde échoue et
             // s'annule. Reprise et changement d'administration en même temps : le changement écrit sa ligne d'historique dans sa
             // transaction, et la reprise revérifie juste avant de valider.
+            await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = SLIMIT", ct);   // même verrou que les écritures d'administration
             await RefuserSiAdministreAsync(cnx, tx, ct);
 
             // Ce que portaient les utilisateurs et services déjà repris est réécrit (les affectations et exceptions suivent les présences)
@@ -226,18 +253,30 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
     }
 
     // ------------------------------------------------------------------
-    // Changements d'administration sur (utilisateur, société) : le modèle est relu dans la transaction, « calculer » en déduit
-    // les changements (et refuse par exception), chacun est écrit puis tracé dans DRTHIS, action M.
-    // Deux administrateurs en même temps sur une société : la transaction commence par verrouiller les présences de la
-    // société (mise à jour à vide : verrous de lignes, rendus à la validation, pas un LOCK TABLE) ; la seconde attend, puis
-    // relit le modèle après la première. C'est ce qui garantit « dernier administrateur » et la détection d'un réglage
-    // changé entre-temps (faite par « calculer »). Rien de mis à jour ou clé en double : tout est annulé.
+    // Changements d'administration, sur (utilisateur, société) ou sur un service : le modèle est relu dans la transaction,
+    // « calculer » en déduit les changements (et refuse par exception), chacun est écrit puis tracé dans DRTHIS, action M.
+    // Verrou : toute écriture d'administration, et la reprise, commencent par verrouiller les services (mise à jour à vide
+    // de DRTSRV : verrous de lignes, rendus à la validation, pas un LOCK TABLE). Elles passent donc l'une derrière l'autre,
+    // et la seconde relit le modèle après la première : c'est ce qui garantit « dernier administrateur » et la détection
+    // d'un réglage changé entre-temps (faite par « calculer »). Un verrou par société ne suffirait pas : un changement de
+    // service peut retirer un droit sur toutes les sociétés. Rien de mis à jour ou clé en double : tout est annulé.
+    // Rien ne s'écrit avant la première reprise (DRTSRV vide ne verrouillerait rien, et la ligne M fermerait la reprise
+    // avant qu'elle ait eu lieu).
     // ------------------------------------------------------------------
     private const string ActionModification = "M";
     private const string MessageConcurrence = "Ces droits ont été modifiés entre-temps : rouvrez la fiche.";
 
-    public async Task<int> EcrireChangementsAsync(int utilisateur, int societe, string auteur, int societeAuteur,
-        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default)
+    public Task<int> EcrireChangementsAsync(int utilisateur, int societe, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
+        EcrireAsync(utilisateur, societe, null, auteur, societeAuteur, calculer, ct);
+
+    // Changements de l'identité d'un utilisateur (commune au serveur) : HUID renseigné, pas de société
+    public Task<int> EcrireChangementsUtilisateurAsync(int utilisateur, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
+        EcrireAsync(utilisateur, null, null, auteur, societeAuteur, calculer, ct);
+
+    // Crée un utilisateur (actif, sans société : il n'a encore aucun accès) et renvoie son identifiant
+    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
     {
         var b = Bib;
         auteur = auteur.Trim().ToUpperInvariant();
@@ -245,36 +284,126 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
         await using var tx = cnx.BeginTransaction();
         try
         {
-            await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = UPORTE WHERE RSOC = ?", ct, societe);
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
+            var m = await LireAsync(cnx, tx, ct);
+            controler(m);
+            var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
+            await using var cmd = Commande(cnx, tx,
+                $"SELECT UID FROM FINAL TABLE (INSERT INTO {b}.DRTUTI (UNOM, UACTIF, UINI, UFAB, UMEL, UMELE) VALUES (?, 'O', ?, ?, ?, ?))",
+                Tronquer(identite.Nom, 80), Tronquer(identite.Initiales, 3), identite.Fabricant ? "O" : "N", Tronquer(identite.Mel, 80), Tronquer(identite.MelExterne, 80));
+            var uid = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID) VALUES (?, ?, 'Utilisateur créé', '', ?, ?, ?)", ct,
+                Tronquer(auteur, 10), ActionModification, Tronquer(identite.Nom, 4000), auteurUid, uid);
+            await tx.CommitAsync(ct);
+            return uid;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    // Colonnes de DRTUTI qu'un changement d'identité peut écrire (le nom de colonne ne vient jamais d'ailleurs)
+    private static readonly HashSet<string> ColonnesIdentite = new(StringComparer.Ordinal) { "UNOM", "UINI", "UFAB", "UMEL", "UMELE", "UACTIF" };
+
+    // Changements d'un service (commun au serveur) : même transaction, même historique, HSID renseigné
+    public Task<int> EcrireChangementsServiceAsync(int service, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct = default) =>
+        EcrireAsync(null, null, service, auteur, societeAuteur, calculer, ct);
+
+    // Crée un service vide (aucun droit, aucun membre) et renvoie son identifiant ; « controler » refuse par exception
+    public async Task<int> CreerServiceAsync(string nom, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
+    {
+        var b = Bib;
+        auteur = auteur.Trim().ToUpperInvariant();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
+            var m = await LireAsync(cnx, tx, ct);
+            controler(m);
+            var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
+            await using var cmd = Commande(cnx, tx, $"SELECT SID FROM FINAL TABLE (INSERT INTO {b}.DRTSRV (SNOM, SLIMIT) VALUES (?, 'N'))", Tronquer(nom, 60));
+            var sid = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            await ExecuterAsync(cnx, tx,
+                $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HSID) VALUES (?, ?, 'Service créé', '', ?, ?, ?)", ct,
+                Tronquer(auteur, 10), ActionModification, Tronquer(nom, 4000), auteurUid, sid);
+            await tx.CommitAsync(ct);
+            return sid;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<int> EcrireAsync(int? utilisateur, int? societe, int? serviceRegle, string auteur, int societeAuteur,
+        Func<ModeleNouveau, IReadOnlyList<ChangementDroits>> calculer, CancellationToken ct)
+    {
+        var b = Bib;
+        auteur = auteur.Trim().ToUpperInvariant();
+        await using var cnx = await OuvrirAsync(ct);
+        await using var tx = cnx.BeginTransaction();
+        try
+        {
+            await VerrouillerAdministrationAsync(cnx, tx, ct);
             var m = await LireAsync(cnx, tx, ct);
             var changements = calculer(m);
             var auteurUid = m.Presences.FirstOrDefault(p => p.Societe == societeAuteur && p.Code.Trim().ToUpperInvariant() == auteur)?.Utilisateur;
             foreach (var c in changements)
             {
-                int? service = null;
+                var service = serviceRegle;
+                var soc = c.SurSociete ?? societe;
+                // Une écriture bornée à une société n'en touche pas une autre ; un changement de société a toujours la sienne
+                if (societe is { } bornee && soc != bornee) throw new NotSupportedException("Changement de droits hors de la société de l'écriture.");
+                if (soc is null && c is ChangementDroits.PorteeChangee or ChangementDroits.ServiceAjoute or ChangementDroits.ServiceRetire
+                        or ChangementDroits.NiveauChange or ChangementDroits.ExceptionAjoutee or ChangementDroits.ExceptionRetiree or ChangementDroits.SensChange
+                        or ChangementDroits.SocieteAjoutee or ChangementDroits.SocieteRetiree or ChangementDroits.CodeChange or ChangementDroits.RepresentantChange)
+                    throw new NotSupportedException("Changement de droits sans société.");
                 var ecrites = c switch
                 {
                     ChangementDroits.PorteeChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UPORTE = ? WHERE UID = ? AND RSOC = ?", ct,
-                        EcrirePortee(x.Portee), utilisateur, societe),
+                        EcrirePortee(x.Portee), utilisateur, soc),
                     ChangementDroits.ServiceAjoute x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTAFF (UID, RSOC, SID, ANIV) VALUES (?, ?, ?, ?)", ct,
-                        utilisateur, societe, (service = x.Service).Value, (int)x.Niveau),
+                        utilisateur, soc, (service = x.Service).Value, (int)x.Niveau),
                     ChangementDroits.ServiceRetire x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTAFF WHERE UID = ? AND RSOC = ? AND SID = ?", ct,
-                        utilisateur, societe, (service = x.Service).Value),
+                        utilisateur, soc, (service = x.Service).Value),
                     ChangementDroits.NiveauChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTAFF SET ANIV = ? WHERE UID = ? AND RSOC = ? AND SID = ?", ct,
-                        (int)x.Niveau, utilisateur, societe, (service = x.Service).Value),
+                        (int)x.Niveau, utilisateur, soc, (service = x.Service).Value),
                     ChangementDroits.ExceptionAjoutee x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTEXC (UID, RSOC, DCODE, ESENS) VALUES (?, ?, ?, ?)", ct,
-                        utilisateur, societe, x.Droit, x.EnPlus ? "+" : "-"),
+                        utilisateur, soc, x.Droit, x.EnPlus ? "+" : "-"),
                     ChangementDroits.ExceptionRetiree x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTEXC WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
-                        utilisateur, societe, x.Droit),
+                        utilisateur, soc, x.Droit),
                     ChangementDroits.SensChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTEXC SET ESENS = ? WHERE UID = ? AND RSOC = ? AND DCODE = ?", ct,
-                        x.EnPlus ? "+" : "-", utilisateur, societe, x.Droit),
+                        x.EnPlus ? "+" : "-", utilisateur, soc, x.Droit),
+                    ChangementDroits.IdentiteChangee x when ColonnesIdentite.Contains(x.Colonne) =>
+                        await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTUTI SET {x.Colonne} = ? WHERE UID = ?", ct, x.Valeur, utilisateur),
+                    ChangementDroits.SocieteAjoutee x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTPRE (UID, RSOC, UCODE, RREPR, UPORTE) VALUES (?, ?, ?, ?, ' ')", ct,
+                        utilisateur, soc, x.Code, x.Representant),
+                    // Ses affectations et ses exceptions sur la société partent avec sa présence (ON DELETE CASCADE)
+                    ChangementDroits.SocieteRetiree => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID = ? AND RSOC = ?", ct, utilisateur, soc),
+                    ChangementDroits.CodeChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET UCODE = ? WHERE UID = ? AND RSOC = ?", ct, x.Code, utilisateur, soc),
+                    ChangementDroits.RepresentantChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTPRE SET RREPR = ? WHERE UID = ? AND RSOC = ?", ct,
+                        x.Representant, utilisateur, soc),
+                    ChangementDroits.ServiceRenomme x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SNOM = ? WHERE SID = ?", ct, Tronquer(x.Nom, 60), serviceRegle),
+                    ChangementDroits.LimiteChangee x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = ? WHERE SID = ?", ct,
+                        x.MembresLimites ? "O" : "N", serviceRegle),
+                    ChangementDroits.DroitDonne x => await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTSRD (SID, DCODE, DNIV) VALUES (?, ?, ?)", ct,
+                        serviceRegle, x.Droit, (int)x.Niveau),
+                    ChangementDroits.DroitRetire x => await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTSRD WHERE SID = ? AND DCODE = ?", ct, serviceRegle, x.Droit),
+                    ChangementDroits.SeuilChange x => await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRD SET DNIV = ? WHERE SID = ? AND DCODE = ?", ct,
+                        (int)x.Niveau, serviceRegle, x.Droit),
                     _ => throw new NotSupportedException($"Changement de droits inconnu : {c.GetType().Name}."),
                 };
                 if (ecrites != 1) throw new RegleMetierException(MessageConcurrence);
                 await ExecuterAsync(cnx, tx,
                     $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID, HRSOC, HSID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", ct,
                     Tronquer(auteur, 10), ActionModification, Tronquer(c.Sujet, 80), Tronquer(c.Avant, 4000), Tronquer(c.Apres, 4000),
-                    auteurUid, utilisateur, societe, service);
+                    auteurUid, utilisateur, soc, service);
             }
             await tx.CommitAsync(ct);
             return changements.Count;
@@ -289,6 +418,16 @@ internal sealed class ModeleNouveauDb2(IConfiguration config)
             await tx.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    public const string MessageSansReprise = "La reprise de l'ancien système n'a pas encore été faite sur cette base : les droits ne se modifient qu'après elle.";
+
+    // Verrou des écritures d'administration, et refus tant que la reprise n'a pas eu lieu
+    private async Task VerrouillerAdministrationAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)
+    {
+        await ExecuterAsync(cnx, tx, $"UPDATE {Bib}.DRTSRV SET SLIMIT = SLIMIT", ct);
+        await using var cmd = Commande(cnx, tx, $"SELECT COUNT(*) FROM {Bib}.DRTHIS WHERE HACTION = ?", ActionReprise);
+        if (Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 0) throw new RegleMetierException(MessageSansReprise);
     }
 
     private async Task RefuserSiAdministreAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)

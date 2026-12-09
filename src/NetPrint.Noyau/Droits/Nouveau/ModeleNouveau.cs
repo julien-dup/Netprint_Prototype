@@ -53,16 +53,32 @@ public sealed record Affectation(int Utilisateur, int Societe, int Service, Nive
 public sealed record ExceptionDroit(int Utilisateur, int Societe, string Droit, bool EnPlus);
 
 // Ce qu'un utilisateur est sur une société, tel que l'administrateur le règle d'un bloc : portée, services et niveaux,
-// exceptions personnelles (l'état voulu, pas une liste de changements)
-public sealed record ReglageSociete(PorteeReglee Portee, IReadOnlyList<ServiceRegle> Services, IReadOnlyList<ExceptionReglee> Exceptions);
+// exceptions personnelles (l'état voulu, pas une liste de changements) ; Code et Representant null = inchangés
+public sealed record ReglageSociete(PorteeReglee Portee, IReadOnlyList<ServiceRegle> Services, IReadOnlyList<ExceptionReglee> Exceptions,
+    string? Code = null, ReglageRepresentant? Representant = null);
+
+// Représentant réglé sur une société : Numero null = aucun
+public sealed record ReglageRepresentant(int? Numero);
+
+// Identité d'un utilisateur, commune au serveur, telle que l'administrateur la règle
+public sealed record IdentiteUtilisateur(string Nom, string Initiales, bool Fabricant, string Mel, string MelExterne, bool Actif = true);
 
 public sealed record ServiceRegle(int Service, NiveauService Niveau);
 
 public sealed record ExceptionReglee(string Droit, bool EnPlus);
 
-// Un changement d'administration sur (utilisateur, société), tel qu'il est écrit et tracé dans l'historique
+// Un service tel que l'administrateur le règle d'un bloc : son nom, s'il limite ses membres à leurs dossiers, et les
+// droits du catalogue qu'il donne, chacun à partir d'un niveau
+public sealed record ReglageService(string Nom, bool MembresLimites, IReadOnlyList<DroitRegle> Droits);
+
+public sealed record DroitRegle(string Droit, NiveauService Niveau);
+
+// Un changement d'administration, sur (utilisateur, société) ou sur un service, tel qu'il est écrit et tracé dans l'historique
 public abstract record ChangementDroits(string Sujet, string Avant, string Apres)
 {
+    // Société du changement quand l'écriture en touche plusieurs (copie des droits) ; sinon celle de l'écriture
+    public int? SurSociete { get; init; }
+
     public sealed record PorteeChangee(PorteeReglee Portee, string Avant, string Apres) : ChangementDroits("Portée des données", Avant, Apres);
     public sealed record ServiceAjoute(int Service, NiveauService Niveau, string Nom) : ChangementDroits($"Service {Nom}", "", Niveau.Libelle());
     public sealed record ServiceRetire(int Service, string Nom, NiveauService Niveau) : ChangementDroits($"Service {Nom}", Niveau.Libelle(), "");
@@ -70,6 +86,25 @@ public abstract record ChangementDroits(string Sujet, string Avant, string Apres
     public sealed record ExceptionAjoutee(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", "", EnPlus ? "en plus" : "en moins");
     public sealed record ExceptionRetiree(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", EnPlus ? "en plus" : "en moins", "");
     public sealed record SensChange(string Droit, bool EnPlus) : ChangementDroits($"Exception {Droit}", EnPlus ? "en moins" : "en plus", EnPlus ? "en plus" : "en moins");
+
+    // ---- Sur l'utilisateur (commun au serveur) et sa présence sur une société ----
+    // Colonne : celle de DRTUTI (UNOM, UINI, UFAB, UMEL, UMELE, UACTIF), choisie par le code, jamais par l'écran
+    public sealed record IdentiteChangee(string Colonne, string Valeur, string Champ, string Ancien, string Nouveau) : ChangementDroits(Champ, Ancien, Nouveau);
+    public sealed record SocieteAjoutee(string Code, int? Representant)
+        : ChangementDroits("Société ajoutée", "", $"code {Code}" + (Representant is { } r ? $", représentant {r}" : ""));
+    public sealed record SocieteRetiree(string Code) : ChangementDroits("Société retirée", $"code {Code}", "");
+    public sealed record CodeChange(string Code, string Ancien) : ChangementDroits("Code sur la société", Ancien, Code);
+    public sealed record RepresentantChange(int? Representant, int? Ancien)
+        : ChangementDroits("Représentant", Ancien?.ToString() ?? "aucun", Representant?.ToString() ?? "aucun");
+
+    // ---- Sur un service ----
+    public sealed record ServiceRenomme(string Nom, string Ancien) : ChangementDroits("Nom du service", Ancien, Nom);
+    public sealed record LimiteChangee(bool MembresLimites)
+        : ChangementDroits("Membres limités à leurs dossiers", MembresLimites ? "non" : "oui", MembresLimites ? "oui" : "non");
+    public sealed record DroitDonne(string Droit, NiveauService Niveau) : ChangementDroits($"Droit {Droit}", "", $"à partir de {Niveau.Libelle()}");
+    public sealed record DroitRetire(string Droit, NiveauService Niveau) : ChangementDroits($"Droit {Droit}", $"à partir de {Niveau.Libelle()}", "");
+    public sealed record SeuilChange(string Droit, NiveauService Niveau, NiveauService Ancien)
+        : ChangementDroits($"Droit {Droit}", $"à partir de {Ancien.Libelle()}", $"à partir de {Niveau.Libelle()}");
 }
 
 public sealed class ModeleNouveau

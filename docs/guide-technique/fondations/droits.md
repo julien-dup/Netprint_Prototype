@@ -468,12 +468,55 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
   (`AccesRefuseException` sinon) ; personne ne se retire son propre droit d'administration ; le dernier administrateur
   actif d'une société le reste (contrôlés dès l'aperçu) ; le modèle obtenu doit rester cohérent ; l'écran envoie aussi le
   réglage qu'il a lu, et s'il a changé depuis (autre administrateur) rien n'est écrit (« rouvrez la fiche ») ; la
-  transaction verrouille d'abord les présences de la société (mise à jour à vide, verrous rendus à la validation), ce qui
-  met deux administrateurs l'un derrière l'autre. **Le premier enregistrement ferme la reprise** (elle écraserait les réglages) : l'écran le dit
+  transaction verrouille d'abord les services (mise à jour à vide de `DRTSRV`, verrous rendus à la validation), ce qui
+  met tous les changements d'administration l'un derrière l'autre. **Le premier enregistrement ferme la reprise** (elle écraserait les réglages) : l'écran le dit
   et le fait confirmer (`RepriseRejouableAsync`). En position `Ancien`, ces réglages préparent la bascule et ne
-  s'appliquent pas. Pas encore faits : créer ou désactiver un utilisateur, l'ajouter à une société, changer son code ou
-  son représentant, copier ses droits, modifier un service.
-- Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage, défaite à
+  s'appliquent pas.
+- **Utilisateur : société, code, représentant, identité, activation, création** (08/12). Sur les sociétés qu'il
+  administre, un administrateur **ajoute** l'utilisateur à une société (code obligatoire, 10 caractères sans espace, unique
+  sur la société ; représentant de 1 à 999 ou aucun ; il n'y a encore aucun droit), règle son **code** et son
+  **représentant** (dans le brouillon de la société) et le **retire** de la société (présence, services et exceptions de
+  cette société ; confirmation dans l'écran). **Identité** (nom, initiales, fabricant, mails), **désactivation /
+  réactivation** et **création** sont communes au serveur : réservées à qui administre toutes les sociétés
+  (`FicheUtilisateur.IdentiteModifiable`, `MessageServeurUtilisateur`). Un utilisateur créé n'a aucune société : seul
+  l'administrateur du serveur le voit, jusqu'à ce qu'il lui en ajoute une. On ne se désactive pas soi-même ; la
+  désactivation, le retrait d'une société et le changement de code passent le même contrôle du droit d'administration,
+  jugé par présence (le droit suit la personne quand un autre change son code) ; mais on ne change pas son propre code
+  sur la société où l'on est connecté, et on ne s'en retire pas (la session tient à ce couple société + code). Un code
+  ne prend que des lettres sans accent, des chiffres et `_ # $ @ . -`. Historique : une ligne par champ d'identité modifié, par
+  société ajoutée ou retirée. Non vérifié : que le représentant existe dans B000F.
+- **Copier les droits d'un utilisateur sur un autre** (§ 5.4, `CopierDroitsAsync`, `CopierDroits`) : sur chaque société
+  de la source que l'administrateur administre, la cible reçoit ses services et niveaux, sa portée et ses exceptions, **à
+  la place** des siens ; là où elle n'est pas encore, elle est ajoutée avec le code saisi, sans représentant. Son code et
+  son représentant existants ne bougent pas, ni ses autres sociétés. Une seule transaction, une ligne d'historique par
+  changement avec sa société (`ChangementDroits.SurSociete`), dont le sujet commence par « Copie de … ». C'est une copie,
+  pas un lien. La source se choisit parmi les utilisateurs actifs que l'administrateur voit (`FicheUtilisateur.SourcesCopie`).
+- **Modifier et créer un service** (08/12) : nom, « membres limités à leurs dossiers », et droits par niveau en cliquant
+  les ronds de la grille (un clic donne le droit à partir de ce niveau, le rond plein le retire) ; création d'un service
+  vide depuis la recherche. Réservé à qui **administre toutes les sociétés du serveur** (un service leur est commun,
+  § 5.8) : `FicheService.Modifiable`, `AccesRefuseException` sinon ; les autres administrateurs lisent, l'écran dit
+  pourquoi. Mêmes mécanismes que le réglage d'un utilisateur : brouillon, état lu renvoyé (`ExigerServiceInchange`),
+  `AppliquerService` (pure), historique `DRTHIS` avec `HSID`, confirmation du premier enregistrement. Le droit
+  d'administration est protégé sur **toutes** les sociétés (`ControlerAdministrationPartout`) : on ne se le retire pas
+  en modifiant son service, et aucune société ne perd son dernier administrateur. Les droits d'un service qui ne sont
+  plus au catalogue ne se règlent pas et ne sont pas touchés. **Rien ne s'écrit avant la première reprise** (utilisateurs
+  comme services : `ModeleNouveauDb2.MessageSansReprise`), et la reprise prend le même verrou que ces écritures. Pas encore faits : supprimer ou dupliquer un service,
+  modèles types, « comparer au modèle type ».
+- **Écran Administration › Journal des droits** (`/administration/journal`, menu utilisateur ; 08/12, lecture seule) :
+  l'historique `DRTHIS` sur une période (30 derniers jours proposés), avec un texte cherché dans toutes les colonnes : date,
+  par qui, nature (reprise ou modification), utilisateur, société, service, sujet, avant, après ; les identifiants sont
+  remplacés par les noms. Garde-fou : les 10 000 changements les plus récents de la période sont examinés (périmètre et
+  texte compris), et l'écran le dit s'il y en avait davantage. La visibilité se juge au présent. Un administrateur d'une partie des
+  sociétés voit les changements faits sur ses sociétés, ceux des services et la reprise (communs au serveur), et
+  l'identité des seuls utilisateurs qu'il voit (`AdministrationDroitsService.JournalAsync`, `Journal`).
+- **Écran Administration › Reprise des droits** (`/administration/reprise`, menu utilisateur ; 08/12) : l'**état** de la
+  reprise sur la base (jamais faite, rejouable, fermée depuis telle date ; dernier passage, compteurs), sa **simulation**
+  (rien n'est écrit) et son **rejeu** (confirmation dans l'écran), avec la comparaison aux réponses d'aujourd'hui, la
+  grille des **écarts** et celle des **constats**, filtrable par nature. `AdministrationRepriseService` contrôle les
+  droits (`IRepriseDroits` n'en contrôle aucun) : l'état pour tout administrateur ; simuler et rejouer seulement pour qui
+  administre **toutes** les sociétés du serveur (la reprise porte sur tous les profils et son rapport les cite). Les
+  fusions de profils et les regroupements proposés par les constats ne se décident pas encore dans l'écran.
+- Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage et d'un service, défaite à
   la fin, lignes d'historique de l'essai retirées pour garder la reprise rejouable ; `NETPRINT_TESTS_ECRITURE=1`) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).
 
