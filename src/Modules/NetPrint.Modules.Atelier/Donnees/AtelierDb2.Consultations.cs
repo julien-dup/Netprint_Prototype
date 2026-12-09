@@ -131,4 +131,20 @@ internal partial class AtelierDb2
         }
         return articles.Count == 0 ? null : new ArticlesOf(numero, cle, client, designation1, designation2, articles);
     }
+
+    // Emplacement (STO050, emplacement/{code}) et sa mise en forme (STO005) ; null s'il n'existe pas (lot T3 de PPG, socle au
+    // lot SA3)
+    public async Task<EmplacementAtelier?> EmplacementAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
+    {
+        await using var rd = await Lire(cnx, """
+            SELECT b.ESEMP, b.ESLIB, b.ESDEP, COALESCE(c.PSEMP1, 0), COALESCE(c.PSEMP2, 0), COALESCE(c.PSEMP3, 0), b.ESOPT2
+            FROM {b}.STO050 b LEFT OUTER JOIN {b}.STO005 c ON b.RSOC = c.RSOC
+            WHERE b.RSOC = ? AND b.ESEMP = ?
+            FETCH FIRST 1 ROW ONLY
+            """, ct, societe, code);
+        if (!await rd.ReadAsync(ct)) return null;
+        var emplacement = rd.Texte(0).Trim();
+        return new EmplacementAtelier(emplacement, rd.Texte(1).Trim(), rd.Entier(2),
+            ReglesConsultationCommunes.FormaterEmplacement(emplacement, rd.Entier(3), rd.Entier(4), rd.Entier(5)), rd.Texte(6).Trim() == "O");
+    }
 }

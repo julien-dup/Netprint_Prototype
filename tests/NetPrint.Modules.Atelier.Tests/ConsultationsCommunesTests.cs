@@ -21,4 +21,12 @@ public class ConsultationsCommunesTests
     [Fact]
     public void Le_droit_de_consultation_commun_est_celui_des_terminaux() =>
         Assert.Equal("auto_consultation", DroitsCommuns.Consultation);
+
+    [Theory]
+    [InlineData("A0102", 1, 2, 2, "A.01.02")]
+    [InlineData("A0102", 1, 2, 0, "A.01")]
+    [InlineData("KIM01", 3, 2, 0, "KIM.01")]
+    [InlineData("888", 3, 0, 0, "888")]
+    public void Emplacement_mis_en_forme(string code, int l1, int l2, int l3, string attendu) =>
+        Assert.Equal(attendu, ReglesConsultationCommunes.FormaterEmplacement(code, l1, l2, l3));
 }

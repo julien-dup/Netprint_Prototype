@@ -5,7 +5,7 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Services;
 
 // =====================================================================
 // Rangement et transferts (lot T3) : règles sans base reprises du PHP rest_netprint (GRAStockageKimmel,
-// genereTransfertEmplacement, APGenereTransfertDepotDetail / Global, APGenereEntreeSimple, emplacement/{code}).
+// genereTransfertEmplacement, APGenereTransfertDepotDetail / Global, APGenereEntreeSimple).
 // Testées par NetPrint.Modules.Atelier.ProduitsFinis.Tests.
 // =====================================================================
 internal static class ReglesMouvements
@@ -15,20 +15,6 @@ internal static class ReglesMouvements
 
     // Unités d'un transfert de dépôt en détail (20 zones de scan au terminal)
     public const int MaximumUnitesTransfert = 20;
-
-    // Code d'emplacement mis en forme avec des points (STO005.PSEMP1 / 2 / 3 : longueurs des segments), comme le PHP : code
-    // complété à 8, 2e segment si le code le dépasse, 3e segment (le reste) au-delà
-    public static string FormaterEmplacement(string code, int longueur1, int longueur2, int longueur3)
-    {
-        var e = code.PadRight(8);
-        var texte = Morceau(e, 0, longueur1);
-        if (longueur2 > 0 && e.Length > longueur1 + longueur2) texte += "." + Morceau(e, longueur1, longueur2);
-        if (longueur3 > 0 && e.Length > longueur1 + longueur2 + 1) texte += "." + Morceau(e, longueur1 + longueur2, e.Length);
-        return texte.TrimEnd('.', ' ');
-    }
-
-    private static string Morceau(string texte, int debut, int longueur) =>
-        debut >= texte.Length || longueur <= 0 ? "" : texte.Substring(debut, Math.Min(longueur, texte.Length - debut)).Trim();
 
     // Fusion de palettes : deux unités au moins, toutes du même article, indice et lot (OF), au même dépôt ; null si elles
     // peuvent fusionner (le PHP ne le vérifiait pas et prenait l'article de la dernière)

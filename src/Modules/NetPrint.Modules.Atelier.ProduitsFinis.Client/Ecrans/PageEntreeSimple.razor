@@ -73,7 +73,7 @@ else
         if (saisieArticle.Trim() == "") { Erreur = "L'article doit être renseigné."; return; }
         await AppelerAsync(async () =>
         {
-            var e = await Service.EmplacementAsync(saisieEmplacement.Trim());
+            var e = await Atelier.EmplacementAsync(saisieEmplacement.Trim());
             var o = await Atelier.ArticlesOfAsync(saisieOf.Trim(), saisieArticle.Trim(), saisieIndice.Trim());
             (depot, emplacement, of, article) = (depots.FirstOrDefault(d => d.Code == codeDepot), e, o, o.Articles[0]);
         });

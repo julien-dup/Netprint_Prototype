@@ -30,10 +30,6 @@ public interface IProduitsFinis
 
     // ---------- Lot T3 : rangement et transferts (analyse docs/atelier/analyse-T3.md) ----------
 
-    // Emplacement de stock (STO050, PHP emplacement/{code}) : code, libellé, dépôt, code mis en forme (STO005). Inexistant :
-    // RefusAtelierException.
-    Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default);
-
     // Stockage (fonction 5, GRAStockageKimmel) : unités ou palettes groupées « G » (avec leurs unités) rangées dans
     // l'emplacement, mises en stock (statut 2). Droit : rangement.
     Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default);
@@ -124,8 +120,6 @@ public static class TypesControle
 public sealed record ControleUnites(
     IReadOnlyList<string> Sscc, string Type, string Emplacement = "", int DepotOrigine = 0, int DepotDestination = 0);
 
-// Transit : emplacement de transit vers / depuis l'entrepôt Kimmel (STO050.ESOPT2 = O)
-public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate, bool Transit = false);
 
 public sealed record ReceptionKimmel(IReadOnlyList<string> Sscc);
 

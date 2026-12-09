@@ -12,14 +12,6 @@ public class ReglesMouvementsTests
         new(sscc, statut, quantite, palette, new UniteControlee(sscc, "ART", "", "Désignation", "REF", depot, emplacement, quantite, 12345,
             "A", "Client"));
 
-    [Theory]
-    [InlineData("A0102", 1, 2, 2, "A.01.02")]
-    [InlineData("A0102", 1, 2, 0, "A.01")]
-    [InlineData("KIM01", 3, 2, 0, "KIM.01")]
-    [InlineData("888", 3, 0, 0, "888")]
-    public void Emplacement_mis_en_forme(string code, int l1, int l2, int l3, string attendu) =>
-        Assert.Equal(attendu, ReglesMouvements.FormaterEmplacement(code, l1, l2, l3));
-
     [Fact]
     public void Pseudo_unite_d_un_depot_global() =>
         Assert.Equal("002" + "ART".PadRight(15) + " A" + "12345A", ReglesMouvements.SsccGlobal(2, "ART", "A", "12345A"));

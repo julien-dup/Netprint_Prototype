@@ -65,6 +65,9 @@ public static class AtelierModule
         api.MapGet("/stock/depots", (IAtelier s, CancellationToken ct) => RepondreAtelier(async () => Results.Ok(await s.DepotsAsync(ct))));
         api.MapGet("/stock/of", (string? of, string? article, string? indice, IAtelier s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ArticlesOfAsync(of ?? "", article ?? "", indice ?? "", ct))));
+        // Lot SA3 : emplacement (même adresse que la famille Produits finis avant)
+        api.MapGet("/stock/emplacement", (string? code, IAtelier s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.EmplacementAsync(code ?? "", ct))));
         return app;
     }
 

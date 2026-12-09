@@ -7,7 +7,7 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 
 // =====================================================================
 // Rangement et transferts (lot T3), repris du PHP rest_netprint :
-//   - lectures : emplacement (STO050 / STO005, emplacement/{code}), dépôts (B100F, APDepots, depot/{code}), articles d'un OF
+//   - lectures (emplacement, dépôts, articles d'un OF : socle depuis SA2 / SA3) : dépôts (B100F, APDepots, depot/{code}), articles d'un OF
 //     (getofarticles), unités réservées (pré-BL EXP517, demande de déstockage EXP520 / EXP520D) ;
 //   - écritures, chacune en UNE transaction (le PHP n'en a pas), unités relues et verrouillées :
 //       rangement (GRAStockageKimmel, genereTransfertEmplacement) : A900F « TE », PROD_ENTITE (emplacement, statut 2) ;
@@ -53,21 +53,6 @@ internal sealed record MouvementEcrit(
 internal sealed partial class ProduitsFinisDb2
 {
     // ---------- Lectures ----------
-
-    // Emplacement (STO050) et sa mise en forme (STO005) ; null s'il n'existe pas
-    public async Task<EmplacementAtelier?> EmplacementAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
-    {
-        await using var rd = await Lire(cnx, """
-            SELECT b.ESEMP, b.ESLIB, b.ESDEP, COALESCE(c.PSEMP1, 0), COALESCE(c.PSEMP2, 0), COALESCE(c.PSEMP3, 0), b.ESOPT2
-            FROM {b}.STO050 b LEFT OUTER JOIN {b}.STO005 c ON b.RSOC = c.RSOC
-            WHERE b.RSOC = ? AND b.ESEMP = ?
-            FETCH FIRST 1 ROW ONLY
-            """, ct, societe, code);
-        if (!await rd.ReadAsync(ct)) return null;
-        var emplacement = rd.Texte(0).Trim();
-        return new EmplacementAtelier(emplacement, rd.Texte(1).Trim(), rd.Entier(2),
-            ReglesMouvements.FormaterEmplacement(emplacement, rd.Entier(3), rd.Entier(4), rd.Entier(5)), rd.Texte(6).Trim() == "O");
-    }
 
     // Première unité d'un pré-BL (EXP517) ou d'une demande de déstockage en cours (EXP520 / EXP520D) : pas transférable de
     // dépôt ; null si aucune

@@ -29,4 +29,10 @@ internal sealed class AtelierHttp(HttpClient http) : IAtelier
         using var reponse = await http.GetAsync(adresse, ct);
         return await ReponsesAtelier.LireAsync<ArticlesOf>(reponse, ct);
     }
+
+    public async Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync($"{AdressesAtelier.Emplacement.TrimStart('/')}?code={Uri.EscapeDataString(code ?? "")}", ct);
+        return await ReponsesAtelier.LireAsync<EmplacementAtelier>(reponse, ct);
+    }
 }

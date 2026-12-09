@@ -35,7 +35,7 @@ internal sealed partial class ProduitsFinisDb2
         {
             var code = rd.Texte(0).Trim();
             liste.Add(new EmplacementAtelier(code, rd.Texte(1).Trim(), rd.Entier(2),
-                ReglesMouvements.FormaterEmplacement(code, rd.Entier(3), rd.Entier(4), rd.Entier(5)), Transit: true));
+                ReglesConsultationCommunes.FormaterEmplacement(code, rd.Entier(3), rd.Entier(4), rd.Entier(5)), Transit: true));
         }
         return liste;
     }
