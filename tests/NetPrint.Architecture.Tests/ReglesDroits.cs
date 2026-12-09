@@ -91,17 +91,8 @@ public class ReglesDroits
 
     // Fichiers de src/ qui lisent encore PRT000P1 ou ILIMIT (hors commentaires) : chaque lot de conversion d'un module vers IDroits
     // retire ses fichiers de la liste. Le module concerné est indiqué en commentaire. La liste ne doit jamais s'allonger.
-    private static readonly string[] LecteursRestants =
-    [
-        // Noyau : STE (société refusée), messages d'accès
-        "src/NetPrint.Noyau/Societes/DroitsSocietes.cs",
-        "src/NetPrint.Noyau/Utilisateurs/ControleAcces.cs",
-        // Web : messages d'accès refusé (module, société), menu, administration des connexions Microsoft
-        "src/NetPrint.Web/Compte/AdressesProtegeesWeb.cs",
-        "src/NetPrint.Web/Compte/EndpointsCompte.cs",
-        "src/NetPrint.Web/Composants/Layout/MainLayout.razor",
-        "src/NetPrint.Web/Composants/Pages/AdministrationEntra.razor",
-    ];
+    // Plus aucun lecteur à convertir depuis le lot « connexion et sociétés » (09/12/2026) : la liste reste vide
+    private static readonly string[] LecteursRestants = [];
 
     // Fichiers qui citent les mots hors commentaire et ne sont pas des lecteurs à convertir : un par un, jamais un dossier entier
     private static readonly string[] LecteursPermanents =
@@ -111,6 +102,7 @@ public class ReglesDroits
         "src/NetPrint.Noyau/Droits/Reprise/AncienSysteme.cs",   // photographie de l'ancien système, lue par la reprise seule (conception § 5.10)
         "src/NetPrint.Noyau/Droits/Reprise/RapportReprise.cs",  // texte du rapport de reprise (nomme les anciennes tables)
         "src/NetPrint.Noyau/Droits/Reprise/RepriseDroits.cs",   // texte des constats de la reprise (nomme les anciennes tables)
+        "src/NetPrint.Noyau/Droits/SocietesAnciennesDb2.cs",    // lecteur des lignes de société « STEssss » : à retirer avec la position Ancien
         "src/NetPrint.Noyau/Droits/SourceDroitsAncienne.cs",    // source des droits ancienne : à retirer avec la position Ancien
         "src/NetPrint.Noyau/Utilisateurs/DroitsProgrammes.cs",  // lecteur de PRT000P1 : à retirer avec la position Ancien
         "src/NetPrint.Socle/Droits/TraductionAncienne.cs",      // vocabulaire de traduction (messages d'exception) : à retirer avec la position Ancien

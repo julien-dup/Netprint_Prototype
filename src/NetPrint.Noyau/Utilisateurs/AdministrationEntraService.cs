@@ -132,7 +132,7 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
     private async Task<string> ExigerAsync(CancellationToken ct)
     {
         if (!await AutoriseAsync(ct))
-            throw new UnauthorizedAccessException("Accès refusé : l'administration des connexions Microsoft demande le droit PRTENTRA.");
+            throw new UnauthorizedAccessException("Accès refusé : l'administration des connexions Microsoft demande le droit « Administrer les connexions Microsoft ».");
         return (await utilisateurCourant.LireAsync()).Profil;
     }
 

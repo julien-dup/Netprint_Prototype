@@ -395,6 +395,31 @@ un écran, les indicateurs « peut créer / modifier / supprimer » des réserva
 `DroitsSimules` et `DroitsRefuses` existent maintenant en quatre copies (Ventes, Facturation, Logistique, Production) : la
 règle de l'étape 5 ci-dessous (sortir la partie commune dès le troisième module) est en retard ; inscrit au suivi commun.
 
+### Connexion et sociétés (09/12/2026)
+
+Le droit d'un profil sur une société (connexion, changement de société, sociétés proposées à un compte Microsoft, périmètre
+d'un administrateur) se demande toujours à `IDroitsSocietes`, qui interroge maintenant la source des droits :
+`ISourceDroits.SocieteAutoriseeAsync(profil, société)`. Le profil et la société sont des paramètres, parce que la question
+se pose avant toute session sur cette société.
+
+- **Position `Ancien`** : `SocietesAnciennesDb2`, le SQL de l'ancienne lecture déplacé sans changement. Ligne `STEssss` du
+  profil **avec `AGROUP` à blanc**, sinon celle de son groupe ; interdite si le Total vaut `**` ; sans ligne, autorisée.
+  Ce n'est pas la règle standard des programmes : une ligne à profil et groupe renseignés est ignorée, comme avant et comme
+  dans la reprise (`AncienSysteme.LigneSociete`).
+- **Position `Nouveau`** : l'utilisateur est actif et présent sur la société (`SourceDroitsNouvelle.Presence`).
+- **Reprise** : son rapport compare toujours avec l'ancien système, quelle que soit la position de l'interrupteur
+  (`RepriseDroitsService` lit les sociétés par `SourceDroitsAncienne`).
+
+Preuve sur NP11F (`EquivalenceSocietesTests`, lecture seule, règle de référence récrite dans le test) : 11 sociétés (les 9
+qui ont une ligne `STE`, et 2 sans) × 45 profils = 495 comparaisons, 6 refus, aucun écart. Limite : NP11F n'a que des
+lignes `STE` de profil (12) ; la branche « ligne du groupe » et le cas « ligne à profil et groupe ignorée » de ce SQL ne
+sont prouvés nulle part : ils sont seulement repris tels quels (le test sans base de la reprise porte sur
+`AncienSysteme.LigneSociete`, pas sur ce SQL).
+
+Écarts voulus, de texte seulement : les messages « accès au module refusé » (écrans et API) et « administration des
+connexions Microsoft » ne citent plus le programme ni PRT000P1 (« Vous n'avez pas accès au module « … ». », pour tous les
+modules) ; les journaux « société refusée » non plus.
+
 ## 6. Convertir un module, pas à pas
 
 Une demande de fusion par module, par son développeur. Le comportement des droits ne change pas.
@@ -610,11 +635,13 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
 
 ## 8. Ce qui reste
 
-- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes, de la Facturation, de la
-  Logistique ni de la Production) :
-  - **Atelier** : droits `AUTO_*` (forme `Atelier`, pas encore lue) ;
-  - **connexion et sociétés** : société refusée (`STEssss`, `DroitsSocietes`), `ControleAcces` ; et dans le Web, messages
-    d'accès (`AdressesProtegeesWeb`, `EndpointsCompte`, `MainLayout`), `AdministrationEntra`.
+- **Modules à convertir** (`LecteursRestants` est vide depuis le 09/12/2026 : plus aucun fichier hors de l'ancien système
+  ne cite PRT000P1 ni ILIMIT. La règle ne voit que ces mots : deux lectures indirectes, par `IDroitsProgrammes`, restent,
+  `ModulesAutorises` pour les Sorties de fabrication ci-dessous, et `AdministrationEntraService` pour les familles MCP des
+  « droits résultants », qui sont des lignes PRT000P1 par nature) :
+  - **Atelier** : droits `AUTO_*` de USERS_TAB (forme `Atelier`, pas encore lue), avec Julien ;
+  - **Sorties de fabrication** : dernier module à déclarer un `Programme` (`DOS600`) au lieu d'un `DroitAcces`, avec Julien ;
+    c'est pour lui seul que `ModulesAutorises` lit encore `IDroitsProgrammes`.
 - **Écrans d'administration** (utilisateurs, services, reprise, journal) sur le modèle du § 7 ; modèles types de services ;
   lecture par utilisateur avec cache et refus « droits indisponibles » sur échec de lecture ; puis ouverture de la
   position `Nouveau`.

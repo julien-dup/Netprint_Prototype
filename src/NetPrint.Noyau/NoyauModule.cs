@@ -14,8 +14,8 @@ public static class NoyauModule
     public static IServiceCollection AddNoyau(this IServiceCollection services)
     {
         services.AddScoped<ISocietes, SocietesDb2>();
-        services.AddScoped<IDroitsSocietes, DroitsSocietesDb2>();
-        services.AddScoped<NetPrint.Noyau.Utilisateurs.IDroitsProgrammes, NetPrint.Noyau.Utilisateurs.DroitsProgrammesDb2>();   // options PRT000P1 d'un programme   // droit du profil sur la société (PRT000P1 « STEssss », PRT810)
+        services.AddScoped<IDroitsSocietes, DroitsSocietesParSource>();   // droit du profil sur la société, par la source des droits
+        services.AddScoped<NetPrint.Noyau.Utilisateurs.IDroitsProgrammes, NetPrint.Noyau.Utilisateurs.DroitsProgrammesDb2>();   // options PRT000P1 d'un programme
         services.AddScoped<IContactsTiers, ContactsTiersDb2>();   // destinataires des documents envoyés (PRT051F)
         services.AddScoped<TiersDb2>();
         services.AddScoped<ArticlesDb2>();
@@ -35,6 +35,7 @@ public static class NoyauModule
         services.AddHostedService<NetPrint.Noyau.Droits.ValidationReglagesDroits>();
         services.AddSingleton<NetPrint.Noyau.Droits.CatalogueDroits>();
         services.AddScoped<NetPrint.Noyau.Droits.IPorteeAncienne, NetPrint.Noyau.Droits.PorteeAncienneDb2>();
+        services.AddScoped<NetPrint.Noyau.Droits.ISocietesAnciennes, NetPrint.Noyau.Droits.SocietesAnciennesDb2>();   // lignes « STEssss »
         services.AddScoped<NetPrint.Noyau.Droits.SourceDroitsAncienne>();
         services.AddScoped<NetPrint.Noyau.Droits.ISourceDroits>(sp => sp.GetRequiredService<NetPrint.Noyau.Droits.SourceDroitsAncienne>());
         // Reprise de l'ancien système vers le nouveau modèle de droits : simulation en lecture seule (rapport d'écarts)

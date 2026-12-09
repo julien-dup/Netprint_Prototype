@@ -10,9 +10,17 @@ public interface IPorteeAncienne
     Task<Portee> LireAsync(int societe, string profil, CancellationToken ct);
 }
 
-// Source des droits en position « Ancien » : PRT000P1 (par IDroitsProgrammes) et B000F. Aucun cache : relu à chaque contrôle,
-// comme aujourd'hui.
-internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPorteeAncienne portee) : ISourceDroits, ISourceDroitsGroupee
+// Lecture du droit d'un profil sur une société (ligne « STEssss ») dans l'ancien système
+public interface ISocietesAnciennes
+{
+    Task<bool> AutoriseeAsync(int societe, string profil, CancellationToken ct);
+}
+
+// Source des droits en position « Ancien » : PRT000P1 (par IDroitsProgrammes), B000F et les lignes de société « STEssss ».
+// Aucun cache : relu à chaque contrôle, comme aujourd'hui. Le lecteur des sociétés est facultatif pour les usages qui ne
+// contrôlent aucune société (tests des droits d'un module) : sans lui, la question est une erreur, jamais un « autorisé ».
+internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPorteeAncienne portee, ISocietesAnciennes? societes = null)
+    : ISourceDroits, ISourceDroitsGroupee
 {
     public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         PeutAsync(utilisateur.Profil, droit, programmes, ct);
@@ -66,6 +74,15 @@ internal sealed class SourceDroitsAncienne(IDroitsProgrammes programmes, IPortee
                 throw new NotSupportedException($"Traduction de droit inconnue : {droit.Ancien.GetType().Name}.");
         }
     }
+
+    // Programme de l'interdiction d'une société : « STE » + n° sur 4 chiffres (STE0008 ; MOVE RSOC 4,0 dans PGM de PRT810)
+    public static string ProgrammeSociete(int societe) => $"STE{societe:0000}";
+
+    // Règle propre aux sociétés (SocietesAnciennesDb2), pas la règle standard des programmes
+    public Task<bool> SocieteAutoriseeAsync(string profil, int societe, CancellationToken ct) =>
+        societes is null
+            ? throw new InvalidOperationException("Source des droits construite sans lecteur des sociétés : le droit sur une société ne peut pas être lu.")
+            : societes.AutoriseeAsync(societe, profil, ct);
 
     public Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         droit.SensiblePortee ? portee.LireAsync(utilisateur.Societe, utilisateur.Profil, ct) : Task.FromResult(Portee.Tout);

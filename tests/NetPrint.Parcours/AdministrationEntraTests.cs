@@ -23,7 +23,7 @@ public class AdministrationEntraTests(Navigateur navigateur)
         // L'écran affiche « Vérification des droits… » le temps de lire PRTENTRA : attendre le refus ou les onglets
         await zone.Locator("p.erreur[role=alert], nav.onglets").First.WaitForAsync();
 
-        var refus = zone.Locator("p.erreur", new() { HasText = "PRTENTRA" });
+        var refus = zone.Locator("p.erreur", new() { HasText = "Accès refusé" });
         if (await refus.CountAsync() > 0)
         {
             // Pas de ligne PRTENTRA pour ce profil : refus par défaut, rien d'autre n'est affiché

@@ -164,14 +164,7 @@
                     {
                         @* Règle 7 (27/11) : programme PRT000P1 du module interdit au profil (option Total à « ** ») *@
                         <div class="message-erreur">
-                            @if (moduleCourant.DroitAcces != "")
-                            {
-                                <p><b>⚠ Vous n'avez pas accès au module « @moduleCourant.Nom ».</b></p>
-                            }
-                            else
-                            {
-                                <p><b>⚠ Votre profil n'a pas accès au module « @moduleCourant.Nom » (@moduleCourant.Programme, PRT000P1).</b></p>
-                            }
+                            <p><b>⚠ Vous n'avez pas accès au module « @moduleCourant.Nom ».</b></p>
                             <p><a href="">Retour à l'accueil</a></p>
                         </div>
                     }

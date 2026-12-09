@@ -17,4 +17,16 @@ public class ConnexionTests(Navigateur navigateur)
         Assert.NotNull(refus);
         Assert.Contains("pas déclaré dans NetPrint", refus);
     }
+
+    // Société interdite au profil : refusée à la connexion, avec le même message qu'avant la conversion
+    [FactParcoursDemo]
+    public async Task Une_societe_interdite_au_profil_est_refusee()
+    {
+        if (Environnement.SocieteRefusee == "") return;   // pas de société interdite connue sur la base jouée
+        await using var contexte = await navigateur.OuvrirSansSessionAsync();
+        var page = await contexte.NewPageAsync();
+        var refus = await Navigateur.ConnecterAsync(page, Environnement.Profil, Environnement.MotDePasse, Environnement.SocieteRefusee);
+        Assert.NotNull(refus);
+        Assert.Contains($"n'est pas autorisé sur la société {Environnement.SocieteRefusee}", refus);
+    }
 }

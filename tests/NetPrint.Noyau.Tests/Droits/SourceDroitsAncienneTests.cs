@@ -30,6 +30,28 @@ public class SourceDroitsAncienneTests
 
     private Task<bool> Peut(TraductionAncienne t) => _source.PeutAsync(Dupont, D(t), default);
 
+    // Le droit sur une société vient du lecteur des sociétés, pas de la règle standard des programmes
+    [Fact]
+    public async Task Societe_lue_par_le_lecteur_des_societes()
+    {
+        var societes = Substitute.For<ISocietesAnciennes>();
+        societes.AutoriseeAsync(25, "DUPONT", Arg.Any<CancellationToken>()).Returns(true);
+        var source = new SourceDroitsAncienne(_programmes, _portee, societes);
+
+        Assert.False(await source.SocieteAutoriseeAsync("DUPONT", 8, default));
+        Assert.True(await source.SocieteAutoriseeAsync("DUPONT", 25, default));
+        await _programmes.DidNotReceiveWithAnyArgs().LireAsync(default!, default!, default);
+        Assert.Equal("STE0008", SourceDroitsAncienne.ProgrammeSociete(8));
+        Assert.Equal("STE1234", SourceDroitsAncienne.ProgrammeSociete(1234));
+    }
+
+    // Source construite sans lecteur des sociétés : une erreur, jamais « autorisée »
+    [Fact]
+    public async Task Societe_sans_lecteur_est_une_erreur()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _source.SocieteAutoriseeAsync("DUPONT", 8, default));
+    }
+
     [Fact]
     public async Task Option_refusee_quand_son_rang_vaut_etoiles()
     {
