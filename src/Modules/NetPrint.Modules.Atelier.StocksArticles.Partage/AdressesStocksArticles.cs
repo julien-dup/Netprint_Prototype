@@ -9,6 +9,7 @@ public static class AdressesStocksArticles
     public const string Menu = "/atelier/stocks-articles";
     public const string InformationsUnite = "/atelier/stocks-articles/unite";
     public const string ConsultationReference = "/atelier/stocks-articles/reference";
+    public const string ConsultationEmplacement = "/atelier/stocks-articles/emplacement";
 
     // API de la famille (session d'atelier et version de la famille exigées)
     public const string Api = AdressesAtelier.Api + "/stocks-articles";

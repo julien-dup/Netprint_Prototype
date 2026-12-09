@@ -1,0 +1,29 @@
+using System.Net.Http.Json;
+using NetPrint.Modules.Atelier.StocksArticles.Partage;
+
+namespace NetPrint.Modules.Atelier.StocksArticles.Client.Services;
+
+// Service de la famille Stocks articles sur la tablette : appels à l'API de la famille (même origine, cookie de session joint
+// par le navigateur) ; réponses traduites par ReponsesAtelier (socle).
+internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
+{
+    private static string Adresse(string chemin) => (AdressesStocksArticles.Api + chemin).TrimStart('/');
+
+    public async Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/unite?sscc={Uri.EscapeDataString(sscc ?? "")}"), ct);
+        return await ReponsesAtelier.LireAsync<FicheUnite>(reponse, ct);
+    }
+
+    public async Task<string> ReediterEtiquetteAsync(string sscc, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/etiquette"), new ReeditionEtiquette(sscc), ct);
+        return await ReponsesAtelier.LireAsync<string>(reponse, ct);
+    }
+
+    public async Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/emplacement?code={Uri.EscapeDataString(emplacement ?? "")}"), ct);
+        return await ReponsesAtelier.LireAsync<ContenuEmplacement>(reponse, ct);
+    }
+}
