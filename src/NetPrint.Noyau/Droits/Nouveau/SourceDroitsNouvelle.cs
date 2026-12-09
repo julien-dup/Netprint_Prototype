@@ -107,6 +107,10 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
     public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         Task.FromResult(Peut(utilisateur.Societe, utilisateur.Profil, droit.Code));
 
+    // Société ouverte : l'utilisateur est actif et présent sur la société
+    public Task<bool> SocieteAutoriseeAsync(string profil, int societe, CancellationToken ct) =>
+        Task.FromResult(Presence(societe, profil) is not null);
+
     public Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) =>
         Task.FromResult(droit.SensiblePortee ? Portee(utilisateur.Societe, utilisateur.Profil) : Socle.Droits.Portee.Tout);
 

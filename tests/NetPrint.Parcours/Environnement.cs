@@ -7,6 +7,8 @@ public static class Environnement
     public static string? Url => Lire("NETPRINT_PARCOURS_URL") is { } u ? u.TrimEnd('/') + "/" : null;
     public static string Profil => Lire("NETPRINT_PARCOURS_PROFIL") ?? "";
     public static string Societe => Lire("NETPRINT_PARCOURS_SOCIETE") ?? "";
+    // Société interdite au profil des parcours (sa ligne « STEssss » à « ** »), propre à la base jouée : facultative
+    public static string SocieteRefusee => Lire("NETPRINT_PARCOURS_SOCIETE_REFUSEE") ?? "";
     public static string CompteGeneral => Lire("NETPRINT_PARCOURS_COMPTE") ?? "";
     public static string MotDePasse => Lire("NETPRINT_PARCOURS_MDP") ?? "";
     public static bool Visible => Lire("NETPRINT_PARCOURS_VISIBLE") == "1";

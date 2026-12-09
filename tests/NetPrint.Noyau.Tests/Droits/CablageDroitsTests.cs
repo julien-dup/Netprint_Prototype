@@ -68,4 +68,28 @@ public class CablageDroitsTests
         await using var portee = fournisseur.CreateAsyncScope();
         Assert.NotNull(portee.ServiceProvider.GetRequiredService<IDroits>());
     }
+
+    // Le droit sur une société traverse tout le câblage : IDroitsSocietes -> source des droits -> lecteur des sociétés.
+    // Sans l'enregistrement du lecteur, le conteneur passerait null (paramètre facultatif) et toute connexion échouerait.
+    // Mode démo sans chaîne de connexion : la réponse est « autorisée » sans toucher à la base.
+    [Fact]
+    public async Task Le_droit_sur_une_societe_se_resout_jusqu_au_lecteur_des_societes()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Authentification:ModeDemo"] = "true" }).Build();
+        var env = Substitute.For<IHostEnvironment>();
+        env.EnvironmentName.Returns("Development");
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton(env);
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IUtilisateurCourant>());
+        services.AddNoyau();
+        await using var fournisseur = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        await using var portee = fournisseur.CreateAsyncScope();
+        var societes = portee.ServiceProvider.GetRequiredService<NetPrint.Noyau.Societes.IDroitsSocietes>();
+
+        Assert.True(await societes.ProfilAutoriseAsync(8, "DUPONT"));
+    }
 }

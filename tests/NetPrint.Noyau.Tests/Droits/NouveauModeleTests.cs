@@ -445,7 +445,7 @@ public class RepriseDroitsServiceTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = modele }).Build();
         // Aucune base : le refus tombe avant toute lecture
-        var service = new RepriseDroitsService(new LectureAncienSystemeDb2(config), null!, null!, null!, [], new ModeleNouveauDb2(config), config);
+        var service = new RepriseDroitsService(new LectureAncienSystemeDb2(config), null!, null!, [], new ModeleNouveauDb2(config), config);
 
         var e = await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => service.ExecuterAsync("TESTS"));
         Assert.StartsWith("La reprise ne s'écrit qu'en position « Ancien »", e.Message);
@@ -477,6 +477,7 @@ public class RapportRepriseTests
         public Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) => Task.FromResult(droit.Code != "devis.creer" || creer);
         public Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct) => Task.FromResult(portee);
         public Task<bool> ProfilAutoriseAsync(int societe, string profil, CancellationToken ct = default) => Task.FromResult(societe != 9 || societe9);
+        public Task<bool> SocieteAutoriseeAsync(string profil, int societe, CancellationToken ct) => ProfilAutoriseAsync(societe, profil, ct);
     }
 
     private static async Task<RapportReprise> RapportAsync(Lecteurs aujourdhui)

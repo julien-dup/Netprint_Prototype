@@ -163,7 +163,7 @@ public static class EndpointsCompte
         if (nomSociete is null) return Echec($"La société {societe} n'existe pas.");
         if (!autorise)
         {
-            log.LogWarning("Société {Societe} refusée au profil {Profil} (STE à « ** » dans PRT000P1)", societe, actuel.Profil);
+            log.LogWarning("Société {Societe} refusée au profil {Profil}", societe, actuel.Profil);
             return Echec($"Votre profil n'est pas autorisé sur la société {societe}.");
         }
 

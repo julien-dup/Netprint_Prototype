@@ -25,6 +25,10 @@ public interface ISourceDroits
     Task<bool> PeutAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct);
 
     Task<Portee> PorteeAsync(UtilisateurConnecte utilisateur, Droit droit, CancellationToken ct);
+
+    // Le profil a-t-il accès à la société ? Demandé à la connexion et au changement de société, avant toute session sur
+    // cette société : le profil et la société sont donc des paramètres.
+    Task<bool> SocieteAutoriseeAsync(string profil, int societe, CancellationToken ct);
 }
 
 // Source qui répond pour plusieurs droits d'un coup (écran qui grise ses boutons), sans relire deux fois la même donnée.

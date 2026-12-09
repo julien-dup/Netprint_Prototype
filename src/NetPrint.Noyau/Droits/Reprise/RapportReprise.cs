@@ -166,9 +166,12 @@ internal interface IRepriseDroits
 }
 
 internal sealed class RepriseDroitsService(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui,
-    IDroitsSocietes societes, IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables,
+    IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables,
     Microsoft.Extensions.Configuration.IConfiguration config) : IRepriseDroits
 {
+    // Sociétés ouvertes « aujourd'hui » : toujours l'ancien système, quelle que soit la position de Droits:Modele
+    private readonly IDroitsSocietes societes = new DroitsSocietesParSource(aujourdhui);
+
     public async Task<RapportReprise> SimulerAsync(CancellationToken ct = default)
     {
         var (ancien, reprise) = await ConstruireAsync(ct);

@@ -215,7 +215,7 @@
                         <section class="carte">
                             <h3>Droits résultants de @selection.NomUtilisateur — société @Societe(selection.Societe), profil @selection.Profil</h3>
                             <p class="aide">Calculés avec les règles de la connexion (organisation active, profil déclaré, société, droit STE)
-                                et du serveur MCP (familles à refus par défaut : sans ligne PRT000P1, refusé).</p>
+                                et du serveur MCP (familles à refus par défaut : sans droit donné, refusé).</p>
                             @if (droits.Refus is { } motif)
                             {
                                 <p class="avertissement">@motif</p>
@@ -311,7 +311,7 @@
 
 @code {
     private const string MessageRefus =
-        "Accès refusé : l'administration des connexions Microsoft demande le droit PRTENTRA (PRT000P1), à demander à votre administrateur NetPrint.";
+        "Accès refusé : l'administration des connexions Microsoft demande le droit « Administrer les connexions Microsoft », à demander à votre administrateur NetPrint.";
 
     private enum Onglet { Correspondances, Organisations }
     private enum Panneau { Aucun, Ajout, Modification, Suppression, Droits }

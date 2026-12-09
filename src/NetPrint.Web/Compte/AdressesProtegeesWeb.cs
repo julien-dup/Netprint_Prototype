@@ -80,9 +80,7 @@ public static class AdressesProtegeesWeb
         if (await ModuleInterditAsync(http) is not { } module) return false;
         http.Response.StatusCode = StatusCodes.Status403Forbidden;
         http.Response.ContentType = "text/plain; charset=utf-8";
-        await http.Response.WriteAsync(module.DroitAcces != ""
-            ? $"Vous n'avez pas accès au module « {module.Nom} »."
-            : $"Votre profil n'a pas accès au module « {module.Nom} » ({module.Programme}, PRT000P1).");
+        await http.Response.WriteAsync($"Vous n'avez pas accès au module « {module.Nom} ».");
         return true;
     }
 

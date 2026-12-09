@@ -48,7 +48,7 @@ public sealed class ControleAcces(IUtilisateurs utilisateurs, ISocietes societes
         if (nomSociete is null) return ($"La société {societe} n'existe pas.", null);
         if (!autorise)
         {
-            log.LogWarning("Société {Societe} refusée au profil {Profil} (STE à « ** » dans PRT000P1)", societe, profil);
+            log.LogWarning("Société {Societe} refusée au profil {Profil}", societe, profil);
             return ($"Votre profil n'est pas autorisé sur la société {societe}.", null);
         }
         return (null, nomSociete);

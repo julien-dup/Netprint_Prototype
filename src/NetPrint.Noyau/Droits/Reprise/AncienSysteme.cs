@@ -32,7 +32,7 @@ public sealed class AncienSysteme
     public required IReadOnlyList<RepresentantAncien> Representants { get; init; }
     public required IReadOnlyList<SocieteAncienne> Societes { get; init; }
 
-    public static string ProgrammeSociete(int societe) => NetPrint.Noyau.Societes.DroitsSocietesDb2.Programme(societe);
+    public static string ProgrammeSociete(int societe) => SourceDroitsAncienne.ProgrammeSociete(societe);
 
     // Règle standard de lecture d'une ligne : celle du profil, sinon celle de son groupe sans profil, sinon aucune
     public LigneDroitsAncienne? Ligne(string programme, string profil, string groupe) =>
