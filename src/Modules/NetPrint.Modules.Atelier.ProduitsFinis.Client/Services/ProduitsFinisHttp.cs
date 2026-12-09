@@ -46,19 +46,6 @@ internal sealed class ProduitsFinisHttp(HttpClient http) : IProduitsFinis
         return await Lire<EmplacementAtelier>(reponse, ct);
     }
 
-    public async Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default)
-    {
-        using var reponse = await http.GetAsync(Adresse("/stock/depots"), ct);
-        return await Lire<List<DepotAtelier>>(reponse, ct);
-    }
-
-    public async Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default)
-    {
-        var adresse = $"/stock/of?of={Uri.EscapeDataString(of ?? "")}&article={Uri.EscapeDataString(article ?? "")}&indice={Uri.EscapeDataString(indice ?? "")}";
-        using var reponse = await http.GetAsync(Adresse(adresse), ct);
-        return await Lire<ArticlesOf>(reponse, ct);
-    }
-
     public Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default) =>
         PosterAsync<OperationAtelier>("/stock/stockage", mouvement, ct);
 

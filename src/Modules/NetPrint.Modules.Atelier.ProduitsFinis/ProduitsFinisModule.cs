@@ -54,9 +54,6 @@ public static class ProduitsFinisModule
         // Lot T3 : rangement et transferts
         api.MapGet("/stock/emplacement", (string? code, IProduitsFinis s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.EmplacementAsync(code ?? "", ct))));
-        api.MapGet("/stock/depots", (IProduitsFinis s, CancellationToken ct) => RepondreAtelier(async () => Results.Ok(await s.DepotsAsync(ct))));
-        api.MapGet("/stock/of", (string? of, string? article, string? indice, IProduitsFinis s, CancellationToken ct) =>
-            RepondreAtelier(async () => Results.Ok(await s.ArticlesOfAsync(of ?? "", article ?? "", indice ?? "", ct))));
         api.MapPost("/stock/stockage", (MouvementEmplacement m, IProduitsFinis s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.StockerAsync(m, ct))));
         api.MapPost("/stock/rangement", (MouvementEmplacement m, IProduitsFinis s, CancellationToken ct) =>

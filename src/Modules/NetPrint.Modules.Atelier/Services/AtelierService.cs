@@ -64,6 +64,32 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
         return await db.ImageArticleAsync(cnx, u.Societe, article, ct);
     }
 
+    // Dépôts proposés à la tablette (APDepots : B100F.DTABLET = O) ; session d'atelier et compte exigés
+    public async Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteExigeAsync(cnx, u, ct);
+        var depots = await db.DepotsAsync(cnx, u.Societe, ct);
+        return depots.Count > 0 ? depots : throw new RefusAtelierException("Aucun dépôt n'est proposé aux tablettes (B100F, DTABLET = O).");
+    }
+
+    // Articles à fabriquer d'un OF (getofarticles), filtrés sur l'article / l'indice s'ils sont donnés
+    public async Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (numero, cle) = ReglesConsultationCommunes.Of(of) ?? throw new RefusAtelierException("Le n° d'OF doit être saisi (n° et clé, ex. 12345A).");
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteExigeAsync(cnx, u, ct);
+        return await db.ArticlesOfAsync(cnx, u.Societe, numero, cle, (article ?? "").Trim(), (indice ?? "").Trim(), ct)
+               ?? throw new RefusAtelierException((article ?? "").Trim() == "" ? "Dossier non trouvé." : "L'article n'est pas sur cet OF.");
+    }
+
+    // Compte de la session : il doit encore exister dans USERS_TAB
+    private async Task<CompteAtelier> CompteExigeAsync(OdbcConnection cnx, UtilisateurConnecte u, CancellationToken ct) =>
+        await db.CompteAsync(cnx, u.Profil, ct)
+        ?? throw new AccesAtelierRefuseException($"L'utilisateur {u.Profil} n'existe plus dans les comptes des terminaux (USERS_TAB).");
+
     // Droit de l'opérateur (relu à chaque appel, comme les familles)
     private async Task ExigerAsync(OdbcConnection cnx, UtilisateurConnecte u, string droit, CancellationToken ct)
     {

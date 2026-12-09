@@ -107,25 +107,6 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         return await EmplacementExistantAsync(cnx, u.Societe, code, ct);
     }
 
-    public async Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default)
-    {
-        var u = await utilisateur.ExigerAsync();
-        await using var cnx = await db.OuvrirAsync(ct);
-        await CompteAsync(cnx, u, ct);
-        var depots = await db.DepotsAsync(cnx, u.Societe, ct);
-        return depots.Count > 0 ? depots : throw new RefusAtelierException("Aucun dépôt n'est proposé aux tablettes (B100F, DTABLET = O).");
-    }
-
-    public async Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default)
-    {
-        var u = await utilisateur.ExigerAsync();
-        var (numero, cle) = ReglesMouvements.Of(of) ?? throw new RefusAtelierException("Le n° d'OF doit être saisi (n° et clé, ex. 12345A).");
-        await using var cnx = await db.OuvrirAsync(ct);
-        await CompteAsync(cnx, u, ct);
-        return await db.ArticlesOfAsync(cnx, u.Societe, numero, cle, (article ?? "").Trim(), (indice ?? "").Trim(), ct)
-               ?? throw new RefusAtelierException((article ?? "").Trim() == "" ? "Dossier non trouvé." : "L'article n'est pas sur cet OF.");
-    }
-
     // Stockage (fonction 5) : contrôle RAK, puis rangement des unités et des unités des palettes groupées
     public async Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default)
     {

@@ -23,4 +23,10 @@ public interface IAtelier
     // Consultation d'une référence (getEmplacementsArticle) : stock produits finis de l'article par lot (OF), dépôt et
     // emplacement, et ses unités. Droit : consultation. Rien en stock : RefusAtelierException.
     Task<StockReference> StockReferenceAsync(string article, CancellationToken ct = default);
+
+    // Dépôts proposés à la tablette (B100F.DTABLET = O, PHP APDepots), gérés en détail (unités) ou en global
+    Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default);
+
+    // Articles à fabriquer d'un OF (PHP getofarticles), filtrés sur l'article / l'indice s'ils sont donnés
+    Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default);
 }

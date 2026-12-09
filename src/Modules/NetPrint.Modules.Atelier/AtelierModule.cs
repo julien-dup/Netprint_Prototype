@@ -61,6 +61,10 @@ public static class AtelierModule
             RepondreAtelier(async () => await s.ImageArticleAsync(article ?? "", ct) is { } image
                 ? Results.File(image, "image/jpeg")
                 : Results.NotFound()));
+        // Lot SA2 : dépôts proposés à la tablette, articles d'un OF (mêmes adresses que la famille Produits finis avant)
+        api.MapGet("/stock/depots", (IAtelier s, CancellationToken ct) => RepondreAtelier(async () => Results.Ok(await s.DepotsAsync(ct))));
+        api.MapGet("/stock/of", (string? of, string? article, string? indice, IAtelier s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ArticlesOfAsync(of ?? "", article ?? "", indice ?? "", ct))));
         return app;
     }
 
