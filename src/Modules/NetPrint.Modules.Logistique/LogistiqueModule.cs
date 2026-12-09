@@ -25,7 +25,8 @@ public static class LogistiqueModule
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "Saisie, édition et envoi des BL, retours de marchandises",
-            Programme: "PCCONSBL,EXP010"));
+            DroitAcces: DroitsLogistiqueCatalogue.AccederBl,   // service unique de droits (ex-programmes PCCONSBL, EXP010)
+            Droits: DroitsLogistiqueCatalogue.Bl));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-LIVRAISONS",
@@ -36,7 +37,8 @@ public static class LogistiqueModule
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "Lignes à livrer : stock, en-cours, OPR, pré-BL, création du BL",
-            Programme: "PCLIVREFF"));
+            DroitAcces: DroitsLogistiqueCatalogue.AccederLivraisons,   // ex-programme PCLIVREFF
+            Droits: DroitsLogistiqueCatalogue.Livraisons));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-OPR",
@@ -47,7 +49,8 @@ public static class LogistiqueModule
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
             Description: "OPR : lignes à préparer par client, adresse, date et transporteur",
-            Programme: "OPR100"));
+            DroitAcces: DroitsLogistiqueCatalogue.AccederOpr,   // ex-programme OPR100
+            Droits: DroitsLogistiqueCatalogue.Opr));
 
         services.AddSingleton(new DescriptionModule(
             Code: "LOGISTIQUE-PREBL",
@@ -57,7 +60,9 @@ public static class LogistiqueModule
             Ordre: 5,
             Domaine: DomainesModule.Logistique,
             Assemblage: typeof(LogistiqueModule).Assembly,
-            Description: "Palettes code-barre pointées sur les terminaux, transformation en BL"));
+            Description: "Palettes code-barre pointées sur les terminaux, transformation en BL",
+            DroitAcces: DroitsLogistiqueCatalogue.AccederPreBl,   // aucun programme avant : toujours permis ; ses écrans appliquent les droits des OPR
+            Droits: DroitsLogistiqueCatalogue.PreBl));
 
         services.AddScoped<ConsultationBlDb2>();
         services.AddScoped<IConsultationBl, ConsultationBlService>();   // ConsultationBL / EXP010S
@@ -102,6 +107,10 @@ public static class LogistiqueModule
                 // l'aperçu ne montre que le BL
                 return DocumentsPdf.Reponse(http, apercu == 1 ? await edition.EditerAsync(numero, true, ct) : await edition.ImprimerAsync(numero, false, ct));
             }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+            }
             catch (RegleMetierException ex)
             {
                 return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
@@ -120,6 +129,10 @@ public static class LogistiqueModule
             {
                 return await envoi.PdfEnvoyeAsync(numero, id, ct) is { } pdf ? DocumentsPdf.Reponse(http, pdf) : Results.NotFound();
             }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+            }
             catch (RegleMetierException ex)
             {
                 return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
@@ -132,6 +145,10 @@ public static class LogistiqueModule
             try
             {
                 return DocumentsPdf.Reponse(http, await edition.EditerAsync(numero, ajouts == 1, ct));
+            }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
             }
             catch (RegleMetierException ex)
             {
@@ -150,6 +167,10 @@ public static class LogistiqueModule
             {
                 return DocumentsPdf.Reponse(http, await edition.FeuillePreparationAsync(numero, depot is > 0 and < 1000 ? depot : null, codes != 0, ct));
             }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+            }
             catch (RegleMetierException ex)
             {
                 return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
@@ -167,6 +188,10 @@ public static class LogistiqueModule
             {
                 return DocumentsPdf.Reponse(http, await edition.FeuilleCamionAsync(n, valorisee == 1, ct));
             }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
+            }
             catch (RegleMetierException ex)
             {
                 return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
@@ -183,6 +208,10 @@ public static class LogistiqueModule
             try
             {
                 return DocumentsPdf.Reponse(http, await edition.EditerAsync(numero, false, ct));
+            }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
             }
             catch (RegleMetierException ex)
             {
@@ -207,6 +236,10 @@ public static class LogistiqueModule
                 return DocumentsPdf.Reponse(http, await preparation.EditerAsync(new CriteresPreparation(du, au, Entier("gen"), Entier("cli"),
                     Entier("cde"), q["nonstockes"] == "1", Texte("fab"), Texte("ens"), Texte("art"), Entier("adr"), Texte("rfi"), Texte("appel"),
                     Entier("numopr"), Enum.TryParse<FiltreOpr>(q["opr"], out var opr) ? opr : FiltreOpr.Tous, Entier("rep")), ct));
+            }
+            catch (AccesRefuseException ex)   // droit refusé : 403
+            {
+                return Results.Text(ex.Message, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden);
             }
             catch (RegleMetierException ex)
             {

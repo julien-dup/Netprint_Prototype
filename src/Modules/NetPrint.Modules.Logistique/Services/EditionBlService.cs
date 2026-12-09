@@ -1,4 +1,5 @@
 using NetPrint.Modules.Logistique.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Logistique.Donnees;
 using NetPrint.Modules.Logistique.Impressions;
 using NetPrint.Noyau.Societes;
@@ -16,7 +17,7 @@ namespace NetPrint.Modules.Logistique.Services;
 // préchargé…) ; la marque « édité » d'EXP009, seule écriture du RPG, est posée par l'action « Imprimer » de l'écran.
 // Un représentant limité n'imprime que les éléments de ses dossiers, sans les totaux du BL, et ne le marque pas édité.
 // =====================================================================
-internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes, IUtilisateurCourant utilisateur,
+internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes, IUtilisateurCourant utilisateur, IDroits droits,
     Microsoft.Extensions.Logging.ILogger<EditionBlService> journal) : IEditionBl
 {
     public async Task<DocumentGenere> EditerAsync(int numeroBl, bool apercu, CancellationToken ct = default)
@@ -105,6 +106,6 @@ internal sealed class EditionBlService(EditionBlDb2 donnees, ISocietes societes,
         !(await LireAsync(await utilisateur.ExigerAsync(), numeroBl, ct)).Partiel;
 
     private async Task<DonneesEditionBl> LireAsync(UtilisateurConnecte u, int numeroBl, CancellationToken ct) =>
-        await donnees.LireAsync(u.Societe, u.Profil, numeroBl, ct)
+        await donnees.LireAsync(u.Societe, await droits.RepresentantBlAsync(ct), numeroBl, ct)
             ?? throw new RegleMetierException($"Le BL {numeroBl} n'existe pas ou ne vous est pas accessible.");
 }

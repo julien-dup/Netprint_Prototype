@@ -1,4 +1,5 @@
 using NetPrint.Modules.Logistique.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Logistique.Donnees;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -41,24 +42,24 @@ internal static class ReglesPreBl
     }
 }
 
-internal sealed class PreBlService(PreBlDb2 donnees, OprDb2 opr, SaisieBlDb2 bl, IUtilisateurCourant utilisateur) : IPreBl
+internal sealed class PreBlService(PreBlDb2 donnees, SaisieBlDb2 bl, IUtilisateurCourant utilisateur, IDroits droits) : IPreBl
 {
     public async Task<DroitsOpr> DroitsAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return ReglesOpr.Droits(await opr.OptionsProgrammeAsync(ReglesOpr.Programme, u.Profil, ct));
+        return await droits.DroitsOprAsync(ct);
     }
 
     public async Task<ResultatRecherche<ElementPreBl>> RechercherAsync(CriteresPreBl criteres, CancellationToken ct = default)
     {
         var u = await AccesAsync(ct);
-        return await donnees.RechercherAsync(u.Societe, criteres, await opr.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct);
+        return await donnees.RechercherAsync(u.Societe, criteres, await droits.RepresentantOprAsync(ct), ct);
     }
 
     public async Task<FichePreBl?> LireAsync(int numero, CancellationToken ct = default)
     {
         var u = await AccesAsync(ct);
-        return await donnees.LireAsync(u.Societe, numero, await opr.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct);
+        return await donnees.LireAsync(u.Societe, numero, await droits.RepresentantOprAsync(ct), ct);
     }
 
     // Contrôles de la fiche (palettes pointées…), date dans la période de stock ouverte (mois ouvert et suivant), pas
@@ -66,7 +67,7 @@ internal sealed class PreBlService(PreBlDb2 donnees, OprDb2 opr, SaisieBlDb2 bl,
     public async Task<TransformationPreBl> TransformerAsync(int numero, CancellationToken ct = default)
     {
         var u = await AccesAsync(ct, modifier: true);
-        var fiche = await donnees.LireAsync(u.Societe, numero, await opr.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct)
+        var fiche = await donnees.LireAsync(u.Societe, numero, await droits.RepresentantOprAsync(ct), ct)
                     ?? throw new RegleMetierException($"Le pré-BL {numero} n'existe pas ou ne vous est pas accessible.");
         if (fiche.Refus != "") throw new RegleMetierException(fiche.Refus);
         var date = fiche.DateDepart ?? throw new RegleMetierException("Le pré-BL n'a pas de date de départ.");
@@ -88,9 +89,9 @@ internal sealed class PreBlService(PreBlDb2 donnees, OprDb2 opr, SaisieBlDb2 bl,
     private async Task<UtilisateurConnecte> AccesAsync(CancellationToken ct, bool modifier = false)
     {
         var u = await utilisateur.ExigerAsync();
-        var droits = ReglesOpr.Droits(await opr.OptionsProgrammeAsync(ReglesOpr.Programme, u.Profil, ct));
-        if (!droits.Acces) throw new RegleMetierException("Vous n'êtes pas autorisé à la gestion des pré-BL (droits des OPR).");
-        if (modifier && !droits.Modifier) throw new RegleMetierException("Vous ne pouvez pas transformer les pré-BL en BL (droit de modification des OPR).");
+        var d = await droits.DroitsOprAsync(ct);
+        if (!d.Acces) throw new AccesRefuseException("Vous n'êtes pas autorisé à la gestion des pré-BL (droits des OPR).");
+        if (modifier && !d.Modifier) throw new AccesRefuseException("Vous ne pouvez pas transformer les pré-BL en BL (droit de modification des OPR).");
         return u;
     }
 }

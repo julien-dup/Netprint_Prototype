@@ -1,4 +1,5 @@
 using NetPrint.Modules.Logistique.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Logistique.Donnees;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -12,7 +13,7 @@ namespace NetPrint.Modules.Logistique.Services;
 // transférées puis sorties du dépôt principal, cartons d'emballage du BL sortis s'il y en a assez (sinon avertissement),
 // mode 3 (un BL par article) codé.
 // =====================================================================
-internal sealed class LivraisonOprService(OprDb2 donnees, SaisieBlDb2 bl, IUtilisateurCourant utilisateur) : ILivraisonOpr
+internal sealed class LivraisonOprService(OprDb2 donnees, SaisieBlDb2 bl, IUtilisateurCourant utilisateur, IDroits droits) : ILivraisonOpr
 {
     private static readonly string[] Ports = ["", "F", "D", "A", "E"];
     private static readonly string[] ModesLivraison = ["", "M", "E", "A", "I", "P"];
@@ -87,10 +88,10 @@ internal sealed class LivraisonOprService(OprDb2 donnees, SaisieBlDb2 bl, IUtili
     private async Task<UtilisateurConnecte> AccesAsync(int numeroOpr, bool livrer, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        var droits = ReglesOpr.Droits(await donnees.OptionsProgrammeAsync(ReglesOpr.Programme, u.Profil, ct));
-        if (!droits.Acces) throw new RegleMetierException("Vous n'êtes pas autorisé à la gestion des OPR.");
-        if (livrer && !droits.Modifier) throw new RegleMetierException("Vous ne pouvez pas livrer les OPR (droit de modification).");
-        _ = await donnees.LireAsync(u.Societe, numeroOpr, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct)
+        var d = await droits.DroitsOprAsync(ct);
+        if (!d.Acces) throw new AccesRefuseException("Vous n'êtes pas autorisé à la gestion des OPR.");
+        if (livrer && !d.Modifier) throw new AccesRefuseException("Vous ne pouvez pas livrer les OPR (droit de modification).");
+        _ = await donnees.LireAsync(u.Societe, numeroOpr, await droits.RepresentantOprAsync(ct), ct)
             ?? throw new RegleMetierException($"L'OPR {numeroOpr} n'existe pas ou ne vous est pas accessible.");
         return u;
     }

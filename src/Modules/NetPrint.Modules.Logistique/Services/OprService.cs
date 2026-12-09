@@ -1,4 +1,5 @@
 using NetPrint.Modules.Logistique.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Logistique.Donnees;
 using NetPrint.Socle;
 using NetPrint.Socle.Session;
@@ -9,25 +10,25 @@ namespace NetPrint.Modules.Logistique.Services;
 // Ordres de préparation (WinDev OPR) : société et profil de la session, droits PRT000P1 OPR100 contrôlés à chaque action
 // (le WinDev ne faisait que griser des boutons), représentant limité imposé, transporteurs contrôlés.
 // =====================================================================
-internal sealed class OprService(OprDb2 donnees, IUtilisateurCourant utilisateur) : IOpr
+internal sealed class OprService(OprDb2 donnees, IUtilisateurCourant utilisateur, IDroits droits) : IOpr
 {
     public async Task<DroitsOpr> DroitsAsync(CancellationToken ct = default)
     {
         var u = await utilisateur.ExigerAsync();
-        return ReglesOpr.Droits(await donnees.OptionsProgrammeAsync(ReglesOpr.Programme, u.Profil, ct));
+        return await droits.DroitsOprAsync(ct);
     }
 
     public async Task<ResultatRecherche<ElementOpr>> RechercherAsync(CriteresOpr criteres, CancellationToken ct = default)
     {
         var (u, _) = await ContexteAsync(_ => true, "", ct);
-        return await donnees.RechercherAsync(u.Societe, criteres, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct);
+        return await donnees.RechercherAsync(u.Societe, criteres, await droits.RepresentantOprAsync(ct), ct);
     }
 
     public async Task<ResultatRecherche<LigneCandidateOpr>> CandidatesAsync(CriteresCandidatesOpr criteres, CancellationToken ct = default)
     {
         var (u, _) = await ContexteAsync(d => d.Creer, "Vous n'êtes pas autorisé à créer des OPR.", ct);
         var parametres = await donnees.ParametresAsync(u.Societe, ct);
-        var representant = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var representant = await droits.RepresentantOprAsync(ct);
         if (criteres.NumeroOpr <= 0)
         {
             if (criteres.Commande is not > 0 && criteres.Au is null)
@@ -57,7 +58,7 @@ internal sealed class OprService(OprDb2 donnees, IUtilisateurCourant utilisateur
     {
         var (u, _) = await ContexteAsync(d => d.Creer, "Vous n'êtes pas autorisé à créer des OPR.", ct);
         var parametres = await donnees.ParametresAsync(u.Societe, ct);
-        var candidates = await CandidatesDeAsync(u, lignes, parametres, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct);
+        var candidates = await CandidatesDeAsync(u, lignes, parametres, await droits.RepresentantOprAsync(ct), ct);
         var erreurs = ReglesOpr.ControlerSaisie(lignes, candidates, null, parametres.UneCommandeParOpr);
         await ControlerTransporteursAsync(u, lignes.Select(l => l.Transporteur), erreurs, ct);
         if (erreurs.Count > 0) throw new RegleMetierException(string.Join("\n", erreurs));
@@ -69,7 +70,7 @@ internal sealed class OprService(OprDb2 donnees, IUtilisateurCourant utilisateur
     {
         var (u, _) = await ContexteAsync(d => d.Creer, "Vous n'êtes pas autorisé à créer des OPR.", ct);
         var parametres = await donnees.ParametresAsync(u.Societe, ct);
-        var representant = await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct);
+        var representant = await droits.RepresentantOprAsync(ct);
         var reference = await ReferenceAsync(u, numeroOpr, representant, ct);
         var date = reference.DatePrevue ?? throw new RegleMetierException($"L'OPR {numeroOpr} n'a pas de date prévue : modifiez-le d'abord.");
         lignes = [.. lignes.Select(l => l with { DatePrevue = date })];
@@ -83,7 +84,7 @@ internal sealed class OprService(OprDb2 donnees, IUtilisateurCourant utilisateur
     public async Task<FicheOpr?> LireAsync(int numeroOpr, CancellationToken ct = default)
     {
         var (u, _) = await ContexteAsync(_ => true, "", ct);
-        return await donnees.LireAsync(u.Societe, numeroOpr, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct);
+        return await donnees.LireAsync(u.Societe, numeroOpr, await droits.RepresentantOprAsync(ct), ct);
     }
 
     public async Task ModifierAsync(ModificationOpr modification, CancellationToken ct = default)
@@ -116,14 +117,14 @@ internal sealed class OprService(OprDb2 donnees, IUtilisateurCourant utilisateur
     private async Task<(UtilisateurConnecte, DroitsOpr)> ContexteAsync(Func<DroitsOpr, bool> droit, string refus, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        var d = ReglesOpr.Droits(await donnees.OptionsProgrammeAsync(ReglesOpr.Programme, u.Profil, ct));
-        if (!d.Acces) throw new RegleMetierException("Vous n'êtes pas autorisé à la gestion des OPR.");
-        if (!droit(d)) throw new RegleMetierException(refus);
+        var d = await droits.DroitsOprAsync(ct);
+        if (!d.Acces) throw new AccesRefuseException("Vous n'êtes pas autorisé à la gestion des OPR.");
+        if (!droit(d)) throw new AccesRefuseException(refus);
         return (u, d);
     }
 
     private async Task<FicheOpr> FicheAsync(UtilisateurConnecte u, int numero, CancellationToken ct) =>
-        await donnees.LireAsync(u.Societe, numero, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct)
+        await donnees.LireAsync(u.Societe, numero, await droits.RepresentantOprAsync(ct), ct)
             ?? throw new RegleMetierException($"L'OPR {numero} n'existe pas ou ne vous est pas accessible.");
 
     // OPR de référence d'un ajout, accessible au profil (représentant limité : ses commandes)

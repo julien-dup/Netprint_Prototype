@@ -58,7 +58,7 @@ public class PreBlTests(ITestOutputHelper sortie)
     }
 
     private static PreBlService Service() =>
-        new(new PreBlDb2(BaseDeTest.Configuration), new OprDb2(BaseDeTest.Configuration), new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur());
+        new(new PreBlDb2(BaseDeTest.Configuration), new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
 
     [FactDb2(Skip = "DONNÉES DB2 (03/12) : jeu d'essai de la base de test changé, test à revoir. Échec : Assert.Contains() Failure: Filter not matched in collection ")]
     public async Task Liste_des_pre_bl_du_client()

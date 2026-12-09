@@ -60,7 +60,7 @@ public class EditionOprTests(ITestOutputHelper sortie)
     [FactDb2]
     public async Task PDF_d_OPR_de_la_base_de_test()
     {
-        var service = new EditionOprService(new OprDb2(BaseDeTest.Configuration), new Utilisateur());
+        var service = new EditionOprService(new OprDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
         foreach (var numero in new[] { 65980, 65973, 65969 })
         {
             var pdf = await service.EditerAsync(numero, ajoutsSeulement: false);

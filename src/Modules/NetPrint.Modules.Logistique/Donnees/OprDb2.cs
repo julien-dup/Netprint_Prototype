@@ -56,37 +56,6 @@ internal sealed partial class OprDb2(IConfiguration config, ILogger<OprDb2>? jou
         return new ParametresOpr(rd.Texte(0) == "O", rd.Texte(1) == "O", rd.Entier(2) == 0 ? 1 : rd.Entier(2));
     }
 
-    // Les 8 options PRT000P1 d'un programme pour le profil (le profil prime sur son groupe) ; null = aucun paramétrage.
-    // Même lecture que le module Ventes : à regrouper dans le Noyau (docs/points-en-attente.md).
-    public async Task<IReadOnlyList<string>?> OptionsProgrammeAsync(string programme, string profil, CancellationToken ct)
-    {
-        profil = profil.ToUpperInvariant();
-        const string options = "AOPT01, AOPT02, AOPT03, AOPT04, AOPT05, AOPT06, AOPT07, AOPT08";
-        await using var cnx = await OuvrirAsync(ct);
-        await using (var rd = await Lire(cnx, null, $"SELECT {options} FROM {{b}}.PRT000P1 WHERE APGM = ? AND AUSR = ? FETCH FIRST 1 ROW ONLY", ct,
-                         programme, profil))
-            if (await rd.ReadAsync(ct)) return Options(rd);
-        var groupe = "";
-        await using (var rd = await Lire(cnx, null, "SELECT AGROUP FROM {b}.AI00F WHERE RPRF = ? FETCH FIRST 1 ROW ONLY", ct, profil))
-            if (await rd.ReadAsync(ct)) groupe = rd.Texte(0);
-        if (groupe == "") return null;
-        await using (var rd = await Lire(cnx, null, $"SELECT {options} FROM {{b}}.PRT000P1 WHERE APGM = ? AND AGROUP = ? AND AUSR = ' ' FETCH FIRST 1 ROW ONLY", ct,
-                         programme, groupe))
-            if (await rd.ReadAsync(ct)) return Options(rd);
-        return null;
-
-        static List<string> Options(Lecteur rd) => Enumerable.Range(0, 8).Select(rd.Texte).ToList();
-    }
-
-    public Task<int?> RepresentantImposeAsync(int societe, string profil, CancellationToken ct) =>
-        UtiliserConnexionAsync(cnx => ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct), ct);
-
-    private async Task<T> UtiliserConnexionAsync<T>(Func<OdbcConnection, Task<T>> action, CancellationToken ct)
-    {
-        await using var cnx = await OuvrirAsync(ct);
-        return await action(cnx);
-    }
-
     // ---------- Adresse effective (FEN_GestionOPR, FEN_SelectionLignesCde) : A500F (n° d'adresse de la ligne), sinon adresse
     // saisie sur la ligne de commande (NEG100.DNRS…), sinon fiche client. Colonnes attendues à partir de debut :
     // DNLIGA, ALFJ, ALRS, ALRUE1, ALRUE2, ALPOST, ALVILL, ALDEP, ALPAY, DNFJ, DNRS, DNRUE1, DNRUE2, DNPOST, DNVILL, DNPAY,

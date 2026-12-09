@@ -22,13 +22,13 @@ internal sealed class LivraisonsDb2(IConfiguration config)
 {
     private string Bib => BaseDb2.Bibliotheque(config);
 
-    public async Task<ResultatRecherche<LigneALivrer>> RechercherAsync(int societe, string profil, CriteresLivraisons c, DateOnly aujourdhui,
+    public async Task<ResultatRecherche<LigneALivrer>> RechercherAsync(int societe, int? representantImpose, CriteresLivraisons c, DateOnly aujourdhui,
         CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
         await cnx.OuvrirAsync(ct);
         // Représentant limité : imposé
-        var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct) ?? c.Representant;
+        var representant = representantImpose ?? c.Representant;
 
         var (du, au) = c.Bornes(aujourdhui);
         var (filtre, valeurs) = Filtre(c, representant);

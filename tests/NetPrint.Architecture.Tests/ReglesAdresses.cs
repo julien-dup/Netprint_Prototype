@@ -118,7 +118,7 @@ public partial class ReglesAdresses
     // Modules sans programme PRT000P1 identifié (27/11, liste de PRT000P1 relue avec Julien) : à compléter dès qu'un code existe
     private static readonly Dictionary<string, string> ModulesSansProgramme = new()
     {
-        ["LOGISTIQUE-PREBL"] = "aucun code PCxxx ni programme 5250 des pré-BL palettes dans PRT000P1",
+        // LOGISTIQUE-PREBL en est sorti le 09/12/2026 : converti, droit d'accès « prebl.acceder » toujours permis dans l'ancien système
     };
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Globalization;
 using NetPrint.Modules.Logistique.Contrats;
+using NetPrint.Noyau.Droits;
 using NetPrint.Modules.Logistique.Donnees;
 using NetPrint.Modules.Logistique.Impressions;
 using NetPrint.Socle;
@@ -141,7 +142,7 @@ internal static class ModeleOpr
 
 // Édition PDF d'un OPR : société et profil de la session (représentant limité : OPR de ses commandes) ; produire le PDF n'écrit
 // rien, « Imprimer » marque les lignes éditées (ODEDIT) comme OPR150 à la fin de l'impression
-internal sealed class EditionOprService(OprDb2 donnees, IUtilisateurCourant utilisateur) : IEditionOpr
+internal sealed class EditionOprService(OprDb2 donnees, IUtilisateurCourant utilisateur, IDroits droits) : IEditionOpr
 {
     public async Task<DocumentGenere> EditerAsync(int numeroOpr, bool ajoutsSeulement, CancellationToken ct = default)
     {
@@ -177,10 +178,10 @@ internal sealed class EditionOprService(OprDb2 donnees, IUtilisateurCourant util
     private async Task<UtilisateurConnecte> AccesAsync(int numeroOpr, CancellationToken ct)
     {
         var u = await utilisateur.ExigerAsync();
-        var droits = ReglesOpr.Droits(await donnees.OptionsProgrammeAsync(ReglesOpr.Programme, u.Profil, ct));
-        if (!droits.Acces) throw new RegleMetierException("Vous n'êtes pas autorisé à la gestion des OPR.");
-        if (!droits.Editer) throw new RegleMetierException("Vous n'êtes pas autorisé à éditer les OPR.");
-        _ = await donnees.LireAsync(u.Societe, numeroOpr, await donnees.RepresentantImposeAsync(u.Societe, u.Profil, ct), ct)
+        var d = await droits.DroitsOprAsync(ct);
+        if (!d.Acces) throw new AccesRefuseException("Vous n'êtes pas autorisé à la gestion des OPR.");
+        if (!d.Editer) throw new AccesRefuseException("Vous n'êtes pas autorisé à éditer les OPR.");
+        _ = await donnees.LireAsync(u.Societe, numeroOpr, await droits.RepresentantOprAsync(ct), ct)
             ?? throw new RegleMetierException($"L'OPR {numeroOpr} n'existe pas ou ne vous est pas accessible.");
         return u;
     }

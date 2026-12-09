@@ -14,11 +14,10 @@ namespace NetPrint.Modules.Logistique.Donnees;
 internal sealed partial class EditionBlDb2
 {
     // null si le pré-BL n'existe pas ou si son client n'est pas du représentant imposé au profil
-    public async Task<DonneesEditionBl?> LirePreBlAsync(int societe, string profil, int numero, CancellationToken ct)
+    public async Task<DonneesEditionBl?> LirePreBlAsync(int societe, int? representant, int numero, CancellationToken ct)
     {
         await using var cnx = BaseDb2.Connexion(config);
         await cnx.OuvrirAsync(ct);
-        var representant = await ConsultationBlDb2.RepresentantImposeAsync(cnx, Bib, societe, profil, ct);
 
         EnteteEditionBl entete;
         bool sansNumerosPalettes;

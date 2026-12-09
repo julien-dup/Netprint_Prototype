@@ -138,9 +138,10 @@ pas de restriction).
 ## 5. Les modules convertis
 
 Convertis (leur `DescriptionModule` porte `DroitAcces` et `Droits`, plus de `Programme`) : Commandes, EDI, Devis,
-Disponibilité, Clients, Articles, Produits, Proformas, Facturation, et les droits du Noyau. Le test d'architecture
-`Un_module_converti_n_a_plus_de_programme` exige ces neuf modules (`VENTES`, `VENTES-COMMANDES`, `VENTES-EDI`,
-`VENTES-DISPONIBILITE`, `VENTES-CLIENTS`, `VENTES-ARTICLES`, `VENTES-PRODUITS`, `VENTES-PROFORMAS`, `FACTURATION`).
+Disponibilité, Clients, Articles, Produits, Proformas, Facturation, les quatre modules de la Logistique, et les droits
+du Noyau. Le test d'architecture `Un_module_converti_n_a_plus_de_programme` exige ces treize modules (`VENTES`,
+`VENTES-COMMANDES`, `VENTES-EDI`, `VENTES-DISPONIBILITE`, `VENTES-CLIENTS`, `VENTES-ARTICLES`, `VENTES-PRODUITS`,
+`VENTES-PROFORMAS`, `FACTURATION`, `LOGISTIQUE-BL`, `LOGISTIQUE-LIVRAISONS`, `LOGISTIQUE-OPR`, `LOGISTIQUE-PREBL`).
 
 | Module (code) | Droit (code) : libellé | Se lit (programme PRT000P1) |
 | --- | --- | --- |
@@ -166,6 +167,11 @@ Disponibilité, Clients, Articles, Produits, Proformas, Facturation, et les droi
 | | `comptabilisation.preparer` : préparer, journal et messages inter-sociétés | `Option` FAC210 rang 1 |
 | | `comptabilisation.comptabiliser` : comptabiliser | `OptionEtTotal` FAC210 rang 8 (Total ou MAJ) |
 | | `factures.creer-compteurs` : créer les compteurs | `OptionEtTotal` FAC040 rang 2 |
+| Bons de livraison (`LOGISTIQUE-BL`) | `bl.acceder` : Bons de livraison : accéder (portée) | `AucunTotal` PCCONSBL, EXP010 |
+| Livraisons à effectuer (`LOGISTIQUE-LIVRAISONS`) | `livraisons.acceder` : accéder (portée ; aussi la liste de préparation) | `AucunTotal` PCLIVREFF |
+| Ordres de préparation (`LOGISTIQUE-OPR`) | `opr.acceder` : accéder (portée ; aussi celle des pré-BL) | `AucunTotal` OPR100 |
+| | `opr.creer` : créer ; `opr.modifier` : modifier et livrer (dont transformer un pré-BL) ; `opr.supprimer` ; `opr.editer` | `OptionEtTotal` OPR100 rangs 2, 3, 4, 7 |
+| Pré-BL palettes (`LOGISTIQUE-PREBL`) | `prebl.acceder` : accéder (ses écrans appliquent les droits `opr.*`) | `ToujoursPermis` (aucun programme avant) |
 | Noyau | `administration.connexions` : Administrer les connexions Microsoft | `LigneExigee` PRTENTRA |
 | | `articles.modifier` : Articles : modifier (dont réactivation) ; `articles.cloturer` : Articles : clôturer | `OptionEtTotal` SPF010 rangs 3, 4 |
 | | `tiers.consulter` : Clients et prospects : consulter (portée) | `ToujoursPermis` |
@@ -322,6 +328,40 @@ définitif » et « lancer la facturation automatique » lisent l'option Total, 
 montre les numéros de facture à un profil à qui le module est interdit ; une facture introuvable est tenue pour
 accessible ; un profil limité peut comptabiliser toutes les factures mais l'édition des pièces inter-sociétés d'un autre
 représentant échoue après l'écriture ; les boutons de la fiche d'une facture ne sont pas grisés d'après les droits.
+
+### Logistique : conversion et limites des preuves (09/12/2026)
+
+Deux lecteurs supprimés : les options PRT000P1 d'`OPR100` (`OprDb2.OptionsProgrammeAsync`, `ReglesOpr.Droits`) et le
+représentant limité (`ConsultationBlDb2.RepresentantImposeAsync`, appelé par les BL, les livraisons, la préparation, les
+OPR et les pré-BL). Ils servaient dix services. Tout s'exprime par les formes existantes. La façade est
+`Services/DroitsLogistique.cs` : `DroitsOprAsync` (les cinq droits des OPR en une lecture du programme, rien sans l'accès)
+et `RepresentantBlAsync`, `RepresentantLivraisonsAsync`, `RepresentantOprAsync` (portée du droit d'accès). Les lectures de
+`Donnees/` reçoivent le représentant imposé au lieu du profil. Chaque refus garde son message.
+
+Écarts voulus : un refus de droit est une `AccesRefuseException` (API `/api/logistique/…` : 403 au lieu de 404) ; le
+module des pré-BL, qui n'avait aucun programme, déclare `prebl.acceder`, toujours permis dans l'ancien système (il sort de
+`ModulesSansProgramme`, désormais vide) ; le profil est coupé de ses espaces pour lire PRT000P1 (sans effet) ; en mode
+démo sans base, les droits des OPR répondent « permis » au lieu de tenter une connexion. Le représentant se lit par
+`PorteeAncienneDb2`, dont la requête est celle de l'ancienne lecture de la Logistique : aucun écart.
+
+Ce que NP11F prouve (`EquivalenceLogistiqueTests`, lecture seule) : 45 profils x 8 droits = 360 comparaisons, aucun écart,
+aucun profil exposé à la règle de groupe ; lignes PRT000P1 : `PCCONSBL` 3, `EXP010` 3, `PCLIVREFF` 3, `OPR100` 1
+personnelle et 1 de groupe ; 2 profils refusés sur chaque accès ; portée : 192 comparaisons par droit d'accès, sans écart.
+
+Ce que NP11F ne prouve **pas** : les refus des droits `opr.creer`, `opr.modifier`, `opr.supprimer`, `opr.editer` n'y
+viennent que du Total (aucune ligne `OPR100` n'interdit une option seule) : les rangs 2, 3, 4 et 7 sont prouvés sans base
+(`OprTests.Droits_OPR100`, table de traduction de `DroitsLogistiqueCatalogueTests`). Aucun profil limité à ligne B000F
+unique : la limite au représentant est prouvée sans base, et aucun test n'envoie un représentant jusqu'aux filtres SQL des
+BL, des livraisons et de la préparation (comme avant). Les refus des services des OPR et des pré-BL (type, message, accès
+contrôlé avant l'action) sont dans `DroitsLogistiqueRefusTests`, sans base. Sans test : le 403 des API, un refus affiché
+dans un écran, les livraisons à effectuer et la fiche de préparation dans un parcours.
+Parcours : `LogistiqueTests` (les trois listes s'ouvrent et cherchent avec les droits de l'utilisateur).
+
+Comportements conservés tels quels : consulter, saisir, éditer et envoyer un BL ne demandent aucun droit fin (seulement
+l'accès au module) ; les livraisons à effectuer non plus ; les pré-BL s'ouvrent à tous mais leurs actions suivent les
+droits des OPR ; l'API `/api/logistique/preparation` est rattachée au module des BL (sa porte est `bl.acceder`, alors que
+l'écran qui l'appelle est celui des livraisons) ; la recherche par numéro montre les numéros de BL à un profil à qui le
+module est refusé.
 
 ## 6. Convertir un module, pas à pas
 
@@ -538,8 +578,8 @@ Posés le 08/12/2026, **sans rien décider** : `Droits:Modele = Nouveau` refuse 
 
 ## 8. Ce qui reste
 
-- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes ni de la Facturation) :
-  - **Logistique** (`ConsultationBlDb2`, `OprDb2`) ;
+- **Modules à convertir** (fichiers de `LecteursRestants`, qui ne cite plus aucun fichier de Ventes, de la Facturation ni de
+  la Logistique) :
   - **Production** (`SaisieEnteteDossierDb2`) : elle lit `DOS500C` en appliquant aussi le Total ; la forme `OptionEtTotal`
     existe maintenant, mais sa conversion reste à faire. La Production appelle `ITiers.RepresentantImposeAsync` (une
     cinquantaine d'appels) : sa signature et ses réponses sont conservées ;

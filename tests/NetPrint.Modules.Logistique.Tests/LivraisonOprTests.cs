@@ -83,7 +83,7 @@ public class LivraisonOprTests(ITestOutputHelper sortie)
     }
 
     private static LivraisonOprService Service() =>
-        new(new OprDb2(BaseDeTest.Configuration), new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur());
+        new(new OprDb2(BaseDeTest.Configuration), new SaisieBlDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
 
     // OPR d'essai 65980 (Dior, dossier 68682/9, client en mode « un BL par colis ») : une palette conditionnée, carton clôturé
     private const int OprEssai = 65980;

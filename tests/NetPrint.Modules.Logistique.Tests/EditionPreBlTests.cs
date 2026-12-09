@@ -27,7 +27,7 @@ public class EditionPreBlTests(ITestOutputHelper sortie)
     [FactDb2(Skip = "DONNÉES DB2 (03/12) : jeu d'essai de la base de test changé, test à revoir. Échec : Assert.NotNull() Failure: Value is null")]
     public async Task Donnees_du_pre_bl_dans_le_modele_du_bl()
     {
-        var d = await new EditionBlDb2(BaseDeTest.Configuration).LirePreBlAsync(8, "TEST", 165260, default);
+        var d = await new EditionBlDb2(BaseDeTest.Configuration).LirePreBlAsync(8, null, 165260, default);
         Assert.NotNull(d);
         sortie.WriteLine($"{d.Entete.RaisonSociale} · {d.Entete.Ville} · colis {d.Entete.ColisTotal} poids {d.Entete.PoidsTotal} palettes {d.Entete.PalettesTotal}");
         foreach (var l in d.Lignes) sortie.WriteLine($"  él. {l.Element} l. {l.Ligne} {l.Article} {l.Quantite} : {string.Join(" | ", l.Designations)}");
@@ -39,11 +39,11 @@ public class EditionPreBlTests(ITestOutputHelper sortie)
         var modele = BonLivraison.Construire(d);
         Assert.Equal(165260, modele.Numero);
         Assert.Equal(2, modele.Groupes.Count);
-        Assert.Null(await new EditionBlDb2(BaseDeTest.Configuration).LirePreBlAsync(8, "TEST", 999999, default));
+        Assert.Null(await new EditionBlDb2(BaseDeTest.Configuration).LirePreBlAsync(8, null, 999999, default));
     }
 
     private static EditionPreBlService Service(int societe) => new(new EditionBlDb2(BaseDeTest.Configuration), new PreBlDb2(BaseDeTest.Configuration),
-        new OprDb2(BaseDeTest.Configuration), new SansSociete(), new Utilisateur(societe));
+        new SansSociete(), new Utilisateur(societe), DroitsSimules.Base(new Utilisateur(societe)));
 
     private async Task EcrireAsync(NetPrint.Socle.Documents.DocumentGenere pdf)
     {

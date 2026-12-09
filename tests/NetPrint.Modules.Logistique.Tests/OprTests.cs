@@ -26,13 +26,20 @@ public class OprTests(ITestOutputHelper sortie)
     private static Dictionary<(int, string, int), LigneCandidateOpr> Index(params LigneCandidateOpr[] c) =>
         c.ToDictionary(x => (x.Dossier, x.Cle, x.LigneCommande));
 
+    // PRT000P1 OPR100 : AOPT01 total, 02 création, 03 modification, 04 suppression, 07 édition ; aucun paramétrage = tout permis
     [Fact]
-    public void Droits_OPR100()
+    public async Task Droits_OPR100()
     {
-        Assert.Equal(new DroitsOpr(true, true, true, true, true), ReglesOpr.Droits(null));
-        Assert.Equal(new DroitsOpr(false, false, false, false, false), ReglesOpr.Droits(["**", "", "", "", "", "", "", ""]));
-        Assert.Equal(new DroitsOpr(true, false, true, false, true), ReglesOpr.Droits(["", "**", "", "**", "", "", "", ""]));
-        Assert.False(ReglesOpr.Droits(["", "", "", "", "", "", "**", ""]).Editer);
+        static Task<DroitsOpr> Droits(IReadOnlyList<string>? options) => new DroitsSimules { Options = options }.DroitsOprAsync();
+
+        Assert.Equal(new DroitsOpr(true, true, true, true, true), await Droits(null));
+        Assert.Equal(new DroitsOpr(false, false, false, false, false), await Droits(["**", "", "", "", "", "", "", ""]));
+        Assert.Equal(new DroitsOpr(true, false, true, false, true), await Droits(["", "**", "", "**", "", "", "", ""]));
+        Assert.False((await Droits(["", "", "", "", "", "", "**", ""])).Editer);
+        // Une seule lecture du programme pour les cinq droits
+        var simules = new DroitsSimules { Options = ["", "", "**", "", "", "", "", ""] };
+        Assert.Equal(new DroitsOpr(true, true, false, true, true), await simules.DroitsOprAsync());
+        Assert.Equal(["OPR100"], simules.ProgrammesLus);
     }
 
     [Fact]
@@ -107,7 +114,7 @@ public class OprTests(ITestOutputHelper sortie)
             Task.FromResult(new UtilisateurConnecte("NP11", BaseDeTest.Societe, "TEST", BaseDeTest.CompteGeneral));
     }
 
-    private static OprService Service() => new(new OprDb2(BaseDeTest.Configuration), new Utilisateur());
+    private static OprService Service() => new(new OprDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
 
     [FactDb2]
     public async Task Liste_et_lignes_a_preparer_du_client_d_essai()
@@ -159,7 +166,7 @@ public class OprTests(ITestOutputHelper sortie)
             Assert.Equal(2, await CompterAsync(cnx, "SELECT LENGTH(TRIM(OTTXT2)) FROM NP11F.OPR016 WHERE RSOC = 8 AND ODNUM = ? AND ODNLIG = 1", numero) > 0 ? 2 : 0);
 
             // Édition des ajouts : la ligne imprimée est marquée éditée, une seconde édition des ajouts ne la reprend plus
-            var edition = new EditionOprService(new OprDb2(BaseDeTest.Configuration), new Utilisateur());
+            var edition = new EditionOprService(new OprDb2(BaseDeTest.Configuration), new Utilisateur(), DroitsSimules.Base(new Utilisateur()));
             Assert.Equal(0, await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.OPR015 WHERE RSOC = 8 AND ODNUM = ? AND ODEDIT = 'O'", numero));
             await edition.ImprimerAjoutsAsync(numero);
             var editees = await CompterAsync(cnx, "SELECT COUNT(*) FROM NP11F.OPR015 WHERE RSOC = 8 AND ODNUM = ? AND ODEDIT = 'O'", numero);
