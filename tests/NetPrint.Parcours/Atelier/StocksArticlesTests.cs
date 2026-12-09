@@ -3,7 +3,7 @@ using NetPrint.Modules.Atelier.StocksArticles.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 
-// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1, SA2), en portrait. Lecture seule : le
+// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA3), en portrait. Lecture seule : le
 // menu et ses fonctions s'ouvrent, les refus du serveur s'affichent, « Changer d'application » ramène au choix.
 [Collection(CollectionTabletteStocks.Nom)]
 public class StocksArticlesTests(TabletteStocksArticles tablette)
@@ -72,6 +72,41 @@ public class StocksArticlesTests(TabletteStocksArticles tablette)
         var message = await t.ErreurAsync();
         Assert.True(message.Contains("Dossier non trouvé", StringComparison.OrdinalIgnoreCase), $"« {message} » au lieu de « Dossier non trouvé »");
         Assert.Empty(await t.DefautsAsync());
+    }
+
+    // Mises en stock et transferts (lot SA3) : un emplacement inexistant est refusé dès l'écran 1, sans rien écrire (8 caractères :
+    // pas de contrôle automatique à la saisie). Fonctions non autorisées au compte d'essai : passées.
+    [FactStocksArticles]
+    public async Task Les_mouvements_refusent_un_emplacement_inexistant()
+    {
+        const string Absent = "ZZPARCOU";
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        var ecarts = new List<string>();
+        foreach (var adresse in new[]
+                 {
+                     AdressesStocksArticles.MiseEnStock, AdressesStocksArticles.MiseEnStockSurplus, AdressesStocksArticles.TransfertSurplus,
+                     AdressesStocksArticles.TransfertEmplacement,
+                 })
+        {
+            await t.AllerAsync(AdressesStocksArticles.Menu);
+            if (await t.Page.Locator($"nav.menu-atelier a.fonction-atelier[href$='{adresse.TrimStart('/')}']").CountAsync() == 0) continue;
+            t.ViderIncidents();
+            await t.AllerAsync(adresse);
+            if (adresse == AdressesStocksArticles.TransfertEmplacement)
+            {
+                await t.Page.Locator("input[aria-label=\"Emplacement d'origine\"]").FillAsync(Absent);
+                await t.Page.Locator("input[aria-label='Emplacement de destination']").FillAsync("ZZPARCOV");
+                await t.Page.Locator("form button[type=submit]").ClickAsync();
+            }
+            else
+                await t.ScannerAsync("Emplacement de destination", Absent);
+            var message = await t.ErreurAsync();
+            if (!message.Contains("inexistant", StringComparison.OrdinalIgnoreCase))
+                ecarts.Add($"{adresse} : « {message} » au lieu de « Emplacement {Absent} inexistant. »");
+            ecarts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
+        }
+        Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
     }
 
     // Compte à plusieurs applications : « Changer d'application » ramène à l'écran de choix (page du serveur)

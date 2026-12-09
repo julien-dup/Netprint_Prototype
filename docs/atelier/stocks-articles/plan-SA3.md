@@ -95,4 +95,4 @@ l'emplacement scanné, ou A900F si même dépôt, SYN100 « TD ») avec ces aide
 
 - `analyse-SA3.md` ; analyse § 7 ; guide ; avancement ; reste à faire ; `mkdocs.yml`.
 - Parcours : refus « Emplacement inexistant » des fonctions 2, 4, 5, 6 (`StocksArticlesTests`).
-- [ ] « go commit » : `Atelier : documentation des mouvements de StocksArticles (lot SA3)`.
+- [x] « go commit » : `Atelier : documentation des mouvements de StocksArticles (lot SA3)`.
