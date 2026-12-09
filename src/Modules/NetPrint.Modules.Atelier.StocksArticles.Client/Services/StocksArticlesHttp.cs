@@ -26,4 +26,22 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
         using var reponse = await http.GetAsync(Adresse($"/emplacement?code={Uri.EscapeDataString(emplacement ?? "")}"), ct);
         return await ReponsesAtelier.LireAsync<ContenuEmplacement>(reponse, ct);
     }
+
+    public async Task<ContexteDeclaration> ContexteDeclarationAsync(CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse("/declaration/contexte"), ct);
+        return await ReponsesAtelier.LireAsync<ContexteDeclaration>(reponse, ct);
+    }
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerDeclarationAsync(ControleDeclaration controle, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/declaration/controle"), controle, ct);
+        return await ReponsesAtelier.LireAsync<List<UniteAtelier>>(reponse, ct);
+    }
+
+    public async Task<DeclarationStocksFaite> DeclarerFabricationAsync(DeclarationStocks declaration, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/declaration"), declaration, ct);
+        return await ReponsesAtelier.LireAsync<DeclarationStocksFaite>(reponse, ct);
+    }
 }

@@ -1,0 +1,244 @@
+@page "/atelier/stocks-articles/declaration"
+@inherits EcranAtelier
+@* Déclaration de fabrication (fonction 1 ; FEN_DeclarationFab1 à 4 de StocksArticles, genereSortieFab ; lot SA2) :
+   1. OF et dépôt (dépôts proposés à la tablette, dépôt principal par défaut) ;
+   2. articles de l'OF (non soldés d'abord, en cours = lancé − fabriqué) ; un seul article : passage direct à l'écran 3 ;
+   3. scan des étiquettes des palettes (GS1 : article, OF, quantité, SSCC ; un SSCC seul est accepté), une ligne par unité :
+      étiquette contrôlée par la tablette (article et OF choisis), puis unité contrôlée par le serveur (type MES) ;
+   4. récapitulatif (unités par quantité, total), « À solder », Valider ; retour à l'écran 1, dépôt gardé. *@
+@inject IStocksArticles Service
+
+<PageTitle>Déclaration de fabrication · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Déclaration de fabrication</h1>
+
+@if (etape == Etape.Of)
+{
+    <form class="formulaire-atelier" @onsubmit="ChercherOfAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>OF (n° et clé)</span>
+            <input @ref="zoneOf" @bind="saisieOf" maxlength="8" autocomplete="off" autocapitalize="characters" aria-label="OF" /></label>
+        <label class="champ-scan"><span>Dépôt</span>
+            <select @bind="codeDepot" aria-label="Dépôt">
+                <option value="0"></option>
+                @foreach (var d in contexte?.Depots ?? []) { <option value="@d.Code">@d.Code @d.Libelle</option> }
+            </select>
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else if (of is not null)
+{
+    <dl class="fiche-unite">
+        <dt>OF</dt><dd>@of.NumeroOf.ToString("00000")/@of.CleOf · @of.Client</dd>
+        <dt>Dossier</dt><dd>@of.Designation1 @of.Designation2</dd>
+        <dt>Dépôt</dt><dd>@LibelleDepot</dd>
+        @if (ligne is not null)
+        {
+            <dt>Article</dt><dd>@ligne.Article@(ligne.Indice.Trim() == "" ? "" : $" / {ligne.Indice}") · @ligne.RefImprime</dd>
+            <dt>Désignation</dt><dd>@ligne.Designation</dd>
+            <dt>En cours</dt><dd>@ligne.EnCours.ToString("N0") (lancé @ligne.QuantiteLancee.ToString("N0"), fabriqué @ligne.QuantiteFabriquee.ToString("N0"))</dd>
+        }
+    </dl>
+
+    @if (etape == Etape.Article)
+    {
+        <p class="entete-groupage">Choisissez l'article :</p>
+        <ul class="liste-unites">
+            @foreach (var a in of.Articles)
+            {
+                <li class="@(a.Soldee ? "soldee" : "")">
+                    <button type="button" class="carte-unite" @onclick="() => ChoisirArticle(a)" disabled="@Occupe">
+                        <b>@a.Article@(a.Indice.Trim() == "" ? "" : $" / {a.Indice}")</b><span> · @a.RefImprime</span>
+                        <span class="emplacement">@a.Designation · en cours @a.EnCours.ToString("N0")@(a.Soldee ? " · soldé" : "")</span>
+                    </button>
+                </li>
+            }
+        </ul>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="RetourOf" disabled="@Occupe">Retour</button>
+        </div>
+    }
+    else if (etape == Etape.Scan)
+    {
+        <form class="scan-atelier" @onsubmit="ScannerAsync" @onsubmit:preventDefault>
+            <label class="champ-scan">
+                <span>Unité @(unites.Count + 1)</span>
+                <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                       autocomplete="off" aria-label="Étiquette de l'unité" />
+            </label>
+            <button type="submit" class="bouton-principal" disabled="@Occupe">Ajouter</button>
+        </form>
+        @if (unites.Count > 0)
+        {
+            <ul class="liste-unites">
+                @foreach (var u in unites)
+                {
+                    <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Quantite.ToString("N0")</span>
+                        <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => Retirer(u)" disabled="@Occupe">✕</button></div></li>
+                }
+            </ul>
+        }
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="RetourArticle" disabled="@Occupe">Retour</button>
+            <button type="button" class="bouton-principal" @onclick="Recapituler" disabled="@Occupe">Suivant</button>
+        </div>
+    }
+    else if (etape == Etape.Recapitulatif)
+    {
+        <ul class="liste-unites">
+            @foreach (var g in unites.GroupBy(u => u.Quantite).OrderByDescending(g => g.Key))
+            {
+                <li><div class="carte-unite"><b>@g.Count() unité(s)</b><span> de @g.Key.ToString("N0")</span></div></li>
+            }
+        </ul>
+        <p class="total-atelier">Total : <b>@unites.Count unité(s), @unites.Sum(u => u.Quantite).ToString("N0") ex.</b></p>
+        <label class="interrupteur-atelier">
+            <input type="checkbox" @bind="aSolder" disabled="@Occupe" />
+            <span>À solder</span>
+        </label>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => { etape = Etape.Scan; focaliser = true; }" disabled="@Occupe">Retour</button>
+            <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+        </div>
+    }
+}
+
+@if (Erreur is not null)
+{
+    <p class="erreur" role="alert">@Erreur</p>
+}
+@if (faite is not null)
+{
+    <div class="compte-rendu-atelier" role="status">
+        <p class="succes">@faite.NombreUnites unité(s) déclarée(s) : OF @faite.NumeroOf.ToString("00000")/@faite.CleOf, @faite.Article,
+            @faite.Quantite.ToString("N0") ex. (sortie n° @faite.NumeroSortie@(faite.Soldee ? ", article soldé" : "")).</p>
+        @foreach (var a in faite.Avertissements)
+        {
+            <p class="avertissement">@a</p>
+        }
+    </div>
+}
+
+@code {
+    private enum Etape { Of, Article, Scan, Recapitulatif }
+
+    private ElementReference zoneOf, zoneScan;
+    private Etape etape = Etape.Of;
+    private ContexteDeclaration? contexte;
+    private string saisieOf = "", saisie = "";
+    private int codeDepot;
+    private ArticlesOf? of;
+    private ArticleOf? ligne;
+    private readonly List<UniteAtelier> unites = [];
+    private bool aSolder, focaliser;
+    private DeclarationStocksFaite? faite;
+
+    private string LibelleDepot =>
+        contexte?.Depots.FirstOrDefault(d => d.Code == codeDepot) is { } d ? $"{d.Code} {d.Libelle}" : codeDepot.ToString();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await AppelerAsync(async () => contexte = await Service.ContexteDeclarationAsync()))
+            codeDepot = contexte!.DepotPrincipal;
+        focaliser = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (etape == Etape.Of) await FocaliserAsync(zoneOf);
+        else if (etape == Etape.Scan) await FocaliserAsync(zoneScan);
+    }
+
+    // Écran 1 → 2 (ou 3 si l'OF n'a qu'un article)
+    private async Task ChercherOfAsync()
+    {
+        EffacerMessages();
+        faite = null;
+        if (saisieOf.Trim() == "") { Erreur = "Le n° d'OF doit être saisi (n° et clé, ex. 12345A)."; focaliser = true; return; }
+        if (codeDepot == 0) { Erreur = "Le dépôt doit être choisi."; return; }
+        ArticlesOf? lu = null;
+        if (!await AppelerAsync(async () => lu = await Atelier.ArticlesOfAsync(saisieOf.Trim())) || lu is null) { focaliser = true; return; }
+        if (lu.Articles.Count == 0) { Erreur = "Aucun article à fabriquer sur cet OF."; focaliser = true; return; }
+        of = lu;
+        if (lu.Articles.Count == 1) ChoisirArticle(lu.Articles[0]);
+        else etape = Etape.Article;
+    }
+
+    private void ChoisirArticle(ArticleOf a)
+    {
+        EffacerMessages();
+        ligne = a;
+        unites.Clear();
+        aSolder = false;
+        etape = Etape.Scan;
+        focaliser = true;
+    }
+
+    // Écran 3 : étiquette lue et contrôlée par la tablette (messages du terminal), puis unité contrôlée par le serveur
+    private async Task ScannerAsync()
+    {
+        EffacerMessages();
+        var lecture = ReglesCodeBarre.Lire(saisie);
+        saisie = "";
+        focaliser = true;
+        if (of is null || ligne is null) return;
+        if (lecture.Sscc == "") { Erreur = lecture.Etiquette ? ReglesCodeBarre.SsccIncorrect : "L'unité doit être saisie."; return; }
+        if (ReglesCodeBarre.Refus(lecture, ligne.Article, of.NumeroOf, of.CleOf) is { } refus) { Erreur = refus; return; }
+        if (unites.Any(u => u.Sscc.Trim() == lecture.Sscc)) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+
+        IReadOnlyList<UniteAtelier> controlees = [];
+        if (!await AppelerAsync(async () => controlees = await Service.ControlerDeclarationAsync(
+                new ControleDeclaration(of.NumeroOf, of.CleOf, ligne.Ligne, [lecture.Sscc])))) return;
+        foreach (var u in controlees)
+        {
+            // SSCC court complété par le serveur : le doublon se voit sur le SSCC complet
+            if (unites.Any(x => x.Sscc.Trim() == u.Sscc.Trim())) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+            unites.Add(u);
+        }
+    }
+
+    private void Retirer(UniteAtelier u)
+    {
+        unites.Remove(u);
+        focaliser = true;
+    }
+
+    private void Recapituler()
+    {
+        EffacerMessages();
+        if (unites.Count == 0) { Erreur = "Au moins une unité doit être saisie."; focaliser = true; return; }
+        etape = Etape.Recapitulatif;
+    }
+
+    // Écran 4 : déclaration ; refus (unité déclarée entre-temps, OF verrouillé…) : l'écran reste, le message aussi
+    private async Task ValiderAsync()
+    {
+        if (of is null || ligne is null) return;
+        EffacerMessages();
+        DeclarationStocksFaite? resultat = null;
+        if (!await AppelerAsync(async () => resultat = await Service.DeclarerFabricationAsync(new DeclarationStocks(
+                of.NumeroOf, of.CleOf, ligne.Ligne, codeDepot, [.. unites.Select(u => u.Sscc.Trim())], aSolder)))) return;
+        faite = resultat;
+        RetourOf();
+        saisieOf = "";
+    }
+
+    private void RetourOf()
+    {
+        etape = Etape.Of;
+        of = null;
+        ligne = null;
+        unites.Clear();
+        focaliser = true;
+    }
+
+    private void RetourArticle()
+    {
+        EffacerMessages();
+        unites.Clear();
+        if (of is { Articles.Count: > 1 }) { ligne = null; etape = Etape.Article; }
+        else RetourOf();
+    }
+}

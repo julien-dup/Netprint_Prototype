@@ -22,7 +22,7 @@ public static class FonctionsStocksArticles
     // Adresse vide : fonction pas encore livrée (bouton grisé « bientôt »).
     public static readonly IReadOnlyList<FonctionAtelier> Toutes =
     [
-        new(1, "Déclaration de fabrication", DroitsStocks.DeclarationFab),
+        new(1, "Déclaration de fabrication", DroitsStocks.DeclarationFab, AdressesStocksArticles.Declaration),
         new(2, "Mise en stock magasin", DroitsStocks.MiseEnStock),
         new(3, "Sortie de stock - Prépa", DroitsStocks.SortiePrepa),
         new(4, "Mise en stock surplus", DroitsStocks.MiseEnStockSurplus),

@@ -4,7 +4,8 @@
        docs/atelier/stocks-articles/analyse.md) : adresses, version STOCKSARTICLES et son menu, contrat IStocksArticles.
        Ce projet tourne aussi dans le navigateur de la tablette : seules dépendances, les composants Blazor
        (Microsoft.AspNetCore.Components.Web) et le Partage du socle ; ni Socle, ni Noyau, ni Web.Commun, ni ASP.NET serveur
-       (vérifié par NetPrint.Architecture.Tests, ReglesAtelier). Aucune règle métier ici : elles sont dans le serveur. -->
+       (vérifié par NetPrint.Architecture.Tests, ReglesAtelier). Aucune règle métier ici (elles sont dans le serveur), sauf la
+       lecture des étiquettes GS1 (ReglesCodeBarre), faite aussi par la tablette avant tout appel. -->
 
   <ItemGroup>
     <SupportedPlatform Include="browser" />
