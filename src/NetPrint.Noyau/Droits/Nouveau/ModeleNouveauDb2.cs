@@ -282,7 +282,9 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
         EcrireAsync(utilisateur, null, null, auteur, societeAuteur, calculer, ct);
 
     // Crée un utilisateur (actif, sans société : il n'a encore aucun accès) et renvoie son identifiant
-    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default)
+    // presence : société où le placer dans la même transaction, avec son code (tracée comme tout ajout de société)
+    public async Task<int> CreerUtilisateurAsync(IdentiteUtilisateur identite, string auteur, int societeAuteur, Action<ModeleNouveau> controler, CancellationToken ct = default,
+        (int Societe, string Code)? presence = null)
     {
         var b = Bib;
         auteur = auteur.Trim().ToUpperInvariant();
@@ -301,6 +303,14 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
             await ExecuterAsync(cnx, tx,
                 $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID) VALUES (?, ?, 'Utilisateur créé', '', ?, ?, ?)", ct,
                 Tronquer(auteur, 10), ActionModification, Tronquer(identite.Nom, 4000), auteurUid, uid);
+            if (presence is { } ou)
+            {
+                var ajout = new ChangementDroits.SocieteAjoutee(ou.Code, null);
+                await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTPRE (UID, RSOC, UCODE, RREPR, UPORTE) VALUES (?, ?, ?, ?, ' ')", ct, uid, ou.Societe, ou.Code, null);
+                await ExecuterAsync(cnx, tx,
+                    $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAVANT, HAPRES, HAUTUID, HUID, HRSOC) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ct,
+                    Tronquer(auteur, 10), ActionModification, Tronquer(ajout.Sujet, 80), ajout.Avant, Tronquer(ajout.Apres, 4000), auteurUid, uid, ou.Societe);
+            }
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             cache?.Vider();
@@ -578,7 +588,8 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
     {
         await ExecuterAsync(cnx, tx, $"UPDATE {Bib}.DRTSRV SET SLIMIT = SLIMIT", ct);
         await using var cmd = Commande(cnx, tx, $"SELECT COUNT(*) FROM {Bib}.DRTHIS WHERE HACTION = ?", ActionReprise);
-        if (Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 0) throw new RegleMetierException(MessageSansReprise);
+        // Position « Nouveau » sans reprise : une nouvelle installation, que le super-administrateur remplit depuis les écrans
+        if (!PositionNouveau && Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 0) throw new RegleMetierException(MessageSansReprise);
     }
 
     private async Task RefuserSiAdministreAsync(OdbcConnection cnx, OdbcTransaction tx, CancellationToken ct)

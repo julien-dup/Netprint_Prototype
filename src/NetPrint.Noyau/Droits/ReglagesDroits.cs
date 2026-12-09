@@ -64,9 +64,10 @@ internal sealed class ValidationReglagesDroits(IConfiguration config, IServicePr
                 "Droits : table des droits du serveur MCP mise d'accord avec la position ({Lignes} ligne(s) changée(s))", changees);
             // Position Nouveau sans aucun utilisateur : personne ne peut se connecter, et la reprise ne s'écrit qu'en Ancien
             if (position.Nouveau && (await tables.LireAsync(borne.Token)).Presences.Count == 0)
-                Microsoft.Extensions.Logging.LoggerExtensions.LogError(journal,
-                    "Droits : position Nouveau mais aucun utilisateur dans le nouveau modèle. Personne ne peut se connecter : "
-                    + "remettre Droits:Modele sur Ancien, redémarrer, jouer la reprise, puis rebasculer.");
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(journal,
+                    "Droits : position Nouveau et aucun utilisateur dans le nouveau modèle. Seul le super-administrateur NP11 peut se connecter : "
+                    + "nouvelle installation (il crée les utilisateurs et les services), ou reprise oubliée (remettre Droits:Modele sur Ancien, "
+                    + "redémarrer, jouer la reprise, puis rebasculer ; à faire AVANT toute écriture dans l'administration, qui fermerait la reprise).");
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

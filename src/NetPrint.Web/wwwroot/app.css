@@ -1285,19 +1285,37 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits .zone-utilisateurs { max-height: 38vh; overflow-y: auto; }
 .page-admin-droits .zone-droits { max-height: 60vh; overflow-y: auto; }
 .page-admin-droits th.nombre, .page-admin-droits td.nombre { text-align: right; font-variant-numeric: tabular-nums; }
-.page-admin-droits .identite { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 6px 0 12px; }
+.page-admin-droits .identite > div { min-width: 0; overflow-wrap: anywhere; }
 .page-admin-droits .identite dt { font-size: 12px; color: var(--texte-2); }
 .page-admin-droits .identite dd { margin: 0; font-weight: 600; }
 .page-admin-droits .origine { color: var(--texte-2); font-size: 12.5px; font-weight: 400; }
 .page-admin-droits .choix-societe { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .page-admin-droits .choix-societe button { padding: 4px 10px; border: 1px solid var(--bord-fort); border-radius: 6px; background: var(--surface); cursor: pointer; }
 .page-admin-droits .choix-societe button.actif { background: var(--accent-clair); border-color: var(--accent); color: var(--accent-fonce); font-weight: 600; }
-.page-admin-droits .deux-colonnes { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.page-admin-droits .deux-colonnes { display: grid; grid-template-columns: minmax(320px, 4fr) minmax(0, 8fr); gap: 22px; align-items: start; padding-top: 10px; border-top: 1px solid var(--bord); }
 .page-admin-droits .deux-colonnes > div { min-width: 0; }
 .page-admin-droits h4 { margin: 12px 0 6px; font-size: 13px; }
 .page-admin-droits .exceptions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 1000px) { .page-admin-droits .deux-colonnes { grid-template-columns: minmax(0, 1fr); } }
 .page-admin-droits .perimetre { margin: 8px 0 0; }
+/* Formulaires d'administration (09/12, remarques de David) : libellé au-dessus du champ, champs alignés sur une grille
+   régulière, boutons alignés sur le bas des champs. Un champ large occupe deux colonnes. */
+.champs-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 14px; align-items: end; margin: 4px 0 8px; }
+.champs-grille > button { justify-self: start; }
+.champs-grille .large-2 { grid-column: span 2; }
+@media (max-width: 420px) { .champs-grille .large-2 { grid-column: auto; } }
+.champ-pile { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; font-size: 12px; font-weight: 400; color: var(--texte-2); }
+.champ-pile input:not([type=checkbox]), .champ-pile select { width: 100%; min-width: 0; box-sizing: border-box; }
+.champ-pile.case { flex-direction: row; align-items: center; gap: 6px; min-height: 30px; font-size: 13px; color: var(--texte); }
+.champ-pile.modifie input, .champ-pile.modifie select { background: var(--jaune-clair); }
+.champ-avec-bouton { display: flex; gap: 4px; }
+.champ-avec-bouton input { flex: 1; }
+.page-admin-droits .fiche-utilisateur h4, .page-admin-droits .carte > h4 { margin: 10px 0 2px; padding-top: 10px; border-top: 1px solid var(--bord); font-size: 13px; }
+.page-admin-droits .fiche-utilisateur .deux-colonnes h4:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.page-admin-droits .identite.champs-grille { margin: 4px 0 6px; }
+.page-admin-droits .ajout-reglage { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+.page-admin-droits .grille-services-utilisateur select { width: 100%; }
+.page-admin-droits .grille-services-utilisateur td:last-child { text-align: right; width: 1%; white-space: nowrap; }
 .page-admin-journal .zone-journal { max-height: 68vh; }
 .page-admin-reprise .compteurs dd { font-variant-numeric: tabular-nums; }
 .page-admin-reprise .zone-ecarts { max-height: 40vh; }
@@ -1322,6 +1340,7 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits > .bandeau-admin > * { margin: 0; }
 .page-admin-droits .identite-saisie, .page-admin-droits .actions-identite, .page-admin-droits .ajout-societe, .page-admin-droits .copie-droits, .page-admin-droits .nouvel-utilisateur { gap: 6px 14px; margin: 6px 0 10px; }
 .page-admin-droits input.code { width: 11ch; text-transform: uppercase; }
+.page-admin-droits .champ-pile input.code, .page-admin-droits .champ-pile input.representant, .page-admin-droits .champ-pile input.initiales { width: 100%; }
 .page-admin-droits input.representant, .page-admin-droits input.initiales { width: 5ch; }
 .page-admin-droits input.initiales { text-transform: uppercase; }
 .page-admin-droits .bouton-retrait, .page-admin-droits .bouton-activation { color: var(--danger); }

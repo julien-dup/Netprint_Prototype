@@ -116,8 +116,8 @@
                             {
                                 <p class="aide">Recherche dans l'annuaire Microsoft de votre organisation (@NomOrganisation(administrateur!.Tenant)).
                                     <button type="button" class="lien" @onclick="() => annuaire = false">Saisir l'objectId à la place</button></p>
-                                <form class="ligne-champs" @onsubmit="RechercherAnnuaireAsync">
-                                    <label class="champ-ligne">Nom ou adresse <input @bind="texteAnnuaire" /></label>
+                                <form class="champs-grille" @onsubmit="RechercherAnnuaireAsync">
+                                    <label class="champ-pile large-2">Nom ou adresse du compte Microsoft <input @bind="texteAnnuaire" /></label>
                                     <button type="submit" disabled="@enCours">🔎 Chercher dans l'annuaire</button>
                                 </form>
                                 @if (autorisationAnnuaire)
@@ -149,8 +149,8 @@
                             else
                             {
                                 <p class="aide">L'objectId se copie du portail Entra (fiche de l'utilisateur) ou du message de refus reçu à la connexion.</p>
-                                <div class="ligne-champs">
-                                    <label class="champ-ligne">Organisation
+                                <div class="champs-grille">
+                                    <label class="champ-pile">Organisation
                                         <select @bind="ajoutTenant">
                                             <option value="">—</option>
                                             @foreach (var o in organisations ?? [])
@@ -159,22 +159,25 @@
                                             }
                                         </select>
                                     </label>
-                                    <label class="champ-ligne large">objectId <input class="guid" maxlength="40" @bind="ajoutObjet" placeholder="00000000-0000-0000-0000-000000000000" /></label>
-                                    <label class="champ-ligne large">Nom <input maxlength="120" @bind="ajoutNom" /></label>
+                                    <label class="champ-pile large-2">objectId <input class="guid" maxlength="40" @bind="ajoutObjet" placeholder="00000000-0000-0000-0000-000000000000" /></label>
+                                    <label class="champ-pile large-2">Nom <input maxlength="120" @bind="ajoutNom" /></label>
                                 </div>
                             }
-                            <div class="ligne-champs">
-                                <label class="champ-ligne">Société <input type="number" class="num4" min="0" max="9999" title="0 = toutes les autres sociétés" @bind="ajoutSociete" /></label>
-                                <span class="aide">0 = Toutes</span>
-                                <label class="champ-ligne">Profil
-                                    <input class="code10" maxlength="10" @bind="ajoutProfil" />
-                                    <BoutonRecherche Liste="ListeChoix.Profil" Titre="Rechercher un profil" OnChoix="l => ajoutProfil = l.Code" />
-                                </label>
-                            </div>
                             @if (annuaire && ajoutObjet.Length > 0)
                             {
-                                <p class="aide">Utilisateur choisi : @ajoutNom (@ajoutObjet)</p>
+                                <p class="aide">Compte choisi : @ajoutNom (@ajoutObjet)</p>
                             }
+                            <div class="champs-grille">
+                                <label class="champ-pile" title="0 = toutes les autres sociétés">Société (0 = toutes)
+                                    <input type="number" min="0" max="9999" @bind="ajoutSociete" /></label>
+                                <div class="champ-pile">
+                                    <label for="entra-profil">Profil NetPrint</label>
+                                    <span class="champ-avec-bouton">
+                                        <input id="entra-profil" maxlength="10" @bind="ajoutProfil" />
+                                        <BoutonRecherche Liste="ListeChoix.Profil" Titre="Rechercher un profil" OnChoix="l => ajoutProfil = l.Code" />
+                                    </span>
+                                </div>
+                            </div>
                             <div class="ligne-champs">
                                 <button class="bouton-principal" disabled="@enCours" @onclick="AjouterAsync">Enregistrer</button>
                                 <button @onclick="Fermer">Annuler</button>

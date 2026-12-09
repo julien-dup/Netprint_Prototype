@@ -76,7 +76,13 @@ public class SimulationRepriseTests(ITestOutputHelper sortie)
         // Seuls écarts admis : la portée d'un profil que la reprise a signalé « à trancher » (plusieurs lignes B000F divergentes,
         // dont la lecture d'aujourd'hui prend une au hasard)
         var aTrancher = rapport.Reprise.Constats.Where(c => c.Nature == "Représentant à trancher").Select(c => c.Sujet).ToHashSet();
-        var inattendus = rapport.Ecarts.Where(e => e.Sujet != "portée des données" || !aTrancher.Contains($"{e.Profil}, société {e.Societe}")).ToList();
+        // Écart voulu (décision de David du 09/12/2026) : le profil NP11, livré avec NetPrint, reçoit l'administration des
+        // utilisateurs et des connexions sur toutes les sociétés, quoi que dise l'ancien système (constat « Administrateur livré »)
+        static bool AdministrateurLivre(NetPrint.Noyau.Droits.Reprise.EcartReprise e) =>
+            // … et l'accès aux sociétés que l'ancien système lui interdisait, avec ce qu'il y gagne : tout ce qu'il gagne est voulu
+            e.Profil == NetPrint.Noyau.Droits.Reprise.RepriseDroits.ProfilAdministrateur && e.Aujourdhui == "refusé";
+        var inattendus = rapport.Ecarts.Where(e => !AdministrateurLivre(e))
+            .Where(e => e.Sujet != "portée des données" || !aTrancher.Contains($"{e.Profil}, société {e.Societe}")).ToList();
         Assert.True(inattendus.Count == 0, $"{inattendus.Count} écart(s) inattendu(s) :\n" + string.Join("\n", inattendus.Take(40)));
     }
 

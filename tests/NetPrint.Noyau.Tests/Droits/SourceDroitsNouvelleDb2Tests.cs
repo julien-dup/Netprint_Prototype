@@ -213,4 +213,39 @@ public class SourceDroitsNouvelleDb2Tests
         Assert.Equal(["devis.acceder", "devis.creer"], (await source.PermisAsync(Alice, [Creer, Acceder], default)).Order());
         Assert.Equal(0, monde.Lectures);
     }
+
+    // Super-administrateur NP11 : premier utilisateur d'une nouvelle installation. Sur un modèle vide, il entre sur toute
+    // société et y administre ; ses autres droits viennent du modèle, comme pour tout le monde
+    [Fact]
+    public void Le_super_administrateur_administre_meme_un_modele_vide()
+    {
+        var vide = new SourceDroitsNouvelle(new ModeleNouveau());
+
+        Assert.True(vide.Peut(8, "np11 ", NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs));
+        Assert.True(vide.Peut(31, "NP11", NetPrint.Noyau.Droits.DroitsNoyau.ConnexionsMicrosoft));
+        Assert.False(vide.Peut(8, "NP11", "devis.creer"));                                    // droit métier : par le modèle seulement
+        Assert.False(vide.Peut(8, "NP11", NetPrint.Noyau.Droits.DroitsMcp.DevisEcrire));     // droit MCP : jamais d'office
+        Assert.Equal(Portee.Tout, vide.Portee(8, "NP11"));
+        Assert.Equal((true, SourceDroitsNouvelle.OrigineSuperAdministrateur), vide.Expliquer(8, "NP11", NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs));
+        Assert.Empty(vide.Resultants(NetPrint.Noyau.Droits.DroitsMcp.Publies));
+        // Les autres n'ont rien
+        Assert.False(vide.Peut(8, "ALICE", NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs));
+        Assert.False(SourceDroitsNouvelle.EstSuperAdministrateur("NP11X"));
+    }
+
+    [Fact]
+    public async Task Le_super_administrateur_a_acces_a_toutes_les_societes_et_ne_peut_pas_etre_verrouille_dehors()
+    {
+        // Désactivé, et une exception lui retire l'administration : la règle l'emporte
+        var m = new ModeleNouveau();
+        m.Utilisateurs.Add(new(1, "Administrateur NetPrint", Actif: false));
+        m.Presences.Add(new(1, 8, "NP11", null));
+        m.Exceptions.Add(new(1, 8, NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs, EnPlus: false));
+        var s = new SourceDroitsNouvelle(m);
+
+        Assert.True(s.Peut(8, "NP11", NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs));
+        Assert.True(await s.SocieteAutoriseeAsync("NP11", 8, default));
+        Assert.True(await s.SocieteAutoriseeAsync("NP11", 99, default));
+        Assert.False(await s.SocieteAutoriseeAsync("ALICE", 8, default));
+    }
 }

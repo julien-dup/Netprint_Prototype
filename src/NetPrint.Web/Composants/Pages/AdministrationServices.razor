@@ -139,7 +139,7 @@
             {
                 <section class="carte">
                     <h3>@liste.Count.ToString("N0") service(s)</h3>
-                    <DefilementHorizontal ClasseContenu="zone-utilisateurs">
+                    <DefilementHorizontal ClasseContenu="zone-defilement zone-utilisateurs">
                         <table class="grille grille-services">
                             <thead>
                                 <tr><th>Service</th><th class="nombre">Droits donnés</th><th class="nombre">Membres</th><th>Membres limités à leurs dossiers</th><th>Origine</th></tr>
@@ -221,7 +221,7 @@
                                 <p class="aide">Cliquer un rond donne le droit à partir de ce niveau ; cliquer le rond plein le retire.</p>
                             }
                             <label class="champ-ligne"><input type="checkbox" class="filtre-donnes" @bind="seulementDonnes" /> seulement les droits donnés</label>
-                            <DefilementHorizontal ClasseContenu="zone-droits">
+                            <DefilementHorizontal ClasseContenu="zone-defilement zone-droits">
                                 <table class="grille grille-droits-service">
                                     <thead>
                                         <tr><th>Domaine</th><th>Droit</th><th class="centre">Membre</th><th class="centre">Chef de service</th><th class="centre">Direction</th></tr>
@@ -268,7 +268,7 @@
                         </div>
                         <div>
                             <h4>Membres</h4>
-                            <DefilementHorizontal ClasseContenu="zone-droits">
+                            <DefilementHorizontal ClasseContenu="zone-defilement zone-droits">
                                 <table class="grille grille-membres">
                                     <thead><tr><th>Utilisateur</th><th>Niveau</th><th>Sociétés</th><th>Code(s)</th><th>Exceptions</th></tr></thead>
                                     <tbody>

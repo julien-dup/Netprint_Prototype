@@ -57,7 +57,7 @@ public class AdministrationEntraTests(Navigateur navigateur)
         await ajout.Locator("label", new() { HasText = "objectId" }).Locator("input").FillAsync(Objet.ToUpperInvariant());
         await ajout.Locator("label", new() { HasText = "Nom" }).Locator("input").FillAsync("Parcours essai");
         await ajout.Locator("label", new() { HasText = "Société" }).Locator("input").FillAsync(Environnement.Societe);
-        await ajout.Locator("label", new() { HasText = "Profil" }).Locator("input").FillAsync(Environnement.Profil);
+        await ajout.Locator("#entra-profil").FillAsync(Environnement.Profil);
         await ecran.AgirAsync(() => ajout.Locator("button", new() { HasText = "Enregistrer" }).ClickAsync());
         Assert.Equal(0, await zone.Locator("p.erreur").CountAsync());
 

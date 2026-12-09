@@ -229,6 +229,80 @@ public class RepriseDroitsTests
         Assert.NotEmpty(r.Modele.DroitsDeService);   // les autres droits, eux, sont repris
     }
 
+    // Le profil NP11, livré avec NetPrint, administre tout le serveur après la reprise : présent sur toutes les sociétés,
+    // même celles que l'ancien système lui interdisait, avec les droits d'administration que l'ancien système ne lui donnait pas
+    [Fact]
+    public async Task Le_profil_NP11_administre_toutes_les_societes_apres_la_reprise()
+    {
+        var ancien = new AncienSysteme
+        {
+            Profils = [new("NP11", "Administrateur NetPrint", "ADV"), new("ALICE", "Alice Martin", "ADV")],
+            Societes = [new(8, "HUIT"), new(9, "NEUF")],
+            Lignes = [Perso("NP11", "STE0009", 1)],   // la société 9 lui était interdite ; aucune ligne PRTENTRA
+            Representants = [],
+        };
+        Droit[] catalogue = [.. Catalogue, .. NetPrint.Noyau.Droits.DroitsNoyau.Tous];
+
+        var r = await RepriseDroits.ConstruireAsync(ancien, catalogue);
+        var s = new SourceDroitsNouvelle(r.Modele);
+
+        foreach (var societe in new[] { 8, 9 })
+        {
+            Assert.True(s.Peut(societe, "NP11", NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs));
+            Assert.True(s.Peut(societe, "NP11", NetPrint.Noyau.Droits.DroitsNoyau.ConnexionsMicrosoft));
+            Assert.False(s.Peut(societe, "ALICE", NetPrint.Noyau.Droits.DroitsNoyau.Utilisateurs));   // refus par défaut pour les autres
+        }
+        Assert.Empty(r.Modele.Erreurs());
+        Assert.Contains(r.Constats, c => c.Nature == "Administrateur livré" && c.Sujet == "NP11" && c.Detail.Contains("administration.utilisateurs"));
+    }
+
+    // L'identité (nom, mails, désactivation) est commune à toutes les sociétés : elle se modifie par qui administre TOUTES les
+    // sociétés de l'utilisateur, pas forcément toutes celles du serveur
+    [Fact]
+    public void L_identite_est_ouverte_a_qui_administre_toutes_les_societes_de_l_utilisateur()
+    {
+        var m = new ModeleNouveau();
+        m.Utilisateurs.Add(new(1, "Sur 8 et 9"));
+        m.Utilisateurs.Add(new(2, "Sur 8 seulement"));
+        m.Utilisateurs.Add(new(3, "Sans société"));
+        m.Presences.Add(new(1, 8, "UN", null));
+        m.Presences.Add(new(1, 9, "UN", null));
+        m.Presences.Add(new(2, 8, "DEUX", null));
+        IReadOnlySet<int> huit = new HashSet<int> { 8 }, huitEtNeuf = new HashSet<int> { 8, 9 };
+
+        Assert.False(AdministrationDroitsService.IdentiteOuverte(m, 1, huit));       // il est aussi sur la 9, que je n'administre pas
+        Assert.True(AdministrationDroitsService.IdentiteOuverte(m, 1, huitEtNeuf));
+        Assert.True(AdministrationDroitsService.IdentiteOuverte(m, 2, huit));
+        Assert.False(AdministrationDroitsService.IdentiteOuverte(m, 3, huit));       // sans société : seulement qui administre tout
+        Assert.True(AdministrationDroitsService.IdentiteOuverte(m, 3, null));
+        Assert.True(AdministrationDroitsService.IdentiteOuverte(m, 1, null));
+    }
+
+    // Le code NP11 est réservé au super-administrateur : personne d'autre ne peut le prendre (il donnerait tout le serveur),
+    // et un compte Microsoft ne se rattache au profil NP11 que par NP11 lui-même
+    [Fact]
+    public void Le_code_et_le_profil_du_super_administrateur_sont_reserves()
+    {
+        var m = new ModeleNouveau();
+        m.Utilisateurs.Add(new(1, "Administrateur NetPrint", Origine: "AI00F:NP11"));
+        m.Utilisateurs.Add(new(2, "Paul"));
+        m.Presences.Add(new(1, 8, "NP11", null));
+        m.Presences.Add(new(2, 8, "PAUL", null));
+
+        // Paul ne prend le code NP11 ni sur une société où NP11 n'est pas, ni en renommant le sien
+        var e = Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.AjouterSociete(m, 2, 9, "np11", null));
+        Assert.Equal("Le code NP11 est réservé au super-administrateur.", e.Message);
+        Assert.Throws<NetPrint.Socle.RegleMetierException>(() => AdministrationDroitsService.Appliquer(m, 2, 8,
+            new ReglageSociete(PorteeReglee.ParDefaut, [], []) { Code = "NP11" }, Catalogue));
+        // Le vrai NP11, lui, s'ajoute à une autre société avec son code
+        Assert.Single(AdministrationDroitsService.AjouterSociete(m, 1, 9, "NP11", null).Changements);
+
+        Assert.Equal(NetPrint.Noyau.Utilisateurs.AdministrationEntraService.MessageProfilReserve,
+            NetPrint.Noyau.Utilisateurs.AdministrationEntraService.ProfilReserve("np11 ", "DLP"));
+        Assert.Null(NetPrint.Noyau.Utilisateurs.AdministrationEntraService.ProfilReserve("NP11", "NP11"));
+        Assert.Null(NetPrint.Noyau.Utilisateurs.AdministrationEntraService.ProfilReserve("JULIEN", "DLP"));
+    }
+
     private static async Task<(ResultatReprise Reprise, SourceDroitsNouvelle Source)> ReprendreAsync(params LigneDroitsAncienne[] lignes)
     {
         var r = await RepriseDroits.ConstruireAsync(Ancien(lignes), Catalogue);
@@ -1405,10 +1479,12 @@ public class AdministrationDroitsTests
             societes, droits, courant, NSubstitute.Substitute.For<NetPrint.Noyau.Droits.ISourceDroits>(), NSubstitute.Substitute.For<NetPrint.Noyau.Societes.IDroitsSocietes>());
         var identite = new IdentiteUtilisateur("Nouveau", "", false, "", "");
 
-        // Refus avant toute lecture des tables (ici aucune base)
-        Assert.Equal(AdministrationDroitsService.MessageServeurUtilisateur,
-            (await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.EnregistrerIdentiteAsync(1, identite, identite))).Message);
-        await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.CreerUtilisateurAsync(identite));
+        // Refus avant toute lecture des tables (ici aucune base). Créer : ouvert à tout administrateur, mais sur l'une de ses
+        // sociétés s'il n'administre pas tout le serveur (sinon il ne verrait plus l'utilisateur créé)
+        Assert.Equal(AdministrationDroitsService.MessageSocieteDeCreation,
+            (await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => service.CreerUtilisateurAsync(identite))).Message);
+        Assert.Equal("Vous n'administrez pas la société 9.",
+            (await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.CreerUtilisateurAsync(identite, 9, "NOUVEAU"))).Message);
         Assert.Equal("Vous n'administrez pas la société 9.",
             (await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.AjouterSocieteAsync(1, 9, "X", null))).Message);
         await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.RetirerSocieteAsync(1, 9));
