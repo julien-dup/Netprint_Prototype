@@ -60,6 +60,10 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.OprAsync(numero ?? 0, article ?? "", ct))));
         api.MapGet("/opr/stock", (string? article, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.StockArticleAsync(article ?? "", ct))));
+        api.MapPost("/opr/controle", (ControlePrepa controle, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerPrepaAsync(controle, ct))));
+        api.MapPost("/opr/prepa", (PrepaStocks prepa, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PreparerAsync(prepa, ct))));
         return app;
     }
 }

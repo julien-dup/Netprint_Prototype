@@ -51,6 +51,14 @@ public interface IStocksArticles
 
     // Stock de l'article par lot et emplacement, et total des dépôts surplus (getQuantitesStockArticle) ; vide si aucun stock
     Task<IReadOnlyList<StockArticleStocks>> StockArticleAsync(string article, CancellationToken ct = default);
+
+    // Contrôle PREP des unités scannées pour la ligne d'OPR (non livrée) : unités uniques, existantes, statut 0, 1 ou 2, DLU non
+    // dépassée, article de la ligne ; statut 0 : OF de la commande de la ligne. Renvoie les unités dans l'ordre du scan.
+    Task<IReadOnlyList<UniteAtelier>> ControlerPrepaAsync(ControlePrepa controle, CancellationToken ct = default);
+
+    // Préparation (generePrepa) : mêmes contrôles, puis unités en préparation sur la ligne d'OPR, au dépôt principal et à
+    // l'emplacement de préparation ; les unités pas encore fabriquées sont déclarées au passage.
+    Task<OperationStocks> PreparerAsync(PrepaStocks prepa, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

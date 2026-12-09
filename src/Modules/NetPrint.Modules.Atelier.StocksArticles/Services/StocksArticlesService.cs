@@ -277,6 +277,72 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return await db.StockArticleAsync(cnx, u.Societe, article, await TypeStockAsync(cnx, u.Societe, ct), ct);
     }
 
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerPrepaAsync(ControlePrepa controle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.SortiePrepa);
+        var (unites, _, _) = await UnitesPrepaControleesAsync(cnx, u.Societe, controle.Opr, controle.Ligne, controle.Sscc,
+            await TypeStockAsync(cnx, u.Societe, ct), ct);
+        return unites;
+    }
+
+    // generePrepa : contrôles refaits, dépôt principal, emplacement de préparation, code mouvement des transferts
+    public async Task<OperationStocks> PreparerAsync(PrepaStocks prepa, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsStocks.SortiePrepa);
+        var typeStock = await TypeStockAsync(cnx, u.Societe, ct);
+        var (unites, sscc, ligne) = await UnitesPrepaControleesAsync(cnx, u.Societe, prepa.Opr, prepa.Ligne, prepa.Sscc, typeStock, ct);
+        var depot = await DepotParametreAsync(cnx, u.Societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct);
+        var emplacement = await TexteParametreAsync(cnx, u.Societe, ParametresStocks.EmplacementPrepa, "emplacement de préparation", ct);
+        var code = await TexteParametreAsync(cnx, u.Societe, ParametresStocks.MouvementTransfert, "code mouvement des transferts", ct);
+        List<(int, string)> ofADeclarer = [.. unites.Where(x => x.Statut.Trim() == "0").Select(x => (x.NumeroOf, x.CleOf.Trim())).Distinct()];
+        var ecrite = await db.PreparerAsync(cnx, new PrepaAEcrire(u.Societe, compte.Login, typeStock, code, prepa.Opr, ligne, prepa.Ligne,
+            sscc, depot, emplacement), ofADeclarer, ct);
+        var m = ecrite.Mouvement;
+        return new OperationStocks(
+            $"{m.Unites} unité(s) préparée(s) sur l'OPR {prepa.Opr} ({m.Quantite:N0} ex.)"
+            + (ecrite.Declarees > 0 ? $", dont {ecrite.Declarees} déclarée(s) au passage." : "."),
+            await db.RecalculerStocksAsync(cnx, u.Societe, m));
+    }
+
+    // Contrôle PREP (controleSSCC) : ligne d'OPR existante et non livrée ; SSCC nettoyés, uniques, 100 au plus ; unités
+    // existantes ; statut, DLU, article de la ligne ; statut 0 : OF de la commande de la ligne (AB0020)
+    private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc, LigneOprLue Ligne)> UnitesPrepaControleesAsync(
+        OdbcConnection cnx, int societe, int opr, int numeroLigne, IReadOnlyList<string>? saisie, string typeStock, CancellationToken ct)
+    {
+        var ligne = await db.LigneOprAsync(cnx, societe, opr, numeroLigne, ct)
+                    ?? throw new RefusAtelierException("La ligne d'OPR n'existe plus : relisez l'OPR.");
+        if (ligne.Livree) throw new RefusAtelierException("La ligne d'OPR est déjà livrée.");
+        var sscc = await SsccAsync(cnx, societe, saisie, ct);
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités par préparation.");
+        var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
+        var dlu = await db.DluAsync(cnx, societe, typeStock, sscc, ct);
+        var aujourdhui = ReglesDeclaration.Aaaammjj(DateOnly.FromDateTime(DateTime.Now));
+        var unites = new List<UniteAtelier>();
+        foreach (var s in sscc)
+        {
+            if (!lues.TryGetValue(s, out var unite)) throw new RefusAtelierException($"L'unité {s} n'existe pas.", s);
+            if (ReglesPrepa.Refus(s, unite.Statut, unite.Article, unite.Indice, dlu.GetValueOrDefault(s), ligne.Article, ligne.Indice,
+                    aujourdhui) is { } refus)
+                throw new RefusAtelierException(refus, s);
+            if (unite.Statut.Trim() == "0"
+                && await db.LigneFabricationAsync(cnx, null, societe, unite.NumeroOf, unite.CleOf.Trim(), unite.Article.Trim(),
+                    unite.Indice.Trim(), ligne.Commande, ligne.CleCommande, ct) == 0)
+                throw new RefusAtelierException(ReglesPrepa.Incoherence, s);
+            unites.Add(unite);
+        }
+        return (unites, sscc, ligne);
+    }
+
+    // Paramètre texte obligatoire (emplacement, code mouvement) : refus clair s'il manque
+    private async Task<string> TexteParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
+        (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } t ? t : throw new RefusAtelierException(NonParametre(cle, libelle));
+
     // Dépôt paramétré (DEPOTPRINCIPAL, DEPOTSURPLUS) : refus clair s'il manque
     private async Task<int> DepotParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
         int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var d) && d > 0

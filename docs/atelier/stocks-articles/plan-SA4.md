@@ -74,7 +74,7 @@ Article. »).
   `PreparerAsync` ; règles `ReglesPrepa.Refus` (statut, DLU, article) et tests.
 - Serveur : `StocksArticlesDb2.PreparerAsync` (écritures ci-dessus) ; écrans `/atelier/stocks-articles/prepa` (4 étapes) ;
   fonction 3 active.
-- [ ] Build et tests ; « go commit » : `Atelier : sortie de stock prépa de StocksArticles (lot SA4)`.
+- [x] Build et tests ; « go commit » : `Atelier : sortie de stock prépa de StocksArticles (lot SA4)`.
 
 ### Tâche 4 : documentation et parcours
 

@@ -24,7 +24,7 @@ public static class FonctionsStocksArticles
     [
         new(1, "Déclaration de fabrication", DroitsStocks.DeclarationFab, AdressesStocksArticles.Declaration),
         new(2, "Mise en stock magasin", DroitsStocks.MiseEnStock, AdressesStocksArticles.MiseEnStock),
-        new(3, "Sortie de stock - Prépa", DroitsStocks.SortiePrepa),
+        new(3, "Sortie de stock - Prépa", DroitsStocks.SortiePrepa, AdressesStocksArticles.Prepa),
         new(4, "Mise en stock surplus", DroitsStocks.MiseEnStockSurplus, AdressesStocksArticles.MiseEnStockSurplus),
         new(5, "Transfert surplus", DroitsStocks.TransfertSurplus, AdressesStocksArticles.TransfertSurplus),
         new(6, "Transfert total d'un emplacement", DroitsStocks.TransfertEmplacement, AdressesStocksArticles.TransfertEmplacement),

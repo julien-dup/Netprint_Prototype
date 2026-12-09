@@ -17,3 +17,9 @@ public sealed record LigneOprStocks(
 
 // Stock de l'article par lot et emplacement (AP00F, hors dépôts surplus), plus le total des dépôts surplus (« SURPLUS »)
 public sealed record StockArticleStocks(string Lot, string Emplacement, decimal Quantite);
+
+// Écran 3 : unités scannées pour la ligne d'OPR (controleSSCC PREP)
+public sealed record ControlePrepa(int Opr, int Ligne, IReadOnlyList<string> Sscc);
+
+// Écran 4 : préparation demandée (generePrepa)
+public sealed record PrepaStocks(int Opr, int Ligne, IReadOnlyList<string> Sscc);
