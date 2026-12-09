@@ -16,6 +16,12 @@ unité de PROD_ENTITE).
 
 **Conception :** `docs/atelier/conception-tablettes-sscc.md` ; **analyse :** `docs/atelier/stocks-articles/analyse.md`.
 
+> **Exécuté les 08 et 09/12/2026** (commits `3fbc3a5` à `25cee35`, puis le parcours et la documentation ; bilan :
+> [analyse-SA1.md](analyse-SA1.md)). Écarts au plan : les fonctions 9 à 11 ne sont actives qu'avec leur écran (tâches 2 et 3) ;
+> pas de `EcranStocksArticles` (les écrans injectent le service) ; pas de script SQL (aucune nouvelle clé : valeurs de la
+> société 8 dans le bilan § 4) ; le test des droits communs est dans `ReglesAtelierVersions` (accès aux colonnes des deux
+> familles) ; IVT du socle pour la famille.
+
 ## Contraintes générales
 
 - Comme S0 : pas de `dotnet` ici (Julien compile et teste) ; **aucun commit sans « go commit »** ; une PR pour tout le lot ;
@@ -72,16 +78,16 @@ unité de PROD_ENTITE).
 - `AdressesStocksArticles.Menu = "/atelier/stocks-articles"`, `InformationsUnite = …/unite`, `ConsultationReference = …/reference`,
   `ConsultationEmplacement = …/emplacement` ; `Api = "/api/atelier/stocks-articles"`.
 
-- [ ] **Étape 1, tests** (`MenuStocksArticlesTests`) : `Treize_fonctions_dans_l_ordre_du_terminal` (rangs 1 à 13, libellés de
+- [x] **Étape 1, tests** (`MenuStocksArticlesTests`) : `Treize_fonctions_dans_l_ordre_du_terminal` (rangs 1 à 13, libellés de
   l'analyse) ; `Les_droits_communs_avec_PPG_ont_la_meme_colonne` (pour chaque droit présent dans les deux
   `ColonnesDroits`, même colonne) ; `Consultation_ouvre_les_fonctions_9_10_11` (`Visibles(["auto_consultation"])` → rangs 9,
   10, 11).
-- [ ] **Étape 2** : créer les projets, la version, le menu, le branchement (coque, Web, slnx, tests d'architecture).
-- [ ] **Étape 3, vérifier (Julien)** : build, tests verts (dont `ReglesAtelierVersions` avec deux familles) ;
+- [x] **Étape 2** : créer les projets, la version, le menu, le branchement (coque, Web, slnx, tests d'architecture).
+- [x] **Étape 3, vérifier (Julien)** : build, tests verts (dont `ReglesAtelierVersions` avec deux familles) ;
   `SAASPARVAL` société 8 `VERSIONS` = `PPG,STOCKSARTICLES` et les six valeurs PRINTOR (analyse § 6) ; tablette société 8 :
   compte à droits mêlés → écran de choix (deux boutons) → menu Stocks articles (13 boutons selon les droits, 9-10-11 actifs
   mais vides jusqu'à la tâche 3, les autres « bientôt ») ; « Changer d'application » → choix → PPG inchangé.
-- [ ] **Étape 4** : sur « go commit » : `Atelier : famille Stocks articles et version STOCKSARTICLES (lot SA1)`.
+- [x] **Étape 4** : sur « go commit » : `Atelier : famille Stocks articles et version STOCKSARTICLES (lot SA1)`.
 
 ### Tâche 2 : consultation d'une référence et image de l'article remontées au socle
 
@@ -107,14 +113,14 @@ unité de PROD_ENTITE).
   `SELECT AIMAGE FROM {b}.SPF019 WHERE RSOC = ? AND AARTIC = ?` (comme `articleJPEG.php`) ; null si absent ou vide.
 - `GET /api/atelier/article/image?article=` : `image/jpeg`, ou 404 sans corps ; droit `DroitsCommuns.Consultation`.
 
-- [ ] **Étape 1, tests** : déplacer dans `NetPrint.Modules.Atelier.Tests` ceux de `ReglesConsultationTests` qui portent sur les
+- [x] **Étape 1, tests** : déplacer dans `NetPrint.Modules.Atelier.Tests` ceux de `ReglesConsultationTests` qui portent sur les
   règles déplacées (`Debut_d_emplacement`) ; ajouter `La_consultation_d_une_reference_est_ouverte_par_le_droit_commun`
   (`DroitsCommuns.Consultation` = `DroitsAtelier.Consultation` = `DroitsStocks.Consultation`).
-- [ ] **Étape 2** : déplacer le code (même SQL, mêmes messages), ajouter l'image.
-- [ ] **Étape 3, vérifier (Julien)** : build, tests ; parcours Playwright de PPG vert (consultation d'une référence, même
+- [x] **Étape 2** : déplacer le code (même SQL, mêmes messages), ajouter l'image.
+- [x] **Étape 3, vérifier (Julien)** : build, tests ; parcours Playwright de PPG vert (consultation d'une référence, même
   adresse) ; tablette PPG : consultation d'une référence identique + bouton « Image » ; tablette StocksArticles : même écran
   (point d'attention 5 : un article sans image).
-- [ ] **Étape 4** : sur « go commit » : `Atelier : consultation d'une référence et image de l'article dans le socle (lot SA1)`.
+- [x] **Étape 4** : sur « go commit » : `Atelier : consultation d'une référence et image de l'article dans le socle (lot SA1)`.
 
 ### Tâche 3 : fiche d'une unité, réédition et contenu d'un emplacement de StocksArticles
 
@@ -138,14 +144,14 @@ unité de PROD_ENTITE).
 - `Task<FicheUnite> IStocksArticles.FicheUniteAsync(string sscc, …)`, `Task<string> ReediterEtiquetteAsync(string sscc, …)`,
   `Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, …)` ; droit `DroitsStocks.Consultation`.
 
-- [ ] **Étape 1, tests** (`ReglesConsultationStocksTests`) : `Sscc_de_9_caracteres_complete_par_la_partie_fixe`
+- [x] **Étape 1, tests** (`ReglesConsultationStocksTests`) : `Sscc_de_9_caracteres_complete_par_la_partie_fixe`
   (`("123456789", "370085211")` → `"370085211123456789"`) ; `Sscc_complet_garde_tel_quel` ; `Partie_fixe_absente_refusee`
   (point d'attention 3) ; `Parametre_de_DOS159NAV` (`(8, "370085211123456789")` → `"0008370085211123456789"`).
-- [ ] **Étape 2** : déplacer les briques de lecture d'une unité, écrire la famille.
-- [ ] **Étape 3, vérifier (Julien)** : build, tests, parcours PPG vert ; tablette StocksArticles : fiche d'une unité (scan
+- [x] **Étape 2** : déplacer les briques de lecture d'une unité, écrire la famille.
+- [x] **Étape 3, vérifier (Julien)** : build, tests, parcours PPG vert ; tablette StocksArticles : fiche d'une unité (scan
   complet et 9 chiffres), unité détruite affichée (point 4), réédition (l'étiquette sort sur l'imprimante de DOS159NAV),
   contenu d'un emplacement, passage de la fiche à partir de la référence et de l'emplacement.
-- [ ] **Étape 4** : sur « go commit » : `Atelier : consultations de StocksArticles (lot SA1)`.
+- [x] **Étape 4** : sur « go commit » : `Atelier : consultations de StocksArticles (lot SA1)`.
 
 ### Tâche 4 : parcours, paramètres et documentation
 
@@ -155,7 +161,7 @@ mêlés) ; `db/db2/20261208-1600_SAASPARDEF_atelier_stocks.sql` (en commentaire 
 pas de nouvelle clé dans ce lot) ; `docs/atelier/stocks-articles/analyse-SA1.md` (règles, écarts au PHP, essais) ; analyse § 7
 (SA1 fait) ; guide technique (deux familles, consultation commune) ; avancement ; reste à faire ; `mkdocs.yml`.
 
-- [ ] **Étape 1** : parcours et documentation.
-- [ ] **Étape 2, vérifier (Julien)** : `mkdocs build --strict`, tests, parcours (PPG et StocksArticles).
-- [ ] **Étape 3** : sur « go commit » : `Atelier : documentation et parcours de StocksArticles (lot SA1)` ; mise à jour de
+- [x] **Étape 1** : parcours et documentation.
+- [x] **Étape 2, vérifier (Julien)** : `mkdocs build --strict`, tests, parcours (PPG et StocksArticles).
+- [x] **Étape 3** : sur « go commit » : `Atelier : documentation et parcours de StocksArticles (lot SA1)` ; mise à jour de
   `claude/etat-courant.md`.

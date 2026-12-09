@@ -21,6 +21,7 @@ demande, par exemple avant une recette ou après un changement de mise en page.
 p-creation-*.txt` |
 | `Guide.GuideDevisTests.Trouver_un_devis_et_imprimer_son_recapitulatif` | **écrit le guide utilisateur** (seulement avec `NETPRINT_PARCOURS_GUIDE=1`) : liste des devis d'un client d'essai → détail → récapitulatif ; fiche pas à pas illustrée (`docs/guide-utilisateur/pas-a-pas`) et fiche de référence de la liste des devis (`docs/guide-utilisateur/reference`), images dans `docs/guide-utilisateur/images` |
 
+| `Atelier.StocksArticlesTests` | **tablette « Stocks articles »** (même compte, version STOCKSARTICLES choisie sur l'écran de choix) : chaque fonction livrée s'ouvre sans erreur en portrait ; refus du serveur (unité, référence, emplacement inexistants) ; « Changer d'application » ramène au choix. Lecture seule |
 | `Atelier.AtelierTests` | **tablette « Produits finis »** (connexion de l'atelier par USERS_TAB, en portrait 800 × 1280 tactile) : mauvais mot de passe refusé ; chaque fonction du menu s'ouvre sans erreur ni page plus large que la tablette ; la session ne sort pas de la tablette (accueil du bureau renvoyé au menu, API du bureau en 403) ; refus du serveur affichés (unité, référence, emplacement inexistants). Avec les données d'essai : fiche d'une unité, contenu d'un emplacement, stock d'une référence, palettes d'un pré-BL. **Aucune validation** (elles écriraient dans le stock) |
 
 Les parcours ne font que lire, sauf `CreationDevisTests` avec `NETPRINT_PARCOURS_GUIDE_CREATION=1` : il crée un devis par
@@ -66,6 +67,8 @@ Sur une application déployée (VM de recette), le vrai mot de passe : `$env:NET
 | `NETPRINT_PARCOURS_GUIDE_CREATION` | `1` : les fiches « Créer un devis » **enregistrent** leur devis (un par variante, dans NP11F) |
 | `NETPRINT_PARCOURS_ATELIER_LOGIN`, `NETPRINT_PARCOURS_ATELIER_MDP` | compte de la tablette d'atelier (USERS_TAB) ; absents = parcours de la tablette ignorés |
 | `NETPRINT_PARCOURS_ATELIER_SOCIETE` | société de la tablette (défaut : `NETPRINT_PARCOURS_SOCIETE`) |
+| `NETPRINT_PARCOURS_ATELIER_VERSION` | version ouverte par les parcours de PPG quand le compte d'essai a plusieurs applications (écran de choix) ; défaut `PPG` |
+| `NETPRINT_PARCOURS_ATELIER_STOCKS` | `O` : le compte d'essai a aussi la version STOCKSARTICLES (société 8) ; lance `Atelier.StocksArticlesTests` |
 | `NETPRINT_PARCOURS_ATELIER_SSCC`, `_EMPLACEMENT`, `_REFERENCE`, `_PREBL` | données d'essai facultatives de la tablette (unité existante, emplacement non vide, référence en stock, pré-BL non livré) |
 | `NETPRINT_PARCOURS_GUIDE_CLIENT` | client d'essai des captures, `compte général/compte client` (défaut `411029/1`, société 29) |
 

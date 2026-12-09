@@ -1,0 +1,69 @@
+using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.StocksArticles.Partage;
+
+namespace NetPrint.Parcours.Atelier;
+
+// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lot SA1), en portrait. Lecture seule : le
+// menu et ses fonctions s'ouvrent, les refus du serveur s'affichent, « Changer d'application » ramène au choix.
+[Collection(CollectionTabletteStocks.Nom)]
+public class StocksArticlesTests(TabletteStocksArticles tablette)
+{
+    private const string Inexistant = "ZZPARCOURS";
+
+    [FactStocksArticles]
+    public async Task Chaque_fonction_du_menu_s_ouvre_en_portrait_sans_erreur()
+    {
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        Assert.Empty(await t.DefautsAsync());
+        var adresses = new List<string>();
+        foreach (var lien in await t.Page.Locator("nav.menu-atelier a.fonction-atelier").AllAsync())
+            adresses.Add(await lien.GetAttributeAsync("href") ?? "");
+        Assert.True(adresses.Count > 0, "Aucune fonction livrée n'est autorisée au compte d'essai (droits AUTO_* de USERS_TAB).");
+        var defauts = new List<string>();
+        foreach (var adresse in adresses)
+        {
+            t.ViderIncidents();
+            await t.AllerAsync(adresse);
+            defauts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
+        }
+        Assert.True(defauts.Count == 0, string.Join(Environment.NewLine, defauts));
+    }
+
+    [FactStocksArticles]
+    public async Task Les_refus_du_serveur_s_affichent()
+    {
+        (string Adresse, string Zone, string Saisie, string Attendu)[] cas =
+        [
+            (AdressesStocksArticles.InformationsUnite, "Unité", Inexistant, "Unité inexistante"),
+            (AdressesStocksArticles.ConsultationReference, "Référence", Inexistant, "Article inexistant"),
+            (AdressesStocksArticles.ConsultationEmplacement, "Emplacement", "ZZZZ", "Emplacement vide"),
+        ];
+        await using var t = await tablette.OuvrirAsync();
+        var ecarts = new List<string>();
+        foreach (var (adresse, zone, saisie, attendu) in cas)
+        {
+            t.ViderIncidents();
+            await t.AllerAsync(adresse);
+            await t.ScannerAsync(zone, saisie);
+            var message = await t.ErreurAsync();
+            if (!message.Contains(attendu, StringComparison.OrdinalIgnoreCase))
+                ecarts.Add($"{adresse} : « {message} » au lieu de « {attendu} »");
+            ecarts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
+        }
+        Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
+    }
+
+    // Compte à plusieurs applications : « Changer d'application » ramène à l'écran de choix (page du serveur)
+    [FactStocksArticles]
+    public async Task Changer_d_application_ramene_au_choix()
+    {
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        var bouton = t.Page.GetByRole(Microsoft.Playwright.AriaRole.Button, new() { Name = "Changer d'application" });
+        if (await bouton.CountAsync() == 0) return;   // compte d'essai à une seule application
+        await bouton.ClickAsync();
+        await t.Page.WaitForURLAsync(u => new Uri(u).AbsolutePath.TrimEnd('/').EndsWith(AdressesAtelier.Choix, StringComparison.OrdinalIgnoreCase));
+        Assert.True(await t.Page.Locator("form input[name=code][value='STOCKSARTICLES']").CountAsync() == 1);
+    }
+}

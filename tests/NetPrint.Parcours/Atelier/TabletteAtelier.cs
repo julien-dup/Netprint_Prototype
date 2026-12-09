@@ -22,6 +22,15 @@ public static class EnvironnementAtelier
             ? "Parcours de la tablette : NETPRINT_PARCOURS_ATELIER_LOGIN, NETPRINT_PARCOURS_ATELIER_MDP et NETPRINT_PARCOURS_SOCIETE (ou _ATELIER_SOCIETE) sont obligatoires."
         : null;
 
+    // Version de la tablette à ouvrir quand le compte d'essai en a plusieurs (écran de choix) : PPG par défaut
+    public static string Version => Lire("NETPRINT_PARCOURS_ATELIER_VERSION") ?? "PPG";
+
+    // Parcours de StocksArticles : seulement si le compte d'essai a cette version (NETPRINT_PARCOURS_ATELIER_STOCKS = O)
+    public static string? AbsentStocks =>
+        Absent ?? (Lire("NETPRINT_PARCOURS_ATELIER_STOCKS") is null
+            ? "Parcours de StocksArticles : NETPRINT_PARCOURS_ATELIER_STOCKS = O si le compte d'essai a la version STOCKSARTICLES."
+            : null);
+
     public static string? Lire(string nom) => Environment.GetEnvironmentVariable(nom) is { Length: > 0 } v ? v : null;
 }
 
@@ -31,6 +40,15 @@ public sealed class FactAtelierAttribute : FactAttribute
     public FactAtelierAttribute()
     {
         if (EnvironnementAtelier.Absent is { } raison) Skip = raison;
+    }
+}
+
+// Parcours de la tablette StocksArticles : ignoré sans compte de l'atelier ni NETPRINT_PARCOURS_ATELIER_STOCKS
+public sealed class FactStocksArticlesAttribute : FactAttribute
+{
+    public FactStocksArticlesAttribute()
+    {
+        if (EnvironnementAtelier.AbsentStocks is { } raison) Skip = raison;
     }
 }
 
@@ -52,7 +70,7 @@ public sealed class CollectionTablette : ICollectionFixture<TabletteAtelier>
 
 // Un Chromium en tablette portrait (800 × 1280, tactile), une connexion de l'atelier pour tous les parcours : chaque test repart
 // d'un onglet neuf avec le cookie de session. Indépendant du Navigateur du bureau (autre connexion, autre fenêtre).
-public sealed class TabletteAtelier : IAsyncLifetime
+public class TabletteAtelier : IAsyncLifetime
 {
     public const int Largeur = 800;
     public const int Hauteur = 1280;
@@ -61,15 +79,20 @@ public sealed class TabletteAtelier : IAsyncLifetime
     private IBrowser? chromium;
     private string? session;
 
+    // Version ouverte par ce Chromium (écran de choix quand le compte d'essai en a plusieurs) ; parcours actifs
+    protected virtual string Version => EnvironnementAtelier.Version;
+    protected virtual bool Actif => EnvironnementAtelier.Absent is null;
+
     public async Task InitializeAsync()
     {
-        if (EnvironnementAtelier.Absent is not null) return;
+        if (!Actif) return;
         playwright = await Playwright.CreateAsync();
         chromium = await playwright.Chromium.LaunchAsync(new() { Headless = !Environnement.Visible, IgnoreDefaultArgs = ["--hide-scrollbars"] });
         await using var contexte = await NouveauContexteAsync(null);
         var page = await contexte.NewPageAsync();
         if (await ConnecterAsync(page, EnvironnementAtelier.Login, EnvironnementAtelier.MotDePasse, EnvironnementAtelier.Societe) is { } refus)
             throw new InvalidOperationException("Connexion de l'atelier refusée : " + refus);
+        await ChoisirAsync(page, Version);
         session = await contexte.StorageStateAsync();
     }
 
@@ -92,6 +115,25 @@ public sealed class TabletteAtelier : IAsyncLifetime
         }
         if (!SurConnexion(page.Url)) return null;
         return await page.Locator(".erreur").CountAsync() > 0 ? (await page.InnerTextAsync(".erreur")).Trim() : "retour à la page de connexion";
+    }
+
+    // Écran de choix de l'application (société à plusieurs versions) : le bouton de la version ; sans écran de choix, la
+    // session doit déjà être sur cette version (compte qui n'en a qu'une)
+    public static async Task ChoisirAsync(IPage page, string version)
+    {
+        if (new Uri(page.Url).AbsolutePath.TrimEnd('/').EndsWith("/atelier/choix", StringComparison.OrdinalIgnoreCase))
+        {
+            var bouton = page.Locator($"form:has(input[name=code][value='{version}']) button");
+            if (await bouton.CountAsync() == 0)
+                throw new InvalidOperationException($"Écran de choix : la version {version} n'est pas proposée au compte d'essai.");
+            await bouton.ClickAsync();
+            await page.WaitForURLAsync(u => !new Uri(u).AbsolutePath.TrimEnd('/').EndsWith("/atelier/choix", StringComparison.OrdinalIgnoreCase),
+                new() { Timeout = 30_000 });
+        }
+        var session = await page.APIRequest.GetAsync("api/atelier/session");
+        var texte = await session.TextAsync();
+        if (!texte.Contains($"\"version\":\"{version}\"", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"La session de l'atelier n'est pas sur la version {version} : {texte}");
     }
 
     private static bool SurConnexion(string url) =>
@@ -129,6 +171,19 @@ public sealed class TabletteAtelier : IAsyncLifetime
         if (chromium is not null) await chromium.DisposeAsync();
         playwright?.Dispose();
     }
+}
+
+// Tablette ouverte sur la version STOCKSARTICLES (même compte d'essai, autre Chromium)
+public sealed class TabletteStocksArticles : TabletteAtelier
+{
+    protected override string Version => "STOCKSARTICLES";
+    protected override bool Actif => EnvironnementAtelier.AbsentStocks is null;
+}
+
+[CollectionDefinition(Nom)]
+public sealed class CollectionTabletteStocks : ICollectionFixture<TabletteStocksArticles>
+{
+    public const string Nom = "Tablette d'atelier StocksArticles";
 }
 
 // Un onglet de la tablette (client WebAssembly) et ce qu'il a rencontré : erreurs JavaScript, boîtes du navigateur

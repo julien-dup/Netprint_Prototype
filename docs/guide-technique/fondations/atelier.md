@@ -139,9 +139,14 @@ src/Modules/
 (`AddVersionAtelier` + ses opérations à clé dans `Versions/<Code>/`), ajouter ses écrans propres sous
 `/atelier/<famille>/<version>/…`, la compléter dans `ReglesAtelierVersions.Versions`, poser `VERSIONS` pour sa société.
 **Ajouter une famille** : trois projets `NetPrint.Modules.Atelier.<Famille>`, `.Partage`, `.Client` sur le modèle de Produits
-finis ; `AddFamille…` / `MapFamille…` dans `Program.cs` ; le client dans la coque (référence, `RoutesAtelier`, `Program.cs` de
-la coque) et dans `AddAdditionalAssemblies` ; la famille dans `ReglesAtelierVersions.Familles` ; `ReglesArchitecture.Modules`.
-Le chargement différé des familles dans le navigateur (`BlazorWebAssemblyLazyLoad`) est prévu avec la deuxième famille (SA1).
+finis ou de Stocks articles ; `InternalsVisibleTo` de la famille (et de ses tests) dans le csproj du socle (héritage de
+`AtelierDb2`, `Lecteur`) ; `AddFamille…` / `MapFamille…` dans `Program.cs` ; le client dans la coque (référence, `RoutesAtelier`, `Program.cs` de
+la coque) et dans `AddAdditionalAssemblies` ; la famille dans `ReglesAtelierVersions.Familles` et `ReglesAtelier.Familles` ; `ReglesArchitecture.Modules` ; la référence
+de la famille dans `NetPrint.Architecture.Tests` et `NetPrint.Parcours`.
+**Familles au 09/12/2026** : Produits finis (version PPG) et Stocks articles (version STOCKSARTICLES, lot SA1). Fonctions
+communes remontées au socle au lot SA1 : consultation d'une référence et image de l'article (`AtelierService`,
+`ConsultationReference`, `ImageArticle`, droit `DroitsCommuns.Consultation`), données et lecture d'une unité. Pas de
+chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues
 
