@@ -101,6 +101,12 @@ La source est `SourceDroitsNouvelleDb2` : elle interroge le modèle lu dans les 
   (404 ou 400, pas 503), et la recherche générale répond « aucun résultat » pendant la panne.
 - **Société** : ouverte si l'utilisateur est actif et présent sur la société (le code de sa présence est le profil de la
   session).
+- **Profil déclaré** (10/12/2026) : à la connexion, `IUtilisateurs.ExisteAsync` ne lit plus `AI00F` mais le nouveau
+  modèle : un utilisateur actif porte ce code sur au moins une société (ou c'est le super-administrateur). Un utilisateur
+  créé dans les écrans se connecte donc sans ligne `AI00F`. Son mail externe (`EmailAsync`, expéditeur des envois) vient
+  aussi de sa fiche ; code inconnu du modèle, ou porté par deux personnes selon la société : `AI00F`, comme avant.
+  Preuve sur NP11F : un utilisateur d'essai sans profil `AI00F` s'est connecté sur sa société et a été refusé sur une
+  autre (puis retiré).
 - **Mode démo sans base** : tout est permis.
 - **Droits du serveur MCP** : la table `DRTRES` est mise d'accord avec la position à chaque démarrage (publiée en
   `Nouveau`, vidée en `Ancien`, en 20 secondes au plus, sans jamais empêcher de démarrer), puis à chaque écriture
@@ -115,8 +121,9 @@ La source est `SourceDroitsNouvelleDb2` : elle interroge le modèle lu dans les 
 
 - la tablette d'atelier lit toujours `USERS_TAB` (comptes et droits `AUTO_*`) : module Atelier à convertir ;
 - le module Sorties de fabrication est masqué d'après `PRT000P1` (`DOS600`) ;
-- la connexion exige toujours un profil déclaré dans `AI00F` : un utilisateur créé dans NetPrint sans profil ne peut pas
-  encore se connecter ; le compte Microsoft reste lié à un profil (`PRTENTU`), pas à l'utilisateur ;
+- le compte Microsoft reste lié à un code par société (`PRTENTU`), pas à l'utilisateur lui-même ;
+- la connexion par mot de passe suppose toujours un profil IBM i du même nom que le code (c'est l'IBM i qui vérifie le
+  mot de passe) : un utilisateur créé dans NetPrint sans profil IBM i se connecte par son compte Microsoft ;
 - l'écran « Connexions Microsoft » affiche les familles MCP d'après `PRT000P1` ;
 - les sessions IBM i et tablette ne sont pas revérifiées toutes les 15 minutes (seules les sessions Microsoft le sont) ;
 - une personne dont le code diffère d'une société à l'autre : le changement de société et le périmètre d'un administrateur

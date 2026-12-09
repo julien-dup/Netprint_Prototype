@@ -54,6 +54,23 @@ internal sealed class SourceDroitsNouvelle : ISourceDroits, ISourceDroitsGroupee
     public PresenceSociete? Presence(int societe, string code) =>
         _presences.TryGetValue((societe, Normaliser(code)), out var p) && _utilisateurs.TryGetValue(p.Utilisateur, out var u) && u.Actif ? p : null;
 
+    // Le code est-il celui d'un utilisateur qui peut se connecter ? (actif, sur au moins une société ; ou super-administrateur)
+    public bool ProfilConnu(string code)
+    {
+        var cherche = Normaliser(code);
+        return EstSuperAdministrateur(cherche)
+               || _presences.Values.Any(p => Normaliser(p.Code) == cherche && _utilisateurs.TryGetValue(p.Utilisateur, out var u) && u.Actif);
+    }
+
+    // Mail externe de l'utilisateur qui porte ce code ; null si personne ne le porte, ou si deux personnes le portent
+    // (le code n'est unique que par société)
+    public string? MelExterne(string code)
+    {
+        var cherche = Normaliser(code);
+        var porteurs = _presences.Values.Where(p => Normaliser(p.Code) == cherche).Select(p => p.Utilisateur).Distinct().Take(2).ToList();
+        return porteurs.Count == 1 && _utilisateurs.TryGetValue(porteurs[0], out var u) ? u.MelExterne.Trim() : null;
+    }
+
     public bool Peut(int societe, string code, string droit)
     {
         if (DonneAuSuperAdministrateur(code, droit)) return true;

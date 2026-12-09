@@ -147,5 +147,5 @@ public sealed class AdministrationEntraService(ICorrespondancesEntra corresponda
     }
 
     private async Task<string?> ProfilInconnuAsync(string profil, CancellationToken ct) =>
-        await utilisateurs.ExisteAsync(profil, ct) ? null : $"Profil inconnu : {profil} n'est pas déclaré dans NetPrint (AI00F).";
+        await utilisateurs.ExisteAsync(profil, ct) ? null : $"Profil inconnu : {profil} n'est pas déclaré dans NetPrint.";
 }
