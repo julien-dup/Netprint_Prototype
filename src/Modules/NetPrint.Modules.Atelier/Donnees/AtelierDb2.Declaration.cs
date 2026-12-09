@@ -67,7 +67,9 @@ internal partial class AtelierDb2
         }
     }
 
-    private async Task<(int Numero, decimal Quantite, bool Soldee)> EcrireDeclarationAsync(OdbcConnection cnx, OdbcTransaction tx,
+    // Écritures de la déclaration dans une transaction ouverte par l'appelant, qui pose le verrou de l'OF (DeclarerFabricationAsync ;
+    // préparation OPR de StocksArticles, lot SA4, pour les unités pas encore fabriquées) ; ne recalcule pas le stock
+    protected async Task<(int Numero, decimal Quantite, bool Soldee)> EcrireDeclarationAsync(OdbcConnection cnx, OdbcTransaction tx,
         DeclarationAEcrire d, CancellationToken ct)
     {
         var maintenant = DateTime.Now;
