@@ -41,7 +41,7 @@ toujours la somme : rien à transmettre), pas d'observation A700F (le prototype 
   contrôles que PPG) ; API `/api/atelier/stock/depots` et `/api/atelier/stock/of` (déplacées, mêmes adresses).
 - Famille Produits finis : méthodes et endpoints retirés ; écrans : `IAtelier` pour ces deux appels.
 - Coque : `AtelierHttp`.
-- [ ] Déplacer ; build et tests (Julien) ; « go commit » : `Atelier : dépôts et articles d'un OF dans le socle (lot SA2)`.
+- [x] Déplacer ; build et tests (Julien) ; « go commit » : `Atelier : dépôts et articles d'un OF dans le socle (lot SA2)`.
 
 ### Tâche 2 : écriture de la déclaration remontée au socle
 
@@ -51,7 +51,7 @@ toujours la somme : rien à transmettre), pas d'observation A700F (le prototype 
   `ValorisationDeclaration` ; tests correspondants déplacés dans `NetPrint.Modules.Atelier.Tests`.
 - `Ligne > 0` : la ligne AB0020 est lue (et verrouillée) par son n° ; l'article et l'indice sont ceux de la ligne ; refus si la
   ligne n'existe pas ou n'est pas l'article des unités.
-- [ ] Test : `Ligne_donnee_prend_l_article_de_la_ligne` (règle sans base : `ReglesDeclaration.ArticleAttendu`) ; déplacer ;
+- [x] Test : `Ligne_donnee_prend_l_article_de_la_ligne` (règle sans base : `ReglesDeclaration.ArticleAttendu`) ; déplacer ;
   build et tests ; « go commit » : `Atelier : écriture de la déclaration de fabrication dans le socle (lot SA2)`.
 
 ### Tâche 3 : déclaration de fabrication de StocksArticles
@@ -67,11 +67,11 @@ toujours la somme : rien à transmettre), pas d'observation A700F (le prototype 
   de l'OF (non soldés d'abord, en cours = lancé − fabriqué ; un seul : passage direct) ; 3. scan des étiquettes (une ligne par
   unité, contrôle local puis serveur) ; 4. récapitulatif (quantités par nombre d'unités, total) et « À solder », Valider.
 - Fonction 1 active dans le menu.
-- [ ] Tests, écrans, service ; build et tests ; « go commit » : `Atelier : déclaration de fabrication de StocksArticles (lot SA2)`.
+- [x] Tests, écrans, service ; build et tests ; « go commit » : `Atelier : déclaration de fabrication de StocksArticles (lot SA2)`.
 
 ### Tâche 4 : documentation et parcours
 
 - `docs/atelier/stocks-articles/analyse-SA2.md` (comparaison, règles, écarts, essais) ; analyse § 7 (SA2 fait) ; guide
   technique (fonctions remontées) ; avancement ; reste à faire ; `mkdocs.yml`.
 - Parcours : ajouter la déclaration aux refus de `StocksArticlesTests` (OF inexistant).
-- [ ] « go commit » : `Atelier : documentation de la déclaration de StocksArticles (lot SA2)`.
+- [x] « go commit » : `Atelier : documentation de la déclaration de StocksArticles (lot SA2)`.
