@@ -114,7 +114,8 @@ La source est `SourceDroitsNouvelleDb2` : elle interroge le modèle lu dans les 
   se défont l'une l'autre cette table à chaque démarrage.
 - **Aucun utilisateur dans le nouveau modèle** (reprise jamais jouée) : erreur au journal au démarrage ; personne ne peut se
   connecter, il faut revenir en `Ancien` pour jouer la reprise.
-- **Reprise** : elle ne s'écrit plus (l'ancien système n'est plus la référence) ; la simulation reste lisible.
+- **Reprise** : elle ne s'écrit plus que **forcée** (l'ancien système n'est plus la référence ; voir § 7, « Reprise forcée ») ;
+  la simulation reste lisible.
 - Les écrans Utilisateurs et Services disent que les changements s'appliquent aussitôt.
 
 **Ce qui ne passe pas encore par le nouveau modèle**, même en `Nouveau` :
@@ -444,7 +445,8 @@ table écrite à la main. Sans test : le refus des dix-huit autres services (mê
 un écran, les indicateurs « peut créer / modifier / supprimer » des réservations.
 
 À la bascule : une reprise déjà écrite dans les tables `DRT*` ne connaît pas les droits ajoutés depuis (`dossiers.*`,
-`reservations.*`, ceux de la Logistique) : la rejouer après chaque conversion, tant qu'elle est rejouable.
+`reservations.*`, ceux de la Logistique) : la rejouer après chaque conversion, tant qu'elle est rejouable ; ensuite, la
+forcer (ce qui a été changé dans NetPrint sur les utilisateurs et services repris est perdu) ou cocher ces droits dans les services.
 
 `DroitsSimules` et `DroitsRefuses` ont leur partie commune dans un fichier lié depuis le 09/12/2026
 (`DroitsSimulesCommuns.cs`, étape 5 ci-dessous) : Ventes, Facturation, Logistique et Production n'en gardent que quelques lignes.
@@ -735,6 +737,22 @@ Posés le 08/12/2026 ; ils décident depuis l'ouverture de la position `Nouveau`
   droits (`IRepriseDroits` n'en contrôle aucun) : l'état pour tout administrateur ; simuler et rejouer seulement pour qui
   administre **toutes** les sociétés du serveur (la reprise porte sur tous les profils et son rapport les cite). Les
   fusions de profils et les regroupements proposés par les constats ne se décident pas encore dans l'écran.
+- **Reprise forcée** (décision de David du 10/12/2026 ; `AdministrationRepriseService.ForcerAsync`, bouton « Forcer la
+  reprise… », proposé quand le rejeu simple est fermé : droits déjà administrés dans NetPrint, ou position `Nouveau`).
+  Elle passe outre les deux refus et réécrit ce qui vient de l'ancien système (utilisateurs et services d'origine
+  `AI00F:`) d'après ses droits d'aujourd'hui. **Perdu** pour eux : sociétés ajoutées, codes changés, services affectés,
+  exceptions, portées, représentants, noms, initiales et mails corrigés, droits et réglages de leurs services (dont les
+  droits `mcp.*`, que l'ancien système ne connaît pas) ; un utilisateur ou un service disparu de l'ancien système est
+  supprimé. **Gardé** : les utilisateurs et services créés dans NetPrint (leurs droits suivent ceux des services repris où
+  ils sont affectés ; affectés à un service disparu, ils en sont retirés sans ligne au journal), l'état actif ou inactif,
+  le journal. Les comptes Microsoft restent liés par code (`PRTENTU`) : après un code changé dans NetPrint, la liaison ne
+  mène plus à personne et se refait. En position `Nouveau`, les droits d'administration donnés dans NetPrint à des
+  utilisateurs repris tombent aussi ; `NP11` garde les siens par règle. L'écran avertit, avec le nombre de
+  changements enregistrés depuis la dernière reprise (`ChangementsDepuisRepriseAsync`), et fait confirmer par un bouton
+  rouge. **Refusée** si l'ancien système donne, sur une société, un code qu'un utilisateur créé dans NetPrint porte déjà
+  (`CodesDejaPris` : le message les nomme). Elle laisse dans le journal une ligne « Reprise forcée de l'ancien système » ;
+  la base reste « à forcer » ensuite (les changements d'administration restent au journal). Le parcours ouvre
+  l'avertissement et annule : l'écriture forcée elle-même n'est couverte par aucun test automatique.
 - Tests : `NouveauModeleTests` (sans base) ; `ReglageAdministrationEcritureTests` (écriture réelle d'un réglage et d'un service, défaite à
   la fin, lignes d'historique de l'essai retirées pour garder la reprise rejouable ; `NETPRINT_TESTS_ECRITURE=1`) ; `SimulationRepriseTests` (sur la base ; l'écriture se lance avec
   `NETPRINT_TESTS_ECRITURE=1` et ne touche que les tables `DRT*`).

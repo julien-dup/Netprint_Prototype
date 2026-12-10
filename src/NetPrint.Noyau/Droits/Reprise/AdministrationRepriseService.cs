@@ -6,10 +6,14 @@ namespace NetPrint.Noyau.Droits.Reprise;
 
 // Où en est la reprise sur cette base. PeutRejouer : l'administrateur administre toutes les sociétés du serveur.
 public sealed record EtatReprise(DateTime? DerniereReprise, string Par, string Bilan, DateTime? AdministreDepuis, int Utilisateurs, int Services,
-    int Presences, int Affectations, int Exceptions, bool PeutRejouer)
+    int Presences, int Affectations, int Exceptions, bool PeutRejouer, int ChangementsDepuisReprise = 0, DateTime? ChangementsDepuis = null,
+    bool PositionNouveau = false)
 {
     public bool Faite => DerniereReprise is not null;
-    public bool Rejouable => AdministreDepuis is null;
+    // Rejeu simple : rien n'a été changé dans l'espace Administration, et l'ancien système est encore la référence
+    public bool Rejouable => AdministreDepuis is null && !PositionNouveau;
+    // Sinon la reprise ne s'écrit que forcée, après avertissement (ChangementsDepuisReprise changements peuvent être perdus)
+    public bool AForcer => !Rejouable;
 }
 
 // Résultat d'une simulation ou d'un rejeu, pour l'écran : ce qui serait (ou a été) construit, la comparaison avec les réponses
@@ -24,7 +28,10 @@ public sealed record ApercuReprise(bool Ecrite, int Utilisateurs, int Services, 
 //   - l'état : tout administrateur (droit « administration.utilisateurs ») ;
 //   - simuler et rejouer : seulement qui administre TOUTES les sociétés du serveur. La reprise lit et réécrit les droits de
 //     tout le serveur, et son rapport cite les profils de toutes les sociétés.
-// Le rejeu est refusé par ModeleNouveauDb2 dès qu'un changement a été fait dans l'espace Administration.
+// Le rejeu est refusé par ModeleNouveauDb2 dès qu'un changement a été fait dans l'espace Administration, et par la reprise
+// en position « Nouveau ». La reprise FORCÉE (décision de David du 10/12/2026) passe outre ces deux refus : elle réécrit ce
+// qui vient de l'ancien système, les changements faits dans NetPrint sur ces utilisateurs et services sont perdus. L'écran
+// avertit et fait confirmer ; même exigence d'administrer tout le serveur.
 // Les fusions de profils et les regroupements proposés par les constats ne se décident pas encore ici.
 // =====================================================================
 public sealed class AdministrationRepriseService
@@ -51,8 +58,10 @@ public sealed class AdministrationRepriseService
         var serveur = await _administration.AdministreLeServeurAsync(ct);   // refuse sans le droit d'administration
         var derniere = await _tables.DerniereRepriseAsync(ct);
         var m = await _tables.LireAsync(ct);
+        var (changements, depuis) = await _tables.ChangementsDepuisRepriseAsync(ct);
         return new EtatReprise(derniere?.Date, derniere?.Auteur ?? "", derniere?.Apres ?? "", await _tables.AdministreDepuisAsync(ct),
-            m.Utilisateurs.Count, m.Services.Count, m.Presences.Count, m.Affectations.Count, m.Exceptions.Count, serveur);
+            m.Utilisateurs.Count, m.Services.Count, m.Presences.Count, m.Affectations.Count, m.Exceptions.Count, serveur,
+            changements, depuis, _tables.EnPositionNouveau);
     }
 
     private async Task ExigerServeurAsync(CancellationToken ct)
@@ -72,7 +81,15 @@ public sealed class AdministrationRepriseService
     {
         await ExigerServeurAsync(ct);
         var moi = await _courant.LireAsync();
-        return Apercu(await _reprise.ExecuterAsync(moi.Profil, ct));
+        return Apercu(await _reprise.ExecuterAsync(moi.Profil, false, ct));
+    }
+
+    // Reprise forcée : écrite même si les droits sont administrés dans NetPrint ou si l'application est en position « Nouveau »
+    public async Task<ApercuReprise> ForcerAsync(CancellationToken ct = default)
+    {
+        await ExigerServeurAsync(ct);
+        var moi = await _courant.LireAsync();
+        return Apercu(await _reprise.ExecuterAsync(moi.Profil, true, ct));
     }
 
     internal static ApercuReprise Apercu(RapportReprise r)

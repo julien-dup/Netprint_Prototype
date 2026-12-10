@@ -1317,6 +1317,8 @@ a.bouton-ancre:hover { background: var(--surface-2); border-color: var(--texte-3
 .page-admin-droits .grille-services-utilisateur select { width: 100%; }
 .page-admin-droits .grille-services-utilisateur td:last-child { text-align: right; width: 1%; white-space: nowrap; }
 .page-admin-journal .zone-journal { max-height: 68vh; }
+.page-admin-reprise .confirmation-forcer .ligne { display: block; margin: 0 0 4px; }
+.page-admin-reprise .confirmation-forcer .ligne:last-child { margin-bottom: 0; }
 .page-admin-reprise .compteurs dd { font-variant-numeric: tabular-nums; }
 .page-admin-reprise .zone-ecarts { max-height: 40vh; }
 .page-admin-reprise .zone-constats { max-height: 60vh; }

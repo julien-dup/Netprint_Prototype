@@ -26,6 +26,7 @@ public sealed record BilanReprise(int UtilisateursCrees, int UtilisateursGardes,
 internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau? cache = null, bool? nouveau = null)
 {
     private bool PositionNouveau => nouveau ?? ReglagesDroits.NouveauDemande(config);
+    internal bool EnPositionNouveau => PositionNouveau;
 
     private const string OrigineReprise = "AI00F:%";
     private const string ActionReprise = "R";   // action d'historique de la reprise ; toute autre action = changement d'administration
@@ -142,10 +143,43 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
         return date is null or DBNull ? null : Convert.ToDateTime(date);
     }
 
+    // Changements d'administration enregistrés depuis la dernière reprise (ou depuis toujours) : ce qu'une reprise forcée
+    // peut écraser, pour l'avertissement de l'écran
+    public async Task<(int Nombre, DateTime? Depuis)> ChangementsDepuisRepriseAsync(CancellationToken ct = default)
+    {
+        await using var cnx = await OuvrirAsync(ct);
+        return await ChangementsDepuisRepriseAsync(cnx, null, ct);
+    }
+
+    private async Task<(int Nombre, DateTime? Depuis)> ChangementsDepuisRepriseAsync(OdbcConnection cnx, OdbcTransaction? tx, CancellationToken ct)
+    {
+        var b = Bib;
+        return (await ListeAsync(cnx, tx,
+            $"SELECT COUNT(*), MIN(HDATE) FROM {b}.DRTHIS WHERE HACTION <> ? AND HID > COALESCE((SELECT MAX(HID) FROM {b}.DRTHIS WHERE HACTION = ?), 0)",
+            rd => (rd.Entier(0), rd.IsDBNull(1) ? (DateTime?)null : rd.GetDateTime(1)), ct, ActionReprise, ActionReprise)).First();
+    }
+
+    // Reprise forcée : un code que l'ancien système donne sur une société et qu'un utilisateur créé dans NetPrint porte déjà.
+    // La reprise ne touche pas à cet utilisateur et ne peut pas écrire deux fois le code : elle refuse, en les nommant.
+    internal static string? CodesDejaPris(IEnumerable<(int Societe, string Code, string Nom)> creesDansNetPrint, ModeleNouveau repris)
+    {
+        var voulus = repris.Presences.Select(p => (p.Societe, Code: p.Code.Trim().ToUpperInvariant())).ToHashSet();
+        var pris = creesDansNetPrint.Where(c => voulus.Contains((c.Societe, c.Code.Trim().ToUpperInvariant())))
+            .OrderBy(c => c.Societe).ThenBy(c => c.Code, StringComparer.Ordinal).ToList();
+        if (pris.Count == 0) return null;
+        return "La reprise n'a pas été écrite : l'ancien système donne des codes déjà portés par des utilisateurs créés dans NetPrint ("
+               + string.Join(", ", pris.Take(10).Select(c => $"{c.Code.Trim()} sur la société {c.Societe} : « {c.Nom.Trim()} »"))
+               + (pris.Count > 10 ? $", et {pris.Count - 10} autre(s)" : "")
+               + "). Changez leur code ou retirez-les de ces sociétés, puis recommencez.";
+    }
+
     // ------------------------------------------------------------------
     // Écriture de la reprise (rejouable, par fusion sur l'origine)
+    // forcer : écrite même si les droits sont administrés dans NetPrint. Ce qui vient de l'ancien système (utilisateurs et
+    // services d'origine AI00F) est réécrit d'après lui : les sociétés, services, exceptions, portées, noms et mails changés
+    // dans l'espace Administration sont perdus pour eux. Les utilisateurs et services créés dans NetPrint sont gardés.
     // ------------------------------------------------------------------
-    public async Task<BilanReprise> EcrireRepriseAsync(ModeleNouveau repris, string auteur, CancellationToken ct = default)
+    public async Task<BilanReprise> EcrireRepriseAsync(ModeleNouveau repris, string auteur, bool forcer = false, CancellationToken ct = default)
     {
         if (repris.Erreurs() is { Count: > 0 } erreurs)
             throw new InvalidOperationException("Modèle de droits incohérent, reprise non écrite : " + string.Join(" ", erreurs.Take(10)));
@@ -164,7 +198,16 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
             // s'annule. Reprise et changement d'administration en même temps : le changement écrit sa ligne d'historique dans sa
             // transaction, et la reprise revérifie juste avant de valider.
             await ExecuterAsync(cnx, tx, $"UPDATE {b}.DRTSRV SET SLIMIT = SLIMIT", ct);   // même verrou que les écritures d'administration
-            await RefuserSiAdministreAsync(cnx, tx, ct);
+            var ecrases = 0;
+            if (forcer)
+            {
+                ecrases = (await ChangementsDepuisRepriseAsync(cnx, tx, ct)).Nombre;
+                var portes = await ListeAsync(cnx, tx,
+                    $"SELECT P.RSOC, P.UCODE, U.UNOM FROM {b}.DRTPRE P JOIN {b}.DRTUTI U ON U.UID = P.UID WHERE COALESCE(U.UORIG, '') NOT LIKE ?",
+                    rd => (rd.Entier(0), rd.Texte(1), rd.Texte(2)), ct, OrigineReprise);
+                if (CodesDejaPris(portes, repris) is { } refus) throw new RegleMetierException(refus);
+            }
+            else await RefuserSiAdministreAsync(cnx, tx, ct);
 
             // Ce que portaient les utilisateurs et services déjà repris est réécrit (les affectations et exceptions suivent les présences)
             await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTPRE WHERE UID IN (SELECT UID FROM {b}.DRTUTI WHERE UORIG LIKE ?)", ct, OrigineReprise);
@@ -215,7 +258,11 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
             var originesServices = repris.Services.Select(s => s.Origine).ToHashSet(StringComparer.Ordinal);
             var servicesRetires = 0;
             foreach (var disparu in servicesDejaLa.Where(d => !originesServices.Contains(d.Key)))
+            {
+                // Reprise forcée : un utilisateur créé dans NetPrint peut être affecté à ce service disparu de l'ancien système
+                await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTAFF WHERE SID = ?", ct, disparu.Value);
                 servicesRetires += await ExecuterAsync(cnx, tx, $"DELETE FROM {b}.DRTSRV WHERE SID = ?", ct, disparu.Value);
+            }
             var sid = await OriginesAsync(cnx, tx, $"SELECT SORIG, SID FROM {b}.DRTSRV WHERE SORIG LIKE ?", ct);
 
             // ---- Ce qu'ils portent, avec les identifiants de la base ----
@@ -235,12 +282,13 @@ internal sealed class ModeleNouveauDb2(IConfiguration config, CacheModeleNouveau
 
             var bilan = new BilanReprise(crees, gardes, retires, servicesCrees, servicesGardes, servicesRetires, repris.Presences.Count,
                 repris.Affectations.Count, repris.DroitsDeService.Count, repris.Exceptions.Count);
-            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAPRES) VALUES (?, ?, 'Reprise de l''ancien système', ?)", ct,
+            await ExecuterAsync(cnx, tx, $"INSERT INTO {b}.DRTHIS (HAUTEUR, HACTION, HSUJET, HAPRES) VALUES (?, ?, ?, ?)", ct,
                 Tronquer(auteur.Trim().ToUpperInvariant(), 10), ActionReprise,
-                Tronquer($"utilisateurs {crees} créés, {gardes} gardés, {retires} retirés ; services {servicesCrees} créés, {servicesGardes} gardés, "
+                forcer ? "Reprise forcée de l'ancien système" : "Reprise de l'ancien système",
+                Tronquer((forcer ? $"forcée après {ecrases} changement(s) d'administration ; " : "") + $"utilisateurs {crees} créés, {gardes} gardés, {retires} retirés ; services {servicesCrees} créés, {servicesGardes} gardés, "
                          + $"{servicesRetires} retirés ; {bilan.Presences} présences, {bilan.Affectations} affectations, {bilan.DroitsDeService} droits de "
                          + $"service, {bilan.Exceptions} exceptions", 400));
-            await RefuserSiAdministreAsync(cnx, tx, ct);   // un changement d'administration validé pendant la reprise l'annule
+            if (!forcer) await RefuserSiAdministreAsync(cnx, tx, ct);   // un changement d'administration validé pendant la reprise l'annule
             await PublierDroitsResultantsAsync(cnx, tx, ct);
             await tx.CommitAsync(ct);
             cache?.Vider();
