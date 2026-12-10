@@ -5,9 +5,9 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Tests;
 // Sortie de stock - Prépa (lot SA4) : règles de getOpr et de controleSSCC PREP
 public class ReglesPrepaTests
 {
-    private static readonly (string, string, string) Adresse = ("Livraison", "31000", "Toulouse");
-    private static readonly (string, string, string) Ligne = ("Saisie", "75001", "Paris");
-    private static readonly (string, string, string) Client = ("Client", "69000", "Lyon");
+    private static readonly AdresseLivraison Adresse = new("Livraison", "1 rue A", "", "31000", "Toulouse");
+    private static readonly AdresseLivraison Ligne = new("Saisie", "2 rue B", "", "75001", "Paris");
+    private static readonly AdresseLivraison Client = new("Client", "3 rue C", "", "69000", "Lyon");
 
     [Fact]
     public void Livraison_adresse_de_la_ligne_de_commande() => Assert.Equal(Adresse, ReglesPrepa.Livraison(3, Adresse, Ligne, Client));
@@ -16,7 +16,7 @@ public class ReglesPrepaTests
     public void Livraison_saisie_sur_la_ligne() => Assert.Equal(Ligne, ReglesPrepa.Livraison(0, Adresse, Ligne, Client));
 
     [Fact]
-    public void Livraison_du_client() => Assert.Equal(Client, ReglesPrepa.Livraison(0, Adresse, ("  ", "", ""), Client));
+    public void Livraison_du_client() => Assert.Equal(Client, ReglesPrepa.Livraison(0, Adresse, Ligne with { Nom = "  " }, Client));
 
     [Fact]
     public void Texte_des_colonnes() => Assert.Equal("Fragile à poser", ReglesPrepa.Texte(["Fragile ", "", " à poser", "  "]));

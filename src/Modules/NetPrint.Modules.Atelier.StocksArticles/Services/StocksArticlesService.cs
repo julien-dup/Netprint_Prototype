@@ -1,6 +1,7 @@
 using System.Data.Odbc;
 using NetPrint.Modules.Atelier.Services;
 using NetPrint.Modules.Atelier.StocksArticles.Donnees;
+using NetPrint.Modules.Atelier.StocksArticles.Impressions;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
 using NetPrint.Socle.Session;
 
@@ -433,7 +434,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             var c = await CartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, ouvertExige: true, ct);
             if (c.Unites.Count == 0) throw new RefusAtelierException($"Le carton {c.Numero} est vide.");
             await db.FermerCartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, cloture: true, cloture.Poids, ct);
-            return new OperationStocks($"Carton {cloture.Carton} clôturé ({cloture.Poids:0.###} kg).", []);
+            return new OperationStocks($"Carton {cloture.Carton} clôturé ({cloture.Poids:0.###} kg).",
+                await EtiquetteContenuAsync(cnx, u, cloture.Opr, cloture.Carton, ct));
         }
     }
 
@@ -447,6 +449,62 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             return new OperationStocks($"Carton {carton.Carton} ouvert.", []);
         }
     }
+
+    // Étiquette carton (editeEtiquetteCarton), à la demande ; PDF déposé sur l'IFS
+    public async Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr demande, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (demande.Opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        var conditionnement = await ConditionnementAsync(cnx, u.Societe, demande.Opr, ct);
+        if (conditionnement.Cartons.All(c => c.Numero != demande.Carton)) throw new RefusAtelierException("Le carton n'existe pas.");
+        var (format, dossier) = await FormatEtiquetteAsync(cnx, u.Societe, u.NomSociete, ct);
+        var code = CodesCarton.Code(demande.Opr, demande.Carton);
+        var pdf = EtiquettesCarton.Carton(format, conditionnement.Opr, demande.Carton);
+        return await db.EcrireIfsAsync(cnx, $"{dossier}/{code}-{Horodatage()}.pdf", pdf, ct)
+            ? new OperationStocks($"Étiquette du carton {demande.Carton} envoyée.", [])
+            : throw new RefusAtelierException($"L'étiquette du carton {demande.Carton} n'a pas pu être déposée dans {dossier} : prévenez le service informatique.");
+    }
+
+    // Étiquette de contenu (editeEtiquetteContenu), après la clôture : un échec n'annule pas la clôture (avertissement)
+    private async Task<IReadOnlyList<string>> EtiquetteContenuAsync(OdbcConnection cnx, UtilisateurConnecte u, int opr, int numero,
+        CancellationToken ct)
+    {
+        try
+        {
+            var carton = (await db.CartonsAsync(cnx, u.Societe, opr, ct)).FirstOrDefault(c => c.Numero == numero);
+            if (carton is null) return [];
+            var (format, dossier) = await FormatEtiquetteAsync(cnx, u.Societe, u.NomSociete, ct);
+            var pdf = EtiquettesCarton.Contenu(format, opr, numero, EtiquettesCarton.Contenus(carton), DateOnly.FromDateTime(DateTime.Now));
+            if (await db.EcrireIfsAsync(cnx, $"{dossier}/Contenu-{CodesCarton.Code(opr, numero)}-{Horodatage()}.pdf", pdf, ct)) return [];
+        }
+        catch (RefusAtelierException ex)
+        {
+            return [$"Étiquette de contenu non éditée : {ex.Message}"];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [$"Étiquette de contenu non éditée ({ex.GetType().Name}) : prévenez le service informatique."];
+        }
+        return ["Étiquette de contenu non déposée sur l'IFS : prévenez le service informatique."];
+    }
+
+    // Format des étiquettes carton et dossier de l'IFS (paramètres de la société ; expéditeur : nom de la société à défaut)
+    private async Task<(FormatEtiquette Format, string Dossier)> FormatEtiquetteAsync(OdbcConnection cnx, int societe, string nomSociete,
+        CancellationToken ct)
+    {
+        var dossier = (await TexteParametreAsync(cnx, societe, ParametresStocks.DossierEtiquettesCarton, "dossier des étiquettes carton", ct))
+            .TrimEnd('/');
+        var largeur = int.TryParse(await db.ParametreAsync(cnx, societe, ParametresStocks.LargeurEtiquetteCarton, ct), out var l) && l > 0 ? l : 100;
+        var hauteur = int.TryParse(await db.ParametreAsync(cnx, societe, ParametresStocks.HauteurEtiquetteCarton, ct), out var h) && h > 0 ? h : 100;
+        var expediteur = (await db.ParametreAsync(cnx, societe, ParametresStocks.Expediteur, ct))?.Trim() is { Length: > 0 } e ? e : nomSociete;
+        var ville = (await db.ParametreAsync(cnx, societe, ParametresStocks.VilleExpediteur, ct))?.Trim() ?? "";
+        return (new FormatEtiquette(expediteur, ville, largeur, hauteur), dossier);
+    }
+
+    // Suffixe des noms de fichiers (le PHP ajoutait microtime()) : deux étiquettes du même carton ne s'écrasent pas
+    private static string Horodatage() => DateTime.Now.ToString("yyyyMMdd-HHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
 
     // Fonction 7 : session, droit de conditionnement, OPR existant et non livré ; la connexion ouverte est rendue à l'appelant
     private async Task<(UtilisateurConnecte U, CompteAtelier Compte, OdbcConnection Cnx)> ConditionnerAsync(int opr, CancellationToken ct)

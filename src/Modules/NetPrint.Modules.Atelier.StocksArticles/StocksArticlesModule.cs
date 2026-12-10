@@ -84,6 +84,8 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.CloturerCartonAsync(c, ct))));
         api.MapPost("/carton/ouverture", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.OuvrirCartonAsync(c, ct))));
+        api.MapPost("/carton/etiquette", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.EditerEtiquetteCartonAsync(c, ct))));
         return app;
     }
 }

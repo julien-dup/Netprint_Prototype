@@ -6,7 +6,8 @@
       Ajouter des unités, Retirer des unités et Clôturer (s'il en a), Supprimer ; clôturé : Ouvrir, Supprimer (confirmations
       dans l'écran, pas de fenêtre du navigateur) ;
    3. ajout : scan des unités préparées sur l'OPR (contrôle COL), Valider ; 4. retrait : unités à cocher, Valider ;
-   5. clôture : poids (kg), Valider. Après chaque opération : retour aux cartons relus. *@
+   5. clôture : poids (kg), Valider (étiquette de contenu déposée sur l'IFS). Étiquette carton à la demande.
+   Après chaque opération : retour aux cartons relus. *@
 @inject IStocksArticles Service
 
 <PageTitle>Conditionner · Atelier · NetPrint</PageTitle>
@@ -70,6 +71,7 @@ else
                                 }
                             }
                             <button type="button" class="bouton" @onclick="() => Demander(c, ActionCarton.Supprimer)" disabled="@Occupe">Supprimer</button>
+                            <button type="button" class="bouton" @onclick="() => EtiquetteAsync(c)" disabled="@Occupe">Étiquette</button>
                         </div>
                     }
                 </li>
@@ -200,6 +202,17 @@ else
         confirmation = new Confirmation(c.Numero, a, a == ActionCarton.Supprimer
             ? $"Confirmez-vous la suppression du carton {c.Numero} ?" + (c.Unites.Count > 0 ? $" Ses {c.Unites.Count} unité(s) repasseront en préparation." : "")
             : $"Confirmez-vous l'ouverture du carton {c.Numero} ?");
+    }
+
+    // Étiquette carton (PDF déposé sur l'IFS, imprimé ailleurs)
+    private async Task EtiquetteAsync(CartonStocks c)
+    {
+        if (etat is null) return;
+        EffacerMessages();
+        confirmation = null;
+        var demande = new CartonOpr(etat.Opr.Numero, c.Numero);
+        OperationStocks? faite = null;
+        if (await AppelerAsync(async () => faite = await Service.EditerEtiquetteCartonAsync(demande))) Information = faite!.Message;
     }
 
     private void Cocher(string sscc, bool coche)

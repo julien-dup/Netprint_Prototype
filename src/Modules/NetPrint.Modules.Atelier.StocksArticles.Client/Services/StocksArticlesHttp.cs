@@ -129,6 +129,9 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
     public Task<OperationStocks> OuvrirCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
         OperationAsync("/carton/ouverture", carton, ct);
 
+    public Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
+        OperationAsync("/carton/etiquette", carton, ct);
+
     private async Task<OperationStocks> OperationAsync<T>(string chemin, T demande, CancellationToken ct)
     {
         using var reponse = await http.PostAsJsonAsync(Adresse(chemin), demande, ct);

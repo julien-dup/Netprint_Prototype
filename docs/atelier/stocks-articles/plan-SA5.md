@@ -76,9 +76,9 @@ paramètre `DOSSIERETIQCARTON` ; l'impression reste faite ailleurs (comme le PHP
 ### Tâche 3 : étiquettes carton et contenu
 
 - `Impressions/EtiquettesCarton.cs` (QuestPDF) ; `StocksArticlesDb2.EcrireIfsAsync` ; paramètres `DOSSIERETIQCARTON`,
-  `ETIQCARTONL`, `ETIQCARTONH` (script `db/db2/20261209-1500_SAASPARDEF_atelier_cartons.sql`) ; bouton Étiquette, étiquette de
+  `ETIQCARTONL`, `ETIQCARTONH` (script `db/db2/20261210-0900_SAASPARDEF_atelier_cartons.sql`), expéditeur `ETIQEXPNOM` / `ETIQEXPVILLE` ; bouton Étiquette, étiquette de
   contenu à la clôture.
-- [ ] Build et tests ; « go commit » : `Atelier : étiquettes carton de StocksArticles (lot SA5)`.
+- [x] Build et tests ; « go commit » : `Atelier : étiquettes carton de StocksArticles (lot SA5)`.
 
 ### Tâche 4 : documentation et parcours
 

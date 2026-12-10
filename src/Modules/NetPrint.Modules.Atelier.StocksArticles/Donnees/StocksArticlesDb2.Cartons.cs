@@ -1,4 +1,6 @@
 using System.Data.Odbc;
+using Microsoft.Extensions.Logging;
+using NetPrint.Socle.Donnees;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
 using NetPrint.Modules.Atelier.StocksArticles.Services;
 
@@ -143,5 +145,25 @@ internal sealed partial class StocksArticlesDb2
                          """, ct, societe, opr, carton))
             if (await rd.ReadAsync(ct)) lu = new CartonStocks(carton, 0, rd.Texte(0).Trim() == "O", rd.Entier(1), []);
         if (ReglesConditionnement.RefusCarton(lu, ouvertExige) is { } refus) throw new RefusAtelierException(refus);
+    }
+
+    // Fichier déposé sur l'IFS (étiquettes des cartons) par la connexion DB2 : QSYS2.IFS_WRITE_BINARY, remplacé s'il existe ;
+    // false si l'écriture échoue (journalisé : dossier absent, droits, IBM i sans IFS_WRITE_BINARY)
+    public async Task<bool> EcrireIfsAsync(OdbcConnection cnx, string chemin, byte[] contenu, CancellationToken ct)
+    {
+        try
+        {
+            await using var cmd = cnx.CreateCommand();
+            cmd.CommandText = "CALL QSYS2.IFS_WRITE_BINARY(PATH_NAME => ?, LINE => ?, OVERWRITE => 'REPLACE', END_OF_LINE => 'NONE')";
+            cmd.Parameters.Valeur(chemin);
+            cmd.Parameters.Binaire(contenu);
+            await cmd.ExecuteNonQueryAsync(ct);
+            return true;
+        }
+        catch (OdbcException ex)
+        {
+            Journal.LogWarning(ex, "Atelier : étiquette non déposée sur l'IFS ({Chemin})", chemin);
+            return false;
+        }
     }
 }

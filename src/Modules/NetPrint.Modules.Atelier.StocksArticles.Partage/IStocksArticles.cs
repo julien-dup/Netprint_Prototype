@@ -86,6 +86,10 @@ public interface IStocksArticles
     Task<OperationStocks> CloturerCartonAsync(ClotureCarton cloture, CancellationToken ct = default);
 
     Task<OperationStocks> OuvrirCartonAsync(CartonOpr carton, CancellationToken ct = default);
+
+    // Étiquette carton (editeEtiquetteCarton) : PDF déposé dans le dossier de l'IFS de la société (DOSSIERETIQCARTON) ;
+    // l'étiquette de contenu est faite à la clôture. Échec de dépôt : RefusAtelierException.
+    Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

@@ -18,4 +18,12 @@ internal static class ParametresStocks
 
     // custom.ini : emplacementPrepa (emplacement des unités préparées sur un OPR ; PRINTOR : PREPA), même clé que PPG
     public const string EmplacementPrepa = "EMPLPREPA";
+
+    // Étiquettes des cartons (lot SA5) : custom.ini cheminPDFCarton, etiquetteCartonLargeur / Hauteur (mm), nomSociete,
+    // villeSociete (expéditeur) ; script db/db2/20261210-0900_SAASPARDEF_atelier_cartons.sql
+    public const string DossierEtiquettesCarton = "DOSSIERETIQCARTON";
+    public const string LargeurEtiquetteCarton = "ETIQCARTONL";
+    public const string HauteurEtiquetteCarton = "ETIQCARTONH";
+    public const string Expediteur = "ETIQEXPNOM";
+    public const string VilleExpediteur = "ETIQEXPVILLE";
 }
