@@ -19,3 +19,20 @@ public sealed record StockEmplacement(
 public sealed record UniteStock(
     string Sscc, decimal Quantite, string DateFabrication, int NumeroOpr, int NumeroColisage, string ConditionnementFinal,
     string PaletteGroupee);
+
+// Dépôts et articles d'un OF, communs aux versions (APDepots, getofarticles : mêmes services PHP pour PPG et StocksArticles ;
+// remontés au socle au lot SA2)
+
+// Dépôt de la tablette : Detail = géré par unités (B100F.DTABTYP = 1), sinon en global (une pseudo-unité par article et lot)
+public sealed record DepotAtelier(int Code, string Libelle, bool Detail, string EmplacementDefaut);
+
+public sealed record ArticlesOf(
+    int NumeroOf, string CleOf, string Client, string Designation1, string Designation2, IReadOnlyList<ArticleOf> Articles);
+
+public sealed record ArticleOf(
+    int Ligne, string Article, string Indice, string RefImprime, string Designation, decimal QuantiteLancee,
+    decimal QuantiteFabriquee, decimal QuantiteAffectee, bool Soldee, int Commande, string CleCommande,
+    decimal QuantiteParPalette, bool GereEnStock)
+{
+    public decimal EnCours => Math.Max(0, QuantiteLancee - QuantiteFabriquee);
+}

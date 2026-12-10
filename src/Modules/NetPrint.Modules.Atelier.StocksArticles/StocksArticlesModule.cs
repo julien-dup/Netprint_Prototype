@@ -24,7 +24,7 @@ public static class StocksArticlesModule
     }
 
     // API de la famille (/api/atelier/stocks-articles/…), réservée aux sessions dont la version appartient à la famille ;
-    // les fonctions arrivent avec les lots SA1 (consultations) à SA6
+    // les fonctions arrivent avec les lots SA1 (consultations), SA2 (déclaration de fabrication) à SA6
     public static IEndpointRouteBuilder MapFamilleStocksArticles(this IEndpointRouteBuilder app)
     {
         var api = app.MapApiAtelier().MapGroup("/stocks-articles").ExigerFamille(VersionsStocksArticles.Famille);
@@ -36,6 +36,14 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.ReediterEtiquetteAsync(demande.Sscc, ct))));
         api.MapGet("/emplacement", (string? code, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ContenuEmplacementAsync(code ?? "", ct))));
+
+        // Lot SA2 : déclaration de fabrication
+        api.MapGet("/declaration/contexte", (IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ContexteDeclarationAsync(ct))));
+        api.MapPost("/declaration/controle", (ControleDeclaration controle, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerDeclarationAsync(controle, ct))));
+        api.MapPost("/declaration", (DeclarationStocks declaration, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.DeclarerFabricationAsync(declaration, ct))));
         return app;
     }
 }

@@ -1,14 +1,14 @@
 using System.Data.Odbc;
 using Microsoft.Extensions.Logging;
-using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
-using NetPrint.Modules.Atelier.ProduitsFinis.Services;
+using NetPrint.Modules.Atelier.Partage;
+using NetPrint.Modules.Atelier.Services;
 using NetPrint.Socle.Donnees;
 
-namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
+namespace NetPrint.Modules.Atelier.Donnees;
 
 // =====================================================================
-// Déclaration de fabrication (lot T1) : écritures de GRAGenereSortieFab (PHP, variante GRAPPG), en UNE transaction (le PHP
-// n'en a pas), sous le verrou PRTLCK « DOSSIER » de l'OF (vu par DOS600, le WinDev et les sorties de fabrication) :
+// Déclaration de fabrication, commune aux versions (lot T1 de PPG, remontée au socle au lot SA2) : écritures de
+// GRAGenereSortieFab (PPG) et genereSortieFab (StocksArticles), en UNE transaction (le PHP n'en a pas), sous le verrou PRTLCK « DOSSIER » de l'OF (vu par DOS600, le WinDev et les sorties de fabrication) :
 //   - PROD_ENTITE : unités relues et verrouillées, toujours déclarées (statut 0), puis fabriquées (statut 1) : date, opérateur,
 //     dépôt principal, emplacement de mise en stock, n° de sortie ;
 //   - DOS010 : une sortie (n° = max + 1 lu dans la transaction), quantité = somme des unités, nombre d'unités ;
@@ -20,18 +20,20 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 // PROD_ENTITE ; A700F et AB001 le sont déjà pour les sorties de fabrication).
 // =====================================================================
 
+// Ligne : n° de ligne AB0020 choisi par l'opérateur (StocksArticles, genereSortieFab) ; 0 = dernière ligne de l'article et de
+// l'indice sur l'OF (PPG, GRAGenereSortieFab). Dépôt : dépôt principal (PPG) ou dépôt choisi par l'opérateur (StocksArticles).
 internal sealed record DeclarationAEcrire(
     int Societe, string Operateur, int NumeroOf, string CleOf, string Article, string Indice, IReadOnlyList<string> Sscc,
-    bool ASolder, int Depot, string Emplacement, string TypeStock);
+    bool ASolder, int Depot, string Emplacement, string TypeStock, int Ligne = 0);
 
 internal sealed record DeclarationEcrite(int NumeroSortie, decimal Quantite, bool Soldee, IReadOnlyList<string> Avertissements);
 
-internal sealed partial class ProduitsFinisDb2
+internal partial class AtelierDb2
 {
-    private const string MessageVerrou = "L'OF est en cours de modification par";
+    protected const string MessageVerrou = "L'OF est en cours de modification par";
 
     // Programme du mouvement A700F (MVPRO), comme le PHP : les mouvements de la tablette restent reconnaissables
-    private const string ProgrammeTablette = "TABCAB";
+    protected const string ProgrammeTablette = "TABCAB";
 
     public async Task<DeclarationEcrite> DeclarerFabricationAsync(OdbcConnection cnx, DeclarationAEcrire d, CancellationToken ct)
     {
@@ -94,14 +96,21 @@ internal sealed partial class ProduitsFinisDb2
         if (lues != d.Sscc.Count) throw new RefusAtelierException("Une unité n'existe plus : scannez-la à nouveau.");
         if (quantite <= 0) throw new RefusAtelierException("La quantité des unités est nulle : rien à déclarer.");
 
-        // Article de l'OF : dernière ligne AB0020 de l'article et de l'indice (le PHP garde la dernière lue), verrouillée
+        // Article de l'OF : la ligne choisie (StocksArticles), qui doit être celle de l'article et de l'indice ; sinon la dernière
+        // ligne AB0020 de l'article et de l'indice (PPG : le PHP garde la dernière lue) ; verrouillée plus bas
         var ligne = 0;
-        await using (var rd = await Lire(cnx, tx, """
-                         SELECT COALESCE(MAX(LALIG), 0) FROM {b}.AB0020 WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? AND LAART = ? AND LAIND = ?
-                         """, ct, d.Societe, d.NumeroOf, d.CleOf, d.Article, d.Indice))
+        var sqlLigne = d.Ligne > 0
+            ? "SELECT LALIG FROM {b}.AB0020 WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? AND LAART = ? AND LAIND = ? AND LALIG = ?"
+            : "SELECT COALESCE(MAX(LALIG), 0) FROM {b}.AB0020 WHERE RSOC = ? AND RDOSS = ? AND LADCLE = ? AND LAART = ? AND LAIND = ?";
+        object?[] valeursLigne = d.Ligne > 0
+            ? [d.Societe, d.NumeroOf, d.CleOf, d.Article, d.Indice, d.Ligne]
+            : [d.Societe, d.NumeroOf, d.CleOf, d.Article, d.Indice];
+        await using (var rd = await Lire(cnx, tx, sqlLigne, ct, valeursLigne))
             if (await rd.ReadAsync(ct)) ligne = rd.Entier(0);
         if (ligne == 0)
-            throw new RefusAtelierException($"L'article {d.Article} n'est pas à fabriquer sur l'OF {ReglesDeclaration.Lot(d.NumeroOf, d.CleOf)}.");
+            throw new RefusAtelierException(d.Ligne > 0
+                ? $"La ligne {d.Ligne} de l'OF {ReglesDeclaration.Lot(d.NumeroOf, d.CleOf)} n'est pas l'article {d.Article} : choisissez l'article à nouveau."
+                : $"L'article {d.Article} n'est pas à fabriquer sur l'OF {ReglesDeclaration.Lot(d.NumeroOf, d.CleOf)}.");
 
         int commande;
         string cleCommande;
@@ -217,7 +226,7 @@ internal sealed partial class ProduitsFinisDb2
     }
 
     // Recalcul du stock de l'article au dépôt de mise en stock (programme STOREVNAV de l'IBM i), après la validation
-    private async Task<bool> RecalculerStockAsync(OdbcConnection cnx, DeclarationAEcrire d)
+    protected async Task<bool> RecalculerStockAsync(OdbcConnection cnx, DeclarationAEcrire d)
     {
         var parametre = $"{d.Societe:0000}{d.TypeStock,-2}{d.Depot:000}{d.Article,-15}{d.Indice,-2}".PadRight(256);
         try
@@ -235,18 +244,18 @@ internal sealed partial class ProduitsFinisDb2
     }
 
     // Profil du verrou PRTLCK (PLPROF, 10 caractères) : le login de l'opérateur, en majuscules
-    private static string ProfilVerrou(string login)
+    protected static string ProfilVerrou(string login)
     {
         var profil = login.Trim().ToUpperInvariant();
         return profil.Length <= 10 ? profil : profil[..10];
     }
 
-    private static string Tronquer(string texte, int longueur) => texte.Length <= longueur ? texte : texte[..longueur];
+    protected static string Tronquer(string texte, int longueur) => texte.Length <= longueur ? texte : texte[..longueur];
 
-    private Task<Lecteur> Lire(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
+    protected Task<Lecteur> Lire(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs) =>
         Lecteur.ExecuterAsync(cnx, tx, sql.Replace("{b}", Bib), ct, valeurs);
 
-    private async Task<int> Executer(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs)
+    protected async Task<int> Executer(OdbcConnection cnx, OdbcTransaction? tx, string sql, CancellationToken ct, params object?[] valeurs)
     {
         await using var cmd = cnx.CreateCommand();
         cmd.Transaction = tx;

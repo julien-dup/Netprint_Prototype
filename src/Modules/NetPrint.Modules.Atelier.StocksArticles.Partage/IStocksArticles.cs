@@ -15,6 +15,17 @@ public interface IStocksArticles
     // Contenu d'un emplacement (getUnitesEmplacements) : unités des emplacements commençant par la saisie, hors statuts 0, 5,
     // 6, 7. Droit : consultation. Emplacement vide : RefusAtelierException.
     Task<ContenuEmplacement> ContenuEmplacementAsync(string emplacement, CancellationToken ct = default);
+
+    // Déclaration de fabrication (lot SA2). Droit : déclaration de fabrication.
+    // Dépôts proposés (APDepots) et dépôt principal de la société, pour l'écran 1.
+    Task<ContexteDeclaration> ContexteDeclarationAsync(CancellationToken ct = default);
+
+    // Contrôle MES des unités scannées (controleSSCC) : unités uniques, existantes, déclarées (statut 0), de l'article et de
+    // l'OF de la ligne choisie ; renvoie les unités dans l'ordre du scan. Refus au premier SSCC en défaut.
+    Task<IReadOnlyList<UniteAtelier>> ControlerDeclarationAsync(ControleDeclaration controle, CancellationToken ct = default);
+
+    // Déclaration (genereSortieFab) : mêmes contrôles, dépôt proposé à la tablette ; écriture commune (socle).
+    Task<DeclarationStocksFaite> DeclarerFabricationAsync(DeclarationStocks declaration, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

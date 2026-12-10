@@ -132,7 +132,7 @@ else
     private bool focaliser;
 
     protected override async Task OnInitializedAsync() =>
-        await AppelerAsync(async () => depots = await Service.DepotsAsync());
+        await AppelerAsync(async () => depots = await Atelier.DepotsAsync());
 
     protected override async Task OnAfterRenderAsync(bool premierAffichage)
     {
@@ -183,7 +183,7 @@ else
         if (saisieOf.Trim() == "") { Erreur = "Le n° d'OF doit être renseigné."; return; }
         await AppelerAsync(async () =>
         {
-            articles = await Service.ArticlesOfAsync(saisieOf.Trim(), saisieArticle.Trim(), saisieIndice.Trim());
+            articles = await Atelier.ArticlesOfAsync(saisieOf.Trim(), saisieArticle.Trim(), saisieIndice.Trim());
             article = saisieArticle.Trim() != "" && articles.Articles.Count == 1 ? articles.Articles[0] : null;
         });
     }

@@ -145,7 +145,10 @@ la coque) et dans `AddAdditionalAssemblies` ; la famille dans `ReglesAtelierVers
 de la famille dans `NetPrint.Architecture.Tests` et `NetPrint.Parcours`.
 **Familles au 09/12/2026** : Produits finis (version PPG) et Stocks articles (version STOCKSARTICLES, lot SA1). Fonctions
 communes remontées au socle au lot SA1 : consultation d'une référence et image de l'article (`AtelierService`,
-`ConsultationReference`, `ImageArticle`, droit `DroitsCommuns.Consultation`), données et lecture d'une unité. Pas de
+`ConsultationReference`, `ImageArticle`, droit `DroitsCommuns.Consultation`), données et lecture d'une unité. Au lot SA2 :
+dépôts proposés à la tablette et articles d'un OF (`IAtelier.DepotsAsync`, `ArticlesOfAsync`), écriture de la déclaration de
+fabrication (`AtelierDb2.DeclarerFabricationAsync` : ligne d'OF et dépôt en données, `VerrousApplicatifs`, `ReglesDeclaration`) ;
+chaque famille garde son écran et ses contrôles. Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

@@ -1,3 +1,4 @@
+using NetPrint.Modules.Atelier.Services;
 using NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 using NetPrint.Modules.Atelier.ProduitsFinis.Services;
@@ -82,11 +83,11 @@ public class ReglesDeclarationTests
 
     [Fact]
     public void Unites_d_un_meme_article_d_un_meme_OF_acceptees() =>
-        Assert.Null(ReglesDeclaration.Refus([Unite("1"), Unite("2")]));
+        Assert.Null(ReglesDeclarationPpg.Refus([Unite("1"), Unite("2")]));
 
     [Fact]
     public void Unite_sans_OF_refusee() =>
-        Assert.Equal("2", ReglesDeclaration.Refus([Unite("1"), Unite("2", of: 0)])?.Sscc);
+        Assert.Equal("2", ReglesDeclarationPpg.Refus([Unite("1"), Unite("2", of: 0)])?.Sscc);
 
     [Theory]
     [InlineData(99999, "1", "ART", "")]
@@ -94,7 +95,7 @@ public class ReglesDeclarationTests
     [InlineData(12345, "1", "AUTRE", "")]
     [InlineData(12345, "1", "ART", "A")]
     public void Unites_de_plusieurs_OF_ou_articles_refusees(int of, string cle, string article, string indice) =>
-        Assert.Equal("2", ReglesDeclaration.Refus([Unite("1"), Unite("2", of, cle, article, indice)])?.Sscc);
+        Assert.Equal("2", ReglesDeclarationPpg.Refus([Unite("1"), Unite("2", of, cle, article, indice)])?.Sscc);
 
     [Theory]
     [InlineData("0", 100, null)]

@@ -34,12 +34,6 @@ public interface IProduitsFinis
     // RefusAtelierException.
     Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default);
 
-    // Dépôts proposés à la tablette (B100F.DTABLET = O, PHP APDepots), gérés en détail (unités) ou en global
-    Task<IReadOnlyList<DepotAtelier>> DepotsAsync(CancellationToken ct = default);
-
-    // Articles à fabriquer d'un OF (PHP getofarticles), filtrés sur l'article / l'indice s'ils sont donnés
-    Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default);
-
     // Stockage (fonction 5, GRAStockageKimmel) : unités ou palettes groupées « G » (avec leurs unités) rangées dans
     // l'emplacement, mises en stock (statut 2). Droit : rangement.
     Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default);
@@ -132,20 +126,6 @@ public sealed record ControleUnites(
 
 // Transit : emplacement de transit vers / depuis l'entrepôt Kimmel (STO050.ESOPT2 = O)
 public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate, bool Transit = false);
-
-// Dépôt de la tablette : Detail = géré par unités (B100F.DTABTYP = 1), sinon en global (une pseudo-unité par article et lot)
-public sealed record DepotAtelier(int Code, string Libelle, bool Detail, string EmplacementDefaut);
-
-public sealed record ArticlesOf(
-    int NumeroOf, string CleOf, string Client, string Designation1, string Designation2, IReadOnlyList<ArticleOf> Articles);
-
-public sealed record ArticleOf(
-    int Ligne, string Article, string Indice, string RefImprime, string Designation, decimal QuantiteLancee,
-    decimal QuantiteFabriquee, decimal QuantiteAffectee, bool Soldee, int Commande, string CleCommande,
-    decimal QuantiteParPalette, bool GereEnStock)
-{
-    public decimal EnCours => Math.Max(0, QuantiteLancee - QuantiteFabriquee);
-}
 
 public sealed record ReceptionKimmel(IReadOnlyList<string> Sscc);
 

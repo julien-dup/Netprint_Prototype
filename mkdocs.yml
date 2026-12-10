@@ -93,6 +93,8 @@ nav:
               - StocksArticles (analyse SA0): atelier/stocks-articles/analyse.md
               - SA1 famille et consultations (plan): atelier/stocks-articles/plan-SA1.md
               - SA1 famille et consultations: atelier/stocks-articles/analyse-SA1.md
+              - SA2 déclaration de fabrication (plan): atelier/stocks-articles/plan-SA2.md
+              - SA2 déclaration de fabrication: atelier/stocks-articles/analyse-SA2.md
           - Tablette d'atelier « Produits finis »:
               - Analyse: atelier/analyse-produits-finis-ppg.md
               - T0 Socle: atelier/analyse-T0.md

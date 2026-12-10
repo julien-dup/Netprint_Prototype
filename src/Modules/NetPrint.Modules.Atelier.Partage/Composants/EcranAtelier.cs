@@ -12,6 +12,9 @@ public abstract class EcranAtelier : ComponentBase
 
     [Inject] protected NavigationManager Navigation { get; set; } = default!;
 
+    // Service commun de la tablette (session, fonctions communes aux versions)
+    [Inject] protected IAtelier Atelier { get; set; } = default!;
+
     protected string? Erreur { get; set; }
     protected string? Information { get; set; }
     protected IReadOnlyList<string> Avertissements { get; set; } = [];

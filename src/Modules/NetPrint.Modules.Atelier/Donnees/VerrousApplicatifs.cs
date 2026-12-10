@@ -1,9 +1,9 @@
 using System.Data.Odbc;
 using Microsoft.Extensions.Logging;
-using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
+using NetPrint.Modules.Atelier.Partage;
 using NetPrint.Socle.Donnees;
 
-namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
+namespace NetPrint.Modules.Atelier.Donnees;
 
 // Verrous applicatifs PRTLCK (« DOSSIER » de l'OF…), vus par les écrans AS/400, le WinDev et les sorties de fabrication.
 // Repris du module Sorties de fabrication (un module ne référence pas un autre module). Clé unique (PLFIC, PLCLE) :

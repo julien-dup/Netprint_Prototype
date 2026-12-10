@@ -7,6 +7,7 @@ public static class AdressesStocksArticles
 {
     // Menu « Stocks articles » (WebAssembly) et ses fonctions
     public const string Menu = "/atelier/stocks-articles";
+    public const string Declaration = "/atelier/stocks-articles/declaration";
     public const string InformationsUnite = "/atelier/stocks-articles/unite";
     public const string ConsultationReference = "/atelier/stocks-articles/reference";
     public const string ConsultationEmplacement = "/atelier/stocks-articles/emplacement";

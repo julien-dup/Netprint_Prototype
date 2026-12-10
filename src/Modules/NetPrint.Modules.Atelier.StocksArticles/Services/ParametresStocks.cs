@@ -8,4 +8,8 @@ internal static class ParametresStocks
 
     // custom.ini : partieFixeSSCC (début d'un SSCC saisi sur 9 chiffres)
     public const string PartieFixeSscc = "PARTIEFIXESSCC";
+
+    // custom.ini : emplacementMiseEnStock (emplacement des unités déclarées, comme PPG) ; dépôt principal et type de stock des
+    // produits finis : paramètres du socle (ParametresTablette)
+    public const string EmplacementMiseEnStock = "EMPLMS";
 }

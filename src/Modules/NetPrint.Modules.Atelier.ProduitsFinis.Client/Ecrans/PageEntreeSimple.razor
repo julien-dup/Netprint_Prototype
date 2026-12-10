@@ -62,7 +62,7 @@ else
     private SaisiePalettes? palettes;
 
     protected override async Task OnInitializedAsync() =>
-        await AppelerAsync(async () => depots = await Service.DepotsAsync());
+        await AppelerAsync(async () => depots = await Atelier.DepotsAsync());
 
     private async Task SuivantAsync()
     {
@@ -74,7 +74,7 @@ else
         await AppelerAsync(async () =>
         {
             var e = await Service.EmplacementAsync(saisieEmplacement.Trim());
-            var o = await Service.ArticlesOfAsync(saisieOf.Trim(), saisieArticle.Trim(), saisieIndice.Trim());
+            var o = await Atelier.ArticlesOfAsync(saisieOf.Trim(), saisieArticle.Trim(), saisieIndice.Trim());
             (depot, emplacement, of, article) = (depots.FirstOrDefault(d => d.Code == codeDepot), e, o, o.Articles[0]);
         });
     }

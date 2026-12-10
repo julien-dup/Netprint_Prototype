@@ -3,7 +3,7 @@ using NetPrint.Modules.Atelier.StocksArticles.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 
-// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lot SA1), en portrait. Lecture seule : le
+// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1, SA2), en portrait. Lecture seule : le
 // menu et ses fonctions s'ouvrent, les refus du serveur s'affichent, « Changer d'application » ramène au choix.
 [Collection(CollectionTabletteStocks.Nom)]
 public class StocksArticlesTests(TabletteStocksArticles tablette)
@@ -52,6 +52,26 @@ public class StocksArticlesTests(TabletteStocksArticles tablette)
             ecarts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
         }
         Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
+    }
+
+    // Déclaration de fabrication (lot SA2) : un OF inexistant est refusé par le serveur dès l'écran 1, sans rien écrire
+    [FactStocksArticles]
+    public async Task La_declaration_refuse_un_of_inexistant()
+    {
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        if (await t.Page.Locator("nav.menu-atelier a.fonction-atelier[href$='stocks-articles/declaration']").CountAsync() == 0)
+            return;   // compte d'essai sans AUTO_DECLARATION_FAB
+        t.ViderIncidents();
+        await t.AllerAsync(AdressesStocksArticles.Declaration);
+        // dépôt : celui proposé par défaut, sinon le premier de la liste (chargée par le serveur)
+        var depot = t.Page.Locator("select[aria-label='Dépôt']");
+        await depot.Locator("option").Nth(1).WaitForAsync(new() { State = Microsoft.Playwright.WaitForSelectorState.Attached, Timeout = 30_000 });
+        if (await depot.InputValueAsync() == "0") await depot.SelectOptionAsync(new Microsoft.Playwright.SelectOptionValue { Index = 1 });
+        await t.ScannerAsync("OF (n° et clé)", "99999Z");
+        var message = await t.ErreurAsync();
+        Assert.True(message.Contains("Dossier non trouvé", StringComparison.OrdinalIgnoreCase), $"« {message} » au lieu de « Dossier non trouvé »");
+        Assert.Empty(await t.DefautsAsync());
     }
 
     // Compte à plusieurs applications : « Changer d'application » ramène à l'écran de choix (page du serveur)

@@ -77,4 +77,58 @@ internal partial class AtelierDb2
         var valeur = await cmd.ExecuteScalarAsync(ct);
         return valeur is byte[] { Length: > 0 } image ? image : null;
     }
+
+    // Dépôts proposés à la tablette (B100F.DTABLET = O), par code
+    public async Task<List<DepotAtelier>> DepotsAsync(OdbcConnection cnx, int societe, CancellationToken ct)
+    {
+        var depots = new List<DepotAtelier>();
+        await using var rd = await Lire(cnx, """
+            SELECT RDEP, DLIB, DTABTYP, DEMPDFT FROM {b}.B100F WHERE RSOC = ? AND DTABLET = 'O' ORDER BY RDEP
+            """, ct, societe);
+        while (await rd.ReadAsync(ct))
+            depots.Add(new DepotAtelier(rd.Entier(0), rd.Texte(1).Trim(), rd.Texte(2).Trim() == "1", rd.Texte(3).Trim()));
+        return depots;
+    }
+
+    // Un dépôt (B100F, depot/{code}) ; null s'il n'existe pas
+    public async Task<DepotAtelier?> DepotAsync(OdbcConnection cnx, int societe, int depot, CancellationToken ct)
+    {
+        await using var rd = await Lire(cnx, "SELECT RDEP, DLIB, DTABTYP, DEMPDFT FROM {b}.B100F WHERE RSOC = ? AND RDEP = ?", ct, societe, depot);
+        return await rd.ReadAsync(ct)
+            ? new DepotAtelier(rd.Entier(0), rd.Texte(1).Trim(), rd.Texte(2).Trim() == "1", rd.Texte(3).Trim())
+            : null;
+    }
+
+    // Articles à fabriquer d'un OF (getofarticles) : non soldés d'abord, puis par article ; null si l'OF n'existe pas
+    public async Task<ArticlesOf?> ArticlesOfAsync(OdbcConnection cnx, int societe, int numero, string cle, string article,
+        string indice, CancellationToken ct)
+    {
+        var filtre = "";
+        var valeurs = new List<object?> { societe, numero, cle };
+        if (article != "") { filtre += " AND c.LAART = ?"; valeurs.Add(article); }
+        if (indice != "") { filtre += " AND c.LAIND = ?"; valeurs.Add(indice); }
+        var articles = new List<ArticleOf>();
+        string client = "", designation1 = "", designation2 = "";
+        await using (var rd = await Lire(cnx, """
+                         SELECT TRIM(a.CCDES1), TRIM(a.CCDES2), TRIM(COALESCE(b.CNOM, '')), c.LALIG, c.LAART, c.LAIND, c.LAQTEC, c.LAQTEF,
+                                c.LAQTEA, c.LASOLD, c.LADOSC, c.LACLDC, TRIM(d.ARFIMP), d.ASTK, TRIM(d.ADES), d.ANPAL * d.AEMBP
+                         FROM {b}.AB001 a
+                         LEFT OUTER JOIN {b}.AA0003 b ON a.RSOC = b.RSOC AND a.RGEN = b.RGEN AND a.RCLI = b.RCLI
+                         JOIN {b}.AB0020 c ON a.RSOC = c.RSOC AND a.RDOSS = c.RDOSS AND a.CCDCLE = c.LADCLE
+                         JOIN {b}.SPF010 d ON c.RSOC = d.RSOC AND c.LAART = d.AARTIC AND c.LAIND = d.AINDIC
+                         WHERE a.RSOC = ? AND a.RDOSS = ? AND a.CCDCLE = ?
+                         """ + filtre + " ORDER BY c.LASOLD, c.LAART", ct, [.. valeurs]))
+        {
+            while (await rd.ReadAsync(ct))
+            {
+                if (articles.Count == 0) (designation1, designation2, client) = (rd.Texte(0), rd.Texte(1), rd.Texte(2));
+                articles.Add(new ArticleOf(
+                    Ligne: rd.Entier(3), Article: rd.Texte(4).Trim(), Indice: rd.Texte(5).Trim(), RefImprime: rd.Texte(12),
+                    Designation: rd.Texte(14), QuantiteLancee: rd.Nombre(6), QuantiteFabriquee: rd.Nombre(7),
+                    QuantiteAffectee: rd.Nombre(8), Soldee: rd.Texte(9) == "O", Commande: rd.Entier(10), CleCommande: rd.Texte(11),
+                    QuantiteParPalette: rd.Nombre(15), GereEnStock: rd.Texte(13).Trim() == "O"));
+            }
+        }
+        return articles.Count == 0 ? null : new ArticlesOf(numero, cle, client, designation1, designation2, articles);
+    }
 }
