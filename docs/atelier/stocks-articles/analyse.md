@@ -131,7 +131,7 @@ ne sont pas dans ce `custom.ini` : à vérifier côté PPG (§ 8, point 3).
 | **SA2** Déclaration de fabrication ✅ 09/12 ([détail](analyse-SA2.md)) | Fonction 1 ; dépôts, articles d'un OF et écriture de la déclaration remontés au socle (écarts devenus des données : ligne d'OF, dépôt) ; lecture des étiquettes GS1 | Le besoin le plus fréquent ; 98 % déjà écrit |
 | **SA3** Mises en stock et transferts ✅ 09/12 ([détail](analyse-SA3.md)) | Fonctions 2, 4, 5, 6 ; emplacement, rangement et contrôle des statuts remontés au socle ; transfert de dépôt de la famille (A700F, SYN100) | Mouvements de base |
 | **SA4** Préparation OPR ✅ 09/12 ([détail](analyse-SA4.md)) | Fonction 3 (OPR015, contrôle DLU et cohérence commande / OF, sortie de fabrication des unités non fabriquées, transfert vers PREPA) | Dépend des mouvements (SA3) |
-| **SA5** Conditionnement | Fonctions 7, 8 (PROD_COLISAGE : créer, ajouter / retirer des unités, clôturer avec le poids, rouvrir, supprimer ; étiquettes carton et contenu) | Dépend de la préparation (SA4) |
+| **SA5** Conditionnement ✅ 10/12 ([détail](analyse-SA5.md)) | Fonctions 7, 8 (PROD_COLISAGE : créer, ajouter / retirer des unités, clôturer avec le poids, rouvrir, supprimer ; étiquettes carton et contenu) | Dépend de la préparation (SA4) |
 | **SA6** Sortie / destruction, inventaire | Fonctions 12, 13 (A700F SS / DU, STOS20) | Indépendant ; utile ensuite à PPG (T7) |
 
 Chaque lot : analyse `analyse-SAx.md` (règles, écarts au PHP), tests de règles, parcours Playwright en lecture seule étendu,
@@ -140,7 +140,7 @@ essai sur la tablette de la société 8.
 ## 8. Points ouverts (Julien)
 
 1. ~~Libellés des 13 boutons~~ : relevés sur le terminal le 08/12 (§ 2).
-2. ~~Étiquettes carton~~ : le PHP **dépose seulement un PDF** dans le dossier de `cheminPDFCarton` (`/home/etiquettesCAB` sur
+2. ~~Étiquettes carton~~ (fait en SA5 : `QSYS2.IFS_WRITE_BINARY`) : le PHP **dépose seulement un PDF** dans le dossier de `cheminPDFCarton` (`/home/etiquettesCAB` sur
    l'IFS), l'impression se fait ailleurs (Julien, 08/12). Le prototype fera de même : PDF (étiquette carton avec code 39,
    étiquette de contenu) écrit dans le dossier du paramètre `DOSSIERETIQCARTON`. Moyen d'écrire sur l'IFS à choisir en SA5
    (partage réseau de l'IFS, ou `QSYS2.IFS_WRITE_BINARY` par la connexion DB2).

@@ -84,4 +84,4 @@ paramètre `DOSSIERETIQCARTON` ; l'impression reste faite ailleurs (comme le PHP
 
 - `analyse-SA5.md` ; analyse § 7 et § 8 point 2 ; guide ; avancement ; reste à faire ; `mkdocs.yml` ; parcours : carton
   inexistant (fonction 8), OPR inexistant (fonction 7).
-- [ ] « go commit » : `Atelier : documentation du conditionnement de StocksArticles (lot SA5)`.
+- [x] « go commit » : `Atelier : documentation du conditionnement de StocksArticles (lot SA5)`.
