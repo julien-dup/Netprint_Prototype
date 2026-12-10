@@ -132,7 +132,7 @@ ne sont pas dans ce `custom.ini` : à vérifier côté PPG (§ 8, point 3).
 | **SA3** Mises en stock et transferts ✅ 09/12 ([détail](analyse-SA3.md)) | Fonctions 2, 4, 5, 6 ; emplacement, rangement et contrôle des statuts remontés au socle ; transfert de dépôt de la famille (A700F, SYN100) | Mouvements de base |
 | **SA4** Préparation OPR ✅ 09/12 ([détail](analyse-SA4.md)) | Fonction 3 (OPR015, contrôle DLU et cohérence commande / OF, sortie de fabrication des unités non fabriquées, transfert vers PREPA) | Dépend des mouvements (SA3) |
 | **SA5** Conditionnement ✅ 10/12 ([détail](analyse-SA5.md)) | Fonctions 7, 8 (PROD_COLISAGE : créer, ajouter / retirer des unités, clôturer avec le poids, rouvrir, supprimer ; étiquettes carton et contenu) | Dépend de la préparation (SA4) |
-| **SA6** Sortie / destruction, inventaire | Fonctions 12, 13 (A700F SS / DU, STOS20) | Indépendant ; utile ensuite à PPG (T7) |
+| **SA6** Sortie / destruction, inventaire ✅ 10/12 ([détail](analyse-SA6.md), bilan § 6) | Fonctions 12, 13 (A700F SS / DU, STOS20) | Indépendant ; utile ensuite à PPG (T7) |
 
 Chaque lot : analyse `analyse-SAx.md` (règles, écarts au PHP), tests de règles, parcours Playwright en lecture seule étendu,
 essai sur la tablette de la société 8.

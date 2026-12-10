@@ -53,10 +53,10 @@ emplacement du socle.
   tests.
 - Serveur : `StocksArticlesDb2.Inventaire.cs` ; écran `/atelier/stocks-articles/inventaire` ; fonction 13 active ; script de
   journalisation.
-- [ ] Build et tests ; « go commit » : `Atelier : inventaire SSCC de StocksArticles (lot SA6)`.
+- [x] Build et tests ; « go commit » : `Atelier : inventaire SSCC de StocksArticles (lot SA6)`.
 
 ### Tâche 3 : documentation, parcours, bilan de StocksArticles
 
 - `analyse-SA6.md` ; analyse § 7 (StocksArticles complète) ; guide ; avancement ; reste à faire ; `mkdocs.yml` ; parcours :
   inventaire inexistant, unité inexistante en sortie.
-- [ ] « go commit » : `Atelier : documentation de la sortie destruction et de l'inventaire de StocksArticles (lot SA6)`.
+- [x] « go commit » : `Atelier : documentation de la sortie destruction et de l'inventaire de StocksArticles (lot SA6)`.

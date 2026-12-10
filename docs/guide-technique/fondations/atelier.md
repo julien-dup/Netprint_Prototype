@@ -143,7 +143,7 @@ finis ou de Stocks articles ; `InternalsVisibleTo` de la famille (et de ses test
 `AtelierDb2`, `Lecteur`) ; `AddFamille…` / `MapFamille…` dans `Program.cs` ; le client dans la coque (référence, `RoutesAtelier`, `Program.cs` de
 la coque) et dans `AddAdditionalAssemblies` ; la famille dans `ReglesAtelierVersions.Familles` et `ReglesAtelier.Familles` ; `ReglesArchitecture.Modules` ; la référence
 de la famille dans `NetPrint.Architecture.Tests` et `NetPrint.Parcours`.
-**Familles au 09/12/2026** : Produits finis (version PPG) et Stocks articles (version STOCKSARTICLES, lot SA1). Fonctions
+**Familles au 10/12/2026** : Produits finis (version PPG) et Stocks articles (version STOCKSARTICLES, lots SA1 à SA6). Fonctions
 communes remontées au socle au lot SA1 : consultation d'une référence et image de l'article (`AtelierService`,
 `ConsultationReference`, `ImageArticle`, droit `DroitsCommuns.Consultation`), données et lecture d'une unité. Au lot SA2 :
 dépôts proposés à la tablette et articles d'un OF (`IAtelier.DepotsAsync`, `ArticlesOfAsync`), écriture de la déclaration de
@@ -152,7 +152,8 @@ chaque famille garde son écran et ses contrôles. Au lot SA3 : emplacement (`IA
 (`AtelierDb2.RangerAsync`, `RecalculerStocksAsync`), contrôle des statuts (`ReglesMouvementsCommuns`) et aides d'écriture des
 familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `InsererTransfertA700Async`…). Au lot SA4 :
 `EcrireDeclarationAsync` appelable dans une transaction de la famille (préparation OPR qui déclare des unités). Au lot SA5 :
-fichiers déposés sur l'IFS par la connexion DB2 (`QSYS2.IFS_WRITE_BINARY`, étiquettes carton de StocksArticles). Pas de
+fichiers déposés sur l'IFS par la connexion DB2 (`QSYS2.IFS_WRITE_BINARY`, étiquettes carton de StocksArticles). Au 10/12 :
+StocksArticles complète (13 fonctions, lots SA1 à SA6). Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

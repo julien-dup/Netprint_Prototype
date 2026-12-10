@@ -101,6 +101,8 @@ nav:
               - SA4 sortie de stock prépa: atelier/stocks-articles/analyse-SA4.md
               - SA5 conditionnement (plan): atelier/stocks-articles/plan-SA5.md
               - SA5 conditionnement: atelier/stocks-articles/analyse-SA5.md
+              - SA6 sortie destruction et inventaire (plan): atelier/stocks-articles/plan-SA6.md
+              - SA6 sortie destruction et inventaire: atelier/stocks-articles/analyse-SA6.md
           - Tablette d'atelier « Produits finis »:
               - Analyse: atelier/analyse-produits-finis-ppg.md
               - T0 Socle: atelier/analyse-T0.md
