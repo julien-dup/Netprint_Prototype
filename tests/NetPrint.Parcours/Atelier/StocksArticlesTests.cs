@@ -3,7 +3,7 @@ using NetPrint.Modules.Atelier.StocksArticles.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 
-// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA4), en portrait. Lecture seule : le
+// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA5), en portrait. Lecture seule : le
 // menu et ses fonctions s'ouvrent, les refus du serveur s'affichent, « Changer d'application » ramène au choix.
 [Collection(CollectionTabletteStocks.Nom)]
 public class StocksArticlesTests(TabletteStocksArticles tablette)
@@ -123,6 +123,32 @@ public class StocksArticlesTests(TabletteStocksArticles tablette)
         var message = await t.ErreurAsync();
         Assert.True(message.Contains("OPR non trouvé", StringComparison.OrdinalIgnoreCase), $"« {message} » au lieu de « OPR non trouvé »");
         Assert.Empty(await t.DefautsAsync());
+    }
+
+    // Conditionnement (lot SA5) : OPR inexistant (fonction 7) et carton inexistant (fonction 8) refusés, sans rien écrire
+    [FactStocksArticles]
+    public async Task Le_conditionnement_refuse_un_opr_et_un_carton_inexistants()
+    {
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        if (await t.Page.Locator("nav.menu-atelier a.fonction-atelier[href$='stocks-articles/conditionner']").CountAsync() == 0)
+            return;   // compte d'essai sans AUTO_CONDITIONNEMENT
+        var ecarts = new List<string>();
+        foreach (var (adresse, zone, saisie, attendu) in new[]
+                 {
+                     (AdressesStocksArticles.Conditionner, "OPR", "99999", "OPR non trouvé"),
+                     (AdressesStocksArticles.ContenuCarton, "Carton", "999999999", "OPR non trouvé"),
+                 })
+        {
+            t.ViderIncidents();
+            await t.AllerAsync(adresse);
+            await t.ScannerAsync(zone, saisie);
+            var message = await t.ErreurAsync();
+            if (!message.Contains(attendu, StringComparison.OrdinalIgnoreCase))
+                ecarts.Add($"{adresse} : « {message} » au lieu de « {attendu} »");
+            ecarts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
+        }
+        Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
     }
 
     // Compte à plusieurs applications : « Changer d'application » ramène à l'écran de choix (page du serveur)

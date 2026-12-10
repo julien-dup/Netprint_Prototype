@@ -1,5 +1,8 @@
 namespace NetPrint.Modules.Atelier.StocksArticles.Services;
 
+// Adresse de livraison d'un OPR (getOpr ; étiquette carton : nom, rues, code postal, ville)
+internal sealed record AdresseLivraison(string Nom, string Rue1, string Rue2, string CodePostal, string Ville);
+
 // =====================================================================
 // Sortie de stock - Prépa de StocksArticles (lot SA4) : règles sans base de getOpr et de controleSSCC PREP.
 // Testées par NetPrint.Modules.Atelier.StocksArticles.Tests.
@@ -11,9 +14,8 @@ internal static class ReglesPrepa
 
     // Adresse de livraison d'une ligne d'OPR (getOpr) : adresse de livraison de la ligne de commande (NEG100.DNLIGA > 0 : A500F),
     // sinon adresse saisie sur la ligne (NEG100.DNRS non vide), sinon le client (AA0003)
-    public static (string Nom, string CodePostal, string Ville) Livraison(int numeroAdresse,
-        (string Nom, string CodePostal, string Ville) adresse, (string Nom, string CodePostal, string Ville) ligne,
-        (string Nom, string CodePostal, string Ville) client) =>
+    public static AdresseLivraison Livraison(int numeroAdresse, AdresseLivraison adresse, AdresseLivraison ligne,
+        AdresseLivraison client) =>
         numeroAdresse > 0 ? adresse : ligne.Nom.Trim() != "" ? ligne : client;
 
     public const string Incoherence = "Incohérence entre Commande OF et Article.";

@@ -26,7 +26,7 @@ internal sealed partial class StocksArticlesDb2
         object?[] valeurs = article == ""
             ? [typeStock, typeStock, depotPrincipal, societe, opr]
             : [typeStock, typeStock, depotPrincipal, societe, opr, article];
-        var lignes = new List<(LigneOprStocks Ligne, string Client, (string, string, string) Livraison)>();
+        var lignes = new List<(LigneOprStocks Ligne, string Client, AdresseLivraison Livraison)>();
         await using (var rd = await Lire(cnx, $"""
                          SELECT a.ODNLIG, a.ODART, a.ODIND, COALESCE(d.ARFIMP, ''), COALESCE(d.ADES, ''), a.ODDTLV, a.ODQTEA, a.ODQPREP,
                                 a.ODNCDE, a.ODNCLE, COALESCE(c.CMODIR, ''), COALESCE(f.DNLIGA, 0),
@@ -40,7 +40,9 @@ internal sealed partial class StocksArticlesDb2
                                     AND k.PRREF = a.ODART AND k.PRIND = a.ODIND
                                     AND k.PRDEP NOT IN (SELECT s.RDEP FROM {"{b}"}.B100F s WHERE s.RSOC = a.RSOC AND s.DSTYPE = 'S')),
                                 (SELECT COALESCE(SUM(k.PRQCDE), 0) FROM {"{b}"}.AK00F k WHERE k.RSOC = a.RSOC AND k.PRTSTO = ?
-                                    AND k.PRREF = a.ODART AND k.PRIND = a.ODIND AND k.PRDEP = ?)
+                                    AND k.PRREF = a.ODART AND k.PRIND = a.ODIND AND k.PRDEP = ?),
+                                COALESCE(i.ALRUE1, ''), COALESCE(i.ALRUE2, ''), COALESCE(f.DNRUE1, ''), COALESCE(f.DNRUE2, ''),
+                                COALESCE(c.CRUE1, ''), COALESCE(c.CRUE2, '')
                          FROM {"{b}"}.OPR010 e
                          JOIN {"{b}"}.OPR015 a ON a.RSOC = e.RSOC AND a.ODNUM = e.OENUM
                          LEFT JOIN {"{b}"}.AB001 b ON a.RSOC = b.RSOC AND a.ODNCDE = b.RDOSS AND a.ODNCLE = b.CCDCLE
@@ -56,9 +58,9 @@ internal sealed partial class StocksArticlesDb2
             while (await rd.ReadAsync(ct))
             {
                 var livraison = ReglesPrepa.Livraison(rd.Entier(11),
-                    (rd.Texte(12).Trim(), rd.Texte(13).Trim(), rd.Texte(14).Trim()),
-                    (rd.Texte(15).Trim(), rd.Texte(16).Trim(), rd.Texte(17).Trim()),
-                    (rd.Texte(18).Trim(), rd.Texte(19).Trim(), rd.Texte(20).Trim()));
+                    new AdresseLivraison(rd.Texte(12).Trim(), rd.Texte(33).Trim(), rd.Texte(34).Trim(), rd.Texte(13).Trim(), rd.Texte(14).Trim()),
+                    new AdresseLivraison(rd.Texte(15).Trim(), rd.Texte(35).Trim(), rd.Texte(36).Trim(), rd.Texte(16).Trim(), rd.Texte(17).Trim()),
+                    new AdresseLivraison(rd.Texte(18).Trim(), rd.Texte(37).Trim(), rd.Texte(38).Trim(), rd.Texte(19).Trim(), rd.Texte(20).Trim()));
                 var texte = ReglesPrepa.Texte(Enumerable.Range(21, 10).Select(rd.Texte));
                 lignes.Add((new LigneOprStocks(rd.Entier(0), rd.Texte(1).Trim(), rd.Texte(2).Trim(), rd.Texte(3).Trim(), rd.Texte(4).Trim(),
                     rd.Date(5), rd.Nombre(6), rd.Nombre(7), rd.Nombre(31), rd.Nombre(32), texte, rd.Entier(8), rd.Texte(9).Trim(), []),
@@ -78,9 +80,9 @@ internal sealed partial class StocksArticlesDb2
             while (await rd.ReadAsync(ct)) lots.Add(ReglesDeclaration.Lot(rd.Entier(0), rd.Texte(1).Trim()));
             completes.Add(ligne with { Lots = lots });
         }
-        if (lignes.Count == 0) return new OprStocks(opr, "", "", "", "", "", commentaires, []);
-        var (_, client, (nom, codePostal, ville)) = lignes[0];
-        return new OprStocks(opr, client, completes[0].DatePrevue, nom, codePostal, ville, commentaires, completes);
+        if (lignes.Count == 0) return new OprStocks(opr, "", "", "", "", "", "", "", commentaires, []);
+        var (_, client, l) = lignes[0];
+        return new OprStocks(opr, client, completes[0].DatePrevue, l.Nom, l.Rue1, l.Rue2, l.CodePostal, l.Ville, commentaires, completes);
     }
 
     // Stock de l'article par lot et emplacement (AP00F) hors dépôts surplus, puis le total des dépôts surplus (« SURPLUS »)

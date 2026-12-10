@@ -10,6 +10,8 @@ public static class AdressesStocksArticles
     public const string Declaration = "/atelier/stocks-articles/declaration";
     public const string MiseEnStock = "/atelier/stocks-articles/mise-en-stock";
     public const string Prepa = "/atelier/stocks-articles/prepa";
+    public const string Conditionner = "/atelier/stocks-articles/conditionner";
+    public const string ContenuCarton = "/atelier/stocks-articles/contenu-carton";
     public const string MiseEnStockSurplus = "/atelier/stocks-articles/mise-en-stock-surplus";
     public const string TransfertSurplus = "/atelier/stocks-articles/transfert-surplus";
     public const string TransfertEmplacement = "/atelier/stocks-articles/transfert-emplacement";

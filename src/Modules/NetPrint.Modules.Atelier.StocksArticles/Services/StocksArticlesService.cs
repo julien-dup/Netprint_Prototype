@@ -1,6 +1,7 @@
 using System.Data.Odbc;
 using NetPrint.Modules.Atelier.Services;
 using NetPrint.Modules.Atelier.StocksArticles.Donnees;
+using NetPrint.Modules.Atelier.StocksArticles.Impressions;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
 using NetPrint.Socle.Session;
 
@@ -342,6 +343,225 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
     // Paramètre texte obligatoire (emplacement, code mouvement) : refus clair s'il manque
     private async Task<string> TexteParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
         (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } t ? t : throw new RefusAtelierException(NonParametre(cle, libelle));
+
+    // ---------- Lot SA5 : conditionnement ----------
+
+    public async Task<ConditionnementOpr> ConditionnementAsync(int opr, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        return await ConditionnementAsync(cnx, u.Societe, opr, ct);
+    }
+
+    public async Task<ContenuCarton> ContenuCartonAsync(string code, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (opr, numero) = CodesCarton.Lire(code) ?? throw new RefusAtelierException("Code de carton incorrect (OPR sur 6 chiffres et carton sur 4).");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        var conditionnement = await ConditionnementAsync(cnx, u.Societe, opr, ct);
+        var carton = conditionnement.Cartons.FirstOrDefault(c => c.Numero == numero) ?? throw new RefusAtelierException("Le carton n'existe pas.");
+        return new ContenuCarton(conditionnement.Opr, carton);
+    }
+
+    public async Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default)
+    {
+        var (u, compte, cnx) = await ConditionnerAsync(opr, ct);
+        await using (cnx)
+        {
+            var numero = await db.NouveauCartonAsync(cnx, u.Societe, opr, compte.Login, ct);
+            return new OperationStocks($"Carton {numero} créé sur l'OPR {opr}.", []);
+        }
+    }
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, unites.Opr, unites.Carton, ouvertExige: true, ct);
+            var (lues, _) = await UnitesCartonControleesAsync(cnx, u.Societe, unites, ct);
+            return lues;
+        }
+    }
+
+    public async Task<OperationStocks> AjouterUnitesAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, unites.Opr, unites.Carton, ouvertExige: true, ct);
+            var (_, sscc) = await UnitesCartonControleesAsync(cnx, u.Societe, unites, ct);
+            var faites = await db.AjouterUnitesAsync(cnx, u.Societe, unites.Opr, unites.Carton, sscc, ct);
+            return new OperationStocks($"{faites} unité(s) ajoutée(s) au carton {unites.Carton}.", []);
+        }
+    }
+
+    public async Task<OperationStocks> RetirerUnitesAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        var sscc = (unites.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").Distinct(StringComparer.Ordinal).ToList();
+        if (sscc.Count == 0) throw new RefusAtelierException("Le carton n'a pas été modifié.");
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, unites.Opr, unites.Carton, ouvertExige: true, ct);
+            var faites = await db.RetirerUnitesAsync(cnx, u.Societe, unites.Opr, unites.Carton, sscc, ct);
+            return new OperationStocks($"{faites} unité(s) retirée(s) du carton {unites.Carton}.", []);
+        }
+    }
+
+    public async Task<OperationStocks> SupprimerCartonAsync(CartonOpr carton, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(carton.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ouvertExige: false, ct);
+            var unites = await db.SupprimerCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ct);
+            return new OperationStocks($"Carton {carton.Carton} supprimé ; {unites} unité(s) remise(s) en préparation.", []);
+        }
+    }
+
+    public async Task<OperationStocks> CloturerCartonAsync(ClotureCarton cloture, CancellationToken ct = default)
+    {
+        if (ReglesConditionnement.RefusPoids(cloture.Poids) is { } refusPoids) throw new RefusAtelierException(refusPoids);
+        var (u, _, cnx) = await ConditionnerAsync(cloture.Opr, ct);
+        await using (cnx)
+        {
+            var c = await CartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, ouvertExige: true, ct);
+            if (c.Unites.Count == 0) throw new RefusAtelierException($"Le carton {c.Numero} est vide.");
+            await db.FermerCartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, cloture: true, cloture.Poids, ct);
+            return new OperationStocks($"Carton {cloture.Carton} clôturé ({cloture.Poids:0.###} kg).",
+                await EtiquetteContenuAsync(cnx, u, cloture.Opr, cloture.Carton, ct));
+        }
+    }
+
+    public async Task<OperationStocks> OuvrirCartonAsync(CartonOpr carton, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(carton.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ouvertExige: false, ct);
+            await db.FermerCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, cloture: false, 0, ct);
+            return new OperationStocks($"Carton {carton.Carton} ouvert.", []);
+        }
+    }
+
+    // Étiquette carton (editeEtiquetteCarton), à la demande ; PDF déposé sur l'IFS
+    public async Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr demande, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (demande.Opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        var conditionnement = await ConditionnementAsync(cnx, u.Societe, demande.Opr, ct);
+        if (conditionnement.Cartons.All(c => c.Numero != demande.Carton)) throw new RefusAtelierException("Le carton n'existe pas.");
+        var (format, dossier) = await FormatEtiquetteAsync(cnx, u.Societe, u.NomSociete, ct);
+        var code = CodesCarton.Code(demande.Opr, demande.Carton);
+        var pdf = EtiquettesCarton.Carton(format, conditionnement.Opr, demande.Carton);
+        return await db.EcrireIfsAsync(cnx, $"{dossier}/{code}-{Horodatage()}.pdf", pdf, ct)
+            ? new OperationStocks($"Étiquette du carton {demande.Carton} envoyée.", [])
+            : throw new RefusAtelierException($"L'étiquette du carton {demande.Carton} n'a pas pu être déposée dans {dossier} : prévenez le service informatique.");
+    }
+
+    // Étiquette de contenu (editeEtiquetteContenu), après la clôture : un échec n'annule pas la clôture (avertissement)
+    private async Task<IReadOnlyList<string>> EtiquetteContenuAsync(OdbcConnection cnx, UtilisateurConnecte u, int opr, int numero,
+        CancellationToken ct)
+    {
+        try
+        {
+            var carton = (await db.CartonsAsync(cnx, u.Societe, opr, ct)).FirstOrDefault(c => c.Numero == numero);
+            if (carton is null) return [];
+            var (format, dossier) = await FormatEtiquetteAsync(cnx, u.Societe, u.NomSociete, ct);
+            var pdf = EtiquettesCarton.Contenu(format, opr, numero, EtiquettesCarton.Contenus(carton), DateOnly.FromDateTime(DateTime.Now));
+            if (await db.EcrireIfsAsync(cnx, $"{dossier}/Contenu-{CodesCarton.Code(opr, numero)}-{Horodatage()}.pdf", pdf, ct)) return [];
+        }
+        catch (RefusAtelierException ex)
+        {
+            return [$"Étiquette de contenu non éditée : {ex.Message}"];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [$"Étiquette de contenu non éditée ({ex.GetType().Name}) : prévenez le service informatique."];
+        }
+        return ["Étiquette de contenu non déposée sur l'IFS : prévenez le service informatique."];
+    }
+
+    // Format des étiquettes carton et dossier de l'IFS (paramètres de la société ; expéditeur : nom de la société à défaut)
+    private async Task<(FormatEtiquette Format, string Dossier)> FormatEtiquetteAsync(OdbcConnection cnx, int societe, string nomSociete,
+        CancellationToken ct)
+    {
+        var dossier = (await TexteParametreAsync(cnx, societe, ParametresStocks.DossierEtiquettesCarton, "dossier des étiquettes carton", ct))
+            .TrimEnd('/');
+        var largeur = int.TryParse(await db.ParametreAsync(cnx, societe, ParametresStocks.LargeurEtiquetteCarton, ct), out var l) && l > 0 ? l : 100;
+        var hauteur = int.TryParse(await db.ParametreAsync(cnx, societe, ParametresStocks.HauteurEtiquetteCarton, ct), out var h) && h > 0 ? h : 100;
+        var expediteur = (await db.ParametreAsync(cnx, societe, ParametresStocks.Expediteur, ct))?.Trim() is { Length: > 0 } e ? e : nomSociete;
+        var ville = (await db.ParametreAsync(cnx, societe, ParametresStocks.VilleExpediteur, ct))?.Trim() ?? "";
+        return (new FormatEtiquette(expediteur, ville, largeur, hauteur), dossier);
+    }
+
+    // Suffixe des noms de fichiers (le PHP ajoutait microtime()) : deux étiquettes du même carton ne s'écrasent pas
+    private static string Horodatage() => DateTime.Now.ToString("yyyyMMdd-HHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Fonction 7 : session, droit de conditionnement, OPR existant et non livré ; la connexion ouverte est rendue à l'appelant
+    private async Task<(UtilisateurConnecte U, CompteAtelier Compte, OdbcConnection Cnx)> ConditionnerAsync(int opr, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        var cnx = await db.OuvrirAsync(ct);
+        try
+        {
+            var compte = await CompteAsync(cnx, u, ct);
+            Exiger(compte, DroitsStocks.Conditionnement);
+            var statut = await db.StatutOprAsync(cnx, u.Societe, opr, ct) ?? throw new RefusAtelierException("OPR non trouvé.");
+            if (statut == "4") throw new RefusAtelierException("L'OPR est livré.");
+            return (u, compte, cnx);
+        }
+        catch
+        {
+            await cnx.DisposeAsync();
+            throw;
+        }
+    }
+
+    // Carton de l'OPR (avec ses unités), état contrôlé
+    private async Task<CartonStocks> CartonAsync(OdbcConnection cnx, int societe, int opr, int numero, bool ouvertExige, CancellationToken ct)
+    {
+        var carton = (await db.CartonsAsync(cnx, societe, opr, ct)).FirstOrDefault(c => c.Numero == numero);
+        if (ReglesConditionnement.RefusCarton(carton, ouvertExige) is { } refus) throw new RefusAtelierException(refus);
+        return carton!;
+    }
+
+    // Contrôle COL (controleSSCC) : SSCC nettoyés, uniques, 100 au plus ; unités existantes, préparées sur l'OPR
+    private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesCartonControleesAsync(OdbcConnection cnx,
+        int societe, UnitesCarton demande, CancellationToken ct)
+    {
+        var sscc = await SsccAsync(cnx, societe, demande.Sscc, ct);
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
+        var unites = new List<UniteAtelier>();
+        foreach (var s in sscc)
+        {
+            if (!lues.TryGetValue(s, out var unite)) throw new RefusAtelierException($"L'unité {s} n'existe pas.", s);
+            if (ReglesConditionnement.Refus(s, unite.Statut, unite.NumeroOpr, demande.Opr) is { } refus) throw new RefusAtelierException(refus, s);
+            unites.Add(unite);
+        }
+        return (unites, sscc);
+    }
+
+    // En-tête de l'OPR (lignes non livrées, getOpr), statut et cartons
+    private async Task<ConditionnementOpr> ConditionnementAsync(OdbcConnection cnx, int societe, int opr, CancellationToken ct)
+    {
+        var statut = await db.StatutOprAsync(cnx, societe, opr, ct) ?? throw new RefusAtelierException("OPR non trouvé.");
+        var entete = await db.OprAsync(cnx, societe, opr, "", await TypeStockAsync(cnx, societe, ct),
+                         await DepotParametreAsync(cnx, societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct), ct)
+                     ?? throw new RefusAtelierException("OPR non trouvé.");
+        return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct));
+    }
 
     // Dépôt paramétré (DEPOTPRINCIPAL, DEPOTSURPLUS) : refus clair s'il manque
     private async Task<int> DepotParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>

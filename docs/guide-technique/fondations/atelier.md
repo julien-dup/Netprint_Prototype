@@ -151,7 +151,8 @@ fabrication (`AtelierDb2.DeclarerFabricationAsync` : ligne d'OF et dépôt en do
 chaque famille garde son écran et ses contrôles. Au lot SA3 : emplacement (`IAtelier.EmplacementAsync`), rangement
 (`AtelierDb2.RangerAsync`, `RecalculerStocksAsync`), contrôle des statuts (`ReglesMouvementsCommuns`) et aides d'écriture des
 familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `InsererTransfertA700Async`…). Au lot SA4 :
-`EcrireDeclarationAsync` appelable dans une transaction de la famille (préparation OPR qui déclare des unités). Pas de
+`EcrireDeclarationAsync` appelable dans une transaction de la famille (préparation OPR qui déclare des unités). Au lot SA5 :
+fichiers déposés sur l'IFS par la connexion DB2 (`QSYS2.IFS_WRITE_BINARY`, étiquettes carton de StocksArticles). Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

@@ -92,4 +92,49 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
         using var reponse = await http.PostAsJsonAsync(Adresse("/opr/prepa"), prepa, ct);
         return await ReponsesAtelier.LireAsync<OperationStocks>(reponse, ct);
     }
+
+    public async Task<ConditionnementOpr> ConditionnementAsync(int opr, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/cartons?opr={opr}"), ct);
+        return await ReponsesAtelier.LireAsync<ConditionnementOpr>(reponse, ct);
+    }
+
+    public async Task<ContenuCarton> ContenuCartonAsync(string code, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/carton?code={Uri.EscapeDataString(code ?? "")}"), ct);
+        return await ReponsesAtelier.LireAsync<ContenuCarton>(reponse, ct);
+    }
+
+    public Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default) =>
+        OperationAsync("/carton/nouveau", new CartonOpr(opr, 0), ct);
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/carton/controle"), unites, ct);
+        return await ReponsesAtelier.LireAsync<List<UniteAtelier>>(reponse, ct);
+    }
+
+    public Task<OperationStocks> AjouterUnitesAsync(UnitesCarton unites, CancellationToken ct = default) =>
+        OperationAsync("/carton/ajout", unites, ct);
+
+    public Task<OperationStocks> RetirerUnitesAsync(UnitesCarton unites, CancellationToken ct = default) =>
+        OperationAsync("/carton/retrait", unites, ct);
+
+    public Task<OperationStocks> SupprimerCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
+        OperationAsync("/carton/suppression", carton, ct);
+
+    public Task<OperationStocks> CloturerCartonAsync(ClotureCarton cloture, CancellationToken ct = default) =>
+        OperationAsync("/carton/cloture", cloture, ct);
+
+    public Task<OperationStocks> OuvrirCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
+        OperationAsync("/carton/ouverture", carton, ct);
+
+    public Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
+        OperationAsync("/carton/etiquette", carton, ct);
+
+    private async Task<OperationStocks> OperationAsync<T>(string chemin, T demande, CancellationToken ct)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse(chemin), demande, ct);
+        return await ReponsesAtelier.LireAsync<OperationStocks>(reponse, ct);
+    }
 }

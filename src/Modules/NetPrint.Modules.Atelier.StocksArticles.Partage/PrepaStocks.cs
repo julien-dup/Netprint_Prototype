@@ -5,8 +5,8 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Partage;
 
 // OPR (OPR010) et ses lignes non livrées (OPR015) ; client, date prévue et adresse de livraison : ceux de la 1re ligne (terminal)
 public sealed record OprStocks(
-    int Numero, string Client, string DatePrevue, string LivraisonNom, string LivraisonCodePostal, string LivraisonVille,
-    string Commentaires, IReadOnlyList<LigneOprStocks> Lignes);
+    int Numero, string Client, string DatePrevue, string LivraisonNom, string LivraisonRue1, string LivraisonRue2,
+    string LivraisonCodePostal, string LivraisonVille, string Commentaires, IReadOnlyList<LigneOprStocks> Lignes);
 
 // Ligne d'OPR : stock de l'article hors dépôts surplus (AK00F), en cours de fabrication au dépôt principal, OF affectés à la
 // commande (AB0020 : lots n° + clé), texte de la ligne (OPR016)
