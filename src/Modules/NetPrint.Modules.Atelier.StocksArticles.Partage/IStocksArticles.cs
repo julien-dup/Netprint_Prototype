@@ -66,6 +66,26 @@ public interface IStocksArticles
 
     // Contenu d'un carton par son code (OPR sur 6 + carton sur 4) ; code incorrect ou carton inexistant : RefusAtelierException
     Task<ContenuCarton> ContenuCartonAsync(string code, CancellationToken ct = default);
+
+    // Fonction 7 : OPR non livré ; carton existant et pas sur un BL ; contenu modifiable seulement si le carton est ouvert.
+    // Nouveau carton (ajouteCarton) : n° = dernier de l'OPR + 1.
+    Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default);
+
+    // Contrôle COL des unités scannées (controleSSCC) : préparées (statut 3) sur cet OPR ; renvoie les unités
+    Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default);
+
+    // Ajout (ajouteUnitesDansCarton : statut 4) et retrait (retireUnitesCarton : statut 3) d'unités
+    Task<OperationStocks> AjouterUnitesAsync(UnitesCarton unites, CancellationToken ct = default);
+
+    Task<OperationStocks> RetirerUnitesAsync(UnitesCarton unites, CancellationToken ct = default);
+
+    // Suppression (supprimeCarton : ses unités repassent au statut 3), clôture avec le poids (clotureCarton), réouverture
+    // (ouvreCarton)
+    Task<OperationStocks> SupprimerCartonAsync(CartonOpr carton, CancellationToken ct = default);
+
+    Task<OperationStocks> CloturerCartonAsync(ClotureCarton cloture, CancellationToken ct = default);
+
+    Task<OperationStocks> OuvrirCartonAsync(CartonOpr carton, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

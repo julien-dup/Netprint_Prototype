@@ -1,10 +1,14 @@
 using System.Data.Odbc;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
+using NetPrint.Modules.Atelier.StocksArticles.Services;
 
 namespace NetPrint.Modules.Atelier.StocksArticles.Donnees;
 
 // =====================================================================
-// Conditionnement de StocksArticles (lot SA5) : lectures des cartons d'un OPR (colis de getOpr d'ArticlesController).
+// Conditionnement de StocksArticles (lot SA5) : lectures des cartons d'un OPR (colis de getOpr d'ArticlesController) et
+// écritures (ajouteCarton, ajouteUnitesDansCarton, retireUnitesCarton, supprimeCarton, clotureCarton, ouvreCarton), chacune en
+// UNE transaction, le carton relu et verrouillé (état refait : ni sur un BL, ouvert si son contenu change). Tables journalisées :
+// PROD_COLISAGE (db/db2/20261209-1500), PROD_ENTITE.
 // =====================================================================
 internal sealed partial class StocksArticlesDb2
 {
@@ -47,5 +51,97 @@ internal sealed partial class StocksArticlesDb2
                 rd.Texte(16).Trim(), rd.Texte(17).Trim()));
         }
         return [.. cartons.Select(c => new CartonStocks(c.Numero, c.Poids, c.Cloture, c.Bl, c.Unites))];
+    }
+
+    // Nouveau carton : n° = dernier carton de l'OPR + 1 (l'OPR est verrouillé le temps de le lire). Comme les PHP (StocksArticles,
+    // PET, Nortier), le n° est écrit dans la colonne CARTON ; NUMERO_COLISAGE est alimentée par la base (plan SA5, point 1).
+    public async Task<int> NouveauCartonAsync(OdbcConnection cnx, int societe, int opr, string operateur, CancellationToken ct) =>
+        await TransactionAsync(cnx, async tx =>
+        {
+            await using (var rd = await Lire(cnx, tx, """
+                             SELECT OESTAT FROM {b}.OPR010 WHERE RSOC = ? AND OENUM = ? WITH RS USE AND KEEP EXCLUSIVE LOCKS
+                             """, ct, societe, opr))
+                if (!await rd.ReadAsync(ct)) throw new RefusAtelierException("OPR non trouvé.");
+            var numero = 0;
+            await using (var rd = await Lire(cnx, tx, """
+                             SELECT COALESCE(MAX(NUMERO_COLISAGE), 0) FROM {b}.PROD_COLISAGE WHERE SOCIETE = ? AND NUMERO_OPR = ?
+                             """, ct, societe, opr))
+                if (await rd.ReadAsync(ct)) numero = rd.Entier(0);
+            numero++;
+            await Executer(cnx, tx, """
+                INSERT INTO {b}.PROD_COLISAGE (SOCIETE, CARTON, NUMERO_OPR, CLOTURE, OPERATEUR_COLISAGE) VALUES (?, ?, ?, 'N', ?)
+                """, ct, societe, numero, opr, operateur);
+            return numero;
+        }, ct);
+
+    // Unités mises dans le carton (statut 4) : relues et verrouillées, contrôle COL refait
+    public async Task<int> AjouterUnitesAsync(OdbcConnection cnx, int societe, int opr, int carton, IReadOnlyList<string> sscc,
+        CancellationToken ct) =>
+        await TransactionAsync(cnx, async tx =>
+        {
+            await CartonVerrouilleAsync(cnx, tx, societe, opr, carton, ouvertExige: true, ct);
+            var unites = await UnitesMouvementAsync(cnx, tx, societe, sscc, false, ct);
+            ExigerToutes(unites, sscc);
+            foreach (var u in unites)
+                if (ReglesConditionnement.Refus(u.Sscc, u.Statut, u.NumeroOpr, opr) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
+            object?[] valeurs = [carton, societe, opr, .. sscc];
+            return await Executer(cnx, tx, $"""
+                UPDATE {"{b}"}.PROD_ENTITE SET STATUT = '4', NUMERO_COLISAGE = ?
+                WHERE SOCIETE = ? AND NUMERO_OPR = ? AND STATUT = '3' AND NUMERO_SSCC IN ({Marques(sscc.Count)})
+                """, ct, valeurs);
+        }, ct);
+
+    // Unités retirées du carton (statut 3, carton 0) : toutes doivent y être encore
+    public async Task<int> RetirerUnitesAsync(OdbcConnection cnx, int societe, int opr, int carton, IReadOnlyList<string> sscc,
+        CancellationToken ct) =>
+        await TransactionAsync(cnx, async tx =>
+        {
+            await CartonVerrouilleAsync(cnx, tx, societe, opr, carton, ouvertExige: true, ct);
+            object?[] valeurs = [societe, opr, carton, .. sscc];
+            var faites = await Executer(cnx, tx, $"""
+                UPDATE {"{b}"}.PROD_ENTITE SET STATUT = '3', NUMERO_COLISAGE = 0
+                WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ? AND STATUT = '4' AND NUMERO_SSCC IN ({Marques(sscc.Count)})
+                """, ct, valeurs);
+            if (faites != sscc.Count) throw new RefusAtelierException("Une unité n'est plus dans le carton : relisez le carton.");
+            return faites;
+        }, ct);
+
+    // Suppression : unités du carton au statut 3 (carton 0), puis le carton
+    public async Task<int> SupprimerCartonAsync(OdbcConnection cnx, int societe, int opr, int carton, CancellationToken ct) =>
+        await TransactionAsync(cnx, async tx =>
+        {
+            await CartonVerrouilleAsync(cnx, tx, societe, opr, carton, ouvertExige: false, ct);
+            var unites = await Executer(cnx, tx, """
+                UPDATE {b}.PROD_ENTITE SET STATUT = '3', NUMERO_COLISAGE = 0
+                WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ? AND STATUT IN ('3', '4')
+                """, ct, societe, opr, carton);
+            await Executer(cnx, tx, "DELETE FROM {b}.PROD_COLISAGE WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ?",
+                ct, societe, opr, carton);
+            return unites;
+        }, ct);
+
+    // Clôture (poids) ou réouverture (poids 0)
+    public async Task FermerCartonAsync(OdbcConnection cnx, int societe, int opr, int carton, bool cloture, decimal poids,
+        CancellationToken ct) =>
+        await TransactionAsync(cnx, async tx =>
+        {
+            await CartonVerrouilleAsync(cnx, tx, societe, opr, carton, ouvertExige: cloture, ct);
+            return await Executer(cnx, tx, """
+                UPDATE {b}.PROD_COLISAGE SET CLOTURE = ?, POIDS = ? WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ?
+                """, ct, cloture ? "O" : "N", cloture ? poids : 0m, societe, opr, carton);
+        }, ct);
+
+    // Carton relu et verrouillé dans la transaction, état refait (ReglesConditionnement.RefusCarton)
+    private async Task CartonVerrouilleAsync(OdbcConnection cnx, OdbcTransaction tx, int societe, int opr, int carton, bool ouvertExige,
+        CancellationToken ct)
+    {
+        CartonStocks? lu = null;
+        await using (var rd = await Lire(cnx, tx, """
+                         SELECT CLOTURE, COALESCE(NUMERO_BL, 0) FROM {b}.PROD_COLISAGE
+                         WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ?
+                         WITH RS USE AND KEEP EXCLUSIVE LOCKS
+                         """, ct, societe, opr, carton))
+            if (await rd.ReadAsync(ct)) lu = new CartonStocks(carton, 0, rd.Texte(0).Trim() == "O", rd.Entier(1), []);
+        if (ReglesConditionnement.RefusCarton(lu, ouvertExige) is { } refus) throw new RefusAtelierException(refus);
     }
 }

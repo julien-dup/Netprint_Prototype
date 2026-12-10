@@ -28,7 +28,7 @@ public static class FonctionsStocksArticles
         new(4, "Mise en stock surplus", DroitsStocks.MiseEnStockSurplus, AdressesStocksArticles.MiseEnStockSurplus),
         new(5, "Transfert surplus", DroitsStocks.TransfertSurplus, AdressesStocksArticles.TransfertSurplus),
         new(6, "Transfert total d'un emplacement", DroitsStocks.TransfertEmplacement, AdressesStocksArticles.TransfertEmplacement),
-        new(7, "Conditionner", DroitsStocks.Conditionnement),
+        new(7, "Conditionner", DroitsStocks.Conditionnement, AdressesStocksArticles.Conditionner),
         new(8, "Contenu d'un conditionnement", DroitsStocks.Conditionnement, AdressesStocksArticles.ContenuCarton),
         new(9, "Informations unité", DroitsStocks.Consultation, AdressesStocksArticles.InformationsUnite),
         new(10, "Consultation d'une référence", DroitsStocks.Consultation, AdressesStocksArticles.ConsultationReference),

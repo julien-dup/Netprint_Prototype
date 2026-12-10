@@ -365,6 +365,136 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return new ContenuCarton(conditionnement.Opr, carton);
     }
 
+    public async Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default)
+    {
+        var (u, compte, cnx) = await ConditionnerAsync(opr, ct);
+        await using (cnx)
+        {
+            var numero = await db.NouveauCartonAsync(cnx, u.Societe, opr, compte.Login, ct);
+            return new OperationStocks($"Carton {numero} créé sur l'OPR {opr}.", []);
+        }
+    }
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, unites.Opr, unites.Carton, ouvertExige: true, ct);
+            var (lues, _) = await UnitesCartonControleesAsync(cnx, u.Societe, unites, ct);
+            return lues;
+        }
+    }
+
+    public async Task<OperationStocks> AjouterUnitesAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, unites.Opr, unites.Carton, ouvertExige: true, ct);
+            var (_, sscc) = await UnitesCartonControleesAsync(cnx, u.Societe, unites, ct);
+            var faites = await db.AjouterUnitesAsync(cnx, u.Societe, unites.Opr, unites.Carton, sscc, ct);
+            return new OperationStocks($"{faites} unité(s) ajoutée(s) au carton {unites.Carton}.", []);
+        }
+    }
+
+    public async Task<OperationStocks> RetirerUnitesAsync(UnitesCarton unites, CancellationToken ct = default)
+    {
+        var sscc = (unites.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").Distinct(StringComparer.Ordinal).ToList();
+        if (sscc.Count == 0) throw new RefusAtelierException("Le carton n'a pas été modifié.");
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, unites.Opr, unites.Carton, ouvertExige: true, ct);
+            var faites = await db.RetirerUnitesAsync(cnx, u.Societe, unites.Opr, unites.Carton, sscc, ct);
+            return new OperationStocks($"{faites} unité(s) retirée(s) du carton {unites.Carton}.", []);
+        }
+    }
+
+    public async Task<OperationStocks> SupprimerCartonAsync(CartonOpr carton, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(carton.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ouvertExige: false, ct);
+            var unites = await db.SupprimerCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ct);
+            return new OperationStocks($"Carton {carton.Carton} supprimé ; {unites} unité(s) remise(s) en préparation.", []);
+        }
+    }
+
+    public async Task<OperationStocks> CloturerCartonAsync(ClotureCarton cloture, CancellationToken ct = default)
+    {
+        if (ReglesConditionnement.RefusPoids(cloture.Poids) is { } refusPoids) throw new RefusAtelierException(refusPoids);
+        var (u, _, cnx) = await ConditionnerAsync(cloture.Opr, ct);
+        await using (cnx)
+        {
+            var c = await CartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, ouvertExige: true, ct);
+            if (c.Unites.Count == 0) throw new RefusAtelierException($"Le carton {c.Numero} est vide.");
+            await db.FermerCartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, cloture: true, cloture.Poids, ct);
+            return new OperationStocks($"Carton {cloture.Carton} clôturé ({cloture.Poids:0.###} kg).", []);
+        }
+    }
+
+    public async Task<OperationStocks> OuvrirCartonAsync(CartonOpr carton, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(carton.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ouvertExige: false, ct);
+            await db.FermerCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, cloture: false, 0, ct);
+            return new OperationStocks($"Carton {carton.Carton} ouvert.", []);
+        }
+    }
+
+    // Fonction 7 : session, droit de conditionnement, OPR existant et non livré ; la connexion ouverte est rendue à l'appelant
+    private async Task<(UtilisateurConnecte U, CompteAtelier Compte, OdbcConnection Cnx)> ConditionnerAsync(int opr, CancellationToken ct)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (opr <= 0) throw new RefusAtelierException("Le n° d'OPR doit être saisi.");
+        var cnx = await db.OuvrirAsync(ct);
+        try
+        {
+            var compte = await CompteAsync(cnx, u, ct);
+            Exiger(compte, DroitsStocks.Conditionnement);
+            var statut = await db.StatutOprAsync(cnx, u.Societe, opr, ct) ?? throw new RefusAtelierException("OPR non trouvé.");
+            if (statut == "4") throw new RefusAtelierException("L'OPR est livré.");
+            return (u, compte, cnx);
+        }
+        catch
+        {
+            await cnx.DisposeAsync();
+            throw;
+        }
+    }
+
+    // Carton de l'OPR (avec ses unités), état contrôlé
+    private async Task<CartonStocks> CartonAsync(OdbcConnection cnx, int societe, int opr, int numero, bool ouvertExige, CancellationToken ct)
+    {
+        var carton = (await db.CartonsAsync(cnx, societe, opr, ct)).FirstOrDefault(c => c.Numero == numero);
+        if (ReglesConditionnement.RefusCarton(carton, ouvertExige) is { } refus) throw new RefusAtelierException(refus);
+        return carton!;
+    }
+
+    // Contrôle COL (controleSSCC) : SSCC nettoyés, uniques, 100 au plus ; unités existantes, préparées sur l'OPR
+    private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesCartonControleesAsync(OdbcConnection cnx,
+        int societe, UnitesCarton demande, CancellationToken ct)
+    {
+        var sscc = await SsccAsync(cnx, societe, demande.Sscc, ct);
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
+        var unites = new List<UniteAtelier>();
+        foreach (var s in sscc)
+        {
+            if (!lues.TryGetValue(s, out var unite)) throw new RefusAtelierException($"L'unité {s} n'existe pas.", s);
+            if (ReglesConditionnement.Refus(s, unite.Statut, unite.NumeroOpr, demande.Opr) is { } refus) throw new RefusAtelierException(refus, s);
+            unites.Add(unite);
+        }
+        return (unites, sscc);
+    }
+
     // En-tête de l'OPR (lignes non livrées, getOpr), statut et cartons
     private async Task<ConditionnementOpr> ConditionnementAsync(OdbcConnection cnx, int societe, int opr, CancellationToken ct)
     {

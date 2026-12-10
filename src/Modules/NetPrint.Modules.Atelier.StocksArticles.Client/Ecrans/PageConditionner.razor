@@ -1,0 +1,308 @@
+@page "/atelier/stocks-articles/conditionner"
+@inherits EcranAtelier
+@* Conditionner (fonction 7 ; FEN_ConditionnementUnites1 à 5 et FI_Unites de StocksArticles, lot SA5) :
+   1. n° d'OPR (6 chiffres : contrôle aussitôt ; OPR livré : refus) ;
+   2. cartons de l'OPR pas encore sur un BL (articles, nombre d'unités, poids, clôturé), Nouveau carton ; par carton ouvert :
+      Ajouter des unités, Retirer des unités et Clôturer (s'il en a), Supprimer ; clôturé : Ouvrir, Supprimer (confirmations
+      dans l'écran, pas de fenêtre du navigateur) ;
+   3. ajout : scan des unités préparées sur l'OPR (contrôle COL), Valider ; 4. retrait : unités à cocher, Valider ;
+   5. clôture : poids (kg), Valider. Après chaque opération : retour aux cartons relus. *@
+@inject IStocksArticles Service
+
+<PageTitle>Conditionner · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Conditionner</h1>
+
+@if (etat is null)
+{
+    <form class="scan-atelier" @onsubmit="ChercherAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>OPR</span>
+            <input @ref="zoneOpr" value="@saisieOpr" @oninput="SaisieOprAsync" maxlength="7" inputmode="numeric" autocomplete="off"
+                   aria-label="OPR" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <dl class="fiche-unite">
+        <dt>OPR</dt><dd>@etat.Opr.Numero · @etat.Opr.Client</dd>
+        <dt>Livraison</dt><dd>@etat.Opr.LivraisonNom, @etat.Opr.LivraisonCodePostal @etat.Opr.LivraisonVille</dd>
+        @if (etat.Opr.Commentaires != "")
+        {
+            <dt>Commentaires</dt><dd>@etat.Opr.Commentaires</dd>
+        }
+    </dl>
+
+    @if (carton is null)
+    {
+        <ul class="liste-unites">
+            @foreach (var c in etat.Cartons.Where(c => !c.SurBl))
+            {
+                <li class="@(c.Cloture ? "soldee" : "")">
+                    <div class="carte-unite">
+                        <b>Carton @c.Numero</b><span>@(c.Cloture ? " · clôturé" : "")@(c.Poids != 0 ? $" · {c.Poids:0.###} kg" : "")</span>
+                        <span class="emplacement">@Resume(c)</span>
+                    </div>
+                    @if (confirmation is { } conf && conf.Carton == c.Numero)
+                    {
+                        <p class="avertissement">@conf.Question</p>
+                        <div class="actions-atelier">
+                            <button type="button" class="bouton" @onclick="() => confirmation = null" disabled="@Occupe">Non</button>
+                            <button type="button" class="bouton-principal" @onclick="ConfirmerAsync" disabled="@Occupe">Oui</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="actions-atelier">
+                            @if (c.Cloture)
+                            {
+                                <button type="button" class="bouton" @onclick="() => Demander(c, ActionCarton.Ouvrir)" disabled="@Occupe">Ouvrir</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="bouton" @onclick="() => Choisir(c, Ecran.Ajout)" disabled="@Occupe">Ajouter</button>
+                                @if (c.Unites.Count > 0)
+                                {
+                                    <button type="button" class="bouton" @onclick="() => Choisir(c, Ecran.Retrait)" disabled="@Occupe">Retirer</button>
+                                    <button type="button" class="bouton" @onclick="() => Choisir(c, Ecran.Cloture)" disabled="@Occupe">Clôturer</button>
+                                }
+                            }
+                            <button type="button" class="bouton" @onclick="() => Demander(c, ActionCarton.Supprimer)" disabled="@Occupe">Supprimer</button>
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="RetourOpr" disabled="@Occupe">Changer d'OPR</button>
+            <button type="button" class="bouton-principal" @onclick="NouveauAsync" disabled="@Occupe">Nouveau carton</button>
+        </div>
+    }
+    else
+    {
+        <p class="entete-groupage">Carton <b>@carton.Numero</b> : @carton.Unites.Count unité(s)</p>
+        @if (ecran == Ecran.Ajout)
+        {
+            <form class="scan-atelier" @onsubmit="ScannerAsync" @onsubmit:preventDefault>
+                <label class="champ-scan">
+                    <span>Unité @(ajouts.Count + 1)</span>
+                    <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                           autocomplete="off" aria-label="Étiquette de l'unité" />
+                </label>
+                <button type="submit" class="bouton-principal" disabled="@Occupe">Ajouter</button>
+            </form>
+            <ul class="liste-unites">
+                @foreach (var u in ajouts)
+                {
+                    <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                        <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => { ajouts.Remove(u); focaliser = true; }" disabled="@Occupe">✕</button>
+                        <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Emplacement</span></div></li>
+                }
+            </ul>
+        }
+        else if (ecran == Ecran.Retrait)
+        {
+            <ul class="liste-unites">
+                @foreach (var u in carton.Unites)
+                {
+                    <li>
+                        <label class="carte-unite">
+                            <input type="checkbox" checked="@retraits.Contains(u.Sscc)" @onchange="ev => Cocher(u.Sscc, ev.Value is true)" />
+                            <b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                            <span class="emplacement">@u.Designation · OF @u.NumeroOf.ToString("00000")/@u.CleOf</span>
+                        </label>
+                    </li>
+                }
+            </ul>
+        }
+        else
+        {
+            <form class="formulaire-atelier" @onsubmit="ValiderAsync" @onsubmit:preventDefault>
+                <label class="champ-scan"><span>Poids (kg)</span>
+                    <input type="number" step="0.001" min="0" @bind="poids" inputmode="decimal" aria-label="Poids du carton" /></label>
+            </form>
+        }
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="RetourCartons" disabled="@Occupe">Retour</button>
+            <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+        </div>
+    }
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private enum Ecran { Ajout, Retrait, Cloture }
+    private enum ActionCarton { Ouvrir, Supprimer }
+    private sealed record Confirmation(int Carton, ActionCarton Action, string Question);
+
+    private const int LongueurOpr = 6;
+
+    private ElementReference zoneOpr, zoneScan;
+    private string saisieOpr = "", saisie = "";
+    private ConditionnementOpr? etat;
+    private CartonStocks? carton;
+    private Ecran ecran;
+    private Confirmation? confirmation;
+    private readonly List<UniteAtelier> ajouts = [];
+    private readonly HashSet<string> retraits = new(StringComparer.Ordinal);
+    private decimal poids;
+    private bool focaliser = true;
+
+    // Articles du carton et nombre d'unités de chacun (FEN_ConditionnementUnites2)
+    private static string Resume(CartonStocks c) => c.Unites.Count == 0
+        ? "vide"
+        : string.Join(" · ", c.Unites.GroupBy(u => u.Article).Select(g => $"{g.Key} : {g.Count()} unité(s)"));
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (etat is null) await FocaliserAsync(zoneOpr);
+        else if (carton is not null && ecran == Ecran.Ajout) await FocaliserAsync(zoneScan);
+    }
+
+    private async Task SaisieOprAsync(ChangeEventArgs ev)
+    {
+        saisieOpr = ev.Value as string ?? "";
+        if (saisieOpr.Trim().Length == LongueurOpr) await ChercherAsync();
+    }
+
+    private async Task ChercherAsync()
+    {
+        EffacerMessages();
+        focaliser = true;
+        if (!int.TryParse(saisieOpr.Trim(), out var numero) || numero <= 0) { Erreur = "Le n° d'OPR doit être saisi."; return; }
+        ConditionnementOpr? lu = null;
+        if (!await AppelerAsync(async () => lu = await Service.ConditionnementAsync(numero))) return;
+        if (lu!.Livre) { Erreur = "L'OPR est livré."; saisieOpr = ""; return; }
+        etat = lu;
+        saisieOpr = "";
+    }
+
+    private void Choisir(CartonStocks c, Ecran e)
+    {
+        EffacerMessages();
+        confirmation = null;
+        carton = c;
+        ecran = e;
+        ajouts.Clear();
+        retraits.Clear();
+        poids = 0;
+        focaliser = true;
+    }
+
+    private void Demander(CartonStocks c, ActionCarton a)
+    {
+        EffacerMessages();
+        confirmation = new Confirmation(c.Numero, a, a == ActionCarton.Supprimer
+            ? $"Confirmez-vous la suppression du carton {c.Numero} ?" + (c.Unites.Count > 0 ? $" Ses {c.Unites.Count} unité(s) repasseront en préparation." : "")
+            : $"Confirmez-vous l'ouverture du carton {c.Numero} ?");
+    }
+
+    private void Cocher(string sscc, bool coche)
+    {
+        if (coche) retraits.Add(sscc); else retraits.Remove(sscc);
+    }
+
+    private async Task ScannerAsync()
+    {
+        EffacerMessages();
+        var lecture = ReglesCodeBarre.Lire(saisie);
+        saisie = "";
+        focaliser = true;
+        if (etat is null || carton is null) return;
+        if (lecture.Sscc == "") { Erreur = lecture.Etiquette ? ReglesCodeBarre.SsccIncorrect : "L'unité doit être saisie."; return; }
+        if (ReglesCodeBarre.RefusSscc(lecture) is { } refus) { Erreur = refus; return; }
+        if (ajouts.Any(u => u.Sscc.Trim() == lecture.Sscc)) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+        IReadOnlyList<UniteAtelier> controlees = [];
+        if (!await AppelerAsync(async () => controlees = await Service.ControlerCartonAsync(
+                new UnitesCarton(etat.Opr.Numero, carton.Numero, [lecture.Sscc])))) return;
+        foreach (var u in controlees)
+        {
+            if (ajouts.Any(x => x.Sscc.Trim() == u.Sscc.Trim())) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+            ajouts.Add(u);
+        }
+    }
+
+    private async Task NouveauAsync()
+    {
+        if (etat is null) return;
+        EffacerMessages();
+        var opr = etat.Opr.Numero;
+        OperationStocks? faite = null;
+        if (await AppelerAsync(async () => faite = await Service.NouveauCartonAsync(opr))) await RelireAsync(faite!);
+    }
+
+    private async Task ConfirmerAsync()
+    {
+        if (etat is null || confirmation is null) return;
+        EffacerMessages();
+        var demande = new CartonOpr(etat.Opr.Numero, confirmation.Carton);
+        var action = confirmation.Action;
+        confirmation = null;
+        OperationStocks? faite = null;
+        if (await AppelerAsync(async () => faite = action == ActionCarton.Supprimer
+                ? await Service.SupprimerCartonAsync(demande)
+                : await Service.OuvrirCartonAsync(demande)))
+            await RelireAsync(faite!);
+    }
+
+    // Écrans 3 à 5 : refus (carton modifié entre-temps…) : l'écran reste, le message aussi
+    private async Task ValiderAsync()
+    {
+        if (etat is null || carton is null) return;
+        EffacerMessages();
+        focaliser = true;
+        var opr = etat.Opr.Numero;
+        var numero = carton.Numero;
+        switch (ecran)
+        {
+            case Ecran.Ajout when ajouts.Count == 0:
+                Erreur = "Au moins une unité doit être saisie.";
+                return;
+            case Ecran.Retrait when retraits.Count == 0:
+                Erreur = "Le carton n'a pas été modifié.";
+                return;
+            case Ecran.Cloture when poids <= 0:
+                Erreur = "Le poids doit être renseigné.";
+                return;
+        }
+        OperationStocks? faite = null;
+        if (await AppelerAsync(async () => faite = ecran switch
+            {
+                Ecran.Ajout => await Service.AjouterUnitesAsync(new UnitesCarton(opr, numero, [.. ajouts.Select(u => u.Sscc.Trim())])),
+                Ecran.Retrait => await Service.RetirerUnitesAsync(new UnitesCarton(opr, numero, [.. retraits])),
+                _ => await Service.CloturerCartonAsync(new ClotureCarton(opr, numero, poids)),
+            }))
+            await RelireAsync(faite!);
+    }
+
+    // Cartons de l'OPR relus, compte rendu de l'opération
+    private async Task RelireAsync(OperationStocks faite)
+    {
+        var opr = etat!.Opr.Numero;
+        carton = null;
+        ConditionnementOpr? lu = null;
+        if (await AppelerAsync(async () => lu = await Service.ConditionnementAsync(opr))) etat = lu;
+        Information = faite.Message;
+        Avertissements = faite.Avertissements;
+    }
+
+    private void RetourCartons()
+    {
+        EffacerMessages();
+        carton = null;
+    }
+
+    private void RetourOpr()
+    {
+        EffacerMessages();
+        etat = null;
+        carton = null;
+        confirmation = null;
+        focaliser = true;
+    }
+}

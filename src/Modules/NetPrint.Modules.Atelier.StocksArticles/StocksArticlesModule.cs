@@ -70,6 +70,20 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.ConditionnementAsync(opr ?? 0, ct))));
         api.MapGet("/carton", (string? code, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ContenuCartonAsync(code ?? "", ct))));
+        api.MapPost("/carton/nouveau", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.NouveauCartonAsync(c.Opr, ct))));
+        api.MapPost("/carton/controle", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerCartonAsync(u, ct))));
+        api.MapPost("/carton/ajout", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.AjouterUnitesAsync(u, ct))));
+        api.MapPost("/carton/retrait", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.RetirerUnitesAsync(u, ct))));
+        api.MapPost("/carton/suppression", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.SupprimerCartonAsync(c, ct))));
+        api.MapPost("/carton/cloture", (ClotureCarton c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.CloturerCartonAsync(c, ct))));
+        api.MapPost("/carton/ouverture", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.OuvrirCartonAsync(c, ct))));
         return app;
     }
 }

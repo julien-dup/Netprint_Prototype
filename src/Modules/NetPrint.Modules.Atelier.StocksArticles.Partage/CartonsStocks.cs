@@ -19,6 +19,13 @@ public sealed record ConditionnementOpr(OprStocks Opr, bool Livre, IReadOnlyList
 // Contenu d'un carton (fonction 8)
 public sealed record ContenuCarton(OprStocks Opr, CartonStocks Carton);
 
+// Demandes de la fonction 7 : un carton ; des unités à mettre dans un carton ou à en retirer ; la clôture avec le poids (kg)
+public sealed record CartonOpr(int Opr, int Carton);
+
+public sealed record UnitesCarton(int Opr, int Carton, IReadOnlyList<string> Sscc);
+
+public sealed record ClotureCarton(int Opr, int Carton, decimal Poids);
+
 // Code d'un carton (étiquette carton, Code 39) : n° d'OPR sur 6 chiffres puis n° de carton sur 4 (editeEtiquetteCarton)
 public static class CodesCarton
 {

@@ -49,8 +49,9 @@ paramètre `DOSSIERETIQCARTON` ; l'impression reste faite ailleurs (comme le PHP
 
 ## Point à vérifier (Julien)
 
-1. `ajouteCarton` insère dans une colonne **`CARTON`** de PROD_COLISAGE, alors que toutes les lectures utilisent
-   `NUMERO_COLISAGE` : le prototype écrit `NUMERO_COLISAGE` ; vérifier la description de PROD_COLISAGE (DSPFFD).
+1. `ajouteCarton` insère dans une colonne **`CARTON`** de PROD_COLISAGE (les trois PHP : StocksArticles, PET, Nortier), alors
+   que toutes les lectures utilisent `NUMERO_COLISAGE` (sans doute alimentée par la base) : le prototype fait **comme le PHP**
+   (`CARTON` = max(`NUMERO_COLISAGE`) de l'OPR + 1) ; vérifier la description de PROD_COLISAGE (DSPFFD).
 2. `QSYS2.IFS_WRITE_BINARY` disponible sur l'IBM i (7.3 TR ou plus) et droits d'écriture du profil de connexion sur le dossier.
 
 ---
@@ -70,7 +71,7 @@ paramètre `DOSSIERETIQCARTON` ; l'impression reste faite ailleurs (comme le PHP
   `ClotureCarton(int Opr, int Carton, decimal Poids)` ; méthodes du service (nouveau, contrôle COL, ajout, retrait, suppression,
   clôture, réouverture) ; règles `ReglesConditionnement.Refus` (COL) et tests.
 - Serveur : écritures ; écran `/atelier/stocks-articles/conditionner` ; fonction 7 active.
-- [ ] Build et tests ; « go commit » : `Atelier : conditionnement de StocksArticles (lot SA5)`.
+- [x] Build et tests ; « go commit » : `Atelier : conditionnement de StocksArticles (lot SA5)`.
 
 ### Tâche 3 : étiquettes carton et contenu
 
