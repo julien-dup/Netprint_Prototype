@@ -403,7 +403,9 @@ public class ReglageAdministrationEcritureTests
         // La publication ne se fait qu'en position « Nouveau » de Droits:Modele ; en position « Ancien », la table est tenue vide
         var tables = new ModeleNouveauDb2(new ConfigurationBuilder().AddConfiguration(configuration)
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = "Nouveau" }).Build());
-        var tablesEnAncien = new ModeleNouveauDb2(configuration);
+        // Position forcée : le réglage du poste (user-secrets) peut valoir « Nouveau »
+        var tablesEnAncien = new ModeleNouveauDb2(new ConfigurationBuilder().AddConfiguration(configuration)
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = "Ancien" }).Build());
         var catalogue = new CatalogueDroits([]).Tous;
         var bib = NetPrint.Socle.Donnees.BaseDb2.Bibliotheque(configuration);
 

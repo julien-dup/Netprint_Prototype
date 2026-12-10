@@ -248,4 +248,42 @@ public class SourceDroitsNouvelleDb2Tests
         Assert.True(await s.SocieteAutoriseeAsync("NP11", 99, default));
         Assert.False(await s.SocieteAutoriseeAsync("ALICE", 8, default));
     }
+
+    // Position « Nouveau » : un utilisateur créé dans NetPrint se connecte sans ligne AI00F. L'existence du profil et son mail
+    // externe se lisent dans le nouveau modèle ; rien n'est demandé à la base (la chaîne de connexion de l'essai est inutilisable)
+    [Fact]
+    public async Task En_position_Nouveau_le_profil_et_son_mail_viennent_du_nouveau_modele()
+    {
+        var m = Modele(true);
+        m.Utilisateurs.Add(new(2, "Bruno", Actif: false));
+        m.Presences.Add(new(2, 8, "BRUNO", null));
+        m.Utilisateurs.Add(new(3, "Chloé", MelExterne: "chloe@exemple.fr"));
+        m.Presences.Add(new(3, 8, "CHLOE", null));
+        m.Presences.Add(new(3, 9, "CHLOE", null));
+        var cache = new CacheModeleNouveau(AvecBase, NullLogger<CacheModeleNouveau>.Instance) { Lecture = _ => Task.FromResult(m) };
+        var env = Substitute.For<IHostEnvironment>();
+        env.EnvironmentName.Returns("Production");
+        var utilisateurs = new NetPrint.Noyau.Utilisateurs.UtilisateursDb2(AvecBase, env, new NetPrint.Noyau.Droits.PositionDroits(NetPrint.Noyau.Droits.ModeleDroits.Nouveau), cache);
+
+        Assert.True(await utilisateurs.ExisteAsync("alice "));
+        Assert.True(await utilisateurs.ExisteAsync("NP11"));          // super-administrateur : même absent du modèle
+        Assert.False(await utilisateurs.ExisteAsync("BRUNO"));        // désactivé
+        Assert.False(await utilisateurs.ExisteAsync("INCONNU"));
+        Assert.Equal("chloe@exemple.fr", await utilisateurs.EmailAsync("chloe"));
+        Assert.Equal("", await utilisateurs.EmailAsync("ALICE"));     // connue, sans mail : pas de repli sur l'ancien système
+    }
+
+    // Le code n'est unique que par société : porté par deux personnes, le mail ne se devine pas
+    [Fact]
+    public void Le_mail_d_un_code_porte_par_deux_personnes_n_est_pas_devine()
+    {
+        var m = Modele(true);
+        m.Utilisateurs.Add(new(2, "Autre Alice", MelExterne: "autre@exemple.fr"));
+        m.Presences.Add(new(2, 9, "ALICE", null));
+        var s = new SourceDroitsNouvelle(m);
+
+        Assert.Null(s.MelExterne("ALICE"));
+        Assert.Null(s.MelExterne("INCONNU"));
+        Assert.True(s.ProfilConnu("ALICE"));
+    }
 }
