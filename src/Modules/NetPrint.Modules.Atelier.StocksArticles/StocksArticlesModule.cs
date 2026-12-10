@@ -24,7 +24,7 @@ public static class StocksArticlesModule
     }
 
     // API de la famille (/api/atelier/stocks-articles/…), réservée aux sessions dont la version appartient à la famille ;
-    // les fonctions arrivent avec les lots SA1 (consultations), SA2 (déclaration de fabrication), SA3 (mises en stock et transferts), SA4 (prépa), SA5 (conditionnement) à SA6
+    // les fonctions arrivent avec les lots SA1 (consultations), SA2 (déclaration de fabrication), SA3 (mises en stock et transferts), SA4 (prépa), SA5 (conditionnement), SA6 (sortie destruction, inventaire)
     public static IEndpointRouteBuilder MapFamilleStocksArticles(this IEndpointRouteBuilder app)
     {
         var api = app.MapApiAtelier().MapGroup("/stocks-articles").ExigerFamille(VersionsStocksArticles.Famille);
@@ -86,6 +86,16 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.OuvrirCartonAsync(c, ct))));
         api.MapPost("/carton/etiquette", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.EditerEtiquetteCartonAsync(c, ct))));
+
+        // Lot SA6 : sortie destruction
+        api.MapPost("/sortie/controle", (SortieStocks sortie, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerSortieAsync(sortie, ct))));
+        api.MapPost("/sortie", (SortieStocks sortie, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.SortirAsync(sortie, ct))));
+        api.MapGet("/inventaire", (int? numero, string? emplacement, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerInventaireAsync(numero ?? 0, emplacement ?? "", ct))));
+        api.MapPost("/inventaire/pointage", (PointageInventaire pointage, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PointerAsync(pointage, ct))));
         return app;
     }
 }

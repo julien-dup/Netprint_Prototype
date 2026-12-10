@@ -26,4 +26,9 @@ internal static class ParametresStocks
     public const string HauteurEtiquetteCarton = "ETIQCARTONH";
     public const string Expediteur = "ETIQEXPNOM";
     public const string VilleExpediteur = "ETIQEXPVILLE";
+
+    // Sortie destruction (lot SA6) : custom.ini mouvementSortieSimple (SS), mouvementDestruction (PRINTOR : SD) ; script
+    // db/db2/20261210-1000_SAASPARDEF_atelier_sorties.sql
+    public const string MouvementSortieSimple = "MVTSORTIESIMPLE";
+    public const string MouvementDestruction = "MVTDESTRUCTION";
 }

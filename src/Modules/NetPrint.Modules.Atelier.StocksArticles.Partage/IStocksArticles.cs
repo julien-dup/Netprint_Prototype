@@ -90,6 +90,21 @@ public interface IStocksArticles
     // Étiquette carton (editeEtiquetteCarton) : PDF déposé dans le dossier de l'IFS de la société (DOSSIERETIQCARTON) ;
     // l'étiquette de contenu est faite à la clôture. Échec de dépôt : RefusAtelierException.
     Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default);
+
+    // Sortie destruction (lot SA6). Droit : destruction.
+    // Contrôle SOR des unités scannées (controleSSCC) : fabriquées, en stock (statut 1 ou 2) ; renvoie les unités
+    Task<IReadOnlyList<UniteAtelier>> ControlerSortieAsync(SortieStocks sortie, CancellationToken ct = default);
+
+    // Sortie (genereSortie) : mêmes contrôles, A700F de sortie (sortie simple ou destruction, n° de bon), unités sorties (statut 6)
+    Task<OperationStocks> SortirAsync(SortieStocks sortie, CancellationToken ct = default);
+
+    // Inventaire SSCC (lot SA6). Droit : inventaire.
+    // Écran 1 : inventaire en cours (STOS10E.ETAT = E, sinon « Inventaire non trouvé ou soldé ») et emplacement existant
+    Task<EmplacementAtelier> ControlerInventaireAsync(int inventaire, string emplacement, CancellationToken ct = default);
+
+    // Pointage (pointeSSCC) : SSCC de l'emplacement écrits dans STOS20 (9 caractères : partie fixe ; complétés à 18 par des
+    // zéros) ; un SSCC déjà pointé sur l'inventaire est refusé
+    Task<OperationStocks> PointerAsync(PointageInventaire pointage, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);

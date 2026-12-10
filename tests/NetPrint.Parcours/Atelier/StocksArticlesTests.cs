@@ -3,7 +3,7 @@ using NetPrint.Modules.Atelier.StocksArticles.Partage;
 
 namespace NetPrint.Parcours.Atelier;
 
-// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA5), en portrait. Lecture seule : le
+// Parcours de la tablette « Stocks articles » (version STOCKSARTICLES, société 8 : lots SA1 à SA6), en portrait. Lecture seule : le
 // menu et ses fonctions s'ouvrent, les refus du serveur s'affichent, « Changer d'application » ramène au choix.
 [Collection(CollectionTabletteStocks.Nom)]
 public class StocksArticlesTests(TabletteStocksArticles tablette)
@@ -147,6 +147,38 @@ public class StocksArticlesTests(TabletteStocksArticles tablette)
             if (!message.Contains(attendu, StringComparison.OrdinalIgnoreCase))
                 ecarts.Add($"{adresse} : « {message} » au lieu de « {attendu} »");
             ecarts.AddRange((await t.DefautsAsync()).Select(d => $"{adresse} : {d}"));
+        }
+        Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
+    }
+
+    // Sortie destruction et inventaire SSCC (lot SA6) : unité inexistante (fonction 12) et inventaire inexistant (fonction 13)
+    // refusés, sans rien écrire
+    [FactStocksArticles]
+    public async Task La_sortie_et_l_inventaire_refusent_l_inexistant()
+    {
+        await using var t = await tablette.OuvrirAsync();
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        var ecarts = new List<string>();
+        if (await t.Page.Locator("nav.menu-atelier a.fonction-atelier[href$='stocks-articles/sortie']").CountAsync() > 0)
+        {
+            t.ViderIncidents();
+            await t.AllerAsync(AdressesStocksArticles.Sortie);
+            await t.ScannerAsync("Unité 1", Inexistant);
+            var message = await t.ErreurAsync();
+            if (!message.Contains("n'existe pas", StringComparison.OrdinalIgnoreCase)) ecarts.Add($"Sortie : « {message} »");
+            ecarts.AddRange((await t.DefautsAsync()).Select(d => $"Sortie : {d}"));
+        }
+        await t.AllerAsync(AdressesStocksArticles.Menu);
+        if (await t.Page.Locator("nav.menu-atelier a.fonction-atelier[href$='stocks-articles/inventaire']").CountAsync() > 0)
+        {
+            t.ViderIncidents();
+            await t.AllerAsync(AdressesStocksArticles.Inventaire);
+            await t.Page.Locator("input[aria-label='Inventaire']").FillAsync("999999999");
+            await t.Page.Locator("input[aria-label='Emplacement']").FillAsync("ZZPARCOU");
+            await t.Page.Locator("form button[type=submit]").ClickAsync();
+            var message = await t.ErreurAsync();
+            if (!message.Contains("Inventaire non trouvé", StringComparison.OrdinalIgnoreCase)) ecarts.Add($"Inventaire : « {message} »");
+            ecarts.AddRange((await t.DefautsAsync()).Select(d => $"Inventaire : {d}"));
         }
         Assert.True(ecarts.Count == 0, string.Join(Environment.NewLine, ecarts));
     }

@@ -1,0 +1,122 @@
+@page "/atelier/stocks-articles/inventaire"
+@inherits EcranAtelier
+@* Inventaire SSCC (fonction 13 ; FEN_InventaireSSCC1 de StocksArticles, lot SA6) :
+   1. n° d'inventaire (en cours) et emplacement (9 caractères : contrôle aussitôt) ;
+   2. scan des SSCC trouvés sur l'emplacement (étiquette ou SSCC ; unicité), retrait possible, Valider (pointeSSCC) ; retour à
+      l'emplacement, inventaire gardé (comme le terminal). Aucun mouvement de stock. *@
+@inject IStocksArticles Service
+
+<PageTitle>Inventaire SSCC · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Inventaire SSCC</h1>
+
+@if (emplacement is null)
+{
+    <form class="formulaire-atelier" @onsubmit="SuivantAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>Inventaire</span>
+            <input @ref="zoneInventaire" @bind="saisieInventaire" maxlength="9" inputmode="numeric" autocomplete="off" aria-label="Inventaire" /></label>
+        <label class="champ-scan"><span>Emplacement</span>
+            <input @ref="zoneEmplacement" value="@saisieEmplacement" @oninput="SaisieEmplacementAsync" maxlength="9" autocomplete="off"
+                   autocapitalize="characters" aria-label="Emplacement" /></label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <p class="entete-groupage">Inventaire <b>@inventaire</b> · emplacement <b>@emplacement.Formate</b> @emplacement.Libelle</p>
+    <form class="scan-atelier" @onsubmit="Scanner" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>SSCC n° @(sscc.Count + 1)</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   autocomplete="off" aria-label="SSCC" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Ajouter</button>
+    </form>
+    <ul class="liste-unites">
+        @foreach (var s in sscc)
+        {
+            <li><div class="carte-unite"><b>@s</b>
+                <button type="button" class="bouton retirer" aria-label="Retirer le SSCC @s" @onclick="() => { sscc.Remove(s); focaliser = true; }" disabled="@Occupe">✕</button></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="ChangerEmplacement" disabled="@Occupe">Changer d'emplacement</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private const int LongueurEmplacement = 9;
+
+    private ElementReference zoneInventaire, zoneEmplacement, zoneScan;
+    private string saisieInventaire = "", saisieEmplacement = "", saisie = "";
+    private int inventaire;
+    private EmplacementAtelier? emplacement;
+    private readonly List<string> sscc = [];
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (emplacement is not null) await FocaliserAsync(zoneScan);
+        else await FocaliserAsync(saisieInventaire.Trim() == "" ? zoneInventaire : zoneEmplacement);
+    }
+
+    private async Task SaisieEmplacementAsync(ChangeEventArgs ev)
+    {
+        saisieEmplacement = ev.Value as string ?? "";
+        if (saisieEmplacement.Trim().Length == LongueurEmplacement) await SuivantAsync();
+    }
+
+    private async Task SuivantAsync()
+    {
+        EffacerMessages();
+        focaliser = true;
+        if (!int.TryParse(saisieInventaire.Trim(), out var numero) || numero <= 0) { Erreur = "L'inventaire doit être renseigné."; return; }
+        if (saisieEmplacement.Trim() == "") { Erreur = "L'emplacement doit être renseigné."; return; }
+        var code = saisieEmplacement.Trim();
+        EmplacementAtelier? lu = null;
+        if (!await AppelerAsync(async () => lu = await Service.ControlerInventaireAsync(numero, code))) return;
+        inventaire = numero;
+        emplacement = lu;
+        sscc.Clear();
+        saisieEmplacement = "";
+    }
+
+    // SSCC lu sur l'étiquette (ou saisi) ; contrôlé à la validation (comme le terminal : pas d'appel par SSCC)
+    private void Scanner()
+    {
+        EffacerMessages();
+        var lecture = ReglesCodeBarre.Lire(saisie);
+        saisie = "";
+        focaliser = true;
+        if (lecture.Sscc == "") { Erreur = lecture.Etiquette ? ReglesCodeBarre.SsccIncorrect : "Le SSCC doit être saisi."; return; }
+        if (ReglesCodeBarre.RefusSscc(lecture) is { } refus) { Erreur = refus; return; }
+        if (sscc.Contains(lecture.Sscc)) { Erreur = "Le n° SSCC doit être unique."; return; }
+        sscc.Add(lecture.Sscc);
+    }
+
+    // Refus (SSCC déjà pointé…) : la liste reste, le message aussi
+    private async Task ValiderAsync()
+    {
+        EffacerMessages();
+        focaliser = true;
+        if (emplacement is null) return;
+        if (sscc.Count == 0) { Erreur = "Au moins un SSCC doit être saisi."; return; }
+        OperationStocks? fait = null;
+        var demande = new PointageInventaire(inventaire, emplacement.Code, [.. sscc]);
+        if (!await AppelerAsync(async () => fait = await Service.PointerAsync(demande))) return;
+        ChangerEmplacement();
+        Information = fait!.Message;
+    }
+
+    private void ChangerEmplacement()
+    {
+        emplacement = null;
+        sscc.Clear();
+        focaliser = true;
+    }
+}

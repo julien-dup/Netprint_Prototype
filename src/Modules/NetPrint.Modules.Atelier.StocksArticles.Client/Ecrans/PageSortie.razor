@@ -1,0 +1,117 @@
+@page "/atelier/stocks-articles/sortie"
+@inherits EcranAtelier
+@* Sortie destruction (fonction 12 ; FEN_SortieDestructionUnite1 → 2 de StocksArticles, lot SA6) :
+   1. Sortie ou Destruction, n° de bon (facultatif), scan des unités : SSCC contrôlé par la tablette (longueur, unicité), puis
+      unité contrôlée par le serveur (controleSSCC SOR : fabriquée ou en stock) ; retrait possible ;
+   2. récapitulatif (type, bon, unités, quantité), Valider (genereSortie) ; retour à l'écran 1, type gardé. *@
+@inject IStocksArticles Service
+
+<PageTitle>Sortie destruction · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Sortie destruction</h1>
+
+@if (!recapitulatif)
+{
+    <div class="filtres-atelier" role="group" aria-label="Type de sortie">
+        <button type="button" class="@(type == TypesSortie.Sortie ? "bouton-principal" : "bouton")" @onclick="() => type = TypesSortie.Sortie">Sortie</button>
+        <button type="button" class="@(type == TypesSortie.Destruction ? "bouton-principal" : "bouton")" @onclick="() => type = TypesSortie.Destruction">Destruction</button>
+    </div>
+    <div class="formulaire-atelier">
+        <label class="champ-scan"><span>N° bon</span>
+            <input @bind="bon" maxlength="@SortieStocks.LongueurBon" autocomplete="off" autocapitalize="characters" aria-label="N° bon" /></label>
+    </div>
+    <form class="scan-atelier" @onsubmit="ScannerAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Unité @(unites.Count + 1)</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   autocomplete="off" aria-label="Étiquette de l'unité" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Ajouter</button>
+    </form>
+    <ul class="liste-unites">
+        @foreach (var u in unites)
+        {
+            <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => { unites.Remove(u); focaliser = true; }" disabled="@Occupe">✕</button>
+                <span class="emplacement">@u.Designation · OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.NomDepot @u.Emplacement</span></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton-principal" @onclick="Recapituler" disabled="@Occupe">Suivant</button>
+    </div>
+}
+else
+{
+    <dl class="fiche-unite">
+        <dt>Type</dt><dd><b>@(type == TypesSortie.Destruction ? "Destruction" : "Sortie")</b></dd>
+        <dt>N° bon</dt><dd>@bon</dd>
+        <dt>Unités</dt><dd>@unites.Count unité(s), @unites.Sum(u => u.Quantite).ToString("N0") ex.</dd>
+    </dl>
+    <ul class="liste-unites">
+        @foreach (var u in unites)
+        {
+            <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                <span class="emplacement">@u.RefImprime · @u.Client · OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.NomDepot @u.Emplacement</span></div></li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => { recapitulatif = false; focaliser = true; }" disabled="@Occupe">Retour</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private ElementReference zoneScan;
+    private string type = TypesSortie.Sortie, bon = "", saisie = "";
+    private readonly List<UniteAtelier> unites = [];
+    private bool recapitulatif, focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (!recapitulatif) await FocaliserAsync(zoneScan);
+    }
+
+    private async Task ScannerAsync()
+    {
+        EffacerMessages();
+        var lecture = ReglesCodeBarre.Lire(saisie);
+        saisie = "";
+        focaliser = true;
+        if (lecture.Sscc == "") { Erreur = lecture.Etiquette ? ReglesCodeBarre.SsccIncorrect : "L'unité doit être saisie."; return; }
+        if (ReglesCodeBarre.RefusSscc(lecture) is { } refus) { Erreur = refus; return; }
+        if (unites.Any(u => u.Sscc.Trim() == lecture.Sscc)) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+        IReadOnlyList<UniteAtelier> controlees = [];
+        if (!await AppelerAsync(async () => controlees = await Service.ControlerSortieAsync(new SortieStocks(type, bon, [lecture.Sscc])))) return;
+        foreach (var u in controlees)
+        {
+            if (unites.Any(x => x.Sscc.Trim() == u.Sscc.Trim())) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+            unites.Add(u);
+        }
+    }
+
+    private void Recapituler()
+    {
+        EffacerMessages();
+        if (unites.Count == 0) { Erreur = "Au moins une unité doit être saisie."; focaliser = true; return; }
+        recapitulatif = true;
+    }
+
+    // Refus (unité sortie entre-temps…) : le récapitulatif reste, le message aussi
+    private async Task ValiderAsync()
+    {
+        EffacerMessages();
+        OperationStocks? faite = null;
+        if (!await AppelerAsync(async () => faite = await Service.SortirAsync(
+                new SortieStocks(type, bon.Trim(), [.. unites.Select(u => u.Sscc.Trim())])))) return;
+        unites.Clear();
+        bon = "";
+        recapitulatif = false;
+        focaliser = true;
+        Information = faite!.Message;
+        Avertissements = faite.Avertissements;
+    }
+}

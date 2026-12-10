@@ -132,6 +132,23 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
     public Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
         OperationAsync("/carton/etiquette", carton, ct);
 
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerSortieAsync(SortieStocks sortie, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/sortie/controle"), sortie, ct);
+        return await ReponsesAtelier.LireAsync<List<UniteAtelier>>(reponse, ct);
+    }
+
+    public Task<OperationStocks> SortirAsync(SortieStocks sortie, CancellationToken ct = default) => OperationAsync("/sortie", sortie, ct);
+
+    public async Task<EmplacementAtelier> ControlerInventaireAsync(int inventaire, string emplacement, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/inventaire?numero={inventaire}&emplacement={Uri.EscapeDataString(emplacement ?? "")}"), ct);
+        return await ReponsesAtelier.LireAsync<EmplacementAtelier>(reponse, ct);
+    }
+
+    public Task<OperationStocks> PointerAsync(PointageInventaire pointage, CancellationToken ct = default) =>
+        OperationAsync("/inventaire/pointage", pointage, ct);
+
     private async Task<OperationStocks> OperationAsync<T>(string chemin, T demande, CancellationToken ct)
     {
         using var reponse = await http.PostAsJsonAsync(Adresse(chemin), demande, ct);

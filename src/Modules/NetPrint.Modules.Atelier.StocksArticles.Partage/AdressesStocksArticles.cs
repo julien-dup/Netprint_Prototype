@@ -12,6 +12,8 @@ public static class AdressesStocksArticles
     public const string Prepa = "/atelier/stocks-articles/prepa";
     public const string Conditionner = "/atelier/stocks-articles/conditionner";
     public const string ContenuCarton = "/atelier/stocks-articles/contenu-carton";
+    public const string Sortie = "/atelier/stocks-articles/sortie";
+    public const string Inventaire = "/atelier/stocks-articles/inventaire";
     public const string MiseEnStockSurplus = "/atelier/stocks-articles/mise-en-stock-surplus";
     public const string TransfertSurplus = "/atelier/stocks-articles/transfert-surplus";
     public const string TransfertEmplacement = "/atelier/stocks-articles/transfert-emplacement";
