@@ -356,6 +356,9 @@ refuser par défaut.
   bascule (PRT000P1, AI00F, USERS_TAB) : il dit si le script nouveau → ancien est à écrire et pour qui. À faire
   avec David avant l'étape 5.
 - ~~**Terminaux PHP d'atelier**~~ : tranché par David le 09/12/2026 (voir § 5.9, « Tablettes »).
+- **Reprise forcée (David, 10/12/2026)** : « un bouton forçage qui permet de faire la reprise quand même en avertissant que
+  certains nouveaux droits ajoutés seront supprimés ». La reprise fermée (droits administrés dans NetPrint, ou position
+  `Nouveau`) s'écrit donc encore, forcée, après un avertissement chiffré ; détail dans droits.md, § 7.
 - **Date butoir du nettoyage** : fixée à la première bascule.
 
 ## 8. Laissé au builder

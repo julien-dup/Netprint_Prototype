@@ -8,7 +8,9 @@ namespace NetPrint.Parcours;
 //   - profil autorisé : rien n'est lu à l'ouverture ; « Lire l'état » montre si la reprise est faite, rejouable ou fermée,
 //     et ses compteurs ; qui n'administre pas tout le serveur n'a ni « Simuler » ni « Rejouer », et l'écran dit pourquoi ;
 //   - qui administre tout le serveur : « Simuler » (lecture seule, une vingtaine de secondes) montre écarts et constats ;
-//     « Rejouer la reprise… » demande confirmation, et le parcours ANNULE : il ne rejoue jamais.
+//     « Rejouer la reprise… » demande confirmation, et le parcours ANNULE : il ne rejoue jamais ;
+//   - reprise qui ne se rejoue plus (droits administrés dans NetPrint, ou position « Nouveau ») : « Forcer la reprise… »
+//     avertit de ce qui sera perdu et gardé, et le parcours ANNULE : il ne force jamais.
 [Collection(CollectionNavigateur.Nom)]
 public class AdministrationRepriseTests(Navigateur navigateur)
 {
@@ -59,6 +61,23 @@ public class AdministrationRepriseTests(Navigateur navigateur)
             await Assertions.Expect(confirmation).ToContainTextAsync("Rejouer la reprise ?");
             await confirmation.Locator("button:not(.bouton-principal)").ClickAsync();
             await Assertions.Expect(confirmation).ToHaveCountAsync(0);
+        }
+
+        // Forcer : proposé seulement quand le rejeu simple est fermé ; l'avertissement dit ce qui est perdu, « Annuler » n'écrit rien
+        var forcer = zone.Locator("button.bouton-forcer");
+        Assert.Equal(await rejouer.IsEnabledAsync() ? 0 : 1, await forcer.CountAsync());
+        if (await forcer.CountAsync() > 0)
+        {
+            await Assertions.Expect(etat.Locator("h3 .badge")).Not.ToHaveTextAsync("rejouable");   // « à forcer », ou « jamais faite » en position Nouveau
+            await forcer.ClickAsync();
+            var avertissement = zone.Locator(".bandeau-admin .confirmation-forcer");
+            await Assertions.Expect(avertissement).ToContainTextAsync("Forcer la reprise ?");
+            await Assertions.Expect(avertissement).ToContainTextAsync("Perdu pour eux");
+            await Assertions.Expect(avertissement).ToContainTextAsync("Gardé");
+            Assert.Equal(1, await avertissement.Locator("button.bouton-danger").CountAsync());
+            await avertissement.Locator("button:not(.bouton-danger)").ClickAsync();
+            await Assertions.Expect(avertissement).ToHaveCountAsync(0);
+            Assert.Empty(await ecran.DefautsAsync());
         }
 
         // Simulation : lit tous les profils de l'ancien système, sans rien écrire

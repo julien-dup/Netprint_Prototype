@@ -525,17 +525,21 @@ public class RepriseDroitsServiceTests
 {
     [Theory]
     [InlineData("Nouveau")]
-    [InlineData("nouveau ")]
-    [InlineData("autre")]
+    [InlineData("nouveau ")]   // une valeur inconnue empêche l'application de démarrer (ReglagesDroits.Lire) : pas de cas ici
     public async Task La_reprise_ne_s_ecrit_pas_hors_de_la_position_Ancien(string modele)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Droits:Modele"] = modele }).Build();
         // Aucune base : le refus tombe avant toute lecture
-        var service = new RepriseDroitsService(new LectureAncienSystemeDb2(config), null!, null!, [], new ModeleNouveauDb2(config), config);
+        var service = new RepriseDroitsService(new LectureAncienSystemeDb2(config), null!, null!, [], new ModeleNouveauDb2(config));
 
         var e = await Assert.ThrowsAsync<NetPrint.Socle.RegleMetierException>(() => service.ExecuterAsync("TESTS"));
         Assert.StartsWith("La reprise ne s'écrit qu'en position « Ancien »", e.Message);
+
+        // Forcée, elle passe ce refus (et échoue plus loin, faute de base dans ce test)
+        var forcee = await Record.ExceptionAsync(() => service.ExecuterAsync("TESTS", true));
+        Assert.NotNull(forcee);
+        Assert.DoesNotContain("position « Ancien »", forcee.Message);
     }
 }
 
@@ -1573,6 +1577,38 @@ public class AdministrationDroitsTests
         Assert.Empty(AdministrationDroitsService.Journal(lignes, m, null, "introuvable"));
     }
 
+    // Reprise forcée : un code que l'ancien système donne et qu'un utilisateur créé dans NetPrint porte déjà la fait refuser
+    [Fact]
+    public void La_reprise_forcee_refuse_un_code_porte_par_un_utilisateur_cree_dans_NetPrint()
+    {
+        var repris = new ModeleNouveau();
+        repris.Utilisateurs.Add(new UtilisateurModele(1, "Martin", Origine: "AI00F:MARTIN"));
+        repris.Presences.Add(new PresenceSociete(1, 8, "martin ", null));
+        repris.Presences.Add(new PresenceSociete(1, 9, "MARTIN", null));
+
+        // Même code sur une autre société, ou autre code sur la même : rien à refuser
+        Assert.Null(ModeleNouveauDb2.CodesDejaPris([(25, "MARTIN", "Autre Martin"), (8, "NOUVEAU", "Nouvelle")], repris));
+        Assert.Null(ModeleNouveauDb2.CodesDejaPris([], repris));
+
+        var refus = ModeleNouveauDb2.CodesDejaPris([(9, "Martin", "Martin de NetPrint"), (8, "NOUVEAU", "Nouvelle")], repris);
+        Assert.NotNull(refus);
+        Assert.Contains("Martin sur la société 9 : « Martin de NetPrint »", refus);
+        Assert.DoesNotContain("NOUVEAU", refus);
+    }
+
+    // État de la reprise : rejouable tant que rien n'est administré et que l'ancien système est la référence ; sinon à forcer
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]    // administrée dans NetPrint
+    [InlineData(false, true, false)]    // position Nouveau
+    public void La_reprise_est_a_forcer_des_qu_elle_n_est_plus_rejouable(bool administree, bool positionNouveau, bool rejouable)
+    {
+        var etat = new NetPrint.Noyau.Droits.Reprise.EtatReprise(new DateTime(2026, 12, 8), "NP11", "", administree ? new DateTime(2026, 12, 9) : null,
+            1, 1, 1, 1, 0, true, administree ? 3 : 0, administree ? new DateTime(2026, 12, 9) : null, positionNouveau);
+        Assert.Equal(rejouable, etat.Rejouable);
+        Assert.Equal(!rejouable, etat.AForcer);
+    }
+
     // Reprise : l'état pour tout administrateur ; simuler et rejouer seulement en administrant tout le serveur
     [Theory]
     [InlineData(false)]   // sans le droit d'administration : tout est refusé
@@ -1597,12 +1633,14 @@ public class AdministrationDroitsTests
             Assert.Equal(NetPrint.Noyau.Droits.Reprise.AdministrationRepriseService.MessageServeur,
                 (await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.SimulerAsync())).Message);
             await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.RejouerAsync());
+            await Assert.ThrowsAsync<NetPrint.Socle.AccesRefuseException>(() => service.ForcerAsync());
         }
         else
         {
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EtatAsync());
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SimulerAsync());
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RejouerAsync());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ForcerAsync());
         }
         // La reprise elle-même n'a jamais été appelée
         await NSubstitute.SubstituteExtensions.DidNotReceiveWithAnyArgs(reprise).SimulerAsync();

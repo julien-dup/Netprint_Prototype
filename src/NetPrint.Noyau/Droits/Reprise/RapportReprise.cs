@@ -157,17 +157,18 @@ public sealed class RapportReprise
 // Reprise sur la base de l'application. Simuler : lit, construit, compare, n'écrit rien. Exécuter : écrit en plus le modèle
 // dans ses tables (rejouable tant que les droits ne sont pas administrés dans le web), puis compare les réponses
 // d'aujourd'hui à celles du modèle RELU dans la base, pas à celui qui vient d'être construit en mémoire.
+// forcer : écrit même si les droits sont administrés dans NetPrint, et même en position « Nouveau » (voir
+// ModeleNouveauDb2.EcrireRepriseAsync : ce qui vient de l'ancien système est réécrit d'après lui).
 // Interne au Noyau : elle ne contrôle aucun droit ; les écrans passent par AdministrationRepriseService
 internal interface IRepriseDroits
 {
     Task<RapportReprise> SimulerAsync(CancellationToken ct = default);
 
-    Task<RapportReprise> ExecuterAsync(string auteur, CancellationToken ct = default);
+    Task<RapportReprise> ExecuterAsync(string auteur, bool forcer = false, CancellationToken ct = default);
 }
 
 internal sealed class RepriseDroitsService(LectureAncienSystemeDb2 lecture, CatalogueDroits catalogue, SourceDroitsAncienne aujourdhui,
-    IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables,
-    Microsoft.Extensions.Configuration.IConfiguration config) : IRepriseDroits
+    IEnumerable<NetPrint.Socle.Modules.DescriptionModule> modules, ModeleNouveauDb2 tables) : IRepriseDroits
 {
     // Sociétés ouvertes « aujourd'hui » : toujours l'ancien système, quelle que soit la position de Droits:Modele
     private readonly IDroitsSocietes societes = new DroitsSocietesParSource(aujourdhui);
@@ -178,15 +179,16 @@ internal sealed class RepriseDroitsService(LectureAncienSystemeDb2 lecture, Cata
         return await RapportReprise.ComparerAsync(ancien, reprise, aujourdhui, societes, ct);
     }
 
-    public async Task<RapportReprise> ExecuterAsync(string auteur, CancellationToken ct = default)
+    public async Task<RapportReprise> ExecuterAsync(string auteur, bool forcer = false, CancellationToken ct = default)
     {
-        // Après la bascule, l'ancien système n'est plus tenu à jour : la reprise écraserait le modèle vivant (conception § 5.9)
-        if (!string.Equals((config["Droits:Modele"] ?? "").Trim(), "", StringComparison.Ordinal)
-            && !string.Equals(config["Droits:Modele"]!.Trim(), nameof(ModeleDroits.Ancien), StringComparison.OrdinalIgnoreCase))
+        // Après la bascule, l'ancien système n'est plus tenu à jour : la reprise écraserait le modèle vivant (conception § 5.9).
+        // Elle ne s'y écrit que forcée.
+        // Même lecture de la position que l'état montré par l'écran (figée au démarrage)
+        if (!forcer && tables.EnPositionNouveau)
             throw new NetPrint.Socle.RegleMetierException("La reprise ne s'écrit qu'en position « Ancien » de Droits:Modele : après la bascule, "
-                                                         + "l'ancien système n'est plus la référence.");
+                                                         + "l'ancien système n'est plus la référence. Elle peut être forcée.");
         var (ancien, reprise) = await ConstruireAsync(ct);
-        var bilan = await tables.EcrireRepriseAsync(reprise.Modele, auteur, ct);
+        var bilan = await tables.EcrireRepriseAsync(reprise.Modele, auteur, forcer, ct);
         var relu = await tables.LireAsync(ct);
         var rapport = await RapportReprise.ComparerAsync(ancien, reprise with { Modele = relu }, aujourdhui, societes, ct);
         rapport.Ecriture = bilan;

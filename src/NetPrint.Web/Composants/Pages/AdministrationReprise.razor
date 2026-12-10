@@ -1,7 +1,8 @@
 @page "/administration/reprise"
 @* =====================================================================
    Administration › Reprise de l'ancien système (conception 2026-12-08-administration-droits-design, § 5.8 et 5.9) :
-   l'état de la reprise sur cette base, sa simulation (rien n'est écrit) et son rejeu, avec la comparaison aux réponses
+   l'état de la reprise sur cette base, sa simulation (rien n'est écrit), son rejeu et son forçage (reprise écrite alors que
+   les droits sont déjà administrés dans NetPrint : avertissement chiffré, bouton rouge), avec la comparaison aux réponses
    d'aujourd'hui, les écarts et les constats. Les fusions et regroupements proposés ne se décident pas encore ici.
    Accès : droit « administration.utilisateurs » pour l'état ; simuler et rejouer demandent d'administrer toutes les
    sociétés du serveur (AdministrationRepriseService contrôle à chaque appel).
@@ -40,10 +41,10 @@
         else
         {
             <p class="aide">La reprise construit les utilisateurs, les services et les droits du nouveau modèle à partir de l'ancien système, de façon à
-                répondre comme lui. Elle se rejoue tant qu'aucun changement n'a été fait dans l'espace Administration.</p>
+                répondre comme lui. Elle se rejoue tant qu'aucun changement n'a été fait dans l'espace Administration ; ensuite elle ne s'écrit plus que forcée.</p>
 
             @* Un seul bandeau, collant : il reste en vue quand la fiche a fait défiler l'écran *@
-            @if (erreur is not null || confirmer)
+            @if (erreur is not null || confirmer || forcer)
             {
             <div class="bandeau-admin">
             @if (erreur is not null)
@@ -59,6 +60,33 @@
                     <button class="bouton-principal" disabled="@enCours" @onclick="RejouerAsync">Rejouer la reprise</button>
                 </div>
             }
+            @if (forcer && etat is not null)
+            {
+                <div class="confirmation confirmation-forcer" role="alertdialog" aria-label="Forcer la reprise">
+                    <span>
+                        <span class="ligne"><strong>Forcer la reprise ?</strong> Les utilisateurs et les services venus de l'ancien système sont réécrits
+                            d'après ses droits d'aujourd'hui (une vingtaine de secondes).</span>
+                        @if (etat.ChangementsDepuisReprise > 0)
+                        {
+                            <span class="ligne"><strong>@etat.ChangementsDepuisReprise.ToString("N0") changement(s)</strong> enregistrés dans l'espace Administration
+                                depuis le @etat.ChangementsDepuis!.Value.ToString("dd/MM/yyyy à HH:mm") : ceux qui portent sur eux sont perdus.</span>
+                        }
+                        <span class="ligne"><strong>Perdu pour eux :</strong> sociétés ajoutées, codes changés, services affectés, exceptions, portées, représentants,
+                            noms, initiales et mails corrigés, droits et réglages de leurs services (dont les droits du serveur MCP, que l'ancien
+                            système ne connaît pas). Un utilisateur ou un service disparu de l'ancien système est supprimé.</span>
+                        <span class="ligne"><strong>Gardé :</strong> les utilisateurs et les services créés dans NetPrint (leurs droits suivent ceux des services
+                            repris où ils sont affectés), l'état actif ou inactif, le journal. Un compte Microsoft reste lié à son code : après un code
+                            changé dans NetPrint, il est à relier.</span>
+                        @if (etat.PositionNouveau)
+                        {
+                            <span class="ligne">L'application décide déjà avec le nouveau modèle : les droits de tous changent dès l'écriture, y compris les droits
+                                d'administration donnés dans NetPrint (NP11 garde les siens).</span>
+                        }
+                    </span>
+                    <button @onclick="() => forcer = false">Annuler</button>
+                    <button class="bouton-danger" disabled="@enCours" @onclick="ForcerAsync">Forcer la reprise</button>
+                </div>
+            }
             </div>
             }
 
@@ -68,7 +96,12 @@
                     @if (etat is { PeutRejouer: true })
                     {
                         <button class="bouton-simuler" disabled="@enCours" @onclick="SimulerAsync" title="Lit l'ancien système et compare, sans rien écrire">Simuler</button>
-                        <button class="bouton-rejouer" disabled="@(enCours || !etat.Rejouable)" @onclick="() => confirmer = true">Rejouer la reprise…</button>
+                        <button class="bouton-rejouer" disabled="@(enCours || !etat.Rejouable)" @onclick="() => { forcer = false; confirmer = true; }">Rejouer la reprise…</button>
+                        @if (etat.AForcer)
+                        {
+                            <button class="bouton-forcer bouton-danger-discret" disabled="@enCours" @onclick="() => { confirmer = false; forcer = true; }"
+                                    title="Écrit la reprise même si les droits sont déjà administrés dans NetPrint">Forcer la reprise…</button>
+                        }
                     }
                     @if (enCours)
                     {
@@ -85,10 +118,19 @@
             {
                 <section class="carte etat-reprise">
                     <h3>État
-                        <span class="badge @(!etat.Faite ? "badge-echec" : etat.Rejouable ? "badge-commande" : "badge-modifie")">@(!etat.Faite ? "jamais faite" : etat.Rejouable ? "rejouable" : "fermée")</span></h3>
+                        <span class="badge @(!etat.Faite ? "badge-echec" : etat.Rejouable ? "badge-commande" : "badge-modifie")">@(!etat.Faite ? "jamais faite" : etat.Rejouable ? "rejouable" : "à forcer")</span></h3>
                     @if (!etat.Faite)
                     {
-                        <p class="aide">Aucune reprise n'a été écrite sur cette base : les tables du nouveau modèle sont vides, et rien ne s'y modifie avant elle.</p>
+                        <p class="aide">Aucune reprise n'a été écrite sur cette base.
+                            @if (etat.PositionNouveau)
+                            {
+                                <text> L'application est en position Nouveau : les utilisateurs et les services se créent dans les écrans, et la reprise ne s'écrit que forcée.</text>
+                            }
+                            else
+                            {
+                                <text> Les tables du nouveau modèle sont vides, et rien ne s'y modifie avant elle.</text>
+                            }
+                        </p>
                     }
                     else
                     {
@@ -97,10 +139,15 @@
                             {
                                 <text> Elle reste rejouable tant qu'aucun changement n'est enregistré dans l'espace Administration.</text>
                             }
+                            else if (etat.AdministreDepuis is not null)
+                            {
+                                <text> Elle ne se rejoue plus simplement : les droits sont administrés dans NetPrint depuis le @etat.AdministreDepuis.Value.ToString("dd/MM/yyyy à HH:mm")
+                                    (@etat.ChangementsDepuisReprise.ToString("N0") changement(s) depuis la dernière reprise). La forcer écrase ce qui a été changé
+                                    sur les utilisateurs et les services venus de l'ancien système.</text>
+                            }
                             else
                             {
-                                <text> Elle ne se rejoue plus : les droits sont administrés dans NetPrint depuis le @etat.AdministreDepuis!.Value.ToString("dd/MM/yyyy à HH:mm")
-                                    (elle écraserait ces changements).</text>
+                                <text> L'application est en position Nouveau : l'ancien système n'est plus la référence, la reprise ne s'écrit que forcée.</text>
                             }
                         </p>
                     }
@@ -117,7 +164,7 @@
             @if (apercu is not null)
             {
                 <section class="carte resultat-reprise">
-                    <h3>@(apercu.Ecrite ? "Reprise rejouée" : "Simulation (rien n'a été écrit)")
+                    <h3>@(apercu.Ecrite ? "Reprise écrite" : "Simulation (rien n'a été écrit)")
                         <span class="badge @(apercu.Ecarts.Count == 0 ? "badge-commande" : "badge-echec")">@apercu.Ecarts.Count.ToString("N0") écart(s) avec aujourd'hui</span></h3>
                     @if (apercu.Bilan != "")
                     {
@@ -187,6 +234,7 @@
     private string? indisponible;
     private bool enCours;
     private bool confirmer;
+    private bool forcer;
     private string? erreur;
     private EtatReprise? etat;
     private ApercuReprise? apercu;
@@ -204,10 +252,14 @@
 
     private Task SimulerAsync() => AgirAsync(async () => Montrer(await Service.SimulerAsync()));
 
-    private Task RejouerAsync() => AgirAsync(async () =>
+    private Task RejouerAsync() => EcrireAsync(false);
+
+    private Task ForcerAsync() => EcrireAsync(true);
+
+    private Task EcrireAsync(bool enForcant) => AgirAsync(async () =>
     {
-        confirmer = false;
-        try { Montrer(await Service.RejouerAsync()); }
+        confirmer = forcer = false;
+        try { Montrer(enForcant ? await Service.ForcerAsync() : await Service.RejouerAsync()); }
         finally
         {
             // Rejouée ou refusée (fermée entre-temps), l'état affiché est relu ; son échec ne masque pas le résultat du rejeu
