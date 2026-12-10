@@ -563,6 +563,51 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct));
     }
 
+    // ---------- Lot SA6 : sortie destruction ----------
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerSortieAsync(SortieStocks sortie, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Destruction);
+        var (unites, _) = await UnitesSortieControleesAsync(cnx, u.Societe, sortie.Sscc, ct);
+        return unites;
+    }
+
+    // genereSortie : type et n° de bon contrôlés, code mouvement de la société, contrôles SOR refaits
+    public async Task<OperationStocks> SortirAsync(SortieStocks sortie, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var (parametre, libelle) = ReglesSortie.Code(sortie.Type ?? "") ?? throw new RefusAtelierException("Choisissez Sortie ou Destruction.");
+        if (ReglesSortie.RefusBon(sortie.Bon) is { } refusBon) throw new RefusAtelierException(refusBon);
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Destruction);
+        var (_, sscc) = await UnitesSortieControleesAsync(cnx, u.Societe, sortie.Sscc, ct);
+        var code = await TexteParametreAsync(cnx, u.Societe, parametre, $"code mouvement de {libelle}", ct);
+        var ecrit = await db.SortirAsync(cnx, new SortieAEcrire(u.Societe, await TypeStockAsync(cnx, u.Societe, ct), code,
+            (sortie.Bon ?? "").Trim(), sscc), ct);
+        return new OperationStocks($"{ecrit.Unites} unité(s) en {libelle} ({ecrit.Quantite:N0} ex.).",
+            await db.RecalculerStocksAsync(cnx, u.Societe, ecrit));
+    }
+
+    // Contrôle SOR (controleSSCC) : SSCC nettoyés, uniques, 100 au plus ; unités existantes, statut 1 ou 2
+    private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesSortieControleesAsync(OdbcConnection cnx,
+        int societe, IReadOnlyList<string>? saisie, CancellationToken ct)
+    {
+        var sscc = await SsccAsync(cnx, societe, saisie, ct);
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
+        var unites = new List<UniteAtelier>();
+        foreach (var s in sscc)
+        {
+            if (!lues.TryGetValue(s, out var unite)) throw new RefusAtelierException($"L'unité {s} n'existe pas.", s);
+            if (ReglesSortie.Refus(s, unite.Statut) is { } refus) throw new RefusAtelierException(refus, s);
+            unites.Add(unite);
+        }
+        return (unites, sscc);
+    }
+
     // Dépôt paramétré (DEPOTPRINCIPAL, DEPOTSURPLUS) : refus clair s'il manque
     private async Task<int> DepotParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
         int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var d) && d > 0

@@ -132,6 +132,14 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
     public Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default) =>
         OperationAsync("/carton/etiquette", carton, ct);
 
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerSortieAsync(SortieStocks sortie, CancellationToken ct = default)
+    {
+        using var reponse = await http.PostAsJsonAsync(Adresse("/sortie/controle"), sortie, ct);
+        return await ReponsesAtelier.LireAsync<List<UniteAtelier>>(reponse, ct);
+    }
+
+    public Task<OperationStocks> SortirAsync(SortieStocks sortie, CancellationToken ct = default) => OperationAsync("/sortie", sortie, ct);
+
     private async Task<OperationStocks> OperationAsync<T>(string chemin, T demande, CancellationToken ct)
     {
         using var reponse = await http.PostAsJsonAsync(Adresse(chemin), demande, ct);

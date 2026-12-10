@@ -90,6 +90,13 @@ public interface IStocksArticles
     // Étiquette carton (editeEtiquetteCarton) : PDF déposé dans le dossier de l'IFS de la société (DOSSIERETIQCARTON) ;
     // l'étiquette de contenu est faite à la clôture. Échec de dépôt : RefusAtelierException.
     Task<OperationStocks> EditerEtiquetteCartonAsync(CartonOpr carton, CancellationToken ct = default);
+
+    // Sortie destruction (lot SA6). Droit : destruction.
+    // Contrôle SOR des unités scannées (controleSSCC) : fabriquées, en stock (statut 1 ou 2) ; renvoie les unités
+    Task<IReadOnlyList<UniteAtelier>> ControlerSortieAsync(SortieStocks sortie, CancellationToken ct = default);
+
+    // Sortie (genereSortie) : mêmes contrôles, A700F de sortie (sortie simple ou destruction, n° de bon), unités sorties (statut 6)
+    Task<OperationStocks> SortirAsync(SortieStocks sortie, CancellationToken ct = default);
 }
 
 public sealed record ReeditionEtiquette(string Sscc);
