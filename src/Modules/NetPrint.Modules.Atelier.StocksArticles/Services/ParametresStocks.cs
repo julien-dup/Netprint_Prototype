@@ -15,4 +15,7 @@ internal static class ParametresStocks
 
     // custom.ini : codeMouvementTransfert (A700F des transferts de dépôt ; société 8 : TR), même clé que PPG
     public const string MouvementTransfert = "MVTTRANSFERT";
+
+    // custom.ini : emplacementPrepa (emplacement des unités préparées sur un OPR ; PRINTOR : PREPA), même clé que PPG
+    public const string EmplacementPrepa = "EMPLPREPA";
 }

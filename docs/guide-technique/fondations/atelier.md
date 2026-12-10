@@ -150,7 +150,8 @@ dépôts proposés à la tablette et articles d'un OF (`IAtelier.DepotsAsync`, `
 fabrication (`AtelierDb2.DeclarerFabricationAsync` : ligne d'OF et dépôt en données, `VerrousApplicatifs`, `ReglesDeclaration`) ;
 chaque famille garde son écran et ses contrôles. Au lot SA3 : emplacement (`IAtelier.EmplacementAsync`), rangement
 (`AtelierDb2.RangerAsync`, `RecalculerStocksAsync`), contrôle des statuts (`ReglesMouvementsCommuns`) et aides d'écriture des
-familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `InsererTransfertA700Async`…). Pas de
+familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `InsererTransfertA700Async`…). Au lot SA4 :
+`EcrireDeclarationAsync` appelable dans une transaction de la famille (préparation OPR qui déclare des unités). Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

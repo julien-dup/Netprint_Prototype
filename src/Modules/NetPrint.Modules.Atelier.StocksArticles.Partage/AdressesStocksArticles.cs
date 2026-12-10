@@ -9,6 +9,7 @@ public static class AdressesStocksArticles
     public const string Menu = "/atelier/stocks-articles";
     public const string Declaration = "/atelier/stocks-articles/declaration";
     public const string MiseEnStock = "/atelier/stocks-articles/mise-en-stock";
+    public const string Prepa = "/atelier/stocks-articles/prepa";
     public const string MiseEnStockSurplus = "/atelier/stocks-articles/mise-en-stock-surplus";
     public const string TransfertSurplus = "/atelier/stocks-articles/transfert-surplus";
     public const string TransfertEmplacement = "/atelier/stocks-articles/transfert-emplacement";

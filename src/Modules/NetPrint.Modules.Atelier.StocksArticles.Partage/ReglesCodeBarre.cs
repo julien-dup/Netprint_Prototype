@@ -67,6 +67,15 @@ public static class ReglesCodeBarre
     public static string? RefusSscc(LectureCodeBarre lecture) =>
         lecture.Etiquette && lecture.Sscc.Length != LongueurSscc ? SsccIncorrect : null;
 
+    // Refus d'une étiquette quand l'article compte mais pas l'OF (sortie de stock - prépa, lot SA4 : FEN_SortieStockPrepa3) ;
+    // null si elle convient ou si la saisie n'est pas une étiquette
+    public static string? RefusArticle(LectureCodeBarre lecture, string article)
+    {
+        if (!lecture.Etiquette) return null;
+        if (!string.Equals(lecture.Article.Trim(), (article ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) return ArticleDifferent;
+        return lecture.Sscc.Length != LongueurSscc ? SsccIncorrect : null;
+    }
+
     // OF d'une étiquette ou saisi (« 12345A », « 12345/A », « 1234A », « 012345A ») : sans « / » ni espace, en majuscules ; n°
     // (tout sauf le dernier caractère, la clé) sans zéros de tête, puis complété à 5 par des zéros à gauche
     public static string NormaliserOf(string? of)

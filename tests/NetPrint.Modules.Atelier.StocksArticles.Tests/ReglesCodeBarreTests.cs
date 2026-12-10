@@ -61,4 +61,12 @@ public class ReglesCodeBarreTests
         Assert.Null(ReglesCodeBarre.RefusSscc(ReglesCodeBarre.Lire("123456789")));
         Assert.Equal(ReglesCodeBarre.SsccIncorrect, ReglesCodeBarre.RefusSscc(ReglesCodeBarre.Lire("241ART001|0012345")));
     }
+
+    [Fact]
+    public void Prepa_l_article_compte_pas_l_of()
+    {
+        Assert.Null(ReglesCodeBarre.RefusArticle(ReglesCodeBarre.Lire("241ART001|1099999Z|37500|00" + Sscc), "ART001"));
+        Assert.Equal(ReglesCodeBarre.ArticleDifferent, ReglesCodeBarre.RefusArticle(ReglesCodeBarre.Lire(Etiquette), "ART002"));
+        Assert.Null(ReglesCodeBarre.RefusArticle(ReglesCodeBarre.Lire("123456789"), "ART002"));
+    }
 }

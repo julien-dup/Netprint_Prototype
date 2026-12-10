@@ -1,0 +1,239 @@
+@page "/atelier/stocks-articles/prepa"
+@inherits EcranAtelier
+@* Sortie de stock - Prépa (fonction 3 ; FEN_SortieStockPrepa1 à 4 de StocksArticles, lot SA4) :
+   1. n° d'OPR, article facultatif (getOpr) ;
+   2. lignes non livrées de l'OPR (client, date, livraison, commentaires) ; un article saisi et une seule ligne : passage direct ;
+   3. la ligne (texte), le stock de l'article par lot et emplacement (getQuantitesStockArticle), scan des étiquettes : article de la
+      ligne et SSCC contrôlés par la tablette, puis unité contrôlée par le serveur (controleSSCC PREP) ;
+   4. récapitulatif (unités, quantité à sortir), Valider (generePrepa) : retour aux lignes de l'OPR relues (comme le terminal). *@
+@inject IStocksArticles Service
+
+<PageTitle>Sortie de stock - Prépa · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Sortie de stock - Prépa</h1>
+
+@if (etape == Etape.Opr)
+{
+    <form class="formulaire-atelier" @onsubmit="ChercherAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>OPR</span>
+            <input @ref="zoneOpr" @bind="saisieOpr" maxlength="7" inputmode="numeric" autocomplete="off" aria-label="OPR" /></label>
+        <label class="champ-scan"><span>Article (facultatif)</span>
+            <input @bind="saisieArticle" maxlength="15" autocomplete="off" autocapitalize="characters" aria-label="Article" /></label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else if (opr is not null)
+{
+    <dl class="fiche-unite">
+        <dt>OPR</dt><dd>@opr.Numero · @opr.Client</dd>
+        <dt>Date prévue</dt><dd>@opr.DatePrevue</dd>
+        <dt>Livraison</dt><dd>@opr.LivraisonNom, @opr.LivraisonCodePostal @opr.LivraisonVille</dd>
+        @if (opr.Commentaires != "")
+        {
+            <dt>Commentaires</dt><dd>@opr.Commentaires</dd>
+        }
+    </dl>
+
+    @if (etape == Etape.Lignes)
+    {
+        <ul class="liste-unites">
+            @foreach (var l in opr.Lignes)
+            {
+                <li class="@(l.QuantitePreparee >= l.QuantiteAPreparer ? "soldee" : "")">
+                    <button type="button" class="carte-unite" @onclick="() => ChoisirAsync(l)" disabled="@Occupe">
+                        <b>@l.Article@(l.Indice == "" ? "" : $" / {l.Indice}")</b><span> · @l.RefImprime · cde @l.Commande.ToString("00000")/@l.CleCommande</span>
+                        <span class="emplacement">@l.Designation</span>
+                        <span class="emplacement">À préparer @l.QuantiteAPreparer.ToString("N0") · préparé @l.QuantitePreparee.ToString("N0") · stock @l.QuantiteEnStock.ToString("N0") · en cours @l.QuantiteEnCoursFab.ToString("N0")@(l.Lots.Count == 0 ? "" : " · OF " + string.Join(" ", l.Lots.Select(Lot)))</span>
+                    </button>
+                </li>
+            }
+        </ul>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="RetourOpr" disabled="@Occupe">Retour</button>
+        </div>
+    }
+    else if (ligne is not null)
+    {
+        <dl class="fiche-unite">
+            <dt>Article</dt><dd>@ligne.Article@(ligne.Indice == "" ? "" : $" / {ligne.Indice}") · @ligne.RefImprime</dd>
+            <dt>Désignation</dt><dd>@ligne.Designation</dd>
+            <dt>Commande</dt><dd>@ligne.Commande.ToString("00000")/@ligne.CleCommande@(ligne.Lots.Count == 0 ? "" : " · OF " + string.Join(" ", ligne.Lots.Select(Lot)))</dd>
+            <dt>Quantités</dt><dd>à préparer @ligne.QuantiteAPreparer.ToString("N0") · préparé @ligne.QuantitePreparee.ToString("N0") · stock @ligne.QuantiteEnStock.ToString("N0") · en cours @ligne.QuantiteEnCoursFab.ToString("N0")</dd>
+            @if (ligne.Texte != "")
+            {
+                <dt>Texte</dt><dd>@ligne.Texte</dd>
+            }
+        </dl>
+
+        @if (etape == Etape.Scan)
+        {
+            @if (stock.Count > 0)
+            {
+                <ul class="liste-unites">
+                    @foreach (var s in stock)
+                    {
+                        <li><div class="carte-unite"><b>@(s.Lot == "" ? s.Emplacement : Lot(s.Lot))</b><span> · @(s.Lot == "" ? "" : s.Emplacement) · @s.Quantite.ToString("N0")</span></div></li>
+                    }
+                </ul>
+            }
+            <form class="scan-atelier" @onsubmit="ScannerAsync" @onsubmit:preventDefault>
+                <label class="champ-scan">
+                    <span>Unité @(unites.Count + 1)</span>
+                    <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                           autocomplete="off" aria-label="Étiquette de l'unité" />
+                </label>
+                <button type="submit" class="bouton-principal" disabled="@Occupe">Ajouter</button>
+            </form>
+            @if (unites.Count > 0)
+            {
+                <ul class="liste-unites">
+                    @foreach (var u in unites)
+                    {
+                        <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Quantite.ToString("N0")</span>
+                            <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => { unites.Remove(u); focaliser = true; }" disabled="@Occupe">✕</button>
+                            <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.NomDepot @u.Emplacement · @u.LibelleStatut</span></div></li>
+                    }
+                </ul>
+            }
+            <div class="actions-atelier">
+                <button type="button" class="bouton" @onclick="RetourLignes" disabled="@Occupe">Retour</button>
+                <button type="button" class="bouton-principal" @onclick="Recapituler" disabled="@Occupe">Suivant</button>
+            </div>
+        }
+        else
+        {
+            <ul class="liste-unites">
+                @foreach (var u in unites)
+                {
+                    <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Quantite.ToString("N0")</span>
+                        <span class="emplacement">OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Emplacement</span></div></li>
+                }
+            </ul>
+            <p class="total-atelier">À sortir : <b>@unites.Count unité(s), @unites.Sum(u => u.Quantite).ToString("N0") ex.</b></p>
+            <div class="actions-atelier">
+                <button type="button" class="bouton" @onclick="() => { etape = Etape.Scan; focaliser = true; }" disabled="@Occupe">Retour</button>
+                <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+            </div>
+        }
+    }
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private enum Etape { Opr, Lignes, Scan, Recapitulatif }
+
+    private ElementReference zoneOpr, zoneScan;
+    private Etape etape = Etape.Opr;
+    private string saisieOpr = "", saisieArticle = "", saisie = "";
+    private OprStocks? opr;
+    private LigneOprStocks? ligne;
+    private IReadOnlyList<StockArticleStocks> stock = [];
+    private readonly List<UniteAtelier> unites = [];
+    private bool focaliser = true;
+
+    private static string Lot(string lot) => lot.Length == 6 ? $"{lot[..5]}/{lot[5..]}" : lot;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (etape == Etape.Opr) await FocaliserAsync(zoneOpr);
+        else if (etape == Etape.Scan) await FocaliserAsync(zoneScan);
+    }
+
+    // Écran 1 → 2 (ou 3 : article saisi et une seule ligne)
+    private async Task ChercherAsync()
+    {
+        EffacerMessages();
+        focaliser = true;
+        if (!int.TryParse(saisieOpr.Trim(), out var numero) || numero <= 0) { Erreur = "Le n° d'OPR doit être saisi."; return; }
+        var article = saisieArticle.Trim();
+        OprStocks? lu = null;
+        if (!await AppelerAsync(async () => lu = await Service.OprAsync(numero, article))) return;
+        opr = lu;
+        if (article != "" && lu!.Lignes.Count == 1) await ChoisirAsync(lu.Lignes[0]);
+        else etape = Etape.Lignes;
+    }
+
+    // Écran 2 → 3 : la ligne et le stock de son article
+    private async Task ChoisirAsync(LigneOprStocks l)
+    {
+        EffacerMessages();
+        IReadOnlyList<StockArticleStocks> lu = [];
+        if (!await AppelerAsync(async () => lu = await Service.StockArticleAsync(l.Article))) return;
+        ligne = l;
+        stock = lu;
+        unites.Clear();
+        etape = Etape.Scan;
+        focaliser = true;
+    }
+
+    private async Task ScannerAsync()
+    {
+        EffacerMessages();
+        var lecture = ReglesCodeBarre.Lire(saisie);
+        saisie = "";
+        focaliser = true;
+        if (opr is null || ligne is null) return;
+        if (lecture.Sscc == "") { Erreur = lecture.Etiquette ? ReglesCodeBarre.SsccIncorrect : "L'unité doit être saisie."; return; }
+        if (ReglesCodeBarre.RefusArticle(lecture, ligne.Article) is { } refus) { Erreur = refus; return; }
+        if (unites.Any(u => u.Sscc.Trim() == lecture.Sscc)) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+        IReadOnlyList<UniteAtelier> controlees = [];
+        if (!await AppelerAsync(async () => controlees = await Service.ControlerPrepaAsync(
+                new ControlePrepa(opr.Numero, ligne.Ligne, [lecture.Sscc])))) return;
+        foreach (var u in controlees)
+        {
+            // SSCC court complété par le serveur : le doublon se voit sur le SSCC complet
+            if (unites.Any(x => x.Sscc.Trim() == u.Sscc.Trim())) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+            unites.Add(u);
+        }
+    }
+
+    private void Recapituler()
+    {
+        EffacerMessages();
+        if (unites.Count == 0) { Erreur = "Au moins une unité doit être saisie."; focaliser = true; return; }
+        etape = Etape.Recapitulatif;
+    }
+
+    // Écran 4 : préparation ; puis les lignes de l'OPR relues (sans filtre d'article). Refus : l'écran reste, le message aussi.
+    private async Task ValiderAsync()
+    {
+        if (opr is null || ligne is null) return;
+        EffacerMessages();
+        OperationStocks? faite = null;
+        var numero = opr.Numero;
+        if (!await AppelerAsync(async () => faite = await Service.PreparerAsync(
+                new PrepaStocks(numero, ligne.Ligne, [.. unites.Select(u => u.Sscc.Trim())])))) return;
+        unites.Clear();
+        ligne = null;
+        saisieArticle = "";
+        OprStocks? relu = null;
+        if (await AppelerAsync(async () => relu = await Service.OprAsync(numero)))
+        {
+            opr = relu;
+            etape = Etape.Lignes;
+        }
+        else RetourOpr();
+        Information = faite!.Message;
+        Avertissements = faite.Avertissements;
+    }
+
+    private void RetourOpr()
+    {
+        etape = Etape.Opr;
+        opr = null;
+        ligne = null;
+        unites.Clear();
+        focaliser = true;
+    }
+
+    private void RetourLignes()
+    {
+        EffacerMessages();
+        unites.Clear();
+        ligne = null;
+        etape = Etape.Lignes;
+    }
+}
