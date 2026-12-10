@@ -26,6 +26,7 @@ public static class AdressesAtelier
     public const string ImageArticle = Api + "/article/image";
     public const string Depots = Api + "/stock/depots";
     public const string ArticlesOf = Api + "/stock/of";
+    public const string Emplacement = Api + "/stock/emplacement";
 
     // Seules adresses servies à une session d'atelier (avec les fichiers du client et de la charte : PosteAtelier du Socle) ;
     // elles couvrent les écrans et l'API de toutes les familles

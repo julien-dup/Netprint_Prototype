@@ -7,30 +7,17 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 
 // =====================================================================
 // Rangement et transferts (lot T3), repris du PHP rest_netprint :
-//   - lectures : emplacement (STO050 / STO005, emplacement/{code}), dépôts (B100F, APDepots, depot/{code}), articles d'un OF
+//   - lectures (emplacement, dépôts, articles d'un OF : socle depuis SA2 / SA3) : dépôts (B100F, APDepots, depot/{code}), articles d'un OF
 //     (getofarticles), unités réservées (pré-BL EXP517, demande de déstockage EXP520 / EXP520D) ;
 //   - écritures, chacune en UNE transaction (le PHP n'en a pas), unités relues et verrouillées :
-//       rangement (GRAStockageKimmel, genereTransfertEmplacement) : A900F « TE », PROD_ENTITE (emplacement, statut 2) ;
+//       rangement (GRAStockageKimmel, genereTransfertEmplacement) : socle depuis SA3 (AtelierDb2.RangerAsync) ;
 //       transfert de dépôt en détail / en global (APGenereTransfertDepotDetail / Global) : A700F « TD » S / E, A900F,
 //         PROD_ENTITE (unité, pseudo-unité du dépôt global, palettes « P ») ;
 //       entrée simple (APGenereEntreeSimple) : A700F « ES » E valorisée, palettes « P » ou pseudo-unité, SYN100.
-//   Après la validation : STOREVNAV de chaque dépôt et article touchés, étiquettes des palettes « P » (DOS158NAV).
+//   Après la validation : STOREVNAV de chaque dépôt et article touchés (socle), étiquettes des palettes « P » (DOS158NAV).
 // Tables journalisées : PROD_ENTITE, A900F, A700F (scripts des lots SF), OPR015 et AA00082 (écrites en transaction par la
 // logistique).
 // =====================================================================
-
-// Unité relue pour une écriture (verrouillée)
-internal sealed record UniteMouvement(
-    string Sscc, string Statut, int Depot, string Emplacement, string Article, string Indice, int NumeroOf, string CleOf,
-    decimal Quantite, int NumeroOpr, int LigneOpr, string PaletteGroupee = "")
-{
-    public bool EstPaletteGroupee => Sscc.StartsWith('G');
-    public string Lot => ReglesDeclaration.Lot(NumeroOf, CleOf);
-}
-
-// Rangement : unités (et unités des palettes « G » listées si AvecGroupage) vers un emplacement
-internal sealed record RangementAEcrire(
-    int Societe, string Operateur, string TypeStock, IReadOnlyList<string> Sscc, string Emplacement, bool AvecGroupage);
 
 internal sealed record TransfertDetailAEcrire(
     int Societe, string Operateur, string TypeStock, string CodeMouvement, IReadOnlyList<string> Sscc, int DepotOrigine,
@@ -44,30 +31,9 @@ internal sealed record EntreeAEcrire(
     int Societe, string Operateur, string TypeStock, string CodeMouvement, int NumeroOf, string CleOf, string Article, string Indice,
     DepotAtelier Depot, string Emplacement, decimal Quantite, IReadOnlyList<PalettesSaisies> Palettes);
 
-// Écriture faite : nombre d'unités ou quantité, palettes « P » créées, recalculs de stock à lancer (type de stock, dépôt,
-// article, indice)
-internal sealed record MouvementEcrit(
-    int Unites, decimal Quantite, IReadOnlyList<string> PalettesCreees,
-    IReadOnlyList<(string TypeStock, int Depot, string Article, string Indice)> Stocks);
-
 internal sealed partial class ProduitsFinisDb2
 {
     // ---------- Lectures ----------
-
-    // Emplacement (STO050) et sa mise en forme (STO005) ; null s'il n'existe pas
-    public async Task<EmplacementAtelier?> EmplacementAsync(OdbcConnection cnx, int societe, string code, CancellationToken ct)
-    {
-        await using var rd = await Lire(cnx, """
-            SELECT b.ESEMP, b.ESLIB, b.ESDEP, COALESCE(c.PSEMP1, 0), COALESCE(c.PSEMP2, 0), COALESCE(c.PSEMP3, 0), b.ESOPT2
-            FROM {b}.STO050 b LEFT OUTER JOIN {b}.STO005 c ON b.RSOC = c.RSOC
-            WHERE b.RSOC = ? AND b.ESEMP = ?
-            FETCH FIRST 1 ROW ONLY
-            """, ct, societe, code);
-        if (!await rd.ReadAsync(ct)) return null;
-        var emplacement = rd.Texte(0).Trim();
-        return new EmplacementAtelier(emplacement, rd.Texte(1).Trim(), rd.Entier(2),
-            ReglesMouvements.FormaterEmplacement(emplacement, rd.Entier(3), rd.Entier(4), rd.Entier(5)), rd.Texte(6).Trim() == "O");
-    }
 
     // Première unité d'un pré-BL (EXP517) ou d'une demande de déstockage en cours (EXP520 / EXP520D) : pas transférable de
     // dépôt ; null si aucune
@@ -84,38 +50,6 @@ internal sealed partial class ProduitsFinisDb2
     }
 
     // ---------- Écritures ----------
-
-    // Rangement (GRAStockageKimmel / genereTransfertEmplacement) : par unité, A900F « TE » (pas pour une palette « G ») ; unité
-    // en prépa : quantité préparée de la ligne d'OPR diminuée (OPR015.ODQPREP) ; PROD_ENTITE : emplacement, statut 2, OPR
-    // détaché, opérateur de mise en stock
-    public async Task<MouvementEcrit> RangerAsync(OdbcConnection cnx, RangementAEcrire r, CancellationToken ct) =>
-        await TransactionAsync(cnx, async tx =>
-        {
-            var unites = await UnitesMouvementAsync(cnx, tx, r.Societe, r.Sscc, r.AvecGroupage, ct);
-            ExigerToutes(unites, r.Sscc);
-            var maintenant = DateTime.Now;
-            var stocks = new List<(string, int, string, string)>();
-            foreach (var u in unites)
-            {
-                if (ControlesUnites.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
-                if (!u.EstPaletteGroupee)
-                {
-                    await InsererA900Async(cnx, tx, r.Societe, maintenant, r.TypeStock, u.Depot, u.Lot, u.Emplacement, r.Emplacement,
-                        u.Article, u.Indice, u.Quantite, u.Sscc, ct);
-                    stocks.Add((r.TypeStock, u.Depot, u.Article, u.Indice));
-                }
-                if (u.Statut == "3" && u.NumeroOpr != 0)
-                    await Executer(cnx, tx, """
-                        UPDATE {b}.OPR015 SET ODQPREP = MAX(0, ODQPREP - ?) WHERE RSOC = ? AND ODNUM = ? AND ODNLIG = ?
-                        """, ct, u.Quantite, r.Societe, u.NumeroOpr, u.LigneOpr);
-                await Executer(cnx, tx, """
-                    UPDATE {b}.PROD_ENTITE SET EMPLACEMENT = ?, STATUT = '2', NUMERO_OPR = 0, NUMERO_LIGNE_OPR = 0,
-                        OPERATEUR_SORTIE_STOCK = ' ', OPERATEUR_MISE_EN_STOCK = ?
-                    WHERE SOCIETE = ? AND NUMERO_SSCC = ?
-                    """, ct, r.Emplacement, r.Operateur, r.Societe, u.Sscc);
-            }
-            return new MouvementEcrit(unites.Count(u => !u.EstPaletteGroupee), unites.Sum(u => u.Quantite), [], [.. stocks.Distinct()]);
-        }, ct);
 
     // Transfert de dépôt en détail : par unité, A700F « TD » S (dépôt d'origine) et E (destination) au lot de l'OF, SSCC en
     // observation ; destination en détail : l'unité change de dépôt (statut 2) ; en global : unité soldée (statut 6, quantité 0)
@@ -262,26 +196,11 @@ internal sealed partial class ProduitsFinisDb2
             return new MouvementEcrit(palettes.Count, e.Quantite, palettes, [(e.TypeStock, e.Depot.Code, e.Article, e.Indice)]);
         }, ct);
 
-    // Suites d'une écriture (hors transaction, n'annulent rien) : STOREVNAV de chaque stock touché, étiquettes des palettes « P »
-    // créées (DOS158NAV, profil d'impression) ; rend les avertissements
+    // Suites d'une écriture (hors transaction, n'annulent rien) : STOREVNAV de chaque stock touché (socle), étiquettes des
+    // palettes « P » créées (DOS158NAV, profil d'impression) ; rend les avertissements
     public async Task<List<string>> SuitesMouvementAsync(OdbcConnection cnx, int societe, MouvementEcrit m, string profil)
     {
-        var avertissements = new List<string>();
-        foreach (var (typeStock, depot, article, indice) in m.Stocks)
-        {
-            var parametre = $"{societe:0000}{typeStock,-2}{depot:000}{article,-15}{indice,-2}".PadRight(256);
-            try
-            {
-                await Executer(cnx, null, "CALL QSYS2.QCMDEXC(?)", CancellationToken.None,
-                    $"CALL PGM({BibliothequePgm}/STOREVNAV) PARM('{parametre.Replace("'", "''")}')");
-            }
-            catch (OdbcException ex)
-            {
-                Journal.LogWarning(ex,
-                    "Atelier : STOREVNAV non exécuté (société {Societe}, dépôt {Depot}, article {Article})", societe, depot, article);
-                avertissements.Add($"Recalcul du stock non fait pour l'article {article} (dépôt {depot}) : il se fera au prochain passage.");
-            }
-        }
+        var avertissements = await RecalculerStocksAsync(cnx, societe, m);
         foreach (var palette in m.PalettesCreees)
             if (!await ReediterEtiquetteAsync(cnx, societe, palette, profil, CancellationToken.None))
                 avertissements.Add($"Étiquette de la palette {palette} non imprimée : rééditez-la depuis « Informations unité ».");
@@ -289,58 +208,6 @@ internal sealed partial class ProduitsFinisDb2
     }
 
     // ---------- Aides ----------
-
-    private async Task<T> TransactionAsync<T>(OdbcConnection cnx, Func<OdbcTransaction, Task<T>> traitement, CancellationToken ct)
-    {
-        await using var tx = cnx.BeginTransaction();
-        try
-        {
-            var resultat = await traitement(tx);
-            await tx.CommitAsync(ct);
-            return resultat;
-        }
-        catch
-        {
-            await tx.RollbackAsync(CancellationToken.None);
-            throw;
-        }
-    }
-
-    // Unités relues et verrouillées (et, si demandé, les unités des palettes « G » listées)
-    private async Task<List<UniteMouvement>> UnitesMouvementAsync(OdbcConnection cnx, OdbcTransaction tx, int societe,
-        IReadOnlyList<string> sscc, bool avecGroupage, CancellationToken ct)
-    {
-        var marques = Marques(sscc.Count);
-        var filtre = avecGroupage ? $"(NUMERO_SSCC IN ({marques}) OR PALETTE_GROUP IN ({marques}))" : $"NUMERO_SSCC IN ({marques})";
-        object?[] valeurs = avecGroupage ? [societe, .. sscc, .. sscc] : [societe, .. sscc];
-        var unites = new List<UniteMouvement>();
-        await using var rd = await Lire(cnx, tx, $"""
-            SELECT NUMERO_SSCC, STATUT, DEPOT, EMPLACEMENT, ARTICLE, INDICE, NUMERO_OF, CLE_OF, QUANTITE_EX, NUMERO_OPR, NUMERO_LIGNE_OPR,
-                   PALETTE_GROUP
-            FROM {"{b}"}.PROD_ENTITE WHERE SOCIETE = ? AND {filtre}
-            WITH RS USE AND KEEP EXCLUSIVE LOCKS
-            """, ct, valeurs);
-        while (await rd.ReadAsync(ct))
-            unites.Add(new UniteMouvement(rd.Texte(0).Trim(), rd.Texte(1).Trim(), rd.Entier(2), rd.Texte(3).Trim(), rd.Texte(4).Trim(),
-                rd.Texte(5).Trim(), rd.Entier(6), rd.Texte(7), rd.Nombre(8), rd.Entier(9), rd.Entier(10), rd.Texte(11).Trim()));
-        unites.Sort((a, b) => string.CompareOrdinal(a.Sscc, b.Sscc));
-        return unites;
-    }
-
-    private static void ExigerToutes(List<UniteMouvement> unites, IReadOnlyList<string> sscc)
-    {
-        var lues = unites.Select(u => u.Sscc).ToHashSet(StringComparer.Ordinal);
-        if (sscc.FirstOrDefault(s => !lues.Contains(s)) is { } absente)
-            throw new RefusAtelierException($"L'unité {absente} n'existe pas.", absente);
-    }
-
-    private async Task<(string Famille, string SousFamille)> FamilleAsync(OdbcConnection cnx, OdbcTransaction tx, int societe,
-        string article, string indice, CancellationToken ct)
-    {
-        await using var rd = await Lire(cnx, tx, "SELECT AFAM, ASFAM FROM {b}.SPF010 WHERE RSOC = ? AND AARTIC = ? AND AINDIC = ?",
-            ct, societe, article, indice);
-        return await rd.ReadAsync(ct) ? (rd.Texte(0), rd.Texte(1)) : ("", "");
-    }
 
     private async Task<(string Article, string Indice)> ArticleLigneAsync(OdbcConnection cnx, OdbcTransaction tx, int societe,
         int numero, string cle, int ligne, CancellationToken ct)
@@ -350,33 +217,6 @@ internal sealed partial class ProduitsFinisDb2
         if (!await rd.ReadAsync(ct))
             throw new RefusAtelierException($"La ligne {ligne} de l'OF {ReglesDeclaration.Lot(numero, cle)} n'existe pas.");
         return (rd.Texte(0).Trim(), rd.Texte(1).Trim());
-    }
-
-    // Transfert d'emplacement (A900F), colonnes nommées (le PHP insère par position)
-    private Task<int> InsererA900Async(OdbcConnection cnx, OdbcTransaction tx, int societe, DateTime date, string typeStock, int depot,
-        string lot, string origine, string destination, string article, string indice, decimal quantite, string observation,
-        CancellationToken ct, string code = "TE") =>
-        Executer(cnx, tx, """
-            INSERT INTO {b}.A900F (RSOC, TEAA, TEMM, TEJJ, TETSTO, TEDEP, TECMVT, TELOT, TEEMPO, TEEMPD, TEREF, TEIND, TEQTUS, TEUS,
-                TEPRO, TEOBS)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UN', ?, ?)
-            """, ct, societe, date.Year, date.Month, date.Day, typeStock, depot, code, lot, origine, destination, article, indice, quantite,
-            ProgrammeTablette, observation);
-
-    // Transfert de dépôt (A700F) : sortie du dépôt d'origine, entrée au dépôt de destination (dépôt de contrepartie MVDEPX)
-    private async Task InsererTransfertA700Async(OdbcConnection cnx, OdbcTransaction tx, int societe, DateTime date, string typeStock,
-        string code, int origine, int destination, string article, string indice, string famille, string sousFamille, decimal quantite,
-        string emplacement, string lot, string observation, CancellationToken ct)
-    {
-        var dateSaisie = ReglesDeclaration.Aaaammjj(DateOnly.FromDateTime(date));
-        var chrono = date.Hour * 100 + date.Minute;
-        foreach (var (sens, depot, contrepartie) in new[] { ("S", origine, destination), ("E", destination, origine) })
-            await Executer(cnx, tx, """
-                INSERT INTO {b}.A700F (RSOC, MVAA, MVMM, MVJJ, MVTSTO, MVDEP, MVCMVT, MVSENS, MVREF, MVFAM, MVSFAM, MVQTUS, MVUS, MVPRO,
-                    MVEMP, MVLOT, MVDEPX, MVOBS, MVIND, MVLOTX, MVDATS, MVCHRO)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UN', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, ct, societe, date.Year, date.Month, date.Day, typeStock, depot, code, sens, article, famille, sousFamille, quantite,
-                ProgrammeTablette, emplacement, lot, contrepartie, Tronquer(observation, 25), indice, lot, dateSaisie, chrono);
     }
 
     // Pseudo-unité d'un dépôt global (article, indice, lot) : quantité augmentée, statut 2, emplacement ; créée au besoin

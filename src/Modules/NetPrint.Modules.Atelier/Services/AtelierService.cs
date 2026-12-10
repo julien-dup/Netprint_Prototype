@@ -85,6 +85,19 @@ internal sealed class AtelierService(AtelierDb2 db, IUtilisateurCourant utilisat
                ?? throw new RefusAtelierException((article ?? "").Trim() == "" ? "Dossier non trouvé." : "L'article n'est pas sur cet OF.");
     }
 
+    // Emplacement de stock (emplacement/{code}) ; session d'atelier et compte exigés
+    public async Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        code = (code ?? "").Trim();
+        if (code == "") throw new RefusAtelierException("L'emplacement doit être saisi.");
+        if (code.Length > ReglesConsultationCommunes.LongueurEmplacement)
+            throw new RefusAtelierException($"L'emplacement fait au plus {ReglesConsultationCommunes.LongueurEmplacement} caractères.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        await CompteExigeAsync(cnx, u, ct);
+        return await db.EmplacementAsync(cnx, u.Societe, code, ct) ?? throw new RefusAtelierException($"Emplacement {code} inexistant.");
+    }
+
     // Compte de la session : il doit encore exister dans USERS_TAB
     private async Task<CompteAtelier> CompteExigeAsync(OdbcConnection cnx, UtilisateurConnecte u, CancellationToken ct) =>
         await db.CompteAsync(cnx, u.Profil, ct)

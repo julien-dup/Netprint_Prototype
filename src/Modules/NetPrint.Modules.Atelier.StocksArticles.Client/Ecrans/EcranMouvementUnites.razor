@@ -1,0 +1,137 @@
+@inherits EcranAtelier
+@* Écran commun aux fonctions 2, 4 et 5 de StocksArticles (lot SA3 ; FEN_MiseEnStockMagasin1 → 2, FEN_MiseEnStockSurplus1 → 2,
+   FEN_TransfertSurplusMagasin1 → 2) :
+   1. scan de l'emplacement de destination (9 caractères : contrôle aussitôt) ;
+   2. scan des unités (étiquette GS1 ou SSCC), une ligne par unité, retrait possible : SSCC contrôlé par la tablette (longueur,
+      unicité), puis unité contrôlée par le serveur (controleSSCC, type de la fonction) ;
+   Valider : contrôles refaits, mouvement, puis retour au scan de l'emplacement (comme le terminal). *@
+@inject IStocksArticles Service
+
+@if (emplacement is null)
+{
+    <form class="scan-atelier" @onsubmit="EmplacementAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Emplacement de destination</span>
+            <input @ref="zoneEmplacement" value="@saisieEmplacement" @oninput="SaisieEmplacementAsync" maxlength="9"
+                   autocomplete="off" autocapitalize="characters" aria-label="Emplacement de destination" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else
+{
+    <p class="entete-groupage">Emplacement de destination : <b>@emplacement.Formate</b> @emplacement.Libelle</p>
+    <form class="scan-atelier" @onsubmit="ScannerAsync" @onsubmit:preventDefault>
+        <label class="champ-scan">
+            <span>Unité @(unites.Count + 1)</span>
+            <input @ref="zoneUnite" value="@saisieUnite" @onchange="ev => saisieUnite = ev.Value as string ?? string.Empty"
+                   autocomplete="off" aria-label="Étiquette de l'unité" />
+        </label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Ajouter</button>
+    </form>
+    @if (unites.Count > 0)
+    {
+        <ul class="liste-unites">
+            @foreach (var u in unites)
+            {
+                <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                    <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => Retirer(u)" disabled="@Occupe">✕</button>
+                    <span class="emplacement">@u.Designation · OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.NomDepot @u.Emplacement</span></div></li>
+            }
+        </ul>
+        <p class="total-atelier">Total : <b>@unites.Count unité(s), @unites.Sum(u => u.Quantite).ToString("N0") ex.</b></p>
+    }
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="Recommencer" disabled="@Occupe">Changer d'emplacement</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private const int LongueurEmplacement = 9;
+
+    // Type de controleSSCC de la fonction (TypesMouvementStocks)
+    [Parameter, EditorRequired] public string Type { get; set; } = "";
+
+    private ElementReference zoneEmplacement, zoneUnite;
+    private string saisieEmplacement = "", saisieUnite = "";
+    private EmplacementAtelier? emplacement;
+    private readonly List<UniteAtelier> unites = [];
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        await FocaliserAsync(emplacement is null ? zoneEmplacement : zoneUnite);
+    }
+
+    private async Task SaisieEmplacementAsync(ChangeEventArgs ev)
+    {
+        saisieEmplacement = ev.Value as string ?? "";
+        if (saisieEmplacement.Trim().Length == LongueurEmplacement) await EmplacementAsync();
+    }
+
+    private async Task EmplacementAsync()
+    {
+        var code = saisieEmplacement.Trim();
+        focaliser = true;
+        if (code == "") { Erreur = "L'emplacement doit être saisi."; return; }
+        EffacerMessages();
+        EmplacementAtelier? lu = null;
+        if (await AppelerAsync(async () => lu = await Atelier.EmplacementAsync(code))) emplacement = lu;
+        saisieEmplacement = "";
+    }
+
+    private async Task ScannerAsync()
+    {
+        EffacerMessages();
+        var lecture = ReglesCodeBarre.Lire(saisieUnite);
+        saisieUnite = "";
+        focaliser = true;
+        if (emplacement is null) return;
+        if (lecture.Sscc == "") { Erreur = lecture.Etiquette ? ReglesCodeBarre.SsccIncorrect : "L'unité doit être saisie."; return; }
+        if (ReglesCodeBarre.RefusSscc(lecture) is { } refus) { Erreur = refus; return; }
+        if (unites.Any(u => u.Sscc.Trim() == lecture.Sscc)) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+        IReadOnlyList<UniteAtelier> controlees = [];
+        if (!await AppelerAsync(async () => controlees = await Service.ControlerMouvementAsync(
+                new ControleMouvement(Type, [lecture.Sscc], emplacement.Code)))) return;
+        foreach (var u in controlees)
+        {
+            // SSCC court complété par le serveur : le doublon se voit sur le SSCC complet
+            if (unites.Any(x => x.Sscc.Trim() == u.Sscc.Trim())) { Erreur = ReglesCodeBarre.UniteEnDouble; return; }
+            unites.Add(u);
+        }
+    }
+
+    private void Retirer(UniteAtelier u)
+    {
+        unites.Remove(u);
+        focaliser = true;
+    }
+
+    // Refus (unité déplacée entre-temps…) : l'écran et la liste restent, le message aussi
+    private async Task ValiderAsync()
+    {
+        EffacerMessages();
+        focaliser = true;
+        if (emplacement is null) return;
+        if (unites.Count == 0) { Erreur = "Au moins une unité doit être saisie."; return; }
+        OperationStocks? faite = null;
+        if (!await AppelerAsync(async () => faite = await Service.ValiderMouvementAsync(
+                new MouvementStocks(Type, [.. unites.Select(u => u.Sscc.Trim())], emplacement.Code)))) return;
+        Recommencer();
+        Information = faite!.Message;
+        Avertissements = faite.Avertissements;
+    }
+
+    // Retour au scan de l'emplacement
+    private void Recommencer()
+    {
+        emplacement = null;
+        unites.Clear();
+        focaliser = true;
+    }
+}

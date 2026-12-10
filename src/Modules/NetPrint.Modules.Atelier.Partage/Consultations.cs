@@ -36,3 +36,8 @@ public sealed record ArticleOf(
 {
     public decimal EnCours => Math.Max(0, QuantiteLancee - QuantiteFabriquee);
 }
+
+// Emplacement de stock (STO050, PHP emplacement/{code}), commun aux versions (lot T3 de PPG, remonté au socle au lot SA3) :
+// code, libellé, dépôt, code mis en forme avec des points (STO005) ; Transit : emplacement de transit vers / depuis l'entrepôt
+// Kimmel (STO050.ESOPT2 = O, PPG)
+public sealed record EmplacementAtelier(string Code, string Libelle, int Depot, string Formate, bool Transit = false);

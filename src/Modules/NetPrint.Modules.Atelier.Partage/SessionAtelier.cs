@@ -29,4 +29,8 @@ public interface IAtelier
 
     // Articles à fabriquer d'un OF (PHP getofarticles), filtrés sur l'article / l'indice s'ils sont donnés
     Task<ArticlesOf> ArticlesOfAsync(string of, string article = "", string indice = "", CancellationToken ct = default);
+
+    // Emplacement de stock (STO050, PHP emplacement/{code}) : code, libellé, dépôt, code mis en forme (STO005). Vide, trop long
+    // ou inexistant : RefusAtelierException.
+    Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default);
 }

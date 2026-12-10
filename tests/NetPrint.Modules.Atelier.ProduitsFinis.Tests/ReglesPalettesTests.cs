@@ -1,3 +1,4 @@
+using NetPrint.Modules.Atelier.Donnees;
 using NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 using NetPrint.Modules.Atelier.ProduitsFinis.Services;

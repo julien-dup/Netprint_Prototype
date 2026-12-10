@@ -107,7 +107,7 @@ else
             return;
         }
         EffacerMessages();
-        await AppelerAsync(async () => emplacement = await Service.EmplacementAsync(code));
+        await AppelerAsync(async () => emplacement = await Atelier.EmplacementAsync(code));
         saisieEmplacement = "";
         focaliser = true;
     }

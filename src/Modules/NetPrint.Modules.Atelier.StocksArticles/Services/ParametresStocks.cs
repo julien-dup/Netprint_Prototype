@@ -12,4 +12,7 @@ internal static class ParametresStocks
     // custom.ini : emplacementMiseEnStock (emplacement des unités déclarées, comme PPG) ; dépôt principal et type de stock des
     // produits finis : paramètres du socle (ParametresTablette)
     public const string EmplacementMiseEnStock = "EMPLMS";
+
+    // custom.ini : codeMouvementTransfert (A700F des transferts de dépôt ; société 8 : TR), même clé que PPG
+    public const string MouvementTransfert = "MVTTRANSFERT";
 }

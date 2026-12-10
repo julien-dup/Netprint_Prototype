@@ -73,7 +73,7 @@ internal sealed partial class ProduitsFinisDb2
             var stocks = new List<(string, int, string, string)>();
             foreach (var u in unites.Where(u => u.Quantite > 0))
             {
-                if (ControlesUnites.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
+                if (ReglesMouvementsCommuns.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
                 if (u.Emplacement != p.EmplacementPreBl)
                     await InsererA900Async(cnx, tx, p.Societe, maintenant, p.TypeStock, u.Depot, u.Lot, u.Emplacement, p.EmplacementPreBl,
                         u.Article, u.Indice, u.Quantite, u.Sscc, ct, p.CodeMouvement);
@@ -97,7 +97,7 @@ internal sealed partial class ProduitsFinisDb2
             var stocks = new List<(string, int, string, string)>();
             foreach (var u in unites)
             {
-                if (ControlesUnites.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
+                if (ReglesMouvementsCommuns.RefusStatut(u.Sscc, u.Statut) is { } refus) throw new RefusAtelierException(refus, u.Sscc);
                 var origine = "";
                 await using (var rd = await Lire(cnx, tx, "SELECT SSCC_ORIGINE FROM {b}.PROD_ENTITE WHERE SOCIETE = ? AND NUMERO_SSCC = ?",
                                  ct, p.Societe, u.Sscc))

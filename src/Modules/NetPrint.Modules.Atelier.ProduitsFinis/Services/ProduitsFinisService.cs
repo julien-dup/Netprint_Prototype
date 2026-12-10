@@ -99,14 +99,6 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
 
     // ---------- Lot T3 : rangement et transferts ----------
 
-    public async Task<EmplacementAtelier> EmplacementAsync(string code, CancellationToken ct = default)
-    {
-        var u = await utilisateur.ExigerAsync();
-        await using var cnx = await db.OuvrirAsync(ct);
-        await CompteAsync(cnx, u, ct);
-        return await EmplacementExistantAsync(cnx, u.Societe, code, ct);
-    }
-
     // Stockage (fonction 5) : contrôle RAK, puis rangement des unités et des unités des palettes groupées
     public async Task<OperationAtelier> StockerAsync(MouvementEmplacement mouvement, CancellationToken ct = default)
     {

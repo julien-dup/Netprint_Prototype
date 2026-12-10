@@ -69,8 +69,8 @@ else
         if (saisieDestination.Trim() == "") { Erreur = "L'emplacement de destination doit être renseigné."; return; }
         await AppelerAsync(async () =>
         {
-            var o = await Service.EmplacementAsync(saisieOrigine.Trim());
-            var d = await Service.EmplacementAsync(saisieDestination.Trim());
+            var o = await Atelier.EmplacementAsync(saisieOrigine.Trim());
+            var d = await Atelier.EmplacementAsync(saisieDestination.Trim());
             if (o.Code == d.Code) throw new RefusAtelierException("Les emplacements d'origine et de destination sont les mêmes.");
             var contenu = await Service.ContenuEmplacementAsync(o.Code);
             // Le terminal prenait tous les emplacements commençant par le code : ici, ce code seulement

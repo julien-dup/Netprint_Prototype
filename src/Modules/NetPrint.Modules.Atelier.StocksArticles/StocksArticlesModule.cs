@@ -24,7 +24,7 @@ public static class StocksArticlesModule
     }
 
     // API de la famille (/api/atelier/stocks-articles/…), réservée aux sessions dont la version appartient à la famille ;
-    // les fonctions arrivent avec les lots SA1 (consultations), SA2 (déclaration de fabrication) à SA6
+    // les fonctions arrivent avec les lots SA1 (consultations), SA2 (déclaration de fabrication), SA3 (mises en stock et transferts) à SA6
     public static IEndpointRouteBuilder MapFamilleStocksArticles(this IEndpointRouteBuilder app)
     {
         var api = app.MapApiAtelier().MapGroup("/stocks-articles").ExigerFamille(VersionsStocksArticles.Famille);
@@ -44,6 +44,16 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.ControlerDeclarationAsync(controle, ct))));
         api.MapPost("/declaration", (DeclarationStocks declaration, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.DeclarerFabricationAsync(declaration, ct))));
+
+        // Lot SA3 : mises en stock et transferts (fonctions 2, 4, 5 : type dans la demande ; fonction 6)
+        api.MapPost("/mouvement/controle", (ControleMouvement controle, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerMouvementAsync(controle, ct))));
+        api.MapPost("/mouvement", (MouvementStocks mouvement, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ValiderMouvementAsync(mouvement, ct))));
+        api.MapGet("/emplacement/unites", (string? code, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.UnitesEmplacementAsync(code ?? "", ct))));
+        api.MapPost("/transfert-emplacement", (TransfertEmplacementStocks transfert, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.TransfererEmplacementAsync(transfert, ct))));
         return app;
     }
 }

@@ -25,4 +25,18 @@ public static class ReglesConsultationCommunes
         s = s.PadLeft(6, '0');
         return int.TryParse(s[..5], out var numero) && numero > 0 ? (numero, s[5..]) : null;
     }
+
+    // Code d'emplacement mis en forme avec des points (lot T3 de PPG, socle au lot SA3) : STO005.PSEMP1 / 2 / 3 = longueurs
+    // des segments ; comme le PHP, code complété à 8, 2e segment si le code le dépasse, 3e segment (le reste) au-delà
+    public static string FormaterEmplacement(string code, int longueur1, int longueur2, int longueur3)
+    {
+        var e = code.PadRight(8);
+        var texte = Morceau(e, 0, longueur1);
+        if (longueur2 > 0 && e.Length > longueur1 + longueur2) texte += "." + Morceau(e, longueur1, longueur2);
+        if (longueur3 > 0 && e.Length > longueur1 + longueur2 + 1) texte += "." + Morceau(e, longueur1 + longueur2, e.Length);
+        return texte.TrimEnd('.', ' ');
+    }
+
+    private static string Morceau(string texte, int debut, int longueur) =>
+        debut >= texte.Length || longueur <= 0 ? "" : texte.Substring(debut, Math.Min(longueur, texte.Length - debut)).Trim();
 }

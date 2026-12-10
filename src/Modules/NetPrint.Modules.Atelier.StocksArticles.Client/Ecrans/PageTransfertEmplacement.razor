@@ -1,0 +1,103 @@
+@page "/atelier/stocks-articles/transfert-emplacement"
+@inherits EcranAtelier
+@* Transfert total d'un emplacement (fonction 6 ; FEN_TransfertCompletEmplacement1 → 2 de StocksArticles,
+   getUnitesEmplacements puis genereTransfertEmplacement : rangement du socle) :
+   1. emplacements d'origine et de destination (existants, différents) ;
+   2. unités en stock de l'emplacement d'origine exact (le PHP prenait les emplacements qui commencent par la saisie), retrait
+      possible ; Valider : les unités restantes vont dans l'emplacement de destination, puis retour à l'écran 1. *@
+@inject IStocksArticles Service
+
+<PageTitle>Transfert total d'un emplacement · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Transfert total d'un emplacement</h1>
+
+@if (destination is null)
+{
+    <form class="formulaire-atelier" @onsubmit="SuivantAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>Emplacement d'origine</span>
+            <input @ref="zoneOrigine" @bind="saisieOrigine" maxlength="9" autocomplete="off" autocapitalize="characters"
+                   aria-label="Emplacement d'origine" /></label>
+        <label class="champ-scan"><span>Emplacement de destination</span>
+            <input @bind="saisieDestination" maxlength="9" autocomplete="off" autocapitalize="characters"
+                   aria-label="Emplacement de destination" /></label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+}
+else if (origine is not null)
+{
+    <dl class="fiche-unite">
+        <dt>Origine</dt><dd>@origine.Formate @origine.Libelle</dd>
+        <dt>Destination</dt><dd>@destination.Formate @destination.Libelle</dd>
+    </dl>
+    <ul class="liste-unites">
+        @foreach (var u in unites)
+        {
+            <li><div class="carte-unite"><b>@u.Sscc</b><span> · @u.Article · @u.Quantite.ToString("N0")</span>
+                <button type="button" class="bouton retirer" aria-label="Retirer l'unité @u.Sscc" @onclick="() => { unites.Remove(u); }" disabled="@Occupe">✕</button>
+                <span class="emplacement">@u.Designation · OF @u.NumeroOf.ToString("00000")/@u.CleOf · @u.Client · @u.NomDepot</span></div></li>
+        }
+    </ul>
+    <p class="total-atelier">Total : <b>@unites.Count unité(s), @unites.Sum(u => u.Quantite).ToString("N0") ex.</b></p>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="Recommencer" disabled="@Occupe">Annuler</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@(Occupe || unites.Count == 0)">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private ElementReference zoneOrigine;
+    private string saisieOrigine = "", saisieDestination = "";
+    private EmplacementAtelier? origine, destination;
+    private List<UniteAtelier> unites = [];
+    private bool focaliser = true;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser) return;
+        focaliser = false;
+        if (destination is null) await FocaliserAsync(zoneOrigine);
+    }
+
+    private async Task SuivantAsync()
+    {
+        EffacerMessages();
+        focaliser = true;
+        if (saisieOrigine.Trim() == "") { Erreur = "L'emplacement d'origine doit être renseigné."; return; }
+        if (saisieDestination.Trim() == "") { Erreur = "L'emplacement de destination doit être renseigné."; return; }
+        EmplacementAtelier? o = null, d = null;
+        IReadOnlyList<UniteAtelier> lues = [];
+        if (!await AppelerAsync(async () =>
+            {
+                o = await Atelier.EmplacementAsync(saisieOrigine.Trim());
+                d = await Atelier.EmplacementAsync(saisieDestination.Trim());
+                if (o.Code == d.Code) throw new RefusAtelierException("Les emplacements d'origine et de destination sont identiques.");
+                lues = await Service.UnitesEmplacementAsync(o.Code);
+            })) return;
+        origine = o;
+        destination = d;
+        unites = [.. lues];
+    }
+
+    // Refus (unité déplacée entre-temps…) : la liste reste, le message aussi
+    private async Task ValiderAsync()
+    {
+        EffacerMessages();
+        if (origine is null || destination is null || unites.Count == 0) return;
+        OperationStocks? faite = null;
+        if (!await AppelerAsync(async () => faite = await Service.TransfererEmplacementAsync(
+                new TransfertEmplacementStocks(origine.Code, destination.Code, [.. unites.Select(u => u.Sscc.Trim())])))) return;
+        Recommencer();
+        saisieOrigine = saisieDestination = "";
+        Information = faite!.Message;
+        Avertissements = faite.Avertissements;
+    }
+
+    private void Recommencer()
+    {
+        origine = destination = null;
+        unites = [];
+        focaliser = true;
+    }
+}

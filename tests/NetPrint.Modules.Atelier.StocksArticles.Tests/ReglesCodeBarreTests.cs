@@ -53,4 +53,12 @@ public class ReglesCodeBarreTests
     public void Sscc_different_de_18_caracteres_refuse(string sscc) =>
         Assert.Equal(ReglesCodeBarre.SsccIncorrect,
             ReglesCodeBarre.Refus(ReglesCodeBarre.Lire($"241ART001|1012345A|37500|00{sscc}"), "ART001", 12345, "A"));
+
+    [Fact]
+    public void Mouvements_seul_le_sscc_compte()
+    {
+        Assert.Null(ReglesCodeBarre.RefusSscc(ReglesCodeBarre.Lire("241AUTRE|1099999Z|37500|00" + Sscc)));
+        Assert.Null(ReglesCodeBarre.RefusSscc(ReglesCodeBarre.Lire("123456789")));
+        Assert.Equal(ReglesCodeBarre.SsccIncorrect, ReglesCodeBarre.RefusSscc(ReglesCodeBarre.Lire("241ART001|0012345")));
+    }
 }

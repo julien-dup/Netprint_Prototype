@@ -100,6 +100,157 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             ecrite.Quantite, ecrite.NumeroSortie, ecrite.Soldee, ecrite.Avertissements);
     }
 
+    // ---------- Lot SA3 : mises en stock et transferts ----------
+
+    public async Task<IReadOnlyList<UniteAtelier>> ControlerMouvementAsync(ControleMouvement controle, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var droit = ReglesMouvementsStocks.Droit(controle.Type ?? "")
+                    ?? throw new RefusAtelierException($"Type de contrôle « {controle.Type} » inconnu.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), droit);
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, controle.Emplacement, ct);
+        var (unites, _) = await UnitesMouvementControleesAsync(cnx, u.Societe, controle.Type!, controle.Sscc, emplacement.Code, ct);
+        return unites;
+    }
+
+    // Validation : contrôles refaits (le PHP ne revérifiait que les statuts 1 à 4, fait aussi par les écritures) ; MSP : rangement
+    // du socle ; MSS / SVM : transfert de dépôt de la famille
+    public async Task<OperationStocks> ValiderMouvementAsync(MouvementStocks mouvement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var droit = ReglesMouvementsStocks.Droit(mouvement.Type ?? "")
+                    ?? throw new RefusAtelierException($"Type de contrôle « {mouvement.Type} » inconnu.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, droit);
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, mouvement.Emplacement, ct);
+        var (_, sscc) = await UnitesMouvementControleesAsync(cnx, u.Societe, mouvement.Type!, mouvement.Sscc, emplacement.Code, ct);
+        var typeStock = await TypeStockAsync(cnx, u.Societe, ct);
+        switch (mouvement.Type)
+        {
+            case TypesMouvementStocks.MiseEnStock:
+                var ecrit = await db.RangerAsync(cnx, new RangementAEcrire(u.Societe, compte.Login, typeStock, sscc, emplacement.Code,
+                    AvecGroupage: false), ct);
+                return new OperationStocks($"{ecrit.Unites} unité(s) mise(s) en stock en {emplacement.Formate}.",
+                    await db.RecalculerStocksAsync(cnx, u.Societe, ecrit));
+            default:
+                // MSS : vers le dépôt surplus ; SVM : vers le dépôt principal (genereTransfertDepot)
+                var surplus = mouvement.Type == TypesMouvementStocks.MiseEnStockSurplus;
+                var (cle, libelle) = surplus
+                    ? (ParametresTablette.DepotSurplus, "dépôt surplus")
+                    : (ParametresTablette.DepotPrincipal, "dépôt principal");
+                var depot = int.TryParse(await db.ParametreAsync(cnx, u.Societe, cle, ct), out var d) && d > 0
+                    ? d
+                    : throw new RefusAtelierException(NonParametre(cle, libelle));
+                var code = (await db.ParametreAsync(cnx, u.Societe, ParametresStocks.MouvementTransfert, ct))?.Trim() is { Length: > 0 } c
+                    ? c
+                    : throw new RefusAtelierException(NonParametre(ParametresStocks.MouvementTransfert, "code mouvement des transferts"));
+                var transfert = await db.TransfererDepotAsync(cnx, new TransfertStocksAEcrire(u.Societe, compte.Login, typeStock, code,
+                    sscc, depot, emplacement.Code), ct);
+                return new OperationStocks(
+                    $"{transfert.Unites} unité(s) {(surplus ? "mise(s) en stock" : "transférée(s)")} au {libelle} ({depot}) en {emplacement.Formate}.",
+                    await db.RecalculerStocksAsync(cnx, u.Societe, transfert));
+        }
+    }
+
+    // Fonction 6 : unités de l'emplacement exact (le terminal les affiche toutes avant de transférer)
+    public async Task<IReadOnlyList<UniteAtelier>> UnitesEmplacementAsync(string emplacement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.TransfertEmplacement);
+        var origine = await EmplacementExistantAsync(cnx, u.Societe, emplacement, ct);
+        var unites = await db.UnitesEmplacementExactAsync(cnx, u.Societe, origine.Code, ReglesMouvementsStocks.MaximumUnites, ct);
+        if (unites.Count == 0) throw new RefusAtelierException("Emplacement vide ou non trouvé.");
+        if (unites.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Plus de {ReglesMouvementsStocks.MaximumUnites} unités dans l'emplacement {origine.Formate} : transférez-les en plusieurs fois (Mise en stock magasin).");
+        return unites;
+    }
+
+    // Fonction 6 (genereTransfertEmplacement) : chaque unité doit être encore dans l'emplacement d'origine ; statuts 1 à 4
+    // (écriture du socle)
+    public async Task<OperationStocks> TransfererEmplacementAsync(TransfertEmplacementStocks transfert, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        var sscc = (transfert.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").ToList();
+        if (sscc.Count == 0) throw new RefusAtelierException("Aucune unité à transférer.");
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités par transfert.");
+        if (ReglesDeclarationStocks.Doublon(sscc) is { } doublon) throw new RefusAtelierException(ReglesCodeBarre.UniteEnDouble, doublon);
+        await using var cnx = await db.OuvrirAsync(ct);
+        var compte = await CompteAsync(cnx, u, ct);
+        Exiger(compte, DroitsStocks.TransfertEmplacement);
+        var origine = await EmplacementExistantAsync(cnx, u.Societe, transfert.Origine, ct);
+        var destination = await EmplacementExistantAsync(cnx, u.Societe, transfert.Destination, ct);
+        if (origine.Code == destination.Code)
+            throw new RefusAtelierException("Les emplacements d'origine et de destination sont identiques.");
+        var lues = (await db.UnitesAsync(cnx, u.Societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
+        foreach (var s in sscc)
+        {
+            if (!lues.TryGetValue(s, out var unite)) throw new RefusAtelierException($"L'unité {s} n'existe pas.", s);
+            if (unite.Emplacement.Trim() != origine.Code)
+                throw new RefusAtelierException($"L'unité {s} n'est plus dans l'emplacement {origine.Formate} : relisez l'emplacement.", s);
+        }
+        var ecrit = await db.RangerAsync(cnx, new RangementAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct), sscc,
+            destination.Code, AvecGroupage: false), ct);
+        return new OperationStocks($"{ecrit.Unites} unité(s) transférée(s) de {origine.Formate} en {destination.Formate}.",
+            await db.RecalculerStocksAsync(cnx, u.Societe, ecrit));
+    }
+
+    // Contrôle MSP / MSS / SVM (controleSSCC) : SSCC nettoyés (SSCC court complété par la partie fixe), uniques, 100 au plus ;
+    // unités existantes, puis règles du type dans l'ordre du scan
+    private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesMouvementControleesAsync(OdbcConnection cnx,
+        int societe, string type, IReadOnlyList<string>? saisie, string emplacement, CancellationToken ct)
+    {
+        var sscc = await SsccAsync(cnx, societe, saisie, ct);
+        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités par opération.");
+        var depotSurplus = type == TypesMouvementStocks.TransfertSurplus
+            ? int.TryParse(await db.ParametreAsync(cnx, societe, ParametresTablette.DepotSurplus, ct), out var d) ? d : 0
+            : 0;
+        if (type == TypesMouvementStocks.TransfertSurplus && depotSurplus <= 0)
+            throw new RefusAtelierException(NonParametre(ParametresTablette.DepotSurplus, "dépôt surplus"));
+        var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
+        var unites = new List<UniteAtelier>();
+        foreach (var s in sscc)
+        {
+            if (!lues.TryGetValue(s, out var unite)) throw new RefusAtelierException($"L'unité {s} n'existe pas.", s);
+            if (ReglesMouvementsStocks.Refus(type, unite, emplacement, depotSurplus) is { } refus) throw new RefusAtelierException(refus, s);
+            unites.Add(unite);
+        }
+        return (unites, sscc);
+    }
+
+    // SSCC saisis : nettoyés, au moins un, SSCC court complété par la partie fixe, uniques, 18 caractères au plus
+    private async Task<List<string>> SsccAsync(OdbcConnection cnx, int societe, IReadOnlyList<string>? saisie, CancellationToken ct)
+    {
+        var saisis = (saisie ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").ToList();
+        if (saisis.Count == 0) throw new RefusAtelierException(ReglesDeclarationStocks.AucuneUnite);
+        var partieFixe = saisis.Any(s => s.Length == ReglesConsultationStocks.LongueurSsccCourt)
+            ? await db.ParametreAsync(cnx, societe, ParametresStocks.PartieFixeSscc, ct)
+            : null;
+        var sscc = saisis.Select(s => ReglesConsultationStocks.Sscc(s, partieFixe)).ToList();
+        if (ReglesDeclarationStocks.Doublon(sscc) is { } doublon) throw new RefusAtelierException(ReglesCodeBarre.UniteEnDouble, doublon);
+        if (sscc.FirstOrDefault(s => s.Length > ReglesConsultationStocks.LongueurSscc) is { } tropLong)
+            throw new RefusAtelierException(ReglesCodeBarre.SsccIncorrect, tropLong);
+        return sscc;
+    }
+
+    private async Task<EmplacementAtelier> EmplacementExistantAsync(OdbcConnection cnx, int societe, string? code, CancellationToken ct)
+    {
+        code = (code ?? "").Trim();
+        if (code == "") throw new RefusAtelierException("L'emplacement doit être saisi.");
+        if (code.Length > ReglesConsultationCommunes.LongueurEmplacement)
+            throw new RefusAtelierException($"L'emplacement fait au plus {ReglesConsultationCommunes.LongueurEmplacement} caractères.");
+        return await db.EmplacementAsync(cnx, societe, code, ct) ?? throw new RefusAtelierException($"Emplacement {code} inexistant.");
+    }
+
+    private async Task<string> TypeStockAsync(OdbcConnection cnx, int societe, CancellationToken ct) =>
+        (await db.ParametreAsync(cnx, societe, ParametresTablette.TypeStockProduitsFinis, ct))?.Trim() is { Length: > 0 } t
+            ? t
+            : throw new RefusAtelierException(NonParametre(ParametresTablette.TypeStockProduitsFinis, "type de stock des produits finis"));
+
     // Contrôle MES (controleSSCC) : SSCC nettoyés (SSCC court complété par la partie fixe), uniques ; ligne d'OF existante ;
     // unités existantes, déclarées, de l'article et de l'OF de la ligne
     private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc, ArticleOf Ligne)> ControlerAsync(OdbcConnection cnx,
@@ -122,7 +273,7 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         var ligne = of.Articles.FirstOrDefault(a => a.Ligne == controle.Ligne)
                     ?? throw new RefusAtelierException($"La ligne {controle.Ligne} n'est plus sur l'OF {controle.NumeroOf:00000}/{cle} : choisissez l'article à nouveau.");
 
-        var lues = await db.UnitesDeclarationAsync(cnx, societe, sscc, ct);
+        var lues = await db.UnitesAsync(cnx, societe, sscc, ct);
         if (ReglesDeclarationStocks.Refus(sscc, lues, ligne, controle.NumeroOf, cle) is { } refus)
             throw new RefusAtelierException(refus.Message, refus.Sscc);
         var parSscc = lues.ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);

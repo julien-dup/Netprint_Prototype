@@ -148,7 +148,9 @@ communes remontées au socle au lot SA1 : consultation d'une référence et imag
 `ConsultationReference`, `ImageArticle`, droit `DroitsCommuns.Consultation`), données et lecture d'une unité. Au lot SA2 :
 dépôts proposés à la tablette et articles d'un OF (`IAtelier.DepotsAsync`, `ArticlesOfAsync`), écriture de la déclaration de
 fabrication (`AtelierDb2.DeclarerFabricationAsync` : ligne d'OF et dépôt en données, `VerrousApplicatifs`, `ReglesDeclaration`) ;
-chaque famille garde son écran et ses contrôles. Pas de
+chaque famille garde son écran et ses contrôles. Au lot SA3 : emplacement (`IAtelier.EmplacementAsync`), rangement
+(`AtelierDb2.RangerAsync`, `RecalculerStocksAsync`), contrôle des statuts (`ReglesMouvementsCommuns`) et aides d'écriture des
+familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `InsererTransfertA700Async`…). Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

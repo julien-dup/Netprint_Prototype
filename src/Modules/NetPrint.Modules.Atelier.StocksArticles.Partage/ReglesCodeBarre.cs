@@ -62,6 +62,11 @@ public static class ReglesCodeBarre
         return lecture.Sscc.Length != LongueurSscc ? SsccIncorrect : null;
     }
 
+    // Refus d'une étiquette quand seul le SSCC compte (mises en stock et transferts, lot SA3 : le terminal ne contrôle ni
+    // l'article ni l'OF) ; null si elle convient ou si la saisie n'est pas une étiquette
+    public static string? RefusSscc(LectureCodeBarre lecture) =>
+        lecture.Etiquette && lecture.Sscc.Length != LongueurSscc ? SsccIncorrect : null;
+
     // OF d'une étiquette ou saisi (« 12345A », « 12345/A », « 1234A », « 012345A ») : sans « / » ni espace, en majuscules ; n°
     // (tout sauf le dernier caractère, la clé) sans zéros de tête, puis complété à 5 par des zéros à gauche
     public static string NormaliserOf(string? of)
