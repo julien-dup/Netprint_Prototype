@@ -6,4 +6,11 @@
 -- Une table déjà journalisée renvoie CPF7030 : sans conséquence.
 -- =====================================================================
 
-CALL QSYS2.QCMDEXC('STRJRNPF FILE(NP11F/PROD_COLISAGE) JRN(NP11JRN/JRN) IMAGES(*BOTH)');
+-- PROD_COLISAGE est un nom SQL long : STRJRNPF demande le nom système de la table (10 caractères), lu dans SYSTABLES
+-- (correction du 10/12 : le nom long donnait CPF0006).
+BEGIN
+    DECLARE NOM_SYSTEME VARCHAR(10);
+    SELECT SYSTEM_TABLE_NAME INTO NOM_SYSTEME FROM QSYS2.SYSTABLES
+        WHERE TABLE_SCHEMA = 'NP11F' AND TABLE_NAME = 'PROD_COLISAGE';
+    CALL QSYS2.QCMDEXC('STRJRNPF FILE(NP11F/' CONCAT NOM_SYSTEME CONCAT ') JRN(NP11JRN/JRN) IMAGES(*BOTH)');
+END;

@@ -103,6 +103,7 @@ nav:
               - SA5 conditionnement: atelier/stocks-articles/analyse-SA5.md
               - SA6 sortie destruction et inventaire (plan): atelier/stocks-articles/plan-SA6.md
               - SA6 sortie destruction et inventaire: atelier/stocks-articles/analyse-SA6.md
+              - StocksArticles PETREL (analyse PET0): atelier/stocks-articles/analyse-petrel.md
           - Tablette d'atelier « Produits finis »:
               - Analyse: atelier/analyse-produits-finis-ppg.md
               - T0 Socle: atelier/analyse-T0.md
