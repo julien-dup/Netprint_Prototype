@@ -92,6 +92,10 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.ControlerSortieAsync(sortie, ct))));
         api.MapPost("/sortie", (SortieStocks sortie, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.SortirAsync(sortie, ct))));
+        api.MapGet("/inventaire", (int? numero, string? emplacement, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerInventaireAsync(numero ?? 0, emplacement ?? "", ct))));
+        api.MapPost("/inventaire/pointage", (PointageInventaire pointage, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PointerAsync(pointage, ct))));
         return app;
     }
 }

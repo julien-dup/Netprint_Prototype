@@ -34,7 +34,7 @@ public static class FonctionsStocksArticles
         new(10, "Consultation d'une référence", DroitsStocks.Consultation, AdressesStocksArticles.ConsultationReference),
         new(11, "Consultation d'un emplacement", DroitsStocks.Consultation, AdressesStocksArticles.ConsultationEmplacement),
         new(12, "Sortie destruction", DroitsStocks.Destruction, AdressesStocksArticles.Sortie),
-        new(13, "Inventaire SSCC", DroitsStocks.Inventaire),
+        new(13, "Inventaire SSCC", DroitsStocks.Inventaire, AdressesStocksArticles.Inventaire),
     ];
 }
 

@@ -608,6 +608,41 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return (unites, sscc);
     }
 
+    // ---------- Lot SA6 : inventaire SSCC ----------
+
+    public async Task<EmplacementAtelier> ControlerInventaireAsync(int inventaire, string emplacement, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (inventaire <= 0) throw new RefusAtelierException("L'inventaire doit être renseigné.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Inventaire);
+        if (!await db.InventaireEnCoursAsync(cnx, u.Societe, inventaire, ct)) throw new RefusAtelierException("Inventaire non trouvé ou soldé.");
+        return await EmplacementExistantAsync(cnx, u.Societe, emplacement, ct);
+    }
+
+    public async Task<OperationStocks> PointerAsync(PointageInventaire pointage, CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        if (pointage.Inventaire <= 0) throw new RefusAtelierException("L'inventaire doit être renseigné.");
+        var saisis = (pointage.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").ToList();
+        if (saisis.Count == 0) throw new RefusAtelierException("Au moins un SSCC doit être saisi.");
+        if (saisis.Count > ReglesMouvementsStocks.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} SSCC à la fois.");
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Inventaire);
+        if (!await db.InventaireEnCoursAsync(cnx, u.Societe, pointage.Inventaire, ct)) throw new RefusAtelierException("Inventaire non trouvé ou soldé.");
+        var emplacement = await EmplacementExistantAsync(cnx, u.Societe, pointage.Emplacement, ct);
+        var partieFixe = saisis.Any(s => s.Length == ReglesConsultationStocks.LongueurSsccCourt)
+            ? await db.ParametreAsync(cnx, u.Societe, ParametresStocks.PartieFixeSscc, ct)
+            : null;
+        var sscc = new List<string>();
+        foreach (var s in saisis)
+            sscc.Add(ReglesInventaire.Sscc(s, partieFixe) ?? throw new RefusAtelierException(ReglesCodeBarre.SsccIncorrect, s));
+        if (ReglesDeclarationStocks.Doublon(sscc) is { } doublon) throw new RefusAtelierException("Le n° SSCC doit être unique.", doublon);
+        var faits = await db.PointerAsync(cnx, u.Societe, pointage.Inventaire, emplacement.Code, sscc, ct);
+        return new OperationStocks($"{faits} SSCC pointé(s) en {emplacement.Formate} sur l'inventaire {pointage.Inventaire}.", []);
+    }
+
     // Dépôt paramétré (DEPOTPRINCIPAL, DEPOTSURPLUS) : refus clair s'il manque
     private async Task<int> DepotParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
         int.TryParse(await db.ParametreAsync(cnx, societe, cle, ct), out var d) && d > 0
