@@ -37,4 +37,32 @@ internal static class ReglesConditionnement
         poids <= 0 ? "Le poids doit être renseigné."
         : poids > PoidsMaximum ? $"Le poids fait au plus {PoidsMaximum:0} kg."
         : null;
+
+    // ---------- Cartons typés de StocksArticles PETREL (lot PET2) ----------
+
+    // Hauteur maximale d'une palette : garde de saisie
+    public const decimal HauteurMaximum = 9999;
+
+    // Type « aucun » de PETgetMatieresCarton (code 000000), proposé en dernier
+    public static readonly TypeCarton Aucun = new(0, "AUCUN", false);
+
+    // Désignation du type d'un carton (PETgetOpr : « AUCUN » sans matière)
+    public static string DesignationType(int matiere, string? nom) =>
+        matiere == 0 || string.IsNullOrWhiteSpace(nom) ? Aucun.Designation : nom.Trim();
+
+    // Palette : type d'emballage de la matière C000F.GTYPEMB = 2
+    public static bool EstPalette(string? typeEmballage) => (typeEmballage ?? "").Trim() == "2";
+
+    // Hauteur de la palette à la clôture (FEN_ConditionnementUnites5 de PETREL) : exigée pour une palette ; null si elle passe
+    public static string? RefusHauteur(bool palette, decimal hauteur) =>
+        !palette ? null
+        : hauteur <= 0 ? "La hauteur de palette doit être renseignée."
+        : hauteur > HauteurMaximum ? $"La hauteur de palette fait au plus {HauteurMaximum:0}."
+        : null;
+
+    // Poids proposé à la clôture (calculePoidsCarton) : pour chaque unité, quantité × poids unitaire / conditionnement de
+    // l'article (0 sans conditionnement), plus le poids à vide du type de carton ; au gramme près
+    public static decimal PoidsPropose(IEnumerable<(decimal Quantite, decimal PoidsUnitaire, decimal Conditionnement)> unites,
+        decimal poidsVide) =>
+        Math.Round(unites.Sum(u => u.Conditionnement > 0 ? u.Quantite * u.PoidsUnitaire / u.Conditionnement : 0m) + poidsVide, 3);
 }

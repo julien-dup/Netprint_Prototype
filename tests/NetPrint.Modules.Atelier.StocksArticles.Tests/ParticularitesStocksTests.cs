@@ -34,6 +34,7 @@ public class ParticularitesStocksTests
         var p = Resoudre(VersionsStocksArticles.StocksArticles);
         Assert.Equal((100, "DOS159NAV", false, true, false),
             (p.MaximumUnites, p.ProgrammeEtiquetteSscc, p.OprParCommande, p.CommentairesOprEnPrepa, p.CommentairesOprSurLignes));
+        Assert.Equal((false, false), (p.TypesCarton, p.EtiquetteRefClient));
     }
 
     [Fact]
@@ -42,6 +43,7 @@ public class ParticularitesStocksTests
         var p = Resoudre(VersionsStocksArticles.Petrel);
         Assert.Equal((160, "DOS155NAV", true, false, true),
             (p.MaximumUnites, p.ProgrammeEtiquetteSscc, p.OprParCommande, p.CommentairesOprEnPrepa, p.CommentairesOprSurLignes));
+        Assert.Equal((true, true), (p.TypesCarton, p.EtiquetteRefClient));
     }
 
     [Fact]

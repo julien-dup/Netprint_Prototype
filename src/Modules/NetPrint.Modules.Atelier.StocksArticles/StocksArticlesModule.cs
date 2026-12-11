@@ -77,8 +77,13 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.ConditionnementAsync(opr ?? 0, ct))));
         api.MapGet("/carton", (string? code, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ContenuCartonAsync(code ?? "", ct))));
-        api.MapPost("/carton/nouveau", (CartonOpr c, IStocksArticles s, CancellationToken ct) =>
-            RepondreAtelier(async () => Results.Ok(await s.NouveauCartonAsync(c.Opr, ct))));
+        api.MapPost("/carton/nouveau", (NouveauCarton c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.NouveauCartonAsync(c.Opr, c.Matiere, ct))));
+        // Lot PET2 (StocksArticles PETREL) : types de carton, poids proposé à la clôture
+        api.MapGet("/cartons/types", (IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.TypesCartonAsync(ct))));
+        api.MapGet("/carton/poids", (int? opr, int? carton, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PoidsCartonAsync(new CartonOpr(opr ?? 0, carton ?? 0), ct))));
         api.MapPost("/carton/controle", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ControlerCartonAsync(u, ct))));
         api.MapPost("/carton/ajout", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>

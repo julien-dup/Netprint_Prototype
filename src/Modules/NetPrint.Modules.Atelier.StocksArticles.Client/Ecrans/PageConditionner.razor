@@ -7,7 +7,9 @@
       dans l'écran, pas de fenêtre du navigateur) ;
    3. ajout : scan des unités préparées sur l'OPR (contrôle COL), Valider ; 4. retrait : unités à cocher, Valider ;
    5. clôture : poids (kg), Valider (étiquette de contenu déposée sur l'IFS). Étiquette carton à la demande.
-   Après chaque opération : retour aux cartons relus. *@
+   Après chaque opération : retour aux cartons relus.
+   StocksArticles PETREL (lot PET2, cartons typés : ConditionnementOpr.TypesCarton) : type choisi au nouveau carton
+   (FEN_ChoixTypeCarton), type et palette dans la liste, poids proposé et hauteur de la palette à la clôture. *@
 @inject IStocksArticles Service
 
 <PageTitle>Conditionner · Atelier · NetPrint</PageTitle>
@@ -36,7 +38,20 @@ else
         }
     </dl>
 
-    @if (carton is null)
+    @if (types is not null)
+    {
+        <p class="entete-groupage">Type de carton :</p>
+        <div class="menu-atelier">
+            @foreach (var t in types)
+            {
+                <button type="button" class="fonction-atelier" @onclick="() => CreerAsync(t)" disabled="@Occupe">@LibelleType(t)</button>
+            }
+        </div>
+        <div class="actions-atelier">
+            <button type="button" class="bouton" @onclick="() => types = null" disabled="@Occupe">Retour</button>
+        </div>
+    }
+    else if (carton is null)
     {
         <ul class="liste-unites">
             @foreach (var c in etat.Cartons.Where(c => !c.SurBl))
@@ -44,6 +59,10 @@ else
                 <li class="@(c.Cloture ? "soldee" : "")">
                     <div class="carte-unite">
                         <b>Carton @c.Numero</b><span>@(c.Cloture ? " · clôturé" : "")@(c.Poids != 0 ? $" · {c.Poids:0.###} kg" : "")</span>
+                        @if (etat.TypesCarton)
+                        {
+                            <span class="emplacement">@DescriptionType(c)</span>
+                        }
                         <span class="emplacement">@Resume(c)</span>
                     </div>
                     @if (confirmation is { } conf && conf.Carton == c.Numero)
@@ -67,7 +86,7 @@ else
                                 @if (c.Unites.Count > 0)
                                 {
                                     <button type="button" class="bouton" @onclick="() => Choisir(c, Ecran.Retrait)" disabled="@Occupe">Retirer</button>
-                                    <button type="button" class="bouton" @onclick="() => Choisir(c, Ecran.Cloture)" disabled="@Occupe">Clôturer</button>
+                                    <button type="button" class="bouton" @onclick="() => ClotureAsync(c)" disabled="@Occupe">Clôturer</button>
                                 }
                             }
                             <button type="button" class="bouton" @onclick="() => Demander(c, ActionCarton.Supprimer)" disabled="@Occupe">Supprimer</button>
@@ -124,6 +143,11 @@ else
             <form class="formulaire-atelier" @onsubmit="ValiderAsync" @onsubmit:preventDefault>
                 <label class="champ-scan"><span>Poids (kg)</span>
                     <input type="number" step="0.001" min="0" @bind="poids" inputmode="decimal" aria-label="Poids du carton" /></label>
+                @if (etat.TypesCarton && carton.Palette)
+                {
+                    <label class="champ-scan"><span>Hauteur palette</span>
+                        <input type="number" step="1" min="0" @bind="hauteur" inputmode="decimal" aria-label="Hauteur de la palette" /></label>
+                }
             </form>
         }
         <div class="actions-atelier">
@@ -150,8 +174,15 @@ else
     private Confirmation? confirmation;
     private readonly List<UniteAtelier> ajouts = [];
     private readonly HashSet<string> retraits = new(StringComparer.Ordinal);
-    private decimal poids;
+    private decimal poids, hauteur;
     private bool focaliser = true;
+    private IReadOnlyList<TypeCarton>? types;   // choix du type d'un nouveau carton en cours (StocksArticles PETREL)
+
+    private static string LibelleType(TypeCarton t) => t.Designation + (t.Palette ? " (palette)" : "");
+
+    // Type du carton (StocksArticles PETREL) : désignation, palette et sa hauteur
+    private static string DescriptionType(CartonStocks c) =>
+        c.TypeCarton + (c.Palette ? " · palette" : "") + (c.HauteurPalette > 0 ? $" · hauteur {c.HauteurPalette:0.###}" : "");
 
     // Articles du carton et nombre d'unités de chacun (FEN_ConditionnementUnites2)
     private static string Resume(CartonStocks c) => c.Unites.Count == 0
@@ -193,7 +224,18 @@ else
         ajouts.Clear();
         retraits.Clear();
         poids = 0;
+        hauteur = 0;
         focaliser = true;
+    }
+
+    // Clôture : poids proposé pour une version à cartons typés (calculePoidsCarton), modifiable
+    private async Task ClotureAsync(CartonStocks c)
+    {
+        Choisir(c, Ecran.Cloture);
+        if (etat is not { TypesCarton: true }) return;
+        var demande = new CartonOpr(etat.Opr.Numero, c.Numero);
+        decimal propose = 0;
+        if (await AppelerAsync(async () => propose = await Service.PoidsCartonAsync(demande)) && propose > 0) poids = propose;
     }
 
     private void Demander(CartonStocks c, ActionCarton a)
@@ -240,13 +282,34 @@ else
         }
     }
 
+    // Nouveau carton ; version à cartons typés : d'abord le choix du type (FEN_ChoixTypeCarton)
     private async Task NouveauAsync()
+    {
+        if (etat is null) return;
+        EffacerMessages();
+        confirmation = null;
+        if (etat.TypesCarton)
+        {
+            IReadOnlyList<TypeCarton> lus = [];
+            if (await AppelerAsync(async () => lus = await Service.TypesCartonAsync())) types = lus;
+            return;
+        }
+        var opr = etat.Opr.Numero;
+        OperationStocks? faite = null;
+        if (await AppelerAsync(async () => faite = await Service.NouveauCartonAsync(opr))) await RelireAsync(faite!);
+    }
+
+    private async Task CreerAsync(TypeCarton type)
     {
         if (etat is null) return;
         EffacerMessages();
         var opr = etat.Opr.Numero;
         OperationStocks? faite = null;
-        if (await AppelerAsync(async () => faite = await Service.NouveauCartonAsync(opr))) await RelireAsync(faite!);
+        if (await AppelerAsync(async () => faite = await Service.NouveauCartonAsync(opr, type.Code)))
+        {
+            types = null;
+            await RelireAsync(faite!);
+        }
     }
 
     private async Task ConfirmerAsync()
@@ -282,13 +345,16 @@ else
             case Ecran.Cloture when poids <= 0:
                 Erreur = "Le poids doit être renseigné.";
                 return;
+            case Ecran.Cloture when etat.TypesCarton && carton.Palette && hauteur <= 0:
+                Erreur = "La hauteur de palette doit être renseignée.";
+                return;
         }
         OperationStocks? faite = null;
         if (await AppelerAsync(async () => faite = ecran switch
             {
                 Ecran.Ajout => await Service.AjouterUnitesAsync(new UnitesCarton(opr, numero, [.. ajouts.Select(u => u.Sscc.Trim())])),
                 Ecran.Retrait => await Service.RetirerUnitesAsync(new UnitesCarton(opr, numero, [.. retraits])),
-                _ => await Service.CloturerCartonAsync(new ClotureCarton(opr, numero, poids)),
+                _ => await Service.CloturerCartonAsync(new ClotureCarton(opr, numero, poids, hauteur)),
             }))
             await RelireAsync(faite!);
     }
@@ -315,6 +381,7 @@ else
         EffacerMessages();
         etat = null;
         carton = null;
+        types = null;
         confirmation = null;
         focaliser = true;
     }

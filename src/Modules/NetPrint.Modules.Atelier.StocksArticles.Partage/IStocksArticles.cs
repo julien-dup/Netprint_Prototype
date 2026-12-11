@@ -68,8 +68,16 @@ public interface IStocksArticles
     Task<ContenuCarton> ContenuCartonAsync(string code, CancellationToken ct = default);
 
     // Fonction 7 : OPR non livré ; carton existant et pas sur un BL ; contenu modifiable seulement si le carton est ouvert.
-    // Nouveau carton (ajouteCarton) : n° = dernier de l'OPR + 1.
-    Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default);
+    // Nouveau carton (ajouteCarton) : n° = dernier de l'OPR + 1. StocksArticles PETREL (PETajouteCarton) : type de carton choisi
+    // parmi TypesCartonAsync (0 = aucun) ; les autres versions n'en ont pas.
+    Task<OperationStocks> NouveauCartonAsync(int opr, int matiere = 0, CancellationToken ct = default);
+
+    // Types de carton de la société (PETgetMatieresCarton), « AUCUN » en dernier ; vide pour une version sans types de carton
+    Task<IReadOnlyList<TypeCarton>> TypesCartonAsync(CancellationToken ct = default);
+
+    // Poids proposé à la clôture (calculePoidsCarton) : poids des unités (quantité × poids unitaire / conditionnement de
+    // l'article) plus le poids à vide du type de carton ; 0 pour une version sans types de carton
+    Task<decimal> PoidsCartonAsync(CartonOpr carton, CancellationToken ct = default);
 
     // Contrôle COL des unités scannées (controleSSCC) : préparées (statut 3) sur cet OPR ; renvoie les unités
     Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default);

@@ -105,8 +105,20 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
         return await ReponsesAtelier.LireAsync<ContenuCarton>(reponse, ct);
     }
 
-    public Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default) =>
-        OperationAsync("/carton/nouveau", new CartonOpr(opr, 0), ct);
+    public Task<OperationStocks> NouveauCartonAsync(int opr, int matiere = 0, CancellationToken ct = default) =>
+        OperationAsync("/carton/nouveau", new NouveauCarton(opr, matiere), ct);
+
+    public async Task<IReadOnlyList<TypeCarton>> TypesCartonAsync(CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse("/cartons/types"), ct);
+        return await ReponsesAtelier.LireAsync<List<TypeCarton>>(reponse, ct);
+    }
+
+    public async Task<decimal> PoidsCartonAsync(CartonOpr carton, CancellationToken ct = default)
+    {
+        using var reponse = await http.GetAsync(Adresse($"/carton/poids?opr={carton.Opr}&carton={carton.Carton}"), ct);
+        return await ReponsesAtelier.LireAsync<decimal>(reponse, ct);
+    }
 
     public async Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default)
     {

@@ -40,4 +40,36 @@ public class ReglesConditionnementTests
     [InlineData(12.5, null)]
     [InlineData(10000.0, "Le poids fait au plus 9999 kg.")]
     public void Poids(double poids, string? attendu) => Assert.Equal(attendu, ReglesConditionnement.RefusPoids((decimal)poids));
+
+    // ---------- Cartons typés de StocksArticles PETREL (lot PET2) ----------
+
+    // calculePoidsCarton : quantité × poids unitaire / conditionnement, plus le poids à vide du type de carton
+    [Fact]
+    public void Poids_propose_des_unites_et_du_carton_vide() =>
+        Assert.Equal(13.25m, ReglesConditionnement.PoidsPropose([(1000m, 5m, 1000m), (500m, 12m, 1000m), (300m, 4m, 0m)], 2.25m));
+
+    [Fact]
+    public void Poids_propose_d_un_carton_vide() => Assert.Equal(0.4m, ReglesConditionnement.PoidsPropose([], 0.4m));
+
+    [Theory]
+    [InlineData(false, 0.0, null)]
+    [InlineData(true, 0.0, "La hauteur de palette doit être renseignée.")]
+    [InlineData(true, 120.0, null)]
+    [InlineData(true, 10000.0, "La hauteur de palette fait au plus 9999.")]
+    public void Hauteur_exigee_pour_une_palette(bool palette, double hauteur, string? attendu) =>
+        Assert.Equal(attendu, ReglesConditionnement.RefusHauteur(palette, (decimal)hauteur));
+
+    [Theory]
+    [InlineData(0, "Carton 40x30", "AUCUN")]
+    [InlineData(12, "  ", "AUCUN")]
+    [InlineData(12, " Carton 40x30 ", "Carton 40x30")]
+    public void Designation_du_type(int matiere, string nom, string attendu) =>
+        Assert.Equal(attendu, ReglesConditionnement.DesignationType(matiere, nom));
+
+    [Theory]
+    [InlineData("2", true)]
+    [InlineData(" 2 ", true)]
+    [InlineData("1", false)]
+    [InlineData(null, false)]
+    public void Palette_si_type_d_emballage_2(string? type, bool attendu) => Assert.Equal(attendu, ReglesConditionnement.EstPalette(type));
 }

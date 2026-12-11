@@ -21,6 +21,21 @@ public class EtiquettesCartonTests
         Assert.Equal(new ContenuEtiquette("ART1", "12345A", "REF", "Étui", "CDE-1", "00900B", 150), contenus[0]);
     }
 
+    // StocksArticles PETREL : référence propre au client si elle existe, unité de vente après la quantité
+    [Fact]
+    public void Contenu_avec_la_reference_client_et_l_unite_de_vente()
+    {
+        var carton = new CartonStocks(3, 0, false, 0,
+        [
+            Unite("S1", "ART1", 12345, 2.5m) with { RefClient = "CLI-9", UniteVente = "KG" },
+            Unite("S2", "ART2", 12345, 10) with { UniteVente = "UN" },
+        ]);
+        var contenus = EtiquettesCarton.Contenus(carton, refClient: true);
+        Assert.Equal(("CLI-9", "KG", 2.5m), (contenus[0].RefImprime, contenus[0].UniteVente, contenus[0].Quantite));
+        Assert.Equal(("REF", "UN"), (contenus[1].RefImprime, contenus[1].UniteVente));
+        Assert.Equal(("REF", ""), (EtiquettesCarton.Contenus(carton)[0].RefImprime, EtiquettesCarton.Contenus(carton)[0].UniteVente));
+    }
+
     [Fact]
     public void Pdf_de_l_etiquette_carton()
     {

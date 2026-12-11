@@ -374,13 +374,43 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return new ContenuCarton(conditionnement.Opr, carton);
     }
 
-    public async Task<OperationStocks> NouveauCartonAsync(int opr, CancellationToken ct = default)
+    // Type de carton : seulement pour une version à cartons typés (StocksArticles PETREL) ; 0 = aucun
+    public async Task<OperationStocks> NouveauCartonAsync(int opr, int matiere = 0, CancellationToken ct = default)
     {
         var (u, compte, cnx) = await ConditionnerAsync(opr, ct);
         await using (cnx)
         {
-            var numero = await db.NouveauCartonAsync(cnx, u.Societe, opr, compte.Login, ct);
+            int? type = null;
+            if (particularites.TypesCarton)
+            {
+                if (matiere != 0 && (await db.TypesCartonAsync(cnx, u.Societe, ct)).All(t => t.Code != matiere))
+                    throw new RefusAtelierException("Type de carton inconnu : choisissez-le dans la liste.");
+                type = matiere;
+            }
+            else if (matiere != 0) throw new RefusAtelierException("Cette application ne gère pas de types de carton.");
+            var numero = await db.NouveauCartonAsync(cnx, u.Societe, opr, compte.Login, type, ct);
             return new OperationStocks($"Carton {numero} créé sur l'OPR {opr}.", []);
+        }
+    }
+
+    public async Task<IReadOnlyList<TypeCarton>> TypesCartonAsync(CancellationToken ct = default)
+    {
+        var u = await utilisateur.ExigerAsync();
+        await using var cnx = await db.OuvrirAsync(ct);
+        Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Conditionnement);
+        if (!particularites.TypesCarton) return [];
+        return [.. await db.TypesCartonAsync(cnx, u.Societe, ct), ReglesConditionnement.Aucun];
+    }
+
+    public async Task<decimal> PoidsCartonAsync(CartonOpr carton, CancellationToken ct = default)
+    {
+        var (u, _, cnx) = await ConditionnerAsync(carton.Opr, ct);
+        await using (cnx)
+        {
+            await CartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ouvertExige: false, ct);
+            if (!particularites.TypesCarton) return 0;
+            var (unites, vide) = await db.PoidsCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ct);
+            return ReglesConditionnement.PoidsPropose(unites, vide);
         }
     }
 
@@ -441,8 +471,17 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         {
             var c = await CartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, ouvertExige: true, ct);
             if (c.Unites.Count == 0) throw new RefusAtelierException($"Le carton {c.Numero} est vide.");
-            await db.FermerCartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, cloture: true, cloture.Poids, ct);
-            return new OperationStocks($"Carton {cloture.Carton} clôturé ({cloture.Poids:0.###} kg).",
+            // StocksArticles PETREL : hauteur exigée pour une palette, écrite (0 pour un carton)
+            decimal? hauteur = null;
+            if (particularites.TypesCarton)
+            {
+                if (ReglesConditionnement.RefusHauteur(c.Palette, cloture.HauteurPalette) is { } refusHauteur)
+                    throw new RefusAtelierException(refusHauteur);
+                hauteur = c.Palette ? cloture.HauteurPalette : 0m;
+            }
+            await db.FermerCartonAsync(cnx, u.Societe, cloture.Opr, cloture.Carton, cloture: true, cloture.Poids, hauteur, ct);
+            return new OperationStocks($"Carton {cloture.Carton} clôturé ({cloture.Poids:0.###} kg"
+                + (hauteur is > 0 ? $", hauteur {hauteur:0.###}" : "") + ").",
                 await EtiquetteContenuAsync(cnx, u, cloture.Opr, cloture.Carton, ct));
         }
     }
@@ -453,7 +492,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         await using (cnx)
         {
             await CartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, ouvertExige: false, ct);
-            await db.FermerCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, cloture: false, 0, ct);
+            await db.FermerCartonAsync(cnx, u.Societe, carton.Opr, carton.Carton, cloture: false, 0,
+                particularites.TypesCarton ? 0m : null, ct);
             return new OperationStocks($"Carton {carton.Carton} ouvert.", []);
         }
     }
@@ -484,7 +524,7 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             var carton = (await db.CartonsAsync(cnx, u.Societe, opr, ct)).FirstOrDefault(c => c.Numero == numero);
             if (carton is null) return [];
             var (format, dossier) = await FormatEtiquetteAsync(cnx, u.Societe, u.NomSociete, ct);
-            var pdf = EtiquettesCarton.Contenu(format, opr, numero, EtiquettesCarton.Contenus(carton), DateOnly.FromDateTime(DateTime.Now));
+            var pdf = EtiquettesCarton.Contenu(format, opr, numero, EtiquettesCarton.Contenus(carton, particularites.EtiquetteRefClient), DateOnly.FromDateTime(DateTime.Now));
             if (await db.EcrireIfsAsync(cnx, $"{dossier}/Contenu-{CodesCarton.Code(opr, numero)}-{Horodatage()}.pdf", pdf, ct)) return [];
         }
         catch (RefusAtelierException ex)
@@ -566,7 +606,10 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
     {
         var statut = await db.StatutOprAsync(cnx, societe, opr, ct) ?? throw new RefusAtelierException("OPR non trouvé.");
         var entete = await LireOprAsync(cnx, societe, opr, "", ct) ?? throw new RefusAtelierException("OPR non trouvé.");
-        return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct));
+        return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct))
+        {
+            TypesCarton = particularites.TypesCarton,
+        };
     }
 
     // ---------- Lot SA6 : sortie destruction ----------

@@ -21,6 +21,13 @@ internal interface IParticularitesStocks
 
     // Commentaires de l'OPR gardés sur leurs lignes (sinon mis bout à bout sur une seule ligne)
     bool CommentairesOprSurLignes { get; }
+
+    // Cartons typés (lot PET2) : type de carton choisi à la création (matières C000F « CAR »), carton ou palette, poids proposé
+    // et hauteur de la palette à la clôture
+    bool TypesCarton { get; }
+
+    // Étiquette de contenu (lot PET2) : référence propre au client (SPF022) si elle existe, unité de vente après la quantité
+    bool EtiquetteRefClient { get; }
 }
 
 // StocksArticles (PRINTOR, société 8) : articles_controller.php
@@ -31,4 +38,6 @@ internal sealed class ParticularitesStocksArticles : IParticularitesStocks
     public bool OprParCommande => false;
     public bool CommentairesOprEnPrepa => true;
     public bool CommentairesOprSurLignes => false;
+    public bool TypesCarton => false;
+    public bool EtiquetteRefClient => false;
 }

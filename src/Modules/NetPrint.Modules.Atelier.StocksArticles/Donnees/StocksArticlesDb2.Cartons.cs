@@ -21,17 +21,23 @@ internal sealed partial class StocksArticlesDb2
         return await rd.ReadAsync(ct) ? rd.Texte(0).Trim() : null;
     }
 
-    // Cartons de l'OPR (PROD_COLISAGE) et leurs unités, par carton, article, OF et SSCC
+    // Cartons de l'OPR (PROD_COLISAGE) et leurs unités, par carton, article, OF et SSCC ; type de carton (matière, C000F),
+    // palette, hauteur ; par unité, référence propre au client de l'OF (SPF022) et unité de vente (lot PET2, PETgetOpr)
     public async Task<List<CartonStocks>> CartonsAsync(OdbcConnection cnx, int societe, int opr, CancellationToken ct)
     {
-        var cartons = new List<(int Numero, decimal Poids, bool Cloture, int Bl, List<UniteCarton> Unites)>();
+        var cartons = new List<(CartonStocks Carton, List<UniteCarton> Unites)>();
         await using var rd = await Lire(cnx, """
             SELECT a.NUMERO_COLISAGE, a.CLOTURE, COALESCE(a.POIDS, 0), COALESCE(a.NUMERO_BL, 0), b.NUMERO_SSCC,
                    COALESCE(b.ARTICLE, ''), COALESCE(b.INDICE, ''), COALESCE(art.ADES, ''), COALESCE(art.ARFIMP, ''),
                    COALESCE(b.DEPOT, 0), COALESCE(b.EMPLACEMENT, ''), COALESCE(b.QUANTITE_EX, 0), COALESCE(b.NUMERO_OF, 0),
                    COALESCE(b.CLE_OF, ''), COALESCE(cde.RDOSS, 0), COALESCE(cde.CCDCLE, ''), COALESCE(cde.CCREFC, ''),
-                   COALESCE(d.CMODIR, '')
+                   COALESCE(d.CMODIR, ''),
+                   COALESCE(a.MATIERE_CARTON, 0), COALESCE(m.GNOM, ''), COALESCE(m.GTYPEMB, ''), COALESCE(a.HAUTEUR_PALETTE, 0),
+                   COALESCE(art.AUNITE, ''),
+                   COALESCE((SELECT MAX(j.ARREF) FROM {b}.SPF022 j WHERE j.RSOC = art.RSOC AND j.AARTIC = art.AARTIC
+                                 AND j.AINDIC = art.AINDIC AND j.ARGEN = c.RGEN AND j.ARCLI = c.RCLI), '')
             FROM {b}.PROD_COLISAGE a
+            LEFT JOIN {b}.C000F m ON m.RSOC = a.SOCIETE AND m.RMATIE = a.MATIERE_CARTON
             LEFT JOIN {b}.PROD_ENTITE b ON a.SOCIETE = b.SOCIETE AND a.NUMERO_COLISAGE = b.NUMERO_COLISAGE AND a.NUMERO_OPR = b.NUMERO_OPR
             LEFT JOIN {b}.SPF010 art ON b.SOCIETE = art.RSOC AND b.ARTICLE = art.AARTIC AND b.INDICE = art.AINDIC
             LEFT JOIN {b}.AB001 c ON b.SOCIETE = c.RSOC AND b.NUMERO_OF = c.RDOSS AND b.CLE_OF = c.CCDCLE
@@ -44,20 +50,71 @@ internal sealed partial class StocksArticlesDb2
         while (await rd.ReadAsync(ct))
         {
             var numero = rd.Entier(0);
-            if (cartons.Count == 0 || cartons[^1].Numero != numero)
-                cartons.Add((numero, rd.Nombre(2), rd.Texte(1).Trim() == "O", rd.Entier(3), []));
+            if (cartons.Count == 0 || cartons[^1].Carton.Numero != numero)
+            {
+                List<UniteCarton> liste = [];
+                var matiere = rd.Entier(18);
+                cartons.Add((new CartonStocks(numero, rd.Nombre(2), rd.Texte(1).Trim() == "O", rd.Entier(3), liste)
+                {
+                    Matiere = matiere,
+                    TypeCarton = ReglesConditionnement.DesignationType(matiere, rd.Texte(19)),
+                    Palette = ReglesConditionnement.EstPalette(rd.Texte(20)),
+                    HauteurPalette = rd.Nombre(21),
+                }, liste));
+            }
             var sscc = rd.Texte(4).Trim();
             if (sscc == "") continue;
             cartons[^1].Unites.Add(new UniteCarton(sscc, rd.Texte(5).Trim(), rd.Texte(6).Trim(), rd.Texte(7).Trim(), rd.Texte(8).Trim(),
                 rd.Entier(9), rd.Texte(10).Trim(), rd.Nombre(11), rd.Entier(12), rd.Texte(13).Trim(), rd.Entier(14), rd.Texte(15).Trim(),
-                rd.Texte(16).Trim(), rd.Texte(17).Trim()));
+                rd.Texte(16).Trim(), rd.Texte(17).Trim())
+            {
+                UniteVente = rd.Texte(22).Trim(),
+                RefClient = rd.Texte(23).Trim(),
+            });
         }
-        return [.. cartons.Select(c => new CartonStocks(c.Numero, c.Poids, c.Cloture, c.Bl, c.Unites))];
+        return [.. cartons.Select(c => c.Carton)];
+    }
+
+    // Types de carton de la société (PETgetMatieresCarton) : matières de statut 3 « CAR » ; palette si C000F.GTYPEMB = 2
+    public async Task<List<TypeCarton>> TypesCartonAsync(OdbcConnection cnx, int societe, CancellationToken ct)
+    {
+        var types = new List<TypeCarton>();
+        await using var rd = await Lire(cnx, """
+            SELECT RMATIE, COALESCE(GNOM, ''), COALESCE(GTYPEMB, '') FROM {b}.C000F WHERE RSOC = ? AND GSTAT3 = 'CAR'
+            ORDER BY GNOM, RMATIE
+            """, ct, societe);
+        while (await rd.ReadAsync(ct))
+            types.Add(new TypeCarton(rd.Entier(0), rd.Texte(1).Trim(), ReglesConditionnement.EstPalette(rd.Texte(2))));
+        return types;
+    }
+
+    // Poids du carton (calculePoidsCarton) : quantité, poids unitaire et conditionnement de l'article (SPF010.APDSU, AEMBP) de
+    // chaque unité, et poids à vide du type de carton (C000F.GPDSUN)
+    public async Task<(List<(decimal Quantite, decimal PoidsUnitaire, decimal Conditionnement)> Unites, decimal PoidsVide)> PoidsCartonAsync(
+        OdbcConnection cnx, int societe, int opr, int carton, CancellationToken ct)
+    {
+        var unites = new List<(decimal, decimal, decimal)>();
+        await using (var rd = await Lire(cnx, """
+                         SELECT COALESCE(b.QUANTITE_EX, 0), COALESCE(art.APDSU, 0), COALESCE(art.AEMBP, 0)
+                         FROM {b}.PROD_ENTITE b
+                         LEFT JOIN {b}.SPF010 art ON b.SOCIETE = art.RSOC AND b.ARTICLE = art.AARTIC AND b.INDICE = art.AINDIC
+                         WHERE b.SOCIETE = ? AND b.NUMERO_OPR = ? AND b.NUMERO_COLISAGE = ?
+                         """, ct, societe, opr, carton))
+            while (await rd.ReadAsync(ct)) unites.Add((rd.Nombre(0), rd.Nombre(1), rd.Nombre(2)));
+        var vide = 0m;
+        await using (var rd = await Lire(cnx, """
+                         SELECT COALESCE(m.GPDSUN, 0) FROM {b}.PROD_COLISAGE a
+                         LEFT JOIN {b}.C000F m ON m.RSOC = a.SOCIETE AND m.RMATIE = a.MATIERE_CARTON
+                         WHERE a.SOCIETE = ? AND a.NUMERO_OPR = ? AND a.NUMERO_COLISAGE = ?
+                         """, ct, societe, opr, carton))
+            if (await rd.ReadAsync(ct)) vide = rd.Nombre(0);
+        return (unites, vide);
     }
 
     // Nouveau carton : n° = dernier carton de l'OPR + 1 (l'OPR est verrouillé le temps de le lire). Comme les PHP (StocksArticles,
     // PET, Nortier), le n° est écrit dans la colonne CARTON ; NUMERO_COLISAGE est alimentée par la base (plan SA5, point 1).
-    public async Task<int> NouveauCartonAsync(OdbcConnection cnx, int societe, int opr, string operateur, CancellationToken ct) =>
+    // Type de carton (StocksArticles PETREL, PETajouteCarton) : MATIERE_CARTON, écrite seulement s'il est donné.
+    public async Task<int> NouveauCartonAsync(OdbcConnection cnx, int societe, int opr, string operateur, int? matiere, CancellationToken ct) =>
         await TransactionAsync(cnx, async tx =>
         {
             await using (var rd = await Lire(cnx, tx, """
@@ -70,9 +127,15 @@ internal sealed partial class StocksArticlesDb2
                              """, ct, societe, opr))
                 if (await rd.ReadAsync(ct)) numero = rd.Entier(0);
             numero++;
-            await Executer(cnx, tx, """
-                INSERT INTO {b}.PROD_COLISAGE (SOCIETE, CARTON, NUMERO_OPR, CLOTURE, OPERATEUR_COLISAGE) VALUES (?, ?, ?, 'N', ?)
-                """, ct, societe, numero, opr, operateur);
+            if (matiere is { } type)
+                await Executer(cnx, tx, """
+                    INSERT INTO {b}.PROD_COLISAGE (SOCIETE, CARTON, NUMERO_OPR, CLOTURE, OPERATEUR_COLISAGE, MATIERE_CARTON)
+                    VALUES (?, ?, ?, 'N', ?, ?)
+                    """, ct, societe, numero, opr, operateur, type);
+            else
+                await Executer(cnx, tx, """
+                    INSERT INTO {b}.PROD_COLISAGE (SOCIETE, CARTON, NUMERO_OPR, CLOTURE, OPERATEUR_COLISAGE) VALUES (?, ?, ?, 'N', ?)
+                    """, ct, societe, numero, opr, operateur);
             return numero;
         }, ct);
 
@@ -122,15 +185,21 @@ internal sealed partial class StocksArticlesDb2
             return unites;
         }, ct);
 
-    // Clôture (poids) ou réouverture (poids 0)
+    // Clôture (poids) ou réouverture (poids 0) ; hauteur de la palette (StocksArticles PETREL, clotureCarton) écrite seulement si
+    // elle est donnée (0 à la réouverture)
     public async Task FermerCartonAsync(OdbcConnection cnx, int societe, int opr, int carton, bool cloture, decimal poids,
-        CancellationToken ct) =>
+        decimal? hauteurPalette, CancellationToken ct) =>
         await TransactionAsync(cnx, async tx =>
         {
             await CartonVerrouilleAsync(cnx, tx, societe, opr, carton, ouvertExige: cloture, ct);
-            return await Executer(cnx, tx, """
-                UPDATE {b}.PROD_COLISAGE SET CLOTURE = ?, POIDS = ? WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ?
-                """, ct, cloture ? "O" : "N", cloture ? poids : 0m, societe, opr, carton);
+            return hauteurPalette is { } hauteur
+                ? await Executer(cnx, tx, """
+                    UPDATE {b}.PROD_COLISAGE SET CLOTURE = ?, POIDS = ?, HAUTEUR_PALETTE = ?
+                    WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ?
+                    """, ct, cloture ? "O" : "N", cloture ? poids : 0m, cloture ? hauteur : 0m, societe, opr, carton)
+                : await Executer(cnx, tx, """
+                    UPDATE {b}.PROD_COLISAGE SET CLOTURE = ?, POIDS = ? WHERE SOCIETE = ? AND NUMERO_OPR = ? AND NUMERO_COLISAGE = ?
+                    """, ct, cloture ? "O" : "N", cloture ? poids : 0m, societe, opr, carton);
         }, ct);
 
     // Carton relu et verrouillé dans la transaction, état refait (ReglesConditionnement.RefusCarton)

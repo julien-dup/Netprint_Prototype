@@ -17,24 +17,28 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Impressions;
 // Expéditeur (custom.ini nomSociete, villeSociete) et format de l'étiquette (mm)
 internal sealed record FormatEtiquette(string Expediteur, string VilleExpediteur, float Largeur, float Hauteur);
 
-// Bloc de l'étiquette de contenu : un par article, lot (OF) et commande, quantité cumulée des unités
+// Bloc de l'étiquette de contenu : un par article, lot (OF) et commande, quantité cumulée des unités ; unité de vente (StocksArticles
+// PETREL) affichée après la quantité
 internal sealed record ContenuEtiquette(
-    string Article, string Lot, string RefImprime, string Designation, string RefCommande, string Commande, decimal Quantite);
+    string Article, string Lot, string RefImprime, string Designation, string RefCommande, string Commande, decimal Quantite,
+    string UniteVente = "");
 
 internal static class EtiquettesCarton
 {
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
 
-    // Blocs de l'étiquette de contenu (le PHP regroupe par article, OF et n° de commande)
-    public static List<ContenuEtiquette> Contenus(CartonStocks carton) =>
+    // Blocs de l'étiquette de contenu (le PHP regroupe par article, OF et n° de commande). StocksArticles PETREL (refClient) :
+    // référence propre au client à la place de la réf. imprimé si elle existe, unité de vente après la quantité.
+    public static List<ContenuEtiquette> Contenus(CartonStocks carton, bool refClient = false) =>
     [
         .. carton.Unites
             .GroupBy(u => (u.Article, u.NumeroOf, u.CleOf, u.Commande))
             .Select(g =>
             {
                 var u = g.First();
-                return new ContenuEtiquette(u.Article, $"{u.NumeroOf:00000}{u.CleOf}", u.RefImprime, u.Designation, u.RefCommande,
-                    u.Commande == 0 ? "" : $"{u.Commande:00000}{u.CleCommande}", g.Sum(x => x.Quantite));
+                return new ContenuEtiquette(u.Article, $"{u.NumeroOf:00000}{u.CleOf}",
+                    refClient && u.RefClient != "" ? u.RefClient : u.RefImprime, u.Designation, u.RefCommande,
+                    u.Commande == 0 ? "" : $"{u.Commande:00000}{u.CleCommande}", g.Sum(x => x.Quantite), refClient ? u.UniteVente : "");
             }),
     ];
 
@@ -97,7 +101,11 @@ internal static class EtiquettesCarton
                         t.Span("Commande : "); t.Span(c.RefCommande).Bold();
                         t.Span("   N/Réf. cde : "); t.Span(c.Commande).Bold();
                     });
-                    b.Item().Text(t => { t.Span("Quantité certifiée : "); t.Span(c.Quantite.ToString("#,##0", Fr)).Bold(); });
+                    b.Item().Text(t =>
+                    {
+                        t.Span("Quantité certifiée : ");
+                        t.Span((c.Quantite.ToString("#,##0.###", Fr) + " " + c.UniteVente).Trim()).Bold();
+                    });
                     b.Item().Text(t => { t.Span("Date de fabrication : "); t.Span(jour.ToString("dd/MM/yy", Fr)).Bold(); });
                 });
         }));
