@@ -6,6 +6,7 @@ using NetPrint.Modules.Atelier.StocksArticles.Partage;
 using NetPrint.Noyau.Messagerie;
 using NetPrint.Socle.Documents;
 using NetPrint.Socle.Session;
+using Microsoft.Extensions.Logging;
 
 namespace NetPrint.Modules.Atelier.StocksArticles.Services;
 
@@ -15,7 +16,7 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Services;
 // (StocksArticles, StocksArticles PETREL) : IParticularitesStocks, résolue d'après la version de la session.
 // =====================================================================
 internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCourant utilisateur, IParticularitesStocks particularites,
-    IMessagerie messagerie) : IStocksArticles
+    IMessagerie messagerie, IJournalEnvois journalEnvois, ILogger<StocksArticlesService> journal) : IStocksArticles
 {
     public async Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default)
     {
@@ -419,16 +420,40 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             var message = $"OPR {cloture.Opr} clôturé.";
             if (adresses.Count == 0) return new OperationStocks(message, ["Aucune assistante à prévenir (adresse absente du profil de l'OPR)."]);
             var operateur = compte.Nom.Trim() is { Length: > 0 } nom ? nom : compte.Login;
+            // Messagerie indisponible (non paramétrée, désactivée) : rien n'est tenté, rien n'est tracé (comme l'ARC)
+            var etat = await messagerie.EtatAsync(u.Societe, null, ct);
+            if (!etat.Disponible) return new OperationStocks(message, [$"Courriel à l'assistante non envoyé : {etat.Raison}"]);
+            var courriel = new MessageBrouillon(adresses, [], ReglesClotureOpr.Objet(cloture.Opr),
+                ReglesClotureOpr.Texte(cloture.Opr, operateur, client, lignes), []);
             try
             {
-                await messagerie.EnvoyerAsync(u.Societe, new MessageBrouillon(adresses, [], ReglesClotureOpr.Objet(cloture.Opr),
-                    ReglesClotureOpr.Texte(cloture.Opr, operateur, client, lignes), []), null, ct);
-                return new OperationStocks($"{message} Courriel envoyé à {string.Join(", ", adresses)}.", []);
+                await messagerie.EnvoyerAsync(u.Societe, courriel, null, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                await TracerClotureOprAsync(u.Societe, compte.Login, cloture.Opr, courriel, StatutsEnvoi.Echec, etat, ex.Message);
                 return new OperationStocks(message, [$"Courriel à l'assistante non envoyé : {ex.Message}"]);
             }
+            await TracerClotureOprAsync(u.Societe, compte.Login, cloture.Opr, courriel,
+                etat.Redirection is null ? StatutsEnvoi.Envoye : StatutsEnvoi.Test, etat, "");
+            return new OperationStocks($"{message} Courriel envoyé à {string.Join(", ", adresses)}"
+                + (etat.Redirection is { } r ? $" (redirigé vers {r})." : "."), []);
+        }
+    }
+
+    // Journal des envois (ENV100, type OPR, n° d'OPR en ENNDOC, sans PDF) ; le journal ne fait jamais échouer la clôture
+    private async Task TracerClotureOprAsync(int societe, string login, int opr, MessageBrouillon courriel, string statut,
+        EtatMessagerie etat, string erreur)
+    {
+        try
+        {
+            await journalEnvois.EcrireAsync([new EnvoiDocument(societe, Guid.NewGuid().ToString("N"), login.Length > 10 ? login[..10] : login,
+                TypesEnvoi.ClotureOpr, 0, "", 0, 0, CanauxEnvoi.Smtp, statut, etat.Expediteur, courriel.Destinataires, courriel.Copies,
+                etat.Redirection ?? "", courriel.Objet, erreur, "", null, opr)], CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            journal.LogWarning(ex, "Journal des envois (ENV100) non écrit pour la clôture de l'OPR {Opr}", opr);
         }
     }
 

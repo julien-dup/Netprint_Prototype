@@ -26,6 +26,7 @@ public static class TypesEnvoi
     public const string Arc = "ARC";
     public const string Bl = "BL";
     public const string Offre = "OFR";   // offre de prix d'un devis (RDOSS = n° de devis, ENDCLE = version)
+    public const string ClotureOpr = "OPR";   // courriel de clôture d'un OPR (tablette StocksArticles PETREL ; ENNDOC = n° d'OPR, sans PDF)
 }
 
 public static class CanauxEnvoi

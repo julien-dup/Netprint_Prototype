@@ -32,8 +32,13 @@ Le courriel part par la messagerie de NetPrint (`IMessagerie` du Noyau, comme le
   `Redirection` (tout part vers l'adresse de test).
 
 Le PHP envoyait un courriel par assistante, en HTML ; le prototype en envoie un seul, en texte, à toutes les adresses
-(différentes) des commandes de l'OPR. Pas de trace dans le journal des envois (ENV100) *(proposition : à ajouter si Julien le
-souhaite)*.
+(différentes) des commandes de l'OPR.
+
+**Journal des envois** (ajout du 11/12, demande de Julien) : chaque courriel parti ou refusé par le serveur est tracé dans
+ENV100, type `OPR`, n° d'OPR dans `ENNDOC`, sans PDF, profil = login de la tablette (coupé à 10 caractères), statut envoyé,
+test (redirection) ou échec. Comme pour l'ARC, une messagerie indisponible ne tente rien et ne trace rien ; une trace qui
+échoue ne fait pas échouer la clôture (journal technique). Le journal des envois (Noyau) acceptait déjà un envoi sans PDF
+(`ENPDF` à NULL).
 
 ## 3. Comment
 
