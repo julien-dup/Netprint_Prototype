@@ -505,12 +505,17 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         $"Le {libelle} de la tablette n'est pas paramétré pour la société (paramètre {ParametresAtelier.Domaine} / {cle}).";
 
     // Compte de la session : il doit encore exister dans USERS_TAB
-    private async Task<CompteAtelier> CompteAsync(OdbcConnection cnx, UtilisateurConnecte u, CancellationToken ct) =>
+    private Task<CompteAtelier> CompteAsync(OdbcConnection cnx, UtilisateurConnecte u, CancellationToken ct) =>
+        CompteAsync(db, cnx, u, ct);
+
+    // Compte de l'opérateur (USERS_TAB) et ses droits ; aussi pour les services propres à une version (Versions/…)
+    internal static async Task<CompteAtelier> CompteAsync(ProduitsFinisDb2 db, OdbcConnection cnx, UtilisateurConnecte u,
+        CancellationToken ct) =>
         await db.CompteAsync(cnx, u.Profil, ct)
         ?? throw new AccesAtelierRefuseException($"L'utilisateur {u.Profil} n'existe plus dans les comptes des terminaux (USERS_TAB).");
 
     // Un des droits suffit : la fiche d'une unité et le contenu d'un emplacement servent aussi au stockage et au rangement
-    private static void ExigerUnDe(CompteAtelier compte, params string[] droits)
+    internal static void ExigerUnDe(CompteAtelier compte, params string[] droits)
     {
         if (!droits.Any(compte.Droits.Contains)) Exiger(compte, droits[0]);
     }

@@ -42,6 +42,7 @@ public static class ProduitsFinisModule
         services.AddKeyedScoped<IDetailSessionAtelier, DetailSessionPpg>(VersionsProduitsFinis.Cfp.Code);
         services.AddKeyedScoped<IControleConnexionAtelier, ControleConnexionPpg>(VersionsProduitsFinis.Cfp.Code);
         services.AddKeyedScoped<IParticularitesProduitsFinis, ParticularitesCfp>(VersionsProduitsFinis.Cfp.Code);
+        services.AddScoped<IPrepaCfp, PrepaCfpService>();
         return services;
     }
 
@@ -113,6 +114,12 @@ public static class ProduitsFinisModule
             RepondreAtelier(async () => Results.Ok(await s.EnvoyerKimmelAsync(m, ct))));
         api.MapPost("/kimmel/reception", (ReceptionKimmel r, IProduitsFinis s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.RecevoirKimmelAsync(r, ct))));
+
+        // Version CFP : écrans propres (conception § 6.4), réservés aux sessions de cette version
+        var cfp = app.MapApiAtelier().MapGroup("/produits-finis/cfp")
+            .ExigerFamille(VersionsProduitsFinis.Famille).ExigerVersion(VersionsProduitsFinis.Cfp.Code);
+        cfp.MapGet("/prebl/{numero:int}", (int numero, IPrepaCfp s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PreBlAsync(numero, ct))));
 
         return app;
     }

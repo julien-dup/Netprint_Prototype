@@ -1,0 +1,57 @@
+@page "/atelier/produits-finis/cfp/prebl"
+@inherits EcranProduitsFinis
+@inject IPrepaCfp PrepaCfp
+@* Prépa de la version CFP (fonction 9, lot CF2 ; FEN_PreBL1 → FEN_PreBL2 de ProduitsFinisCFP) :
+   1. n° du pré-BL (CFPpreBL) ;
+   2. ses lignes, en lecture : article, réf. client, quantités préparée et attendue, palettes complètes et incomplète, colis
+      incomplet, clôture. Le pointage des palettes d'une ligne n'est pas repris (décision du 11/12 : FEN_Prepa, FEN_Prepa2
+      ne sont ouvertes par aucun écran du terminal). *@
+
+<PageTitle>Prépa · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Prépa</h1>
+
+@if (preBl is null)
+{
+    <SaisiePreBl Occupe="@Occupe" Choisi="ChargerAsync" />
+}
+else
+{
+    <p class="entete-groupage">Pré-BL <b>@preBl.Numero</b>@(preBl.DateDepart == "" ? "" : $" · départ le {preBl.DateDepart}") · @preBl.Client<br />
+        @preBl.NombrePalettes palette(s) prévue(s) · @preBl.Lignes.Count ligne(s)</p>
+    <ul class="liste-unites">
+        @foreach (var l in preBl.Lignes)
+        {
+            <li class="@(l.Cloturee ? "pointee" : "")">
+                <div class="carte-unite">
+                    <b>@l.Article @l.Indice</b>@(l.Designation == "" ? "" : $" · {l.Designation}")
+                    @if (l.RefClient != "") { <span> · réf. client @l.RefClient</span> }
+                    <span class="emplacement">Préparé @l.QuantitePreparee.ToString("N0") / @l.QuantiteAttendue.ToString("N0")
+                        · palettes complètes @l.PalettesCompletes · incomplète @l.PalettesIncompletes
+                        · colis incomplet @l.QuantiteColisIncomplet.ToString("N0")@(l.Cloturee ? " · Clôturée" : "")</span>
+                </div>
+            </li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => preBl = null" disabled="@Occupe">Autre pré-BL</button>
+        <button type="button" class="bouton" @onclick="ActualiserAsync" disabled="@Occupe">Actualiser</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private PreBlCfp? preBl;
+
+    private async Task ChargerAsync(int numero)
+    {
+        EffacerMessages();
+        await AppelerAsync(async () => preBl = await PrepaCfp.PreBlAsync(numero));
+    }
+
+    private async Task ActualiserAsync()
+    {
+        if (preBl is not null) await ChargerAsync(preBl.Numero);
+    }
+}

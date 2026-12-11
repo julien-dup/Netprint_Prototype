@@ -22,4 +22,7 @@ public static class AdressesProduitsFinis
     public const string RangementKimmel = "/atelier/produits-finis/rangement";
     public const string TransfertDepot = "/atelier/produits-finis/transfert-depot";
     public const string EntreeSimple = "/atelier/produits-finis/entree-simple";
+
+    // Écrans propres à la version CFP (conception § 6.5 : /atelier/<famille>/<version>/…)
+    public const string PrepaCfp = "/atelier/produits-finis/cfp/prebl";
 }

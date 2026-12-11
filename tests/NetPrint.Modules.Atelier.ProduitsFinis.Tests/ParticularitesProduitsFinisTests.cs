@@ -52,15 +52,16 @@ public class ParticularitesProduitsFinisTests
             (p.DeclarationAuDepotTablette, p.StockageDansDepotsTablette, p.PreBlDansDepotsTablette, p.ProgrammeFicheExpedition));
     }
 
-    // CFP (lot CF1) : menu de PPG, expédition (9, 10, 11) pas encore livrée (son métier propre : lots CF2, CF3)
+    // CFP : menu de PPG ; Prépa (9) sur l'écran propre à CFP (lot CF2), picking et chargement (10, 11) pas encore livrés (CF3)
     [Fact]
-    public void Cfp_a_le_menu_de_Ppg_sans_l_expedition()
+    public void Cfp_a_le_menu_de_Ppg_avec_sa_prepa()
     {
         var c = VersionsProduitsFinis.Cfp;
         Assert.Equal(("CFP", "Produits finis CFP"), (c.Code, c.Libelle));
         Assert.Equal(VersionsProduitsFinis.Ppg.Fonctions.Select(f => (f.Rang, f.Libelle, f.Droit, f.Masquee)),
             c.Fonctions.Select(f => (f.Rang, f.Libelle, f.Droit, f.Masquee)));
-        Assert.All(c.Fonctions.Where(f => f.Rang is 9 or 10 or 11), f => Assert.False(f.Livree));
+        Assert.Equal(AdressesProduitsFinis.PrepaCfp, c.Fonctions.Single(f => f.Rang == 9).Adresse);
+        Assert.All(c.Fonctions.Where(f => f.Rang is 10 or 11), f => Assert.False(f.Livree));
         Assert.All(VersionsProduitsFinis.Ppg.Fonctions.Where(f => f.Livree && f.Rang is not (9 or 10 or 11)),
             f => Assert.True(c.Fonctions.Single(g => g.Rang == f.Rang).Livree));
     }

@@ -62,10 +62,15 @@ public static class VersionsProduitsFinis
     public static readonly VersionAtelier GraphiDecor =
         new("GRAPHIDECOR", "Produits finis GRAPHIDECOR", Famille, AdressesProduitsFinis.Menu, FonctionsAtelier.Toutes);
 
-    // CFP (société 20, lot CF1 ; docs/atelier/analyse-cfp.md) : menu de PPG ; son expédition (fonctions 9, 10, 11 : préparation
-    // par ligne du pré-BL, palettes d'expédition) est propre et viendra avec les lots CF2 et CF3 : boutons « bientôt » d'ici là
+    // CFP (société 20 ; docs/atelier/analyse-cfp.md) : menu de PPG ; son expédition est propre : Prépa (9) = lignes du pré-BL
+    // (lot CF2), picking et chargement (10, 11) au lot CF3, boutons « bientôt » d'ici là
     public static readonly VersionAtelier Cfp = new("CFP", "Produits finis CFP", Famille, AdressesProduitsFinis.Menu,
-        [.. FonctionsAtelier.Toutes.Select(f => f.Rang is 9 or 10 or 11 ? f with { Adresse = "" } : f)]);
+        [.. FonctionsAtelier.Toutes.Select(f => f.Rang switch
+        {
+            9 => f with { Adresse = AdressesProduitsFinis.PrepaCfp },
+            10 or 11 => f with { Adresse = "" },
+            _ => f,
+        })]);
 
     public static readonly IReadOnlyList<VersionAtelier> Toutes = [Ppg, GraphiDecor, Cfp];
 
