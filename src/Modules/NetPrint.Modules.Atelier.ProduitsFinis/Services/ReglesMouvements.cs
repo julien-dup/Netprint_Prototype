@@ -10,6 +10,11 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Services;
 // =====================================================================
 internal static class ReglesMouvements
 {
+    // Stockage de GRAPHIDECOR (FEN_StockageKimmel2) : première unité (hors palette groupée « G ») qui n'est dans aucun des dépôts
+    // de la tablette ; null si toutes y sont
+    public static string? HorsDepotsTablette(IEnumerable<UniteControlee> unites, int nonPaye, int paye) =>
+        unites.FirstOrDefault(u => !u.Sscc.StartsWith('G') && u.Depot != nonPaye && u.Depot != paye)?.Sscc;
+
     // Lignes de la saisie des palettes (10 au plus, comme le terminal)
     public const int MaximumLignesPalettes = 10;
 

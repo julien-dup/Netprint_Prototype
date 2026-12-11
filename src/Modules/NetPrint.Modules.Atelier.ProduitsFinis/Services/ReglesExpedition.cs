@@ -27,7 +27,16 @@ internal static class ReglesExpedition
         return null;
     }
 
-    // Paramètre de DOS156NAV : société sur 4, pré-BL sur 6, dépôt sur 3, profil d'impression sur 10
+    // Palette du pré-BL dans les dépôts de la tablette (preBL de GRAPHIDECOR) : dépôt de stock payé si le pré-BL est en stock payé
+    // (EXP509.HSTOCKP = O), de stock non payé s'il ne l'est pas (N), l'un ou l'autre sinon
+    public static bool DansDepotsTablette(string? stockPaye, int depot, int nonPaye, int paye) => (stockPaye ?? "").Trim() switch
+    {
+        "O" => depot == paye,
+        "N" => depot == nonPaye,
+        _ => depot == nonPaye || depot == paye,
+    };
+
+    // Paramètre de la fiche d'expédition (DOS156NAV, DOS157NAV) : société sur 4, pré-BL sur 6, dépôt sur 3, profil d'impression sur 10
     public static string ParametreFiche(int societe, int preBl, int depot, string profil)
     {
         var p = profil.Trim().ToUpperInvariant();

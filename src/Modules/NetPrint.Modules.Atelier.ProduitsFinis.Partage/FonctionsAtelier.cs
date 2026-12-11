@@ -50,11 +50,21 @@ public static class FonctionsAtelier
     public static IEnumerable<FonctionAtelier> Visibles(IReadOnlyCollection<string> droits) => VersionsProduitsFinis.Ppg.Visibles(droits);
 }
 
-// Versions de la famille Produits finis (docs/atelier/conception-tablettes-sscc.md § 2) : PPG (société 8) ; GraphiDecor et
-// CFP viendront s'y ajouter.
+// Versions de la famille Produits finis (docs/atelier/conception-tablettes-sscc.md § 2) : PPG (société 8) et GRAPHIDECOR
+// « Produits finis GRAPHIDECOR » (société 29, lot GD1 ; docs/atelier/analyse-graphidecor.md) : même menu, mêmes fonctions et
+// mêmes droits ; ce qui les distingue est côté serveur (Versions/GraphiDecor). CFP viendra s'y ajouter.
 public static class VersionsProduitsFinis
 {
     public const string Famille = "PRODUITS_FINIS";
 
     public static readonly VersionAtelier Ppg = new("PPG", "Produits finis", Famille, AdressesProduitsFinis.Menu, FonctionsAtelier.Toutes);
+
+    public static readonly VersionAtelier GraphiDecor =
+        new("GRAPHIDECOR", "Produits finis GRAPHIDECOR", Famille, AdressesProduitsFinis.Menu, FonctionsAtelier.Toutes);
+
+    public static readonly IReadOnlyList<VersionAtelier> Toutes = [Ppg, GraphiDecor];
+
+    // Version de la famille d'après le code de la session (menu commun) ; PPG si le code n'en est pas une
+    public static VersionAtelier De(string? code) =>
+        Toutes.FirstOrDefault(v => string.Equals(v.Code, code, StringComparison.OrdinalIgnoreCase)) ?? Ppg;
 }

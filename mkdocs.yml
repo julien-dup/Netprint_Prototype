@@ -116,6 +116,8 @@ nav:
               - T4 Kimmel: atelier/analyse-T4.md
               - T5 Palettes: atelier/analyse-T5.md
               - T6 Expédition: atelier/analyse-T6.md
+              - GraphiDecor (analyse GD0): atelier/analyse-graphidecor.md
+              - GD1 version GraphiDecor: atelier/analyse-GD1.md
           - Fiches:
               - DOS500 En-tête: production/fiches/DOS500.md
               - DOS510 Dossier et chapitres: production/fiches/DOS510.md

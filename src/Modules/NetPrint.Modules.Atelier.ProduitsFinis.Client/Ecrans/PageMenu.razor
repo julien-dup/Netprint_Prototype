@@ -1,8 +1,15 @@
 @page "/atelier/produits-finis"
-@* Menu de la version PPG « Produits finis » (FEN_Menu de ProduitsFinisPPG) : composant commun MenuAtelier (socle), avec
-   les fonctions de la version (VersionsProduitsFinis.Ppg). Les boutons jamais visibles dans le WinDev (12, 16, 19) ne sont
-   pas affichés (analyse § 3). *@
+@using NetPrint.Modules.Atelier.Partage
+@* Menu des versions de la famille Produits finis (FEN_Menu de ProduitsFinisPPG, identique dans ProduitsFinisGraphiDecor) :
+   composant commun MenuAtelier (socle), avec les fonctions de la version de la session (VersionsProduitsFinis.De). Les
+   boutons jamais visibles dans le WinDev (12, 16, 19) ne sont pas affichés (analyse § 3). *@
 
-<PageTitle>Produits finis · Atelier · NetPrint</PageTitle>
+<PageTitle>@Version.Libelle · Atelier · NetPrint</PageTitle>
 
-<MenuAtelier Version="VersionsProduitsFinis.Ppg" />
+<MenuAtelier Version="Version" />
+
+@code {
+    [CascadingParameter] private SessionAtelier? Session { get; set; }
+
+    private VersionAtelier Version => VersionsProduitsFinis.De(Session?.Version);
+}

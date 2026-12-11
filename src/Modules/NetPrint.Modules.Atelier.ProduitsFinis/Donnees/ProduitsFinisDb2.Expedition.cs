@@ -8,7 +8,7 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 // =====================================================================
 // Expédition (lot T6), repris du PHP rest_netprint (ArticlesControllerGRAPPG) : pré-BL (PPGpreBL), pointage et dépointage
 // (preBLPointePalette, preBLDepointePalette), picking (PPGpreBLPalettePicking), chargement (preBLExpediePalette), fiche
-// d'expédition (editeFicheExpedition, DOS156NAV).
+// d'expédition (editeFicheExpedition : DOS156NAV ; DOS157NAV pour GRAPHIDECOR).
 // Palettes prévues : EXP517 (DNBL, DNUM, DNLIG, DPSSCC, DPQTEP, DPPICK, DPOBS) ; en-tête EXP509 (HENBL : « E » en cours de
 // préparation, « O » livré). Transferts d'emplacement A900F au code MVTPREPA (« TP ») ; une transaction par opération, unités
 // relues et verrouillées ; STOREVNAV et étiquettes après la validation.
@@ -30,8 +30,10 @@ internal sealed record ChargementAEcrire(
 
 internal sealed partial class ProduitsFinisDb2
 {
-    // Palettes prévues au pré-BL, tous dépôts (PPGpreBL), en stock (quantité > 0), pré-BL non livré ; null si aucune
-    public async Task<PreBl?> PreBlAsync(OdbcConnection cnx, int societe, int numero, CancellationToken ct)
+    // Palettes prévues au pré-BL, tous dépôts (PPGpreBL), en stock (quantité > 0), pré-BL non livré ; null si aucune.
+    // GRAPHIDECOR (preBL) : seulement celles des dépôts de la tablette (ReglesExpedition.DansDepotsTablette)
+    public async Task<PreBl?> PreBlAsync(OdbcConnection cnx, int societe, int numero, (int NonPaye, int Paye)? depotsTablette,
+        CancellationToken ct)
     {
         var palettes = new List<PalettePreBl>();
         string dateDepart = "", client = "";
@@ -39,7 +41,7 @@ internal sealed partial class ProduitsFinisDb2
         await using (var rd = await Lire(cnx, """
                          SELECT c.HNPALT, c.HDEXAA * 10000 + c.HDEXMM * 100 + c.HDEXJJ, a.DPSSCC, b.STATUT, a.DPQTEP, a.DPPICK, b.EMPLACEMENT,
                                 b.DEPOT, b.NUMERO_OF, b.CLE_OF, b.ARTICLE, b.INDICE, COALESCE(art.ARFIMP, ''), b.PALETTE_GROUP,
-                                COALESCE(cli.CMODIR, ''), a.DNUM, a.DNLIG, DIGITS(d.HNODOS) CONCAT d.HCLEF, d.HNUMLC
+                                COALESCE(cli.CMODIR, ''), a.DNUM, a.DNLIG, DIGITS(d.HNODOS) CONCAT d.HCLEF, d.HNUMLC, COALESCE(c.HSTOCKP, '')
                          FROM {b}.EXP517 a
                          JOIN {b}.PROD_ENTITE b ON a.RSOC = b.SOCIETE AND a.DPSSCC = b.NUMERO_SSCC
                          LEFT OUTER JOIN {b}.SPF010 art ON b.SOCIETE = art.RSOC AND b.ARTICLE = art.AARTIC AND b.INDICE = art.AINDIC
@@ -52,6 +54,7 @@ internal sealed partial class ProduitsFinisDb2
         {
             while (await rd.ReadAsync(ct))
             {
+                if (depotsTablette is { } t && !ReglesExpedition.DansDepotsTablette(rd.Texte(19), rd.Entier(7), t.NonPaye, t.Paye)) continue;
                 if (palettes.Count == 0) (nombre, dateDepart, client) = (rd.Entier(0), rd.Date(1), rd.Texte(14).Trim());
                 palettes.Add(new PalettePreBl(
                     Sscc: rd.Texte(2).Trim(), PaletteGroupee: rd.Texte(13).Trim(), Article: rd.Texte(10).Trim(), Indice: rd.Texte(11).Trim(),
@@ -192,19 +195,21 @@ internal sealed partial class ProduitsFinisDb2
             return new MouvementEcrit(unites.Count, unites.Sum(u => u.Quantite), [], [.. stocks.Distinct()]);
         }, ct);
 
-    // Fiche d'expédition : programme DOS156NAV (société sur 4, pré-BL sur 6, dépôt sur 3, profil d'impression) ; false si échec
-    public async Task<bool> EditerFicheExpeditionAsync(OdbcConnection cnx, int societe, int preBl, int depot, string profil)
+    // Fiche d'expédition : programme de la version (DOS156NAV ; DOS157NAV pour GRAPHIDECOR), paramètre société sur 4, pré-BL sur
+    // 6, dépôt sur 3, profil d'impression ; false si échec
+    public async Task<bool> EditerFicheExpeditionAsync(OdbcConnection cnx, int societe, int preBl, int depot, string profil,
+        string programme)
     {
         var parametre = ReglesExpedition.ParametreFiche(societe, preBl, depot, profil);
         try
         {
             await Executer(cnx, null, "CALL QSYS2.QCMDEXC(?)", CancellationToken.None,
-                $"CALL PGM({BibliothequePgm}/DOS156NAV) PARM('{parametre.Replace("'", "''")}')");
+                $"CALL PGM({BibliothequePgm}/{programme}) PARM('{parametre.Replace("'", "''")}')");
             return true;
         }
         catch (OdbcException ex)
         {
-            Journal.LogWarning(ex, "Atelier : DOS156NAV non exécuté (société {Societe}, pré-BL {PreBl})", societe, preBl);
+            Journal.LogWarning(ex, "Atelier : {Programme} non exécuté (société {Societe}, pré-BL {PreBl})", programme, societe, preBl);
             return false;
         }
     }

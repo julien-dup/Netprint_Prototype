@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Atelier.ProduitsFinis.Donnees;
 using NetPrint.Modules.Atelier.ProduitsFinis.Partage;
 using NetPrint.Modules.Atelier.ProduitsFinis.Services;
+using NetPrint.Modules.Atelier.ProduitsFinis.Versions.GraphiDecor;
 using NetPrint.Modules.Atelier.ProduitsFinis.Versions.Ppg;
 using NetPrint.Modules.Atelier.Services;
 using static NetPrint.Modules.Atelier.AtelierModule;
@@ -14,7 +15,7 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis;
 // Famille « Produits finis » de la tablette (reprise de ProduitsFinisPPG, décisions de Julien du 07/12/2026 ; conception
 // docs/atelier/conception-tablettes-sscc.md). Branchement dans NetPrint.Web, après le socle (AtelierModule) :
 // builder.Services.AddFamilleProduitsFinis(); app.MapFamilleProduitsFinis();
-// Versions de la famille : PPG (société 8) ; GraphiDecor et CFP viendront s'y ajouter.
+// Versions de la famille : PPG (société 8) et GRAPHIDECOR (société 29, lot GD1) ; CFP viendra s'y ajouter.
 public static class ProduitsFinisModule
 {
     public static IServiceCollection AddFamilleProduitsFinis(this IServiceCollection services)
@@ -25,6 +26,14 @@ public static class ProduitsFinisModule
         services.AddVersionAtelier(VersionsProduitsFinis.Ppg, ProduitsFinisDb2.ColonnesDroits);
         services.AddKeyedScoped<IDetailSessionAtelier, DetailSessionPpg>(VersionsProduitsFinis.Ppg.Code);
         services.AddKeyedScoped<IControleConnexionAtelier, ControleConnexionPpg>(VersionsProduitsFinis.Ppg.Code);
+        services.AddOperationAtelier<IParticularitesProduitsFinis, ParticularitesPpg>();
+
+        // Version GRAPHIDECOR : mêmes droits ; dépôt de réception de la tablette comme PPG (login de rest_netprintGRA identique à
+        // PPGlogin) ; ses particularités remplacent celles de la famille
+        services.AddVersionAtelier(VersionsProduitsFinis.GraphiDecor, ProduitsFinisDb2.ColonnesDroits);
+        services.AddKeyedScoped<IDetailSessionAtelier, DetailSessionPpg>(VersionsProduitsFinis.GraphiDecor.Code);
+        services.AddKeyedScoped<IControleConnexionAtelier, ControleConnexionPpg>(VersionsProduitsFinis.GraphiDecor.Code);
+        services.AddKeyedScoped<IParticularitesProduitsFinis, ParticularitesGraphiDecor>(VersionsProduitsFinis.GraphiDecor.Code);
         return services;
     }
 

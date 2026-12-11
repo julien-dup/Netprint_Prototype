@@ -8,9 +8,11 @@ namespace NetPrint.Modules.Atelier.ProduitsFinis.Services;
 
 // =====================================================================
 // Service serveur de la tablette « Produits finis » (IProduitsFinis), appelé par l'API du module. Session d'atelier exigée
-// (connexion par USERS_TAB, claim « poste » = « atelier ») ; les droits AUTO_* sont relus et contrôlés à chaque appel.
+// (connexion par USERS_TAB, claim « poste » = « atelier ») ; les droits AUTO_* sont relus et contrôlés à chaque appel. Ce qui
+// distingue les versions de la famille (PPG, GRAPHIDECOR) : IParticularitesProduitsFinis, résolue d'après la version de la session.
 // =====================================================================
-internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCourant utilisateur) : IProduitsFinis
+internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCourant utilisateur, IParticularitesProduitsFinis particularites)
+    : IProduitsFinis
 {
     public async Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default)
     {
@@ -46,7 +48,10 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         var unites = await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.DeclarationFab), ct);
         if (ReglesDeclarationPpg.Refus(unites) is { } refus) throw new RefusAtelierException(refus.Message, refus.Sscc);
 
-        var depot = int.TryParse(await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.DepotPrincipal, ct), out var d) ? d : 0;
+        // GRAPHIDECOR : dépôt de réception de la tablette (à défaut dépôt principal) ; PPG : dépôt principal
+        var depot = particularites.DeclarationAuDepotTablette
+            ? await DepotReceptionAsync(db, cnx, u.Societe, ct)
+            : int.TryParse(await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.DepotPrincipal, ct), out var d) ? d : 0;
         if (depot <= 0) throw new RefusAtelierException(NonParametre(ParametresAtelier.DepotPrincipal, "dépôt principal"));
         var typeStock = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.TypeStockProduitsFinis, ct)
                         ?? throw new RefusAtelierException(NonParametre(ParametresAtelier.TypeStockProduitsFinis, "type de stock des produits finis"));
@@ -108,7 +113,14 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         var compte = await CompteAsync(cnx, u, ct);
         Exiger(compte, DroitsAtelier.RangementLog);
         var emplacement = await EmplacementExistantAsync(cnx, u.Societe, mouvement.Emplacement, ct);
-        await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.Stockage, emplacement.Code), ct);
+        var controlees = await ControlerAsync(cnx, u.Societe, new ControleUnites(sscc, TypesControle.Stockage, emplacement.Code), ct);
+        // GRAPHIDECOR (FEN_StockageKimmel2) : unités dans les dépôts de la tablette, palettes groupées exceptées
+        if (particularites.StockageDansDepotsTablette)
+        {
+            var (nonPaye, paye) = await DepotsTabletteAsync(cnx, u.Societe, ct);
+            if (ReglesMouvements.HorsDepotsTablette(controlees, nonPaye, paye) is { } hors)
+                throw new RefusAtelierException($"L'unité {hors} n'est pas dans les dépôts de la tablette.", hors);
+        }
         var ecrit = await db.RangerAsync(cnx, new RangementAEcrire(u.Societe, compte.Login, await TypeStockAsync(cnx, u.Societe, ct), sscc,
             emplacement.Code, AvecGroupage: true), ct);
         return await CompteRenduAsync(cnx, u.Societe, compte, ecrit, $"{ecrit.Unites} unité(s) rangée(s) en {emplacement.Formate}.");
@@ -332,7 +344,9 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         if (numero <= 0) throw new RefusAtelierException("Le n° de pré-BL doit être saisi.");
         await using var cnx = await db.OuvrirAsync(ct);
         ExigerUnDe(await CompteAsync(cnx, u, ct), DroitsAtelier.SortiePrepa, DroitsAtelier.Expedition);
-        return await db.PreBlAsync(cnx, u.Societe, numero, ct) ?? throw new RefusAtelierException("Pré-BL non trouvé ou déjà livré.");
+        // GRAPHIDECOR (preBL de rest_netprintGRA) : palettes des seuls dépôts de la tablette ; PPG : tous dépôts
+        (int, int)? depots = particularites.PreBlDansDepotsTablette ? await DepotsTabletteAsync(cnx, u.Societe, ct) : null;
+        return await db.PreBlAsync(cnx, u.Societe, numero, depots, ct) ?? throw new RefusAtelierException("Pré-BL non trouvé ou déjà livré.");
     }
 
     public Task<OperationAtelier> PointerPreBlAsync(PointagePreBl pointage, CancellationToken ct = default) =>
@@ -401,7 +415,7 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         var compte = await CompteAsync(cnx, u, ct);
         ExigerUnDe(compte, DroitsAtelier.SortiePrepa, DroitsAtelier.Expedition);
         var profil = await db.ParametreAsync(cnx, u.Societe, ParametresAtelier.ProfilImpression, ct, compte.Login) ?? compte.Login;
-        if (!await db.EditerFicheExpeditionAsync(cnx, u.Societe, fiche.PreBl, fiche.Depot, profil))
+        if (!await db.EditerFicheExpeditionAsync(cnx, u.Societe, fiche.PreBl, fiche.Depot, profil, particularites.ProgrammeFicheExpedition))
             throw new RefusAtelierException("Erreur lors de l'appel de l'édition : réessayez ou prévenez le service informatique.");
         return "Fiche d'expédition envoyée à l'édition.";
     }
@@ -507,6 +521,11 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
             throw new AccesAtelierRefuseException(
                 $"Cette fonction n'est pas autorisée à {compte.Login} ({ProduitsFinisDb2.ColonnesDroits[droit]} de USERS_TAB).");
     }
+
+    // Dépôts de la tablette (paramétrage du terminal : DepotRecepStkNonPaye, DepotRecepStkPaye) ; 0 si non paramétré
+    private async Task<(int NonPaye, int Paye)> DepotsTabletteAsync(OdbcConnection cnx, int societe, CancellationToken ct) =>
+        (int.TryParse(await db.ParametreAsync(cnx, societe, ParametresAtelier.DepotReceptionNonPaye, ct), out var n) ? n : 0,
+         int.TryParse(await db.ParametreAsync(cnx, societe, ParametresAtelier.DepotReceptionPaye, ct), out var p) ? p : 0);
 
     // Dépôt de réception de la tablette (dépôt de PPGlogin) : stock non payé, sinon dépôt principal ; 0 si aucun
     internal static async Task<int> DepotReceptionAsync(ProduitsFinisDb2 db, OdbcConnection cnx, int societe, CancellationToken ct)
