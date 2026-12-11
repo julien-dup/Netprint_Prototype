@@ -10,7 +10,7 @@ public static class ServicesProduitsFinis
     public static IServiceCollection AjouterProduitsFinis(this IServiceCollection services)
     {
         services.AddScoped<IProduitsFinis, ProduitsFinisHttp>();
-        services.AddScoped<IPrepaCfp, PrepaCfpHttp>();
+        services.AddScoped<IExpeditionCfp, ExpeditionCfpHttp>();
         return services;
     }
 }

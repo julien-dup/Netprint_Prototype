@@ -17,8 +17,8 @@ que fait la tablette, sans `FEN_Prepa` ni `FEN_Prepa2` (ouvertes par aucun écra
 | Menu | Fonction 9 « Prépa » de la version CFP → `/atelier/produits-finis/cfp/prebl` (écran propre à la version, conception § 6.5) ; 10 et 11 restent en « bientôt » (lot CF3) |
 | Écran | `Ecrans/Cfp/PagePrepaCfp.razor` : n° du pré-BL (même saisie que PPG), puis lignes en lecture ; ligne clôturée mise en évidence ; boutons « Autre pré-BL » et « Actualiser » |
 | API | `GET /api/atelier/produits-finis/cfp/prebl/{n°}`, groupe réservé à la version CFP (`ExigerVersion("CFP")` : une session PPG ou GraphiDecor reçoit 403) |
-| Service | `IPrepaCfp` (Partage), `Versions/Cfp/PrepaCfpService` : droit prépa ou expédition, comme le pré-BL de PPG |
-| Données | `ProduitsFinisDb2.PrepaCfpAsync`, requête de `CFPpreBL` : EXP510 (élément), EXP516 (ligne : lot, dépôt, quantité, `DCLOTU`), EXP509 (en-tête, `HENBL <> 'O'`), SPF010, AA0003 ; par ligne, unités prévues EXP517 / PROD_ENTITE |
+| Service | `IExpeditionCfp` (Partage ; `IPrepaCfp` renommé au lot CF3), `Versions/Cfp/ExpeditionCfpService` : droit prépa ou expédition, comme le pré-BL de PPG |
+| Données | `ProduitsFinisDb2.PreBlCfpAsync` (`ProduitsFinisDb2.ExpeditionCfp.cs`), requête de `CFPpreBL` : EXP510 (élément), EXP516 (ligne : lot, dépôt, quantité, `DCLOTU`), EXP509 (en-tête, `HENBL <> 'O'`), SPF010, AA0003 ; par ligne, unités prévues EXP517 / PROD_ENTITE |
 | Règles | `Versions/Cfp/ReglesPrepaCfp` : palettes incomplètes = unités − complètes, au plus 1 ; colis incomplet = quantité préparée modulo le colisage de la ligne (`DEEMBPE`), à défaut celui de l'article (`DEMBP1`) ; clôturée si `DCLOTU = O` |
 
 Écarts voulus avec le PHP :

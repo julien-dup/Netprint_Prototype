@@ -75,7 +75,8 @@ Dépôts de réception : 1 (non payé) et 3 (payé) ; profil d'impression : logi
 |---|---|
 | **CF1** Version ✅ 11/12 ([détail](analyse-CF1.md)) | Version `CFP` (menu de PPG) ; particularités de GraphiDecor (déclaration et stockage aux dépôts de la tablette) ; paramètres de la société 20 ; fonctions 9, 10, 11 en « bientôt » tant que CF2 et CF3 ne sont pas faits |
 | **CF2** Prépa CFP ✅ 11/12 ([détail](analyse-CF2.md)) | Fonction 9 telle que la tablette la fait (`FEN_PreBL1`, `FEN_PreBL2`) : saisie du n° de pré-BL, puis liste de ses lignes en lecture (article, réf. client, quantités attendue et préparée, palettes complètes et incomplètes ; service `CFPpreBL`). Écran propre à la version (`/atelier/produits-finis/cfp/…`, `ExigerVersion("CFP")`) |
-| **CF3** Picking et chargement CFP | Fonctions 10 et 11 : palettes d'expédition « pré-BL-n° », picking vers elles, chargement des lignes clôturées (contrôle `EXP` par SSCC ou par palette d'expédition) |
+| **CF3** Picking CFP ✅ 11/12 ([détail](analyse-CF3.md)) | Fonction 10 : palettes d'expédition « pré-BL-n° », picking vers elles (contrôle `PREPI`, `CFPpreBLPalettePicking`) |
+| **CF4** Chargement CFP | Fonction 11 : palettes des lignes clôturées (`CFPlistePalettes`), pointage d'une palette (`preBLPointePalette`), chargement (contrôle `EXP` par SSCC ou par palette d'expédition, `preBLExpediePalette`) |
 
 ## 6. Mise à jour du 11/12 : fenêtres relues en texte
 
@@ -88,7 +89,7 @@ et le chargement (`FEN_ChargementExpedition1` à 3) sont, eux, reliés.
 
 **Décision de Julien (11/12)** : ne pas tenir compte de `FEN_Prepa` et `FEN_Prepa2`, ni des services qu'aucun écran n'appelle.
 La reprise suit ce que fait la tablette : fonction 9 = consultation des lignes du pré-BL (CF2), fonctions 10 et 11 = picking et
-chargement (CF3).
+chargement (CF3, puis CF4 pour le chargement).
 
 ## 7. Points ouverts (Julien)
 

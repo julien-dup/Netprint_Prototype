@@ -42,7 +42,7 @@ public static class ProduitsFinisModule
         services.AddKeyedScoped<IDetailSessionAtelier, DetailSessionPpg>(VersionsProduitsFinis.Cfp.Code);
         services.AddKeyedScoped<IControleConnexionAtelier, ControleConnexionPpg>(VersionsProduitsFinis.Cfp.Code);
         services.AddKeyedScoped<IParticularitesProduitsFinis, ParticularitesCfp>(VersionsProduitsFinis.Cfp.Code);
-        services.AddScoped<IPrepaCfp, PrepaCfpService>();
+        services.AddScoped<IExpeditionCfp, ExpeditionCfpService>();
         return services;
     }
 
@@ -118,8 +118,14 @@ public static class ProduitsFinisModule
         // Version CFP : écrans propres (conception § 6.4), réservés aux sessions de cette version
         var cfp = app.MapApiAtelier().MapGroup("/produits-finis/cfp")
             .ExigerFamille(VersionsProduitsFinis.Famille).ExigerVersion(VersionsProduitsFinis.Cfp.Code);
-        cfp.MapGet("/prebl/{numero:int}", (int numero, IPrepaCfp s, CancellationToken ct) =>
+        cfp.MapGet("/prebl/{numero:int}", (int numero, IExpeditionCfp s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.PreBlAsync(numero, ct))));
+        cfp.MapGet("/palette-expedition", (int prebl, string? code, IExpeditionCfp s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PaletteExpeditionAsync(prebl, code ?? "", ct))));
+        cfp.MapPost("/picking/controle", (ControlePickingCfp c, IExpeditionCfp s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.ControlerPickingAsync(c, ct))));
+        cfp.MapPost("/picking", (PickingCfp p, IExpeditionCfp s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.PickerAsync(p, ct))));
 
         return app;
     }

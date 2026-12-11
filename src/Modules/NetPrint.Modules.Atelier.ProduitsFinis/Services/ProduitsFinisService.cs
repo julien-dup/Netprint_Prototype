@@ -420,7 +420,12 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         return "Fiche d'expédition envoyée à l'édition.";
     }
 
-    private async Task<string> EmplacementParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
+    private Task<string> EmplacementParametreAsync(OdbcConnection cnx, int societe, string cle, string libelle, CancellationToken ct) =>
+        EmplacementParametreAsync(db, cnx, societe, cle, libelle, ct);
+
+    // Paramètres de la société (domaine ATELIER) ; aussi pour les services propres à une version (Versions/…)
+    internal static async Task<string> EmplacementParametreAsync(ProduitsFinisDb2 db, OdbcConnection cnx, int societe, string cle,
+        string libelle, CancellationToken ct) =>
         (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } e
             ? e
             : throw new RefusAtelierException(NonParametre(cle, libelle));
@@ -453,11 +458,17 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         if (ReglesMouvements.QuantitePalettes(palettes) != quantite) throw new RefusAtelierException("La quantité totale est différente.");
     }
 
-    private async Task<string> TypeStockAsync(OdbcConnection cnx, int societe, CancellationToken ct) =>
+    private Task<string> TypeStockAsync(OdbcConnection cnx, int societe, CancellationToken ct) => TypeStockAsync(db, cnx, societe, ct);
+
+    internal static async Task<string> TypeStockAsync(ProduitsFinisDb2 db, OdbcConnection cnx, int societe, CancellationToken ct) =>
         (await db.ParametreAsync(cnx, societe, ParametresAtelier.TypeStockProduitsFinis, ct)
          ?? throw new RefusAtelierException(NonParametre(ParametresAtelier.TypeStockProduitsFinis, "type de stock des produits finis"))).Trim();
 
-    private async Task<string> CodeMouvementAsync(OdbcConnection cnx, int societe, string cle, string defaut, CancellationToken ct) =>
+    private Task<string> CodeMouvementAsync(OdbcConnection cnx, int societe, string cle, string defaut, CancellationToken ct) =>
+        CodeMouvementAsync(db, cnx, societe, cle, defaut, ct);
+
+    internal static async Task<string> CodeMouvementAsync(ProduitsFinisDb2 db, OdbcConnection cnx, int societe, string cle,
+        string defaut, CancellationToken ct) =>
         (await db.ParametreAsync(cnx, societe, cle, ct))?.Trim() is { Length: > 0 } code ? code : defaut;
 
     // Suites de l'écriture (recalculs de stock, étiquettes des palettes « P ») et compte rendu
@@ -520,7 +531,7 @@ internal sealed class ProduitsFinisService(ProduitsFinisDb2 db, IUtilisateurCour
         if (!droits.Any(compte.Droits.Contains)) Exiger(compte, droits[0]);
     }
 
-    private static void Exiger(CompteAtelier compte, string droit)
+    internal static void Exiger(CompteAtelier compte, string droit)
     {
         if (!compte.Droits.Contains(droit))
             throw new AccesAtelierRefuseException(

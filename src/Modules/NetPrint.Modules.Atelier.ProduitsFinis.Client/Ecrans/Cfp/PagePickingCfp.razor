@@ -1,0 +1,178 @@
+@page "/atelier/produits-finis/cfp/picking"
+@inherits EcranProduitsFinis
+@inject IExpeditionCfp ExpeditionCfp
+@* Picking prépa de la version CFP (fonction 10, lot CF3 ; FEN_PrepaPicking1 → 2 → 3 de ProduitsFinisCFP) :
+   1. n° du pré-BL (CFPpreBL), puis n° de palette d'expédition « pré-BL-n° » (CFPpreBLPalettesExpe) : lignes à préparer ;
+   2. une ligne touchée : scan de l'unité « P » (CFPcontroleSSCC, type PREPI) ;
+   3. fiche de l'unité, quantités à picker et pickée, quantité saisie ; Valider : palette « P » de cette quantité prélevée sur
+      l'unité et pointée sur la palette d'expédition (CFPpreBLPalettePicking), retour aux lignes. *@
+
+<PageTitle>Picking prépa · Atelier · NetPrint</PageTitle>
+
+<h1 class="titre-fonction">Picking prépa</h1>
+
+@if (preBl is null)
+{
+    <SaisiePreBl Occupe="@Occupe" Choisi="ChargerPreBlAsync" />
+}
+else if (palette is null)
+{
+    <p class="entete-groupage">Pré-BL <b>@preBl.Numero</b> · @preBl.Client</p>
+    <form class="scan-atelier" @onsubmit="ChargerPaletteAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>Palette expé</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty"
+                   placeholder="@($"{preBl.Numero}-1")" autocomplete="off" aria-label="N° de palette d'expédition" /></label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+    <div class="actions-atelier"><button type="button" class="bouton" @onclick="AutrePreBl" disabled="@Occupe">Autre pré-BL</button></div>
+}
+else if (ligne is null)
+{
+    <p class="entete-groupage">Palette expé <b>@palette.Code</b> · @preBl.Client</p>
+    <ul class="liste-unites">
+        @foreach (var l in palette.Lignes)
+        {
+            <li class="@(l.Reste <= 0 ? "pointee" : "")">
+                <button type="button" class="carte-unite" @onclick="() => Choisir(l)">
+                    <b>@l.Article @l.Indice</b>@(l.Designation == "" ? "" : $" · {l.Designation}")
+                    <span> · lot @l.Lot · cde @l.Commande</span>
+                    <span class="emplacement">À picker @l.QuantitePicking.ToString("N0") · pické @l.QuantitePickee.ToString("N0")
+                        · dépôt @l.Depot@(l.RefClient == "" ? "" : $" · réf. client {l.RefClient}")</span>
+                </button>
+            </li>
+        }
+    </ul>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="AutrePalette" disabled="@Occupe">Autre palette</button>
+        <button type="button" class="bouton" @onclick="AutrePreBl" disabled="@Occupe">Autre pré-BL</button>
+    </div>
+}
+else if (unite is null)
+{
+    <dl class="fiche-unite">
+        <dt>Palette expé</dt><dd><b>@palette.Code</b></dd>
+        <dt>Article</dt><dd>@ligne.Article @ligne.Indice · @ligne.Designation</dd>
+        <dt>Réf. client</dt><dd>@ligne.RefClient</dd>
+        <dt>Lot</dt><dd>@ligne.Lot · cde @ligne.Commande</dd>
+        <dt>À picker</dt><dd><b>@ligne.QuantitePicking.ToString("N0")</b> · pické @ligne.QuantitePickee.ToString("N0")</dd>
+    </dl>
+    <form class="scan-atelier" @onsubmit="ControlerAsync" @onsubmit:preventDefault>
+        <label class="champ-scan"><span>Unité</span>
+            <input @ref="zoneScan" value="@saisie" @onchange="ev => saisie = ev.Value as string ?? string.Empty" autocomplete="off" /></label>
+        <button type="submit" class="bouton-principal" disabled="@Occupe">Suivant</button>
+    </form>
+    <div class="actions-atelier"><button type="button" class="bouton" @onclick="RetourLignes" disabled="@Occupe">Annuler</button></div>
+}
+else
+{
+    <dl class="fiche-unite">
+        <dt>Unité</dt><dd><b>@unite.Sscc</b></dd>
+        <dt>Référence</dt><dd>@unite.Article @unite.Indice · @unite.RefImprime</dd>
+        <dt>Désignation</dt><dd>@unite.Designation</dd>
+        <dt>OF</dt><dd>@unite.NumeroOf.ToString("00000")/@unite.CleOf · @unite.Client</dd>
+        <dt>Emplacement</dt><dd>@unite.Emplacement · dépôt @unite.Depot</dd>
+        <dt>Qté unité</dt><dd>@unite.Quantite.ToString("N0")</dd>
+        <dt>Qté prévue</dt><dd><b>@ligne.QuantitePicking.ToString("N0")</b> · pické @ligne.QuantitePickee.ToString("N0")</dd>
+    </dl>
+    <label class="champ-palettes"><span>Qté totale</span>
+        <input type="number" min="0" inputmode="numeric" @bind="quantite" @bind:event="oninput" /></label>
+    <div class="actions-atelier">
+        <button type="button" class="bouton" @onclick="() => unite = null" disabled="@Occupe">Annuler</button>
+        <button type="button" class="bouton-principal" @onclick="ValiderAsync" disabled="@Occupe">Valider</button>
+    </div>
+}
+
+<MessagesAtelier Erreur="@Erreur" Information="@Information" Avertissements="@Avertissements" />
+
+@code {
+    private PreBlCfp? preBl;
+    private PaletteExpeditionCfp? palette;
+    private LignePickingCfp? ligne;
+    private UniteAtelier? unite;
+    private ElementReference zoneScan;
+    private string saisie = "";
+    private decimal quantite;
+    private bool focaliser;
+
+    protected override async Task OnAfterRenderAsync(bool premierAffichage)
+    {
+        if (!focaliser || preBl is null || unite is not null || (palette is not null && ligne is null)) return;
+        focaliser = false;
+        await FocaliserAsync(zoneScan);
+    }
+
+    private async Task ChargerPreBlAsync(int numero)
+    {
+        EffacerMessages();
+        if (await AppelerAsync(async () => preBl = await ExpeditionCfp.PreBlAsync(numero))) { saisie = ""; focaliser = true; }
+    }
+
+    private async Task ChargerPaletteAsync()
+    {
+        if (preBl is null) return;
+        EffacerMessages();
+        var numero = preBl.Numero;
+        var code = saisie.Trim();
+        if (!await AppelerAsync(async () => palette = await ExpeditionCfp.PaletteExpeditionAsync(numero, code))) focaliser = true;
+    }
+
+    private async Task RechargerPaletteAsync()
+    {
+        if (palette is null) return;
+        var (numero, code) = (palette.PreBl, palette.Code);
+        await AppelerAsync(async () => palette = await ExpeditionCfp.PaletteExpeditionAsync(numero, code));
+    }
+
+    private void Choisir(LignePickingCfp l)
+    {
+        EffacerMessages();
+        ligne = l;
+        unite = null;
+        saisie = "";
+        focaliser = true;
+    }
+
+    private async Task ControlerAsync()
+    {
+        if (palette is null || ligne is null) return;
+        EffacerMessages();
+        var demande = new ControlePickingCfp(palette.PreBl, palette.Numero, ligne.Element, ligne.Ligne, saisie.Trim());
+        saisie = "";
+        if (await AppelerAsync(async () => unite = await ExpeditionCfp.ControlerPickingAsync(demande))) quantite = 0;
+        else focaliser = true;
+    }
+
+    private async Task ValiderAsync()
+    {
+        if (palette is null || ligne is null || unite is null) return;
+        EffacerMessages();
+        var demande = new PickingCfp(palette.PreBl, palette.Numero, ligne.Element, ligne.Ligne, unite.Sscc, quantite);
+        if (await AppelerAsync(async () => Afficher(await ExpeditionCfp.PickerAsync(demande))))
+        {
+            RetourLignes();
+            await RechargerPaletteAsync();
+        }
+    }
+
+    private void RetourLignes()
+    {
+        ligne = null;
+        unite = null;
+    }
+
+    private void AutrePalette()
+    {
+        EffacerMessages();
+        palette = null;
+        RetourLignes();
+        saisie = "";
+        focaliser = true;
+    }
+
+    private void AutrePreBl()
+    {
+        EffacerMessages();
+        preBl = null;
+        AutrePalette();
+    }
+}

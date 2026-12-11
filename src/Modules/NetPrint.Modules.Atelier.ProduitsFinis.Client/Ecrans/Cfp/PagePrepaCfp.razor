@@ -1,6 +1,6 @@
 @page "/atelier/produits-finis/cfp/prebl"
 @inherits EcranProduitsFinis
-@inject IPrepaCfp PrepaCfp
+@inject IExpeditionCfp ExpeditionCfp
 @* Prépa de la version CFP (fonction 9, lot CF2 ; FEN_PreBL1 → FEN_PreBL2 de ProduitsFinisCFP) :
    1. n° du pré-BL (CFPpreBL) ;
    2. ses lignes, en lecture : article, réf. client, quantités préparée et attendue, palettes complètes et incomplète, colis
@@ -47,7 +47,7 @@ else
     private async Task ChargerAsync(int numero)
     {
         EffacerMessages();
-        await AppelerAsync(async () => preBl = await PrepaCfp.PreBlAsync(numero));
+        await AppelerAsync(async () => preBl = await ExpeditionCfp.PreBlAsync(numero));
     }
 
     private async Task ActualiserAsync()

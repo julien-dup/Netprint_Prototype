@@ -25,4 +25,5 @@ public static class AdressesProduitsFinis
 
     // Écrans propres à la version CFP (conception § 6.5 : /atelier/<famille>/<version>/…)
     public const string PrepaCfp = "/atelier/produits-finis/cfp/prebl";
+    public const string PickingCfp = "/atelier/produits-finis/cfp/picking";
 }

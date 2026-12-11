@@ -52,7 +52,8 @@ public class ParticularitesProduitsFinisTests
             (p.DeclarationAuDepotTablette, p.StockageDansDepotsTablette, p.PreBlDansDepotsTablette, p.ProgrammeFicheExpedition));
     }
 
-    // CFP : menu de PPG ; Prépa (9) sur l'écran propre à CFP (lot CF2), picking et chargement (10, 11) pas encore livrés (CF3)
+    // CFP : menu de PPG ; Prépa (9, lot CF2) et Picking prépa (10, lot CF3) sur les écrans propres à CFP, chargement (11) pas
+    // encore livré (CF4)
     [Fact]
     public void Cfp_a_le_menu_de_Ppg_avec_sa_prepa()
     {
@@ -61,7 +62,8 @@ public class ParticularitesProduitsFinisTests
         Assert.Equal(VersionsProduitsFinis.Ppg.Fonctions.Select(f => (f.Rang, f.Libelle, f.Droit, f.Masquee)),
             c.Fonctions.Select(f => (f.Rang, f.Libelle, f.Droit, f.Masquee)));
         Assert.Equal(AdressesProduitsFinis.PrepaCfp, c.Fonctions.Single(f => f.Rang == 9).Adresse);
-        Assert.All(c.Fonctions.Where(f => f.Rang is 10 or 11), f => Assert.False(f.Livree));
+        Assert.Equal(AdressesProduitsFinis.PickingCfp, c.Fonctions.Single(f => f.Rang == 10).Adresse);
+        Assert.False(c.Fonctions.Single(f => f.Rang == 11).Livree);
         Assert.All(VersionsProduitsFinis.Ppg.Fonctions.Where(f => f.Livree && f.Rang is not (9 or 10 or 11)),
             f => Assert.True(c.Fonctions.Single(g => g.Rang == f.Rang).Livree));
     }

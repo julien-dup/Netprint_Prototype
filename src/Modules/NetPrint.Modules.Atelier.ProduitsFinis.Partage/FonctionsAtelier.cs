@@ -63,12 +63,13 @@ public static class VersionsProduitsFinis
         new("GRAPHIDECOR", "Produits finis GRAPHIDECOR", Famille, AdressesProduitsFinis.Menu, FonctionsAtelier.Toutes);
 
     // CFP (société 20 ; docs/atelier/analyse-cfp.md) : menu de PPG ; son expédition est propre : Prépa (9) = lignes du pré-BL
-    // (lot CF2), picking et chargement (10, 11) au lot CF3, boutons « bientôt » d'ici là
+    // (lot CF2), Picking prépa (10) vers les palettes d'expédition (lot CF3), Chargement (11) au lot CF4, « bientôt » d'ici là
     public static readonly VersionAtelier Cfp = new("CFP", "Produits finis CFP", Famille, AdressesProduitsFinis.Menu,
         [.. FonctionsAtelier.Toutes.Select(f => f.Rang switch
         {
             9 => f with { Adresse = AdressesProduitsFinis.PrepaCfp },
-            10 or 11 => f with { Adresse = "" },
+            10 => f with { Adresse = AdressesProduitsFinis.PickingCfp },
+            11 => f with { Adresse = "" },
             _ => f,
         })]);
 
