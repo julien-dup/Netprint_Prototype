@@ -44,7 +44,8 @@ public partial class ReglesAtelierVersions
 
     // À compléter à chaque nouvelle version
     private static readonly VersionAtelier[] Versions =
-        [VersionsProduitsFinis.Ppg, VersionsProduitsFinis.GraphiDecor, VersionsStocksArticles.StocksArticles, VersionsStocksArticles.Petrel];
+        [VersionsProduitsFinis.Ppg, VersionsProduitsFinis.GraphiDecor, VersionsProduitsFinis.Cfp, VersionsStocksArticles.StocksArticles,
+         VersionsStocksArticles.Petrel];
 
     private static readonly string[] CodesConception = ["PPG", "GRAPHIDECOR", "CFP", "STOCKSARTICLES", "PET", "PALETTE"];
 
@@ -121,8 +122,9 @@ public partial class ReglesAtelierVersions
             new VersionDeclaree(VersionsStocksArticles.StocksArticles, NetPrint.Modules.Atelier.StocksArticles.Donnees.StocksArticlesDb2.ColonnesDroits),
             new VersionDeclaree(VersionsStocksArticles.Petrel, NetPrint.Modules.Atelier.StocksArticles.Donnees.StocksArticlesDb2.ColonnesDroits),
             new VersionDeclaree(VersionsProduitsFinis.GraphiDecor, NetPrint.Modules.Atelier.ProduitsFinis.Donnees.ProduitsFinisDb2.ColonnesDroits),
+            new VersionDeclaree(VersionsProduitsFinis.Cfp, NetPrint.Modules.Atelier.ProduitsFinis.Donnees.ProduitsFinisDb2.ColonnesDroits),
         ]);
-        Assert.Equal(4, declarees.Toutes.Count);
+        Assert.Equal(5, declarees.Toutes.Count);
     }
 
     // Espace de noms d'une version : …Versions.<Code> (code de la version en casse Pascal)

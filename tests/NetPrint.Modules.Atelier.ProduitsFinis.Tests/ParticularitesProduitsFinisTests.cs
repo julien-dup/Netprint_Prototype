@@ -45,6 +45,27 @@ public class ParticularitesProduitsFinisTests
     }
 
     [Fact]
+    public void Cfp_a_les_regles_de_GraphiDecor_hors_expedition()
+    {
+        var p = Resoudre(VersionsProduitsFinis.Cfp);
+        Assert.Equal((true, true, true, "DOS157NAV"),
+            (p.DeclarationAuDepotTablette, p.StockageDansDepotsTablette, p.PreBlDansDepotsTablette, p.ProgrammeFicheExpedition));
+    }
+
+    // CFP (lot CF1) : menu de PPG, expédition (9, 10, 11) pas encore livrée (son métier propre : lots CF2, CF3)
+    [Fact]
+    public void Cfp_a_le_menu_de_Ppg_sans_l_expedition()
+    {
+        var c = VersionsProduitsFinis.Cfp;
+        Assert.Equal(("CFP", "Produits finis CFP"), (c.Code, c.Libelle));
+        Assert.Equal(VersionsProduitsFinis.Ppg.Fonctions.Select(f => (f.Rang, f.Libelle, f.Droit, f.Masquee)),
+            c.Fonctions.Select(f => (f.Rang, f.Libelle, f.Droit, f.Masquee)));
+        Assert.All(c.Fonctions.Where(f => f.Rang is 9 or 10 or 11), f => Assert.False(f.Livree));
+        Assert.All(VersionsProduitsFinis.Ppg.Fonctions.Where(f => f.Livree && f.Rang is not (9 or 10 or 11)),
+            f => Assert.True(c.Fonctions.Single(g => g.Rang == f.Rang).Livree));
+    }
+
+    [Fact]
     public void GraphiDecor_a_le_menu_de_Ppg()
     {
         var g = VersionsProduitsFinis.GraphiDecor;
@@ -57,6 +78,7 @@ public class ParticularitesProduitsFinisTests
     [InlineData("GRAPHIDECOR", "GRAPHIDECOR")]
     [InlineData("graphidecor", "GRAPHIDECOR")]
     [InlineData("PPG", "PPG")]
+    [InlineData("CFP", "CFP")]
     [InlineData(null, "PPG")]
     public void Menu_de_la_version_de_la_session(string? code, string attendu) => Assert.Equal(attendu, VersionsProduitsFinis.De(code).Code);
 

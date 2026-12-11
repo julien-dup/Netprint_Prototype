@@ -52,7 +52,7 @@ public static class FonctionsAtelier
 
 // Versions de la famille Produits finis (docs/atelier/conception-tablettes-sscc.md § 2) : PPG (société 8) et GRAPHIDECOR
 // « Produits finis GRAPHIDECOR » (société 29, lot GD1 ; docs/atelier/analyse-graphidecor.md) : même menu, mêmes fonctions et
-// mêmes droits ; ce qui les distingue est côté serveur (Versions/GraphiDecor). CFP viendra s'y ajouter.
+// mêmes droits ; ce qui les distingue est côté serveur (Versions/GraphiDecor). CFP (société 20, lots CF1 à CF3).
 public static class VersionsProduitsFinis
 {
     public const string Famille = "PRODUITS_FINIS";
@@ -62,7 +62,12 @@ public static class VersionsProduitsFinis
     public static readonly VersionAtelier GraphiDecor =
         new("GRAPHIDECOR", "Produits finis GRAPHIDECOR", Famille, AdressesProduitsFinis.Menu, FonctionsAtelier.Toutes);
 
-    public static readonly IReadOnlyList<VersionAtelier> Toutes = [Ppg, GraphiDecor];
+    // CFP (société 20, lot CF1 ; docs/atelier/analyse-cfp.md) : menu de PPG ; son expédition (fonctions 9, 10, 11 : préparation
+    // par ligne du pré-BL, palettes d'expédition) est propre et viendra avec les lots CF2 et CF3 : boutons « bientôt » d'ici là
+    public static readonly VersionAtelier Cfp = new("CFP", "Produits finis CFP", Famille, AdressesProduitsFinis.Menu,
+        [.. FonctionsAtelier.Toutes.Select(f => f.Rang is 9 or 10 or 11 ? f with { Adresse = "" } : f)]);
+
+    public static readonly IReadOnlyList<VersionAtelier> Toutes = [Ppg, GraphiDecor, Cfp];
 
     // Version de la famille d'après le code de la session (menu commun) ; PPG si le code n'en est pas une
     public static VersionAtelier De(string? code) =>
