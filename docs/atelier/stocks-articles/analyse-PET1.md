@@ -19,16 +19,23 @@ carton : elle vient avec le lot PET2.
 
 ## 2. Paramètres de la société 31
 
-À saisir dans SAASPARVAL avant les essais (script relançable) :
+Valeurs du **`custom.ini` de l'installation de PETREL** (`customPET.ini`, fourni par Julien le 11/12 ; celui de
+`rest_netprint_PHP_Doc` lu en PET0 était un autre jeu de valeurs). À saisir dans SAASPARVAL avant les essais (script
+relançable) :
 
 ```sql
 MERGE INTO NP11F.SAASPARVAL V
 USING (VALUES
-    ('VERSIONS',        'PET'),
-    ('EMPLPREBL',       'PREPA'),
-    ('DEPOTSDEPRECIES', '4,24'),
-    ('ETIQEXPNOM',      'PETREL'),
-    ('ETIQEXPVILLE',    '45305 PITHIVIERS CEDEX')
+    ('VERSIONS',          'PET'),
+    ('EMPLMS',            'PROD'),
+    ('EMPLPREBL',         'PREPA'),
+    ('DEPOTSDEPRECIES',   '4,24'),
+    ('PARTIEFIXESSCC',    '310102026'),
+    ('MVTTRANSFERT',      'TR'),
+    ('MVTPREPA',          'SP'),
+    ('MVTDESTRUCTION',    'SD'),
+    ('DOSSIERETIQCARTON', '/home/PET/carton'),
+    ('ETIQEXPNOM',        'PETREL')
 ) AS N (PACLE, PAVAL)
 ON V.RSOC = 31 AND V.PADOM = 'ATELIER' AND V.PACLE = N.PACLE AND V.PAUSER = ' '
 WHEN MATCHED THEN UPDATE SET PAVAL = N.PAVAL, PADMOD = CURRENT TIMESTAMP, PAUMOD = 'JDC'
@@ -36,12 +43,13 @@ WHEN NOT MATCHED THEN INSERT (RSOC, PADOM, PACLE, PAUSER, PAVAL, PADMOD, PAUMOD)
     VALUES (31, 'ATELIER', N.PACLE, ' ', N.PAVAL, CURRENT TIMESTAMP, 'JDC');
 ```
 
-Les autres clés gardent leur défaut, qui est déjà la valeur de PETREL : dépôts 1 et 2, `EMPLMS` 888, `EMPLPREPA` PREPA,
-`TYPESTOCKPF` P1, `MVTTRANSFERT` TD, `MVTPREPA` TP, `MVTSORTIESIMPLE` SS, `MVTDESTRUCTION` DU, étiquettes 100 × 100 mm dans
-`/home/etiquettesCAB`.
+Les autres clés gardent leur défaut, qui est déjà la valeur de PETREL : dépôts 1 et 2, `EMPLPREPA` PREPA, `TYPESTOCKPF` P1,
+`MVTSORTIESIMPLE` SS, étiquettes carton de 100 × 100 mm. Ville de l'expéditeur vide chez PETREL (`villeSociete=" "`) :
+`ETIQEXPVILLE` n'est pas saisie.
 
-**En attente** : `PARTIEFIXESSCC`. Le `custom.ini` de PETREL donne 123456789 ; Julien vérifie si c'est la vraie partie fixe de
-leurs SSCC. Sans valeur, un code de 9 caractères (inventaire, fiche d'une unité) n'est pas complété.
+Le profil de connexion DB2 doit pouvoir écrire dans `/home/PET/carton` (étiquettes carton et de contenu). Le `custom.ini`
+donne aussi le serveur de messagerie de PETREL (section `[smtp]`, sans mot de passe) : il servira au courriel de clôture de
+l'OPR (lot PET3).
 
 ## 3. Tests
 

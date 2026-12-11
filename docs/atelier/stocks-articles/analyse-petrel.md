@@ -85,7 +85,12 @@ Règle de la conception : une version remplace des **opérations entières** de 
 
 ## 6. Paramètres de la société 31
 
-`custom.ini` de l'installation de PETREL, comparé aux défauts de SAASPARDEF (domaine `ATELIER`) :
+> **Mise à jour du 11/12** : le `custom.ini` lu ici (installation `rest_netprint_PHP_Doc`) n'est **pas celui de PETREL en
+> production**. Les vraies valeurs (`customPET.ini` fourni par Julien) sont dans [PET1 § 2](analyse-PET1.md) : partie fixe
+> **310102026**, `EMPLMS` PROD, `MVTTRANSFERT` TR, `MVTPREPA` SP, `MVTDESTRUCTION` SD, étiquettes carton dans `/home/PET/carton`.
+> Le tableau ci-dessous est gardé pour mémoire.
+
+`custom.ini` de l'installation `rest_netprint_PHP_Doc` (société 31), comparé aux défauts de SAASPARDEF (domaine `ATELIER`) :
 
 | custom.ini | Clé | PETREL (31) | Défaut | À saisir |
 |---|---|---|---|---|
@@ -116,8 +121,7 @@ Chaque lot : analyse `analyse-PETx.md`, tests de règles, essai sur une tablette
 
 1. **Code de version** : `PET` (conception, liste des codes vérifiée par les tests d'architecture) avec le libellé « Stocks
    articles PETREL » ; ou renommer le code en `PETREL` ?
-2. **`PARTIEFIXESSCC` = 123456789** dans le `custom.ini` de PETREL : vraie partie fixe de leurs SSCC, ou valeur d'exemple ?
-   (elle complète les codes à 9 caractères de l'inventaire et de la fiche d'une unité).
+2. ~~`PARTIEFIXESSCC`~~ : **310102026** (`customPET.ini` de PETREL, 11/12 ; 123456789 venait d'un autre `custom.ini`).
 3. **160 unités** en préparation chez PETREL : à garder pour la version seulement, ou à étendre à toute la famille ?
 4. **Courriel de clôture d'OPR** : la messagerie de NetPrint est-elle paramétrée pour la société 31 (serveur SMTP, expéditeur) ?
 5. **Recette** : la société 31 a-t-elle des données en base de recette (OPR, unités, comptes `USERS_TAB`, matières `CAR` dans
