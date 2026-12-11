@@ -79,6 +79,11 @@ public interface IStocksArticles
     // l'article) plus le poids à vide du type de carton ; 0 pour une version sans types de carton
     Task<decimal> PoidsCartonAsync(CartonOpr carton, CancellationToken ct = default);
 
+    // Clôture de l'OPR (StocksArticles PETREL, PETclotureOPR) : refusée s'il reste un carton ouvert, une unité non conditionnée
+    // ou une ligne à préparer (RefusAtelierException) ; sinon courriel à l'assistante de chaque commande (un échec d'envoi est
+    // un avertissement). Rien n'est écrit en base. Version sans clôture d'OPR : RefusAtelierException.
+    Task<OperationStocks> CloturerOprAsync(ClotureOpr cloture, CancellationToken ct = default);
+
     // Contrôle COL des unités scannées (controleSSCC) : préparées (statut 3) sur cet OPR ; renvoie les unités
     Task<IReadOnlyList<UniteAtelier>> ControlerCartonAsync(UnitesCarton unites, CancellationToken ct = default);
 

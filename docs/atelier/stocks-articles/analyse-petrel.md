@@ -113,7 +113,7 @@ Règle de la conception : une version remplace des **opérations entières** de 
 |---|---|---|
 | **PET1** Version et lectures ✅ 10/12 ([détail](analyse-PET1.md)) | Version `PET` (menu, droits, `VERSIONS` de la société 31) ; réédition `DOS155NAV` ; lecture de l'OPR de PETREL (tri, commentaires, référence client) ; 160 unités par opération ; paramètres de la société 31 | Ouvre la version : 12 fonctions sur 13 utilisables tout de suite |
 | **PET2** Cartons de PETREL ✅ 11/12 ([détail](analyse-PET2.md) : particularités de la version plutôt qu'un écran propre) | Type de carton (`C000F` `CAR`), carton ou palette, poids proposé, hauteur de palette, étiquette carton (référence client propre, unité de vente) | Le cœur de l'écart ; dépend de PET1 |
-| **PET3** Clôture de l'OPR | Contrôles (cartons ouverts, unités non conditionnées, lignes à préparer) et courriel à l'assistante | Indépendant des étiquettes ; demande la messagerie de la société 31 |
+| **PET3** Clôture de l'OPR ✅ 11/12 ([détail](analyse-PET3.md), bilan § 5) | Contrôles (cartons ouverts, unités non conditionnées, lignes à préparer) et courriel à l'assistante | Indépendant des étiquettes ; demande la messagerie de la société 31 |
 
 Chaque lot : analyse `analyse-PETx.md`, tests de règles, essai sur une tablette de la société 31.
 

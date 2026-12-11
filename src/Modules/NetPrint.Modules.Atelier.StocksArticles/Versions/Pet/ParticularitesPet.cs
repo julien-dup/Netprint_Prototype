@@ -8,7 +8,8 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Versions.Pet;
 // - lignes de l'OPR par commande puis article, commentaires sur leurs 4 lignes (PETgetOpr), pas affichés à la préparation
 //   (FEN_SortieStockPrepa1 de PETREL) ; ils le restent au conditionnement ;
 // - lot PET2 : cartons typés (FEN_ChoixTypeCarton, PETajouteCarton, calculePoidsCarton, clotureCarton avec la hauteur de
-//   palette) ; étiquette de contenu avec la référence propre au client et l'unité de vente (editeEtiquetteCarton de PETREL).
+//   palette) ; étiquette de contenu avec la référence propre au client et l'unité de vente (editeEtiquetteCarton de PETREL) ;
+// - lot PET3 : clôture de l'OPR (bouton de FEN_ConditionnementUnites2, PETclotureOPR).
 internal sealed class ParticularitesPet : IParticularitesStocks
 {
     public int MaximumUnites => 160;
@@ -18,4 +19,5 @@ internal sealed class ParticularitesPet : IParticularitesStocks
     public bool CommentairesOprSurLignes => true;
     public bool TypesCarton => true;
     public bool EtiquetteRefClient => true;
+    public bool ClotureOpr => true;
 }

@@ -114,6 +114,9 @@ internal sealed class StocksArticlesHttp(HttpClient http) : IStocksArticles
         return await ReponsesAtelier.LireAsync<List<TypeCarton>>(reponse, ct);
     }
 
+    public Task<OperationStocks> CloturerOprAsync(ClotureOpr cloture, CancellationToken ct = default) =>
+        OperationAsync("/opr/cloture", cloture, ct);
+
     public async Task<decimal> PoidsCartonAsync(CartonOpr carton, CancellationToken ct = default)
     {
         using var reponse = await http.GetAsync(Adresse($"/carton/poids?opr={carton.Opr}&carton={carton.Carton}"), ct);

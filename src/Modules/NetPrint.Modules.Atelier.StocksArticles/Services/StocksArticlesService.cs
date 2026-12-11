@@ -3,6 +3,8 @@ using NetPrint.Modules.Atelier.Services;
 using NetPrint.Modules.Atelier.StocksArticles.Donnees;
 using NetPrint.Modules.Atelier.StocksArticles.Impressions;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
+using NetPrint.Noyau.Messagerie;
+using NetPrint.Socle.Documents;
 using NetPrint.Socle.Session;
 
 namespace NetPrint.Modules.Atelier.StocksArticles.Services;
@@ -12,8 +14,8 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Services;
 // d'atelier exigée ; les droits AUTO_* sont relus et contrôlés à chaque appel. Ce qui distingue les versions de la famille
 // (StocksArticles, StocksArticles PETREL) : IParticularitesStocks, résolue d'après la version de la session.
 // =====================================================================
-internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCourant utilisateur, IParticularitesStocks particularites)
-    : IStocksArticles
+internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCourant utilisateur, IParticularitesStocks particularites,
+    IMessagerie messagerie) : IStocksArticles
 {
     public async Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default)
     {
@@ -402,6 +404,34 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return [.. await db.TypesCartonAsync(cnx, u.Societe, ct), ReglesConditionnement.Aucun];
     }
 
+    // PETclotureOPR : contrôles, puis courriel aux assistantes des commandes (expéditeur : celui de la société, FAC010) ; la
+    // clôture n'écrit rien en base, un courriel qui ne part pas n'annule donc rien (avertissement)
+    public async Task<OperationStocks> CloturerOprAsync(ClotureOpr cloture, CancellationToken ct = default)
+    {
+        if (!particularites.ClotureOpr) throw new RefusAtelierException("Cette application ne clôture pas les OPR.");
+        var (u, compte, cnx) = await ConditionnerAsync(cloture.Opr, ct);
+        await using (cnx)
+        {
+            var (ouverts, nonConditionnees, aPreparer) = await db.EtatClotureOprAsync(cnx, u.Societe, cloture.Opr, ct);
+            if (ReglesClotureOpr.Refus(ouverts, nonConditionnees, aPreparer) is { } refus) throw new RefusAtelierException(refus);
+            var (lues, client, lignes) = await db.CourrielClotureOprAsync(cnx, u.Societe, cloture.Opr, ct);
+            var adresses = ReglesClotureOpr.Adresses(lues);
+            var message = $"OPR {cloture.Opr} clôturé.";
+            if (adresses.Count == 0) return new OperationStocks(message, ["Aucune assistante à prévenir (adresse absente du profil de l'OPR)."]);
+            var operateur = compte.Nom.Trim() is { Length: > 0 } nom ? nom : compte.Login;
+            try
+            {
+                await messagerie.EnvoyerAsync(u.Societe, new MessageBrouillon(adresses, [], ReglesClotureOpr.Objet(cloture.Opr),
+                    ReglesClotureOpr.Texte(cloture.Opr, operateur, client, lignes), []), null, ct);
+                return new OperationStocks($"{message} Courriel envoyé à {string.Join(", ", adresses)}.", []);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new OperationStocks(message, [$"Courriel à l'assistante non envoyé : {ex.Message}"]);
+            }
+        }
+    }
+
     public async Task<decimal> PoidsCartonAsync(CartonOpr carton, CancellationToken ct = default)
     {
         var (u, _, cnx) = await ConditionnerAsync(carton.Opr, ct);
@@ -609,6 +639,7 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct))
         {
             TypesCarton = particularites.TypesCarton,
+            ClotureOpr = particularites.ClotureOpr,
         };
     }
 

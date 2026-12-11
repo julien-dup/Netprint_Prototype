@@ -84,6 +84,9 @@ public static class StocksArticlesModule
             RepondreAtelier(async () => Results.Ok(await s.TypesCartonAsync(ct))));
         api.MapGet("/carton/poids", (int? opr, int? carton, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.PoidsCartonAsync(new CartonOpr(opr ?? 0, carton ?? 0), ct))));
+        // Lot PET3 (StocksArticles PETREL) : clôture de l'OPR
+        api.MapPost("/opr/cloture", (ClotureOpr c, IStocksArticles s, CancellationToken ct) =>
+            RepondreAtelier(async () => Results.Ok(await s.CloturerOprAsync(c, ct))));
         api.MapPost("/carton/controle", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>
             RepondreAtelier(async () => Results.Ok(await s.ControlerCartonAsync(u, ct))));
         api.MapPost("/carton/ajout", (UnitesCarton u, IStocksArticles s, CancellationToken ct) =>

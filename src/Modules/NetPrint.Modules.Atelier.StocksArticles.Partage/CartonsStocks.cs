@@ -30,7 +30,13 @@ public sealed record CartonStocks(int Numero, decimal Poids, bool Cloture, int N
 public sealed record ConditionnementOpr(OprStocks Opr, bool Livre, IReadOnlyList<CartonStocks> Cartons)
 {
     public bool TypesCarton { get; init; }
+
+    // La version clôture l'OPR depuis le conditionnement (StocksArticles PETREL, lot PET3)
+    public bool ClotureOpr { get; init; }
 }
+
+// Clôture d'un OPR (StocksArticles PETREL, PETclotureOPR)
+public sealed record ClotureOpr(int Opr);
 
 // Type de carton (StocksArticles PETREL, PETgetMatieresCarton) : matière C000F de statut 3 « CAR » ; code 0 = « AUCUN »
 public sealed record TypeCarton(int Code, string Designation, bool Palette);

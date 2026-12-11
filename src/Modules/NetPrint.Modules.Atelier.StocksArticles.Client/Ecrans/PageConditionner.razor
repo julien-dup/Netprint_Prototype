@@ -9,7 +9,8 @@
    5. clôture : poids (kg), Valider (étiquette de contenu déposée sur l'IFS). Étiquette carton à la demande.
    Après chaque opération : retour aux cartons relus.
    StocksArticles PETREL (lot PET2, cartons typés : ConditionnementOpr.TypesCarton) : type choisi au nouveau carton
-   (FEN_ChoixTypeCarton), type et palette dans la liste, poids proposé et hauteur de la palette à la clôture. *@
+   (FEN_ChoixTypeCarton), type et palette dans la liste, poids proposé et hauteur de la palette à la clôture ; lot PET3
+   (ConditionnementOpr.ClotureOpr) : « Clôturer l'OPR » après confirmation, puis retour à la saisie de l'OPR. *@
 @inject IStocksArticles Service
 
 <PageTitle>Conditionner · Atelier · NetPrint</PageTitle>
@@ -96,10 +97,25 @@ else
                 </li>
             }
         </ul>
-        <div class="actions-atelier">
-            <button type="button" class="bouton" @onclick="RetourOpr" disabled="@Occupe">Changer d'OPR</button>
-            <button type="button" class="bouton-principal" @onclick="NouveauAsync" disabled="@Occupe">Nouveau carton</button>
-        </div>
+        @if (confirmationOpr)
+        {
+            <p class="avertissement">Confirmez-vous la clôture de l'OPR @etat.Opr.Numero ? L'assistante de la commande sera prévenue.</p>
+            <div class="actions-atelier">
+                <button type="button" class="bouton" @onclick="() => confirmationOpr = false" disabled="@Occupe">Non</button>
+                <button type="button" class="bouton-principal" @onclick="CloturerOprAsync" disabled="@Occupe">Oui</button>
+            </div>
+        }
+        else
+        {
+            <div class="actions-atelier">
+                <button type="button" class="bouton" @onclick="RetourOpr" disabled="@Occupe">Changer d'OPR</button>
+                @if (etat.ClotureOpr)
+                {
+                    <button type="button" class="bouton" @onclick="DemanderClotureOpr" disabled="@Occupe">Clôturer l'OPR</button>
+                }
+                <button type="button" class="bouton-principal" @onclick="NouveauAsync" disabled="@Occupe">Nouveau carton</button>
+            </div>
+        }
     }
     else
     {
@@ -177,6 +193,7 @@ else
     private decimal poids, hauteur;
     private bool focaliser = true;
     private IReadOnlyList<TypeCarton>? types;   // choix du type d'un nouveau carton en cours (StocksArticles PETREL)
+    private bool confirmationOpr;                // clôture de l'OPR demandée, à confirmer (StocksArticles PETREL)
 
     private static string LibelleType(TypeCarton t) => t.Designation + (t.Palette ? " (palette)" : "");
 
@@ -282,6 +299,28 @@ else
         }
     }
 
+    private void DemanderClotureOpr()
+    {
+        EffacerMessages();
+        confirmation = null;
+        confirmationOpr = true;
+    }
+
+    // Clôture de l'OPR (PETclotureOPR) : refus (cartons ouverts…) affiché sur l'écran des cartons ; acceptée : retour à la saisie
+    // de l'OPR, comme le WinDev qui referme l'écran
+    private async Task CloturerOprAsync()
+    {
+        if (etat is null) return;
+        EffacerMessages();
+        confirmationOpr = false;
+        var demande = new ClotureOpr(etat.Opr.Numero);
+        OperationStocks? faite = null;
+        if (!await AppelerAsync(async () => faite = await Service.CloturerOprAsync(demande))) return;
+        RetourOpr();
+        Information = faite!.Message;
+        Avertissements = faite.Avertissements;
+    }
+
     // Nouveau carton ; version à cartons typés : d'abord le choix du type (FEN_ChoixTypeCarton)
     private async Task NouveauAsync()
     {
@@ -382,6 +421,7 @@ else
         etat = null;
         carton = null;
         types = null;
+        confirmationOpr = false;
         confirmation = null;
         focaliser = true;
     }

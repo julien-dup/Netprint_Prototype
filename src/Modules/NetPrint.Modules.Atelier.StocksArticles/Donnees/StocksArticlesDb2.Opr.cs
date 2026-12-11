@@ -89,6 +89,61 @@ internal sealed partial class StocksArticlesDb2
         return new OprStocks(opr, client, completes[0].DatePrevue, l.Nom, l.Rue1, l.Rue2, l.CodePostal, l.Ville, commentaires, completes);
     }
 
+    // Clôture de l'OPR (StocksArticles PETREL, PETclotureOPR) : cartons ouverts, unités de l'OPR hors carton ou pas au statut 4,
+    // lignes d'articles stockés pas entièrement préparées (OPR015.ODQTEA > ODQPREP, SPF010.ASTK = O)
+    public async Task<(int CartonsOuverts, int UnitesNonConditionnees, int LignesAPreparer)> EtatClotureOprAsync(OdbcConnection cnx,
+        int societe, int opr, CancellationToken ct)
+    {
+        async Task<int> Compter(string sql)
+        {
+            await using var rd = await Lire(cnx, sql, ct, societe, opr);
+            return await rd.ReadAsync(ct) ? rd.Entier(0) : 0;
+        }
+        return (
+            await Compter("SELECT COUNT(*) FROM {b}.PROD_COLISAGE WHERE SOCIETE = ? AND NUMERO_OPR = ? AND CLOTURE <> 'O'"),
+            await Compter("""
+                SELECT COUNT(*) FROM {b}.PROD_ENTITE WHERE SOCIETE = ? AND NUMERO_OPR = ? AND (NUMERO_COLISAGE = 0 OR STATUT <> '4')
+                """),
+            await Compter("""
+                SELECT COUNT(*) FROM {b}.OPR015 a JOIN {b}.SPF010 s ON a.RSOC = s.RSOC AND a.ODART = s.AARTIC AND a.ODIND = s.AINDIC
+                WHERE a.RSOC = ? AND a.ODNUM = ? AND a.ODQTEA > a.ODQPREP AND s.ASTK = 'O'
+                """));
+    }
+
+    // Courriel de clôture de l'OPR : adresses des assistantes des commandes (AI00F.ACMELE du profil OPR010.OEPROF), client et
+    // lignes des commandes (quantité préparée, unité de vente)
+    public async Task<(List<string> Adresses, string Client, List<LigneClotureOpr> Lignes)> CourrielClotureOprAsync(OdbcConnection cnx,
+        int societe, int opr, CancellationToken ct)
+    {
+        var adresses = new List<string>();
+        await using (var rd = await Lire(cnx, """
+                         SELECT DISTINCT COALESCE(c.ACMELE, '') FROM {b}.OPR010 a
+                         JOIN {b}.AI00F c ON c.RPRF = a.OEPROF
+                         WHERE a.RSOC = ? AND a.OENUM = ?
+                         """, ct, societe, opr))
+            while (await rd.ReadAsync(ct)) adresses.Add(rd.Texte(0));
+        var client = "";
+        var lignes = new List<LigneClotureOpr>();
+        await using (var rd = await Lire(cnx, """
+                         SELECT a.RDOSS, a.CCDCLE, b.ODART, b.ODIND, COALESCE(d.DNDESA, ''), b.ODQPREP, COALESCE(c.AUNITE, ''),
+                                COALESCE(e.CNOM, '')
+                         FROM {b}.OPR015 b
+                         JOIN {b}.AB001 a ON a.RSOC = b.RSOC AND a.RDOSS = b.ODNCDE AND a.CCDCLE = b.ODNCLE
+                         JOIN {b}.SPF010 c ON c.RSOC = b.RSOC AND c.AARTIC = b.ODART AND c.AINDIC = b.ODIND
+                         JOIN {b}.NEG100 d ON d.RSOC = b.RSOC AND d.RDOSS = b.ODNCDE AND d.DNDCLE = b.ODNCLE AND d.DNNLIG = b.ODDLIG
+                         LEFT JOIN {b}.AA0003 e ON e.RSOC = a.RSOC AND e.RGEN = a.RGEN AND e.RCLI = a.RCLI
+                         WHERE b.RSOC = ? AND b.ODNUM = ?
+                         ORDER BY a.RDOSS, a.CCDCLE, b.ODART
+                         """, ct, societe, opr))
+            while (await rd.ReadAsync(ct))
+            {
+                if (client == "") client = rd.Texte(7).Trim();
+                lignes.Add(new LigneClotureOpr(rd.Entier(0), rd.Texte(1).Trim(), rd.Texte(2).Trim(), rd.Texte(3).Trim(), rd.Texte(4).Trim(),
+                    rd.Nombre(5), rd.Texte(6).Trim()));
+            }
+        return (adresses, client, lignes);
+    }
+
     // Stock de l'article par lot et emplacement (AP00F) hors dépôts surplus, puis le total des dépôts surplus (« SURPLUS »)
     public async Task<List<StockArticleStocks>> StockArticleAsync(OdbcConnection cnx, int societe, string article, string typeStock,
         CancellationToken ct)

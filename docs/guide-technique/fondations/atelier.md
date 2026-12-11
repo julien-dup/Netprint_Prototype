@@ -155,7 +155,8 @@ familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `Inser
 fichiers déposés sur l'IFS par la connexion DB2 (`QSYS2.IFS_WRITE_BINARY`, étiquettes carton de StocksArticles). Au 10/12 :
 StocksArticles complète (13 fonctions, lots SA1 à SA6). Lot PET1 : version `PET` « Stocks articles PETREL » (société 31) dans
 la famille Stocks articles, même menu ; ses écarts sont des données de la version (`IParticularitesStocks`, `Versions/Pet/` :
-unités par opération, programme de réédition, lecture de l'OPR). Pas de
+unités par opération, programme de réédition, lecture de l'OPR ; lots PET2 et PET3 : cartons typés, étiquette de contenu, clôture
+de l'OPR avec courriel par `IMessagerie`). StocksArticles PETREL complète au 11/12. Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

@@ -28,6 +28,9 @@ internal interface IParticularitesStocks
 
     // Étiquette de contenu (lot PET2) : référence propre au client (SPF022) si elle existe, unité de vente après la quantité
     bool EtiquetteRefClient { get; }
+
+    // Clôture de l'OPR depuis le conditionnement (lot PET3, PETclotureOPR) : contrôles, puis courriel à l'assistante
+    bool ClotureOpr { get; }
 }
 
 // StocksArticles (PRINTOR, société 8) : articles_controller.php
@@ -40,4 +43,5 @@ internal sealed class ParticularitesStocksArticles : IParticularitesStocks
     public bool CommentairesOprSurLignes => false;
     public bool TypesCarton => false;
     public bool EtiquetteRefClient => false;
+    public bool ClotureOpr => false;
 }
