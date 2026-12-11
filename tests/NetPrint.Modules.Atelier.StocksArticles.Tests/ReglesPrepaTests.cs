@@ -21,6 +21,10 @@ public class ReglesPrepaTests
     [Fact]
     public void Texte_des_colonnes() => Assert.Equal("Fragile à poser", ReglesPrepa.Texte(["Fragile ", "", " à poser", "  "]));
 
+    // StocksArticles PETREL (PETgetOpr) : commentaires de l'OPR gardés sur leurs lignes, lignes vides retirées
+    [Fact]
+    public void Lignes_des_colonnes() => Assert.Equal("Fragile\nà poser", ReglesPrepa.Lignes(["Fragile ", "", " à poser", "  "]));
+
     private const int Aujourdhui = 20261209;
 
     private static string? Refus(string statut = "2", string article = "ART", string indice = "", int dlu = 0) =>

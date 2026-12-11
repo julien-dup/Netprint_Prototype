@@ -9,9 +9,11 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Services;
 
 // =====================================================================
 // Service serveur de la famille « Stocks articles » de la tablette (IStocksArticles), appelé par l'API de la famille. Session
-// d'atelier exigée ; les droits AUTO_* sont relus et contrôlés à chaque appel.
+// d'atelier exigée ; les droits AUTO_* sont relus et contrôlés à chaque appel. Ce qui distingue les versions de la famille
+// (StocksArticles, StocksArticles PETREL) : IParticularitesStocks, résolue d'après la version de la session.
 // =====================================================================
-internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCourant utilisateur) : IStocksArticles
+internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCourant utilisateur, IParticularitesStocks particularites)
+    : IStocksArticles
 {
     public async Task<FicheUnite> FicheUniteAsync(string sscc, CancellationToken ct = default)
     {
@@ -34,7 +36,7 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         await using var cnx = await db.OuvrirAsync(ct);
         Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Consultation);
         if (await db.FicheAsync(cnx, u.Societe, sscc, ct) is null) throw new RefusAtelierException("Unité inexistante.", sscc);
-        if (!await db.ReediterEtiquetteAsync(cnx, u.Societe, sscc, ct))
+        if (!await db.ReediterEtiquetteAsync(cnx, u.Societe, sscc, particularites.ProgrammeEtiquetteSscc, ct))
             throw new RefusAtelierException("Erreur lors de l'appel de l'édition : réessayez ou prévenez le service informatique.", sscc);
         return $"Étiquette de l'unité {sscc} envoyée.";
     }
@@ -162,10 +164,10 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         await using var cnx = await db.OuvrirAsync(ct);
         Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.TransfertEmplacement);
         var origine = await EmplacementExistantAsync(cnx, u.Societe, emplacement, ct);
-        var unites = await db.UnitesEmplacementExactAsync(cnx, u.Societe, origine.Code, ReglesMouvementsStocks.MaximumUnites, ct);
+        var unites = await db.UnitesEmplacementExactAsync(cnx, u.Societe, origine.Code, particularites.MaximumUnites, ct);
         if (unites.Count == 0) throw new RefusAtelierException("Emplacement vide ou non trouvé.");
-        if (unites.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Plus de {ReglesMouvementsStocks.MaximumUnites} unités dans l'emplacement {origine.Formate} : transférez-les en plusieurs fois (Mise en stock magasin).");
+        if (unites.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Plus de {particularites.MaximumUnites} unités dans l'emplacement {origine.Formate} : transférez-les en plusieurs fois (Mise en stock magasin).");
         return unites;
     }
 
@@ -176,8 +178,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         var u = await utilisateur.ExigerAsync();
         var sscc = (transfert.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").ToList();
         if (sscc.Count == 0) throw new RefusAtelierException("Aucune unité à transférer.");
-        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités par transfert.");
+        if (sscc.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} unités par transfert.");
         if (ReglesDeclarationStocks.Doublon(sscc) is { } doublon) throw new RefusAtelierException(ReglesCodeBarre.UniteEnDouble, doublon);
         await using var cnx = await db.OuvrirAsync(ct);
         var compte = await CompteAsync(cnx, u, ct);
@@ -199,14 +201,14 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             await db.RecalculerStocksAsync(cnx, u.Societe, ecrit));
     }
 
-    // Contrôle MSP / MSS / SVM (controleSSCC) : SSCC nettoyés (SSCC court complété par la partie fixe), uniques, 100 au plus ;
+    // Contrôle MSP / MSS / SVM (controleSSCC) : SSCC nettoyés (SSCC court complété par la partie fixe), uniques, au plus le maximum de la version ;
     // unités existantes, puis règles du type dans l'ordre du scan
     private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesMouvementControleesAsync(OdbcConnection cnx,
         int societe, string type, IReadOnlyList<string>? saisie, string emplacement, CancellationToken ct)
     {
         var sscc = await SsccAsync(cnx, societe, saisie, ct);
-        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités par opération.");
+        if (sscc.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} unités par opération.");
         var depotSurplus = type == TypesMouvementStocks.TransfertSurplus
             ? int.TryParse(await db.ParametreAsync(cnx, societe, ParametresTablette.DepotSurplus, ct), out var d) ? d : 0
             : 0;
@@ -261,12 +263,18 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         article = (article ?? "").Trim().ToUpperInvariant();
         await using var cnx = await db.OuvrirAsync(ct);
         Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.SortiePrepa);
-        var lu = await db.OprAsync(cnx, u.Societe, opr, article, await TypeStockAsync(cnx, u.Societe, ct),
-            await DepotParametreAsync(cnx, u.Societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct), ct);
+        var lu = await LireOprAsync(cnx, u.Societe, opr, article, ct);
         if (lu is null || (lu.Lignes.Count == 0 && article == "")) throw new RefusAtelierException("OPR non trouvé ou aucune ligne restante.");
         if (lu.Lignes.Count == 0) throw new RefusAtelierException("L'article n'est dans aucun OPR.");
-        return lu;
+        // StocksArticles PETREL : commentaires de l'OPR pas montrés à la préparation (ils le restent au conditionnement)
+        return particularites.CommentairesOprEnPrepa ? lu : lu with { Commentaires = "" };
     }
+
+    // getOpr / PETgetOpr : ordre des lignes et présentation des commentaires de la version
+    private async Task<OprStocks?> LireOprAsync(OdbcConnection cnx, int societe, int opr, string article, CancellationToken ct) =>
+        await db.OprAsync(cnx, societe, opr, article, await TypeStockAsync(cnx, societe, ct),
+            await DepotParametreAsync(cnx, societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct),
+            new PresentationOpr(particularites.OprParCommande, particularites.CommentairesOprSurLignes), ct);
 
     public async Task<IReadOnlyList<StockArticleStocks>> StockArticleAsync(string article, CancellationToken ct = default)
     {
@@ -310,7 +318,7 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             await db.RecalculerStocksAsync(cnx, u.Societe, m));
     }
 
-    // Contrôle PREP (controleSSCC) : ligne d'OPR existante et non livrée ; SSCC nettoyés, uniques, 100 au plus ; unités
+    // Contrôle PREP (controleSSCC) : ligne d'OPR existante et non livrée ; SSCC nettoyés, uniques, au plus le maximum de la version ; unités
     // existantes ; statut, DLU, article de la ligne ; statut 0 : OF de la commande de la ligne (AB0020)
     private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc, LigneOprLue Ligne)> UnitesPrepaControleesAsync(
         OdbcConnection cnx, int societe, int opr, int numeroLigne, IReadOnlyList<string>? saisie, string typeStock, CancellationToken ct)
@@ -319,8 +327,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
                     ?? throw new RefusAtelierException("La ligne d'OPR n'existe plus : relisez l'OPR.");
         if (ligne.Livree) throw new RefusAtelierException("La ligne d'OPR est déjà livrée.");
         var sscc = await SsccAsync(cnx, societe, saisie, ct);
-        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités par préparation.");
+        if (sscc.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} unités par préparation.");
         var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
         var dlu = await db.DluAsync(cnx, societe, typeStock, sscc, ct);
         var aujourdhui = ReglesDeclaration.Aaaammjj(DateOnly.FromDateTime(DateTime.Now));
@@ -403,8 +411,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
     {
         var sscc = (unites.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").Distinct(StringComparer.Ordinal).ToList();
         if (sscc.Count == 0) throw new RefusAtelierException("Le carton n'a pas été modifié.");
-        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        if (sscc.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} unités à la fois.");
         var (u, _, cnx) = await ConditionnerAsync(unites.Opr, ct);
         await using (cnx)
         {
@@ -535,13 +543,13 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         return carton!;
     }
 
-    // Contrôle COL (controleSSCC) : SSCC nettoyés, uniques, 100 au plus ; unités existantes, préparées sur l'OPR
+    // Contrôle COL (controleSSCC) : SSCC nettoyés, uniques, au plus le maximum de la version ; unités existantes, préparées sur l'OPR
     private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesCartonControleesAsync(OdbcConnection cnx,
         int societe, UnitesCarton demande, CancellationToken ct)
     {
         var sscc = await SsccAsync(cnx, societe, demande.Sscc, ct);
-        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        if (sscc.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} unités à la fois.");
         var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
         var unites = new List<UniteAtelier>();
         foreach (var s in sscc)
@@ -557,9 +565,7 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
     private async Task<ConditionnementOpr> ConditionnementAsync(OdbcConnection cnx, int societe, int opr, CancellationToken ct)
     {
         var statut = await db.StatutOprAsync(cnx, societe, opr, ct) ?? throw new RefusAtelierException("OPR non trouvé.");
-        var entete = await db.OprAsync(cnx, societe, opr, "", await TypeStockAsync(cnx, societe, ct),
-                         await DepotParametreAsync(cnx, societe, ParametresTablette.DepotPrincipal, "dépôt principal", ct), ct)
-                     ?? throw new RefusAtelierException("OPR non trouvé.");
+        var entete = await LireOprAsync(cnx, societe, opr, "", ct) ?? throw new RefusAtelierException("OPR non trouvé.");
         return new ConditionnementOpr(entete, statut == "4", await db.CartonsAsync(cnx, societe, opr, ct));
     }
 
@@ -590,13 +596,13 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
             await db.RecalculerStocksAsync(cnx, u.Societe, ecrit));
     }
 
-    // Contrôle SOR (controleSSCC) : SSCC nettoyés, uniques, 100 au plus ; unités existantes, statut 1 ou 2
+    // Contrôle SOR (controleSSCC) : SSCC nettoyés, uniques, au plus le maximum de la version ; unités existantes, statut 1 ou 2
     private async Task<(IReadOnlyList<UniteAtelier> Unites, List<string> Sscc)> UnitesSortieControleesAsync(OdbcConnection cnx,
         int societe, IReadOnlyList<string>? saisie, CancellationToken ct)
     {
         var sscc = await SsccAsync(cnx, societe, saisie, ct);
-        if (sscc.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} unités à la fois.");
+        if (sscc.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} unités à la fois.");
         var lues = (await db.UnitesAsync(cnx, societe, sscc, ct)).ToDictionary(x => x.Sscc.Trim(), StringComparer.Ordinal);
         var unites = new List<UniteAtelier>();
         foreach (var s in sscc)
@@ -626,8 +632,8 @@ internal sealed class StocksArticlesService(StocksArticlesDb2 db, IUtilisateurCo
         if (pointage.Inventaire <= 0) throw new RefusAtelierException("L'inventaire doit être renseigné.");
         var saisis = (pointage.Sscc ?? []).Select(s => (s ?? "").Trim()).Where(s => s != "").ToList();
         if (saisis.Count == 0) throw new RefusAtelierException("Au moins un SSCC doit être saisi.");
-        if (saisis.Count > ReglesMouvementsStocks.MaximumUnites)
-            throw new RefusAtelierException($"Au plus {ReglesMouvementsStocks.MaximumUnites} SSCC à la fois.");
+        if (saisis.Count > particularites.MaximumUnites)
+            throw new RefusAtelierException($"Au plus {particularites.MaximumUnites} SSCC à la fois.");
         await using var cnx = await db.OuvrirAsync(ct);
         Exiger(await CompteAsync(cnx, u, ct), DroitsStocks.Inventaire);
         if (!await db.InventaireEnCoursAsync(cnx, u.Societe, pointage.Inventaire, ct)) throw new RefusAtelierException("Inventaire non trouvé ou soldé.");

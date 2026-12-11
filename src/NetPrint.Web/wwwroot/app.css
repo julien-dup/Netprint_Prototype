@@ -1624,3 +1624,5 @@ a.fonction-atelier:active, a.fonction-atelier:hover { background: var(--accent-c
 .liste-unites .chargee .carte-unite { background: var(--surface-2); color: var(--texte-3); }
 .liste-unites .picking .carte-unite { background: #eff4ff; }
 .menu-atelier button.fonction-atelier { width: 100%; font-size: 1.05rem; }
+/* Tablette, commentaires de l'OPR de StocksArticles PETREL (lot PET1) : gardés sur leurs lignes */
+.corps-atelier .texte-lignes { white-space: pre-line; }

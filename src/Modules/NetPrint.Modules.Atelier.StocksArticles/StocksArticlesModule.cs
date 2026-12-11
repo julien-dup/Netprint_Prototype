@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using NetPrint.Modules.Atelier.StocksArticles.Donnees;
 using NetPrint.Modules.Atelier.StocksArticles.Partage;
 using NetPrint.Modules.Atelier.StocksArticles.Services;
+using NetPrint.Modules.Atelier.StocksArticles.Versions.Pet;
+using NetPrint.Modules.Atelier.Services;
 using static NetPrint.Modules.Atelier.AtelierModule;
 
 namespace NetPrint.Modules.Atelier.StocksArticles;
@@ -12,7 +14,7 @@ namespace NetPrint.Modules.Atelier.StocksArticles;
 // Famille « Stocks articles » de la tablette (reprise de StocksArticles, 08/12/2026 ; analyse
 // docs/atelier/stocks-articles/analyse.md). Branchement dans NetPrint.Web, après le socle (AtelierModule) :
 // builder.Services.AddFamilleStocksArticles(); app.MapFamilleStocksArticles();
-// Versions de la famille : STOCKSARTICLES (société 8) ; PET viendra s'y ajouter.
+// Versions de la famille : STOCKSARTICLES (PRINTOR, société 8) et PET « Stocks articles PETREL » (société 31, lot PET1).
 public static class StocksArticlesModule
 {
     public static IServiceCollection AddFamilleStocksArticles(this IServiceCollection services)
@@ -20,6 +22,11 @@ public static class StocksArticlesModule
         services.AddScoped<StocksArticlesDb2>();
         services.AddScoped<IStocksArticles, StocksArticlesService>();
         services.AddVersionAtelier(VersionsStocksArticles.StocksArticles, StocksArticlesDb2.ColonnesDroits);
+        services.AddOperationAtelier<IParticularitesStocks, ParticularitesStocksArticles>();
+
+        // Version PET « Stocks articles PETREL » : mêmes droits ; ses particularités remplacent celles de la famille
+        services.AddVersionAtelier(VersionsStocksArticles.Petrel, StocksArticlesDb2.ColonnesDroits);
+        services.AddKeyedScoped<IParticularitesStocks, ParticularitesPet>(VersionsStocksArticles.Petrel.Code);
         return services;
     }
 

@@ -38,12 +38,22 @@ public static class FonctionsStocksArticles
     ];
 }
 
-// Versions de la famille Stocks articles (docs/atelier/conception-tablettes-sscc.md § 2) : STOCKSARTICLES (société 8) ; PET
-// viendra s'y ajouter.
+// Versions de la famille Stocks articles (docs/atelier/conception-tablettes-sscc.md § 2) : STOCKSARTICLES (PRINTOR, société 8)
+// et PET « Stocks articles PETREL » (société 31, lot PET1 ; docs/atelier/stocks-articles/analyse-petrel.md) : même menu, mêmes
+// fonctions et mêmes droits ; ce qui les distingue est côté serveur (Versions/Pet).
 public static class VersionsStocksArticles
 {
     public const string Famille = "STOCKS_ARTICLES";
 
     public static readonly VersionAtelier StocksArticles =
         new("STOCKSARTICLES", "Stocks articles", Famille, AdressesStocksArticles.Menu, FonctionsStocksArticles.Toutes);
+
+    public static readonly VersionAtelier Petrel =
+        new("PET", "Stocks articles PETREL", Famille, AdressesStocksArticles.Menu, FonctionsStocksArticles.Toutes);
+
+    public static readonly IReadOnlyList<VersionAtelier> Toutes = [StocksArticles, Petrel];
+
+    // Version de la famille d'après le code de la session (menu commun) ; StocksArticles si le code n'en est pas une
+    public static VersionAtelier De(string? code) =>
+        Toutes.FirstOrDefault(v => string.Equals(v.Code, code, StringComparison.OrdinalIgnoreCase)) ?? StocksArticles;
 }

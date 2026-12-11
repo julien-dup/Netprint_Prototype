@@ -29,6 +29,25 @@ public class MenuStocksArticlesTests
     public void Conditionnement_ouvre_les_fonctions_7_et_8() =>
         Assert.Equal([7, 8], VersionsStocksArticles.StocksArticles.Visibles([DroitsStocks.Conditionnement]).Select(f => f.Rang));
 
+    // StocksArticles PETREL (lot PET1) : même menu (FEN_Menu identique), libellé propre
+    [Fact]
+    public void Petrel_a_le_menu_de_StocksArticles()
+    {
+        var petrel = VersionsStocksArticles.Petrel;
+        Assert.Equal(("PET", "Stocks articles PETREL", VersionsStocksArticles.Famille), (petrel.Code, petrel.Libelle, petrel.Famille));
+        Assert.Equal(VersionsStocksArticles.StocksArticles.AdresseMenu, petrel.AdresseMenu);
+        Assert.Same(VersionsStocksArticles.StocksArticles.Fonctions, petrel.Fonctions);
+    }
+
+    [Theory]
+    [InlineData("PET", "PET")]
+    [InlineData("pet", "PET")]
+    [InlineData("STOCKSARTICLES", "STOCKSARTICLES")]
+    [InlineData("", "STOCKSARTICLES")]
+    [InlineData(null, "STOCKSARTICLES")]
+    public void Menu_de_la_version_de_la_session(string? code, string attendu) =>
+        Assert.Equal(attendu, VersionsStocksArticles.De(code).Code);
+
     [Fact]
     public void Chaque_droit_du_menu_a_sa_colonne() =>
         Assert.All(VersionsStocksArticles.StocksArticles.Fonctions,

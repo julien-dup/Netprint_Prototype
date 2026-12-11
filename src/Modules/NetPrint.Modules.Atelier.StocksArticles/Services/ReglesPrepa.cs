@@ -3,6 +3,9 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Services;
 // Adresse de livraison d'un OPR (getOpr ; étiquette carton : nom, rues, code postal, ville)
 internal sealed record AdresseLivraison(string Nom, string Rue1, string Rue2, string CodePostal, string Ville);
 
+// Lecture de l'OPR selon la version (IParticularitesStocks) : lignes par commande puis article, commentaires sur leurs lignes
+internal sealed record PresentationOpr(bool ParCommande, bool CommentairesSurLignes);
+
 // =====================================================================
 // Sortie de stock - Prépa de StocksArticles (lot SA4) : règles sans base de getOpr et de controleSSCC PREP.
 // Testées par NetPrint.Modules.Atelier.StocksArticles.Tests.
@@ -35,4 +38,8 @@ internal static class ReglesPrepa
     // Textes d'une zone découpée en colonnes (OPR016.OTTXT1 à 10, OPR010.OETXT1 à 4) : non vides, séparés par une espace
     public static string Texte(IEnumerable<string> morceaux) =>
         string.Join(" ", morceaux.Select(m => (m ?? "").Trim()).Where(m => m != ""));
+
+    // Mêmes textes gardés sur leurs lignes (commentaires de l'OPR de PETgetOpr) : lignes vides retirées
+    public static string Lignes(IEnumerable<string> morceaux) =>
+        string.Join("\n", morceaux.Select(m => (m ?? "").Trim()).Where(m => m != ""));
 }

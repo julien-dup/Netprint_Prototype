@@ -56,20 +56,20 @@ internal sealed partial class StocksArticlesDb2
         return unites;
     }
 
-    // Réédition de l'étiquette d'une unité : programme DOS159NAV de l'IBM i (bibliothèque des programmes) ; false si l'appel
-    // échoue (journalisé)
-    public async Task<bool> ReediterEtiquetteAsync(OdbcConnection cnx, int societe, string sscc, CancellationToken ct)
+    // Réédition de l'étiquette d'une unité : programme de la version (DOS159NAV ; DOS155NAV pour StocksArticles PETREL) dans la
+    // bibliothèque des programmes de l'IBM i ; false si l'appel échoue (journalisé)
+    public async Task<bool> ReediterEtiquetteAsync(OdbcConnection cnx, int societe, string sscc, string programme, CancellationToken ct)
     {
         var parametre = ReglesConsultationStocks.ParametreReedition(societe, sscc);
         try
         {
             await ExecuterAsync(cnx, null, "CALL QSYS2.QCMDEXC(?)", ct,
-                $"CALL PGM({BibliothequePgm}/DOS159NAV) PARM('{parametre.Replace("'", "''")}')");
+                $"CALL PGM({BibliothequePgm}/{programme}) PARM('{parametre.Replace("'", "''")}')");
             return true;
         }
         catch (OdbcException ex)
         {
-            Journal.LogWarning(ex, "Atelier : DOS159NAV non exécuté (société {Societe}, unité {Sscc})", societe, sscc);
+            Journal.LogWarning(ex, "Atelier : {Programme} non exécuté (société {Societe}, unité {Sscc})", programme, societe, sscc);
             return false;
         }
     }

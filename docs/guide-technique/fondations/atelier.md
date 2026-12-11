@@ -153,7 +153,9 @@ chaque famille garde son écran et ses contrôles. Au lot SA3 : emplacement (`IA
 familles (`TransactionAsync`, `UnitesMouvementAsync`, `InsererA900Async`, `InsererTransfertA700Async`…). Au lot SA4 :
 `EcrireDeclarationAsync` appelable dans une transaction de la famille (préparation OPR qui déclare des unités). Au lot SA5 :
 fichiers déposés sur l'IFS par la connexion DB2 (`QSYS2.IFS_WRITE_BINARY`, étiquettes carton de StocksArticles). Au 10/12 :
-StocksArticles complète (13 fonctions, lots SA1 à SA6). Pas de
+StocksArticles complète (13 fonctions, lots SA1 à SA6). Lot PET1 : version `PET` « Stocks articles PETREL » (société 31) dans
+la famille Stocks articles, même menu ; ses écarts sont des données de la version (`IParticularitesStocks`, `Versions/Pet/` :
+unités par opération, programme de réédition, lecture de l'OPR). Pas de
 chargement différé des familles dans le navigateur (quelques centaines de Ko chacune ; à revoir au-delà de 1 Mo).
 
 ## Limites connues

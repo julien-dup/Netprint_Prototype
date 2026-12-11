@@ -11,15 +11,19 @@ namespace NetPrint.Modules.Atelier.StocksArticles.Donnees;
 // =====================================================================
 internal sealed partial class StocksArticlesDb2
 {
-    // OPR et ses lignes non livrées (OPR015.ODLIVR <> O), par article et commande ; null si l'OPR n'existe pas. Comme le PHP,
-    // seules les lignes qui ont leur ligne de commande (NEG100) sont lues.
+    // OPR et ses lignes non livrées (OPR015.ODLIVR <> O), par article puis commande, ou par commande puis article (PETgetOpr) ;
+    // null si l'OPR n'existe pas. Comme le PHP, seules les lignes qui ont leur ligne de commande (NEG100) sont lues.
     public async Task<OprStocks?> OprAsync(OdbcConnection cnx, int societe, int opr, string article, string typeStock, int depotPrincipal,
-        CancellationToken ct)
+        PresentationOpr presentation, CancellationToken ct)
     {
         var commentaires = (string?)null;
         await using (var rd = await Lire(cnx, "SELECT OETXT1, OETXT2, OETXT3, OETXT4 FROM {b}.OPR010 WHERE RSOC = ? AND OENUM = ?",
                          ct, societe, opr))
-            if (await rd.ReadAsync(ct)) commentaires = ReglesPrepa.Texte([rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3)]);
+            if (await rd.ReadAsync(ct))
+            {
+                string[] morceaux = [rd.Texte(0), rd.Texte(1), rd.Texte(2), rd.Texte(3)];
+                commentaires = presentation.CommentairesSurLignes ? ReglesPrepa.Lignes(morceaux) : ReglesPrepa.Texte(morceaux);
+            }
         if (commentaires is null) return null;
 
         var filtreArticle = article == "" ? "" : " AND a.ODART = ?";
@@ -52,7 +56,7 @@ internal sealed partial class StocksArticlesDb2
                          LEFT JOIN {"{b}"}.OPR016 g ON a.RSOC = g.RSOC AND a.ODNUM = g.ODNUM AND a.ODNLIG = g.ODNLIG
                          LEFT JOIN {"{b}"}.A500F i ON f.RSOC = i.RSOC AND f.DNLIGA = i.ALNLIG AND c.RGEN = i.RGEN AND c.RCLI = i.RCLI
                          WHERE e.RSOC = ? AND e.OENUM = ? AND a.ODLIVR <> 'O'{filtreArticle}
-                         ORDER BY a.ODART, a.ODNCDE, a.ODNLIG
+                         ORDER BY {(presentation.ParCommande ? "a.ODNCDE, a.ODART" : "a.ODART, a.ODNCDE")}, a.ODNLIG
                          """, ct, valeurs))
         {
             while (await rd.ReadAsync(ct))
